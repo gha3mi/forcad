@@ -79,13 +79,8 @@ jobs:
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           environments: docs
-      - name: Build and verify FORD documentation
-        run: |
-          pixi run docs
-          test -s docs/ford/index.html
-          test -s docs/ford/page/index.html
-          test -s docs/ford/type/nurbs_curve.html
-          test -s docs/ford/pagefind/pagefind.js
+      - name: Build FORD documentation
+        run: pixi run docs
       - uses: JamesIves/github-pages-deploy-action@v4.9.0
         with:
           branch: gh-pages

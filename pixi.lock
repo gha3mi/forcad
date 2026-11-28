@@ -128,8 +128,6 @@ environments:
   docs:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
-    indexes:
-    - https://pypi.org/simple
     packages:
       linux-64:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
@@ -269,7 +267,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
-      - pypi: https://files.pythonhosted.org/packages/c8/1a/17c5d1e8d63ee352266ff94726372b6ef2f7f04bd5ec2c376c1c444a6e7e/pagefind_bin-1.6.0-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
       osx-64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/adwaita-icon-theme-51.0-unix_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/beautifulsoup4-4.15.0-pyha770c72_0.conda
@@ -368,7 +365,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-64/python-3.15.2-h0abcc05_102_cp315.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-64/tk-8.6.13-ha6c374e_4.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-64/zstd-1.5.7-hbc1a06c_7.conda
-      - pypi: https://files.pythonhosted.org/packages/82/be/91e2bb698e59ab7ba543b7913e9e3d093ef666ead2244ce0c8170edc3e2a/pagefind_bin-1.6.0-py3-none-macosx_12_0_x86_64.whl
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/adwaita-icon-theme-51.0-unix_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/beautifulsoup4-4.15.0-pyha770c72_0.conda
@@ -467,7 +463,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/python-3.15.2-h2e4dbab_102_cp315.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/tk-8.6.13-hbeba79b_4.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
-      - pypi: https://files.pythonhosted.org/packages/a9/16/5e95a899696f298643a3f22d712a8a4c19814bd1bedf8b36a3f92faa60b1/pagefind_bin-1.6.0-py3-none-macosx_12_0_arm64.whl
       win-64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/beautifulsoup4-4.15.0-pyha770c72_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-h4c7d964_0.conda
@@ -567,7 +562,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/xorg-libxt-1.3.1-hfa92662_1.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-1.3.2-hfd05255_3.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.5.7-h534d264_7.conda
-      - pypi: https://files.pythonhosted.org/packages/f8/66/fa07ac15c2896ca46a3785e00010d759714e34a05157e2fa3c4dd9667f97/pagefind_bin-1.6.0-py3-none-win_amd64.whl
   flang:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -11577,23 +11571,3 @@ packages:
     - zstd >=1.5.7,<1.6.0a0
   size: 387535
   timestamp: 1786599623274
-- pypi: https://files.pythonhosted.org/packages/82/be/91e2bb698e59ab7ba543b7913e9e3d093ef666ead2244ce0c8170edc3e2a/pagefind_bin-1.6.0-py3-none-macosx_12_0_x86_64.whl
-  name: pagefind-bin
-  version: 1.6.0
-  sha256: 5f55c560e75431f40b0b89ed1d1c89df74dc7e8a90782ce9385ce495fbfba5a2
-  requires_python: ~=3.9
-- pypi: https://files.pythonhosted.org/packages/a9/16/5e95a899696f298643a3f22d712a8a4c19814bd1bedf8b36a3f92faa60b1/pagefind_bin-1.6.0-py3-none-macosx_12_0_arm64.whl
-  name: pagefind-bin
-  version: 1.6.0
-  sha256: 9d8f127fa574bf3d06a08ca437f45ade03f9ddfafe08dcb1c804b0145b8cb37b
-  requires_python: ~=3.9
-- pypi: https://files.pythonhosted.org/packages/c8/1a/17c5d1e8d63ee352266ff94726372b6ef2f7f04bd5ec2c376c1c444a6e7e/pagefind_bin-1.6.0-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
-  name: pagefind-bin
-  version: 1.6.0
-  sha256: 5622ef851ae4cdd65a15cf62657348c6d490acf92417e772ad27e77b21ad301f
-  requires_python: ~=3.9
-- pypi: https://files.pythonhosted.org/packages/f8/66/fa07ac15c2896ca46a3785e00010d759714e34a05157e2fa3c4dd9667f97/pagefind_bin-1.6.0-py3-none-win_amd64.whl
-  name: pagefind-bin
-  version: 1.6.0
-  sha256: 1adb6bf9b9ddce2a28983c8abb85211efdc7ac2d7945a3b55a95561f49f1f185
-  requires_python: ~=3.9

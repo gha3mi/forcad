@@ -61,14 +61,8 @@ FPM_CXX = "nvc++"
 [feature.docs.dependencies]
 ford = "7.*"
 
-[feature.docs.pypi-dependencies]
-pagefind-bin = "==1.6.0"
-
 [feature.docs.tasks]
-docs = """
-ford --revision "$(cat VERSION)" --no-externalize - < docs/index.md &&
-python -m pagefind_bin --site docs/ford --keep-index-url
-"""
+docs = 'ford --revision "$(cat VERSION)" --no-externalize - < docs/index.md'
 
 [feature.lint.dependencies]
 fortitude-lint = "*"

@@ -331,7 +331,7 @@ css                 = "docs/ford.css"
 html_template_dir   = ["docs/templates"]
 md_extensions       = ["markdown.extensions.toc"]
 incl_src            = false
-search              = false
+search              = true
 sort                = "alpha"
 favicon             = "logo/logo.png"
 

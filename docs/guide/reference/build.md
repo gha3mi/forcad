@@ -36,12 +36,10 @@ The compiler must support the requested precision.
 
 ## Generate documentation locally
 
-Run `pixi run docs` from the checkout root. Open `docs/ford/index.html` to read the handbook and public API reference. The [guide and API index](../../search.html) works directly from disk. FORD accepts LaTeX in the guide text and Fortran comments. The browser loads MathJax for equations and Bootstrap for API navigation from a CDN.
-
-To use full-text search locally, serve the built site from the checkout root. Open <http://127.0.0.1:8000/> in your browser. The server uses only the local machine.
+Run `pixi run docs` from the checkout root. FORD generates the handbook, public API reference and their search index in `docs/ford`. Open `docs/ford/index.html` or serve the site locally:
 
 ```sh
 pixi run -e docs python -m http.server 8000 --bind 127.0.0.1 --directory docs/ford
 ```
 
-The search index is generated locally by [Pagefind](https://pagefind.app/). Its [license](pagefind-license.txt) is included with the handbook.
+Open <http://127.0.0.1:8000/>, enter a term in **Search docs**, and press Enter. The browser loads Lunr for search, MathJax for equations and Bootstrap for API navigation from a CDN. You can also browse [all guides](../index.html) and the [public API](api.html) directly from disk.

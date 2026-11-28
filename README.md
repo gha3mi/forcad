@@ -81,7 +81,7 @@ Pixi manages the build tools. fpm resolves the [core](fpm.toml) and [Studio](fpm
 | ForCAD Studio | [Qt 6](https://www.qt.io/), [qt-fortran](https://github.com/jacobwilliams/qt-fortran), a C++ compiler, pkg-config, and Python for the Qt build helper |
 | Optional AI Assistant | Codex CLI, OpenCode CLI, Claude Code CLI, or Ollama. See [agent roles and skills](docs/guide/assistant/roles-and-skills.md). |
 | Tests and examples | [forunittest](https://github.com/gha3mi/forunittest) with [FACE](https://github.com/szaghi/FACE) for test output. Examples use [forimage](https://github.com/gha3mi/forimage), [forcolormap](https://github.com/vmagnin/forcolormap), and [fortime](https://github.com/gha3mi/fortime). fordebug also uses fortime. |
-| Documentation and lint | [FORD](https://forddocs.readthedocs.io/), [Pagefind](https://pagefind.app/), and [Fortitude](https://fortitude.readthedocs.io/) |
+| Documentation and lint | [FORD](https://forddocs.readthedocs.io/) and [Fortitude](https://fortitude.readthedocs.io/) |
 
 From the checkout, `pixi run -e gnu test` runs the core tests and `pixi run docs` builds the handbook. [Compiler environments](docs/guide/reference/build.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/gha3mi/forcad/issues)
 

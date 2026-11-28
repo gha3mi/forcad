@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if page_url == output_dir / 'search.html' %}
+  <meta http-equiv="Content-Security-Policy" content="script-src-attr 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'">
+  {% endif %}
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="{{ (summary or 'NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.') | striptags | e }}">
   <title>{% block title %}ForCAD documentation{% endblock %}</title>
-  <link rel="stylesheet" href="{{ project_url }}/pagefind/pagefind-component-ui.css">
-  <script type="module" src="{{ project_url }}/pagefind/pagefind-component-ui.js"></script>
   <link rel="icon" href="{{ project_url }}/favicon.png">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
           integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
@@ -35,11 +36,11 @@
         <a href="{{ project_url }}/page/how-to/index.html"{% if studio %} aria-current="{{ 'page' if route == 'page/how-to/index.html' else 'location' }}"{% endif %}>ForCAD Studio</a>
         <a href="{{ project_url }}/page/reference/index.html"{% if reference %} aria-current="{{ 'page' if route == 'page/reference/index.html' else 'location' }}"{% endif %}>Reference</a>
       </nav>
-      <div class="doc-search">
-        <pagefind-config bundle-path="./"></pagefind-config>
-        <pagefind-searchbox placeholder="Search docs"></pagefind-searchbox>
-        <a class="browse-index" href="{{ project_url }}/search.html">Guide and API index</a>
-      </div>
+      {% if search %}
+      <form class="doc-search" action="{{ project_url }}/search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      {% endif %}
       <label class="doc-theme" title="Theme for this page">
         <span>Theme</span>
         <select id="doc-theme">
@@ -50,7 +51,7 @@
       </label>
     </div>
   </header>
-  <main id="main-content" class="container" tabindex="-1" data-pagefind-body>
+  <main id="main-content" class="container" tabindex="-1">
     {% set content %}{% block body %}{% endblock %}{% endset %}
     {% set rendered = namespace(html=content) %}
     {# FORD's interface sidebar names the binding, while the page anchors its procedure. #}
