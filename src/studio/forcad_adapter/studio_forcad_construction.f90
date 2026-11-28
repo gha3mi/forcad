@@ -11,7 +11,7 @@ module studio_forcad_construction
     character(len=7), parameter :: construction_names(4)=[character(len=7)::'Extrude','Revolve','Sweep','Loft']
     character(len=7), parameter :: construction_actions(4)=[character(len=7)::'extrude','revolve','sweep','loft']
     integer, parameter :: extrude_operation=1,revolve_operation=2,sweep_operation=3,loft_operation=4
-    real(rk), parameter :: radians_per_degree=acos(-1._rk)/180._rk
+    real(rk), parameter :: radians_per_degree=acos(-1.0_rk)/180.0_rk
 contains
     subroutine stage_studio_construction(operation,profiles,object,error,vector,axis_point,angle_degrees,spine,degree)
         integer, intent(in) :: operation
@@ -49,23 +49,23 @@ contains
             if(size(profiles)/=1)return
         end if
 
-        origin=0._rk
-        direction=0._rk
-        angle=0._rk
+        origin=0.0_rk
+        direction=0.0_rk
+        angle=0.0_rk
         select case(operation)
         case(extrude_operation,revolve_operation)
             error='Enter a finite, nonzero '//merge('displacement.','axis vector. ',operation==extrude_operation)
             if(.not.present(vector))return
-            if(.not.all(ieee_is_finite(vector)).or.all(vector==0._rk))return
+            if(.not.all(ieee_is_finite(vector)).or.all(vector==0.0_rk))return
             direction=vector
             if(operation==revolve_operation)then
                 error='Enter a finite axis point and a signed angle up to 360 degrees.'
                 if(.not.present(axis_point).or..not.present(angle_degrees))return
                 if(.not.all(ieee_is_finite(axis_point)).or..not.ieee_is_finite(angle_degrees))return
-                if(angle_degrees==0._rk.or.abs(angle_degrees)>360._rk)return
+                if(angle_degrees==0.0_rk.or.abs(angle_degrees)>360.0_rk)return
                 origin=axis_point
                 angle=angle_degrees*radians_per_degree
-                if(angle==0._rk)return
+                if(angle==0.0_rk)return
             end if
         case(sweep_operation)
             error='Choose a valid curve as the sweep path.'

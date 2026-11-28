@@ -9,7 +9,7 @@ module studio_viewport_primitives
     public :: volume_face_front, projected_face_light, nearest_curve_parameter, screen_triangle, screen_triangle_nearest
     public :: pick_sample_grid
 
-    real(dp), parameter :: pick_radius=17._dp
+    real(dp), parameter :: pick_radius=17.0_dp
 
     type :: screen_quad
         integer :: vertices(4), face, object
@@ -52,7 +52,7 @@ contains
     subroutine draw_dot(painter,center,radius)
         type(QPainter), intent(inout) :: painter
         real(dp), intent(in) :: center(2),radius
-        call painter%drawEllipse(center(1)-radius,center(2)-radius,2._dp*radius,2._dp*radius)
+        call painter%drawEllipse(center(1)-radius,center(2)-radius,2.0_dp*radius,2.0_dp*radius)
     end subroutine draw_dot
 
     subroutine paint_tensor_lines(painter,projected,counts,axes,line_limit,boundary_only,visible_faces)
@@ -141,7 +141,7 @@ contains
         b=points(:,base+stride(second))-points(:,base)
         c=points(:,base+inward)-points(:,base)
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        front=normal(3)*dot_product(normal,c)<0._dp
+        front=normal(3)*dot_product(normal,c)<0.0_dp
     end function volume_face_front
 
     pure real(dp) function projected_face_light(points,vertices,scale) result(light)
@@ -154,8 +154,8 @@ contains
         a(:2)=a(:2)/scale; b(:2)=b(:2)/scale
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
         length=norm2(normal)
-        light=0._dp
-        if(length>tiny(1._dp))light=abs(dot_product(normal/length,[-.35_dp,-.45_dp,.82_dp]))
+        light=0.0_dp
+        if(length>tiny(1.0_dp))light=abs(dot_product(normal/length,[-0.35_dp,-0.45_dp,0.82_dp]))
     end function projected_face_light
 
     subroutine nearest_curve_parameter(projected,click,u,hit,distance_squared,view_depth)
@@ -167,9 +167,9 @@ contains
         integer :: segment
 
         nearest=pick_radius**2
-        nearest_depth=-huge(1._dp)
+        nearest_depth=-huge(1.0_dp)
         hit=.false.
-        u=0._dp
+        u=0.0_dp
         if(size(projected,2)==1)then
             nearest=sum((click-projected(:2,1))**2)
             nearest_depth=projected(3,1)
@@ -179,11 +179,11 @@ contains
             delta=projected(:2,segment+1)-projected(:2,segment)
             length_squared=sum(delta**2)
             offset=click-projected(:2,segment)
-            fraction=0._dp
-            if(length_squared>=1.e-8_dp)fraction=max(0._dp,min(1._dp,dot_product(offset,delta)/length_squared))
+            fraction=0.0_dp
+            if(length_squared>=1.0e-8_dp)fraction=max(0.0_dp,min(1.0_dp,dot_product(offset,delta)/length_squared))
             distance=sum((offset-fraction*delta)**2)
             if (distance>nearest) cycle
-            depth=(1._dp-fraction)*projected(3,segment)+fraction*projected(3,segment+1)
+            depth=(1.0_dp-fraction)*projected(3,segment)+fraction*projected(3,segment+1)
             if (distance==nearest.and.depth<=nearest_depth) cycle
             nearest=distance; nearest_depth=depth
             u=(real(segment-1,dp)+fraction)/real(size(projected,2)-1,dp)
@@ -202,11 +202,11 @@ contains
         edge2=vertices(:,3)-vertices(:,1)
         relative=click-vertices(:,1)
         determinant=edge1(1)*edge2(2)-edge1(2)*edge2(1)
-        if (abs(determinant)<1.e-6_dp) return
+        if (abs(determinant)<1.0e-6_dp) return
         weight(2)=(relative(1)*edge2(2)-relative(2)*edge2(1))/determinant
         weight(3)=(edge1(1)*relative(2)-edge1(2)*relative(1))/determinant
-        weight(1)=1._dp-weight(2)-weight(3)
-        hit=all(weight>=-1.e-8_dp)
+        weight(1)=1.0_dp-weight(2)-weight(3)
+        hit=all(weight>=-1.0e-8_dp)
     end function screen_triangle
 
     subroutine screen_triangle_nearest(vertices,click,limit,weight,distance)
@@ -215,11 +215,11 @@ contains
         real(dp) :: edge(2),offset(2),length,fraction,d,radius
         integer :: i,j
 
-        distance=huge(1._dp)
+        distance=huge(1.0_dp)
         radius=sqrt(limit)
         if(any(click<minval(vertices,dim=2)-radius).or.any(click>maxval(vertices,dim=2)+radius))return
         if(screen_triangle(vertices,click,weight))then
-            distance=0._dp
+            distance=0.0_dp
             return
         end if
         do i=1,3
@@ -227,13 +227,13 @@ contains
             offset=click-vertices(:,i)
             edge=vertices(:,j)-vertices(:,i)
             length=sum(edge**2)
-            fraction=0._dp
-            if(length>=1.e-8_dp)fraction=max(0._dp,min(1._dp,dot_product(offset,edge)/length))
+            fraction=0.0_dp
+            if(length>=1.0e-8_dp)fraction=max(0.0_dp,min(1.0_dp,dot_product(offset,edge)/length))
             d=sum((offset-fraction*edge)**2)
             if(d>limit.or.d>=distance)cycle
             distance=d
-            weight=0._dp
-            weight(i)=1._dp-fraction
+            weight=0.0_dp
+            weight(i)=1.0_dp-fraction
             weight(j)=fraction
         end do
     end subroutine screen_triangle_nearest
@@ -248,8 +248,8 @@ contains
         real(dp) :: depth,best_depth,weight(3),local_u(4),local_v(4),distance,nearest
 
         hit=.false.
-        uv=0._dp
-        best_depth=-huge(1._dp)
+        uv=0.0_dp
+        best_depth=-huge(1.0_dp)
         do j=1,nv-1
             local_v=real([j-1,j-1,j,j],dp)/real(nv-1,dp)
             do i=1,nu-1

@@ -37,9 +37,27 @@ contains
         if(nrows==0)return
 
         error=insufficient_memory
-        allocate(rows(nrows+1),indices(size(columns)),coefficients(size(values)),forest(ncontrols),active(ncontrols), &
-                 row_column(nrows),row_next(nrows),control_next(ncontrols),scales(size(delta,2)), &
-                 remaining(size(delta,2)),balance(size(delta,2)),stat=status)
+        allocate(rows(nrows+1),stat=status)
+        if(status/=0)return
+        allocate(indices(size(columns)),stat=status)
+        if(status/=0)return
+        allocate(coefficients(size(values)),stat=status)
+        if(status/=0)return
+        allocate(forest(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(active(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(row_column(nrows),stat=status)
+        if(status/=0)return
+        allocate(row_next(nrows),stat=status)
+        if(status/=0)return
+        allocate(control_next(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(scales(size(delta,2)),stat=status)
+        if(status/=0)return
+        allocate(remaining(size(delta,2)),stat=status)
+        if(status/=0)return
+        allocate(balance(size(delta,2)),stat=status)
         if(status/=0)return
         if(.not.coalesce_constraints(rowptr,columns,values,ncontrols,rows,indices,coefficients))return
         forest=[(i,i=1,ncontrols)]
@@ -58,7 +76,11 @@ contains
         end do
         call disjoint_set_map(forest,component,active=active)
         group=max(0,maxval(component))
-        allocate(first_row(group),first_control(group),driven(group),stat=status)
+        allocate(first_row(group),stat=status)
+        if(status/=0)return
+        allocate(first_control(group),stat=status)
+        if(status/=0)return
+        allocate(driven(group),stat=status)
         if(status/=0)return
         first_row=0
         first_control=0
@@ -72,13 +94,13 @@ contains
         do i=nrows,1,-1
             first=row_column(i)
             if(first==0)then
-                scales=0._rk
+                scales=0.0_rk
                 do k=rows(i),rows(i+1)-1
                     scales=max(scales,abs(delta(indices(k),:)))
                 end do
-                scales=merge(scales,1._rk,scales>0._rk)
-                remaining=0._rk
-                balance=0._rk
+                scales=merge(scales,1.0_rk,scales>0.0_rk)
+                remaining=0.0_rk
+                balance=0.0_rk
                 do k=rows(i),rows(i+1)-1
                     remaining=remaining+coefficients(k)*(delta(indices(k),:)/scales)
                     balance=balance+abs(coefficients(k))*(abs(delta(indices(k),:))/scales)
@@ -96,7 +118,7 @@ contains
             do k=rows(i),rows(i+1)-1
                 column=indices(k)
                 if(.not.pinned(column))cycle
-                driven(group)=any(delta(column,:)/=0._rk)
+                driven(group)=any(delta(column,:)/=0.0_rk)
                 if(driven(group))exit
             end do
         end do
@@ -120,7 +142,13 @@ contains
         real(rk) :: largest,value
 
         ready=.false.
-        allocate(slots(ncontrols),terms(ncontrols),sums(ncontrols),magnitudes(ncontrols),stat=status)
+        allocate(slots(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(terms(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(sums(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(magnitudes(ncontrols),stat=status)
         if(status/=0)return
         slots=0
         out=1
@@ -130,10 +158,10 @@ contains
             hi=rowptr(i+1)-1
             largest=maxval(abs(values(lo:hi)))
             n=0
-            if(largest>0._rk)then
+            if(largest>0.0_rk)then
                 do k=lo,hi
                     column=columns(k)
-                    if(values(k)==0._rk)cycle
+                    if(values(k)==0.0_rk)cycle
                     value=values(k)/largest
                     position=slots(column)
                     if(position==0)then
@@ -141,14 +169,14 @@ contains
                         position=n
                         slots(column)=position
                         terms(position)=column
-                        sums(position)=0._rk
-                        magnitudes(position)=0._rk
+                        sums(position)=0.0_rk
+                        magnitudes(position)=0.0_rk
                     end if
                     sums(position)=sums(position)+value
                     magnitudes(position)=magnitudes(position)+abs(value)
                 end do
             end if
-            largest=0._rk
+            largest=0.0_rk
             do k=1,n
                 slots(terms(k))=0
                 if(abs(sums(k))<=equation_tolerance(hi-lo+1)*magnitudes(k))cycle
@@ -177,10 +205,18 @@ contains
         nrows=chain_length(row_head,row_next)
         ncontrols=chain_length(control_head,control_next)
         nrhs=size(delta,2)
-        required=6._rk*real(nrows,rk)*real(ncontrols,rk)+4._rk*max(nrows,ncontrols)*real(nrhs,rk)
+        required=6.0_rk*real(nrows,rk)*real(ncontrols,rk)+4.0_rk*max(nrows,ncontrols)*real(nrhs,rk)
         error=insufficient_memory
-        if(required>real(working_memory_budget(),rk)/(storage_size(0._rk)/8))return
-        allocate(local(size(pinned)),members(ncontrols),matrix(nrows,ncontrols),rhs(nrows,nrhs),scales(nrhs),stat=status)
+        if(required>real(working_memory_budget(),rk)/(storage_size(0.0_rk)/8))return
+        allocate(local(size(pinned)),stat=status)
+        if(status/=0)return
+        allocate(members(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(matrix(nrows,ncontrols),stat=status)
+        if(status/=0)return
+        allocate(rhs(nrows,nrhs),stat=status)
+        if(status/=0)return
+        allocate(scales(nrhs),stat=status)
         if(status/=0)return
         column=control_head
         do j=1,ncontrols
@@ -189,7 +225,7 @@ contains
             column=control_next(column)
         end do
 
-        scales=0._rk
+        scales=0.0_rk
         row=row_head
         do while(row/=0)
             do k=rows(row),rows(row+1)-1
@@ -198,9 +234,9 @@ contains
             end do
             row=row_next(row)
         end do
-        scales=merge(scales,1._rk,scales>0._rk)
-        matrix=0._rk
-        rhs=0._rk
+        scales=merge(scales,1.0_rk,scales>0.0_rk)
+        matrix=0.0_rk
+        rhs=0.0_rk
         row=row_head
         do j=1,nrows
             do k=rows(row),rows(row+1)-1
@@ -219,7 +255,7 @@ contains
         residual=matmul(matrix,correction)-rhs
         balance=matmul(abs(matrix),abs(correction))
         if(.not.all(ieee_is_finite(residual)).or..not.all(ieee_is_finite(balance)))return
-        if(any(abs(residual)>tolerance*max(1._rk,abs(rhs),balance)))return
+        if(any(abs(residual)>tolerance*max(1.0_rk,abs(rhs),balance)))return
         correction=correction*spread(scales,1,ncontrols)
         if(.not.all(ieee_is_finite(correction)))return
         delta(members,:)=correction
@@ -237,7 +273,9 @@ contains
         solved=.false.
         nrows=size(matrix,1)
         ncontrols=size(matrix,2)
-        allocate(basis(ncontrols,min(nrows,ncontrols)),row(ncontrols),stat=status)
+        allocate(basis(ncontrols,min(nrows,ncontrols)),stat=status)
+        if(status/=0)return
+        allocate(row(ncontrols),stat=status)
         if(status/=0)return
         threshold=tolerance*maxval(abs(matrix))
         rank=0
@@ -255,7 +293,7 @@ contains
             if(rank==ncontrols)exit
         end do
         if(rank==0)then
-            allocate(correction(ncontrols,size(rhs,2)),source=0._rk,stat=status)
+            allocate(correction(ncontrols,size(rhs,2)),source=0.0_rk,stat=status)
             solved=status==0
             return
         end if
@@ -281,6 +319,6 @@ contains
     pure real(rk) function equation_tolerance(extent) result(tolerance)
         integer, intent(in) :: extent
 
-        tolerance=min(sqrt(epsilon(1._rk)),256._rk*max(1,extent)*epsilon(1._rk))
+        tolerance=min(sqrt(epsilon(1.0_rk)),256.0_rk*max(1,extent)*epsilon(1.0_rk))
     end function equation_tolerance
 end module studio_forcad_constraint_edit

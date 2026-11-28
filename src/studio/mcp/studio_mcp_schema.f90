@@ -592,6 +592,8 @@ contains
             if(value%isString())valid=valid_string(value%toString(),schema)
         case('boolean')
             valid=value%isBool()
+        case default
+            valid=.false.
         end select
     end function matches_schema
 

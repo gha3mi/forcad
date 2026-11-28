@@ -162,8 +162,8 @@ contains
         if(.not.valid_unit_id(units_id).or..not.valid_unit_id(display_unit))return
         counts=[(single_patch_count(kind,catalog=catalog),kind=1,3)]
         selection=[(active_patch_id(kind,catalog=catalog),kind=1,3)]
-        write(unit,iostat=status)signature,version,endian_marker,storage_size(0),storage_size(0._rk), &
-            storage_size(0._c_double),units_id,display_unit,templates,counts,selection,count_multipatches(collection)
+        write(unit,iostat=status)signature,version,endian_marker,storage_size(0),storage_size(0.0_rk), &
+            storage_size(0.0_c_double),units_id,display_unit,templates,counts,selection,count_multipatches(collection)
         if(status/=0)return
         do kind=1,3
             do variant=1,counts(kind)
@@ -280,7 +280,7 @@ contains
         if(header/=signature)return
         error='This ForCAD Studio project version or numeric encoding is unsupported.'
         if(file_version/=version.or.endian/=endian_marker)return
-        if(integer_bits/=storage_size(0).or.kernel_bits/=storage_size(0._rk).or.ui_bits/=storage_size(0._c_double))return
+        if(integer_bits/=storage_size(0).or.kernel_bits/=storage_size(0.0_rk).or.ui_bits/=storage_size(0.0_c_double))return
         error='The project file is incomplete or contains invalid document data.'
         read(unit,iostat=status)units_id,display_unit,templates,counts,selection,groups
         if(status/=0)return

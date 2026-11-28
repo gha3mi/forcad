@@ -12,7 +12,7 @@ module studio_document_tabs
     type :: studio_document_view_t
         type(selection_set_t) :: selection,isolation
         type(qt_string),allocatable :: isolated_meshes(:)
-        real(dp) :: camera(5)=0._dp,domain(5)=0._dp,probe(3)=0._dp,section_fraction=.5_dp
+        real(dp) :: camera(5)=0.0_dp,domain(5)=0.0_dp,probe(3)=0.0_dp,section_fraction=0.5_dp
         integer :: ribbon=0,rank=2,axis=1,mesh_display(4)=0,feature(4)=0
         logical :: mesh_only=.false.,mesh_pick=.false.,mesh_shaded=.true.,physical_knots=.false.,derivative=.false.
     end type studio_document_view_t

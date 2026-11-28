@@ -114,7 +114,7 @@ contains
         else
             nodes=sum([(size(mesh%parts(i)%points,1),i=1,size(mesh%parts))])
             elements=sum(cell_counts)
-            allocate(points(nodes,3),source=0._rk)
+            allocate(points(nodes,3),source=0.0_rk)
             allocate(cells(elements,width))
             node_offset=0
             element_offset=0

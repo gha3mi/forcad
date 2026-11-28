@@ -126,7 +126,7 @@ contains
         real(rk), intent(out) :: bound
 
         applied=steps
-        bound=0._rk
+        bound=0.0_rk
         valid=.false.
         select type (geometry)
         type is(nurbs_curve)

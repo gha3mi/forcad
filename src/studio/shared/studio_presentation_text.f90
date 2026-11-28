@@ -35,16 +35,16 @@ contains
         real(c_double) :: decoded
         integer :: status,exponent,last
 
-        if (value==0._c_double) then
+        if (value==0.0_c_double) then
             text='0'
             return
         end if
-        if (abs(value)>=1.e98_c_double.or.abs(value)<1.e-96_c_double) then
+        if (abs(value)>=1.0e98_c_double.or.abs(value)<1.0e-96_c_double) then
             write(buffer,'(es30.16e3)') value
         else
             write(buffer,'(g0.12)') value
             read(buffer,*,iostat=status,decimal='point') decoded
-            if (status/=0) decoded=0._c_double
+            if (status/=0) decoded=0.0_c_double
             if (decoded/=value) write(buffer,'(g0.17)') value
         end if
         text=trim(adjustl(buffer))

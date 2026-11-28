@@ -17,9 +17,9 @@ module studio_viewport_geometry
     public :: paint_viewport_geometry
 
     integer,parameter :: first_triangle(3)=[1,2,3],second_triangle(3)=[1,3,4]
-    real(dp),parameter :: edge_ink(3)=[47._dp,66._dp,80._dp],selection_ink(3)=[130._dp,235._dp,255._dp]
-    real(dp),parameter :: hover_ink(3)=[196._dp,230._dp,244._dp]
-    real(dp),parameter :: mesh_ink(3)=[205._dp,164._dp,103._dp]
+    real(dp),parameter :: edge_ink(3)=[47.0_dp,66.0_dp,80.0_dp],selection_ink(3)=[130.0_dp,235.0_dp,255.0_dp]
+    real(dp),parameter :: hover_ink(3)=[196.0_dp,230.0_dp,244.0_dp]
+    real(dp),parameter :: mesh_ink(3)=[205.0_dp,164.0_dp,103.0_dp]
     integer,parameter :: shared_mesh_opacity(*)=[180,233,249,253]
     integer,parameter :: dense_preview_patches=1024
     integer,parameter :: parallel_face_count=256,parallel_pixel_count=150000
@@ -81,7 +81,7 @@ contains
             do object=1,size(objects)
                 associate(patch=>objects(object))
                     if(s%mesh_section_axis>0.and.patch%kind==3.and..not.cad_fill(object))cycle
-                    call draw_patch_lines(painter,s,patch,0._dp,camera%scale,0)
+                    call draw_patch_lines(painter,s,patch,0.0_dp,camera%scale,0)
                 end associate
             end do
             do part=1,size(parts)
@@ -98,7 +98,7 @@ contains
         call viewport_geometry_bounds(objects,parts,[width,height],lower,upper)
         if(any(lower>=upper))return
         light=viewport_preview_raster(s)
-        mesh_spacing=merge(9._dp,4._dp,motion)
+        mesh_spacing=merge(9.0_dp,4.0_dp,motion)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
         capacity=0
         allocate(shading(6,size(objects)))
@@ -167,7 +167,7 @@ contains
         call buffer%initialize(upper(1)-lower(1),upper(2)-lower(2),lower(1),lower(2), &
             multisample=viewport_multisampling(s),pixel_step=pixel_step)
         if(.not.buffer%ready())return
-        bias=.85_dp/camera%scale
+        bias=0.85_dp/camera%scale
         translucent_faces=any(objects%opacity<255).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
         threads=1
         !$ threads=min(4,omp_get_max_threads())
@@ -187,7 +187,7 @@ contains
         if(s%mesh_shaded)call draw_sections(.false.)
         do object=1,size(objects)
             if(cad_fill(object).and.objects(object)%kind==1)then
-                call draw_patch_lines(painter,s,objects(object),0._dp,camera%scale,0,buffer)
+                call draw_patch_lines(painter,s,objects(object),0.0_dp,camera%scale,0,buffer)
             end if
         end do
         if(translucent_faces)then
@@ -278,7 +278,7 @@ contains
                     edge_uses(axis,node)=min(4_int8,edge_uses(axis,node)+1_int8)
                 end do
             end do
-            call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),mesh_ink,shared_mesh_opacity,.85_dp,bias)
+            call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),mesh_ink,shared_mesh_opacity,0.85_dp,bias)
             painted=.true.
         end function paint_shared_mesh_edges
 
@@ -356,16 +356,16 @@ contains
                 points=piece%points(:,quad%vertices)
             end associate
             if(light.and..not.(hovered.or.picked).and.quad%mesh_cell>0)then
-                if(maxval(maxval(points(:2,:),dim=2)-minval(points(:2,:),dim=2))<=3._dp*pixel_step)return
+                if(maxval(maxval(points(:2,:),dim=2)-minval(points(:2,:),dim=2))<=3.0_dp*pixel_step)return
             end if
             line_rgb=mesh_ink
-            thickness=.85_dp
+            thickness=0.85_dp
             if(hovered)then
                 line_rgb=hover_ink
                 thickness=1.5_dp
             end if
             if(picked)then
-                line_rgb=[252._dp,211._dp,255._dp]
+                line_rgb=[252.0_dp,211.0_dp,255.0_dp]
                 thickness=1.85_dp
             end if
             do step=1,4
@@ -391,15 +391,15 @@ contains
                             picked=cell_selected(part,poly%cell)
                             cell_hovered=all(s%canvas_gesture%viewport_mesh_hover==[piece%mesh,piece%part,poly%cell])
                             if(edges)then
-                                line_rgb=[208._dp,161._dp,100._dp]
-                                thickness=.85_dp
-                                if(poly%side==0)line_rgb=[103._dp,210._dp,205._dp]
+                                line_rgb=[208.0_dp,161.0_dp,100.0_dp]
+                                thickness=0.85_dp
+                                if(poly%side==0)line_rgb=[103.0_dp,210.0_dp,205.0_dp]
                                 if(cell_hovered)then
                                     line_rgb=hover_ink
                                     thickness=1.5_dp
                                 end if
                                 if(picked)then
-                                    line_rgb=[252._dp,211._dp,255._dp]
+                                    line_rgb=[252.0_dp,211.0_dp,255.0_dp]
                                     thickness=1.85_dp
                                 end if
                                 if(wireframe)call painter%setPen(QPen(QColor(nint(line_rgb(1)),nint(line_rgb(2)), &
@@ -500,7 +500,7 @@ contains
         integer :: i,side
 
         lo=real(canvas,dp)
-        hi=0._dp
+        hi=0.0_dp
         do i=1,size(objects)
             associate(patch=>objects(i))
                 if(patch%kind==3)then
@@ -518,8 +518,8 @@ contains
             lo=min(lo,minval(parts(i)%points(:2,:),dim=2))
             hi=max(hi,maxval(parts(i)%points(:2,:),dim=2))
         end do
-        lower=floor(min(real(canvas,dp),max(0._dp,lo-6._dp)))
-        upper=ceiling(min(real(canvas,dp),max(0._dp,hi+6._dp)))
+        lower=floor(min(real(canvas,dp),max(0.0_dp,lo-6.0_dp)))
+        upper=ceiling(min(real(canvas,dp),max(0.0_dp,hi+6.0_dp)))
     end subroutine viewport_geometry_bounds
 
     subroutine append_face(quads,used,points,counts,canvas,side,object,selected)
@@ -539,11 +539,11 @@ contains
                 base=i+(j-1)*width
                 vertices=base+[0,1,width+1,width]
                 x=points(1,vertices)
-                if(maxval(x)<0._dp.or.minval(x)>right)cycle
+                if(maxval(x)<0.0_dp.or.minval(x)>right)cycle
                 y=points(2,vertices)
-                if(maxval(y)<0._dp.or.minval(y)>bottom)cycle
+                if(maxval(y)<0.0_dp.or.minval(y)>bottom)cycle
                 used=used+1
-                quads(used)=screen_quad(vertices,side,object,.25_dp*sum(points(3,vertices)),selected)
+                quads(used)=screen_quad(vertices,side,object,0.25_dp*sum(points(3,vertices)),selected)
             end do
         end do
     end subroutine append_face
@@ -554,16 +554,16 @@ contains
         integer,intent(in) :: counts(2),side
         real(dp),intent(in) :: points(:,:),scale
         real(dp),allocatable :: rgb(:,:)
-        real(dp),parameter :: main_light(3)=[-.38_dp,-.45_dp,.808_dp],fill_light(3)=[.78_dp,.32_dp,.54_dp], &
-            halfway(3)=[-.204_dp,-.241_dp,.948_dp]
+        real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp], &
+            halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
         real(dp) :: base(3),a(3),b(3),normal(3),length,light,gloss,color(3)
         integer :: i,j,vertex,fa,fb,sa,sb,width
         logical :: selected,hovered
 
         width=counts(1)
         allocate(rgb(3,product(counts)))
-        base=[76._dp,128._dp,154._dp]
-        if(patch%kind==3)base=[108._dp,130._dp,155._dp]
+        base=[76.0_dp,128.0_dp,154.0_dp]
+        if(patch%kind==3)base=[108.0_dp,130.0_dp,155.0_dp]
         if(all(patch%rgb>=0))base=real(patch%rgb,dp)
         selected=feature_selected(patch,pick_face,side)
         hovered=all(s%canvas_gesture%viewport_hover==[patch%kind,patch%variant,pick_face,side]).and..not.selected
@@ -580,16 +580,16 @@ contains
                 b(:2)=b(:2)/scale
                 normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
                 length=norm2(normal)
-                if(length>tiny(1._dp))then
-                    normal=sign(1._dp,normal(3))*normal/length
+                if(length>tiny(1.0_dp))then
+                    normal=sign(1.0_dp,normal(3))*normal/length
                 else
-                    normal=[0._dp,0._dp,1._dp]
+                    normal=[0.0_dp,0.0_dp,1.0_dp]
                 end if
-                light=.56_dp+.40_dp*max(0._dp,dot_product(normal,main_light))+.13_dp*max(0._dp,dot_product(normal,fill_light))
-                gloss=24._dp*max(0._dp,dot_product(normal,halfway))**16
-                color=min(255._dp,light*base+gloss)
-                if(hovered)color=.88_dp*color+.12_dp*hover_ink
-                if(selected)color=.70_dp*color+.30_dp*selection_ink
+                light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
+                gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
+                color=min(255.0_dp,light*base+gloss)
+                if(hovered)color=0.88_dp*color+0.12_dp*hover_ink
+                if(selected)color=0.70_dp*color+0.30_dp*selection_ink
                 rgb(:,vertex)=color
             end do
         end do
@@ -608,19 +608,19 @@ contains
         logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3)
 
         hover=0
-        pen_ink=0._dp; pen_width=0._dp; pen_alpha=-1
+        pen_ink=0.0_dp; pen_width=0.0_dp; pen_alpha=-1
         if(all(s%canvas_gesture%viewport_hover(:2)==[patch%kind,patch%variant]))hover=s%canvas_gesture%viewport_hover(3:)
         selected=(patch%selection_marked.and.patch%feature==0).or.patch%group_member
         wireframe=s%viewport_style==viewport_wireframe.or.(patch%selected.and..not.s%layers(1))
         edges=s%viewport_style/=viewport_shaded.or.wireframe
         if(patch%kind==1)then
-            ink=[242._dp,195._dp,129._dp]
+            ink=[242.0_dp,195.0_dp,129.0_dp]
             if(all(patch%rgb>=0))ink=real(patch%rgb,dp)
             if(hover(1)>0)ink=hover_ink
             if(selected)ink=selection_ink
-            width=merge(3._dp,2.1_dp,selected)
+            width=merge(3.0_dp,2.1_dp,selected)
             if(patch%is_point)then
-                call draw_path(patch%points(:,:1),ink,patch%opacity,merge(8._dp,5._dp,selected))
+                call draw_path(patch%points(:,:1),ink,patch%opacity,merge(8.0_dp,5.0_dp,selected))
             else
                 call draw_path(patch%points,ink,patch%opacity,width)
             end if
@@ -649,8 +649,8 @@ contains
             end if
             ink=edge_ink
             alpha=180
-            width=.95_dp
-            if(wireframe)ink=[165._dp,203._dp,222._dp]
+            width=0.95_dp
+            if(wireframe)ink=[165.0_dp,203.0_dp,222.0_dp]
             if(prehighlight)then
                 ink=hover_ink; alpha=235; width=1.55_dp
             end if
@@ -669,7 +669,7 @@ contains
             step=corner_sample(patch%counts,patch%kind,vertex)
             ink=hover_ink
             if(emphasized)ink=selection_ink
-            call draw_path(patch%points(:,step:step),ink,255,merge(8._dp,6._dp,emphasized))
+            call draw_path(patch%points(:,step:step),ink,255,merge(8.0_dp,6.0_dp,emphasized))
         end do
     contains
         subroutine draw_path(points,rgb,opacity,thickness)
@@ -693,7 +693,7 @@ contains
                 if(n==1)then
                     call painter%setPen(QPen(style=Qt_NoPen))
                     call painter%setBrush(color)
-                    call draw_dot(painter,points(:2,1),.5_dp*thickness)
+                    call draw_dot(painter,points(:2,1),0.5_dp*thickness)
                 else
                     if(opacity/=pen_alpha.or.thickness/=pen_width.or.any(rgb/=pen_ink))then
                         call painter%setPen(QPen(color,thickness))
@@ -730,7 +730,7 @@ contains
         stride=[1,patch%counts(1),product(patch%counts(:2))]
         size=maxval(patch%points,dim=2)-minval(patch%points,dim=2)
         size(:2)=size(:2)/scale
-        tolerance=1.e-7_dp*maxval(size)
+        tolerance=1.0e-7_dp*maxval(size)
         do j=0,patch%counts(second)-1
             do i=0,patch%counts(first)-1
                 start=1+i*stride(first)+j*stride(second)
@@ -745,8 +745,8 @@ contains
                 b=patch%points(:,finish)-patch%points(:,finish-stride(axis))
                 a(:2)=a(:2)/scale; b(:2)=b(:2)/scale
                 length=norm2(a)*norm2(b)
-                if(length<=tiny(1._dp))cycle
-                if(dot_product(a,b)<.92_dp*length)then
+                if(length<=tiny(1.0_dp))cycle
+                if(dot_product(a,b)<0.92_dp*length)then
                     closed=.false.
                     return
                 end if

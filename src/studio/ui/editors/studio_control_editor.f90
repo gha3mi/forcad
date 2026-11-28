@@ -309,16 +309,16 @@ contains
         real(c_double) :: roundtrip
         integer :: status,last,exponent
 
-        if (value==0._c_double) then
+        if (value==0.0_c_double) then
             text='0'
             return
         end if
-        if (abs(value)>=1.e98_c_double.or.abs(value)<1.e-96_c_double) then
+        if (abs(value)>=1.0e98_c_double.or.abs(value)<1.0e-96_c_double) then
             write(buffer,'(es30.16e3)') value
         else
             write(buffer,'(g0.10)') value
             read(buffer,*,iostat=status,decimal='point') roundtrip
-            if (status/=0) roundtrip=0._c_double
+            if (status/=0) roundtrip=0.0_c_double
             if (roundtrip/=value) write(buffer,'(g0.17)') value
         end if
         text=trim(adjustl(buffer))
@@ -345,7 +345,7 @@ contains
         character(len=:), allocatable :: text
         integer :: comma,status
 
-        value=0._c_double
+        value=0.0_c_double
         valid=.false.
         text=trim(adjustl(input))
         if (len(text)==0.or.len(text)>128) return
@@ -377,7 +377,7 @@ contains
                     return
                 end if
                 if (column==weight_column) then
-                    if (value<=0._c_double) then
+                    if (value<=0.0_c_double) then
                         call mark_invalid(editor,row-1,column,'Enter a weight greater than zero.')
                         return
                     end if
@@ -603,7 +603,7 @@ contains
             if(editor%shared%smooth_joins.and.editor%apply%isEnabled())call invalidate_control_preview(editor)
             if (row==editor%invalid_row.and.column==editor%invalid_column) then
                 if (.not.decimal_value(editor,item%text(),value)) return
-                if (column==weight_column.and.value<=0._c_double) return
+                if (column==weight_column.and.value<=0.0_c_double) return
                 call clear_error(editor)
             else
                 editor%updating_feedback=.true.

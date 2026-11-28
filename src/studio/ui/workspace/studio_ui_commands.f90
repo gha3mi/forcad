@@ -92,6 +92,8 @@ contains
                     color_command,translucent_command,export_iges_command,export_vtk_command)
                     call s%status%showMessage('Select one active item for this edit',3500)
                     return
+                case default
+                    continue
                 end select
             end if
         end if
@@ -352,12 +354,12 @@ contains
         case(isometric_view_command,front_view_command,top_view_command,back_view_command,bottom_view_command,left_view_command,right_view_command)
             i=findloc(camera_commands,command,dim=1)
             call set_viewport_orientation(s,i)
-            s%zoom=1._dp
-            s%pan_x=0._dp; s%pan_y=0._dp
+            s%zoom=1.0_dp
+            s%pan_x=0.0_dp; s%pan_y=0.0_dp
             call frame_workspace_scene(s)
             call s%status%showMessage(trim(camera_names(i)),2500)
         case(fit_scene_command)
-            s%zoom=1._dp; s%pan_x=0._dp; s%pan_y=0._dp
+            s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
             call frame_workspace_scene(s)
             call s%status%showMessage('Scene fitted',2500)
         case(fit_around_panels_command)
@@ -429,9 +431,9 @@ contains
             call fit_framed_scene_in_clear_area(s)
             call s%status%showMessage('Selection fitted',2500)
         case(zoom_in_command)
-            call zoom_live_viewport(s,1._dp)
+            call zoom_live_viewport(s,1.0_dp)
         case(zoom_out_command)
-            call zoom_live_viewport(s,-1._dp)
+            call zoom_live_viewport(s,-1.0_dp)
         case(select_tool_command,orbit_tool_command)
             call cancel_area_drag(s)
             if(s%transform_mode>0)call on_transform_exit(s)
@@ -457,7 +459,7 @@ contains
         case(shaded_layer_command,wireframe_layer_command)
             s%layers(command-shaded_layer_command+1)=.not.s%layers(command-shaded_layer_command+1)
         case(reset_probe_command)
-            s%u=.35_dp; s%v=.70_dp; s%w=.45_dp
+            s%u=0.35_dp; s%v=0.70_dp; s%w=0.45_dp
             call s%status%showMessage('Selection coordinates reset',2500)
         case(control_net_layer_command)
             s%layers(3)=.not.s%layers(3)
@@ -506,7 +508,7 @@ contains
             if(i>0)then
                 call rebuild_project_tree(s)
                 call select_entity(s,i)
-                s%zoom=1._dp; s%pan_x=0._dp; s%pan_y=0._dp
+                s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
                 call frame_workspace_scene(s)
                 call s%surface%update()
                 call s%status%showMessage('Added '//single_patch_name(i,active_patch_id(i,catalog=s%document%patches),catalog=s%document%patches),5000)
@@ -640,7 +642,7 @@ contains
             call reset_domain_view(s)
             return
         case(domain_zoom_out_command,domain_zoom_in_command)
-            call zoom_domain_view(s,merge(1.2_dp,1._dp/1.2_dp,command==domain_zoom_in_command))
+            call zoom_domain_view(s,merge(1.2_dp,1.0_dp/1.2_dp,command==domain_zoom_in_command))
             return
         case(toggle_inspector_command)
             if(s%canvas_only.or..not.s%panels(8)%isVisible())then
@@ -814,6 +816,8 @@ contains
             else
                 call leave_viewport_focus(s)
             end if
+        case default
+            return
         end select
         call sync_assistant_layout(s)
         call sync_controls(s)

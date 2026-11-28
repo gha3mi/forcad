@@ -61,7 +61,7 @@ module studio_workspace_widgets
         integer :: rank=0,assembly_id=0
         integer(int64) :: document_revision=-1_int64
         integer, allocatable :: members(:),cells(:,:)
-        real(c_double) :: target_size=0._c_double
+        real(c_double) :: target_size=0.0_c_double
         logical :: per_patch=.false.,conforming=.false.,synchronize=.true.
         integer(int64), allocatable :: preview_revisions(:)
     end type mesh_sizing_t

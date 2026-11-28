@@ -13,7 +13,7 @@ module studio_knot_interaction
     public :: handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     public :: knot_edit_in_progress
 
-    real(dp), parameter :: pick_radius=8._dp, drag_distance=3._dp
+    real(dp), parameter :: pick_radius=8.0_dp, drag_distance=3.0_dp
 
     abstract interface
         subroutine edit_report(s,value,operation,error,changed)
@@ -50,9 +50,9 @@ module studio_knot_interaction
 
     type :: knot_gesture
         real(dp), allocatable :: original(:)
-        real(dp) :: pointer_fraction=0._dp,knot_at_start=0._dp,preview=0._dp
-        real(dp) :: yaw=0._dp,pitch=0._dp
-        real(dp) :: zoom=1._dp,pan_x=0._dp,pan_y=0._dp
+        real(dp) :: pointer_fraction=0.0_dp,knot_at_start=0.0_dp,preview=0.0_dp
+        real(dp) :: yaw=0.0_dp,pitch=0.0_dp
+        real(dp) :: zoom=1.0_dp,pan_x=0.0_dp,pan_y=0.0_dp
         integer :: kind=0,axis=0,variant=0,width=0,height=0
         integer(int64) :: revision=-1_int64
         logical :: preview_visible=.false.
@@ -95,8 +95,8 @@ contains
         real(dp), intent(out) :: x,y
 
         valid=.false.
-        x=0._dp
-        y=0._dp
+        x=0.0_dp
+        y=0.0_dp
         if (associated(anchor_domain)) valid=anchor_domain(s,axis,value,x,y)
     end function domain_knot_anchor
 
@@ -122,7 +122,7 @@ contains
         integer :: row
 
         selected=.false.
-        value=0._dp
+        value=0.0_dp
         if (.not.knots_loaded(s)) return
         if (s%knot_table%isNull()) return
         row=s%knot_table%currentRow()+1
@@ -135,7 +135,7 @@ contains
         type(studio_t), intent(in), target :: s
         real(dp), intent(out) :: value
 
-        value=0._dp
+        value=0.0_dp
         visible=drag_matches(s).and.drag%preview_visible
         if (visible) value=drag%preview
     end function knot_drag_position
@@ -156,7 +156,7 @@ contains
         location%lower=s%live_scene%bounds(1,s%knot_axis)
         location%upper=s%live_scene%bounds(2,s%knot_axis)
         location%span=location%upper-location%lower
-        valid=ieee_is_finite(location%span).and.location%span>0._dp.and.location%pixels>0._dp
+        valid=ieee_is_finite(location%span).and.location%span>0.0_dp.and.location%pixels>0.0_dp
     end function pointer_location
 
     logical function nearest_knot(s,location,value) result(found)
@@ -168,7 +168,7 @@ contains
 
         nearest=0
         closest=pick_radius
-        value=0._dp
+        value=0.0_dp
         do i=1,size(s%live_knot_groups)
             if (s%live_knot_groups(i)<location%lower) cycle
             if (s%live_knot_groups(i)>location%upper) cycle
@@ -386,7 +386,7 @@ contains
                     call clear_drag(s)
                 else if (s%domain_knot_tool/=knot_select_tool) then
                     s%domain_knot_tool=knot_select_tool
-                    call report(s,0._dp,'Select knot tool','',.false.)
+                    call report(s,0.0_dp,'Select knot tool','',.false.)
                 else
                     return
                 end if

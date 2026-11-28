@@ -15,11 +15,11 @@ module studio_curved_volume_plan
     logical, parameter :: core_reversed(8)=[.false.,.true.,.true.,.true.,.true.,.false.,.false.,.false.]
 
     type :: curved_volume_level
-        real(rk) :: z=0._rk
-        real(rk) :: radius=0._rk
+        real(rk) :: z=0.0_rk
+        real(rk) :: radius=0.0_rk
         ! Radius of the middle quadratic control section for the span ending here.
         ! Zero uses the linear midpoint. The first level has no preceding span.
-        real(rk) :: control_radius=0._rk
+        real(rk) :: control_radius=0.0_rk
         ! An omitted mask builds the full disk. Otherwise build only these annular sectors.
         integer,allocatable :: sectors(:)
     end type curved_volume_level
@@ -42,11 +42,11 @@ contains
         error='Use finite coordinates and radii.'
         if(.not.all(ieee_is_finite([levels%z,levels%radius,levels%control_radius])))return
         error='Each axial radius must be positive and each control radius nonnegative.'
-        if(minval(levels%radius)<=0._rk.or.minval(levels%control_radius)<0._rk)return
+        if(minval(levels%radius)<=0.0_rk.or.minval(levels%control_radius)<0.0_rk)return
         error='Axial levels must be in strictly increasing Z order.'
         if(any(levels(2:)%z<=levels(:size(levels)-1)%z))return
         error='The first level has no preceding span, control radius, or sector selection.'
-        if(levels(1)%control_radius/=0._rk.or.allocated(levels(1)%sectors))return
+        if(levels(1)%control_radius/=0.0_rk.or.allocated(levels(1)%sectors))return
 
         layers=size(levels)-1
         allocate(slot(section_count,layers))
@@ -97,9 +97,9 @@ contains
 
         allocate(heights(3,layers),radii(3,layers))
         do level=1,layers
-            heights(:,level)=[levels(level)%z,.5_rk*(levels(level)%z+levels(level+1)%z),levels(level+1)%z]
+            heights(:,level)=[levels(level)%z,0.5_rk*(levels(level)%z+levels(level+1)%z),levels(level+1)%z]
             radii(:,level)=[levels(level)%radius,levels(level+1)%control_radius,levels(level+1)%radius]
-            if(radii(2,level)==0._rk)radii(2,level)=.5_rk*(radii(1,level)+radii(3,level))
+            if(radii(2,level)==0.0_rk)radii(2,level)=0.5_rk*(radii(1,level)+radii(3,level))
         end do
         call stage_curved_volume_patches(heights,radii,slot,proposed(:njoins),patches,error)
         if(len(error)>0)return

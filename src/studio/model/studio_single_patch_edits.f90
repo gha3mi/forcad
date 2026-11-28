@@ -25,7 +25,7 @@ contains
         points=transpose(real(controls%points,rk))
         weights=real(controls%weights,rk)
         if (.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(weights))) return
-        if (any(weights<=0._rk)) return
+        if (any(weights<=0.0_rk)) return
         points_changed=any(points/=old_points)
         weights_changed=any(weights/=old_weights)
         error=''
@@ -107,7 +107,7 @@ contains
         expected_degree=candidate%degree
         bounds=candidate%bounds
 
-        tol=0._rk
+        tol=0.0_rk
         if (reduce) then
             operation='degree reduction'
             error='The reduction cannot go below degree zero.'
@@ -131,7 +131,7 @@ contains
             return
         end if
         if (applied<1.or.applied>steps) return
-        if (.not.ieee_is_finite(bound).or.bound<0._rk.or.bound>tol) return
+        if (.not.ieee_is_finite(bound).or.bound<0.0_rk.or.bound>tol) return
         if (.not.ieee_is_finite(real(bound,c_double))) return
         if (.not.refresh_patch_metadata(candidate)) return
         expected_degree(axis)=expected_degree(axis)+merge(-applied,applied,reduce)
@@ -146,7 +146,7 @@ contains
     module procedure read_single_patch_bounds
         type(patch_entry) :: snapshot
 
-        bounds=0._rk
+        bounds=0.0_rk
         valid=copy_patch_snapshot(kind,variant,snapshot,catalog)
         if(valid)bounds=snapshot%bounds
     end procedure read_single_patch_bounds
@@ -195,7 +195,7 @@ contains
         associate(knots=>candidate%axes(axis)%knots)
             if(mapped)then
                 nearest=knots(minloc(abs(knots-value),dim=1))
-                if(abs(nearest-value)<=2._rk*max(spacing(nearest),spacing(value)))then
+                if(abs(nearest-value)<=2.0_rk*max(spacing(nearest),spacing(value)))then
                     if(nearest>candidate%bounds(1,axis).and.nearest<candidate%bounds(2,axis))value=nearest
                 end if
             end if
@@ -232,7 +232,7 @@ contains
         expected_degree=candidate%degree
         expected_degree(axis)=expected_degree(axis)+steps
         error='ForCAD rejected the degree elevation.'
-        if(.not.edit_native_degree(candidate%geometry,axis,steps,.false.,0._rk,applied,bound))return
+        if(.not.edit_native_degree(candidate%geometry,axis,steps,.false.,0.0_rk,applied,bound))return
         if(.not.refresh_patch_metadata(candidate))return
         if(applied/=steps.or.any(candidate%degree/=expected_degree))return
         error=''
@@ -269,7 +269,7 @@ contains
             expected_degree=old_degree+degree_steps
             if (degree_steps>0) then
                 error='ForCAD could not elevate degree along '//name//'.'
-                if (.not.edit_native_degree(candidate%geometry,direction,degree_steps,.false.,0._rk,applied,unused_bound)) return
+                if (.not.edit_native_degree(candidate%geometry,direction,degree_steps,.false.,0.0_rk,applied,unused_bound)) return
                 if (.not.refresh_patch_metadata(candidate)) return
                 if (applied/=degree_steps.or.candidate%degree(direction)/=expected_degree) return
             end if
@@ -380,7 +380,7 @@ contains
                 do part=1,divisions-1
                     fraction=real(part,rk)/real(divisions,rk)
                     n=n+1
-                    insertions(n)=(1._rk-fraction)*left+fraction*right
+                    insertions(n)=(1.0_rk-fraction)*left+fraction*right
                     if (.not.ieee_is_finite(insertions(n))) return
                     if (insertions(n)<=previous.or.insertions(n)>=right) return
                     previous=insertions(n)

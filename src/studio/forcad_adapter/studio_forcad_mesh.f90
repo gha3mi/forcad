@@ -276,9 +276,9 @@ contains
                 call boundary_index(parts(a)%samples,seam%side_a,.false.,.false.,[.false.,.false.],face_a)
                 call boundary_index(parts(b)%samples,seam%side_b,seam%reverse,seam%swap,seam%flip,face_b)
                 error='ForCAD mesh samples do not coincide across a planned join.'
-                scale=max(maxval(abs(parts(a)%points)),maxval(abs(parts(b)%points)),tiny(1._rk))
+                scale=max(maxval(abs(parts(a)%points)),maxval(abs(parts(b)%points)),tiny(1.0_rk))
                 delta=maxval(abs(parts(a)%points(face_a,:)-parts(b)%points(face_b,:)))
-                if(delta>512._rk*epsilon(1._rk)*scale)return
+                if(delta>512.0_rk*epsilon(1.0_rk)*scale)return
                 do i=1,size(face_a)
                     call disjoint_set_union(parent,node_offsets(a-1)+face_a(i),node_offsets(b-1)+face_b(i))
                 end do

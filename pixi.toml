@@ -68,7 +68,7 @@ docs = 'ford --revision "$(cat VERSION)" --no-externalize - < docs/index.md'
 fortitude-lint = "*"
 
 [feature.lint.tasks]
-lint = "fortitude check src/core test"
+lint = "fortitude check"
 
 [feature.studio.dependencies]
 python = ">=3.11"

@@ -51,8 +51,7 @@ contains
         end if
 
         status=2
-        select case(mode)
-        case('--mcp-stdio')
+        if(mode=='--mcp-stdio')then
             if(command_argument_count()==3.and.studio_argument(2)=='--session')then
                 session=studio_argument(3)
                 status=run_studio_mcp_stdio(session)
@@ -68,13 +67,13 @@ contains
             else
                 write(error_unit,'(a)') 'Usage: forcad-studio --mcp-stdio [--session DIRECTORY]'
             end if
-        case('--assistant-worker')
+        else
             if(command_argument_count()==2.or.command_argument_count()==3)then
                 role=studio_argument(3)
                 if(len(role)>0)ignored=unset_process_environment('FORCAD_MCP_SESSION'//c_null_char)
                 status=run_studio_assistant_worker(studio_argument(2),role)
             end if
-        end select
+        end if
         call app%delete()
         stop status,quiet=.true.
     end subroutine dispatch_studio_process_mode

@@ -86,7 +86,7 @@ contains
         case('scale')
             if(.not.only_fields(args,'|op|factors|pivot|unit|'))return
             if(.not.vector_arg(args,'factors',values))return
-            if(any(values==0._dp))then
+            if(any(values==0.0_dp))then
                 error='Scale factors must be nonzero.'
                 return
             end if
@@ -177,7 +177,7 @@ contains
         integer :: i,j
 
         valid=.false.
-        matrix=0._dp
+        matrix=0.0_dp
         if(args%valueType('matrix')/=QJsonValue_Array)return
         rows=args%arrayValue('matrix')
         if(rows%size()==3)then

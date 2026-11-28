@@ -5,7 +5,7 @@ module studio_display_sampling_policy
     private
     public :: display_sampling_error,display_sample_counts
 
-    real(dp),parameter :: target_error=.35_dp,refine_error=.44_dp,coarsen_error=.24_dp
+    real(dp),parameter :: target_error=0.35_dp,refine_error=0.44_dp,coarsen_error=0.24_dp
     integer,parameter :: curve_limit=1025,face_limit=257,display_budget=32768
 
 contains
@@ -16,7 +16,7 @@ contains
         real(dp) :: error(3)
         integer :: size_in_points,axis,face,first,second,stride(3)
 
-        error=0._dp
+        error=0.0_dp
         if(rank<1.or.rank>3.or.size(points,1)/=3.or.any(counts<1))return
         size_in_points=1
         do axis=1,3
@@ -65,12 +65,12 @@ contains
             offset=points(:,i+stride)-points(:,i)
             length=norm2(chord)
             if(.not.ieee_is_finite(length))cycle
-            if(length>tiny(1._dp))then
+            if(length>tiny(1.0_dp))then
                 direction=chord/length
-                depth=max(0._dp,min(length,dot_product(direction,offset)))
+                depth=max(0.0_dp,min(length,dot_product(direction,offset)))
                 offset=offset-depth*direction
             end if
-            deviation=.25_dp*norm2(offset)
+            deviation=0.25_dp*norm2(offset)
             if(ieee_is_finite(deviation))error=max(error,deviation)
         end do
     end subroutine measure_line
@@ -96,9 +96,9 @@ contains
                 normal=[tangent(2)*diagonal(3)-tangent(3)*diagonal(2), &
                     tangent(3)*diagonal(1)-tangent(1)*diagonal(3),tangent(1)*diagonal(2)-tangent(2)*diagonal(1)]
                 length=norm2(normal)
-                if(length<=tiny(1._dp))cycle
+                if(length<=tiny(1.0_dp))cycle
                 offset=points(:,node+stride(2))-points(:,node)
-                deviation=.25_dp*abs(dot_product(offset,normal/length))
+                deviation=0.25_dp*abs(dot_product(offset,normal/length))
                 if(ieee_is_finite(deviation))error=max(error,deviation)
             end do
         end do
@@ -108,9 +108,9 @@ contains
         real(dp),intent(in) :: vector(3)
         real(dp) :: direction(3),length
 
-        direction=0._dp
+        direction=0.0_dp
         length=norm2(vector)
-        if(ieee_is_finite(length).and.length>tiny(1._dp))direction=vector/length
+        if(ieee_is_finite(length).and.length>tiny(1.0_dp))direction=vector/length
     end function unit_vector
 
     pure function display_sample_counts(base,rank,error,scale,previous,max_points) result(counts)
@@ -122,15 +122,15 @@ contains
 
         counts=base
         if(rank<1.or.rank>3.or.any(base<1))return
-        if(.not.ieee_is_finite(scale).or.scale<=0._dp)return
+        if(.not.ieee_is_finite(scale).or.scale<=0.0_dp)return
         limit=merge(curve_limit,face_limit,rank==1)
         budget=real(display_budget,dp)
         if(present(max_points))budget=real(max(1,max_points),dp)
         budget=max(budget,display_point_count(base,rank))
-        pixels=0._dp
+        pixels=0.0_dp
         do axis=1,rank
             if(base(axis)<2.or..not.ieee_is_finite(error(axis)))cycle
-            pixels(axis)=max(0._dp,min(error(axis),huge(1._dp)/max(1._dp,scale)))*scale
+            pixels(axis)=max(0.0_dp,min(error(axis),huge(1.0_dp)/max(1.0_dp,scale)))*scale
         end do
 
         if(present(previous))then
@@ -179,7 +179,7 @@ contains
         select case(rank)
         case(1); points=u
         case(2); points=u*v
-        case default; points=2._dp*(u*v+u*w+v*w)
+        case default; points=2.0_dp*(u*v+u*w+v*w)
         end select
     end function display_point_count
 

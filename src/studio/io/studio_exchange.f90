@@ -112,10 +112,10 @@ contains
         error='The project model unit is unavailable.'
         if(.not.valid_unit_id(model_unit))return
         error='The IGES file contains an invalid model-space scale.'
-        if(.not.ieee_is_finite(file_scale).or.file_scale<=0._rk)return
+        if(.not.ieee_is_finite(file_scale).or.file_scale<=0.0_rk)return
 
         metres=file_unit_metres
-        if(metres==0._rk)then
+        if(metres==0.0_rk)then
             error='The IGES file does not identify its length units. Choose a source unit or keep its coordinates.'
             if(.not.present(source_unit))then
                 if(present(needs_source_unit))needs_source_unit=.true.
@@ -126,22 +126,22 @@ contains
                 error=''
                 return
             end if
-            metres=real(display_length(1._c_double,source_unit,unit_m),rk)
+            metres=real(display_length(1.0_c_double,source_unit,unit_m),rk)
         end if
 
         error='The IGES length conversion is outside the supported coordinate range.'
-        factor=metres*real(display_length(1._c_double,unit_m,model_unit),rk)
-        if(file_scale<1._rk)then
+        factor=metres*real(display_length(1.0_c_double,unit_m,model_unit),rk)
+        if(file_scale<1.0_rk)then
             if(factor>huge(factor)*file_scale)return
         end if
         factor=factor/file_scale
-        if(factor<=0._rk.or.exponent(factor)>maxexponent(conversion))return
+        if(factor<=0.0_rk.or.exponent(factor)>maxexponent(conversion))return
         if(exponent(factor)==maxexponent(conversion))then
             if(fraction(factor)>real(fraction(huge(conversion)),rk))return
         end if
         conversion=real(factor,c_double)
-        if(.not.ieee_is_finite(conversion).or.conversion<=0._c_double)return
-        if(conversion/=1._c_double)then
+        if(.not.ieee_is_finite(conversion).or.conversion<=0.0_c_double)return
+        if(conversion/=1.0_c_double)then
             transform%linear=conversion*transform%linear
             do i=1,size(geometries)
                 if(.not.transform_patch(geometries(i)%geometry,transform))return

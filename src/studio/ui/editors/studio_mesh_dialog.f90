@@ -30,7 +30,7 @@ module studio_mesh_dialog
         type(QPushButton) :: apply
         integer :: target_page=0,display_unit=0,method=-1
         logical :: generate_on_accept=.false.
-        real(c_double) :: estimated_size=0._c_double
+        real(c_double) :: estimated_size=0.0_c_double
         integer, allocatable :: counts(:,:)
         character(:), allocatable :: labels(:)
     end type mesh_size_editor
@@ -186,7 +186,7 @@ contains
                     synchronize=editor%synchronize%isChecked()
                 end if
             else
-                target_size=0._c_double
+                target_size=0.0_c_double
                 per_patch=allow_per_patch.and.index==1
                 do row=1,size(labels)
                     do axis=1,dimension
@@ -230,7 +230,7 @@ contains
         call editor%target%setPlaceholderText('Positive physical size')
         editor%validator=QRegularExpressionValidator(parameter_number_pattern,page)
         call editor%target%setValidator(editor%validator)
-        if(target_size>0._c_double)then
+        if(target_size>0.0_c_double)then
             call editor%target%setText(number_text(display_length(target_size,editor%document%model_unit,editor%display_unit)))
         end if
         estimate=QPushButton('Preview counts',page)
@@ -287,7 +287,7 @@ contains
         type is(mesh_size_editor)
             call clear_target_preview(editor)
             valid=parse_parameter_number(editor%validator,editor%target%text(),value)
-            if(.not.valid.or.value<=0._c_double)then
+            if(.not.valid.or.value<=0.0_c_double)then
                 call publish_window_status(editor%dialog,'Enter a positive target size.',warning=.true.,blocking=.true.)
                 call editor%target%setFocus()
                 return
@@ -356,7 +356,7 @@ contains
         available=editor%pages%currentIndex()/=editor%target_page.or.allocated(editor%counts)
         if(.not.available.and.editor%generate_on_accept)then
             available=parse_parameter_number(editor%validator,editor%target%text(),value)
-            available=available.and.value>0._c_double
+            available=available.and.value>0.0_c_double
         end if
         call editor%apply%setEnabled(available)
     end subroutine update_submit_state

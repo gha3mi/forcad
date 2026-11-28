@@ -10,8 +10,8 @@ module studio_live_plots
     public :: paint_live_basis
 
     integer, parameter :: key_limit=8
-    real(dp), parameter :: chart_text_size=10._dp, axis_title_size=10.5_dp
-    real(dp), parameter :: legend_swatch_start=13._dp, legend_swatch_end=36._dp, legend_label_offset=43._dp
+    real(dp), parameter :: chart_text_size=10.0_dp, axis_title_size=10.5_dp
+    real(dp), parameter :: legend_swatch_start=13.0_dp, legend_swatch_end=36.0_dp, legend_label_offset=43.0_dp
     integer, parameter :: line_styles(5)=[Qt_SolidLine,Qt_DashLine,Qt_DashDotLine,Qt_DotLine,Qt_DashDotDotLine]
 contains
     subroutine paint_live_basis(painter,s)
@@ -76,7 +76,7 @@ contains
         do j=1,nfunction
             peaks(j)=maxval(abs(s%live_plot%values(:,j)))
         end do
-        nactive=count(peaks>0._dp)
+        nactive=count(peaks>0.0_dp)
         colors=[QColor('#76d8ee'),QColor('#f6be6c'),QColor('#9de49b'),QColor('#b29cff'), &
             QColor('#f09ac5'),QColor('#e3de86'),QColor('#64d8bc'),QColor('#e8a189')]
         probe=s%live_probe%parameters(axis)
@@ -90,36 +90,36 @@ contains
         font_height=real(metrics%height(),dp)
         ascent=real(metrics%ascent(),dp)
         descent=real(metrics%descent(),dp)
-        probe_width=real(metrics%horizontalAdvance(probe_text),dp)+14._dp
-        t=max(12._dp,.5_dp*font_height+4._dp)
-        if(show_probe)t=font_height+15._dp
-        b=height-2._dp*font_height-13._dp
-        if (b-t<24._dp) then
+        probe_width=real(metrics%horizontalAdvance(probe_text),dp)+14.0_dp
+        t=max(12.0_dp,0.5_dp*font_height+4.0_dp)
+        if(show_probe)t=font_height+15.0_dp
+        b=height-2.0_dp*font_height-13.0_dp
+        if (b-t<24.0_dp) then
             call metrics%delete()
             call unavailable(painter,width,height)
             return
         end if
-        call ordinate_limits(s%live_plot%values,max(2,min(5,int((b-t)/(font_height+6._dp)))),derivative,ylo,yhi,step)
-        if (.not.all(ieee_is_finite([ylo,yhi,step])).or.yhi<=ylo.or.step<=0._dp) then
+        call ordinate_limits(s%live_plot%values,max(2,min(5,int((b-t)/(font_height+6.0_dp)))),derivative,ylo,yhi,step)
+        if (.not.all(ieee_is_finite([ylo,yhi,step])).or.yhi<=ylo.or.step<=0.0_dp) then
             call metrics%delete()
             call unavailable(painter,width,height)
             return
         end if
         ny=max(1,min(12,nint((yhi-ylo)/step)))
         row_pitch=(b-t)/ny
-        y_stride=max(1,ceiling((font_height+3._dp)/row_pitch))
-        tick_width=0._dp
+        y_stride=max(1,ceiling((font_height+3.0_dp)/row_pitch))
+        tick_width=0.0_dp
         do i=0,ny
             tick_width=max(tick_width,real(metrics%horizontalAdvance(tick_text(ylo+real(i,dp)*step)),dp))
         end do
-        horizontal_tick_width=0._dp
+        horizontal_tick_width=0.0_dp
         do i=0,4
-            value=xlo+(.25_dp*i)*(xhi-xlo)
+            value=xlo+(0.25_dp*i)*(xhi-xlo)
             horizontal_tick_width=max(horizontal_tick_width,real(metrics%horizontalAdvance(tick_text(value)),dp))
         end do
         ! Reserve a line for the count of dimmed traces when the key cannot fit them all.
-        legend_step=max(16._dp,font_height+2._dp)
-        legend_capacity=max(1,int((height-12._dp)/legend_step))
+        legend_step=max(16.0_dp,font_height+2.0_dp)
+        legend_capacity=max(1,int((height-12.0_dp)/legend_step))
         if(nactive>min(key_limit,legend_capacity))legend_capacity=max(1,legend_capacity-1)
         nkey=min(nactive,key_limit,legend_capacity)
         call choose_keys(peaks,keys,nkey)
@@ -127,35 +127,35 @@ contains
         if(nactive>nkey)legend_summary='+'//integer_text(nactive-nkey)//' dimmed'
         legend_rows=nkey
         if(len(legend_summary)>0)legend_rows=legend_rows+1
-        legend_text_width=0._dp
-        legend_width=max(9._dp,.5_dp*horizontal_tick_width+4._dp)
+        legend_text_width=0.0_dp
+        legend_width=max(9.0_dp,0.5_dp*horizontal_tick_width+4.0_dp)
         if(s%basis_legend.and.nkey>0)then
             do k=1,nkey
                 legend_text_width=max(legend_text_width,real(metrics%horizontalAdvance(series_text(keys(k),derivative)),dp))
             end do
-            legend_width=max(legend_width,legend_text_width+legend_label_offset+4._dp, &
-                real(metrics%horizontalAdvance(legend_summary),dp)+12._dp)
+            legend_width=max(legend_width,legend_text_width+legend_label_offset+4.0_dp, &
+                real(metrics%horizontalAdvance(legend_summary),dp)+12.0_dp)
         end if
         call metrics%delete()
         title='Rᵢ'
         if (derivative) title='∂Rᵢ/∂'//axis_name
         call painter%setFont(QFont(family='Noto Sans',pointSize=axis_title_size,italic=.true.))
         metrics=painter%fontMetrics()
-        title_x=5._dp+real(metrics%ascent(),dp)
-        title_half=.5_dp*real(metrics%horizontalAdvance(title),dp)
-        l=max(45._dp,title_x+real(metrics%descent(),dp)+tick_width+14._dp)
+        title_x=5.0_dp+real(metrics%ascent(),dp)
+        title_half=0.5_dp*real(metrics%horizontalAdvance(title),dp)
+        l=max(45.0_dp,title_x+real(metrics%descent(),dp)+tick_width+14.0_dp)
         call metrics%delete()
-        r=width-legend_width-5._dp
-        if (r-l<45._dp) then
+        r=width-legend_width-5.0_dp
+        if (r-l<45.0_dp) then
             call unavailable(painter,width,height)
             return
         end if
         nx=4
-        if (r-l<max(240._dp,4._dp*(horizontal_tick_width+8._dp))) nx=2
-        if (r-l<2._dp*(horizontal_tick_width+8._dp)) nx=1
+        if (r-l<max(240.0_dp,4.0_dp*(horizontal_tick_width+8.0_dp))) nx=2
+        if (r-l<2.0_dp*(horizontal_tick_width+8.0_dp)) nx=1
         call painter%fillRect(l,t,r-l,b-t,QColor('#17232c'))
         call painter%setBrush(QBrush(style=Qt_NoBrush))
-        call painter%setPen(QPen(QColor(studio_divider),1._dp))
+        call painter%setPen(QPen(QColor(studio_divider),1.0_dp))
         call painter%drawRect(l,t,r-l,b-t)
         do i=1,nx-1
             x=l+real(i,dp)*(r-l)/real(nx,dp)
@@ -164,42 +164,42 @@ contains
         do i=1,ny-1
             value=ylo+real(i,dp)*step
             y=b-(value-ylo)/(yhi-ylo)*(b-t)
-            if (abs(value)<step*1.e-8_dp) then
-                call painter%setPen(QPen(QColor(123,150,161,165),1._dp,Qt_DashLine))
+            if (abs(value)<step*1.0e-8_dp) then
+                call painter%setPen(QPen(QColor(123,150,161,165),1.0_dp,Qt_DashLine))
             else
-                call painter%setPen(QPen(QColor(studio_divider),.8_dp))
+                call painter%setPen(QPen(QColor(studio_divider),0.8_dp))
             end if
             call painter%drawLine(l,y,r,y)
         end do
-        call painter%setPen(QPen(QColor(169,189,202),1._dp))
+        call painter%setPen(QPen(QColor(169,189,202),1.0_dp))
         call painter%drawLine(l,t,l,b)
         call painter%drawLine(l,b,r,b)
         do i=0,ny
             if (i/=ny.and.mod(i,y_stride)/=0) cycle
-            if (i>0.and.i<ny.and.real(ny-i,dp)*row_pitch<font_height+3._dp) cycle
+            if (i>0.and.i<ny.and.real(ny-i,dp)*row_pitch<font_height+3.0_dp) cycle
             value=ylo+real(i,dp)*step
-            if (abs(value)<step*1.e-8_dp) value=0._dp
+            if (abs(value)<step*1.0e-8_dp) value=0.0_dp
             y=b-real(i,dp)*(b-t)/real(ny,dp)
-            call painter%setPen(QPen(QColor(190,207,222),.8_dp))
-            call painter%drawLine(l-4._dp,y,l,y)
-            call label_right(painter,l-7._dp,y,tick_text(value),chart_text_size)
+            call painter%setPen(QPen(QColor(190,207,222),0.8_dp))
+            call painter%drawLine(l-4.0_dp,y,l,y)
+            call label_right(painter,l-7.0_dp,y,tick_text(value),chart_text_size)
         end do
         do i=0,nx
             a=real(i,dp)/real(nx,dp)
             x=l+a*(r-l)
-            call painter%setPen(QPen(QColor(190,207,222),.8_dp))
-            call painter%drawLine(x,b,x,b+4._dp)
-            call label_center(painter,x,b+font_height+4._dp,tick_text(xlo+a*(xhi-xlo)),chart_text_size)
+            call painter%setPen(QPen(QColor(190,207,222),0.8_dp))
+            call painter%drawLine(x,b,x,b+4.0_dp)
+            call label_center(painter,x,b+font_height+4.0_dp,tick_text(xlo+a*(xhi-xlo)),chart_text_size)
         end do
 
         ! Point arrays are already evaluated by ForCAD. Only map them to pixels.
         xs=l+(s%live_plot%parameters-xlo)/(xhi-xlo)*(r-l)
         call painter%save()
-        call painter%setClipRect(l-1._dp,t-2._dp,r-l+2._dp,b-t+3._dp)
+        call painter%setClipRect(l-1.0_dp,t-2.0_dp,r-l+2.0_dp,b-t+3.0_dp)
         do j=1,nfunction
-            if (any(keys(:nkey)==j).or.peaks(j)==0._dp) cycle
+            if (any(keys(:nkey)==j).or.peaks(j)==0.0_dp) cycle
             ys=b-(s%live_plot%values(:,j)-ylo)/(yhi-ylo)*(b-t)
-            call painter%setPen(QPen(QColor(151,181,191,85),1._dp,line_styles(mod(j-1,5)+1)))
+            call painter%setPen(QPen(QColor(151,181,191,85),1.0_dp,line_styles(mod(j-1,5)+1)))
             call draw_trace(painter,xs,ys)
         end do
         do k=1,nkey
@@ -210,45 +210,45 @@ contains
         end do
         if (show_probe) then
             probe_x=l+(probe-xlo)/(xhi-xlo)*(r-l)
-            call painter%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),160),1._dp,Qt_DotLine))
+            call painter%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),160),1.0_dp,Qt_DotLine))
             call painter%drawLine(probe_x,t,probe_x,b)
         end if
         call painter%restore()
         if (show_probe) then
             call painter%setPen(QPen(style=Qt_NoPen))
             call painter%setBrush(axis_color)
-            call painter%drawPolygon([probe_x-3.5_dp,probe_x+3.5_dp,probe_x],[t-3._dp,t-3._dp,t+3._dp])
-            badge_left=max(7._dp,min(r-probe_width,probe_x-.5_dp*probe_width))
-            call painter%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),88),1._dp))
+            call painter%drawPolygon([probe_x-3.5_dp,probe_x+3.5_dp,probe_x],[t-3.0_dp,t-3.0_dp,t+3.0_dp])
+            badge_left=max(7.0_dp,min(r-probe_width,probe_x-0.5_dp*probe_width))
+            call painter%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),88),1.0_dp))
             call painter%setBrush(QColor(studio_heading))
-            call painter%drawRect(badge_left,5._dp,probe_width,font_height+4._dp)
-            call label(painter,badge_left+7._dp,7._dp+ascent,probe_text,chart_text_size,axis_color)
+            call painter%drawRect(badge_left,5.0_dp,probe_width,font_height+4.0_dp)
+            call label(painter,badge_left+7.0_dp,7.0_dp+ascent,probe_text,chart_text_size,axis_color)
         end if
 
         if(s%basis_legend.and.nkey>0)then
-            legend_first=.5_dp*(t+b)-.5_dp*real(legend_rows-1,dp)*legend_step
-            legend_first=max(.5_dp*font_height+6._dp,min(legend_first, &
-                height-6._dp-.5_dp*font_height-real(legend_rows-1,dp)*legend_step))
-            call painter%setPen(QPen(QColor(studio_frame_edge),.8_dp))
-            call painter%drawLine(r+7._dp,max(5._dp,legend_first-.5_dp*font_height),r+7._dp, &
-                min(height-5._dp,legend_first+real(legend_rows-1,dp)*legend_step+.5_dp*font_height))
+            legend_first=0.5_dp*(t+b)-0.5_dp*real(legend_rows-1,dp)*legend_step
+            legend_first=max(0.5_dp*font_height+6.0_dp,min(legend_first, &
+                height-6.0_dp-0.5_dp*font_height-real(legend_rows-1,dp)*legend_step))
+            call painter%setPen(QPen(QColor(studio_frame_edge),0.8_dp))
+            call painter%drawLine(r+7.0_dp,max(5.0_dp,legend_first-0.5_dp*font_height),r+7.0_dp, &
+                min(height-5.0_dp,legend_first+real(legend_rows-1,dp)*legend_step+0.5_dp*font_height))
             do k=1,nkey
                 j=keys(k)
                 y=legend_first+real(k-1,dp)*legend_step
                 call painter%setPen(QPen(colors(mod(j-1,key_limit)+1),1.9_dp,line_styles(mod(j-1,5)+1)))
                 call painter%drawLine(r+legend_swatch_start,y,r+legend_swatch_end,y)
-                call label(painter,r+legend_label_offset,y+.5_dp*(ascent-descent),series_text(j,derivative),chart_text_size)
+                call label(painter,r+legend_label_offset,y+0.5_dp*(ascent-descent),series_text(j,derivative),chart_text_size)
             end do
             if (len(legend_summary)>0) then
-                call label(painter,r+9._dp,legend_first+nkey*legend_step+.5_dp*(ascent-descent), &
+                call label(painter,r+9.0_dp,legend_first+nkey*legend_step+0.5_dp*(ascent-descent), &
                            legend_summary,9.5_dp,QColor(studio_secondary_text))
             end if
         end if
-        call label_center(painter,.5_dp*(l+r),height-4._dp,axis_name,axis_title_size,axis_color,italic=.true.)
+        call label_center(painter,0.5_dp*(l+r),height-4.0_dp,axis_name,axis_title_size,axis_color,italic=.true.)
         call painter%save()
-        call painter%translate(title_x,.5_dp*(t+b)+title_half)
-        call painter%rotate(-90._dp)
-        call label(painter,0._dp,0._dp,title,axis_title_size,italic=.true.)
+        call painter%translate(title_x,0.5_dp*(t+b)+title_half)
+        call painter%rotate(-90.0_dp)
+        call label(painter,0.0_dp,0.0_dp,title,axis_title_size,italic=.true.)
         call painter%restore()
     end subroutine paint_live_basis
 
@@ -259,30 +259,30 @@ contains
         real(dp), intent(out) :: lower,upper,step
         real(dp) :: raw,magnitude,fraction,span
         integer :: exponent_value
-        lower=min(0._dp,minval(values))
-        upper=max(0._dp,maxval(values))
+        lower=min(0.0_dp,minval(values))
+        upper=max(0.0_dp,maxval(values))
         if (upper==lower) then
-            upper=1._dp
-            if (derivative) lower=-1._dp
+            upper=1.0_dp
+            if (derivative) lower=-1.0_dp
         end if
         span=upper-lower
-        step=0._dp
-        if (.not.ieee_is_finite(span).or.span<=0._dp) return
-        raw=max(tiny(1._dp),span/real(divisions,dp))
+        step=0.0_dp
+        if (.not.ieee_is_finite(span).or.span<=0.0_dp) return
+        raw=max(tiny(1.0_dp),span/real(divisions,dp))
         exponent_value=floor(log10(raw))
-        magnitude=10._dp**exponent_value
-        if (magnitude==0._dp.or..not.ieee_is_finite(magnitude)) return
+        magnitude=10.0_dp**exponent_value
+        if (magnitude==0.0_dp.or..not.ieee_is_finite(magnitude)) return
         fraction=raw/magnitude
-        if (fraction<=1._dp) then
+        if (fraction<=1.0_dp) then
             step=magnitude
-        else if (fraction<=2._dp) then
-            step=2._dp*magnitude
+        else if (fraction<=2.0_dp) then
+            step=2.0_dp*magnitude
         else if (fraction<=2.5_dp) then
             step=2.5_dp*magnitude
-        else if (fraction<=5._dp) then
-            step=5._dp*magnitude
+        else if (fraction<=5.0_dp) then
+            step=5.0_dp*magnitude
         else
-            step=10._dp*magnitude
+            step=10.0_dp*magnitude
         end if
         lower=real(floor(lower/step),dp)*step
         upper=real(ceiling(upper/step),dp)*step
@@ -299,7 +299,7 @@ contains
         do i=1,count
             selected=maxloc(remaining,dim=1)
             keys(i)=selected
-            remaining(selected)=-1._dp
+            remaining(selected)=-1.0_dp
         end do
         do i=2,count
             j=i
@@ -315,7 +315,7 @@ contains
         type(QPainter), intent(inout) :: p
         real(dp), intent(in) :: x(:),y(:)
         if (size(x)==1) then
-            call p%drawEllipse(x(1)-1.5_dp,y(1)-1.5_dp,3._dp,3._dp)
+            call p%drawEllipse(x(1)-1.5_dp,y(1)-1.5_dp,3.0_dp,3.0_dp)
         else
             call p%drawPolyline(x,y)
         end if
@@ -324,7 +324,7 @@ contains
     subroutine backdrop(p,w,h)
         type(QPainter), intent(inout) :: p
         real(dp), intent(in) :: w,h
-        call p%fillRect(0._dp,0._dp,w,h,QColor('#131e27'))
+        call p%fillRect(0.0_dp,0.0_dp,w,h,QColor('#131e27'))
         call p%setRenderHint(QPainter_Antialiasing)
         call p%setRenderHint(QPainter_TextAntialiasing)
     end subroutine backdrop
@@ -332,7 +332,7 @@ contains
     subroutine unavailable(p,w,h)
         type(QPainter), intent(inout) :: p
         real(dp), intent(in) :: w,h
-        call label_center(p,.5_dp*w,.5_dp*h,'Basis functions unavailable',10._dp,color=QColor(175,195,206))
+        call label_center(p,0.5_dp*w,0.5_dp*h,'Basis functions unavailable',10.0_dp,color=QColor(175,195,206))
     end subroutine unavailable
 
     subroutine label(p,x,y,text,size,color,italic)
@@ -363,7 +363,7 @@ contains
         if (present(italic)) slanted=italic
         call p%setFont(QFont(family='Noto Sans',pointSize=size,italic=slanted))
         metrics=p%fontMetrics()
-        left=x-.5_dp*real(metrics%horizontalAdvance(text),dp)
+        left=x-0.5_dp*real(metrics%horizontalAdvance(text),dp)
         call metrics%delete()
         call label(p,left,y,text,size,color,slanted)
     end subroutine label_center
@@ -377,7 +377,7 @@ contains
         call p%setFont(QFont(family='Noto Sans',pointSize=size))
         metrics=p%fontMetrics()
         left=x-real(metrics%horizontalAdvance(text),dp)
-        baseline=y+.5_dp*real(metrics%ascent()-metrics%descent(),dp)
+        baseline=y+0.5_dp*real(metrics%ascent()-metrics%descent(),dp)
         call metrics%delete()
         call label(p,left,baseline,text,size)
     end subroutine label_right
@@ -417,11 +417,11 @@ contains
         character(:), allocatable :: text,mantissa,exponent_text
         character(40) :: buffer
         integer :: e,exponent_value,last
-        if (value==0._dp) then
+        if (value==0.0_dp) then
             text='0'
             return
         end if
-        if (abs(value)>=10000._dp.or.abs(value)<.001_dp) then
+        if (abs(value)>=10000.0_dp.or.abs(value)<0.001_dp) then
             write(buffer,'(es18.2e3)') value
             text=trim(adjustl(buffer))
             e=index(text,'E')

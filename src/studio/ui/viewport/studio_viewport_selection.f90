@@ -16,8 +16,8 @@ module studio_viewport_selection
 
     type :: viewport_region
         type(QPainterPath) :: path
-        real(dp) :: bounds(4)=0._dp
-        real(dp) :: excluded(4)=0._dp
+        real(dp) :: bounds(4)=0.0_dp
+        real(dp) :: excluded(4)=0.0_dp
         logical :: crossing=.false.,box=.false.,has_excluded=.false.
     end type viewport_region
 
@@ -327,8 +327,8 @@ contains
 
         hit=.false.
         length=norm2(b-a)
-        if(length<=tiny(1._dp))return
-        normal=.5_dp*[a(2)-b(2),b(1)-a(1)]/length
+        if(length<=tiny(1.0_dp))return
+        normal=0.5_dp*[a(2)-b(2),b(1)-a(1)]/length
         footprint(:,1)=a+normal
         footprint(:,2)=b+normal
         footprint(:,3)=b-normal
@@ -408,7 +408,7 @@ contains
         if(size(points,1)/=2.or.size(points,2)<2)return
         if(.not.all(ieee_is_finite(points)))return
         select case(tool)
-        case(area_box); valid=size(points,2)==2.and.all(abs(points(:,2)-points(:,1))>=1._dp)
+        case(area_box); valid=size(points,2)==2.and.all(abs(points(:,2)-points(:,1))>=1.0_dp)
         case(area_lasso); valid=size(points,2)>=3
         case default; valid=.false.
         end select

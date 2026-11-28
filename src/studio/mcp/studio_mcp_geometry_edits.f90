@@ -113,12 +113,12 @@ contains
             if(axis<1.or.axis>kind)return
             repeats=bounded_integer(args,'count',1,huge(1),fallback=1)
             if(repeats<1)return
-            tolerance=0._dp
+            tolerance=0.0_dp
             reducing=op=='reduce_degree'
             if(reducing)then
                 if(args%contains('tolerance'))then
                     if(.not.number_arg(args,'tolerance',tolerance))return
-                    if(tolerance<0._dp)return
+                    if(tolerance<0.0_dp)return
                 end if
             else if(args%contains('tolerance'))then
                 return
@@ -262,7 +262,7 @@ contains
         name=trim(adjustl(args%stringValue('name')))
         if(kind<1.or.id<1.or.len(name)==0)return
         if(.not.project_patch_exists(s%document%show_templates,kind,id,patches=s%document%patches))return
-        offset=0._dp
+        offset=0.0_dp
         if(args%contains('offset'))then
             if(.not.vector_arg(args,'offset',offset))return
         end if
@@ -435,7 +435,7 @@ contains
                     valid=valid.and.min(spec%patch_a,spec%patch_b,spec%side_a,spec%side_b)>0
                     if(join%contains('continuity'))then
                         valid_order=number_arg(join,'continuity',order)
-                        if(valid_order)valid_order=order>=-1._dp.and.order<=real(huge(1),dp).and.order==aint(order)
+                        if(valid_order)valid_order=order>=-1.0_dp.and.order<=real(huge(1),dp).and.order==aint(order)
                         if(valid_order)spec%continuity=int(order)
                         valid=valid.and.valid_order
                     end if
@@ -507,7 +507,7 @@ contains
         if(args%contains('target_size'))then
             error='Enter a positive finite target size in model units.'
             if(.not.number_arg(args,'target_size',target_size))return
-            if(target_size<=0._dp)return
+            if(target_size<=0.0_dp)return
             synchronize=.true.
             if(args%contains('synchronize'))synchronize=args%boolValue('synchronize')
             call generate_workspace_mesh(s,conforming=conforming,mesh_id=id,failure=error,source_override=source, &
@@ -545,7 +545,7 @@ contains
         if(.not.only_fields(args,'|target|target_size|synchronize|'))return
         if(.not.optional_boolean(args,'synchronize'))return
         if(.not.number_arg(args,'target_size',target_size))return
-        if(target_size<=0._dp)return
+        if(target_size<=0.0_dp)return
         if(.not.resolve_mesh_source(s,args,source,error))return
         synchronize=.true.
         if(args%contains('synchronize'))synchronize=args%boolValue('synchronize')

@@ -195,7 +195,7 @@ contains
                 call row%delete()
             end if
             if(.not.valid)exit
-            valid=all(ieee_is_finite(points(:,i))).and.all(points(:,i)>=0._dp).and. &
+            valid=all(ieee_is_finite(points(:,i))).and.all(points(:,i)>=0.0_dp).and. &
                 all(points(:,i)<=real([s%surface%width(),s%surface%height()],dp))
             if(.not.valid)exit
         end do
@@ -204,7 +204,7 @@ contains
             error='Each region point must be an XY position inside the canvas.'
             return
         end if
-        if(tool==area_box.and.any(abs(points(:,2)-points(:,1))<1._dp))then
+        if(tool==area_box.and.any(abs(points(:,2)-points(:,1))<1.0_dp))then
             error='A selection box must span at least one pixel on both axes.'
             return
         end if

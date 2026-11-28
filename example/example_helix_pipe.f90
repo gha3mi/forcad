@@ -93,7 +93,7 @@ contains
       X4  = reshape(Xc, shape=[nc(1),nc(2),nc(3),d], order=[1,2,3,4])
 
       do k=1,nc(3)
-         s = merge( real(k-1,rk)/real(max(1,nc(3)-1),rk), 0._rk, nc(3)>1 )
+         s = merge( real(k-1,rk)/real(max(1,nc(3)-1),rk), 0.0_rk, nc(3)>1 )
          theta = 2.0_rk*pi*real(n,rk)*s
 
          do j=1,nc(2)
@@ -101,7 +101,7 @@ contains
                x0  = X4(i,j,k,1) - c(1)
                y0  = X4(i,j,k,2) - c(2)
                rho = sqrt(x0*x0 + y0*y0)
-               phi = merge(atan2(y0,x0), 0._rk, rho>0._rk)
+               phi = merge(atan2(y0,x0), 0.0_rk, rho>0.0_rk)
 
                X = (rh + rho*cos(phi))*cos(theta) + c(1)
                Y = (rh + rho*cos(phi))*sin(theta) + c(2)

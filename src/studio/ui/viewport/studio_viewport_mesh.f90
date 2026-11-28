@@ -19,7 +19,7 @@ module studio_viewport_mesh
     public :: mesh_covered_patches
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
-    real(dp), parameter :: mesh_line_pick_radius=7._dp, straight_grid_tolerance=1.e-8_dp, straight_preview_tolerance=.6_dp
+    real(dp), parameter :: mesh_line_pick_radius=7.0_dp, straight_grid_tolerance=1.0e-8_dp, straight_preview_tolerance=0.6_dp
     ! Project cyclic face outlines from ForCAD's direction-1-fastest cell rows.
     integer, parameter :: mesh_quad_nodes(4)=[1,2,4,3]
 
@@ -47,10 +47,10 @@ contains
         call mesh_section_position(s,section_axis,section_coordinate)
         section_front=.false.
         if(section_axis>0)then
-            section_normal=0._dp
-            section_normal(section_axis)=1._dp
+            section_normal=0.0_dp
+            section_normal(section_axis)=1.0_dp
             section_normal=rotate_for_view(camera,section_normal)
-            section_front=section_normal(3)>0._dp
+            section_front=section_normal(3)>0.0_dp
         end if
         part_count=0
         allocate(visible(studio_mesh_count(s)))
@@ -99,8 +99,8 @@ contains
                     allocate(projected%points(3,size(piece%points,1)))
                     do point=1,size(piece%points,1)
                         position=[real(piece%points(point,1),dp), &
-                            merge(real(piece%points(point,y_column),dp),0._dp,dimensions>=2), &
-                            merge(real(piece%points(point,dimensions),dp),0._dp,dimensions==3)]
+                            merge(real(piece%points(point,y_column),dp),0.0_dp,dimensions>=2), &
+                            merge(real(piece%points(point,dimensions),dp),0.0_dp,dimensions==3)]
                         if(transform)position=preview_transform(s%transform_drag,position)
                         projected%points(:,point)=project_vertex(camera,position)
                     end do
@@ -134,7 +134,7 @@ contains
         real(dp) :: lower(3),upper(3)
         integer :: axis,n
 
-        lower=0._dp; upper=0._dp
+        lower=0.0_dp; upper=0.0_dp
         n=size(part%points,2)
         do axis=1,n
             lower(axis)=minval(part%points(:,axis))
@@ -151,12 +151,12 @@ contains
         integer :: mesh,part,direction
 
         axis=0
-        coordinate=0._dp
+        coordinate=0.0_dp
         direction=s%mesh_section_axis
         if(direction<1.or.direction>3)return
         if(.not.ieee_is_finite(s%mesh_section_fraction))return
-        lower=huge(1._dp)
-        upper=-huge(1._dp)
+        lower=huge(1.0_dp)
+        upper=-huge(1.0_dp)
         do mesh=1,studio_mesh_count(s)
             if(.not.mesh_drawable(s,mesh))cycle
             if(s%document%meshes(mesh)%kind/=3)cycle
@@ -169,8 +169,8 @@ contains
             end do
         end do
         if(upper<=lower.or..not.ieee_is_finite(lower).or..not.ieee_is_finite(upper))return
-        fraction=max(0._dp,min(1._dp,s%mesh_section_fraction))
-        coordinate=(1._dp-fraction)*lower+fraction*upper
+        fraction=max(0.0_dp,min(1.0_dp,s%mesh_section_fraction))
+        coordinate=(1.0_dp-fraction)*lower+fraction*upper
         axis=direction
     end subroutine mesh_section_position
 
@@ -226,7 +226,7 @@ contains
         real(dp), allocatable :: world(:,:)
         integer :: point
 
-        allocate(world(3,size(part%points,1)),source=0._dp)
+        allocate(world(3,size(part%points,1)),source=0.0_dp)
         world(:size(part%points,2),:)=transpose(real(part%points,dp))
         if(transform)then
             do point=1,size(world,2)
@@ -247,7 +247,7 @@ contains
             if(navigating)return
         end if
         call painter%save()
-        call painter%setPen(QPen(QColor(124,173,189,115),.9_dp,Qt_DashLine))
+        call painter%setPen(QPen(QColor(124,173,189,115),0.9_dp,Qt_DashLine))
         do i=1,size(parts)
             associate(part=>parts(i))
                 if(s%document%meshes(part%mesh)%kind/=3)cycle
@@ -285,7 +285,7 @@ contains
                     mesh_id=part%mesh
                     selected=mesh_in_selection(s,mesh_id)
                     alpha=merge(245,190,selected)
-                    wire=QPen(QColor(255,213,139,alpha),merge(1.5_dp,1._dp,selected))
+                    wire=QPen(QColor(255,213,139,alpha),merge(1.5_dp,1.0_dp,selected))
                     shared_edge=QPen(QColor(255,213,139,alpha+(alpha*(255-alpha)+127)/255),wire%width)
                 end if
                 if(preview)then
@@ -299,15 +299,15 @@ contains
                     if(new_mesh.or.(source_marked.neqv.cyan))then
                         cyan=source_marked
                         if(cyan)then
-                            call painter%setPen(QPen(QColor(130,235,255,215),0._dp))
+                            call painter%setPen(QPen(QColor(130,235,255,215),0.0_dp))
                         else
-                            call painter%setPen(QPen(QColor(255,213,139,alpha),0._dp))
+                            call painter%setPen(QPen(QColor(255,213,139,alpha),0.0_dp))
                         end if
                     end if
                 end if
                 associate(points=>part%points,counts=>part%counts,lower=>part%lower,upper=>part%upper)
                     if(kind==3.and.s%mesh_view==mesh_lattice.and..not.preview)then
-                        call painter%setPen(QPen(QColor(228,168,92,merge(103,70,selected)),.8_dp))
+                        call painter%setPen(QPen(QColor(228,168,92,merge(103,70,selected)),0.8_dp))
                         call paint_tensor_lines(painter,points,counts,[.true.,.true.,.true.], &
                             maxval(counts),boundary_only=.false.)
                     end if
@@ -339,6 +339,8 @@ contains
                             call paint_mesh_grid(painter,points,counts,[0,0,0],counts-1,kind,wireframe)
                         case(3)
                             call paint_mesh_grid(painter,points,counts,lower,upper,kind,wireframe)
+                        case default
+                            cycle
                         end select
                     end if
                     if(all(s%canvas_gesture%viewport_mesh_hover(:2)==[part%mesh,part%part]))then
@@ -394,9 +396,9 @@ contains
         select case(kind)
         case(1)
             if(.not.hover)then
-                call painter%setPen(QPen(QColor(146,77,187,238),7._dp))
+                call painter%setPen(QPen(QColor(146,77,187,238),7.0_dp))
                 call painter%drawLine(points(1,nodes(1)),points(2,nodes(1)),points(1,nodes(2)),points(2,nodes(2)))
-                call painter%setPen(QPen(outline,3._dp))
+                call painter%setPen(QPen(outline,3.0_dp))
             end if
             call painter%drawLine(points(1,nodes(1)),points(2,nodes(1)),points(1,nodes(2)),points(2,nodes(2)))
         case(2)
@@ -411,6 +413,8 @@ contains
                 end if
                 call painter%drawPolygon(points(1,face),points(2,face))
             end do
+        case default
+            continue
         end select
         call painter%restore()
     end subroutine paint_mesh_cell
@@ -466,8 +470,8 @@ contains
         straight=.false.
         chord=points(:2,last)-points(:2,first)
         length_squared=sum(chord*chord)
-        if(.not.ieee_is_finite(length_squared).or.length_squared<.25_dp)return
-        previous=0._dp
+        if(.not.ieee_is_finite(length_squared).or.length_squared<0.25_dp)return
+        previous=0.0_dp
         cross_limit=tolerance**2*length_squared
         do node=first+stride,last-stride,stride
             delta=points(:2,node)-points(:2,first)
@@ -510,7 +514,7 @@ contains
         b=points(:,face(4))-points(:,face(1))
         c=points(:,inward)-points(:,face(1))
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        visible=normal(3)*dot_product(normal,c)<0._dp
+        visible=normal(3)*dot_product(normal,c)<0.0_dp
     end function mesh_face_front
 
     subroutine paint_mesh_grid(painter,points,counts,lower,upper,kind,wireframe)
@@ -530,7 +534,7 @@ contains
             front=.true.
             if(kind==3)front=volume_face_front(points,counts,side,lower,upper)
             if(.not.front.and..not.wireframe)cycle
-            spacing=merge(3._dp,5._dp,front)
+            spacing=merge(3.0_dp,5.0_dp,front)
             normal=(side+1)/2
             base=1+sum(lower*stride)
             if(mod(side,2)==0)base=base+span(normal)*stride(normal)
@@ -580,15 +584,15 @@ contains
         logical :: hit,require_opaque
 
         mesh_id=0; part=0; cell=0; face=0
-        if(present(view_depth))view_depth=-huge(1._dp)
+        if(present(view_depth))view_depth=-huge(1.0_dp)
         require_opaque=.false.
         if(present(opaque_only))require_opaque=opaque_only
         if(require_opaque.and.(.not.s%mesh_shaded.or.s%viewport_style==viewport_wireframe))return
         if(.not.workspace_view_hit(s,x,y))return
         if(.not.prepare_camera(s,camera))return
         click=[x,y]
-        best_distance=huge(1._dp)
-        best_depth=-huge(1._dp)
+        best_distance=huge(1.0_dp)
+        best_depth=-huge(1.0_dp)
         call project_visible_meshes(s,camera,.false.,parts,clip=[x-mesh_line_pick_radius,y-mesh_line_pick_radius, &
             x+mesh_line_pick_radius,y+mesh_line_pick_radius])
         do k=1,size(parts)
@@ -596,7 +600,7 @@ contains
             p=parts(k)%part
             kind=s%document%meshes(id)%kind
             if(require_opaque.and.kind==1)cycle
-            radius=merge(mesh_line_pick_radius,0._dp,kind==1)
+            radius=merge(mesh_line_pick_radius,0.0_dp,kind==1)
             associate(points=>parts(k)%points,counts=>parts(k)%counts,lower=>parts(k)%lower,upper=>parts(k)%upper)
                 if(any(click<minval(points(:2,:),dim=2)-radius))cycle
                 if(any(click>maxval(points(:2,:),dim=2)+radius))cycle
@@ -605,7 +609,7 @@ contains
                         associate(clipped=>parts(k)%section_faces(i))
                             if(.not.clipped%front)cycle
                             if(.not.mesh_face_hit(clipped%points(:,:clipped%count),click,depth))cycle
-                            distance=0._dp
+                            distance=0.0_dp
                             c=clipped%cell
                             call offer_hit(clipped%side)
                         end associate
@@ -623,7 +627,7 @@ contains
                         do c=1,size(cells,1)
                             vertices=cells(c,mesh_quad_nodes)
                             if(mesh_face_hit(points(:,vertices),click,depth))then
-                                distance=0._dp
+                                distance=0.0_dp
                                 call offer_hit(0)
                             end if
                         end do
@@ -641,11 +645,13 @@ contains
                                     end if
                                     if(.not.mesh_boundary_face(points,counts,cells(c,:),side,lower,upper,vertices))cycle
                                     if(.not.mesh_face_hit(points(:,vertices),click,depth))cycle
-                                    distance=0._dp
+                                    distance=0.0_dp
                                     call offer_hit(side)
                                 end do
                             end do
                         end do
+                    case default
+                        cycle
                     end select
                 end associate
             end associate
@@ -674,7 +680,7 @@ contains
         real(dp) :: weight(3)
 
         hit=.false.
-        depth=-huge(1._dp)
+        depth=-huge(1.0_dp)
         if(any(click<minval(vertices(:2,:),dim=2)).or.any(click>maxval(vertices(:2,:),dim=2)))return
         do trial=2,size(vertices,2)-1
             rows=[1,trial,trial+1]
@@ -699,7 +705,7 @@ contains
         logical :: clip_faces
 
         if(allocated(part%section_faces))return
-        clip=[-4._dp,-4._dp,real(canvas,dp)+4._dp]
+        clip=[-4.0_dp,-4.0_dp,real(canvas,dp)+4.0_dp]
         associate(mesh=>s%document%meshes(part%mesh),points=>part%points)
             clip_faces=any(minval(points(:2,:),dim=2)<clip(:2)).or.any(maxval(points(:2,:),dim=2)>clip(3:))
             if(preview.and.mesh%kind>=2)then
@@ -718,7 +724,7 @@ contains
                             if(.not.mesh_quad_on_screen(points,vertices,clip))cycle
                         end if
                         used=used+1
-                        quads(used)=screen_quad(vertices,0,0,.25_dp*sum(points(3,vertices)),selected,part_index,cell)
+                        quads(used)=screen_quad(vertices,0,0,0.25_dp*sum(points(3,vertices)),selected,part_index,cell)
                     end do
                 case(3)
                     do side=1,6
@@ -732,11 +738,13 @@ contains
                                     if(.not.mesh_quad_on_screen(points,vertices,clip))cycle
                                 end if
                                 used=used+1
-                                quads(used)=screen_quad(vertices,side,0,.25_dp*sum(points(3,vertices)), &
+                                quads(used)=screen_quad(vertices,side,0,0.25_dp*sum(points(3,vertices)), &
                                     selected,part_index,cell)
                             end do
                         end do
                     end do
+                case default
+                    return
                 end select
             end associate
         end associate
@@ -767,7 +775,7 @@ contains
             if(jump(axis)==1)cycle
             from=base-span(axis)/2*stride(axis)
             to=from+span(axis)*stride(axis)
-            tolerance=32._dp*epsilon(1._dp)*max(1._dp,maxval(abs(part%points(:,from))),maxval(abs(part%points(:,to))))
+            tolerance=32.0_dp*epsilon(1.0_dp)*max(1.0_dp,maxval(abs(part%points(:,from))),maxval(abs(part%points(:,to))))
             if(norm2(part%points(:,from)-part%points(:,to))<=tolerance)jump(axis)=min(jump(axis),max(1,span(axis)/4))
         end do
     end function mesh_overview_stride
@@ -807,7 +815,7 @@ contains
                         if(.not.mesh_face_front(part%points,face,start+inward))cycle
                     end if
                     used=used+1
-                    quads(used)=screen_quad(face,side,0,.25_dp*sum(part%points(3,face)),selected,part_index,0)
+                    quads(used)=screen_quad(face,side,0,0.25_dp*sum(part%points(3,face)),selected,part_index,0)
                 end do
             end do
         end do
@@ -843,7 +851,7 @@ contains
         if(selected)base=[62,141,157]
         if(cap)base=[115,173,175]
         if(picked)base=[186,105,208]
-        rgb=min(255,nint(real(base,dp)*(.57_dp+.56_dp*light))+nint(15._dp*light))
+        rgb=min(255,nint(real(base,dp)*(0.57_dp+0.56_dp*light))+nint(15.0_dp*light))
         color=QColor(rgb(1),rgb(2),rgb(3),opacity)
     end function lit_mesh_color
 end module studio_viewport_mesh

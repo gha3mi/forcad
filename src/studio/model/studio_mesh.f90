@@ -14,7 +14,7 @@ module studio_mesh
     type :: studio_mesh_t
         integer :: kind=0,variant=0,group=0,samples(3)=0,nodes=0,elements=0
         integer(int64) :: construction_stamp=0_int64,content_revision=0_int64
-        real(rk) :: target_size=0._rk
+        real(rk) :: target_size=0.0_rk
         logical :: visible=.true., per_patch_sizing=.false., synchronize=.true.
         character(:), allocatable :: name, source_group
         type(studio_mesh_part), allocatable :: parts(:)

@@ -102,8 +102,8 @@ contains
         logical :: has_upper
 
         accepted=.false.
-        lower=0._c_double
-        upper=0._c_double
+        lower=0.0_c_double
+        upper=0.0_c_double
         if(kind<1.or.kind>3.or.axis<1.or.axis>kind)return
         if(.not.all(ieee_is_finite(bounds(:,:kind))))return
         if(any(bounds(1,:kind)>=bounds(2,:kind)))return

@@ -19,7 +19,7 @@ contains
         error='Enter finite transform values.'
         if(.not.all(ieee_is_finite(transform%linear)).or..not.all(ieee_is_finite(transform%offset)).or. &
             .not.all(ieee_is_finite(transform%pivot)))return
-        if(all(transform%linear==identity%linear).and.all(transform%offset==0._c_double))then
+        if(all(transform%linear==identity%linear).and.all(transform%offset==0.0_c_double))then
             error=''
             return
         end if
@@ -143,16 +143,16 @@ contains
                 case(scene_rotate)
                     error='Specify rotation angles in degrees.'
                     if(step%unit/=unitless)return
-                    angles=0._c_double
-                    angles(axis)=modulo(step%value,360._c_double)
-                    active(j)=angles(axis)/=0._c_double
+                    angles=0.0_c_double
+                    angles(axis)=modulo(step%value,360.0_c_double)
+                    active(j)=angles(axis)/=0.0_c_double
                     transforms(j)%linear=rotation_matrix(angles)
                 case(scene_translate)
                     error='The move has an invalid length or unit.'
                     if(.not.valid_unit_id(step%unit))return
                     transforms(j)%offset(axis)=model_length(step%value,model_unit,step%unit)
                     if(.not.ieee_is_finite(transforms(j)%offset(axis)))return
-                    active(j)=transforms(j)%offset(axis)/=0._c_double
+                    active(j)=transforms(j)%offset(axis)/=0.0_c_double
                 case default
                     error='The scene transform contains an unknown operation.'
                     return

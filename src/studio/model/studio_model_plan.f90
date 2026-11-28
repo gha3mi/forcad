@@ -13,7 +13,7 @@ module studio_model_plan
     type :: model_step
         character(12) :: op=''
         character(64) :: name=''
-        real(rk) :: origin(3)=0._rk, values(3)=0._rk, angle=0._rk
+        real(rk) :: origin(3)=0.0_rk, values(3)=0.0_rk, angle=0.0_rk
         integer :: source=0, spine=0, degree=0
         integer, allocatable :: sections(:)
     end type model_step

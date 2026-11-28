@@ -644,6 +644,8 @@ contains
                 call cell%setForeground(QColor(146,223,194))
             case('Failed','Rejected','Missing')
                 call cell%setForeground(QColor(255,173,162))
+            case default
+                continue
             end select
         end if
         call table%setItem(row-1,column-1,cell)

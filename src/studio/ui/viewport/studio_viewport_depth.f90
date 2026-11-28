@@ -7,16 +7,16 @@ module studio_viewport_depth
     private
 
     integer, parameter :: max_samples=4
-    real(dp), parameter :: sample_x(max_samples)=[.25_dp,.75_dp,.25_dp,.75_dp]
-    real(dp), parameter :: sample_y(max_samples)=[.25_dp,.25_dp,.75_dp,.75_dp]
-    real(dp), parameter :: empty_depth=-huge(1._dp)
+    real(dp), parameter :: sample_x(max_samples)=[0.25_dp,0.75_dp,0.25_dp,0.75_dp]
+    real(dp), parameter :: sample_y(max_samples)=[0.25_dp,0.25_dp,0.75_dp,0.75_dp]
+    real(dp), parameter :: empty_depth=-huge(1.0_dp)
 
     type, public :: viewport_depth_t
         private
         real(dp),allocatable :: depth(:,:,:)
         integer(c_int32_t),allocatable :: colors(:,:,:)
         integer :: samples=0,pixel_step=1
-        real(dp) :: offsets(2,max_samples)=0._dp,sample_margin=0._dp
+        real(dp) :: offsets(2,max_samples)=0.0_dp,sample_margin=0.0_dp
         integer :: origin(2)=[0,0], extent(2)=[0,0], first(2)=[1,1], last(2)=[0,0]
     contains
         procedure :: initialize
@@ -42,13 +42,13 @@ contains
         if(width<=0.or.height<=0)return
         if(present(pixel_step))self%pixel_step=max(1,pixel_step)
         self%extent=1+([width,height]-1)/self%pixel_step
-        self%sample_margin=8._dp*spacing(real(maxval(self%extent),dp))
+        self%sample_margin=8.0_dp*spacing(real(maxval(self%extent),dp))
         self%samples=max_samples
         if(present(multisample))then
             if(.not.multisample)self%samples=1
         end if
         if(self%samples==1)then
-            self%offsets(:,1)=.5_dp
+            self%offsets(:,1)=0.5_dp
         else
             self%offsets(1,:)=sample_x
             self%offsets(2,:)=sample_y
@@ -147,11 +147,11 @@ contains
         dy=pos(2,edge_end)-pos(2,edge_start)
         area=dx(1)*(pos(2,1)-pos(2,2))-dy(1)*(pos(1,1)-pos(1,2))
         if(.not.ieee_is_finite(area).or.abs(area)<=tiny(area))return
-        direction=sign(1._dp,area)
-        inverse_area=1._dp/abs(area)
+        direction=sign(1.0_dp,area)
+        inverse_area=1.0_dp/abs(area)
         dx=direction*dx
         dy=direction*dy
-        owned_edge=dy>0._dp.or.(dy==0._dp.and.dx<0._dp)
+        owned_edge=dy>0.0_dp.or.(dy==0.0_dp.and.dx<0.0_dp)
         origin_edge=dy*pos(1,edge_start)-dx*pos(2,edge_start)
         depth_step=[-dot_product(dy,points(3,:)),dot_product(dx,points(3,:))]*inverse_area
         flat_color=.true.
@@ -172,7 +172,7 @@ contains
         end do
 
         span=last(1)-first(1)
-        if(span>12)sample_reach=maxval(sample_edge(:,:sample_count),dim=2)+64._dp*epsilon(1._dp)* &
+        if(span>12)sample_reach=maxval(sample_edge(:,:sample_count),dim=2)+64.0_dp*epsilon(1.0_dp)* &
             (abs(origin_edge)+abs(dx)*real(last(2),dp)+abs(dy)*real(last(1),dp))
         if(.not.present(rows))then
             self%first=min(self%first,first)
@@ -186,14 +186,14 @@ contains
             if(row_first>row_last)cycle
             base_edge=base_edge-dy*real(row_first,dp)
             base_depth=dot_product(base_edge,points(3,:))*inverse_area
-            if(.not.flat_color)base_rgb=matmul(colors,base_edge*inverse_area)+.5_dp*(rgb_step(:,1)+rgb_step(:,2))
+            if(.not.flat_color)base_rgb=matmul(colors,base_edge*inverse_area)+0.5_dp*(rgb_step(:,1)+rgb_step(:,2))
             do x=first(1)+row_first,first(1)+row_last
                 do sample=1,sample_count
                     depth(sample)=base_depth+depth_offset(sample)
                     visible(sample)=depth(sample)>=self%depth(sample,x,y)
                     if(.not.visible(sample))cycle
                     edge=base_edge+sample_edge(:,sample)
-                    visible(sample)=all(edge>0._dp.or.(edge==0._dp.and.owned_edge))
+                    visible(sample)=all(edge>0.0_dp.or.(edge==0.0_dp.and.owned_edge))
                 end do
                 if(any(visible(:sample_count)))then
                     if(.not.flat_color)fragment=fragment_color(base_rgb,alpha)
@@ -224,8 +224,8 @@ contains
         hi=upper-self%offsets(:,1)+self%sample_margin
         first=1
         last=0
-        if(any(hi<0._dp).or.any(lo>real(self%extent-1,dp)))return
-        first=ceiling(max(lo,0._dp))+1
+        if(any(hi<0.0_dp).or.any(lo>real(self%extent-1,dp)))return
+        first=ceiling(max(lo,0.0_dp))+1
         last=floor(min(hi,real(self%extent-1,dp)))+1
     end subroutine triangle_sample_span
 
@@ -241,13 +241,13 @@ contains
         do side=1,3
             far=edges(side)-slopes(side)*real(span,dp)
             if(.not.ieee_is_finite(edges(side)).or..not.ieee_is_finite(far))cycle
-            if(max(edges(side),far)<0._dp)then
+            if(max(edges(side),far)<0.0_dp)then
                 last=-1
                 return
             end if
-            if(min(edges(side),far)>=0._dp)cycle
-            crossing=max(0._dp,min(real(span,dp),edges(side)/slopes(side)))
-            if(slopes(side)>0._dp)then
+            if(min(edges(side),far)>=0.0_dp)cycle
+            crossing=max(0.0_dp,min(real(span,dp),edges(side)/slopes(side)))
+            if(slopes(side)>0.0_dp)then
                 last=min(last,ceiling(crossing))
             else
                 first=max(first,floor(crossing))
@@ -264,9 +264,9 @@ contains
         integer :: alpha
 
         alpha=min(opacity,255)
-        if(.not.self%ready().or.alpha<=0.or.width<=0._dp)return
+        if(.not.self%ready().or.alpha<=0.or.width<=0.0_dp)return
         if(.not.ieee_is_finite(width).or..not.all(ieee_is_finite(rgb)))return
-        depth_offset=0._dp
+        depth_offset=0.0_dp
         if(present(bias))depth_offset=bias
         if(.not.ieee_is_finite(depth_offset))return
         call raster_line(self,first,last,alpha,fragment_color(rgb,alpha),stroke_radius(self,width),depth_offset, &
@@ -283,7 +283,7 @@ contains
         real(dp) :: radius
         integer :: i,node,axis,weight
 
-        if(.not.self%ready().or.width<=0._dp)return
+        if(.not.self%ready().or.width<=0.0_dp)return
         if(.not.ieee_is_finite(width).or..not.ieee_is_finite(bias).or..not.all(ieee_is_finite(rgb)))return
         radius=stroke_radius(self,width)
         do i=1,size(opacities)
@@ -303,8 +303,8 @@ contains
         class(viewport_depth_t),intent(in) :: self
         real(dp),intent(in) :: width
 
-        radius=.5_dp*width
-        if(self%pixel_step>1)radius=max(.5_dp,radius/self%pixel_step)
+        radius=0.5_dp*width
+        if(self%pixel_step>1)radius=max(0.5_dp,radius/self%pixel_step)
     end function stroke_radius
 
     subroutine raster_line(self,first,last,alpha,fragment,radius,depth_offset,store_depth)
@@ -332,25 +332,25 @@ contains
         first_sample=self%offsets(1,1)
         last_sample=self%offsets(1,self%samples)
         full_detail=self%pixel_step==1
-        margin=0._dp
-        if(full_detail)margin=(abs(start)+abs(finish)+radius+1._dp)*(16._dp*epsilon(1._dp))
+        margin=0.0_dp
+        if(full_detail)margin=(abs(start)+abs(finish)+radius+1.0_dp)*(16.0_dp*epsilon(1.0_dp))
         call line_sample_span(min(start(2),finish(2))-radius,max(start(2),finish(2))+radius, &
             first_sample,last_sample,self%extent(2),margin(2),full_detail,lo,hi)
 
-        short_segment=full_detail.and.maxval(abs(delta))<=2._dp
+        short_segment=full_detail.and.maxval(abs(delta))<=2.0_dp
         if(short_segment)then
             call line_sample_span(min(start(1),finish(1))-radius,max(start(1),finish(1))+radius, &
                 first_sample,last_sample,self%extent(1),margin(1),full_detail,row_lo,row_hi)
         end if
         do y=lo,hi
             if(.not.short_segment)then
-                low_t=0._dp
-                high_t=1._dp
-                if(abs(delta(2))>tiny(1._dp))then
+                low_t=0.0_dp
+                high_t=1.0_dp
+                if(abs(delta(2))>tiny(1.0_dp))then
                     t_start=(real(y-1,dp)+first_sample-radius-margin(2)-start(2))/delta(2)
                     t_end=(real(y-1,dp)+last_sample+radius+margin(2)-start(2))/delta(2)
-                    low_t=max(0._dp,min(t_start,t_end))
-                    high_t=min(1._dp,max(t_start,t_end))
+                    low_t=max(0.0_dp,min(t_start,t_end))
+                    high_t=min(1.0_dp,max(t_start,t_end))
                     if(low_t>high_t)cycle
                 end if
                 lower_x=start(1)+min(low_t*delta(1),high_t*delta(1))-radius
@@ -363,10 +363,10 @@ contains
             do x=row_lo,row_hi
                 do sample=1,self%samples
                     v=[real(x-1,dp),real(y-1,dp)]+self%offsets(:,sample)-start
-                    pixel_fraction=0._dp
-                    if(length_squared>tiny(1._dp))pixel_fraction=max(0._dp,min(1._dp,dot_product(v,delta)/length_squared))
+                    pixel_fraction=0.0_dp
+                    if(length_squared>tiny(1.0_dp))pixel_fraction=max(0.0_dp,min(1.0_dp,dot_product(v,delta)/length_squared))
                     if(sum((v-pixel_fraction*delta)**2)>radius_squared)cycle
-                    depth=(1._dp-pixel_fraction)*first(3)+pixel_fraction*last(3)+depth_offset
+                    depth=(1.0_dp-pixel_fraction)*first(3)+pixel_fraction*last(3)+depth_offset
                     if(depth<self%depth(sample,x,y))cycle
                     if(alpha==255)then
                         self%colors(sample,x,y)=fragment
@@ -391,11 +391,11 @@ contains
         if(full_detail)then
             lo=lower-last_sample-margin
             hi=upper-first_sample+margin
-            if(hi<0._dp.or.lo>real(extent-1,dp))return
-            first=ceiling(max(lo,0._dp))+1
+            if(hi<0.0_dp.or.lo>real(extent-1,dp))return
+            first=ceiling(max(lo,0.0_dp))+1
         else
-            if(upper<0._dp.or.lower>=real(extent,dp))return
-            first=floor(max(lower,0._dp))+1
+            if(upper<0.0_dp.or.lower>=real(extent,dp))return
+            first=floor(max(lower,0.0_dp))+1
             hi=upper
         end if
         last=floor(min(hi,real(extent-1,dp)))+1
@@ -414,9 +414,9 @@ contains
         integer :: channels(3)
         real(dp) :: scaled(3)
 
-        scaled=max(0._dp,min(255._dp,rgb))
+        scaled=max(0.0_dp,min(255.0_dp,rgb))
         channels=int(scaled)
-        where(scaled-real(channels,dp)>=.5_dp)channels=channels+1
+        where(scaled-real(channels,dp)>=0.5_dp)channels=channels+1
         if(alpha<255)channels=(channels*alpha+127)/255
         color=packed_rgba(channels,alpha)
     end function fragment_color
@@ -442,7 +442,7 @@ contains
         if(.not.self%ready())return
         local=([x,y]-real(self%origin,dp))/self%pixel_step
         if(.not.all(ieee_is_finite(local)))return
-        if(any(local<0._dp).or.any(local>=real(self%extent,dp)))return
+        if(any(local<0.0_dp).or.any(local>=real(self%extent,dp)))return
         pixel=floor(local)+1
         depth=maxval(self%depth(:,pixel(1),pixel(2)))
     end function depth_at

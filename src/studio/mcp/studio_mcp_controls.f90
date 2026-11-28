@@ -234,14 +234,14 @@ contains
         end if
         if(args%contains('weight'))then
             if(.not.number_arg(args,'weight',weight))return
-            if(weight<=0._dp)return
+            if(weight<=0.0_dp)return
             if(weight==original)then
                 weight=request%old_weights(id)
             else
                 weight=real(scale_control_weight(real(request%old_weights(id),rk),real(original,rk),real(weight,rk)),dp)
             end if
             error='That linked weight is outside the representable range.'
-            if(.not.ieee_is_finite(weight).or.weight<=0._dp)return
+            if(.not.ieee_is_finite(weight).or.weight<=0.0_dp)return
         end if
         if(request%assembly>0)then
             request%shared%points(:,id)=position

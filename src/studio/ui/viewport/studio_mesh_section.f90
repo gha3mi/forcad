@@ -9,7 +9,7 @@ module studio_mesh_section
     integer, parameter :: hex_edges(2,12)=reshape([1,2, 3,4, 5,6, 7,8, 1,3, 2,4, 5,7, 6,8, 1,5, 2,6, 3,7, 4,8],[2,12])
 
     type :: mesh_section_face
-        real(dp) :: points(3,max_polygon_nodes)=0._dp
+        real(dp) :: points(3,max_polygon_nodes)=0.0_dp
         integer :: count=0, cell=0, side=0
         logical :: front=.false.
     end type mesh_section_face
@@ -28,8 +28,8 @@ contains
         integer :: strides(3),side,cell,nodes(8),corners(4),inside,i,j,k,base,step(2),extent(2),used
 
         heights=world(axis,:)-coordinate
-        spacing=max(maxval(abs(heights)),tiny(1._dp))
-        tolerance=32._dp*epsilon(1._dp)*spacing
+        spacing=max(maxval(abs(heights)),tiny(1.0_dp))
+        tolerance=32.0_dp*epsilon(1.0_dp)*spacing
         if(all(heights<=tolerance))return
         allocate(buffer(0))
         used=0
@@ -37,7 +37,7 @@ contains
             call move_alloc(buffer,faces)
             return
         end if
-        where(abs(heights)<=tolerance)heights=0._dp
+        where(abs(heights)<=tolerance)heights=0.0_dp
 
         do side=1,6
             call mesh_boundary_cells(counts,lower,upper,side,base,step,extent)
@@ -64,8 +64,8 @@ contains
                 do i=lower(1),upper(1)-1
                     cell=1+dot_product([i,j,k],strides)
                     nodes=cells(cell,:)
-                    if(minval(heights(nodes))>=0._dp.or.maxval(heights(nodes))<0._dp)cycle
-                    if(all(heights(nodes)<=0._dp))then
+                    if(minval(heights(nodes))>=0.0_dp.or.maxval(heights(nodes))<0.0_dp)cycle
+                    if(all(heights(nodes)<=0.0_dp))then
                         if(on_visible_boundary(nodes,counts,lower,upper,heights))cycle
                     end if
                     call cut_mesh_cell(world(:,nodes),screen(:,nodes),heights(nodes),axis,face)
@@ -91,7 +91,7 @@ contains
         face=mesh_section_face()
         do i=1,4
             j=mod(i,4)+1
-            if(heights(i)<=0._dp)then
+            if(heights(i)<=0.0_dp)then
                 face%count=face%count+1
                 face%points(:,face%count)=screen(:,i)
             end if
@@ -111,7 +111,7 @@ contains
         face=mesh_section_face()
         count=0
         do node=1,8
-            if(heights(node)/=0._dp)cycle
+            if(heights(node)/=0.0_dp)cycle
             count=count+1
             profile(:,count)=world(:,node)
             face%points(:,count)=screen(:,node)
@@ -148,7 +148,7 @@ contains
     pure logical function crosses_plane(first,last) result(crosses)
         real(dp), intent(in) :: first,last
 
-        crosses=(first<0._dp.and.last>0._dp).or.(first>0._dp.and.last<0._dp)
+        crosses=(first<0.0_dp.and.last>0.0_dp).or.(first>0.0_dp.and.last<0.0_dp)
     end function crosses_plane
 
     pure function intersection(first,last,first_height,last_height) result(point)
@@ -170,7 +170,7 @@ contains
         stride=[1,counts(1),product(counts(:2))]
         corner=[(mod((nodes(1)-1)/stride(i),counts(i)),i=1,3)]
         do side=1,6
-            if(any(heights(nodes(mesh_hex_faces(:,side)))/=0._dp))cycle
+            if(any(heights(nodes(mesh_hex_faces(:,side)))/=0.0_dp))cycle
             axis=(side+1)/2
             plane=merge(upper(axis)-1,lower(axis),mod(side,2)==0)
             if(corner(axis)/=plane)cycle
@@ -187,7 +187,7 @@ contains
         b=face(:,4)-face(:,1)
         inward=inside-face(:,1)
         normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        front=normal(3)*dot_product(normal,inward)<0._dp
+        front=normal(3)*dot_product(normal,inward)<0.0_dp
     end function front_facing
 
     subroutine append_face(buffer,used,face)

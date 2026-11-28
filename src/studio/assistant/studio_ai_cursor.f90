@@ -30,7 +30,7 @@ module studio_ai_cursor
         integer :: rank=0, variant=0, mesh=0, assembly=0, point=0, axis=0
         integer :: feature=0, feature_index=0, part=0, cell=0, step=0, total=0
         integer(int64) :: document_revision=-1_int64, target_revision=-1_int64
-        real(dp) :: anchor(3)=0._dp, knot=0._dp, destination(3)=0._dp
+        real(dp) :: anchor(3)=0.0_dp, knot=0.0_dp, destination(3)=0.0_dp
         logical :: has_anchor=.false., has_destination=.false.
         character(:), allocatable :: activity
     end type cursor_target
@@ -709,8 +709,8 @@ contains
 
         visible=.false.
         panel=0
-        x=0._dp
-        y=0._dp
+        x=0.0_dp
+        y=0.0_dp
         if(.not.marker_in_document(s))return
         target=marker%target
         if(.not.has_identity(target))return
@@ -721,7 +721,7 @@ contains
             if(s%entity_kind/=target%rank.or.s%live_scene%variant/=target%variant)return
             if(.not.domain_knot_anchor(s,target%axis,target%knot,x,y))return
             panel=5
-            bounds=[0._dp,0._dp,real(s%domain%width(),dp),real(s%domain%height(),dp)]
+            bounds=[0.0_dp,0.0_dp,real(s%domain%width(),dp),real(s%domain%height(),dp)]
         else
             if(.not.target_drawn(s,target))return
             if(.not.target%has_anchor)call patch_anchor(s,target)
@@ -795,7 +795,7 @@ contains
 
         visible=.false.
         if(.not.all(ieee_is_finite([x,y])))return
-        visible=x>=bounds(1)+4._dp.and.x<=bounds(3)-4._dp.and.y>=bounds(2)+4._dp.and.y<=bounds(4)-4._dp
+        visible=x>=bounds(1)+4.0_dp.and.x<=bounds(3)-4.0_dp.and.y>=bounds(2)+4.0_dp.and.y<=bounds(4)-4.0_dp
     end function within_view
 
     logical function workspace_badge_visible(s,x,y,w,h) result(visible)
@@ -814,10 +814,10 @@ contains
         integer :: i
 
         if(workspace_badge_visible(s,x,y,w,h))return
-        candidates(:,1)=[bounds(1)+12._dp,bounds(2)+12._dp]
-        candidates(:,2)=[bounds(1)+12._dp,bounds(4)-h-12._dp]
-        candidates(:,3)=[bounds(3)-w-12._dp,bounds(2)+12._dp]
-        candidates(:,4)=[bounds(3)-w-12._dp,bounds(4)-h-12._dp]
+        candidates(:,1)=[bounds(1)+12.0_dp,bounds(2)+12.0_dp]
+        candidates(:,2)=[bounds(1)+12.0_dp,bounds(4)-h-12.0_dp]
+        candidates(:,3)=[bounds(3)-w-12.0_dp,bounds(2)+12.0_dp]
+        candidates(:,4)=[bounds(3)-w-12.0_dp,bounds(4)-h-12.0_dp]
         do i=1,size(candidates,2)
             if(.not.workspace_badge_visible(s,candidates(1,i),candidates(2,i),w,h))cycle
             x=candidates(1,i)
@@ -836,8 +836,8 @@ contains
         integer :: target_panel,available,space_left,space_right
         real(dp) :: x,y,badge_x,badge_y,badge_width,badge_height,font_height,ascent,end_x,end_y,bounds(4)
         logical :: has_path,badge_to_right,anchored
-        real(dp), parameter :: tip_x(7)=[0._dp,0._dp,4._dp,7._dp,11._dp,8._dp,14._dp]
-        real(dp), parameter :: tip_y(7)=[0._dp,17._dp,13._dp,21._dp,19._dp,12._dp,11._dp]
+        real(dp), parameter :: tip_x(7)=[0.0_dp,0.0_dp,4.0_dp,7.0_dp,11.0_dp,8.0_dp,14.0_dp]
+        real(dp), parameter :: tip_y(7)=[0.0_dp,17.0_dp,13.0_dp,21.0_dp,19.0_dp,12.0_dp,11.0_dp]
 
         anchored=studio_ai_cursor_position(s,target_panel,x,y)
         if(anchored)then
@@ -850,7 +850,7 @@ contains
         if(panel==4)then
             bounds=workspace_view_bounds(s)
         else
-            bounds=[0._dp,0._dp,real(s%domain%width(),dp),real(s%domain%height(),dp)]
+            bounds=[0.0_dp,0.0_dp,real(s%domain%width(),dp),real(s%domain%height(),dp)]
         end if
         select case(marker%phase)
         case(ai_cursor_proposed)
@@ -886,23 +886,23 @@ contains
         end if
         call painter%save()
         call painter%setRenderHint(QPainter_Antialiasing)
-        call painter%setFont(QFont(family='Noto Sans',pointSize=9._dp))
+        call painter%setFont(QFont(family='Noto Sans',pointSize=9.0_dp))
         metrics=painter%fontMetrics()
         title=metrics%elidedText(title,Qt_ElideRight,available)
         detail=metrics%elidedText(detail,Qt_ElideRight,available)
         font_height=real(metrics%height(),dp)
         ascent=real(metrics%ascent(),dp)
-        badge_width=real(max(metrics%horizontalAdvance(title),metrics%horizontalAdvance(detail)),dp)+12._dp
-        badge_height=font_height+6._dp
+        badge_width=real(max(metrics%horizontalAdvance(title),metrics%horizontalAdvance(detail)),dp)+12.0_dp
+        badge_height=font_height+6.0_dp
         if(len(detail)>0)badge_height=badge_height+font_height
         call metrics%delete()
         if(anchored)then
-            badge_x=merge(x+16._dp,x-9._dp-badge_width,badge_to_right)
-            badge_x=max(bounds(1)+4._dp,min(badge_x,bounds(3)-badge_width-4._dp))
-            badge_y=max(bounds(2)+4._dp,min(y+3._dp,bounds(4)-badge_height-4._dp))
+            badge_x=merge(x+16.0_dp,x-9.0_dp-badge_width,badge_to_right)
+            badge_x=max(bounds(1)+4.0_dp,min(badge_x,bounds(3)-badge_width-4.0_dp))
+            badge_y=max(bounds(2)+4.0_dp,min(y+3.0_dp,bounds(4)-badge_height-4.0_dp))
         else
-            badge_x=bounds(1)+12._dp
-            badge_y=bounds(2)+12._dp
+            badge_x=bounds(1)+12.0_dp
+            badge_y=bounds(2)+12.0_dp
         end if
         if(panel==4)call place_workspace_badge(s,bounds,badge_width,badge_height,badge_x,badge_y)
         if(has_path)then
@@ -910,24 +910,24 @@ contains
             call painter%drawLine(x,y,end_x,end_y)
             call painter%setPen(QPen(QColor(218,189,255),1.3_dp))
             call painter%setBrush(QBrush(style=Qt_NoBrush))
-            call painter%drawEllipse(end_x-5._dp,end_y-5._dp,10._dp,10._dp)
+            call painter%drawEllipse(end_x-5.0_dp,end_y-5.0_dp,10.0_dp,10.0_dp)
         end if
         if(anchored)then
             call painter%setPen(QPen(QColor(213,172,254),1.3_dp))
             call painter%setBrush(QColor(160,113,240,44))
-            call painter%drawEllipse(x-6._dp,y-6._dp,12._dp,12._dp)
-            call painter%setPen(QPen(QColor(30,21,46),1._dp))
+            call painter%drawEllipse(x-6.0_dp,y-6.0_dp,12.0_dp,12.0_dp)
+            call painter%setPen(QPen(QColor(30,21,46),1.0_dp))
             call painter%setBrush(QColor(204,172,255))
             call painter%drawPolygon(x+tip_x,y+tip_y)
         end if
-        call painter%setPen(QPen(QColor(175,129,237),1._dp))
+        call painter%setPen(QPen(QColor(175,129,237),1.0_dp))
         call painter%setBrush(QColor(37,29,56,228))
         call painter%drawRect(badge_x,badge_y,badge_width,badge_height)
-        call painter%setPen(QPen(QColor(242,230,255),1._dp))
-        call painter%drawText(badge_x+6._dp,badge_y+3._dp+ascent,title)
+        call painter%setPen(QPen(QColor(242,230,255),1.0_dp))
+        call painter%drawText(badge_x+6.0_dp,badge_y+3.0_dp+ascent,title)
         if(len(detail)>0)then
-            call painter%setPen(QPen(QColor(210,190,235),1._dp))
-            call painter%drawText(badge_x+6._dp,badge_y+3._dp+font_height+ascent,detail)
+            call painter%setPen(QPen(QColor(210,190,235),1.0_dp))
+            call painter%drawText(badge_x+6.0_dp,badge_y+3.0_dp+font_height+ascent,detail)
         end if
         call painter%restore()
     end subroutine paint_studio_ai_cursor

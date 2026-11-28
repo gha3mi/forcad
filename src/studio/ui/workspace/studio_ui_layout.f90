@@ -584,6 +584,9 @@ contains
             call button%setIcon(line_icon(icon_maximize))
             call set_status_hint(button,'Maximize or restore window')
             call button%setAccessibleName('Maximize or restore window')
+        case default
+            call button%delete()
+            return
         end select
         call connect_button(button,s,command); call layout%addWidget(button)
     end subroutine title_button
@@ -618,12 +621,11 @@ contains
             call panel%setAccessibleName('Scene browser')
             call build_project_actions(header_layout,header,s)
         end if
-        select case(index)
-        case(5)
+        if(index==5)then
             call build_domain_camera_tools(header_layout,s)
-        case(6)
+        else if(index==6)then
             call build_basis_display_menu(header_layout,header,s)
-        end select
+        end if
         s%close_buttons(index)=QPushButton('',header)
         call s%close_buttons(index)%setObjectName('panelClose')
         call s%close_buttons(index)%setFixedSize(27,27)
@@ -1822,9 +1824,12 @@ contains
         case(pick_mode_base:pick_mode_base+3,pick_controls_command,pick_multipatch_command)
             s%widgets%pick_actions(pick_action_index(command))=action
             call action%setCheckable(.true.)
+        case default
+            continue
         end select
-        if(command>=edit_multipatch_command.and.command<=remove_multipatch_command) &
-            s%widgets%multipatch_actions(command-edit_multipatch_command+1)=action
+        if(command>=edit_multipatch_command.and.command<=remove_multipatch_command) then
+          s%widgets%multipatch_actions(command-edit_multipatch_command+1)=action
+        end if
         if(command>=select_curve_command.and.command<=select_volume_command)then
             s%widgets%entity_menu_actions(command-select_curve_command+1)=action
         end if

@@ -83,8 +83,8 @@ contains
         call layout%addWidget(editor%operation)
         editor%forms=QStackedWidget(editor%dialog)
         page=QWidget(); call editor%forms%addWidget(page)
-        call add_vector(editor%forms,'Rotation (°)','Angle',0._dp,editor%angles)
-        call add_vector(editor%forms,'Scale factors','Scale',1._dp,editor%scale)
+        call add_vector(editor%forms,'Rotation (°)','Angle',0.0_dp,editor%angles)
+        call add_vector(editor%forms,'Scale factors','Scale',1.0_dp,editor%scale)
         page=QWidget()
         grid=QGridLayout(page)
         call grid%setContentsMargins(0,0,0,0)
@@ -101,16 +101,16 @@ contains
         end do
         call editor%forms%addWidget(page)
         call layout%addWidget(editor%forms)
-        editor%pivot_row=vector_row(length_caption('Pivot',display_unit),'Pivot',0._dp,editor%pivot)
+        editor%pivot_row=vector_row(length_caption('Pivot',display_unit),'Pivot',0.0_dp,editor%pivot)
         call layout%addWidget(editor%pivot_row)
-        page=vector_row(length_caption('Translation',display_unit),'Offset',0._dp,editor%offset)
+        page=vector_row(length_caption('Translation',display_unit),'Offset',0.0_dp,editor%offset)
         call page%setVisible(show_translation)
         call layout%addWidget(page)
         do i=1,3
-            call editor%angles(i)%setSingleStep(5._dp)
-            call editor%scale(i)%setSingleStep(.05_dp)
-            call editor%pivot(i)%setSingleStep(.25_dp)
-            call editor%offset(i)%setSingleStep(.25_dp)
+            call editor%angles(i)%setSingleStep(5.0_dp)
+            call editor%scale(i)%setSingleStep(0.05_dp)
+            call editor%pivot(i)%setSingleStep(0.25_dp)
+            call editor%offset(i)%setSingleStep(0.25_dp)
             if(present(initial_pivot))call editor%pivot(i)%setValue(display_length(initial_pivot(i),model_unit,display_unit))
             pivot_start(i)=editor%pivot(i)%value()
         end do
@@ -127,14 +127,14 @@ contains
         call editor%operation%currentIndexChanged%connect(mode_changed,editor)
         call mode_changed(index,editor)
         select case(index)
-        case(0)
-            call editor%offset(1)%setFocus()
         case(1)
             call editor%angles(1)%setFocus()
         case(2)
             call editor%scale(1)%setFocus()
         case(3)
             call editor%matrix(1,1)%setFocus()
+        case default
+            call editor%offset(1)%setFocus()
         end select
         accepted=editor%dialog%exec()==QDialog_Accepted
         if(accepted)then
@@ -159,6 +159,8 @@ contains
                         transform%linear(i,j)=editor%matrix(i,j)%value()
                     end do
                 end do
+            case default
+                continue
             end select
         end if
         call editor%dialog%delete()
@@ -205,8 +207,8 @@ contains
         call field%setObjectName('studioTransform'//key)
         call field%setAccessibleName(key)
         call field%setDecimals(6)
-        call field%setRange(-huge(1._dp),huge(1._dp))
-        call field%setValue(real(initial,kind(1.d0)))
+        call field%setRange(-huge(1.0_dp),huge(1.0_dp))
+        call field%setValue(real(initial,kind(1.0d0)))
         call field%setMinimumHeight(31)
         call field%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
     end subroutine set_input

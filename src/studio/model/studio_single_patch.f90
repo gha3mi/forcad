@@ -30,7 +30,7 @@ module studio_single_patch
 
     type :: scene_transform_step
         integer :: op=0, axis=0
-        real(c_double) :: value=0._c_double
+        real(c_double) :: value=0.0_c_double
         integer :: unit=unitless
     end type scene_transform_step
 
@@ -82,7 +82,7 @@ module studio_single_patch
         integer :: resolution(3)=0
         integer(int64) :: revision=0_int64, mesh_revision=0_int64
         logical :: removed=.false.
-        real(rk) :: bounds(2,3)=0._rk
+        real(rk) :: bounds(2,3)=0.0_rk
         type(native_knot_axis) :: axes(3)
     end type patch_entry
     ! ForCAD Studio takes query copies on the GUI thread so native diagnostics and

@@ -496,7 +496,7 @@ contains
             call item%insert('cells',counts)
             call counts%delete()
             call item%insert('per_patch_sizing',mesh%per_patch_sizing)
-            if(mesh%target_size>0._dp)then
+            if(mesh%target_size>0.0_dp)then
                 call item%insert('target_size',real(mesh%target_size,dp))
                 call item%insert('synchronize',mesh%synchronize)
             end if

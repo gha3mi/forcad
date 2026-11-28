@@ -14,7 +14,7 @@ module studio_multipatch_refinement
 
     type, public :: multipatch_refinement_row_t
         integer :: member=0,axis=0
-        real(c_double) :: knot=0._c_double
+        real(c_double) :: knot=0.0_c_double
     end type multipatch_refinement_row_t
 
     type, public :: multipatch_refinement_plan_t
@@ -32,7 +32,7 @@ contains
         real(rk) :: ranges(2,3)
 
         valid=.false.
-        bounds=0._c_double
+        bounds=0.0_c_double
         if(assembly<1.or.assembly>count_multipatches(document%multipatches))return
         associate(definition=>document%multipatches%groups(assembly)%definition)
             if(axis<1.or.axis>definition%kind)return
@@ -103,7 +103,7 @@ contains
         error='Validate the multipatch and resolve its interfaces before refining it.'
         if(.not.current_multipatch_valid(document,assembly))return
 
-        value=0._rk
+        value=0.0_rk
         fraction=0.5_rk
         if(present(knot))then
             error='Enter a finite knot strictly inside the member parameter interval.'
@@ -115,7 +115,7 @@ contains
             width=bounds(2,axis)-bounds(1,axis)
             if(.not.ieee_is_finite(width))return
             fraction=(value-bounds(1,axis))/width
-            if(fraction<=0._rk.or.fraction>=1._rk)return
+            if(fraction<=0.0_rk.or.fraction>=1.0_rk)return
         end if
         check_orientation=present(knot).and.fraction/=0.5_rk
         plan%assembly=assembly
@@ -133,7 +133,7 @@ contains
                 directions=orientations(:,i)/=0
                 if(.not.any(directions))cycle
                 index=index+1
-                knot_values=0._rk
+                knot_values=0.0_rk
                 if(plan%inserting)then
                     error='Could not read the parameter interval of '//single_patch_name(kind,targets(index),catalog=document%patches)//'.'
                     if(.not.read_single_patch_bounds(kind,targets(index),document%patches,bounds))return
@@ -141,8 +141,8 @@ contains
                     do j=1,kind
                         if(.not.directions(j))cycle
                         width=bounds(2,j)-bounds(1,j)
-                        if(.not.ieee_is_finite(width).or.width<=0._rk)return
-                        mapped_fraction=merge(fraction,1._rk-fraction,orientations(j,i)>0)
+                        if(.not.ieee_is_finite(width).or.width<=0.0_rk)return
+                        mapped_fraction=merge(fraction,1.0_rk-fraction,orientations(j,i)>0)
                         knot_values(j)=bounds(1,j)+width*mapped_fraction
                     end do
                     if(i==first)then

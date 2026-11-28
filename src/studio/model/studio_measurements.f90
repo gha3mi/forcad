@@ -15,7 +15,7 @@ module studio_measurements
     character(*), parameter :: missing_geometry='Select a curve, edge, surface, face, volume, or assembly to measure.'
 
     type, public :: measurement_t
-        real(c_double) :: value=0._c_double
+        real(c_double) :: value=0.0_c_double
         integer :: count=0
         logical :: reversed=.false.
         character(:), allocatable :: error
@@ -31,7 +31,7 @@ contains
         type(measurement_t) :: results(3)
         integer :: i
 
-        measure=0._c_double
+        measure=0.0_c_double
         if(present(reversed))reversed=.false.
         error=missing_geometry
         if(kind<1.or.kind>3.or.size(patch_ids)==0)return
@@ -57,7 +57,7 @@ contains
         integer :: i,kind,sides(2)
         logical :: orientation_ok
 
-        sums=0._rk
+        sums=0.0_rk
         do i=1,size(targets)
             target=targets(i)
             if(target%category/=selection_patch.or.target%rank<1.or.target%rank>3.or.target%feature==pick_vertex)cycle
@@ -100,9 +100,9 @@ contains
             associate(result=>results(kind))
                 if(result%count==0)cycle
                 if(len(result%error)>0)cycle
-                result%value=display_length(1._c_double,document%model_unit,document%display_unit)**kind*real(sums(kind),c_double)
+                result%value=display_length(1.0_c_double,document%model_unit,document%display_unit)**kind*real(sums(kind),c_double)
                 if(.not.ieee_is_finite(result%value))then
-                    result%value=0._c_double
+                    result%value=0.0_c_double
                     result%error='The measure in display units exceeds the numeric range.'
                 end if
             end associate

@@ -86,6 +86,8 @@ contains
             instructions='Translate the profile from the path start while keeping its orientation fixed.'
         case(loft_operation)
             instructions='Interpolate compatible sections in the order shown, from first to last.'
+        case default
+            instructions=title
         end select
         call set_status_hint(editor%dialog,instructions)
 
@@ -148,6 +150,8 @@ contains
             end if
             call form%addWidget(QLabel('Path',editor%dialog),3,0)
             call form%addWidget(editor%spine,3,1)
+        case default
+            continue
         end select
         call body%addLayout(form)
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
@@ -556,6 +560,9 @@ contains
                 else
                     call publish_construction(editor%operation,kind,editor%section_ids,name,editor%created_kind,error,catalog=editor%catalog)
                 end if
+            case default
+                call show_error(editor,'Unknown construction operation.')
+                return
             end select
             if(editor%created_kind>0)then
                 call editor%dialog%accept()

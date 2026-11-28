@@ -101,15 +101,15 @@ contains
     function real_literal(value) result(text)
         real(rk),intent(in) :: value
         character(:),allocatable :: text
-        integer,parameter :: decimal_places=precision(0._rk)+2
+        integer,parameter :: decimal_places=precision(0.0_rk)+2
         character(24) :: format
         character(decimal_places+11) :: buffer
 
-        if(value==0._rk)then
+        if(value==0.0_rk)then
             text='0.0_rk'
             return
         end if
-        if(value==1._rk)then
+        if(value==1.0_rk)then
             text='1.0_rk'
             return
         end if

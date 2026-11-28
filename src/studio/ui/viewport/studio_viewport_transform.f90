@@ -15,8 +15,8 @@ module studio_viewport_transform
     public :: begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, transform_dragging
     public :: transform_drag_matches, paint_transform_gizmo
 
-    real(dp), parameter :: gizmo_length=67._dp,gizmo_radius=54._dp,gizmo_pick=8._dp,gizmo_slop=3._dp
-    real(dp), parameter :: pi=acos(-1._dp)
+    real(dp), parameter :: gizmo_length=67.0_dp,gizmo_radius=54.0_dp,gizmo_pick=8.0_dp,gizmo_slop=3.0_dp
+    real(dp), parameter :: pi=acos(-1.0_dp)
     integer, parameter :: gizmo_colors(3,3)=reshape([245,128,125,116,222,171,127,177,247],[3,3])
     character(len=3), parameter :: gizmo_axes='XYZ'
 
@@ -64,10 +64,10 @@ contains
         integer,allocatable :: variants(:)
         logical :: ready
 
-        pivot=0._dp
+        pivot=0.0_dp
         call selected_transform_target(s,kind,variants,ready)
         if(.not.ready)return
-        lower=huge(1._dp); upper=-huge(1._dp)
+        lower=huge(1.0_dp); upper=-huge(1.0_dp)
         do i=1,size(variants)
             associate(patch=>s%document%scene%catalog(kind)%entries(variants(i))%patch)
                 if(.not.patch%valid.or..not.allocated(patch%points))cycle
@@ -75,7 +75,7 @@ contains
                 upper=max(upper,maxval(patch%points,dim=2))
             end associate
         end do
-        if(all(upper>=lower))pivot=.5_dp*lower+.5_dp*upper
+        if(all(upper>=lower))pivot=0.5_dp*lower+0.5_dp*upper
     end function transform_gizmo_pivot
 
     pure function gizmo_screen_axes(camera) result(axes)
@@ -115,13 +115,13 @@ contains
             valid=mode==1.or.mode==3
         else if(mode==2)then
             plane=gizmo_ring_plane(axes,axis)
-            if(abs(determinant(plane))<.11_dp)return
-            angle=2._dp*pi*fraction
+            if(abs(determinant(plane))<0.11_dp)return
+            angle=2.0_dp*pi*fraction
             point=center+gizmo_radius*matmul(plane,[cos(angle),sin(angle)])
             valid=.true.
         else
             length=norm2(axes(:,axis))
-            if(length<.18_dp)return
+            if(length<0.18_dp)return
             point=center+gizmo_length*fraction*axes(:,axis)/length
             valid=.true.
         end if
@@ -135,7 +135,7 @@ contains
         type(viewport_camera) :: camera
         real(dp) :: center(3),point(2)
 
-        valid=.false.; x=0._dp; y=0._dp
+        valid=.false.; x=0.0_dp; y=0.0_dp
         if(s%transform_mode<1.or.s%transform_mode>3.or.axis<1.or.axis>4)return
         if(.not.transform_gizmo_available(s).or..not.prepare_camera(s,camera))return
         center=project_vertex(camera,transform_gizmo_pivot(s))
@@ -150,8 +150,8 @@ contains
 
         segment=b-a
         length=sum(segment**2)
-        t=0._dp
-        if(length>0._dp)t=max(0._dp,min(1._dp,dot_product(click-a,segment)/length))
+        t=0.0_dp
+        if(length>0.0_dp)t=max(0.0_dp,min(1.0_dp,dot_product(click-a,segment)/length))
         distance=norm2(click-a-t*segment)
     end function gizmo_segment_distance
 
@@ -170,16 +170,16 @@ contains
         nearest=gizmo_pick
         do axis=1,3
             if(mode==2)then
-                if(.not.gizmo_point(axes,center,mode,axis,0._dp,a))cycle
-                distance=huge(1._dp)
+                if(.not.gizmo_point(axes,center,mode,axis,0.0_dp,a))cycle
+                distance=huge(1.0_dp)
                 do i=1,divisions
                     if(.not.gizmo_point(axes,center,mode,axis,real(i,dp)/divisions,b))exit
                     distance=min(distance,gizmo_segment_distance(click,a,b))
                     a=b
                 end do
             else
-                if(.not.gizmo_point(axes,center,mode,axis,.22_dp,a))cycle
-                if(.not.gizmo_point(axes,center,mode,axis,1._dp,b))cycle
+                if(.not.gizmo_point(axes,center,mode,axis,0.22_dp,a))cycle
+                if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,b))cycle
                 distance=gizmo_segment_distance(click,a,b)
             end if
             if(distance>=nearest)cycle
@@ -259,8 +259,8 @@ contains
         else
             s%transform_drag%basis=transpose(axes)/camera%scale
             s%transform_drag%plane(:,1)=axes(:,min(axis,3))
-            s%transform_drag%plane(:,2)=[camera%scale,0._dp]
-            if(s%transform_mode==3)s%transform_drag%amount=1._dp
+            s%transform_drag%plane(:,2)=[camera%scale,0.0_dp]
+            if(s%transform_mode==3)s%transform_drag%amount=1.0_dp
         end if
         call s%surface%update()
         hit=.true.
@@ -278,41 +278,41 @@ contains
         if(.not.all(ieee_is_finite([x,y])))return
         axis=s%transform_drag%axis
         displacement=[x,y]-s%transform_drag%start
-        if(norm2(displacement)<gizmo_slop)displacement=0._dp
+        if(norm2(displacement)<gizmo_slop)displacement=0.0_dp
         snap=s%snap_enabled.or.temporary_snap
         s%transform_drag%snapped=snap
         select case(s%transform_drag%mode)
         case(2)
-            if(all(displacement==0._dp).and.s%transform_drag%spin_total==0._dp)return
+            if(all(displacement==0.0_dp).and.s%transform_drag%spin_total==0.0_dp)return
             projected=[x,y]-s%transform_drag%screen
-            if(norm2(projected)>9._dp)then
+            if(norm2(projected)>9.0_dp)then
                 angle=gizmo_angle(s%transform_drag%plane,projected)
-                s%transform_drag%spin_total=s%transform_drag%spin_total+modulo(angle-s%transform_drag%spin_last+pi,2._dp*pi)-pi
+                s%transform_drag%spin_total=s%transform_drag%spin_total+modulo(angle-s%transform_drag%spin_last+pi,2.0_dp*pi)-pi
                 s%transform_drag%spin_last=angle
             end if
-            amount=s%transform_drag%spin_total*(180._dp/pi)
-            if(snap)amount=anint(amount/15._dp)*15._dp
-            angles=0._dp; angles(axis)=amount
+            amount=s%transform_drag%spin_total*(180.0_dp/pi)
+            if(snap)amount=anint(amount/15.0_dp)*15.0_dp
+            angles=0.0_dp; angles(axis)=amount
             s%transform_drag%linear=rotation_matrix(angles)
         case(1)
-            s%transform_drag%offset=0._dp
+            s%transform_drag%offset=0.0_dp
             if(axis==4)then
                 s%transform_drag%offset=matmul(s%transform_drag%basis,displacement)
-                if(snap)s%transform_drag%offset=anint(s%transform_drag%offset/.1_dp)*.1_dp
+                if(snap)s%transform_drag%offset=anint(s%transform_drag%offset/0.1_dp)*0.1_dp
                 amount=norm2(s%transform_drag%offset)
             else
                 projected=s%transform_drag%plane(:,1)
                 length=sum(projected**2)*s%transform_drag%plane(1,2)
                 amount=dot_product(displacement,projected)/length
-                if(snap)amount=anint(amount/.1_dp)*.1_dp
+                if(snap)amount=anint(amount/0.1_dp)*0.1_dp
                 s%transform_drag%offset(axis)=amount
             end if
         case(3)
-            projected=[.70710678_dp,-.70710678_dp]
+            projected=[0.70710678_dp,-0.70710678_dp]
             if(axis<4)projected=s%transform_drag%plane(:,1)/norm2(s%transform_drag%plane(:,1))
-            amount=1._dp+dot_product(displacement,projected)/gizmo_length
-            if(snap)amount=anint(amount/.1_dp)*.1_dp
-            amount=max(.05_dp,min(100._dp,amount))
+            amount=1.0_dp+dot_product(displacement,projected)/gizmo_length
+            if(snap)amount=anint(amount/0.1_dp)*0.1_dp
+            amount=max(0.05_dp,min(100.0_dp,amount))
             s%transform_drag%linear=world_axes
             if(axis<4)then
                 s%transform_drag%linear(axis,axis)=amount
@@ -321,6 +321,8 @@ contains
                     s%transform_drag%linear(i,i)=amount
                 end do
             end if
+        case default
+            return
         end select
         s%transform_drag%amount=amount
         call s%surface%update()
@@ -339,7 +341,7 @@ contains
             linear=s%transform_drag%linear
             offset=s%transform_drag%offset
             pivot=s%transform_drag%pivot
-            changed=any(abs(linear-world_axes)>1.e-12_dp).or.any(abs(offset)>1.e-12_dp)
+            changed=any(abs(linear-world_axes)>1.0e-12_dp).or.any(abs(offset)>1.0e-12_dp)
         end if
         call cancel_transform_drag(s)
     end subroutine finish_transform_drag
@@ -397,7 +399,7 @@ contains
         axes=gizmo_screen_axes(camera)
         call painter%setFont(QFont(family='Noto Sans',pointSize=8.5_dp,bold=.true.))
         do axis=1,3
-            if(.not.gizmo_point(axes,center,mode,axis,1._dp,point))cycle
+            if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,point))cycle
             alpha=255
             if(preview.and.axis/=s%transform_drag%axis)alpha=132
             color=QColor(gizmo_colors(1,axis),gizmo_colors(2,axis),gizmo_colors(3,axis),alpha)
@@ -414,28 +416,28 @@ contains
                 side=[-direction(2),direction(1)]
                 call painter%setPen(QPen(QColor(12,20,29,195),4.4_dp))
                 call painter%drawLine(center(1),center(2),point(1),point(2))
-                call painter%setPen(QPen(color,2._dp))
+                call painter%setPen(QPen(color,2.0_dp))
                 call painter%drawLine(center(1),center(2),point(1),point(2))
                 call painter%setPen(QPen(QColor('#16232d'),1.2_dp))
                 call painter%setBrush(color)
                 if(mode==1)then
-                    base=point-11._dp*direction
-                    call painter%drawPolygon([point(1),base(1)+5._dp*side(1),base(1)-5._dp*side(1)], &
-                        [point(2),base(2)+5._dp*side(2),base(2)-5._dp*side(2)])
+                    base=point-11.0_dp*direction
+                    call painter%drawPolygon([point(1),base(1)+5.0_dp*side(1),base(1)-5.0_dp*side(1)], &
+                        [point(2),base(2)+5.0_dp*side(2),base(2)-5.0_dp*side(2)])
                 else
-                    call painter%drawRect(point(1)-4.5_dp,point(2)-4.5_dp,9._dp,9._dp)
+                    call painter%drawRect(point(1)-4.5_dp,point(2)-4.5_dp,9.0_dp,9.0_dp)
                 end if
                 call painter%setPen(color)
-                point=point+11._dp*direction
-                call painter%drawText(point(1)-3._dp,point(2)+3._dp,gizmo_axes(axis:axis))
+                point=point+11.0_dp*direction
+                call painter%drawText(point(1)-3.0_dp,point(2)+3.0_dp,gizmo_axes(axis:axis))
             end if
         end do
         call painter%setPen(QPen(QColor('#cad9e4'),1.5_dp))
         call painter%setBrush(QColor('#233645'))
         if(mode==3)then
-            call painter%drawRect(center(1)-5.5_dp,center(2)-5.5_dp,11._dp,11._dp)
+            call painter%drawRect(center(1)-5.5_dp,center(2)-5.5_dp,11.0_dp,11.0_dp)
         else
-            call draw_dot(painter,center,merge(5._dp,2.7_dp,mode==1))
+            call draw_dot(painter,center,merge(5.0_dp,2.7_dp,mode==1))
         end if
     end subroutine paint_transform_gizmo
 

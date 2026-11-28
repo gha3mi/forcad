@@ -78,7 +78,7 @@ contains
         incoming%revisions=[s%document%document_revision,document_undo_stamp(s%document),s%document%mesh_generation]
         incoming%projection=[camera%center,camera%screen,camera%scale, &
             camera%yaw_sin,camera%yaw_cos,camera%pitch_sin,camera%pitch_cos]
-        incoming%clip=[0._dp,0._dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
+        incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
         incoming%mesh_options=[s%mesh_view,s%mesh_section_axis,merge(1,0,s%mesh_shaded)]
         incoming%visible_count=studio_scene_count(s%document%scene)
 

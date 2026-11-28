@@ -9,7 +9,7 @@ module studio_scene
     implicit none(type, external)
     private
     integer, parameter :: dp=c_double
-    real(dp), parameter, public :: scene_yaw=.65_dp, scene_pitch=.56_dp
+    real(dp), parameter, public :: scene_yaw=0.65_dp, scene_pitch=0.56_dp
 
     type :: scene_entry
         logical :: visible=.false.
@@ -31,7 +31,7 @@ module studio_scene
         type(scene_catalog) :: catalog(3)
         type(studio_material_replay),allocatable,private :: materials(:)
         logical :: framed=.false.
-        real(dp) :: center(3)=0._dp, span(2)=1._dp, radius=1._dp, floor=0._dp
+        real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp, floor=0.0_dp
     end type studio_scene_t
 
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
@@ -405,7 +405,7 @@ contains
         type(studio_patch_catalog), intent(in), optional :: catalog
 
         available=.false.
-        position=0._dp
+        position=0.0_dp
         if(.not.studio_scene_is_visible(scene,kind,variant,catalog))return
         associate(patch=>scene%catalog(kind)%entries(variant)%patch)
             if(.not.patch%valid.or..not.allocated(patch%controls))return
@@ -436,11 +436,11 @@ contains
         u=scene_yaw; v=scene_pitch
         if(present(yaw))u=scene_yaw+yaw
         if(present(pitch))v=scene_pitch+pitch
-        basis(1,:)=[cos(u),-sin(u),0._dp]
+        basis(1,:)=[cos(u),-sin(u),0.0_dp]
         basis(2,:)=[-sin(v)*sin(u),-sin(v)*cos(u),-cos(v)]
         basis(3,:)=[-cos(v)*sin(u),-cos(v)*cos(u),sin(v)]
-        lower=huge(1._dp); lower_view=huge(1._dp)
-        upper=-huge(1._dp); upper_view=-huge(1._dp)
+        lower=huge(1.0_dp); lower_view=huge(1.0_dp)
+        upper=-huge(1.0_dp); upper_view=-huge(1.0_dp)
         found=.false.
         do rank=1,size(scene%catalog)
             if(selected_only)then
@@ -464,11 +464,11 @@ contains
             end do
         end do
         if(.not.found)return
-        half=.5_dp*(upper-lower)
-        scene%center=matmul(transpose(basis),lower_view+.5_dp*(upper_view-lower_view))
-        scene%radius=max(norm2(half),sqrt(tiny(1._dp)))
-        scene%span=max(upper_view(:2)-lower_view(:2),.12_dp*scene%radius)
-        if(.not.selected_only)scene%floor=lower(3)-.06_dp*scene%radius
+        half=0.5_dp*(upper-lower)
+        scene%center=matmul(transpose(basis),lower_view+0.5_dp*(upper_view-lower_view))
+        scene%radius=max(norm2(half),sqrt(tiny(1.0_dp)))
+        scene%span=max(upper_view(:2)-lower_view(:2),0.12_dp*scene%radius)
+        if(.not.selected_only)scene%floor=lower(3)-0.06_dp*scene%radius
         scene%framed=.true.
     end subroutine frame_studio_scene
 

@@ -29,8 +29,8 @@ module studio_canvas_input
     public :: region_selection_handler, change_shared_selection, picking_shared_controls
 
     integer, parameter :: volume_orbit=-1, domain_pan=-2, domain_interior=4
-    real(dp), parameter :: min_domain_zoom=.65_dp, max_domain_zoom=24._dp, domain_zoom_step=1.16_dp
-    real(dp), parameter :: orbit_drag_threshold=4._dp
+    real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp, domain_zoom_step=1.16_dp
+    real(dp), parameter :: orbit_drag_threshold=4.0_dp
     real(dp), parameter :: domain_pitch_limit=1.30_dp
 
     abstract interface
@@ -197,7 +197,7 @@ contains
         type is(studio_t)
             if(.not.s%dragging)then
                 if(viewport_zoom_active(s))return
-                if(s%canvas_gesture%frame_time_ms>24._dp)then
+                if(s%canvas_gesture%frame_time_ms>24.0_dp)then
                     s%canvas_gesture%hover_position=[event%x(),event%y()]
                     call s%viewport_hover_timer%start(42)
                 else
@@ -553,7 +553,7 @@ contains
             if(s%area_selection_tool==area_box)then
                 n=2
             else
-                if(.not.released.and.norm2(point-gesture%area_points(:,n))<2._dp)return
+                if(.not.released.and.norm2(point-gesture%area_points(:,n))<2.0_dp)return
                 if(n==size(gesture%area_points,2))then
                     allocate(grown(2,2*n))
                     grown(:,:n)=gesture%area_points
@@ -579,7 +579,7 @@ contains
         tool=s%area_selection_tool
         if(consumed)then
             associate(points=>s%canvas_gesture%area_points(:,:n))
-                if((tool==area_box.and.all(abs(points(:,2)-points(:,1))>=1._dp)).or.(tool==area_lasso.and.n>=3))then
+                if((tool==area_box.and.all(abs(points(:,2)-points(:,1))>=1.0_dp)).or.(tool==area_lasso.and.n>=3))then
                     call collect_viewport_region(s,points,tool,targets)
                 end if
             end associate
@@ -715,12 +715,12 @@ contains
         type is(studio_t)
             if(s%control_dragging.or.transform_dragging(s))return
             if(.not.workspace_view_hit(s,event%x(),event%y()))return
-            steps=real(event%angleDeltaY(),dp)/120._dp
-            if(steps==0._dp)then
+            steps=real(event%angleDeltaY(),dp)/120.0_dp
+            if(steps==0.0_dp)then
                 delta=event%pixelDelta()
-                steps=real(delta%y,dp)/40._dp
+                steps=real(delta%y,dp)/40.0_dp
             end if
-            if(steps==0._dp)return
+            if(steps==0.0_dp)return
             call clear_viewport_hover(s)
             call zoom_live_viewport(s,steps,event%x(),event%y())
             call event%accept()
@@ -736,10 +736,10 @@ contains
         type(parameter_track) :: track
 
         if(.not.s%live_scene%valid.or.knot_edit_in_progress(s))return
-        if(.not.ieee_is_finite(factor).or.factor<=0._dp)return
+        if(.not.ieee_is_finite(factor).or.factor<=0.0_dp)return
         next_zoom=max(min_domain_zoom,min(max_domain_zoom,s%domain_zoom*min(factor,max_domain_zoom/min_domain_zoom)))
         if(next_zoom==s%domain_zoom)return
-        center=.5_dp*real([s%domain%width(),s%domain%height()],dp)
+        center=0.5_dp*real([s%domain%width(),s%domain%height()],dp)
         anchor=center
         if(present(x).and.present(y))then
             anchor=[x,y]
@@ -753,8 +753,8 @@ contains
             end if
         end if
         ratio=next_zoom/s%domain_zoom
-        s%domain_pan_x=ratio*s%domain_pan_x+(1._dp-ratio)*(anchor(1)-center(1))
-        if(s%entity_kind>1) s%domain_pan_y=ratio*s%domain_pan_y+(1._dp-ratio)*(anchor(2)-center(2))
+        s%domain_pan_x=ratio*s%domain_pan_x+(1.0_dp-ratio)*(anchor(1)-center(1))
+        if(s%entity_kind>1) s%domain_pan_y=ratio*s%domain_pan_y+(1.0_dp-ratio)*(anchor(2)-center(2))
         s%domain_zoom=next_zoom
         call s%domain%update()
     end subroutine zoom_domain_view
@@ -768,13 +768,13 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(.not.s%live_scene%valid.or.event%buttons()/=Qt_NoButton)return
-            steps=real(event%angleDeltaY(),dp)/120._dp
-            if(steps==0._dp)then
+            steps=real(event%angleDeltaY(),dp)/120.0_dp
+            if(steps==0.0_dp)then
                 delta=event%pixelDelta()
-                steps=real(delta%y,dp)/40._dp
+                steps=real(delta%y,dp)/40.0_dp
             end if
-            if(steps==0._dp)return
-            call zoom_domain_view(s,domain_zoom_step**max(-64._dp,min(64._dp,steps)),event%x(),event%y())
+            if(steps==0.0_dp)return
+            call zoom_domain_view(s,domain_zoom_step**max(-64.0_dp,min(64.0_dp,steps)),event%x(),event%y())
             call event%accept()
         end select
     end subroutine domain_wheel
@@ -807,7 +807,7 @@ contains
             s%canvas_gesture%domain_pointer=ruler_at(s,event%x(),event%y())
             if(s%canvas_gesture%domain_pointer==0.and.s%entity_kind==3)then
                 plot=live_volume_projection(s)
-                s%canvas_gesture%volume_probe_depth=dot_product([s%u,s%v,s%w]-.5_dp,plot%depth)
+                s%canvas_gesture%volume_probe_depth=dot_product([s%u,s%v,s%w]-0.5_dp,plot%depth)
                 if(volume_probe_at(plot,event%x(),event%y(),s%canvas_gesture%volume_probe_depth,point))s%canvas_gesture%domain_pointer=domain_interior
             else if(s%canvas_gesture%domain_pointer==0)then
                 if(planar_probe_at(s,event%x(),event%y(),point))s%canvas_gesture%domain_pointer=domain_interior
@@ -831,8 +831,8 @@ contains
                     s%domain_pan_x=s%domain_pan_x+delta(1)
                     s%domain_pan_y=s%domain_pan_y+delta(2)
                 else
-                    s%domain_yaw=s%domain_yaw+.012_dp*delta(1)
-                    s%domain_pitch=max(-domain_pitch_limit-cube_pitch,min(domain_pitch_limit-cube_pitch,s%domain_pitch+.012_dp*delta(2)))
+                    s%domain_yaw=s%domain_yaw+0.012_dp*delta(1)
+                    s%domain_pitch=max(-domain_pitch_limit-cube_pitch,min(domain_pitch_limit-cube_pitch,s%domain_pitch+0.012_dp*delta(2)))
                 end if
                 s%canvas_gesture%domain_last=pointer
                 call s%domain%update()
@@ -883,9 +883,9 @@ contains
         type(studio_t), intent(inout), target :: s
 
         if(knot_edit_in_progress(s))return
-        s%domain_zoom=1._dp
-        s%domain_pan_x=0._dp; s%domain_pan_y=0._dp
-        s%domain_yaw=0._dp; s%domain_pitch=0._dp
+        s%domain_zoom=1.0_dp
+        s%domain_pan_x=0.0_dp; s%domain_pan_y=0.0_dp
+        s%domain_yaw=0.0_dp; s%domain_pitch=0.0_dp
         if(s%canvas_gesture%domain_pointer==domain_pan)call s%domain%unsetCursor()
         s%canvas_gesture%domain_pointer=0
         s%canvas_gesture%domain_button=Qt_NoButton
@@ -910,7 +910,7 @@ contains
         else if(s%canvas_gesture%domain_pointer<=s%entity_kind)then
             call track_coordinates(domain_axis_track(s,s%canvas_gesture%domain_pointer),x,y,fraction,distance,edge_length)
             if(edge_length<min_ruler_length)return
-            fraction=max(0._dp,min(1._dp,fraction))
+            fraction=max(0.0_dp,min(1.0_dp,fraction))
             select case(s%canvas_gesture%domain_pointer)
             case(1)
                 call s%probe_u%setValue(fraction)

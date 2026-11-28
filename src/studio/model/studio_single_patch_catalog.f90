@@ -319,7 +319,7 @@ contains
             if(.not.all(ieee_is_finite(offset)))return
             translation=real(offset,rk)
             if(.not.all(ieee_is_finite(translation)))return
-            if(any(translation/=0._rk))then
+            if(any(translation/=0.0_rk))then
                 call translate_patch(candidate%geometry,translation)
             end if
         end if

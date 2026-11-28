@@ -25,7 +25,7 @@ module studio_degree_editor
         type(QRegularExpressionValidator) :: decimal
         type(QLabel) :: current_degree, target_degree
         integer :: kind, axis, patch_id, degrees(3), limits(3)=0, accepted=0, requested=0
-        real(c_double) :: error_bound=0._c_double
+        real(c_double) :: error_bound=0.0_c_double
         type(studio_patch_catalog), pointer :: catalog=>null()
         logical :: reducing
     end type degree_editor
@@ -57,7 +57,7 @@ contains
         changed=.false.
         accepted=0
         requested=0
-        error_bound=0._c_double
+        error_bound=0.0_c_double
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
         call read_single_patch(kind,probe,axis,patch,patch_id=patch_id,catalog=catalog)
         ! Degree metadata stays usable when a probe derivative is unavailable.
@@ -219,14 +219,14 @@ contains
         integer :: comma,status
 
         valid=.false.
-        tolerance=0._c_double
+        tolerance=0.0_c_double
         text=trim(adjustl(editor%tolerance%text()))
         if (editor%decimal%validate(text)/=QValidator_Acceptable) return
         comma=index(text,',')
         if (comma>0) text(comma:comma)='.'
         read(text,*,iostat=status,decimal='point') tolerance
         if (status/=0.or..not.ieee_is_finite(tolerance)) return
-        valid=tolerance>=0._c_double
+        valid=tolerance>=0.0_c_double
     end function parse_tolerance
 
     subroutine direction_changed(index,data)
@@ -298,7 +298,7 @@ contains
         type is(degree_editor)
             steps=editor%amount%value()
             if (steps<=0.or.steps>editor%limits(editor%axis)) return
-            tolerance=0._c_double
+            tolerance=0.0_c_double
             if (editor%reducing) then
                 if (.not.parse_tolerance(editor,tolerance)) then
                     call show_error(editor,'Enter a finite, nonnegative error tolerance.')

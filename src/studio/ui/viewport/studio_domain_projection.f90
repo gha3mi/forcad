@@ -9,15 +9,15 @@ module studio_domain_projection
     public :: track_coordinates, ruler_at, volume_probe_at, planar_probe_at
     public :: cube_yaw, cube_pitch, min_ruler_length, domain_ruler_gap
 
-    real(dp), parameter :: cube_yaw=.53_dp, cube_pitch=.47_dp
-    real(dp), parameter :: ruler_pick_radius=10._dp, min_ruler_length=14._dp, domain_ruler_gap=12._dp
+    real(dp), parameter :: cube_yaw=0.53_dp, cube_pitch=0.47_dp
+    real(dp), parameter :: ruler_pick_radius=10.0_dp, min_ruler_length=14.0_dp, domain_ruler_gap=12.0_dp
 
     type :: volume_domain_projection
         real(dp) :: center(2),scale,screen(2,3),depth(3)
     end type volume_domain_projection
 
     type :: parameter_track
-        real(dp) :: start(2)=0._dp,finish(2)=0._dp,outside(2)=0._dp
+        real(dp) :: start(2)=0.0_dp,finish(2)=0.0_dp,outside(2)=0.0_dp
     end type parameter_track
 
 contains
@@ -25,22 +25,22 @@ contains
     subroutine domain_rect(w,h,l,t,side)
         real(dp), intent(in) :: w,h
         real(dp), intent(out) :: l,t,side
-        l=54._dp
-        side=max(40._dp,min(w-70._dp,h-82._dp))
-        t=max(28._dp,.5_dp*(h-54._dp-side))
-        if(h<310._dp) then
-            t=24._dp
-            side=max(40._dp,min(w-70._dp,h-78._dp))
-            l=max(46._dp,.5_dp*(w-side))
+        l=54.0_dp
+        side=max(40.0_dp,min(w-70.0_dp,h-82.0_dp))
+        t=max(28.0_dp,0.5_dp*(h-54.0_dp-side))
+        if(h<310.0_dp) then
+            t=24.0_dp
+            side=max(40.0_dp,min(w-70.0_dp,h-78.0_dp))
+            l=max(46.0_dp,0.5_dp*(w-side))
         end if
     end subroutine domain_rect
 
     subroutine curve_domain_line(w,h,l,y,length)
         real(dp), intent(in) :: w,h
         real(dp), intent(out) :: l,y,length
-        l=36._dp
-        length=max(40._dp,w-72._dp)
-        y=max(54._dp,min(.5_dp*(h-45._dp),h-86._dp))
+        l=36.0_dp
+        length=max(40.0_dp,w-72.0_dp)
+        y=max(54.0_dp,min(0.5_dp*(h-45.0_dp),h-86.0_dp))
     end subroutine curve_domain_line
 
     subroutine live_planar_domain(s,left,top,span)
@@ -54,9 +54,9 @@ contains
             call curve_domain_line(width,height,left,top,span)
         else
             call domain_rect(width,height,left,top,span)
-            top=.5_dp*height+s%domain_zoom*(top-.5_dp*height)
+            top=0.5_dp*height+s%domain_zoom*(top-0.5_dp*height)
         end if
-        left=.5_dp*width+s%domain_zoom*(left-.5_dp*width)+s%domain_pan_x
+        left=0.5_dp*width+s%domain_zoom*(left-0.5_dp*width)+s%domain_pan_x
         top=top+s%domain_pan_y
         span=span*s%domain_zoom
     end subroutine live_planar_domain
@@ -68,12 +68,12 @@ contains
 
         sy=sin(cube_yaw+yaw); cy=cos(cube_yaw+yaw)
         sp=sin(cube_pitch+pitch); cp=cos(cube_pitch+pitch)
-        plot%screen(1,:)=[cy,sy,0._dp]
+        plot%screen(1,:)=[cy,sy,0.0_dp]
         plot%screen(2,:)=[sy*sp,-cy*sp,-cp]
         plot%depth=[sy*cp,-cy*cp,sp]
-        plot%scale=min(max(32._dp,width-98._dp)/sum(abs(plot%screen(1,:))), &
-                       max(32._dp,height-88._dp)/sum(abs(plot%screen(2,:))))
-        plot%center=[width*.5_dp,height*.5_dp]
+        plot%scale=min(max(32.0_dp,width-98.0_dp)/sum(abs(plot%screen(1,:))), &
+                       max(32.0_dp,height-88.0_dp)/sum(abs(plot%screen(2,:))))
+        plot%center=[width*0.5_dp,height*0.5_dp]
     end function volume_projection
 
     function live_volume_projection(s) result(plot)
@@ -90,7 +90,7 @@ contains
         real(dp), intent(in) :: point(3)
         real(dp) :: screen(2)
 
-        screen=plot%center+plot%scale*matmul(plot%screen,point-.5_dp)
+        screen=plot%center+plot%scale*matmul(plot%screen,point-0.5_dp)
     end function project_volume
 
     subroutine volume_domain_point(width,height,u,v,w,x,y)
@@ -98,7 +98,7 @@ contains
         real(dp), intent(out) :: x,y
         real(dp) :: screen(2)
 
-        screen=project_volume(volume_projection(width,height,0._dp,0._dp),[u,v,w])
+        screen=project_volume(volume_projection(width,height,0.0_dp,0.0_dp),[u,v,w])
         x=screen(1); y=screen(2)
     end subroutine volume_domain_point
 
@@ -106,26 +106,26 @@ contains
         type(volume_domain_projection), intent(in) :: plot
         integer, intent(in) :: axis
         type(parameter_track) :: track
-        real(dp), parameter :: preference(2,3)=reshape([0._dp,1._dp, 1._dp,0._dp, -1._dp,0._dp],[2,3])
+        real(dp), parameter :: preference(2,3)=reshape([0.0_dp,1.0_dp, 1.0_dp,0.0_dp, -1.0_dp,0.0_dp],[2,3])
         real(dp) :: normal(2),direction(2),start(3),finish(3),screen(2),outward,score,best,edge_length
         integer :: face,j,k,corner
 
         j=mod(axis,3)+1; k=mod(axis+1,3)+1
         direction=plot%screen(:,axis)
         edge_length=norm2(direction)
-        normal=0._dp
-        if(edge_length>1.e-8_dp)normal=[-direction(2),direction(1)]/edge_length
-        if(dot_product(normal,preference(:,axis))<0._dp)normal=-normal
-        best=-huge(1._dp)
+        normal=0.0_dp
+        if(edge_length>1.0e-8_dp)normal=[-direction(2),direction(1)]/edge_length
+        if(dot_product(normal,preference(:,axis))<0.0_dp)normal=-normal
+        best=-huge(1.0_dp)
         track%outside=normal
         do corner=0,3
-            start=0._dp
+            start=0.0_dp
             start(j)=real(mod(corner,2),dp); start(k)=real(corner/2,dp)
-            finish=start; finish(axis)=1._dp
-            screen=project_volume(plot,.5_dp*(start+finish))
+            finish=start; finish(axis)=1.0_dp
+            screen=project_volume(plot,0.5_dp*(start+finish))
             outward=dot_product(screen-plot%center,normal)
             face=merge(2,1,axis==3)
-            score=outward+.01_dp*screen(face)
+            score=outward+0.01_dp*screen(face)
             if(score<=best)cycle
             best=score
             track%start=project_volume(plot,start)+domain_ruler_gap*normal
@@ -142,19 +142,19 @@ contains
         select case(s%entity_kind)
         case(1)
             call live_planar_domain(s,left,top,span)
-            track%start=[left,top+36._dp]
-            track%finish=track%start+[span,0._dp]
-            track%outside=[0._dp,1._dp]
+            track%start=[left,top+36.0_dp]
+            track%finish=track%start+[span,0.0_dp]
+            track%outside=[0.0_dp,1.0_dp]
         case(2)
             call live_planar_domain(s,left,top,span)
             if(axis==1)then
                 track%start=[left,top+span+domain_ruler_gap]
-                track%finish=track%start+[span,0._dp]
-                track%outside=[0._dp,1._dp]
+                track%finish=track%start+[span,0.0_dp]
+                track%outside=[0.0_dp,1.0_dp]
             else
                 track%start=[left-domain_ruler_gap,top+span]
-                track%finish=track%start+[0._dp,-span]
-                track%outside=[-1._dp,0._dp]
+                track%finish=track%start+[0.0_dp,-span]
+                track%outside=[-1.0_dp,0.0_dp]
             end if
         case(3)
             track=volume_axis_track(live_volume_projection(s),axis)
@@ -184,7 +184,7 @@ contains
         real(dp) :: lo,hi,fraction,point(2)
         type(parameter_track) :: track
 
-        valid=.false.; x=0._dp; y=0._dp
+        valid=.false.; x=0.0_dp; y=0.0_dp
         if(.not.s%live_scene%valid.or.axis<1.or.axis>s%entity_kind)return
         lo=s%live_scene%bounds(1,axis); hi=s%live_scene%bounds(2,axis)
         if(hi<=lo.or.value<lo.or.value>hi)return
@@ -204,12 +204,12 @@ contains
 
         delta=track%finish-track%start
         edge_length=norm2(delta)
-        distance=huge(1._dp); fraction=0._dp
-        if(edge_length<1.e-8_dp)return
+        distance=huge(1.0_dp); fraction=0.0_dp
+        if(edge_length<1.0e-8_dp)return
         unit=delta/edge_length
         pointer=[x,y]-track%start
         fraction=dot_product(pointer,unit)/edge_length
-        distance=norm2(pointer-max(0._dp,min(1._dp,fraction))*delta)
+        distance=norm2(pointer-max(0.0_dp,min(1.0_dp,fraction))*delta)
     end subroutine track_coordinates
 
     integer function ruler_at(s,x,y) result(axis)
@@ -236,21 +236,21 @@ contains
 
         ! A camera ray yields a bounded depth interval through the full cube.
         ! Moving the probe preserves its projection depth within that interval.
-        origin=.5_dp+matmul(transpose(plot%screen),([x,y]-plot%center)/plot%scale)
-        near=-huge(1._dp); far=huge(1._dp)
+        origin=0.5_dp+matmul(transpose(plot%screen),([x,y]-plot%center)/plot%scale)
+        near=-huge(1.0_dp); far=huge(1.0_dp)
         hit=.false.
         do axis=1,3
-            if(abs(plot%depth(axis))<1.e-8_dp)then
-                if(origin(axis)<0._dp.or.origin(axis)>1._dp)return
+            if(abs(plot%depth(axis))<1.0e-8_dp)then
+                if(origin(axis)<0.0_dp.or.origin(axis)>1.0_dp)return
                 cycle
             end if
             first=-origin(axis)/plot%depth(axis)
-            last=(1._dp-origin(axis))/plot%depth(axis)
+            last=(1.0_dp-origin(axis))/plot%depth(axis)
             near=max(near,min(first,last))
             far=min(far,max(first,last))
         end do
         if(near>far)return
-        point=max(0._dp,min(1._dp,origin+max(near,min(far,depth))*plot%depth))
+        point=max(0.0_dp,min(1.0_dp,origin+max(near,min(far,depth))*plot%depth))
         hit=.true.
     end function volume_probe_at
 
@@ -261,11 +261,11 @@ contains
         real(dp), intent(out) :: fraction,pixels_per_unit
         real(dp) :: distance
 
-        hit=.false.; fraction=0._dp; pixels_per_unit=0._dp
+        hit=.false.; fraction=0.0_dp; pixels_per_unit=0.0_dp
         if(.not.s%live_scene%valid.or.axis<1.or.axis>s%entity_kind)return
         call track_coordinates(domain_axis_track(s,axis),x,y,fraction,distance,pixels_per_unit)
         hit=distance<=ruler_pick_radius.and.pixels_per_unit>=min_ruler_length
-        if(hit)fraction=max(0._dp,min(1._dp,fraction))
+        if(hit)fraction=max(0.0_dp,min(1.0_dp,fraction))
     end function domain_knot_fraction
 
     logical function planar_probe_at(s,x,y,point) result(hit)
@@ -277,12 +277,12 @@ contains
         call live_planar_domain(s,l,t,side)
         point=[s%u,s%v,s%w]
         if(s%entity_kind==1)then
-            hit=abs(y-t)<=26._dp
+            hit=abs(y-t)<=26.0_dp
         else
             hit=y>=t.and.y<=t+side
-            point(2)=max(0._dp,min(1._dp,1._dp-(y-t)/side))
+            point(2)=max(0.0_dp,min(1.0_dp,1.0_dp-(y-t)/side))
         end if
         hit=hit.and.x>=l.and.x<=l+side
-        point(1)=max(0._dp,min(1._dp,(x-l)/side))
+        point(1)=max(0.0_dp,min(1.0_dp,(x-l)/side))
     end function planar_probe_at
 end module studio_domain_projection

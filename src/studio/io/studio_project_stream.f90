@@ -6,7 +6,7 @@ module studio_project_stream
     private
     public :: write_text,read_text,remaining_file_units,integer_units,real_units
 
-    integer, parameter :: integer_units=storage_size(0)/file_storage_size, real_units=storage_size(0._rk)/file_storage_size
+    integer, parameter :: integer_units=storage_size(0)/file_storage_size, real_units=storage_size(0.0_rk)/file_storage_size
     integer, parameter :: character_units=storage_size('a')/file_storage_size
 
 contains

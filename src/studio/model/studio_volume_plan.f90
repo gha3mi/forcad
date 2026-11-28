@@ -10,7 +10,7 @@ module studio_volume_plan
 
     type :: volume_block
         character(64) :: name=''
-        real(rk) :: lower(3)=0._rk, upper(3)=0._rk
+        real(rk) :: lower(3)=0.0_rk, upper(3)=0.0_rk
     end type volume_block
 
     type :: indexed_box

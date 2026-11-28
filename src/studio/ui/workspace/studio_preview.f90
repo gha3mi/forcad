@@ -49,16 +49,17 @@ contains
         case('empty','units')
             call new_studio_project(s,'')
             return
+        case default
+            call invoke_command(s,sample_project_command)
         end select
 
-        call invoke_command(s,sample_project_command)
         select case(name)
         case('canvas','chess-close')
             if(.not.s%canvas_only)call invoke_command(s,canvas_command)
             if(name=='chess-close')then
                 call QApplication_processEvents()
                 call fit_around_panels(s)
-                call zoom_live_viewport(s,4._dp)
+                call zoom_live_viewport(s,4.0_dp)
             end if
         case('chess-parameters','ribbon-parameters')
             call select_entity(s,3)
@@ -76,6 +77,8 @@ contains
             call invoke_command(s,show_assistant_command)
         case('clean')
             call invoke_command(s,clean_display_command)
+        case default
+            continue
         end select
 
         index=findloc(ribbon_previews,name,dim=1)

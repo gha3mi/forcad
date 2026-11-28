@@ -77,8 +77,8 @@ contains
         integer :: cursor,record,field,io,unit_flag
         logical :: good
 
-        metres=0._rk
-        scale=1._rk
+        metres=0.0_rk
+        scale=1.0_rk
         separator=','
         terminator=';'
         if(.not.allocated(model%Grecords))return
@@ -101,10 +101,10 @@ contains
             if(.not.good)return
         end do
         if(len(value)>0)then
-            scale=0._rk
+            scale=0.0_rk
             if(verify(value,'0123456789+-.eEdD')==0)then
                 read(value,*,iostat=io)scale
-                if(io/=0.or..not.ieee_is_finite(scale))scale=0._rk
+                if(io/=0.or..not.ieee_is_finite(scale))scale=0.0_rk
             end if
         end if
         call read_global_field(globals,cursor,separator,terminator,value,good)
@@ -214,28 +214,28 @@ contains
             end select
         end if
 
-        metres=0._rk
+        metres=0.0_rk
         select case(unit)
         case(INCHES)
-            metres=.0254_rk
+            metres=0.0254_rk
         case(MILLIMETERS)
-            metres=.001_rk
+            metres=0.001_rk
         case(FEET)
-            metres=.3048_rk
+            metres=0.3048_rk
         case(MILES)
             metres=1609.344_rk
         case(METERS)
-            metres=1._rk
+            metres=1.0_rk
         case(KILOMETERS)
-            metres=1000._rk
+            metres=1000.0_rk
         case(MILS)
-            metres=.0000254_rk
+            metres=0.0000254_rk
         case(MICRONS)
-            metres=.000001_rk
+            metres=0.000001_rk
         case(CENTIMETERS)
-            metres=.01_rk
+            metres=0.01_rk
         case(MICROINCHES)
-            metres=.0000000254_rk
+            metres=0.0000000254_rk
         case default
             continue
         end select
@@ -270,7 +270,7 @@ contains
         controls=curve%get_Xc(); weights=curve%get_Wc(); knots=curve%get_knot()
         n=curve%get_nc(); degree=curve%get_degree()
         if(size(controls,1)/=n.or.n<=0)return
-        if(size(weights)==0)weights=spread(1._rk,1,n)
+        if(size(weights)==0)weights=spread(1.0_rk,1,n)
         write(unit,iostat=io)1,[degree,0],[n,1],curve%get_parameter_wrapping(),.false.,knots,controls,weights
         written=io==0
     end subroutine decode_curve
@@ -308,7 +308,7 @@ contains
         nc=surface%get_nc(); degree=surface%get_degree()
         n=product(nc)
         if(size(controls,1)/=n.or.n<=0)return
-        if(size(weights)==0)weights=spread(1._rk,1,n)
+        if(size(weights)==0)weights=spread(1.0_rk,1,n)
         write(unit,iostat=io)2,degree,nc,surface%get_parameter_wrapping(1),surface%get_parameter_wrapping(2), &
             knots_u,knots_v,controls,weights
         written=io==0
@@ -322,8 +322,8 @@ contains
 
         lower=knots(degree+1); upper=knots(count+1)
         ! Clamp file rounding at native parameter endpoints before restricting.
-        if(abs(limits(1)-lower)<=32._rk*epsilon(lower)*max(1._rk,abs(lower)))limits(1)=lower
-        if(abs(limits(2)-upper)<=32._rk*epsilon(upper)*max(1._rk,abs(upper)))limits(2)=upper
+        if(abs(limits(1)-lower)<=32.0_rk*epsilon(lower)*max(1.0_rk,abs(lower)))limits(1)=lower
+        if(abs(limits(2)-upper)<=32.0_rk*epsilon(upper)*max(1.0_rk,abs(upper)))limits(2)=upper
         matches=limits(1)==lower.and.limits(2)==upper
     end function match_interval
 
@@ -374,7 +374,7 @@ contains
         logical :: wrap(2)
 
         skipped=0; count=0; file_size=-1
-        file_unit_metres=0._rk; file_scale=1._rk
+        file_unit_metres=0.0_rk; file_scale=1.0_rk
         error='The IGES reader returned incomplete geometry.'
         inquire(file=path,size=file_size,iostat=io)
         if(io/=0.or.file_size<=0)return
@@ -402,7 +402,7 @@ contains
                 io=1
                 exit
             end if
-            if((4_int64*wide_count+nvalues)*(storage_size(0._rk)/file_storage_size)>file_size)then
+            if((4_int64*wide_count+nvalues)*(storage_size(0.0_rk)/file_storage_size)>file_size)then
                 io=1
                 exit
             end if
@@ -586,7 +586,7 @@ contains
             call export_vtk_legacy(path,parts(1)%points,parts(1)%cells,vtk_cell_types(kind),encoding='ASCII')
         else
             allocate(points(int(total_nodes),3),cells(int(total_cells),width))
-            points=0._rk
+            points=0.0_rk
             node_offset=0
             cell_offset=0
             do i=1,size(parts)

@@ -108,7 +108,7 @@ contains
         group=source%assembly_id
         if(kind<1.or.kind>3.or.group<0)return
         error='Enter a positive finite target size.'
-        if(.not.ieee_is_finite(target_size).or.target_size<=0._c_double)return
+        if(.not.ieee_is_finite(target_size).or.target_size<=0.0_c_double)return
 
         budget=mesh_memory_budget()/mesh_sample_bytes(kind)
         probes=min(budget,preview_work_bytes/mesh_sample_bytes(kind))
@@ -145,7 +145,7 @@ contains
     integer function mesh_sample_bytes(kind) result(bytes)
         integer, intent(in) :: kind
 
-        bytes=(4*(3+kind)*storage_size(0._rk)+4*2**kind*storage_size(0))/8
+        bytes=(4*(3+kind)*storage_size(0.0_rk)+4*2**kind*storage_size(0))/8
     end function mesh_sample_bytes
 
     logical function mesh_target_fits_memory(kind,samples) result(fits)
@@ -206,7 +206,7 @@ contains
         end if
 
         if(present(target_size))then
-            if(target_size>0._c_double)then
+            if(target_size>0.0_c_double)then
                 error='The requested mesh exceeds available memory or indices. Preview a larger target size.'
                 if(.not.mesh_target_fits_memory(kind,patch_samples))return
             end if

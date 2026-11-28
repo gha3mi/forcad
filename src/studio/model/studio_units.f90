@@ -10,7 +10,7 @@ module studio_units
     character(20), parameter :: unit_labels(0:5)=[character(20) :: &
         'Unitless', 'Millimeters (mm)', 'Centimeters (cm)', 'Meters (m)', 'Inches (in)', 'Feet (ft)']
     character(2), parameter :: symbols(0:5)=[character(2) :: '', 'mm', 'cm', 'm', 'in', 'ft']
-    real(c_double), parameter :: metres_per_unit(1:5)=[.001_c_double, .01_c_double, 1._c_double, .0254_c_double, .3048_c_double]
+    real(c_double), parameter :: metres_per_unit(1:5)=[0.001_c_double, 0.01_c_double, 1.0_c_double, 0.0254_c_double, 0.3048_c_double]
 
 contains
 
@@ -54,7 +54,7 @@ contains
     pure real(c_double) function unit_scale(from_unit,to_unit) result(scale)
         integer, intent(in), optional :: from_unit,to_unit
 
-        scale=1._c_double
+        scale=1.0_c_double
         if(.not.present(from_unit).or..not.present(to_unit))return
         if(.not.valid_unit_id(from_unit).or..not.valid_unit_id(to_unit))return
         if(from_unit==unitless.or.to_unit==unitless.or.from_unit==to_unit)return

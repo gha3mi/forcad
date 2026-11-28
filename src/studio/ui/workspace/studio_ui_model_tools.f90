@@ -317,7 +317,7 @@ contains
             call hud%panel%setVisible(extent>0)
             if(extent<=0)return
             layer=min(s%mesh_layer_index,extent)
-            offset=nint(100._dp*s%mesh_section_fraction)
+            offset=nint(100.0_dp*s%mesh_section_fraction)
             call hud%presentation%setCurrentIndex(s%mesh_view)
             call hud%layer_controls%setVisible(s%mesh_view==mesh_layer)
             call hud%layer_axis%setCurrentIndex(s%mesh_layer_axis-1)
@@ -385,7 +385,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(s%widgets%syncing_volume_mesh_controls)return
-            call set_workspace_mesh_section(s,index,nint(100._dp*s%mesh_section_fraction),error)
+            call set_workspace_mesh_section(s,index,nint(100.0_dp*s%mesh_section_fraction),error)
         end select
     end procedure mesh_section_axis_changed
 
@@ -406,7 +406,7 @@ contains
         error='Choose off, X, Y or Z and a section percentage from 0 to 100.'
         if(axis<0.or.axis>3.or.percent<0.or.percent>100)return
         s%mesh_section_axis=axis
-        s%mesh_section_fraction=real(percent,dp)/100._dp
+        s%mesh_section_fraction=real(percent,dp)/100.0_dp
         call refresh_volume_mesh_view(s,preserve_cell=.true.)
         error=''
     end procedure set_workspace_mesh_section
@@ -462,7 +462,7 @@ contains
         axis=s%mesh_section_axis
         if(axis>0)then
             description=description//' · Section '//world_axes(axis:axis)//' · '// &
-                integer_text(nint(100._dp*s%mesh_section_fraction))//'%'
+                integer_text(nint(100.0_dp*s%mesh_section_fraction))//'%'
         end if
         call s%status%showMessage('Volume mesh · '//description,3500)
         call s%surface%update()
@@ -511,7 +511,7 @@ contains
 
     module procedure reset_transform_values
         integer::i
-        real(dp),parameter::steps(3)=[.1_dp,15._dp,.1_dp]
+        real(dp),parameter::steps(3)=[0.1_dp,15.0_dp,0.1_dp]
         character(len=11),parameter::units(3)=[character(len=11)::'World units','Degrees','Scale factor']
 
         if(s%transform_mode<1.or.s%transform_mode>3)return
@@ -521,9 +521,9 @@ contains
             call s%widgets%transform_caption%setText(trim(transform_captions(s%transform_mode))//' · '//trim(units(s%transform_mode)))
         end if
         do i=1,3
-            call s%widgets%transform_inputs(i)%setRange(-huge(1._dp),huge(1._dp))
+            call s%widgets%transform_inputs(i)%setRange(-huge(1.0_dp),huge(1.0_dp))
             call s%widgets%transform_inputs(i)%setSingleStep(steps(s%transform_mode))
-            call s%widgets%transform_inputs(i)%setValue(merge(1._dp,0._dp,s%transform_mode==3))
+            call s%widgets%transform_inputs(i)%setValue(merge(1.0_dp,0.0_dp,s%transform_mode==3))
             call set_status_hint(s%widgets%transform_inputs(i),trim(units(s%transform_mode)))
         end do
     end procedure reset_transform_values
@@ -551,13 +551,13 @@ contains
         call s%surface%setFocus()
         call live_viewport_point(s,transform_gizmo_pivot(s),x,y)
         bounds=workspace_view_bounds(s)
-        if(.not.workspace_view_hit(s,x,y).or.x<bounds(1)+55._dp.or.x>bounds(3)-55._dp.or. &
-            y<bounds(2)+230._dp.or.y>bounds(4)-55._dp)then
-            if(min(x,y)<0._dp)then
+        if(.not.workspace_view_hit(s,x,y).or.x<bounds(1)+55.0_dp.or.x>bounds(3)-55.0_dp.or. &
+            y<bounds(2)+230.0_dp.or.y>bounds(4)-55.0_dp)then
+            if(min(x,y)<0.0_dp)then
                 call fit_around_panels(s)
             else
-                center=.5_dp*(bounds(:2)+bounds(3:))
-                center(2)=max(center(2),bounds(2)+min(234._dp,.77_dp*(bounds(4)-bounds(2))))
+                center=0.5_dp*(bounds(:2)+bounds(3:))
+                center(2)=max(center(2),bounds(2)+min(234.0_dp,0.77_dp*(bounds(4)-bounds(2))))
                 s%pan_x=s%pan_x+center(1)-x
                 s%pan_y=s%pan_y+center(2)-y
             end if
@@ -592,6 +592,8 @@ contains
             do i=1,3
                 transform%linear(i,i)=values(i)
             end do
+        case default
+            return
         end select
         call apply_geometry_transform(s,transform,fit_after=.false.)
     end procedure apply_transform_values
@@ -960,7 +962,7 @@ contains
         if(present(conforming))connected=conforming
         if(present(target_size))sizing%target_size=target_size
         if(present(synchronize))sizing%synchronize=synchronize
-        if(present(target_size).or.sizing%target_size>0._dp)then
+        if(present(target_size).or.sizing%target_size>0.0_dp)then
             error=''
             if(.not.allocated(sizing%preview_revisions))then
                 call estimate_document_mesh_samples(s%document,source,sizing%target_size,sizing%synchronize,sizing%cells,error)
@@ -1017,7 +1019,7 @@ contains
         call sync_patch_visibility_button(s)
         slot=mesh_draft_index(s,source)
         if(slot>0)s%widgets%mesh_drafts(slot)=mesh_sizing_t()
-        if(.not.allocated(member_counts).and.sizing%target_size<=0._dp)then
+        if(.not.allocated(member_counts).and.sizing%target_size<=0.0_dp)then
             s%widgets%mesh_divisions(:source%kind,source%kind)=cells
         end if
         call update_mesh_ribbon(s)
@@ -1081,7 +1083,7 @@ contains
         if(build_now)then
             operation='Generate'
             if(source%mesh_id>0)operation='Remesh'
-            start_with_target=start_with_target.or.settings%target_size>0._dp
+            start_with_target=start_with_target.or.settings%target_size>0.0_dp
         end if
         group=source%assembly_id
         rank=source%kind
@@ -1115,7 +1117,7 @@ contains
             call show_mesh_diagnostic(s,'The multipatch changed. Select it and reopen the mesh dialog.')
             return
         end if
-        if(settings%target_size>0._dp)then
+        if(settings%target_size>0.0_dp)then
             if(.not.mesh_preview_current(s,source,preview_revisions))then
                 call show_mesh_diagnostic(s,'The source changed after sizing. Reopen the mesh dialog.')
                 return
@@ -1130,7 +1132,7 @@ contains
         end if
         call set_mesh_draft(s,source,settings)
         call update_mesh_ribbon(s)
-        if(settings%target_size>0._dp)then
+        if(settings%target_size>0.0_dp)then
             call s%status%showMessage('Target-size counts ready to generate',3500)
         else
             call s%status%showMessage('Cell counts ready to generate',3500)
@@ -1249,6 +1251,8 @@ contains
         case(snap_vertex_command,snap_closest_command)
             s%snap_enabled=.true.
             s%snap_closest=command==snap_closest_command
+        case default
+            return
         end select
         if(.not.s%snap_enabled)then
             message='Snap off · Hold Shift to snap temporarily'

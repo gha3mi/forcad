@@ -92,7 +92,7 @@ contains
         s%mesh_pick=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
-        s%mesh_section_axis=0; s%mesh_section_fraction=.5_dp
+        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp
         s%physical_knots=.false.
         s%selected_control=0
         s%control_dragging=.false.
@@ -103,7 +103,7 @@ contains
         s%live_scene%variant=0
         s%live_probe_axis=0; s%live_plot_axis=0
         call reset_domain_view(s)
-        s%zoom=1._dp; s%pan_x=0._dp; s%pan_y=0._dp
+        s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
         call rebuild_project_tree(s)
         call s%workspace%findChild('studioRibbonTabs',tabs)
         call tabs%setCurrentIndex(model_ribbon_tab)
@@ -1582,6 +1582,8 @@ contains
             case('patch creation','primitive creation','construction','geometry import','AI construction','section extraction', &
                  'rename','patch removal','split','parameter extraction')
                 call rebuild_project_tree(s)
+            case default
+                continue
             end select
             if(undone%patch_axis>0)s%knot_axis=undone%patch_axis
             if(operation=='patch removal'.or.operation=='rename')then
@@ -1591,13 +1593,14 @@ contains
             end if
             if(operation=='patch creation'.or.operation=='primitive creation'.or.operation=='construction'.or. &
                 operation=='geometry import'.or.operation=='AI construction')then
-                s%zoom=1._dp; s%pan_x=0._dp; s%pan_y=0._dp
+                s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
                 call frame_workspace_scene(s)
                 call s%surface%update()
                 call s%status%showMessage(operation//' undone',3500)
             else
-                if(s%transform_mode==0.and.(operation=='transform'.or.operation=='multipatch transform')) &
-                    call invoke_command(s,fit_selection_command)
+                if(s%transform_mode==0.and.(operation=='transform'.or.operation=='multipatch transform')) then
+                  call invoke_command(s,fit_selection_command)
+                end if
                 call s%status%showMessage(single_patch_name(kind,active_patch_id(kind,catalog=s%document%patches),catalog=s%document%patches)//' · '//operation//' undone',3500)
             end if
         end associate
@@ -1637,6 +1640,8 @@ contains
             if(single_patch_revision(kind,variant,catalog=s%document%patches)/=revision)return
             call rename_project_patch(s,kind,variant,edited,error)
             if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+            return
+        case default
             return
         end select
         if(len(error)>0)then

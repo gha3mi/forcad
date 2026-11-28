@@ -1,5 +1,5 @@
 module studio_platform_files
-    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_size_t,c_ptr,c_null_char,c_associated,c_f_pointer
+    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_size_t,c_ptr,c_null_char,c_associated,c_f_pointer,c_loc
     implicit none(type, external)
     private
 
@@ -24,45 +24,45 @@ module studio_platform_files
             implicit none(type,external)
         end function studio_platform
 
-        integer(c_int) function open_directory(parent,path) bind(C,name='studio_open_directory')
-            import c_char,c_int
+        integer(c_int) function c_open_directory(parent,path) bind(C,name='studio_open_directory')
+            import c_int,c_ptr
             implicit none(type, external)
             integer(c_int),value :: parent
-            character(kind=c_char),intent(in) :: path(*)
-        end function open_directory
+            type(c_ptr),value :: path
+        end function c_open_directory
 
-        integer(c_int) function open_regular(parent,path) bind(C,name='studio_open_regular')
-            import c_char,c_int
+        integer(c_int) function c_open_regular(parent,path) bind(C,name='studio_open_regular')
+            import c_int,c_ptr
             implicit none(type, external)
             integer(c_int),value :: parent
-            character(kind=c_char),intent(in) :: path(*)
-        end function open_regular
+            type(c_ptr),value :: path
+        end function c_open_regular
 
-        integer(c_int) function create_private_file(parent,path) bind(C,name='studio_create_file')
-            import c_char,c_int
+        integer(c_int) function c_create_private_file(parent,path) bind(C,name='studio_create_file')
+            import c_int,c_ptr
             implicit none(type, external)
             integer(c_int),value :: parent
-            character(kind=c_char),intent(in) :: path(*)
-        end function create_private_file
+            type(c_ptr),value :: path
+        end function c_create_private_file
 
-        integer(c_int) function mkdir_private(parent,path) bind(C,name='studio_mkdir_private')
-            import c_char,c_int
+        integer(c_int) function c_mkdir_private(parent,path) bind(C,name='studio_mkdir_private')
+            import c_int,c_ptr
             implicit none(type, external)
             integer(c_int),value :: parent
-            character(kind=c_char),intent(in) :: path(*)
-        end function mkdir_private
+            type(c_ptr),value :: path
+        end function c_mkdir_private
 
-        integer(c_int) function restrict_file(path) bind(C,name='studio_restrict_file')
-            import c_int,c_char
+        integer(c_int) function c_restrict_file(path) bind(C,name='studio_restrict_file')
+            import c_int,c_ptr
             implicit none(type,external)
-            character(kind=c_char),intent(in) :: path(*)
-        end function restrict_file
+            type(c_ptr),value :: path
+        end function c_restrict_file
 
-        integer(c_int) function is_private_directory(path) bind(C,name='studio_is_private_directory')
-            import c_char,c_int
+        integer(c_int) function c_is_private_directory(path) bind(C,name='studio_is_private_directory')
+            import c_int,c_ptr
             implicit none(type, external)
-            character(kind=c_char),intent(in) :: path(*)
-        end function is_private_directory
+            type(c_ptr),value :: path
+        end function c_is_private_directory
 
         integer(c_int) function close_file(descriptor) bind(C,name='studio_close_fd')
             import c_int
@@ -77,13 +77,13 @@ module studio_platform_files
             type(file_metadata),intent(out) :: metadata
         end function inspect_file
 
-        integer(c_int) function inspect_entry(parent,path,metadata) bind(C,name='studio_inspect_entry')
-            import c_char,c_int,file_metadata
+        integer(c_int) function c_inspect_entry(parent,path,metadata) bind(C,name='studio_inspect_entry')
+            import c_int,file_metadata,c_ptr
             implicit none(type, external)
             integer(c_int),value :: parent
-            character(kind=c_char),intent(in) :: path(*)
+            type(c_ptr),value :: path
             type(file_metadata),intent(out) :: metadata
-        end function inspect_entry
+        end function c_inspect_entry
 
         integer(c_int64_t) function read_file(descriptor,buffer,bytes) bind(C,name='studio_read_fd')
             import c_int,c_int64_t,c_size_t,c_ptr
@@ -101,31 +101,31 @@ module studio_platform_files
             integer(c_size_t),value :: bytes
         end function write_file
 
-        integer(c_int) function rename_child(parent,old_name,target,new_name,replace) bind(C,name='studio_rename_child')
-            import c_int,c_char
+        integer(c_int) function c_rename_child(parent,old_name,target,new_name,replace) bind(C,name='studio_rename_child')
+            import c_int,c_ptr
             implicit none(type, external)
             integer(c_int),value :: parent,target,replace
-            character(kind=c_char),intent(in) :: old_name(*),new_name(*)
-        end function rename_child
+            type(c_ptr),value :: old_name,new_name
+        end function c_rename_child
 
-        integer(c_int) function remove_child(parent,path,directory) bind(C,name='studio_remove_child')
-            import c_int,c_char
+        integer(c_int) function c_remove_child(parent,path,directory) bind(C,name='studio_remove_child')
+            import c_int,c_ptr
             implicit none(type, external)
             integer(c_int),value :: parent,directory
-            character(kind=c_char),intent(in) :: path(*)
-        end function remove_child
+            type(c_ptr),value :: path
+        end function c_remove_child
 
-        integer(c_int) function replace_file(old_path,new_path) bind(C,name='studio_replace_path')
-            import c_int,c_char
+        integer(c_int) function c_replace_file(old_path,new_path) bind(C,name='studio_replace_path')
+            import c_int,c_ptr
             implicit none(type, external)
-            character(kind=c_char),intent(in) :: old_path(*),new_path(*)
-        end function replace_file
+            type(c_ptr),value :: old_path,new_path
+        end function c_replace_file
 
-        type(c_ptr) function native_realpath(path) bind(C,name='studio_realpath')
-            import c_char,c_ptr
+        type(c_ptr) function c_native_realpath(path) bind(C,name='studio_realpath')
+            import c_ptr
             implicit none(type, external)
-            character(kind=c_char),intent(in) :: path(*)
-        end function native_realpath
+            type(c_ptr),value :: path
+        end function c_native_realpath
 
         integer(c_size_t) function string_length(address) bind(C,name='strlen')
             import c_ptr,c_size_t
@@ -142,33 +142,121 @@ module studio_platform_files
         pure integer(c_size_t) function find_separator(path,length) bind(C,name='studio_path_separator')
             import c_char,c_size_t
             implicit none(type,external)
-            character(kind=c_char),intent(in) :: path(*)
             integer(c_size_t),value :: length
+            character(kind=c_char),intent(in) :: path(length)
         end function find_separator
 
         integer(c_int) function fill_suffix(name,length) bind(C,name='studio_fill_suffix')
             import c_char,c_int,c_size_t
             implicit none(type, external)
-            character(kind=c_char),intent(out) :: name(*)
             integer(c_size_t),value :: length
+            character(kind=c_char),intent(out) :: name(length)
         end function fill_suffix
 
-        integer(c_int) function copy_open_file(descriptor,path) bind(C,name='studio_copy_from_fd')
-            import c_char,c_int
+        integer(c_int) function c_copy_open_file(descriptor,path) bind(C,name='studio_copy_from_fd')
+            import c_int,c_ptr
             implicit none(type, external)
             integer(c_int),value :: descriptor
-            character(kind=c_char),intent(in) :: path(*)
-        end function copy_open_file
+            type(c_ptr),value :: path
+        end function c_copy_open_file
 
-        integer(c_int) function publish_file(path,parent,leaf,replace) bind(C,name='studio_publish_file')
-            import c_char,c_int
+        integer(c_int) function c_publish_file(path,parent,leaf,replace) bind(C,name='studio_publish_file')
+            import c_int,c_ptr
             implicit none(type, external)
-            character(kind=c_char),intent(in) :: path(*),leaf(*)
+            type(c_ptr),value :: path,leaf
             integer(c_int),value :: parent,replace
-        end function publish_file
+        end function c_publish_file
     end interface
 
 contains
+
+    integer(c_int) function open_directory(parent,path) result(value)
+        integer(c_int),intent(in) :: parent
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_open_directory(parent,c_loc(path(1:1)))
+    end function open_directory
+
+    integer(c_int) function open_regular(parent,path) result(value)
+        integer(c_int),intent(in) :: parent
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_open_regular(parent,c_loc(path(1:1)))
+    end function open_regular
+
+    integer(c_int) function create_private_file(parent,path) result(value)
+        integer(c_int),intent(in) :: parent
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_create_private_file(parent,c_loc(path(1:1)))
+    end function create_private_file
+
+    integer(c_int) function mkdir_private(parent,path) result(value)
+        integer(c_int),intent(in) :: parent
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_mkdir_private(parent,c_loc(path(1:1)))
+    end function mkdir_private
+
+    integer(c_int) function restrict_file(path) result(value)
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_restrict_file(c_loc(path(1:1)))
+    end function restrict_file
+
+    integer(c_int) function is_private_directory(path) result(value)
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_is_private_directory(c_loc(path(1:1)))
+    end function is_private_directory
+
+    integer(c_int) function inspect_entry(parent,path,metadata) result(value)
+        integer(c_int),intent(in) :: parent
+        character(kind=c_char,len=*),target,intent(in) :: path
+        type(file_metadata),intent(out) :: metadata
+
+        value=c_inspect_entry(parent,c_loc(path(1:1)),metadata)
+    end function inspect_entry
+
+    integer(c_int) function rename_child(parent,old_name,target,new_name,replace) result(value)
+        integer(c_int),intent(in) :: parent,target,replace
+        character(kind=c_char,len=*),target,intent(in) :: old_name,new_name
+
+        value=c_rename_child(parent,c_loc(old_name(1:1)),target,c_loc(new_name(1:1)),replace)
+    end function rename_child
+
+    integer(c_int) function remove_child(parent,path,directory) result(value)
+        integer(c_int),intent(in) :: parent,directory
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_remove_child(parent,c_loc(path(1:1)),directory)
+    end function remove_child
+
+    integer(c_int) function replace_file(old_path,new_path) result(value)
+        character(kind=c_char,len=*),target,intent(in) :: old_path,new_path
+
+        value=c_replace_file(c_loc(old_path(1:1)),c_loc(new_path(1:1)))
+    end function replace_file
+
+    type(c_ptr) function native_realpath(path) result(value)
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_native_realpath(c_loc(path(1:1)))
+    end function native_realpath
+
+    integer(c_int) function copy_open_file(descriptor,path) result(value)
+        integer(c_int),intent(in) :: descriptor
+        character(kind=c_char,len=*),target,intent(in) :: path
+
+        value=c_copy_open_file(descriptor,c_loc(path(1:1)))
+    end function copy_open_file
+
+    integer(c_int) function publish_file(path,parent,leaf,replace) result(value)
+        character(kind=c_char,len=*),target,intent(in) :: path,leaf
+        integer(c_int),intent(in) :: parent,replace
+
+        value=c_publish_file(c_loc(path(1:1)),parent,c_loc(leaf(1:1)),replace)
+    end function publish_file
 
     pure integer function last_path_separator(path) result(position)
         character(*),intent(in) :: path

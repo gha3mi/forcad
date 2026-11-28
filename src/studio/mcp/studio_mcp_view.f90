@@ -33,7 +33,7 @@ module studio_mcp_view
 
     public :: select_object, set_material, set_visibility, set_probe, select_mesh_cell
     public :: inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
-    real(dp), parameter :: radians_per_degree=acos(-1._dp)/180._dp
+    real(dp), parameter :: radians_per_degree=acos(-1.0_dp)/180.0_dp
     character(8), parameter :: mesh_modes(mesh_exterior:mesh_layer)=[character(8)::'exterior','lattice','layer']
     character(*), parameter :: axes='UVW'
     character(10), parameter :: tab_names(*)=[character(10)::'project','create','model','patch','multipatch','mesh','view']
@@ -201,7 +201,7 @@ contains
         if(.not.valid)return
         normalized=[s%u,s%v,s%w]
         if(args%boolValue('normalized'))then
-            low=0._dp; high=1._dp
+            low=0.0_dp; high=1.0_dp
         else
             low=s%live_scene%bounds(1,:); high=s%live_scene%bounds(2,:)
         end if
@@ -278,12 +278,12 @@ contains
         pan=[s%pan_x,s%pan_y]
         if(args%contains('yaw_degrees'))then
             if(.not.number_arg(args,'yaw_degrees',degrees))return
-            yaw=modulo(degrees,360._dp)*radians_per_degree-live_yaw_offset
+            yaw=modulo(degrees,360.0_dp)*radians_per_degree-live_yaw_offset
         end if
         if(args%contains('pitch_degrees'))then
             error='Camera pitch must be a finite angle in degrees.'
             if(.not.number_arg(args,'pitch_degrees',degrees))return
-            pitch=wrap_view_angle(modulo(degrees,360._dp)*radians_per_degree)-live_pitch_offset
+            pitch=wrap_view_angle(modulo(degrees,360.0_dp)*radians_per_degree)-live_pitch_offset
         end if
         if(args%contains('zoom'))then
             error='Camera zoom must be positive and within the viewport precision range reported by inspect_view.'
@@ -332,7 +332,7 @@ contains
         error='Parameter Space camera fields must be finite numbers within the ranges from inspect_view.'
         if(args%contains('yaw_degrees'))then
             if(.not.number_arg(args,'yaw_degrees',degrees))return
-            yaw=modulo(degrees,360._dp)*radians_per_degree-cube_yaw
+            yaw=modulo(degrees,360.0_dp)*radians_per_degree-cube_yaw
         end if
         if(args%contains('pitch_degrees'))then
             if(.not.number_arg(args,'pitch_degrees',degrees))return
@@ -375,7 +375,7 @@ contains
         call camera%insert('zoom_range',limits)
         call limits%delete()
         if(kind==3)then
-            call camera%insert('yaw_degrees',modulo((cube_yaw+s%domain_yaw)/radians_per_degree,360._dp))
+            call camera%insert('yaw_degrees',modulo((cube_yaw+s%domain_yaw)/radians_per_degree,360.0_dp))
             call camera%insert('pitch_degrees',(cube_pitch+s%domain_pitch)/radians_per_degree)
             limits=QJsonArray()
             call limits%appendDoubles([-domain_pitch_limit,domain_pitch_limit]/radians_per_degree)
@@ -398,7 +398,7 @@ contains
         error='Supply a mesh presentation or section settings.'
         if(.not.only_fields(args,'|mode|axis|layer|section_axis|section_percent|').or.args%isEmpty())return
         section=workspace_choice(args,'section_axis',section_axes)
-        percent=bounded_integer(args,'section_percent',0,100,fallback=nint(100._dp*s%mesh_section_fraction))
+        percent=bounded_integer(args,'section_percent',0,100,fallback=nint(100.0_dp*s%mesh_section_fraction))
         error='Choose off, X, Y or Z and a section percentage from 0 to 100.'
         if(section<0.or.percent<0)return
         set_section=section>0.or.args%contains('section_percent')
@@ -736,7 +736,7 @@ contains
         type(viewport_camera) :: camera
 
         view=QJsonObject()
-        call view%insert('yaw_degrees',modulo((live_yaw_offset+s%yaw)/radians_per_degree,360._dp))
+        call view%insert('yaw_degrees',modulo((live_yaw_offset+s%yaw)/radians_per_degree,360.0_dp))
         call view%insert('pitch_degrees',(live_pitch_offset+s%pitch)/radians_per_degree)
         call view%insert('zoom',s%zoom)
         call view%insert('interactive_quality',s%interactive_quality)
@@ -751,7 +751,7 @@ contains
         call view%insert('mesh_layer_axis',axes(s%mesh_layer_axis:s%mesh_layer_axis))
         call view%insert('mesh_layer_index',s%mesh_layer_index)
         call view%insert('mesh_section_axis',trim(section_axes(s%mesh_section_axis)))
-        call view%insert('mesh_section_percent',nint(100._dp*s%mesh_section_fraction))
+        call view%insert('mesh_section_percent',nint(100.0_dp*s%mesh_section_fraction))
         values=QJsonArray()
         call values%appendDoubles(viewport_zoom_range(s))
         call view%insert('zoom_range',values)

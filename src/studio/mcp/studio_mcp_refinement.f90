@@ -28,7 +28,7 @@ contains
         member=0
         axis=0
         steps=0
-        knot=0._dp
+        knot=0.0_dp
         error='Use insert_knot or elevate_degree to refine a multipatch.'
         if(op/='insert_knot'.and.op/='elevate_degree')return
         allowed='|op|target|member|axis|count|'

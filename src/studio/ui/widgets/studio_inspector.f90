@@ -135,7 +135,7 @@ contains
         call label%setProperty('probeAxis',axis)
         call layout%addWidget(label,0,column)
         field=QDoubleSpinBox()
-        call field%setRange(0._dp,1._dp)
+        call field%setRange(0.0_dp,1.0_dp)
         call field%setDecimals(4)
         call field%setSingleStep(0.01_dp)
         call field%setValue(coordinate)

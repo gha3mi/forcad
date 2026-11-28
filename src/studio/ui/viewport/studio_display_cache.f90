@@ -15,7 +15,7 @@ module studio_display_cache
     type :: display_cache_entry
         integer(int64) :: revision=-1_int64
         integer :: base(3)=1,counts(3)=1,attempted(3)=0
-        real(c_double) :: error(3)=0._c_double
+        real(c_double) :: error(3)=0.0_c_double
         logical :: needs_pilot=.false.
         type(display_grid) :: grids(6)
     end type display_cache_entry
@@ -28,7 +28,7 @@ module studio_display_cache
         integer :: kind=0,variant=0,counts(3)=1,base(3)=1
         integer(int64) :: revision=-1_int64,document=-1_int64
         logical :: valid=.false.,pilot=.false.
-        real(c_double) :: bounds(2,3)=0._c_double,error(3)=0._c_double
+        real(c_double) :: bounds(2,3)=0.0_c_double,error(3)=0.0_c_double
         class(*),allocatable :: geometry
         type(display_grid) :: grids(6)
     end type display_sample_job
@@ -36,7 +36,7 @@ module studio_display_cache
     type :: display_view
         integer(int64) :: revisions(3)=-1_int64
         integer :: mesh_options(3)=0,visible_count=-1
-        real(c_double) :: projection(10)=0._c_double, clip(4)=0._c_double
+        real(c_double) :: projection(10)=0.0_c_double, clip(4)=0.0_c_double
         type(selection_set_t) :: isolation
     end type display_view
 

@@ -30,8 +30,8 @@ module studio_chat_history
         integer(c_int) function random_chat_bytes(bytes,count) bind(C,name='studio_random_fill')
             import c_int,c_char,c_size_t
             implicit none(type,external)
-            character(kind=c_char),intent(out) :: bytes(*)
             integer(c_size_t),value :: count
+            character(kind=c_char),intent(out) :: bytes(count)
         end function random_chat_bytes
     end interface
 contains

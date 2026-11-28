@@ -267,7 +267,7 @@ contains
         type is(primitive_editor)
             call publish_window_status(editor%dialog,'',blocking=.true.)
             primitive=editor%choice%currentIndex()+1
-            values=0._rk
+            values=0.0_rk
             do i=1,3
                 if(.not.parse_parameter_number(editor%decimal,editor%coordinates(i)%text(),origin(i)))then
                     call show_error(editor,'Enter a finite coordinate.',editor%coordinates(i))

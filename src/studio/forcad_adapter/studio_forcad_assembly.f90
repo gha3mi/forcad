@@ -120,12 +120,12 @@ contains
         columns=map(columns)
         error='The requested control edit is outside the representable coordinate or weight range.'
         origin=points(:,findloc(pinned,.true.,dim=1))
-        allocate(delta(size(pinned),4),source=0._rk)
+        allocate(delta(size(pinned),4),source=0.0_rk)
         do i=1,size(pinned)
             if(.not.pinned(i))cycle
             relative=new_weights(i)/weights(i)
-            if(.not.ieee_is_finite(relative).or.relative<=0._rk)return
-            delta(i,4)=relative-1._rk
+            if(.not.ieee_is_finite(relative).or.relative<=0.0_rk)return
+            delta(i,4)=relative-1.0_rk
             delta(i,:3)=new_points(:,i)-points(:,i)+delta(i,4)*(new_points(:,i)-origin)
         end do
         if(.not.all(ieee_is_finite(delta)))return

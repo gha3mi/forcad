@@ -30,8 +30,8 @@ module studio_viewport_scene
     public :: projected_edge, projected_face_axes
     public :: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points
 
-    real(dp), parameter :: control_hit_radius=6._dp, control_drag_slop=3._dp
-    real(dp), parameter :: edge_pick_radius=7._dp, vertex_pick_radius=9._dp, snap_pick_radius=14._dp
+    real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
+    real(dp), parameter :: edge_pick_radius=7.0_dp, vertex_pick_radius=9.0_dp, snap_pick_radius=14.0_dp
     type :: projected_patch
         real(dp), allocatable :: points(:,:)
         type(display_grid) :: boundary(6)
@@ -79,7 +79,7 @@ contains
         mark_selection=.true.
         if(present(highlights))mark_selection=highlights
         light=rendering.and.(s%viewport_style==viewport_wireframe.or.viewport_preview_raster(s))
-        spacing=merge(13._dp,6._dp,light)
+        spacing=merge(13.0_dp,6.0_dp,light)
         if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
         if(present(source_selected))source_selected=selection%patch.or.selection%member
         allocate(targets(2,scene_drawn_patch_count(s)))
@@ -101,7 +101,7 @@ contains
                             end if
                         end if
                     end if
-                    span=huge(1._dp)
+                    span=huge(1.0_dp)
                     if((present(clip).or.rendering).and..not.(preview_active.or.s%control_dragging))then
                         associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
                             if(allocated(patch%controls))then
@@ -261,7 +261,7 @@ contains
         real(dp),intent(out) :: position(3)
 
         available=.false.
-        position=0._dp
+        position=0.0_dp
         if(.not.multipatch_control_scope(s).or..not.s%shared_controls%valid)return
         if(point<1.or.point>size(s%shared_controls%points,2))return
         position=s%shared_controls%points(:,point)
@@ -278,7 +278,7 @@ contains
             return
         end if
         available=.false.
-        position=0._dp
+        position=0.0_dp
         if(.not.has_controls(s))return
         if(point<1.or.point>size(s%live_scene%controls,2))return
         position=s%live_scene%controls(:,point)
@@ -562,7 +562,7 @@ contains
         real(dp),intent(out) :: displacement(3)
         integer :: i,point
 
-        displacement=0._dp
+        displacement=0.0_dp
         if(.not.s%control_dragging)return
         if(.not.shared_control_position(s,s%selected_control,displacement))return
         displacement=s%control_preview-displacement
@@ -585,7 +585,7 @@ contains
 
         samples=counts
         if(span>=spacing*real(maxval(counts)-1,dp))return
-        if(span>=0._dp)samples=min(counts,max(2,ceiling(span/spacing)+1))
+        if(span>=0.0_dp)samples=min(counts,max(2,ceiling(span/spacing)+1))
         if(all(samples==counts))return
         stride=[1,counts(1),product(counts(:2))]
         middle=(counts-1)/2
@@ -594,7 +594,7 @@ contains
             if(samples(axis)==counts(axis).or.samples(axis)>=5)cycle
             first=node-middle(axis)*stride(axis)
             last=first+(counts(axis)-1)*stride(axis)
-            tolerance=32._dp*epsilon(1._dp)*max(1._dp,maxval(abs(points(:,first))),maxval(abs(points(:,last))))
+            tolerance=32.0_dp*epsilon(1.0_dp)*max(1.0_dp,maxval(abs(points(:,first))),maxval(abs(points(:,last))))
             if(norm2(points(:,first)-points(:,last))<=tolerance)samples(axis)=min(5,counts(axis))
         end do
     end function display_grid_counts
@@ -825,11 +825,11 @@ contains
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return
         if(.not.prepare_camera(s,camera))return
-        if(camera%scale<=0._dp)return
+        if(camera%scale<=0.0_dp)return
         if(present(view))view=camera
 
         nearest=control_hit_radius**2
-        nearest_depth=-huge(1._dp)
+        nearest_depth=-huge(1.0_dp)
         do i=1,size(s%live_scene%controls,2)
             projected=project_vertex(camera,s%live_scene%controls(:,i))
             if(.not.in_drawable_view(width,height,projected(1),projected(2)))cycle
@@ -861,7 +861,7 @@ contains
         call project_selected_controls(s,camera,[x-control_hit_radius,y-control_hit_radius, &
             x+control_hit_radius,y+control_hit_radius],patches)
         nearest=control_hit_radius**2
-        nearest_depth=-huge(1._dp)
+        nearest_depth=-huge(1.0_dp)
         focused=.false.
         do i=1,size(patches)
             associate(patch=>patches(i))
@@ -904,7 +904,7 @@ contains
             x+control_hit_radius,y+control_hit_radius],patches)
         call visible_shared_controls(s,patches,visible)
         nearest=control_hit_radius**2
-        depth=-huge(1._dp)
+        depth=-huge(1.0_dp)
         do i=1,size(visible)
             if(.not.visible(i))cycle
             projected=project_vertex(camera,s%shared_controls%points(:,i))
@@ -950,7 +950,7 @@ contains
 
         ! The screen-plane axes are orthonormal rows of the view rotation.
         ! Their transpose maps a pixel displacement to a world displacement at fixed depth.
-        s%control_drag_basis(:,1)=[camera%yaw_cos,-camera%yaw_sin,0._dp]/camera%scale
+        s%control_drag_basis(:,1)=[camera%yaw_cos,-camera%yaw_sin,0.0_dp]/camera%scale
         s%control_drag_basis(:,2)=[-camera%pitch_sin*camera%yaw_sin, &
             -camera%pitch_sin*camera%yaw_cos,-camera%pitch_cos]/camera%scale
         s%last_x=x
@@ -1059,7 +1059,7 @@ contains
         width=real(s%surface%width(),dp); height=real(s%surface%height(),dp)
         if(.not.prepare_camera(s,camera))return
         target=project_vertex(camera,s%control_preview)
-        nearest=snap_pick_radius**2; depth=-huge(1._dp)
+        nearest=snap_pick_radius**2; depth=-huge(1.0_dp)
         do kind=1,size(s%document%scene%catalog)
             if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
             do variant=1,size(s%document%scene%catalog(kind)%entries)
@@ -1102,14 +1102,14 @@ contains
         view_normal=[-camera%pitch_cos*camera%yaw_sin,-camera%pitch_cos*camera%yaw_cos,camera%pitch_sin]
         call project_scene(s,camera,objects,clip=cursor_clip(target(1),target(2)),highlights=.false.)
         nearest=snap_pick_radius**2
-        nearest_depth=-huge(1._dp)
+        nearest_depth=-huge(1.0_dp)
         do i=1,size(objects)
             associate(object=>objects(i))
                 if(object%selected.or.object%opacity==0)cycle
                 kind=object%kind
                 variant=object%variant
                 if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
-                normalized=0._dp
+                normalized=0.0_dp
                 face=0
                 if(kind==1)then
                     call nearest_curve_parameter(object%points,target(:2),normalized(1),hit,distance,depth)
@@ -1129,8 +1129,8 @@ contains
                 if(distance>snap_pick_radius**2)cycle
                 if(s%control_snapped)then
                     ! Within a quarter square pixel, favor the visible front target.
-                    if(distance>nearest+.25_dp)cycle
-                    if(abs(distance-nearest)<=.25_dp.and.screen(3)<=nearest_depth)cycle
+                    if(distance>nearest+0.25_dp)cycle
+                    if(abs(distance-nearest)<=0.25_dp.and.screen(3)<=nearest_depth)cycle
                 end if
                 nearest=distance
                 nearest_depth=screen(3)
@@ -1165,7 +1165,7 @@ contains
         if(.not.prepare_camera(s,camera))return
         call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
         if(s%viewport_style==viewport_wireframe)then
-            depth_limit=-huge(1._dp)
+            depth_limit=-huge(1.0_dp)
             best=0
             classification=pick_vertex
             if(mode==pick_automatic.or.mode==pick_vertex)then
@@ -1188,9 +1188,9 @@ contains
             mesh_owner=s%document%meshes(mesh)%parts(part)%variant
             mesh_kind=s%document%meshes(mesh)%kind
         end if
-        depth_bias=.85_dp/camera%scale
-        best_depth=-huge(1._dp)
-        best_distance=huge(1._dp)
+        depth_bias=0.85_dp/camera%scale
+        best_depth=-huge(1.0_dp)
+        best_distance=huge(1.0_dp)
         best=0; best_side=0
         do i=1,size(objects)
             associate(object=>objects(i))
@@ -1198,8 +1198,8 @@ contains
                 if(object%kind==1)then
                     if(mode==pick_face)cycle
                     call nearest_curve_parameter(object%points,[x,y],parameter,hit,distance,depth)
-                    if(distance<=25._dp)distance=0._dp
-                    if(distance>100._dp)hit=.false.
+                    if(distance<=25.0_dp)distance=0.0_dp
+                    if(distance>100.0_dp)hit=.false.
                     side=1
                 else
                     call nearest_patch_face(object,[x,y],hit,distance,depth,side)
@@ -1220,8 +1220,8 @@ contains
             return
         end if
 
-        depth_limit=-huge(1._dp)
-        if(best_distance==0._dp)depth_limit=best_depth-6._dp/camera%scale
+        depth_limit=-huge(1.0_dp)
+        if(best_distance==0.0_dp)depth_limit=best_depth-6.0_dp/camera%scale
         if(mesh>0)then
             if(best==0)then
                 depth_limit=max(depth_limit,mesh_depth-depth_bias)
@@ -1270,7 +1270,7 @@ contains
         logical :: hit
         integer :: i,side
 
-        depth=-huge(1._dp)
+        depth=-huge(1.0_dp)
         if(s%mesh_only.or.s%viewport_style==viewport_wireframe)return
         if(.not.prepare_camera(s,camera))return
         call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
@@ -1280,10 +1280,10 @@ contains
                 if(object%selected.and..not.s%layers(1))cycle
                 if(mesh_replaces_patch_fill(s,object%kind,object%variant))cycle
                 call nearest_patch_face(object,[x,y],hit,distance,candidate,side)
-                if(hit.and.distance==0._dp)depth=max(depth,candidate)
+                if(hit.and.distance==0.0_dp)depth=max(depth,candidate)
             end associate
         end do
-        depth=depth-.85_dp/camera%scale
+        depth=depth-0.85_dp/camera%scale
     end function opaque_patch_depth
 
     pure function cursor_clip(x,y) result(clip)
@@ -1312,7 +1312,7 @@ contains
         real(dp) :: distance,depth,best_distance,best_depth
 
         best=0; number=0
-        best_distance=huge(1._dp); best_depth=-huge(1._dp)
+        best_distance=huge(1.0_dp); best_depth=-huge(1.0_dp)
         do i=first,last
             if(.not.pickable_object(s,objects(i)))cycle
             if(feature==pick_vertex)then
@@ -1334,7 +1334,7 @@ contains
         real(dp) :: candidate(3),d
         integer :: i,node
 
-        vertex=0; distance=vertex_pick_radius**2; depth=-huge(1._dp)
+        vertex=0; distance=vertex_pick_radius**2; depth=-huge(1.0_dp)
         do i=1,2**object%kind
             node=corner_sample(object%counts,object%kind,i)
             candidate=object%points(:,node)
@@ -1354,15 +1354,15 @@ contains
         real(dp),allocatable :: points(:,:)
         integer :: i,j,sides(2)
 
-        edge=0; distance=edge_pick_radius**2; depth=-huge(1._dp)
+        edge=0; distance=edge_pick_radius**2; depth=-huge(1.0_dp)
         do i=1,edge_total(object%kind)
             points=projected_edge(object,i,sides)
             do j=1,size(points,2)-1
                 a=points(:,j); b=points(:,j+1)
                 delta=b(:2)-a(:2)
                 length=sum(delta**2)
-                if(length<1.e-8_dp)cycle
-                fraction=max(0._dp,min(1._dp,dot_product(click-a(:2),delta)/length))
+                if(length<1.0e-8_dp)cycle
+                fraction=max(0.0_dp,min(1.0_dp,dot_product(click-a(:2),delta)/length))
                 candidate=a+fraction*(b-a)
                 if(candidate(3)<depth_limit)cycle
                 d=sum((candidate(:2)-click)**2)
@@ -1382,11 +1382,11 @@ contains
         integer :: side,axes(2),counts(2)
         real(dp) :: padding
 
-        distance=huge(1._dp); depth=-huge(1._dp)
+        distance=huge(1.0_dp); depth=-huge(1.0_dp)
         face=0; hit=.false.
-        padding=0._dp
+        padding=0.0_dp
         if(present(normalized))then
-            normalized=0._dp
+            normalized=0.0_dp
             padding=snap_pick_radius
         end if
         if(object%kind==3)then
@@ -1429,7 +1429,7 @@ contains
                     if(any(click<minval(corners,dim=2)-padding).or.any(click>maxval(corners,dim=2)+padding))cycle
                     do trial=1,2
                         rows=vertices(triangles(:,trial))
-                        screen_distance=0._dp
+                        screen_distance=0.0_dp
                         if(present(normalized))then
                             call screen_triangle_nearest(corners(:,triangles(:,trial)),click, &
                                 min(distance,padding**2),weight,screen_distance)
@@ -1460,10 +1460,10 @@ contains
             integer :: i
             real(dp) :: d
 
-            if(any(click<minval(points(:2,:),dim=2)-8._dp).or.any(click>maxval(points(:2,:),dim=2)+8._dp))return
+            if(any(click<minval(points(:2,:),dim=2)-8.0_dp).or.any(click>maxval(points(:2,:),dim=2)+8.0_dp))return
             do i=1,size(points,2)
                 d=sum((points(:2,i)-click)**2)
-                if(d>64._dp.or.d>=distance)cycle
+                if(d>64.0_dp.or.d>=distance)cycle
                 distance=d; depth=points(3,i)
                 hit=.true.
             end do
@@ -1506,8 +1506,8 @@ contains
             call pick_sample_grid(projected,counts(1),counts(2),[x,y],uv,hit)
         end if
         if (.not.hit) return
-        call s%probe_u%setValue(min(1._dp,max(0._dp,uv(1))))
-        if (dimension>1) call s%probe_v%setValue(min(1._dp,max(0._dp,uv(2))))
+        call s%probe_u%setValue(min(1.0_dp,max(0.0_dp,uv(1))))
+        if (dimension>1) call s%probe_v%setValue(min(1.0_dp,max(0.0_dp,uv(2))))
         ! Volume picking is confined to the evaluated W slice and leaves W unchanged.
     end subroutine pick_live_viewport
 

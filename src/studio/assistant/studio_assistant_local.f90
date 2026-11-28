@@ -197,12 +197,11 @@ contains
         request=QJsonObject()
         call request%insert('model',local%model)
         call request%insert('stream',.true.)
-        select case(local%think_kind)
-        case(QJsonValue_Bool)
+        if(local%think_kind==QJsonValue_Bool)then
             call request%insert('think',local%think_boolean)
-        case(QJsonValue_String)
+        else if(local%think_kind==QJsonValue_String)then
             call request%insert('think',local%think_text)
-        end select
+        end if
         if(.not.tools%isEmpty())then
             options=QJsonObject()
             call options%insert('num_ctx',local%context_size)

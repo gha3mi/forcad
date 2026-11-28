@@ -115,7 +115,7 @@ contains
         changed=.false.
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
         ! The adapter sets metadata before evaluating the probe and its derivatives.
-        call read_single_patch(kind,[.5_c_double,.5_c_double,.5_c_double],axis,editor%patch, &
+        call read_single_patch(kind,[0.5_c_double,0.5_c_double,0.5_c_double],axis,editor%patch, &
             patch_id=patch_id,catalog=catalog)
         if (.not.allocated(editor%patch%knots)) return
         if (editor%patch%dimension/=kind.or.size(editor%patch%knots)<2) return
@@ -255,7 +255,7 @@ contains
             if (editor%loading) return
             axis=index_+1
             if (axis<1.or.axis>editor%kind.or.axis==editor%axis) return
-            call read_single_patch(editor%kind,[.5_c_double,.5_c_double,.5_c_double],axis,patch, &
+            call read_single_patch(editor%kind,[0.5_c_double,0.5_c_double,0.5_c_double],axis,patch, &
                 patch_id=editor%patch_id,catalog=editor%catalog)
             if (allocated(patch%knots)) then
                 if (patch%dimension==editor%kind.and.size(patch%knots)>=2) then
@@ -303,7 +303,7 @@ contains
         integer :: status,comma
 
         valid=.false.
-        value=0._c_double
+        value=0.0_c_double
         text=trim(adjustl(input))
         if (len(text)==0.or.len(text)>128) return
         if (decimal%validate(text)/=QValidator_Acceptable) return

@@ -7,13 +7,13 @@ module studio_forcad_transforms
 
     public :: affine_transform_t, studio_native_patch, native_patch_kind, rotation_matrix, transform_patch, transform_assembly
 
-    real(c_double), parameter :: identity_matrix(3,3)=reshape([1._c_double,0._c_double,0._c_double, &
-        0._c_double,1._c_double,0._c_double,0._c_double,0._c_double,1._c_double],[3,3])
+    real(c_double), parameter :: identity_matrix(3,3)=reshape([1.0_c_double,0.0_c_double,0.0_c_double, &
+        0.0_c_double,1.0_c_double,0.0_c_double,0.0_c_double,0.0_c_double,1.0_c_double],[3,3])
 
     type :: affine_transform_t
         real(c_double) :: linear(3,3)=identity_matrix
-        real(c_double) :: offset(3)=0._c_double
-        real(c_double) :: pivot(3)=0._c_double
+        real(c_double) :: offset(3)=0.0_c_double
+        real(c_double) :: pivot(3)=0.0_c_double
     end type affine_transform_t
 
     type :: studio_native_patch

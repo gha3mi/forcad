@@ -9,17 +9,17 @@ module studio_forcad_volume_builders
     public :: stage_box_volume_patches, stage_curved_volume_patches
     integer, parameter, public :: curved_core_count=4, curved_volume_sectors=8
 
-    real(rk), parameter :: quadratic(6)=[0._rk,0._rk,0._rk,1._rk,1._rk,1._rk]
-    real(rk), parameter :: linear(4)=[0._rk,0._rk,1._rk,1._rk]
-    real(rk), parameter :: half_diagonal=sqrt(.5_rk)
-    real(rk), parameter :: square_scale=half_diagonal*.5_rk
-    real(rk), parameter :: arc_weight=sqrt(.5_rk*(1._rk+half_diagonal))
+    real(rk), parameter :: quadratic(6)=[0.0_rk,0.0_rk,0.0_rk,1.0_rk,1.0_rk,1.0_rk]
+    real(rk), parameter :: linear(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+    real(rk), parameter :: half_diagonal=sqrt(0.5_rk)
+    real(rk), parameter :: square_scale=half_diagonal*0.5_rk
+    real(rk), parameter :: arc_weight=sqrt(0.5_rk*(1.0_rk+half_diagonal))
     ! The 45 degree sectors start at +X and progress counterclockwise.
-    real(rk), parameter :: direction(2,8)=reshape([1._rk,0._rk, half_diagonal,half_diagonal, &
-        0._rk,1._rk, -half_diagonal,half_diagonal, -1._rk,0._rk, &
-        -half_diagonal,-half_diagonal, 0._rk,-1._rk, half_diagonal,-half_diagonal],[2,8])
-    real(rk), parameter :: square(2,8)=square_scale*reshape([1._rk,0._rk, 1._rk,1._rk, &
-        0._rk,1._rk, -1._rk,1._rk, -1._rk,0._rk, -1._rk,-1._rk, 0._rk,-1._rk, 1._rk,-1._rk],[2,8])
+    real(rk), parameter :: direction(2,8)=reshape([1.0_rk,0.0_rk, half_diagonal,half_diagonal, &
+        0.0_rk,1.0_rk, -half_diagonal,half_diagonal, -1.0_rk,0.0_rk, &
+        -half_diagonal,-half_diagonal, 0.0_rk,-1.0_rk, half_diagonal,-half_diagonal],[2,8])
+    real(rk), parameter :: square(2,8)=square_scale*reshape([1.0_rk,0.0_rk, 1.0_rk,1.0_rk, &
+        0.0_rk,1.0_rk, -1.0_rk,1.0_rk, -1.0_rk,0.0_rk, -1.0_rk,-1.0_rk, 0.0_rk,-1.0_rk, 1.0_rk,-1.0_rk],[2,8])
 
 contains
 
@@ -93,7 +93,7 @@ contains
         valid=.false.
         if(.not.volume%is_valid())return
         call volume%cmp_volume(measure,strict=.true.)
-        valid=volume%err%ok.and.ieee_is_finite(measure).and.measure>0._rk
+        valid=volume%err%ok.and.ieee_is_finite(measure).and.measure>0.0_rk
     end function positive_volume
 
     logical function add_volume(native,volume,expected_id) result(added)
@@ -153,14 +153,14 @@ contains
             end do
         end do
         call volume%set(knot1=quadratic,knot2=quadratic,knot3=quadratic,Xc=points, &
-            Wc=spread(1._rk,1,size(points,1)),degree=[2,2,2])
+            Wc=spread(1.0_rk,1,size(points,1)),degree=[2,2,2])
     end subroutine make_core
 
     pure function half_square(side) result(knots)
         integer,intent(in) :: side
         real(rk) :: knots(3)
 
-        knots=square_scale*(real(side,rk)+[-1._rk,-.5_rk,0._rk])
+        knots=square_scale*(real(side,rk)+[-1.0_rk,-0.5_rk,0.0_rk])
     end function half_square
 
     subroutine make_sector(sector,z,radius,volume)
@@ -175,11 +175,11 @@ contains
         next=mod(sector,curved_volume_sectors)+1
         inside(:,1)=square(:,sector)
         inside(:,3)=square(:,next)
-        inside(:,2)=.5_rk*(inside(:,1)+inside(:,3))
+        inside(:,2)=0.5_rk*(inside(:,1)+inside(:,3))
         outside(:,1)=direction(:,sector)
         outside(:,3)=direction(:,next)
-        outside(:,2)=(outside(:,1)+outside(:,3))/(2._rk*arc_weight**2)
-        weights=1._rk
+        outside(:,2)=(outside(:,1)+outside(:,3))/(2.0_rk*arc_weight**2)
+        weights=1.0_rk
         do w=1,3
             do v=1,3
                 row=6*(w-1)+2*(v-1)+1

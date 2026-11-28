@@ -12,7 +12,7 @@ contains
         logical, intent(out), optional :: orientation_ok
 
         if(present(orientation_ok))orientation_ok=.true.
-        measure=0._rk
+        measure=0.0_rk
         valid=.false.
         select type(geometry)
         type is(nurbs_curve)
@@ -29,7 +29,7 @@ contains
                 call geometry%cmp_volume(measure,strict=.true.)
                 orientation_ok=geometry%err%ok
                 if(orientation_ok)then
-                    valid=ieee_is_finite(measure).and.measure>=0._rk
+                    valid=ieee_is_finite(measure).and.measure>=0.0_rk
                     return
                 end if
                 call geometry%err%reset()
@@ -37,6 +37,6 @@ contains
             call geometry%cmp_volume(measure)
             valid=geometry%err%ok
         end select
-        valid=valid.and.ieee_is_finite(measure).and.measure>=0._rk
+        valid=valid.and.ieee_is_finite(measure).and.measure>=0.0_rk
     end subroutine measure_native_patch
 end module studio_forcad_measure

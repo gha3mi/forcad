@@ -337,9 +337,4 @@ favicon             = "logo/logo.png"
 
 
 [extra.fortitude.check]
-ignore = ["S001", "S061", "S081", "S241", "C003", "C061", "C051", "E001"]
-
-[extra.fortitude.check.per-file-ignores]
-"src/core/forcad_nurbs_curve.F90" = ["C143", "C191"]
-"src/core/forcad_nurbs_surface.F90" = ["C143", "C191"]
-"src/core/forcad_nurbs_volume.F90" = ["C143", "C191"]
+ignore = ["C003", "C051", "C061", "C143", "C191", "E001", "S001", "S061", "S081", "S241"]

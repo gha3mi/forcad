@@ -26,9 +26,9 @@ module studio_render
 
     character(len=3), parameter :: parameter_axes='UVW'
     character(*), parameter :: domain_tick_color='#d2e2ee'
-    real(dp), parameter :: domain_tick_size=9.5_dp, domain_axis_size=11._dp
+    real(dp), parameter :: domain_tick_size=9.5_dp, domain_axis_size=11.0_dp
     integer, parameter :: viewport_resize_idle_ms=120
-    real(dp), parameter :: viewport_resize_budget_ms=24._dp
+    real(dp), parameter :: viewport_resize_budget_ms=24.0_dp
 
 contains
 
@@ -64,20 +64,20 @@ contains
 
         is_viewport=.false.
         if(present(viewport))is_viewport=viewport
-        g=QLinearGradient(0._dp,0._dp,0._dp,h)
+        g=QLinearGradient(0.0_dp,0.0_dp,0.0_dp,h)
         if(is_viewport)then
-            call g%setColorAt(0._dp,QColor(23,33,46))
-            call g%setColorAt(.52_dp,QColor(19,29,40))
-            call g%setColorAt(1._dp,QColor(12,20,30))
+            call g%setColorAt(0.0_dp,QColor(23,33,46))
+            call g%setColorAt(0.52_dp,QColor(19,29,40))
+            call g%setColorAt(1.0_dp,QColor(12,20,30))
         else
-            call g%setColorAt(0._dp,QColor(16,24,31))
-            call g%setColorAt(1._dp,QColor(21,30,38))
+            call g%setColorAt(0.0_dp,QColor(16,24,31))
+            call g%setColorAt(1.0_dp,QColor(21,30,38))
         end if
-        call p%fillRect(0._dp,0._dp,w,h,g)
+        call p%fillRect(0.0_dp,0.0_dp,w,h,g)
         call g%delete()
         call p%setRenderHint(QPainter_Antialiasing)
         call p%setRenderHint(QPainter_TextAntialiasing)
-        call p%setFont(QFont(family='Noto Sans',pointSize=10._dp))
+        call p%setFont(QFont(family='Noto Sans',pointSize=10.0_dp))
     end subroutine backdrop
 
     subroutine label_centered(p,x,y,txt,sz,vertical,color,bold)
@@ -93,10 +93,10 @@ contains
         if(present(bold))emphasized=bold
         call p%setFont(QFont(family='Noto Sans',pointSize=sz,bold=emphasized))
         metrics=p%fontMetrics()
-        left=x-.5_dp*real(metrics%horizontalAdvance(txt),dp)
+        left=x-0.5_dp*real(metrics%horizontalAdvance(txt),dp)
         baseline=y
         if(present(vertical))then
-            if(vertical)baseline=y+.5_dp*real(metrics%ascent()-metrics%descent(),dp)
+            if(vertical)baseline=y+0.5_dp*real(metrics%ascent()-metrics%descent(),dp)
         end if
         call metrics%delete()
         call p%setPen(QColor(237,243,247))
@@ -112,7 +112,7 @@ contains
         real(dp) :: left,baseline
 
         left=x-real(metrics%horizontalAdvance(txt),dp)
-        baseline=y+.5_dp*real(metrics%ascent()-metrics%descent(),dp)
+        baseline=y+0.5_dp*real(metrics%ascent()-metrics%descent(),dp)
         call p%setPen(QColor(domain_tick_color))
         call p%drawText(left,baseline,txt)
     end subroutine label_right_centered
@@ -174,9 +174,9 @@ contains
                 call s%viewport_frame%delete()
             end if
             call system_clock(finished)
-            if(rate>0)s%canvas_gesture%frame_time_ms=1000._dp*real(finished-started,dp)/real(rate,dp)
+            if(rate>0)s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)
         end if
-        if(.not.s%viewport_frame%isNull())call painter%drawImage(0._dp,0._dp,w,h,s%viewport_frame)
+        if(.not.s%viewport_frame%isNull())call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
     end subroutine paint_viewport_frame
 
     subroutine on_viewport_resize(event,data)
@@ -209,7 +209,7 @@ contains
 
         painted=.false.
         if(.not.s%interactive_quality.or..not.s%viewport_resize_timer%isActive())return
-        if(s%viewport_frame%isNull().or.s%viewport_frame_camera(3)<=0._dp)return
+        if(s%viewport_frame%isNull().or.s%viewport_frame_camera(3)<=0.0_dp)return
         if(s%surface%boolProperty('studioSceneNeedsPaint'))return
         if(.not.prepare_camera(s,camera))return
         factor=camera%scale/s%viewport_frame_camera(3)
@@ -235,7 +235,7 @@ contains
             lower=s%live_scene%bounds(1,axis)
             upper=s%live_scene%bounds(2,axis)
             allocate(values(size(knots)+2))
-            values(1)=0._dp
+            values(1)=0.0_dp
             n=1
             do i=1,size(knots)
                 knot=knots(i)
@@ -245,7 +245,7 @@ contains
                 n=n+1
                 values(n)=knot
             end do
-            values(n+1)=1._dp
+            values(n+1)=1.0_dp
             breaks=values(:n+1)
         end associate
     end function parameter_breaks
@@ -257,8 +257,8 @@ contains
         real(dp)::lower(3),span(3)
         integer::d
         d=s%entity_kind
-        lo=0._dp
-        hi=0._dp
+        lo=0.0_dp
+        hi=0.0_dp
         lower=s%live_scene%bounds(1,:)
         span=s%live_scene%bounds(2,:)-lower
         if(layer==4)then
@@ -268,8 +268,8 @@ contains
             lo(:d)=(s%live_probe%cell(1,:d)-lower(:d))/span(:d)
             hi(:d)=(s%live_probe%cell(2,:d)-lower(:d))/span(:d)
         end if
-        lo=max(0._dp,min(1._dp,lo))
-        hi=max(lo,min(1._dp,hi))
+        lo=max(0.0_dp,min(1.0_dp,lo))
+        hi=max(lo,min(1.0_dp,hi))
     end subroutine parameter_overlay
 
     function parameter_tick(s,axis,fraction)result(text)
@@ -300,7 +300,7 @@ contains
         integer, intent(in) :: minimum
 
         divisions=minimum
-        if(zoom>1._dp)divisions=max(divisions,2**min(8,max(0,floor(log(max(1._dp,pixel_length/72._dp))/log(2._dp)))))
+        if(zoom>1.0_dp)divisions=max(divisions,2**min(8,max(0,floor(log(max(1.0_dp,pixel_length/72.0_dp))/log(2.0_dp)))))
     end function ruler_divisions
 
     subroutine paint_curve_domain(p,s)
@@ -316,60 +316,60 @@ contains
         ruler_y=ruler%start(2)
         cuts=parameter_breaks(s,1)
         call p%setPen(QPen(style=Qt_NoPen))
-        call p%fillRect(l,y-26._dp,length,52._dp,QColor(18,35,49))
+        call p%fillRect(l,y-26.0_dp,length,52.0_dp,QColor(18,35,49))
         if(s%domain_layers(3))then
             do i=1,size(cuts)-1
                 a=real(mod(i-1,2),dp)
-                call p%fillRect(l+length*cuts(i),y-26._dp,length*(cuts(i+1)-cuts(i)),52._dp, &
+                call p%fillRect(l+length*cuts(i),y-26.0_dp,length*(cuts(i+1)-cuts(i)),52.0_dp, &
                     QColor(22+int(31*a),75-int(14*a),97+int(6*a),125))
             end do
         end if
         if(s%live_probe%valid)then
             if(s%domain_layers(4))then
                 call parameter_overlay(s,4,lo,hi)
-                call p%fillRect(l+length*lo(1),y-26._dp,length*(hi(1)-lo(1)),52._dp,QColor(77,171,142,40))
+                call p%fillRect(l+length*lo(1),y-26.0_dp,length*(hi(1)-lo(1)),52.0_dp,QColor(77,171,142,40))
             end if
             if(s%domain_layers(5))then
                 call parameter_overlay(s,5,lo,hi)
-                call p%fillRect(l+length*lo(1),y-26._dp,length*(hi(1)-lo(1)),52._dp,QColor(207,172,79,40))
+                call p%fillRect(l+length*lo(1),y-26.0_dp,length*(hi(1)-lo(1)),52.0_dp,QColor(207,172,79,40))
             end if
         end if
         if(s%domain_layers(1))then
-            call p%setPen(QPen(QColor(76,116,135,120),.8_dp))
+            call p%setPen(QPen(QColor(76,116,135,120),0.8_dp))
             do i=0,10
-                x=l+length*real(i,dp)/10._dp
-                call p%drawLine(x,y-26._dp,x,y+26._dp)
+                x=l+length*real(i,dp)/10.0_dp
+                call p%drawLine(x,y-26.0_dp,x,y+26.0_dp)
             end do
         end if
-        call p%setPen(QPen(QColor(studio_frame_edge),1._dp))
+        call p%setPen(QPen(QColor(studio_frame_edge),1.0_dp))
         call p%setBrush(QBrush(style=Qt_NoBrush))
-        call p%drawRect(l,y-26._dp,length,52._dp)
+        call p%drawRect(l,y-26.0_dp,length,52.0_dp)
         call p%setPen(QPen(QColor(138,170,186),1.1_dp))
         call p%drawLine(l,y,l+length,y)
         if(s%domain_layers(2))then
-            call p%setPen(QPen(QColor(139,235,232),2._dp))
+            call p%setPen(QPen(QColor(139,235,232),2.0_dp))
             do i=2,size(cuts)-1
                 x=l+length*cuts(i)
-                call p%drawLine(x,y-32._dp,x,y+32._dp)
+                call p%drawLine(x,y-32.0_dp,x,y+32.0_dp)
             end do
         end if
         call paint_domain_ruler(p,s,ruler,1,s%u)
         divisions=2
-        if(length>=200._dp)divisions=4
+        if(length>=200.0_dp)divisions=4
         divisions=ruler_divisions(length,divisions,s%domain_zoom)
         do i=0,divisions
             a=real(i,dp)/divisions
             x=l+length*a
-            call p%setPen(QPen(QColor(194,215,223),1._dp))
-            call p%drawLine(x,ruler_y,x,ruler_y+4._dp)
+            call p%setPen(QPen(QColor(194,215,223),1.0_dp))
+            call p%drawLine(x,ruler_y,x,ruler_y+4.0_dp)
             tick_text=parameter_tick(s,1,a)
-            call label_centered(p,x,ruler_y+21._dp,tick_text,domain_tick_size,color=QColor(domain_tick_color))
+            call label_centered(p,x,ruler_y+21.0_dp,tick_text,domain_tick_size,color=QColor(domain_tick_color))
         end do
-        call label_centered(p,l+length*.5_dp,ruler_y+41._dp,'U',domain_axis_size,color=parameter_axis_color(1),bold=.true.)
+        call label_centered(p,l+length*0.5_dp,ruler_y+41.0_dp,'U',domain_axis_size,color=parameter_axis_color(1),bold=.true.)
         if(.not.s%live_probe%valid)return
         x=l+length*s%u
-        call p%setPen(QPen(QColor(177,221,222,130),1._dp,Qt_DotLine))
-        call p%drawLine(x,y-34._dp,x,y+34._dp)
+        call p%setPen(QPen(QColor(177,221,222,130),1.0_dp,Qt_DotLine))
+        call p%drawLine(x,y-34.0_dp,x,y+34.0_dp)
         call paint_domain_probe(p,x,y)
     end subroutine paint_curve_domain
 
@@ -413,8 +413,8 @@ contains
         logical :: near(3),j_high,k_high
         integer :: axis,j,k,corner
 
-        near=plot%depth>=0._dp
-        call p%setPen(QPen(color,merge(1.35_dp,.9_dp,front),style))
+        near=plot%depth>=0.0_dp
+        call p%setPen(QPen(color,merge(1.35_dp,0.9_dp,front),style))
         do axis=1,3
             j=mod(axis,3)+1; k=mod(axis+1,3)+1
             do corner=0,3
@@ -450,15 +450,15 @@ contains
         integer :: j,k,i,m
 
         j=mod(axis,3)+1; k=mod(axis+1,3)+1
-        call p%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),70),.8_dp))
-        start(axis)=0._dp
+        call p%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),70),0.8_dp))
+        start(axis)=0.0_dp
         ! Dense grids use representative interior lines, while the knot planes
         ! and active-axis handles still show every native break.
         do m=2,size(second)-1,max(1,size(second)/14)
             start(k)=second(m)
             do i=2,size(first)-1,max(1,size(first)/14)
                 start(j)=first(i)
-                finish=start; finish(axis)=1._dp
+                finish=start; finish(axis)=1.0_dp
                 call volume_segment(p,plot,start,finish)
             end do
         end do
@@ -484,14 +484,14 @@ contains
         do i=0,divisions
             fraction=real(i,dp)/divisions
             position=track%start+fraction*(track%finish-track%start)
-            call p%setPen(QPen(color,1._dp))
-            call p%drawLine(position(1),position(2),position(1)+4._dp*track%outside(1), &
-                         position(2)+4._dp*track%outside(2))
-            text_point=position+18._dp*track%outside
+            call p%setPen(QPen(color,1.0_dp))
+            call p%drawLine(position(1),position(2),position(1)+4.0_dp*track%outside(1), &
+                         position(2)+4.0_dp*track%outside(2))
+            text_point=position+18.0_dp*track%outside
             call label_centered(p,text_point(1),text_point(2),parameter_tick(s,axis,fraction), &
                                 domain_tick_size,vertical=.true.,color=QColor(domain_tick_color))
         end do
-        text_point=.5_dp*(track%start+track%finish)+merge(18._dp,35._dp,divisions==1)*track%outside
+        text_point=0.5_dp*(track%start+track%finish)+merge(18.0_dp,35.0_dp,divisions==1)*track%outside
         call label_centered(p,text_point(1),text_point(2),parameter_axes(axis:axis),domain_axis_size, &
                             vertical=.true.,color=color,bold=.true.)
     end subroutine paint_volume_track
@@ -513,14 +513,14 @@ contains
         type(QColor) :: color
 
         color=parameter_axis_color(axis)
-        call p%setPen(QPen(QColor(90,115,137,125),5._dp))
+        call p%setPen(QPen(QColor(90,115,137,125),5.0_dp))
         call p%drawLine(track%start(1),track%start(2),track%finish(1),track%finish(2))
         call p%setPen(QPen(color,merge(1.8_dp,1.1_dp,s%knot_axis==axis)))
         call p%drawLine(track%start(1),track%start(2),track%finish(1),track%finish(2))
         if(.not.s%live_probe%valid.or.s%domain_edit_knots)return
         position=track%start+probe_value*(track%finish-track%start)
         call p%setPen(QPen(QColor(17,31,44),1.2_dp)); call p%setBrush(color)
-        call p%drawRect(position(1)-3.5_dp,position(2)-3.5_dp,7._dp,7._dp)
+        call p%drawRect(position(1)-3.5_dp,position(2)-3.5_dp,7.0_dp,7.0_dp)
     end subroutine paint_domain_ruler
 
     subroutine paint_domain_probe(p,x,y)
@@ -529,16 +529,16 @@ contains
 
         call p%setPen(QPen(QColor(studio_active_edge),1.2_dp))
         call p%setBrush(QColor(24,38,48))
-        call p%drawRect(x-7.5_dp,y-7.5_dp,15._dp,15._dp)
+        call p%drawRect(x-7.5_dp,y-7.5_dp,15.0_dp,15.0_dp)
         call p%setPen(QPen(style=Qt_NoPen)); call p%setBrush(QColor(247,251,254))
-        call p%drawRect(x-3.5_dp,y-3.5_dp,7._dp,7._dp)
+        call p%drawRect(x-3.5_dp,y-3.5_dp,7.0_dp,7.0_dp)
     end subroutine paint_domain_probe
 
     subroutine paint_volume_domain(p,s)
         type(QPainter), intent(inout) :: p
         type(studio_t), intent(in) :: s
         type(volume_domain_projection) :: plot
-        real(dp), parameter :: unit_lo(3)=0._dp,unit_hi(3)=1._dp
+        real(dp), parameter :: unit_lo(3)=0.0_dp,unit_hi(3)=1.0_dp
         real(dp) :: point(3),foot(3),position(2),lo(3),hi(3),at
         real(dp), allocatable :: uc(:),vc(:),wc(:),cuts(:)
         integer :: axis,i,opacity
@@ -550,14 +550,14 @@ contains
         call p%setPen(QPen(style=Qt_NoPen))
         do axis=1,3
             call p%setBrush(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),22))
-            call volume_face(p,plot,axis,merge(1._dp,0._dp,plot%depth(axis)>=0._dp))
+            call volume_face(p,plot,axis,merge(1.0_dp,0.0_dp,plot%depth(axis)>=0.0_dp))
         end do
         call volume_outline(p,plot,unit_lo,unit_hi,.false.,Qt_DashLine,QColor(137,166,188,112))
         do axis=1,3
-            if(s%domain_layers(1).and.plot%scale>=80._dp)then
+            if(s%domain_layers(1).and.plot%scale>=80.0_dp)then
                 do i=1,3
-                    at=.25_dp*real(i,dp)
-                    call volume_knot_plane(p,plot,axis,at,QColor(107,148,169,44),.65_dp,Qt_DotLine)
+                    at=0.25_dp*real(i,dp)
+                    call volume_knot_plane(p,plot,axis,at,QColor(107,148,169,44),0.65_dp,Qt_DotLine)
                 end do
             end if
             if(.not.s%domain_layers(2))cycle
@@ -566,7 +566,7 @@ contains
                 cuts=uc
             case(2)
                 cuts=vc
-            case(3)
+            case default
                 cuts=wc
             end select
             opacity=merge(155,102,s%knot_axis==axis)
@@ -595,8 +595,8 @@ contains
             end if
             do axis=1,3
                 foot=point
-                foot(axis)=merge(1._dp,0._dp,plot%depth(axis)<0._dp)
-                call p%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),180),1._dp,Qt_DashLine))
+                foot(axis)=merge(1.0_dp,0.0_dp,plot%depth(axis)<0.0_dp)
+                call p%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),180),1.0_dp,Qt_DashLine))
                 call volume_segment(p,plot,foot,point)
             end do
             position=project_volume(plot,point)
@@ -622,7 +622,7 @@ contains
             h=real(s%domain%height(),dp)
             call backdrop(painter,w,h)
             if(.not.s%live_scene%valid.or.s%live_scene%dimension/=s%entity_kind)then
-                call label_centered(painter,w*.5_dp,h*.5_dp,'Parameter domain unavailable',10._dp)
+                call label_centered(painter,w*0.5_dp,h*0.5_dp,'Parameter domain unavailable',10.0_dp)
                 call paint_studio_ai_cursor(painter,s,5)
                 return
             end if
@@ -644,7 +644,7 @@ contains
                 do j=1,size(vc)-1
                     do i=1,size(uc)-1
                         shade=mod(i+j,2)
-                        call painter%fillRect(l+side*uc(i),t+side*(1._dp-vc(j+1)), &
+                        call painter%fillRect(l+side*uc(i),t+side*(1.0_dp-vc(j+1)), &
                             side*(uc(i+1)-uc(i)),side*(vc(j+1)-vc(j)), &
                             QColor(16+shade*22,55-shade*8,74+shade*2))
                     end do
@@ -652,18 +652,18 @@ contains
             end if
             if(s%domain_layers(4).and.s%live_probe%valid) then
                 call parameter_overlay(s,4,lo,hi)
-                call painter%fillRect(l+side*lo(1),t+side*(1._dp-hi(2)), &
+                call painter%fillRect(l+side*lo(1),t+side*(1.0_dp-hi(2)), &
                     side*(hi(1)-lo(1)),side*(hi(2)-lo(2)),QColor(84,226,115,46))
             end if
             if(s%domain_layers(5).and.s%live_probe%valid) then
                 call parameter_overlay(s,5,lo,hi)
-                call painter%fillRect(l+side*lo(1),t+side*(1._dp-hi(2)), &
+                call painter%fillRect(l+side*lo(1),t+side*(1.0_dp-hi(2)), &
                     side*(hi(1)-lo(1)),side*(hi(2)-lo(2)),QColor(245,185,45,56))
             end if
             if(s%domain_layers(1)) then
-                call painter%setPen(QPen(QColor(66,108,127,160),.8_dp))
+                call painter%setPen(QPen(QColor(66,108,127,160),0.8_dp))
                 do i=1,7
-                    a=side*i/8._dp
+                    a=side*i/8.0_dp
                     call painter%drawLine(l+a,t,l+a,t+side)
                     call painter%drawLine(l,t+a,l+side,t+a)
                 end do
@@ -676,7 +676,7 @@ contains
                 end do
                 call painter%setPen(QPen(parameter_axis_color(2),1.35_dp))
                 do i=2,size(vc)-1
-                    y=t+side*(1._dp-vc(i))
+                    y=t+side*(1.0_dp-vc(i))
                     call painter%drawLine(l,y,l+side,y)
                 end do
             end if
@@ -690,32 +690,32 @@ contains
             v_x=ruler%start(1)
             call paint_domain_ruler(painter,s,ruler,2,s%v)
             divisions=4
-            if(side<200._dp)divisions=2
+            if(side<200.0_dp)divisions=2
             divisions=ruler_divisions(side,divisions,s%domain_zoom)
             call painter%setFont(QFont(family='Noto Sans',pointSize=domain_tick_size))
             metrics=painter%fontMetrics()
-            tick_width=0._dp
+            tick_width=0.0_dp
             do i=0,divisions
                 a=real(i,dp)/divisions
                 x=l+a*side
-                y=t+(1._dp-a)*side
-                call painter%setPen(QPen(QColor(192,209,224),1._dp))
-                call painter%drawLine(x,u_y,x,u_y+4._dp)
-                call painter%drawLine(v_x-4._dp,y,v_x,y)
+                y=t+(1.0_dp-a)*side
+                call painter%setPen(QPen(QColor(192,209,224),1.0_dp))
+                call painter%drawLine(x,u_y,x,u_y+4.0_dp)
+                call painter%drawLine(v_x-4.0_dp,y,v_x,y)
                 tick_text=parameter_tick(s,1,a)
-                call label_centered(painter,x,u_y+18._dp,tick_text,domain_tick_size,color=QColor(domain_tick_color))
+                call label_centered(painter,x,u_y+18.0_dp,tick_text,domain_tick_size,color=QColor(domain_tick_color))
                 tick_text=parameter_tick(s,2,a)
                 tick_width=max(tick_width,real(metrics%horizontalAdvance(tick_text),dp))
-                call label_right_centered(painter,metrics,v_x-6._dp,y,tick_text)
+                call label_right_centered(painter,metrics,v_x-6.0_dp,y,tick_text)
             end do
             call metrics%delete()
-            call label_centered(painter,l+side*.5_dp,u_y+37._dp,'U',domain_axis_size, &
+            call label_centered(painter,l+side*0.5_dp,u_y+37.0_dp,'U',domain_axis_size, &
                                 color=parameter_axis_color(1),bold=.true.)
-            x=v_x-15._dp-tick_width
-            y=t+side*.5_dp
-            if(x<10._dp)then
+            x=v_x-15.0_dp-tick_width
+            y=t+side*0.5_dp
+            if(x<10.0_dp)then
                 x=v_x
-                y=t-13._dp
+                y=t-13.0_dp
             end if
             call label_centered(painter,x,y,'V',domain_axis_size,vertical=.true.,color=parameter_axis_color(2),bold=.true.)
             if(.not.s%live_probe%valid)then
@@ -723,8 +723,8 @@ contains
                 return
             end if
             x=l+side*s%u
-            y=t+side*(1._dp-s%v)
-            call painter%setPen(QPen(QColor(177,221,222,130),1._dp,Qt_DotLine))
+            y=t+side*(1.0_dp-s%v)
+            call painter%setPen(QPen(QColor(177,221,222,130),1.0_dp,Qt_DotLine))
             call painter%drawLine(l,y,x,y)
             call painter%drawLine(x,y,x,t+side)
             call paint_domain_probe(painter,x,y)
@@ -772,9 +772,9 @@ contains
         if(selected)then
             call p%setPen(QPen(QColor(245,252,255,225),1.15_dp))
             call p%setBrush(QBrush(style=Qt_NoBrush))
-            call p%drawEllipse(x-8._dp,y-8._dp,16._dp,16._dp)
+            call p%drawEllipse(x-8.0_dp,y-8.0_dp,16.0_dp,16.0_dp)
         end if
-        call p%setPen(QPen(QColor(15,29,40),1._dp))
+        call p%setPen(QPen(QColor(15,29,40),1.0_dp))
         call p%setBrush(color)
         call p%drawPolygon([x,x+radius,x,x-radius],[y-radius,y,y+radius,y])
     end subroutine draw_knot_handle
@@ -794,23 +794,25 @@ contains
         if(value<=lo.or.value>=hi)return
         fraction=(value-lo)/(hi-lo)
         color=QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),235)
-        call p%setPen(QPen(color,2._dp,line_style))
+        call p%setPen(QPen(color,2.0_dp,line_style))
         select case(s%entity_kind)
         case(1)
             call live_planar_domain(s,l,y,side)
             x=l+fraction*side
-            call p%drawLine(x,y-35._dp,x,y+35._dp)
+            call p%drawLine(x,y-35.0_dp,x,y+35.0_dp)
         case(2)
             call live_planar_domain(s,l,t,side)
             if(axis==1)then
                 x=l+fraction*side
                 call p%drawLine(x,t,x,t+side)
             else
-                y=t+(1._dp-fraction)*side
+                y=t+(1.0_dp-fraction)*side
                 call p%drawLine(l,y,l+side,y)
             end if
         case(3)
             call volume_knot_plane(p,live_volume_projection(s),axis,fraction,color,1.85_dp,line_style)
+        case default
+            return
         end select
     end subroutine paint_domain_knot
 

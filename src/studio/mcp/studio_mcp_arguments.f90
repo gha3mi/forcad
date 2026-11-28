@@ -46,7 +46,7 @@ contains
         character(*),intent(in) :: key
         real(dp),intent(out) :: value
 
-        value=0._dp
+        value=0.0_dp
         valid=args%valueType(key)==QJsonValue_Double
         if(.not.valid)return
         value=args%doubleValue(key)
@@ -59,7 +59,7 @@ contains
         real(dp),intent(out) :: vector(3)
         real(dp), allocatable :: values(:)
 
-        vector=0._dp
+        vector=0.0_dp
         valid=real_array_arg(args,key,values,3)
         if(valid)vector=values
     end function vector_arg

@@ -267,8 +267,9 @@ contains
             write_text(directory//'/question',request%question).and. &
             write_text(directory//'/context',request%context).and. &
             write_text(directory//'/history',history)
-        if(ok.and.allocated(request%working_directory)) &
-            ok=write_text(directory//'/project-directory',request%working_directory)
+        if(ok.and.allocated(request%working_directory)) then
+          ok=write_text(directory//'/project-directory',request%working_directory)
+        end if
         if(ok.and.allocated(request%mcp_session))then
             if(len(request%mcp_session)>0)ok=write_text(directory//'/mcp-session',request%mcp_session)
         end if

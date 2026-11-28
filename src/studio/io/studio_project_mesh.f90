@@ -166,7 +166,7 @@ contains
         if(status/=0)return
         status=1
         if(any(flags<0).or.any(flags>1))return
-        if(.not.ieee_is_finite(mesh%target_size).or.mesh%target_size<0._rk)return
+        if(.not.ieee_is_finite(mesh%target_size).or.mesh%target_size<0.0_rk)return
         if(present(labels))then
             names=labels
             if(part_count< -1)return

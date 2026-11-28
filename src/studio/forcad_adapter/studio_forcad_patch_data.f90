@@ -34,8 +34,8 @@ contains
             return
         end select
         if (any(shape(points)/=[count,3]).or..not.all(ieee_is_finite(points))) return
-        if (size(weights)==0) weights=spread(1._rk,1,count)
-        valid=size(weights)==count.and.all(ieee_is_finite(weights)).and.all(weights>0._rk)
+        if (size(weights)==0) weights=spread(1.0_rk,1,count)
+        valid=size(weights)==count.and.all(ieee_is_finite(weights)).and.all(weights>0.0_rk)
     end function get_native_controls
 
     logical function describe_patch(geometry,dimension,degrees,control_counts,axes,bounds) result(valid)
@@ -188,7 +188,7 @@ contains
         coordinates=size(rows,2)
         if(size(rows,1)/=point_count.or.coordinates<1.or.coordinates>3)return
         if(.not.all(ieee_is_finite(rows)))return
-        allocate(points(3,point_count),source=0._rk,stat=status)
+        allocate(points(3,point_count),source=0.0_rk,stat=status)
         if(status/=0)return
         if(normal==2)then
             do j=1,height
@@ -265,7 +265,7 @@ contains
         real(rk), intent(in) :: points(:,:)
         real(rk) :: xyz(size(points,1),3)
 
-        xyz=0._rk
+        xyz=0.0_rk
         xyz(:,:size(points,2))=points
     end function xyz_controls
 end module studio_forcad_patch_data

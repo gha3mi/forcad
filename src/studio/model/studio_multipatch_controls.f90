@@ -34,7 +34,7 @@ module studio_multipatch_controls
 
     type :: control_edit
         real(rk), allocatable :: delta(:,:)
-        real(rk) :: origin(3)=0._rk
+        real(rk) :: origin(3)=0.0_rk
         logical, allocatable :: moved(:),reweighted(:),adjusted(:)
     end type control_edit
 
@@ -199,7 +199,7 @@ contains
 
         error='Enter finite coordinates and weights greater than zero.'
         if(.not.all(ieee_is_finite(real(controls%points,rk))).or..not.all(ieee_is_finite(real(controls%weights,rk))))return
-        if(any(real(controls%weights,rk)<=0._rk))return
+        if(any(real(controls%weights,rk)<=0.0_rk))return
         edit%moved=any(real(controls%points,rk)/=real(current%points,rk),dim=1)
         edit%reweighted=real(controls%weights,rk)/=real(current%weights,rk)
         pinned=edit%moved.or.edit%reweighted
@@ -219,9 +219,9 @@ contains
             end if
         end associate
         if(len(error)>0)return
-        edit%adjusted=any(edit%delta/=0._rk,dim=2).and..not.pinned
+        edit%adjusted=any(edit%delta/=0.0_rk,dim=2).and..not.pinned
         error='Keeping the joins continuous would produce a nonpositive or unrepresentable dependent weight.'
-        if(any(edit%adjusted.and.1._rk+edit%delta(:,4)<=0._rk))return
+        if(any(edit%adjusted.and.1.0_rk+edit%delta(:,4)<=0.0_rk))return
         error=''
     contains
         subroutine correct(group)
@@ -256,7 +256,7 @@ contains
             rows%reweighted(i)=rows%weights(i)/=current%weights(rows%ids(i))
         end do
         error='The continuity edit exceeds the representable coordinate or weight range.'
-        if(.not.all(ieee_is_finite(rows%points)).or..not.all(ieee_is_finite(rows%weights)).or.any(rows%weights<=0._c_double))return
+        if(.not.all(ieee_is_finite(rows%points)).or..not.all(ieee_is_finite(rows%weights)).or.any(rows%weights<=0.0_c_double))return
         changed=rows%moved.or.rows%reweighted
         if(all(changed))then
             preview=rows
@@ -309,7 +309,7 @@ contains
                 global=patch_map(j)
                 if(edit%adjusted(global))then
                     call adjust_dependent_control(points(j,:),weights(j),edit%delta(global,:),edit%origin)
-                    weights_changed=weights_changed.or.1._rk+edit%delta(global,4)/=1._rk
+                    weights_changed=weights_changed.or.1.0_rk+edit%delta(global,4)/=1.0_rk
                 else
                     if(edit%moved(global))points(j,:)=real(controls%points(:,global),rk)
                     if(edit%reweighted(global))weights(j)=scale_control_weight(weights(j),real(current%weights(global),rk), &
@@ -317,7 +317,7 @@ contains
                 end if
             end do
             error='The continuity edit exceeds the representable coordinate or weight range.'
-            if(.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(weights)).or.any(weights<=0._rk))return
+            if(.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(weights)).or.any(weights<=0.0_rk))return
             error='ForCAD rejected the control points or weights.'
             if(.not.replace_native_controls(candidates(n)%geometry,points,weights,points_changed,weights_changed))return
         end do
@@ -329,7 +329,7 @@ contains
         real(rk), intent(in) :: delta(4),origin(3)
         real(rk) :: factor
 
-        factor=1._rk+delta(4)
+        factor=1.0_rk+delta(4)
         point=point+(delta(:3)-delta(4)*(point-origin))/factor
         weight=weight*factor
     end subroutine adjust_dependent_control
@@ -447,7 +447,7 @@ contains
         end if
         ratio=fraction(local)*fraction(updated)/fraction(representative)
         power=exponent(local)+exponent(updated)-exponent(representative)+exponent(ratio)
-        weight=0._rk
+        weight=0.0_rk
         if(power>maxexponent(weight).or.power<minexponent(weight)-digits(weight))return
         weight=scale(fraction(ratio),power)
     end function scale_control_weight

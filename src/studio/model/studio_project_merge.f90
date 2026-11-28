@@ -43,7 +43,7 @@ contains
         if(present(added))allocate(added(0))
         call collect_merge_targets(source,selection,targets,message)
         if(len(message)>0)return
-        scale=display_length(1._c_double,source%model_unit,destination%model_unit)
+        scale=display_length(1.0_c_double,source%model_unit,destination%model_unit)
         operation='Project import'
         if(present(selection))operation='Paste'
         prior_assemblies=count_multipatches(destination%multipatches)
@@ -189,7 +189,7 @@ contains
                 call copy_single_patch_geometry(rank,id,geometry(index)%geometry,catalog=source%patches)
                 message='The native geometry for '//trim(names(index))//' could not be copied.'
                 if(.not.allocated(geometry(index)%geometry))return
-                if(scale/=1._c_double)then
+                if(scale/=1.0_c_double)then
                     if(.not.transform_patch(geometry(index)%geometry,transform))return
                 end if
                 counts(rank)=counts(rank)+1
@@ -302,12 +302,12 @@ contains
                 do i=1,size(mesh%parts)
                     mesh%parts(i)%variant=members(i)
                     mesh%parts(i)%revision=single_patch_mesh_revision(kind,members(i),catalog=patches)
-                    if(mesh_scale/=1._rk)mesh%parts(i)%points=mesh_scale*mesh%parts(i)%points
+                    if(mesh_scale/=1.0_rk)mesh%parts(i)%points=mesh_scale*mesh%parts(i)%points
                 end do
                 if(allocated(original%connected_points))then
                     mesh%connected_points=original%connected_points
                     mesh%connected_cells=original%connected_cells
-                    if(mesh_scale/=1._rk)mesh%connected_points=mesh_scale*mesh%connected_points
+                    if(mesh_scale/=1.0_rk)mesh%connected_points=mesh_scale*mesh%connected_points
                 end if
             end associate
         end do

@@ -174,7 +174,7 @@ contains
         real(c_double), intent(in) :: normalized(3)
         real(rk) :: parameters(3)
         integer :: n
-        parameters=0._rk
+        parameters=0.0_rk
         n=patch%dimension
         parameters(:n)=patch%bounds(1,:n)+(patch%bounds(2,:n)-patch%bounds(1,:n))*real(normalized(:n),rk)
         where (normalized(:n)>=1.0_c_double) parameters(:n)=patch%bounds(2,:n)

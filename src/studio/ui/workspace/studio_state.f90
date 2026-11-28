@@ -34,24 +34,24 @@ module studio_state
     public :: viewport_shaded, viewport_edges, viewport_wireframe, viewport_fast_shaded
     integer, parameter :: area_click=0,area_box=1,area_lasso=2
     integer, parameter :: axis_rgb(3,3)=reshape([94,221,219, 135,181,247, 234,155,214],[3,3])
-    real(dp), parameter :: viewport_world_axes(3,3)=reshape([1._dp,0._dp,0._dp,0._dp,1._dp,0._dp,0._dp,0._dp,1._dp],[3,3])
+    real(dp), parameter :: viewport_world_axes(3,3)=reshape([1.0_dp,0.0_dp,0.0_dp,0.0_dp,1.0_dp,0.0_dp,0.0_dp,0.0_dp,1.0_dp],[3,3])
 
     type :: canvas_gesture_t
         integer :: pointer_button=Qt_NoButton
         logical :: pointer_displaced=.false., probe_dragging=.false., middle_orbit=.false.
         integer :: domain_pointer=0, domain_button=Qt_NoButton
-        real(dp) :: domain_last(2)=0._dp, volume_probe_depth=0._dp
+        real(dp) :: domain_last(2)=0.0_dp, volume_probe_depth=0.0_dp
         integer :: area_count=0
         real(dp), allocatable :: area_points(:,:)
         integer :: viewport_hover(4)=0,viewport_mesh_hover(3)=0,viewport_shared_hover=0
-        real(dp) :: hover_position(2)=0._dp,frame_time_ms=0._dp
+        real(dp) :: hover_position(2)=0.0_dp,frame_time_ms=0.0_dp
     end type canvas_gesture_t
 
     type :: control_dependency_source_t
         type(multipatch_controls_t) :: member_controls
         integer :: assembly=0, point=0
         logical :: attempted=.false.
-        real(dp) :: position(3)=0._dp
+        real(dp) :: position(3)=0.0_dp
         character(:), allocatable :: error
     end type control_dependency_source_t
 
@@ -59,9 +59,9 @@ module studio_state
         integer :: axis=0,mode=0,kind=0,group=0,viewport_size(2)=0
         integer,allocatable :: variants(:)
         integer(int64),allocatable :: revisions(:)
-        real(dp) :: pivot(3)=0._dp,screen(2)=0._dp,start(2)=0._dp
-        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0._dp,view(5)=0._dp,basis(3,2)=0._dp
-        real(dp) :: plane(2,2)=0._dp,spin_last=0._dp,spin_total=0._dp,amount=0._dp
+        real(dp) :: pivot(3)=0.0_dp,screen(2)=0.0_dp,start(2)=0.0_dp
+        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp,view(5)=0.0_dp,basis(3,2)=0.0_dp
+        real(dp) :: plane(2,2)=0.0_dp,spin_last=0.0_dp,spin_total=0.0_dp,amount=0.0_dp
         logical :: snapped=.false.
     end type viewport_transform_t
 
@@ -98,7 +98,7 @@ module studio_state
         type(studio_canvas_t) :: surface
         type(QtfWidget) :: domain, basis, workspace
         type(QImage) :: viewport_frame
-        real(dp) :: viewport_frame_scale=0._dp, viewport_frame_camera(3)=0._dp
+        real(dp) :: viewport_frame_scale=0.0_dp, viewport_frame_camera(3)=0.0_dp
         type(studio_status_t) :: status
         type(QDoubleSpinBox) :: probe_u, probe_v, probe_w
         type(QLabel) :: probe_label, diagnostic_label, basis_title
@@ -116,8 +116,8 @@ module studio_state
         type(QSplitter) :: columns, center_rows, assistant_columns
         integer :: assistant_width=default_assistant_width
         real(dp) :: u = 0.35_dp, v = 0.70_dp, w = 0.45_dp
-        real(dp) :: domain_yaw=0._dp, domain_pitch=0._dp
-        real(dp) :: domain_zoom=1._dp,domain_pan_x=0._dp,domain_pan_y=0._dp
+        real(dp) :: domain_yaw=0.0_dp, domain_pitch=0.0_dp
+        real(dp) :: domain_zoom=1.0_dp,domain_pan_x=0.0_dp,domain_pan_y=0.0_dp
         logical :: domain_edit_knots=.false., domain_knot_details=.false.
         integer :: domain_knot_tool=knot_select_tool
         real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
@@ -135,7 +135,7 @@ module studio_state
         logical :: dragging = .false., updating = .false., focused_surface = .false.
         integer :: selected_control = 0
         logical :: control_dragging = .false.
-        real(dp) :: control_preview(3) = 0._dp, control_drag_basis(3,2) = 0._dp
+        real(dp) :: control_preview(3) = 0.0_dp, control_drag_basis(3,2) = 0.0_dp
         type(control_dependency_source_t) :: control_dependency_source
         type(multipatch_control_preview_t) :: control_dependency_preview
         logical :: saved_panels(8) = .true.
@@ -163,12 +163,12 @@ module studio_state
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
         integer :: mesh_section_axis=0
-        real(dp) :: mesh_section_fraction=.5_dp
+        real(dp) :: mesh_section_fraction=0.5_dp
         logical :: physical_knots=.false.
         type(single_patch_info) :: live_probe
         type(single_patch_plot) :: live_plot
         real(dp), allocatable :: live_slice(:,:)
-        real(dp) :: live_normalized(3) = -1._dp, live_slice_w = -1._dp
+        real(dp) :: live_normalized(3) = -1.0_dp, live_slice_w = -1.0_dp
         integer :: live_probe_axis = 0, live_plot_axis = 0
         logical :: live_plot_derivative=.false.
     end type studio_t
@@ -308,15 +308,15 @@ contains
         type(studio_t), intent(inout) :: s
         call initialize_studio_patch_catalog(s%document%patches)
         ! Reset presentation controls while retaining native patches and Qt handles.
-        s%u=.35_dp; s%v=.70_dp; s%w=.45_dp
-        s%domain_yaw=0._dp; s%domain_pitch=0._dp
-        s%domain_zoom=1._dp; s%domain_pan_x=0._dp; s%domain_pan_y=0._dp
+        s%u=0.35_dp; s%v=0.70_dp; s%w=0.45_dp
+        s%domain_yaw=0.0_dp; s%domain_pitch=0.0_dp
+        s%domain_zoom=1.0_dp; s%domain_pan_x=0.0_dp; s%domain_pan_y=0.0_dp
         s%domain_edit_knots=.false.; s%domain_knot_details=.false.
         s%domain_knot_tool=knot_select_tool
-        s%yaw=0._dp; s%pitch=0._dp; s%zoom=1._dp
-        s%pan_x=0._dp; s%pan_y=0._dp
+        s%yaw=0.0_dp; s%pitch=0.0_dp; s%zoom=1.0_dp
+        s%pan_x=0.0_dp; s%pan_y=0.0_dp
         call frame_studio_scene(s%document%scene)
-        s%last_x=0._dp; s%last_y=0._dp; s%dragging=.false.
+        s%last_x=0.0_dp; s%last_y=0.0_dp; s%dragging=.false.
         if(allocated(s%selection%items))deallocate(s%selection%items)
         s%selected_control=0; s%control_dragging=.false.
         call clear_control_dependency_preview(s)
@@ -332,7 +332,7 @@ contains
         s%mesh_only=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
-        s%mesh_section_axis=0; s%mesh_section_fraction=.5_dp
+        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp
         s%viewport_style=viewport_edges
         s%physical_knots=.false.
         s%layers=default_viewport_layers

@@ -22,11 +22,11 @@ module studio_viewport_camera
     public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
 
     real(dp), parameter :: live_yaw_offset=scene_yaw, live_pitch_offset=scene_pitch
-    real(dp), parameter :: scene_top=80._dp, scene_bottom=38._dp, scene_margin=12._dp
-    real(dp), parameter :: pi=acos(-1._dp), orbit_rate=.006_dp, zoom_step=1.16_dp
-    real(dp), parameter :: camera_yaw(7)=[live_yaw_offset,0._dp,pi,.5_dp*pi,-.5_dp*pi,0._dp,0._dp]
-    real(dp), parameter :: camera_pitch(7)=[live_pitch_offset,0._dp,0._dp,0._dp,0._dp,.5_dp*pi,-.5_dp*pi]
-    real(dp), parameter :: orientation_tolerance=64._dp*epsilon(1._dp)
+    real(dp), parameter :: scene_top=80.0_dp, scene_bottom=38.0_dp, scene_margin=12.0_dp
+    real(dp), parameter :: pi=acos(-1.0_dp), orbit_rate=0.006_dp, zoom_step=1.16_dp
+    real(dp), parameter :: camera_yaw(7)=[live_yaw_offset,0.0_dp,pi,0.5_dp*pi,-0.5_dp*pi,0.0_dp,0.0_dp]
+    real(dp), parameter :: camera_pitch(7)=[live_pitch_offset,0.0_dp,0.0_dp,0.0_dp,0.0_dp,0.5_dp*pi,-0.5_dp*pi]
+    real(dp), parameter :: orientation_tolerance=64.0_dp*epsilon(1.0_dp)
     integer, parameter :: free_orbit_icon=28
     integer, parameter :: camera_icons(7)=[25,icon_camera_front,icon_camera_back,icon_camera_left, &
         icon_camera_right,icon_camera_top,icon_camera_bottom]
@@ -46,7 +46,7 @@ contains
         real(dp) :: bounds(4)
         type(QPoint) :: origin
 
-        bounds=0._dp
+        bounds=0.0_dp
         if(s%surface%isNull())return
         bounds(3:4)=real([s%surface%width(),s%surface%height()],dp)
         if(s%viewport_aperture%isNull())return
@@ -95,11 +95,11 @@ contains
         end if
         ! Panels only affect hit testing and HUD placement. Keep world-to-screen
         ! coordinates independent of their sizes and visibility.
-        canvas_center=.5_dp*real(s%surface%width(),dp)
-        draw_width=2._dp*(canvas_center-scene_margin)
+        canvas_center=0.5_dp*real(s%surface%width(),dp)
+        draw_width=2.0_dp*(canvas_center-scene_margin)
         draw_height=real(s%surface%height(),dp)-scene_top-scene_bottom
-        if (draw_width<=0._dp.or.draw_height<=0._dp) return
-        camera%screen=[canvas_center+s%pan_x,scene_top+.5_dp*draw_height+s%pan_y]
+        if (draw_width<=0.0_dp.or.draw_height<=0.0_dp) return
+        camera%screen=[canvas_center+s%pan_x,scene_top+0.5_dp*draw_height+s%pan_y]
         yaw=live_yaw_offset+s%yaw
         pitch=live_pitch_offset+s%pitch
         camera%yaw_cos=cos(yaw); camera%yaw_sin=sin(yaw)
@@ -111,13 +111,13 @@ contains
             span=s%document%scene%span
         else
             if(.not.visible_mesh_bounds(s,lower,upper))return
-            camera%center=lower+.5_dp*(upper-lower)
-            camera%radius=max(sqrt(tiny(1._dp)),norm2(.5_dp*(upper-lower)))
-            camera%floor=lower(3)-.06_dp*camera%radius
-            span=mesh_view_span(camera,.5_dp*(upper-lower))
+            camera%center=lower+0.5_dp*(upper-lower)
+            camera%radius=max(sqrt(tiny(1.0_dp)),norm2(0.5_dp*(upper-lower)))
+            camera%floor=lower(3)-0.06_dp*camera%radius
+            span=mesh_view_span(camera,0.5_dp*(upper-lower))
         end if
-        camera%scale=.88_dp*s%zoom*min(draw_width/span(1),draw_height/span(2))
-        ready=camera%scale>0._dp.and.ieee_is_finite(camera%scale).and.all(ieee_is_finite(camera%screen))
+        camera%scale=0.88_dp*s%zoom*min(draw_width/span(1),draw_height/span(2))
+        ready=camera%scale>0.0_dp.and.ieee_is_finite(camera%scale).and.all(ieee_is_finite(camera%screen))
     end function prepare_camera
 
     logical function visible_mesh_bounds(s,lower,upper,id) result(found)
@@ -128,7 +128,7 @@ contains
         real(dp) :: part_lower(3),part_upper(3)
 
         found=.false.
-        lower=huge(1._dp); upper=-huge(1._dp)
+        lower=huge(1.0_dp); upper=-huge(1.0_dp)
         first=1; last=studio_mesh_count(s)
         if(present(id))then
             if(id<first.or.id>last)return
@@ -140,7 +140,7 @@ contains
                 associate(points=>s%document%meshes(mesh)%parts(part)%points)
                     if(size(points,1)==0)cycle
                     coords=size(points,2)
-                    part_lower=0._dp; part_upper=0._dp
+                    part_lower=0.0_dp; part_upper=0.0_dp
                     part_lower(:coords)=minval(points,dim=1)
                     part_upper(:coords)=maxval(points,dim=1)
                     lower=min(lower,part_lower)
@@ -157,13 +157,13 @@ contains
         real(dp) :: span(2),corner(3),rotated(3)
         integer :: i,axis
 
-        span=0._dp
+        span=0.0_dp
         do i=0,7
-            corner=half*[(merge(1._dp,-1._dp,btest(i,axis-1)),axis=1,3)]
+            corner=half*[(merge(1.0_dp,-1.0_dp,btest(i,axis-1)),axis=1,3)]
             rotated=rotate_for_view(camera,corner)
-            span=max(span,2._dp*abs(rotated(:2)))
+            span=max(span,2.0_dp*abs(rotated(:2)))
         end do
-        span=max(span,max(sqrt(tiny(1._dp)),.12_dp*norm2(half)))
+        span=max(span,max(sqrt(tiny(1.0_dp)),0.12_dp*norm2(half)))
     end function mesh_view_span
 
     logical function fit_workspace_selection(s,targets,isolated_scene) result(fitted)
@@ -193,10 +193,10 @@ contains
         if(.not.allocated(fitting))return
         view=clear_fit_bounds(s)
         available=view(3:)-view(:2)
-        if(any(available<=0._dp))return
+        if(any(available<=0.0_dp))return
 
-        lower=huge(1._dp)
-        upper=-huge(1._dp)
+        lower=huge(1.0_dp)
+        upper=-huge(1.0_dp)
         found=.false.
         do index=1,size(fitting)
             associate(target=>fitting(index))
@@ -234,14 +234,14 @@ contains
         if(.not.found)return
 
         span=upper-lower
-        factor=1._dp
-        if(maxval(span)>sqrt(epsilon(1._dp))*camera%radius)then
-            span=max(span,.01_dp*maxval(span))
-            factor=.88_dp*minval(available/span)/camera%scale
+        factor=1.0_dp
+        if(maxval(span)>sqrt(epsilon(1.0_dp))*camera%radius)then
+            span=max(span,0.01_dp*maxval(span))
+            factor=0.88_dp*minval(available/span)/camera%scale
         end if
         zoom=s%zoom*factor
-        pan=[s%pan_x,s%pan_y] + .5_dp*(view(:2)+view(3:)) - camera%screen - factor*camera%scale*(lower+.5_dp*(upper-lower))
-        if(.not.ieee_is_finite(zoom).or.zoom<=0._dp.or..not.all(ieee_is_finite(pan)))return
+        pan=[s%pan_x,s%pan_y] + 0.5_dp*(view(:2)+view(3:)) - camera%screen - factor*camera%scale*(lower+0.5_dp*(upper-lower))
+        if(.not.ieee_is_finite(zoom).or.zoom<=0.0_dp.or..not.all(ieee_is_finite(pan)))return
         s%zoom=zoom
         s%pan_x=pan(1)
         s%pan_y=pan(2)
@@ -299,7 +299,7 @@ contains
                             if(target%item>size(data%cells,1))cycle
                             if(mesh%kind==3.and..not.mesh_cell_drawable(s,data%samples,data%cells(target%item,:)))cycle
                             do point=1,size(data%cells,2)
-                                xyz=0._dp
+                                xyz=0.0_dp
                                 xyz(:coords)=real(data%points(data%cells(target%item,point),:),dp)
                                 call include_position(xyz)
                             end do
@@ -313,7 +313,7 @@ contains
                                 at=modulo((node-1)/stride,data%samples(axis))
                                 if(at<layer_min(axis).or.at>layer_max(axis))cycle
                             end if
-                            xyz=0._dp
+                            xyz=0.0_dp
                             xyz(:coords)=real(data%points(node,:),dp)
                             call include_position(xyz)
                         end do
@@ -383,11 +383,11 @@ contains
             bounds=[scene_margin,scene_top,real(s%surface%width(),dp)-scene_margin,real(s%surface%height(),dp)-scene_bottom]
         end if
         available=bounds(3:)-bounds(:2)
-        if(any(available<=0._dp))return
-        span=mesh_view_span(camera,.5_dp*(upper-lower))
-        center=project_vertex(camera,lower+.5_dp*(upper-lower))
-        factor=.88_dp*minval(available/span)/camera%scale
-        pan=[s%pan_x,s%pan_y]+.5_dp*(bounds(:2)+bounds(3:))-camera%screen-factor*(center(:2)-camera%screen)
+        if(any(available<=0.0_dp))return
+        span=mesh_view_span(camera,0.5_dp*(upper-lower))
+        center=project_vertex(camera,lower+0.5_dp*(upper-lower))
+        factor=0.88_dp*minval(available/span)/camera%scale
+        pan=[s%pan_x,s%pan_y]+0.5_dp*(bounds(:2)+bounds(3:))-camera%screen-factor*(center(:2)-camera%screen)
         s%zoom=s%zoom*factor
         s%pan_x=pan(1); s%pan_y=pan(2)
         if(present(fitted))fitted=.true.
@@ -415,7 +415,7 @@ contains
         type(QPoint) :: origin
 
         bounds=workspace_view_bounds(s)
-        bounds(:2)=bounds(:2)+[scene_margin,42._dp]
+        bounds(:2)=bounds(:2)+[scene_margin,42.0_dp]
         if(.not.s%viewport_controls%isNull())then
             if(s%viewport_controls%isVisible())then
                 origin=s%viewport_controls%mapTo(s%surface,QPoint(0,0))
@@ -434,14 +434,14 @@ contains
         if(.not.prepare_camera(s,camera))return
         bounds=clear_fit_bounds(s)
         available=bounds(3:)-bounds(:2)
-        if(any(available<=0._dp))return
-        center=.5_dp*(bounds(:2)+bounds(3:))
+        if(any(available<=0.0_dp))return
+        center=0.5_dp*(bounds(:2)+bounds(3:))
         span=s%document%scene%span
         if(.not.s%document%scene%framed)then
             if(.not.visible_mesh_bounds(s,lower,upper))return
-            span=mesh_view_span(camera,.5_dp*(upper-lower))
+            span=mesh_view_span(camera,0.5_dp*(upper-lower))
         end if
-        s%zoom=.88_dp*minval(available/span)/camera%scale
+        s%zoom=0.88_dp*minval(available/span)/camera%scale
         s%pan_x=center(1)-camera%screen(1)
         s%pan_y=center(2)-camera%screen(2)
     end subroutine fit_framed_scene_in_clear_area
@@ -449,8 +449,8 @@ contains
     pure real(dp) function wrap_view_angle(angle) result(wrapped)
         real(dp),intent(in) :: angle
 
-        wrapped=modulo(angle,2._dp*pi)
-        if(wrapped>pi)wrapped=wrapped-2._dp*pi
+        wrapped=modulo(angle,2.0_dp*pi)
+        if(wrapped>pi)wrapped=wrapped-2.0_dp*pi
     end function wrap_view_angle
 
     subroutine set_viewport_orientation(s,orientation)
@@ -516,11 +516,11 @@ contains
         type(studio_t),intent(in) :: s
         real(dp) :: limits(2),precision_at_canvas
 
-        precision_at_canvas=epsilon(1._dp)
+        precision_at_canvas=epsilon(1.0_dp)
         if(.not.s%surface%isNull())then
             precision_at_canvas=spacing(real(max(1,s%surface%width(),s%surface%height()),dp))
         end if
-        limits=[precision_at_canvas,1._dp/precision_at_canvas]
+        limits=[precision_at_canvas,1.0_dp/precision_at_canvas]
     end function viewport_zoom_range
 
     subroutine connect_viewport_zoom_quality(s)
@@ -601,8 +601,8 @@ contains
         type(viewport_camera) :: camera
         real(dp) :: limits(2),zoom,log_zoom,anchor(2),center(2),pan(2)
 
-        if(s%control_dragging.or..not.ieee_is_finite(steps).or.steps==0._dp)return
-        if(.not.ieee_is_finite(s%zoom).or.s%zoom<=0._dp)return
+        if(s%control_dragging.or..not.ieee_is_finite(steps).or.steps==0.0_dp)return
+        if(.not.ieee_is_finite(s%zoom).or.s%zoom<=0.0_dp)return
         limits=viewport_zoom_range(s)
         log_zoom=log(s%zoom)+log(zoom_step)*steps
         if(log_zoom<=log(limits(1)))then
@@ -633,8 +633,8 @@ contains
         type(studio_t),intent(inout) :: s
 
         if(.not.s%zoom_quality_timer%isNull())call s%zoom_quality_timer%stop()
-        s%zoom=1._dp
-        s%pan_x=0._dp; s%pan_y=0._dp
+        s%zoom=1.0_dp
+        s%pan_x=0.0_dp; s%pan_y=0.0_dp
         call s%surface%update()
     end subroutine reset_live_viewport_zoom
 
@@ -689,7 +689,7 @@ contains
         real(dp),intent(in) :: lower(3),upper(3)
         real(dp) :: bounds(4),half(3),center(3),reach(2)
 
-        half=.5_dp*upper-.5_dp*lower
+        half=0.5_dp*upper-0.5_dp*lower
         center=project_vertex(camera,lower+half)
         reach=camera%scale*[abs(camera%yaw_cos)*half(1)+abs(camera%yaw_sin)*half(2), &
             abs(camera%pitch_sin)*(abs(camera%yaw_sin)*half(1)+abs(camera%yaw_cos)*half(2))+abs(camera%pitch_cos)*half(3)]
@@ -702,7 +702,7 @@ contains
 
         visible=.true.
         if(.not.all(ieee_is_finite(bounds)))return
-        margin=8._dp+16._dp*epsilon(1._dp)*max(abs(bounds(:2)),abs(bounds(3:)))
+        margin=8.0_dp+16.0_dp*epsilon(1.0_dp)*max(abs(bounds(:2)),abs(bounds(3:)))
         visible=all(bounds(3:)+margin>=clip(:2)).and.all(bounds(:2)-margin<=clip(3:))
     end function viewport_clip_intersects
 
@@ -720,7 +720,7 @@ contains
         type(viewport_camera) :: camera
         real(dp) :: point(3)
 
-        x=-1._dp; y=-1._dp
+        x=-1.0_dp; y=-1.0_dp
         if (.not.prepare_camera(s,camera)) return
         point=project_vertex(camera,position)
         x=point(1); y=point(2)
@@ -729,6 +729,6 @@ contains
     pure logical function in_drawable_view(width,height,x,y) result(inside)
         real(dp), intent(in) :: width,height,x,y
 
-        inside=x>=0._dp.and.x<width.and.y>=0._dp.and.y<height
+        inside=x>=0.0_dp.and.x<width.and.y>=0.0_dp.and.y<height
     end function in_drawable_view
 end module studio_viewport_camera

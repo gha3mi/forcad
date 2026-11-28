@@ -26,7 +26,7 @@ contains
     module procedure compact_scalar
         character(len=34)::buffer
         integer::last
-        if(value==0._dp)then
+        if(value==0.0_dp)then
             text='0'
             return
         end if
@@ -57,7 +57,7 @@ contains
                 write(buffer,'(es26.17e3)')value
                 text=text//trim(adjustl(buffer))
             else
-                if(abs(value)<4._dp*epsilon(1._dp))value=0._dp
+                if(abs(value)<4.0_dp*epsilon(1.0_dp))value=0.0_dp
                 text=text//compact_scalar(value)
             end if
         end do
@@ -211,9 +211,9 @@ contains
                 s%selected_control=0
                 s%control_dragging=.false.
             end if
-            s%live_normalized=-1._dp
+            s%live_normalized=-1.0_dp
             s%live_plot_axis=0
-            s%live_slice_w=-1._dp
+            s%live_slice_w=-1.0_dp
             if(allocated(s%live_slice))deallocate(s%live_slice)
         end if
         if(.not.s%live_scene%valid)then

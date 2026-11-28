@@ -27,14 +27,14 @@ contains
         real(c_double), intent(out) :: point(3)
         type(nurbs_surface) :: boundary
         real(rk) :: seed(3),parameters(3),native_point(3),target(3)
-        real(rk), parameter :: tolerance=max(1.e-10_rk,epsilon(1._rk)*16._rk)
+        real(rk), parameter :: tolerance=max(1.0e-10_rk,epsilon(1.0_rk)*16.0_rk)
         integer, parameter :: iterations=32
         integer :: axis,end_point,retained(2),ncoord
 
         found=.false.
-        native_point=0._rk
+        native_point=0.0_rk
         target=real(query,rk)
-        seed=real(bounds(1,:)*(1._c_double-normalized)+bounds(2,:)*normalized,rk)
+        seed=real(bounds(1,:)*(1.0_c_double-normalized)+bounds(2,:)*normalized,rk)
         seed=max(real(bounds(1,:),rk),min(real(bounds(2,:),rk),seed))
         select type(geometry)
         type is(nurbs_curve)
@@ -108,7 +108,7 @@ contains
             if(size(lines,1)/=sum(product(spans+1)/(spans+1)))return
             call volume_line_faces(spans+1,grid%faces)
         end if
-        allocate(grid%points(3,size(points,1)),source=0._rk)
+        allocate(grid%points(3,size(points,1)),source=0.0_rk)
         grid%points(:ncoords,:)=transpose(points)
         call move_alloc(lines,grid%lines)
     end subroutine sample_physical_knots

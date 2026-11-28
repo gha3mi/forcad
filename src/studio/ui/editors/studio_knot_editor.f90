@@ -27,7 +27,7 @@ module studio_knot_editor
         type(single_patch_info) :: patch
         type(studio_patch_catalog), pointer :: catalog=>null()
         real(c_double), allocatable :: groups(:)
-        real(c_double) :: probe(3), edited_value=0._c_double
+        real(c_double) :: probe(3), edited_value=0.0_c_double
         integer, allocatable :: multiplicities(:)
         integer :: kind, axis, patch_id, accepted=0, requested=0, group_count=0
         logical :: removing, loading=.false.
@@ -60,7 +60,7 @@ contains
         changed=.false.
         accepted=0
         requested=0
-        if (present(edited_value)) edited_value=0._c_double
+        if (present(edited_value)) edited_value=0.0_c_double
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
         ! Knot metadata is populated before ForCAD evaluates the probe and its derivatives.
         call read_single_patch(kind,probe,axis,editor%patch,patch_id=patch_id,catalog=catalog)
@@ -289,16 +289,16 @@ contains
         real(c_double) :: decoded
         integer :: status,exponent,last
 
-        if (value==0._c_double) then
+        if (value==0.0_c_double) then
             text='0'
             return
         end if
-        if (abs(value)>=1.e98_c_double.or.abs(value)<1.e-96_c_double) then
+        if (abs(value)>=1.0e98_c_double.or.abs(value)<1.0e-96_c_double) then
             write(buffer,'(es30.16e3)') value
         else
             write(buffer,'(g0.12)') value
             read(buffer,*,iostat=status,decimal='point') decoded
-            if (status/=0) decoded=0._c_double
+            if (status/=0) decoded=0.0_c_double
             if (decoded/=value) write(buffer,'(g0.17)') value
         end if
         text=trim(adjustl(buffer))
@@ -332,7 +332,7 @@ contains
         character(len=:), allocatable :: text
         integer :: status,comma
 
-        knot=0._c_double
+        knot=0.0_c_double
         valid=.false.
         text=trim(adjustl(editor%value_input%text()))
         if (editor%decimal%validate(text)/=QValidator_Acceptable) return
