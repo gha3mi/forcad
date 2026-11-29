@@ -9,7 +9,7 @@ module studio_units
     integer, parameter :: unitless=0, unit_mm=1, unit_cm=2, unit_m=3, unit_in=4, unit_ft=5
     character(20), parameter :: unit_labels(0:5)=[character(20) :: &
         'Unitless', 'Millimeters (mm)', 'Centimeters (cm)', 'Meters (m)', 'Inches (in)', 'Feet (ft)']
-    character(2), parameter :: symbols(0:5)=['  ', 'mm', 'cm', 'm ', 'in', 'ft']
+    character(2), parameter :: symbols(0:5)=[character(2) :: '', 'mm', 'cm', 'm', 'in', 'ft']
     real(c_double), parameter :: metres_per_unit(1:5)=[0.001_c_double, 0.01_c_double, 1.0_c_double, 0.0254_c_double, 0.3048_c_double]
 
 contains

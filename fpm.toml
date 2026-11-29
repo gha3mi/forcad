@@ -41,7 +41,7 @@ gfortran.windows.flags = "-O0 -g -fcheck=bounds -fbacktrace -ffree-line-length-n
 
 ifx.linux.flags = "-O0 -g -check bounds -traceback -fp-model precise"
 ifx.macos.flags = ""
-ifx.windows.flags = "/Od /debug:full /check:bounds /traceback /fp:precise"
+ifx.windows.flags = "/Od /debug:minimal /check:bounds /traceback /fp:precise"
 
 flang.linux.flags = "-O0 -g"
 flang.macos.flags = "-O0 -g"

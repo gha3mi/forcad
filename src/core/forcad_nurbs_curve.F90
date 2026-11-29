@@ -1747,7 +1747,7 @@ contains
         call Plist%append(curve126)
 
         ! Global section
-        call G%init(filename=filename)
+        call G%init(filename=filename(scan(filename, '/'//achar(92), back=.true.)+1:))
 
         ! S-section description
         allocate(Ssection(1))

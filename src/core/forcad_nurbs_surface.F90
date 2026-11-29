@@ -2370,7 +2370,7 @@ contains
         call Plist%append(surf128)
 
         ! Global section initialization
-        call G%init(filename=filename)
+        call G%init(filename=filename(scan(filename, '/'//achar(92), back=.true.)+1:))
 
         ! S-section description
         allocate(Ssection(1))
