@@ -1,27 +1,29 @@
-title: Sample a volume into hexahedra
+title: Get hexahedral nodes and cells
 category: Assembly and analysis
 
-The public `create` binding takes sample-point counts along U, V, and W. Studio specifies the resolution in cells. An axis with \(m\) cells needs \(m+1\) sample points. For \(4\times3\times2\) cells, request \(5\times4\times3\) points.
-
-Start with the [cube example](https://github.com/gha3mi/forcad/blob/dev/example/cmp_volume.f90). Add these declarations beside its `Xc` declaration.
+Sample a 4 × 3 × 2 block into 24 linear hexahedra. Pass **points per direction** to `create`. The 4, 3 and 2 cells along the three axes need 5, 4 and 3 points respectively.
 
 ```fortran
-real(rk), allocatable :: points(:, :)
-integer, allocatable :: cells(:, :)
+program sample_volume_mesh
+    use forcad, only: rk, nurbs_volume
+    implicit none
+    type(nurbs_volume) :: block
+    real(rk), allocatable :: points(:,:)
+    integer, allocatable :: cells(:,:)
+
+    call block%set_hexahedron(L=[4._rk,3._rk,2._rk], nc=[2,2,2])
+    if (.not. block%err%ok) error stop "Could not build the block"
+    call block%create(res1=5, res2=4, res3=3)
+    if (.not. block%err%ok) error stop "Could not sample the block"
+    points = block%get_Xg()
+    cells = block%get_elem_Xg_vis()
+    print '(a,2(1x,i0))', "Point array:", shape(points)
+    print '(a,2(1x,i0))', "Cell array: ", shape(cells)
+end program
 ```
 
-After `shape%set(...)`, replace the volume measurement and its print statement with the following calls.
+The point array has 60 rows and three coordinate columns. The cell array has 24 rows of eight node indices each. For example, `points(cells(1,:),:)` gives the eight corner coordinates of the first cell in connectivity order.
 
-```fortran
-call shape%create(res1=5, res2=4, res3=3)
-if (.not. shape%err%ok) error stop "Could not sample the volume"
-points = shape%get_Xg()
-cells = shape%get_elem_Xg_vis()
-print '(4(i0,1x))', size(points,1), size(points,2), size(cells,1), size(cells,2)
-```
+[Export the sampled cells to VTK](export-volume-vtk.html) to inspect them in another application. For a volume assembly, [set sampling counts on each member](sample-a-multipatch.html).
 
-The program prints `60 3 24 8`. It produced 60 points with three coordinates each and 24 cells with eight node indices each. Each index identifies a row in `points`. To inspect the grid outside your program, [write it to VTK](export-volume-vtk.html).
-
-**Studio equivalent.** [Mesh a single volume](../how-to/mesh-a-volume.html) with 4, 3 and 2 cells, then check the node and cell counts in the status bar.
-
-**Multipatch meshes.** Each member has its own sampled grid. For a single, conforming mesh across joined faces, [generate it in Studio](../how-to/mesh-a-multipatch.html). To inspect the complete reconstruction in Fortran, [export the project as a program](../how-to/export-fortran.html). The exported mesh recipe includes the step that assigns common node numbers across the joined faces.
+**In Studio** · [Mesh a volume](../how-to/mesh-a-volume.html). Enter cell counts, then check nodes and cells in the status bar.

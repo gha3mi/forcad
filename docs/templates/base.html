@@ -30,7 +30,7 @@
   <a class="doc-skip" href="#main-content">Skip to content</a>
   <header class="doc-header">
     <div class="doc-header-inner">
-      <a class="doc-brand" href="{{ project_url }}/index.html"{% if route == 'index.html' %} aria-current="page"{% endif %}>ForCAD <span class="doc-brand-label">Documentation</span></a>
+      <a class="doc-brand" href="{{ project_url }}/index.html"{% if route == 'index.html' %} aria-current="page"{% endif %}><img src="{{ project_url }}/favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
       <nav class="doc-primary" aria-label="Primary">
         <a href="{{ project_url }}/page/fortran/index.html"{% if api %} aria-current="{{ 'page' if route == 'page/fortran/index.html' else 'location' }}"{% endif %}>Fortran API</a>
         <a href="{{ project_url }}/page/how-to/index.html"{% if studio %} aria-current="{{ 'page' if route == 'page/how-to/index.html' else 'location' }}"{% endif %}>ForCAD Studio</a>

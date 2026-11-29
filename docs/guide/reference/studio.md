@@ -10,14 +10,30 @@ title: Studio controls
 | Pan | Middle-drag |
 | Zoom | Scroll |
 | Fit all visible geometry | F |
+| Restore the isometric view | R |
 | Fit the selection | Shift+F |
 | Add to selection | Shift+click |
 | Toggle an item in the selection | Ctrl+click |
 | Clear the selection or cancel area selection | Esc |
 
-The viewport selection mode determines what a click can pick, including geometry, control points, or mesh cells. In **Model → Box**, draw left to right to select enclosed items. Draw right to left to include items the box crosses. Use **Lasso** for a freehand region.
+[Select objects and features](../how-to/select-objects.html) shows where to switch between clicking, box selection and lasso selection, and how to pick faces or whole assemblies.
 
 In the viewport's **Snap** menu, **Snap to closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
+
+## Display the model
+
+The **Display** menu in the viewport toolbar groups shading, presets and guides. **Control structure** makes the control lattice visible on selected geometry. **Clean preview** clears the construction guides. Turn on **Knot lines** to see knot boundaries on the physical patch.
+
+| To see | Control |
+| --- | --- |
+| Continuous shaded faces | **View → Shaded** |
+| Shaded faces with their boundaries | **View → Shaded + edges** |
+| Geometry outlines | **View → Wireframe** |
+| A lighter shaded rendering | **View → Fast Shaded** |
+| A lighter preview while scrolling | **View → Interactive Quality** restores full quality when zooming stops |
+| Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
+
+To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
 
 ## Workspace
 
@@ -29,6 +45,7 @@ In the viewport's **Snap** menu, **Snap to closest point** projects a dragged co
 | Toggle Assistant | Ctrl+Shift+A |
 | Toggle Canvas only | Ctrl+Shift+F |
 | Toggle fullscreen | F11 |
+| Previous or next project tab | Ctrl+Shift+Tab or Ctrl+Tab |
 
 The status bar at the bottom of the workspace gives selection details, command guidance, and feedback after edits.
 

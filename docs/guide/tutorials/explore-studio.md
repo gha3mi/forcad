@@ -8,8 +8,7 @@ cube to its position on a chess piece. This exercise leaves the model intact.
 1. [Install and launch Studio](../how-to/install.html#launch-studio).
 2. On Home, select **Chess** under **Samples**. The board and pieces appear in
    a project tab. The **Scene** tree lists the geometry.
-3. In the viewport, drag with the right mouse button to orbit, drag with the
-   middle mouse button to pan, and scroll to zoom.
+3. Right-drag in the viewport to see the board from the side. Scroll in, then press **F** to fit the visible pieces again.
 
 <figure class="doc-figure" markdown="1">
 
@@ -41,5 +40,4 @@ cube to its position on a chess piece. This exercise leaves the model intact.
 <figcaption>The parameter cube shows U, V, and W. The 3D viewport shows where the selected patch sits in the model.</figcaption>
 </figure>
 
-Next, [edit a patch](../how-to/edit-a-patch.html) or use the
-[Studio controls reference](../reference/studio.html).
+To inspect one physical boundary next, [select a volume face](../how-to/select-objects.html) and [measure it](../how-to/measure-geometry.html). To work from a blank project, [create your first box](../how-to/create-a-box.html).

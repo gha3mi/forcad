@@ -1,7 +1,7 @@
 <div class="doc-intro" id="model-and-mesh-spline-geometry">
 <div class="intro-copy">
 <h1 id="nurbs-geometry-and-meshing"><span>NURBS</span> geometry and meshing</h1>
-<p>Model curves, surfaces, and volumes in ForCAD Studio. Use the same geometry in Fortran to fit measured data, mesh joined patches, or assemble an isogeometric analysis (IGA) problem.</p>
+<p>Construct a curve from control points, join volumes into a conforming mesh, or assemble a field equation on a spline basis. Start with a Fortran program or an editable project in ForCAD Studio.</p>
 <div class="intro-actions">
 <a href="page/tutorials/first-curve.html">First curve in Fortran <span aria-hidden="true">→</span></a>
 <a href="page/tutorials/explore-studio.html">Explore Chess in Studio <span aria-hidden="true">→</span></a>
@@ -30,19 +30,12 @@
 <a href="page/how-to/index.html"><i class="fas fa-cube" aria-hidden="true"></i><strong>ForCAD Studio</strong><span>Edit geometry in the viewport, inspect connected patches, and generate meshes.</span></a>
 </nav>
 
-<h2 id="worked-problems">Worked problems</h2>
-<ul>
-<li><a href="page/fortran/project-a-point.html">Project a point onto a surface</a> to find its parameters and distance, or <a href="page/fortran/fit-a-curve.html">fit a curve to measured points</a>.</li>
-<li><a href="page/fortran/curve-length-sensitivity.html">Differentiate curve length</a> with respect to a control height and its log weight.</li>
-<li><a href="page/iga/solve-two-volumes-poisson.html">Solve Poisson’s equation across two volumes</a> and check the field and flux on their shared face.</li>
-</ul>
-
-<h2 id="library-and-examples">Reference and further reading</h2>
+<h2 id="worked-problems">Find a task</h2>
 <div class="doc-shortcuts">
-<a href="page/iga/index.html">Isogeometric analysis (IGA)</a>
-<a href="page/reference/studio-fortran.html">Studio and Fortran equivalents</a>
-<a href="page/reference/api.html">Public API reference</a>
-<a href="page/reference/examples.html">Bundled examples</a>
-<a href="page/explanation/index.html">Geometry concepts</a>
-<a href="page/assistant/index.html">Studio AI Assistant</a>
+<a href="page/reference/studio-fortran.html">Match a Studio tool to a Fortran call</a>
+<a href="page/iga/index.html">Solve an IGA problem</a>
+<a href="page/reference/examples.html">Run a bundled example</a>
+<a href="page/assistant/first-edit.html">Make an edit with an AI Assistant</a>
+<a href="page/reference/file-formats.html">Choose a file format</a>
+<a href="page/reference/api.html">Look up a type or procedure</a>
 </div>

@@ -51,7 +51,16 @@ your code. Set at most one macro for a build.
 | `REALXDP` | `selected_real_kind(18)` |
 | `REAL128` | `selected_real_kind(33)` |
 
-The compiler must support the requested precision.
+These switches select the core library’s working kind. Use the default for the Studio build and the bundled color-map examples. Declare your own data and real literals with `rk` so the compiler checks calls against the library you built.
+
+## Dependencies by purpose
+
+| To build or run | What it uses |
+| --- | --- |
+| Library and Studio | fpm, Fortran and C/C++ compilers, OpenMP, Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran). [forIGES](https://github.com/rweed/forIGES) writes IGES geometry and [fordebug](https://github.com/gha3mi/fordebug) supplies diagnostics. Pixi supplies pkg-config on Unix and Python for the Windows Qt setup. |
+| Tests and examples | [forunittest](https://github.com/gha3mi/forunittest) runs assertions. The image examples use [forimage](https://github.com/gha3mi/forimage) and [forcolormap](https://github.com/vmagnin/forcolormap). Timed examples use [fortime](https://github.com/gha3mi/fortime). fpm fetches their Fortran dependencies. |
+| Optional Assistant | [Connect an installed agent](../assistant/connect-agent.html) to use the Assistant in Studio. |
+| Documentation and lint | Pixi provides FORD for `pixi run docs` and Fortitude for `pixi run lint`. |
 
 ## Generate documentation locally
 

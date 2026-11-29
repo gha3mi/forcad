@@ -7,9 +7,11 @@ Assemble one scalar Poisson problem on a rectangle made from two surface patches
 The domain is \(\Omega=[0,3]\times[0,1]\). The left patch ends at \(x=1\), where it meets the wider right patch. Prescribe \(u=0\) on the four outer edges. The load and exact solution are
 
 \[
--\Delta u=f,\qquad
-f(x,y)=2\big[x(3-x)+y(1-y)\big],\qquad
-u_{\mathrm{exact}}(x,y)=x(3-x)y(1-y).
+\begin{aligned}
+-\Delta u &= f,\\
+f(x,y) &= 2\big[x(3-x)+y(1-y)\big],\\
+u_{\mathrm{exact}}(x,y) &= x(3-x)y(1-y).
+\end{aligned}
 \]
 
 <figure class="doc-figure" markdown="1">

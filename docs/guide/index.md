@@ -1,24 +1,24 @@
 title: Documentation guide
+ordered_subpage: tutorials
 ordered_subpage: fortran
 ordered_subpage: how-to
-ordered_subpage: iga
 ordered_subpage: assistant
-ordered_subpage: tutorials
-ordered_subpage: reference
+ordered_subpage: iga
 ordered_subpage: explanation
+ordered_subpage: reference
 
-## Get started
+## Getting started
 
-- **Fortran API.** [Create an fpm project and evaluate a NURBS curve](tutorials/first-curve.html). Continue with the [Fortran task guides](fortran/index.html) to construct, edit, and evaluate patches in your own program.
-- **ForCAD Studio.** [Launch the application](how-to/install.html) and [explore the Chess project](tutorials/explore-studio.html). The [Studio task guides](how-to/index.html) cover patch editing, meshing, and file exchange.
+| If you want to… | Start here | Then try |
+| --- | --- | --- |
+| Write a Fortran program | [Evaluate your first NURBS curve](tutorials/first-curve.html) | [Construct, edit, or sample a patch](fortran/index.html) |
+| Model interactively | [Launch ForCAD Studio](how-to/install.html) | [Explore the Chess project](tutorials/explore-studio.html) or [create a box](how-to/create-a-box.html) |
+| Let an agent edit a model | [Connect an agent](assistant/connect-agent.html) | [Review and undo your first Assistant edit](assistant/first-edit.html) |
+| Solve a field problem | [Assemble a one-element Poisson problem](iga/solve-poisson.html) | [Share degrees of freedom across patches](iga/share-interface-dofs.html) |
 
-## Work through an example
+## Working on an existing model
 
-- **Measured data.** [Project a point onto a surface](fortran/project-a-point.html) to recover its surface parameters, or [fit a curve to measured points](fortran/fit-a-curve.html).
-- **Shape sensitivity.** [Estimate how a control height or log weight changes curve length](fortran/curve-length-sensitivity.html) and check each derivative against a finite difference.
-- **Multipatch analysis.** [Solve a Poisson problem on two volumes](iga/solve-two-volumes-poisson.html) with shared degrees of freedom on the joining face. The [IGA examples](iga/index.html) also cover interval and surface problems.
-- **AI-assisted modeling.** [Use an agent in ForCAD Studio](assistant/index.html) to inspect the open model and review its proposed edits.
-
-## Look up a detail
-
-Find [public types and procedures](reference/api.html), [Studio controls and shortcuts](reference/studio.html), or [the Fortran equivalent of a Studio command](reference/studio-fortran.html). For the underlying geometry, read about [parameter space](explanation/spline-geometry.html) or [multipatch interfaces](explanation/multipatch.html).
+- **Find a tool.** [Studio task guides](how-to/index.html) cover selection, construction, patch edits, meshing, and export. [Studio and Fortran equivalents](reference/studio-fortran.html) pairs a command with its public API call.
+- **Find a program.** [Fortran task guides](fortran/index.html) include small programs with expected results. [Bundled examples](reference/examples.html) use larger models and datasets.
+- **Understand a result.** Read about [parameter space and basis functions](explanation/spline-geometry.html) or [how multipatch interfaces share controls, mesh nodes, and field coefficients](explanation/multipatch.html).
+- **Look up a detail.** Use the [public API](reference/api.html), [viewport shortcuts](reference/studio.html), [file formats](reference/file-formats.html), or [compiler and platform table](reference/build.html).

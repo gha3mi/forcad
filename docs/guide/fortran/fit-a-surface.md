@@ -44,4 +44,4 @@ The fitted center is \((50,30,1.42)\) mm. Its measured height is 1.58 mm, giving
 <figcaption>A section of the fitted surface at y = 30 mm, shown with that row’s three readings. All nine measurements contribute to the fit.</figcaption>
 </figure>
 
-For a larger grid, `ndata` holds the number of measurement stations in U and V. Each direction needs at least as many independent stations as controls. If you have positions along a single profile, [fit a curve](fit-a-curve.html).
+For a larger grid, `ndata` holds the number of measurement stations in U and V. Each direction needs at least as many independent stations as controls. If you have positions along a single profile, [fit a curve](fit-a-curve.html). For measurements through the thickness, [fit a volume to a 3D grid](fit-a-volume.html).

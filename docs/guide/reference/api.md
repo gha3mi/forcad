@@ -19,6 +19,18 @@ use forcad, only: rk, nurbs_curve
 
 Call a generic such as `extrude` by its public name. Its reference page lists the argument types for each supported overload.
 
+## Built-in shapes
+
+Choose a constructor on the type of geometry you want. The circle and ring constructors place their base in the XY plane at the specified three-coordinate center. All radii, lengths and translations use the same physical unit as your model.
+
+| Geometry | Public constructors | Example |
+| --- | --- | --- |
+| Circular curve | `set_circle`, `set_half_circle`, `set_C` | [Build a circle and extract one arc](../fortran/extract-bezier-element.html) |
+| Rectangular or annular surface | `set_tetragon`, `set_ring`, `set_half_ring`, `set_C` | [Extrude a rectangular surface](../fortran/extrude-a-surface.html) |
+| Rectangular or annular volume | `set_hexahedron`, `set_ring`, `set_half_ring`, `set_C` | [Build a tube and cut a section](../fortran/slice-a-volume.html) |
+
+For a custom control lattice, use `set` with the coordinates and weights described below. To position the result, [apply a transform about a pivot](../fortran/transform-a-patch.html).
+
 ## Grids and numerical utilities
 
 | Name | Result |
@@ -59,10 +71,11 @@ See [Evaluate a surface point and its tangents](../fortran/evaluate-a-surface.ht
 | --- | --- | --- |
 | `nearest_point` / `nearest_point2` | A cached sample index and position / a location on the continuous patch with its parameters | [Compare the two surface queries](../fortran/project-a-point.html), [locate a point in a volume](../fortran/locate-a-point-in-a-volume.html) |
 | `lsq_fit_bspline` | Updated controls fitted to physical observations at supplied parameters | [Fit a profile](../fortran/fit-a-curve.html), [fit panel heights on a grid](../fortran/fit-a-surface.html) |
+| `lsq_fit_nurbs` | Fitted control positions and weights on the chosen spline space | [Fit a quarter-ring volume and check an independent point](../fortran/fit-a-volume.html) |
 | `ansatz_element` | Local basis values, physical gradients and quadrature weights, with optional geometry derivatives | [Integrate a field](../fortran/integrate-a-surface-field.html), [differentiate arc length](../fortran/curve-length-sensitivity.html) |
 | `assemble_sensitivities` | Patch-local derivatives combined for independent multipatch controls and log weights | [Length gradient at a shared control](../fortran/shared-control-sensitivity.html), [volume gradients at a shared face](../fortran/shared-face-volume-sensitivity.html) |
 | `cmp_elem(shared=.true.)` / `interface_quadrature` | Global element connectivity / paired interface parameters and integration weights | [Solve across two volumes and verify face flux](../iga/solve-two-volumes-poisson.html) |
 
 ## Diagnostics
 
-Check `patch%err%ok` after a construction or edit. If it is false, inspect the diagnostic, correct the input, and call `patch%err%reset()` before retrying. See [Evaluate your first NURBS curve](../tutorials/first-curve.html) for a complete program and [Studio and Fortran equivalents](studio-fortran.html) for the matching Studio commands.
+Check `patch%err%ok` after a construction or edit. [Recover from a rejected edit](../fortran/handle-errors.html) shows how to print the diagnostic and retry with corrected input.

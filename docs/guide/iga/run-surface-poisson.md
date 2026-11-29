@@ -3,8 +3,10 @@ title: Reproduce a two-dimensional Poisson solution
 Run the bundled Fortran solver on the unit square and verify the computed scalar field against an exact solution. The square has zero field values on all four sides and a load that changes sign in each direction.
 
 \[
--\Delta u = \sin(2\pi x)\sin(2\pi y), \qquad
-u_{\mathrm{exact}}(x,y)=\frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
+\begin{aligned}
+-\Delta u &= \sin(2\pi x)\sin(2\pi y),\\
+u_{\mathrm{exact}}(x,y) &= \frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
+\end{aligned}
 \]
 
 ## Run the example

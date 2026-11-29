@@ -27,7 +27,7 @@ For a point check, inspect the exported nodes nearest \((0.25,0.25,0.25)\) and \
 
 ## Check the error
 
-The load is \(f(x,y,z)=\sin(2\pi x)\sin(2\pi y)\sin(2\pi z)\). The exact field is \(u_{\mathrm{exact}}=f/(12\pi^2)\), since differentiating twice along each axis contributes \(4\pi^2\) to the eigenvalue of \(-\Delta\).
+Write \(s(t)=\sin(2\pi t)\). The load on the cube is the product \(f(x,y,z)=s(x)s(y)s(z)\). The exact field is \(u_{\mathrm{exact}}=f/(12\pi^2)\), since differentiating twice along each axis contributes \(4\pi^2\) to the eigenvalue of \(-\Delta\).
 
 Compare the terminal’s `L2 error norm` line with this result from the unmodified example at default precision.
 

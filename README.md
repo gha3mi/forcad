@@ -1,66 +1,59 @@
-# ForCAD
+<h1><a href="logo/logo.png"><img src="logo/logo.png" alt="ForCAD" width="400"></a></h1>
 
 [![Latest release](https://img.shields.io/github/v/release/gha3mi/forcad)](https://github.com/gha3mi/forcad/releases/latest)
-[![CI](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg)](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml)
+[![CI on dev](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg?branch=dev)](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml?query=branch%3Adev)
 [![Documentation](https://img.shields.io/badge/docs-FORD-336d91)](https://gha3mi.github.io/forcad/)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
-[![DOI](https://zenodo.org/badge/778032800.svg)](https://zenodo.org/doi/10.5281/zenodo.10904447)
+[![DOI](https://zenodo.org/badge/778032800.svg)](https://doi.org/10.5281/zenodo.10904447)
 
-ForCAD is a Fortran library for NURBS curves, surfaces, and volumes. Build geometry in code or edit it in **ForCAD Studio**, then use the same model for structured meshing and isogeometric analysis (IGA).
+ForCAD models curves, surfaces, and volumes with non-uniform rational B-splines (NURBS). Use the **Fortran library** to build and analyze geometry in a program, or **ForCAD Studio** to edit patches, inspect their basis functions, and mesh them interactively. Studio can export a model as a Fortran program.
 
-[Start ForCAD Studio](#start-forcad-studio) · [Use the Fortran API](#use-the-fortran-api) · [Browse examples](docs/guide/reference/examples.md) · [Read the handbook](https://gha3mi.github.io/forcad/)
+[Start Studio](#start-forcad-studio) · [Use ForCAD in Fortran](#use-the-fortran-library) · [Read the handbook](#read-the-handbook)
 
-[<img src="docs/images/chess-viewport.webp" alt="Chessboard and pieces modeled with multipatch volumes" width="48%">](docs/images/studio-chess.webp)
-[<img src="docs/images/head-viewport.webp" alt="Two heads modeled with freeform surfaces" width="48%">](docs/images/studio-head.webp)
+[<img src="docs/images/chess-viewport.webp" alt="Chess project with solid multipatch pieces" width="48%">](samples/chess.fcad)
+[<img src="docs/images/head-viewport.webp" alt="Two heads modeled with freeform surface patches" width="48%">](samples/head.fcad)
 
-*Chess and Head, two editable projects included with ForCAD Studio.*
+*Chess and Head are editable projects. Open either one from Studio Home.*
 
-## Features
+## Start ForCAD Studio
 
-- **Geometry construction.** Start from primitives or define Bézier, B-spline, and NURBS patches, including periodic curves. Extrude, revolve, sweep, loft, and transform them.
-- **Patch editing.** Edit controls and weights, insert or remove knots, and elevate or reduce degree. Refine or split patches and extract parameter ranges, faces, and sections.
-- **Multipatch assemblies.** Connect patches, check interface orientation and continuity, and edit shared controls across a join.
-- **Structured meshing.** Generate line, quadrilateral, or hexahedral cells by count or target size, with conforming hex meshes across matching volume faces.
-- **Fitting and measurement.** Fit patches to point data by least squares, find closest points and their parameters, and measure length, area, or volume.
-- **Sensitivity and IGA.** Differentiate geometric measures with respect to control positions and weights. Assemble IGA systems with spline basis functions, physical derivatives, quadrature, and shared degrees of freedom.
-- **Interactive modeling.** Explore parameter domains, basis plots, and mesh cells. Undo or redo edits and review changes proposed by the optional [AI Assistant](docs/guide/assistant/index.md).
-- **File exchange.** Save FCAD projects, import and export IGES curves and surfaces, write VTK grids, and export a model as a standalone Fortran program.
-
-## Quick start
-
-### Start ForCAD Studio
-
-Install Git and [Pixi](https://pixi.sh/), then clone the project. [Platform prerequisites](docs/guide/how-to/install.md)
+Install Git and [Pixi](https://pixi.sh/). On macOS, install the Xcode Command Line Tools. On Windows, use an x64 Visual Studio developer terminal with the C++ build tools installed.
 
 ```sh
 git clone --branch dev https://github.com/gha3mi/forcad.git
 cd forcad
 ```
 
-On Linux or macOS, build and launch Studio with GNU.
+### Platforms and compilers
 
-```sh
-pixi run -e gnu fpm run --profile release
-```
+Each entry gives the Pixi environment for that platform and Fortran compiler. CI tests these combinations in both debug and release.
 
-On Windows, run this command in an x64 developer terminal. Pixi prepares the Qt bindings automatically. For Intel, replace `flang` with `intel`.
+| Platform | GNU Fortran 16.2.0 | Intel ifx 2026.2.1 | LLVM Flang 23.1.6 |
+| --- | --- | --- | --- |
+| Linux x86-64 | `gnu` | `intel` | `flang` |
+| macOS (Intel and Apple silicon) | `gnu` | — | — |
+| Windows x64 | — | `intel` | `flang` |
 
-```sh
-pixi run -e flang fpm run --profile release
-```
+On Linux or macOS, launch with `pixi run -e gnu fpm run --profile release`. On Windows, use `pixi run -e flang fpm run --profile release`.
 
-From the home screen, open **Chess** to [inspect a multipatch model](docs/guide/tutorials/explore-studio.md).
+The first launch builds the application. Open **Chess** and follow [Explore a project in Studio](docs/guide/tutorials/explore-studio.md), or [create your first box](docs/guide/how-to/create-a-box.md).
 
-### Use the Fortran API
+### AI Assistant
 
-Add ForCAD to your fpm project's `fpm.toml`.
+The optional **Assistant** can build NURBS curves, surfaces, and volumes from a description or reference file, connect patches, and generate meshes. It can also inspect, measure, and edit an existing model. For example, attach a dimensioned drawing and ask, “Build this tube from four quarter-ring volumes, join their faces, and generate a conforming hex mesh.”
+
+Choose Codex CLI, OpenCode, Claude Code, or Ollama and enable **Tools: Live**. Use a model that supports tool calls and, for drawings, image input. **Ask for approval** lets you review changes before they run. **Undo** reverses a change. [AI Assistant guide](docs/guide/assistant/index.md).
+
+## Use the Fortran library
+
+Add ForCAD to your project's `fpm.toml`.
 
 ```toml
 [dependencies]
 forcad = { git = "https://github.com/gha3mi/forcad.git", branch = "dev" }
 ```
 
-Save this program as `app/main.f90` and run `fpm run` in a [Qt-enabled compiler environment](docs/guide/reference/build.md). A tube with radii 1 and 2 and length 4 has a volume of 12π cubic units. The program prints `37.6991`.
+Save this as `app/main.f90` and run `fpm run --profile release` in a [Qt-enabled compiler shell](docs/guide/reference/build.md#build-and-run). The program measures a tube with inner radius 1, outer radius 2, and length 4. Its volume is 12π cubic units. For a complete project setup, follow [your first NURBS curve](docs/guide/tutorials/first-curve.md).
 
 ```fortran
 program measure_tube
@@ -69,31 +62,37 @@ program measure_tube
     type(nurbs_volume) :: tube
     real(rk) :: volume
 
-    call tube%set_ring(center=[0._rk, 0._rk, 0._rk], &
-                       radius1=1._rk, radius2=2._rk, length=4._rk)
+    call tube%set_ring(center=[0.0_rk, 0.0_rk, 0.0_rk], &
+                       radius1=1.0_rk, radius2=2.0_rk, length=4.0_rk)
     if (.not. tube%err%ok) error stop "Could not construct the tube"
     call tube%cmp_volume(volume, ngauss=[10, 2, 2])
     if (.not. tube%err%ok) error stop "Could not measure the tube"
-    print '(f8.4)', volume
+    print '(f8.4)', volume   ! 37.6991
 end program measure_tube
 ```
 
-### Try isogeometric analysis
+## What you can do
 
-The [IGA guides](docs/guide/iga/index.md) start with a one-dimensional Poisson problem and extend to [two volumes with a shared face](docs/guide/iga/solve-two-volumes-poisson.md), where you can check both the solution and the flux across the interface.
-
-## Dependencies
-
-Pixi supplies the compilers, Qt and build tools. One [fpm manifest](fpm.toml) builds the library and ForCAD Studio. Building the library also requires Qt.
-
-| Component | Dependencies |
+| Task | Features |
 | --- | --- |
-| Core library | Fortran compiler, [OpenMP](https://www.openmp.org/), [forIGES](https://github.com/rweed/forIGES) for IGES exchange, [fordebug](https://github.com/gha3mi/fordebug) for diagnostics |
-| ForCAD Studio | [Qt 6](https://www.qt.io/), [qt-fortran](https://github.com/jacobwilliams/qt-fortran), a C++ compiler, pkg-config, and Python for the Windows Qt setup |
-| Optional AI Assistant | Codex CLI, OpenCode CLI, Claude Code CLI, or Ollama. See [agent roles and skills](docs/guide/assistant/roles-and-skills.md). |
-| Tests and examples | [forunittest](https://github.com/gha3mi/forunittest) with [FACE](https://github.com/szaghi/FACE) for test output. Examples use [forimage](https://github.com/gha3mi/forimage), [forcolormap](https://github.com/vmagnin/forcolormap), and [fortime](https://github.com/gha3mi/fortime). fordebug also uses fortime. |
-| Documentation and lint | [FORD](https://forddocs.readthedocs.io/) and [Fortitude](https://fortitude.readthedocs.io/) |
+| [Construct geometry](docs/guide/fortran/index.md) | Define Bézier, B-spline, and rational patches from controls, weights and knots. Start from primitives, extrude, revolve, sweep, loft, or transform a patch. |
+| [Edit and connect patches](docs/guide/reference/studio-fortran.md) | Edit controls and weights, insert or remove knots, change degree, refine, split, or extract a face or section. Join patches and inspect interface continuity. |
+| [Generate meshes](docs/guide/how-to/mesh-a-multipatch.md) | Sample curves, surfaces, and volumes into line, quad, or hex cells. Control resolution by count or size and match nodes across connected volume faces. |
+| [Fit and measure](docs/guide/reference/api.md) | Fit curves, surfaces, and volumes to point data, find a closest point, and compute length, area, or volume. |
+| [Analyze geometry and fields](docs/guide/iga/index.md) | Evaluate basis functions and derivatives, compute sensitivities to control positions and weights, and assemble IGA systems with shared degrees of freedom. |
+| [Work in Studio](docs/guide/how-to/index.md) | Select and inspect objects or mesh cells, probe parameter space, view basis functions, and undo or redo edits. |
+| [Exchange files](docs/guide/reference/file-formats.md) | Save editable FCAD projects, exchange IGES curves and surfaces, export VTK geometry or mesh data, and generate Fortran source. |
 
-In a compiler environment, `fpm test --profile debug` runs the core tests. From the checkout, `pixi run docs` builds the handbook. [Compiler environments](docs/guide/reference/build.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/gha3mi/forcad/issues)
+## Tools and dependencies
+
+Pixi provides fpm, the compiler environment, and Qt. The library uses OpenMP, [forIGES](https://github.com/rweed/forIGES), and [fordebug](https://github.com/gha3mi/fordebug). The unified build includes Studio and its [qt-fortran](https://github.com/jacobwilliams/qt-fortran) bindings. See the [build reference](docs/guide/reference/build.md) for supported platforms, compiler versions, and tools used by tests and examples.
+
+## Read the handbook
+
+Read the [published documentation](https://gha3mi.github.io/forcad/), or run `pixi run docs` and open `docs/ford/index.html` for the version in this checkout. The handbook includes [runnable examples](docs/guide/reference/examples.md), illustrated Studio tasks, and a [table matching Studio tools to Fortran calls](docs/guide/reference/studio-fortran.md).
+
+[Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/gha3mi/forcad/issues)
+
+To cite ForCAD, use its [Zenodo record](https://doi.org/10.5281/zenodo.10904447), which provides a formatted citation and BibTeX.
 
 Copyright © 2026 Seyed Ali Ghasemi. [BSD 3-Clause License](LICENSE)

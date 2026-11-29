@@ -25,7 +25,7 @@ Select the assembly under **Scene → Multipatches**, then [edit its shared cont
 
 ## Refine or reparameterize
 
-- **Knots** — [Insert a knot](insert-knot.html) or [remove a knot](remove-knot.html).
+- **Knots** — [Insert a knot](insert-knot.html) or [remove a knot](remove-knot.html). To move an existing interior group, open **Knot values**, choose a direction and edit its value in the table.
 - **Degree & spans** — [Elevate the degree](elevate-degree.html), [reduce the degree](reduce-degree.html), or [subdivide the spans](refine-patch.html).
-- **Parameters** — [Set the domain](set-domain.html) to change the bounds of one parameter direction.
-- **Topology** — [Split the patch](split-a-patch.html) at an interior parameter value.
+- **Parameters** — [Set the domain](set-domain.html) to change the bounds of one parameter direction. **Reverse direction** exchanges the orientation along the chosen axis.
+- **Topology** — [Split the patch](split-a-patch.html) at an interior parameter value, retain a portion as a [separate patch](extract-range.html), or take a [section](extract-section.html) or [boundary face](extract-face.html).

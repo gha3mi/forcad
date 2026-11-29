@@ -1,30 +1,45 @@
 title: Mesh a multipatch volume
 category: Meshing
 
-Start with a volume assembly that has [joined faces](join-volume-patches.html). A conforming hex mesh gives hexahedra on either side of a joined face common node IDs.
+Generate a hexahedral mesh on a volume assembly with [joined faces](join-volume-patches.html). A conforming mesh gives cells on opposite sides of each joined face common node IDs.
 
 ## Set the sizing
 
 1. Select the assembly under **Scene → Multipatches**. Choose **Multipatch → Check interfaces** and read the result in the status bar.
-2. Choose **Mesh → Generate mesh…**, or **Remesh…** if the source already has a mesh.
-3. Choose the sizing method below. For manual counts, both mapped directions on each joined face must match. A swap in the face mapping can make U on one member correspond to V on another.
-4. Enable **Conforming hex mesh**. Choose **Generate** or **Remesh**, then select the mesh under **Scene → Meshes** to check its cell and node counts. Remeshing replaces the existing mesh for this assembly.
+2. Choose **Mesh → Generate mesh…**. If the assembly already has a mesh, the button reads **Remesh…**.
+3. Choose a sizing method from the table below. Enable **Conforming hex mesh**, then choose **Generate** or **Remesh**.
+4. Select the entry under **Scene → Meshes**. The main status bar gives its total cell and node counts. Click the eye beside the mesh to show it if hidden.
 
-| Sizing method | Input |
+| Sizing method | When to use it |
 | --- | --- |
-| **Shared counts** | Enter one U, V, and W count for all members. |
-| **Per patch** | Enter U, V, and W cell counts for each member independently. |
-| **Target size** | Enter a positive **Target cell size** in the displayed length unit. Enable **Synchronize joined directions** and choose **Preview counts** to inspect the estimates for each member. |
+| **Shared counts** | Enter the same U, V and W cell counts for every member. |
+| **Per patch** | Enter different counts for each member. On each joined face, match the counts along its two mapped directions. A swap in the face orientation can pair U on one member with V on the other. |
+| **Target size** | Enter a positive **Target cell size** in the displayed length unit. Enable **Synchronize joined directions**, then choose **Preview counts** to inspect the estimates per member. Preview again after changing the size. |
 
 <figure class="doc-figure" markdown="1">
 
-[![Remesh dialog for White Rook with target size 1.5, synchronized joined directions, a per-patch count table, and Conforming hex mesh selected](../../media/mesh-counts.webp)](../../media/mesh-counts.webp)
+[![White Rook target size 1.5 with synchronized directions, estimated cells per member and Conforming hex mesh selected](../../media/mesh-counts.webp)](../../media/mesh-counts.webp)
 
-<figcaption>The preview gives the rook’s first core patch 8 × 8 × 1 cells and its first sector 7 × 8 × 1. Counts can differ between members while their joined face directions still match.</figcaption>
+<figcaption>The first core patch has 8 × 8 × 1 cells and the first sector has 7 × 8 × 1. Only the corresponding directions along a join must match.</figcaption>
 </figure>
 
-If generation fails, check the reported interface and the counts along its two mapped directions. [How multipatch meshes share nodes](../explanation/multipatch.html)
+## Replace an existing mesh
 
-## Inspect the interior
+In the bundled **Chess** project, filter Scene for **White Rook** and select the **a1** assembly. Remesh at a **Target size** of **1.5** with synchronized directions and conforming hexes. Then select its mesh under **Meshes**, open **Remesh…** again, and set **Shared counts** to **3 × 3 × 3**. Enable the mesh’s eye and **Mesh → Meshes only** to see the new grid.
 
-[Show a layer of volume mesh cells](inspect-mesh-interior.html) to inspect the finished mesh.
+<div class="doc-gallery">
+  <figure class="doc-figure">
+    <a href="../../media/rook-mesh-target.webp"><img src="../../media/rook-mesh-target.webp" width="348" height="480" alt="White Rook with the finer, target-size mesh visible across the crown, stem and foot."></a>
+    <figcaption>Target size 1.5. The 108 members produce 22,912 cells and 25,023 nodes.</figcaption>
+  </figure>
+  <figure class="doc-figure">
+    <a href="../../media/rook-mesh-shared.webp"><img src="../../media/rook-mesh-shared.webp" width="348" height="480" alt="The same rook after remeshing, with wider grid cells on the stem and base."></a>
+    <figcaption>Shared counts of 3 × 3 × 3 give 27 cells per member, or 2,916 cells and 3,505 nodes in total.</figcaption>
+  </figure>
+</div>
+
+Remeshing updates the same Scene entry and keeps its name and visibility. A selected assembly or mesh stays selected. If you started from a picked cell, the updated mesh becomes the selection. Pick a cell again to inspect its new index. **Undo** restores the previous mesh in one step.
+
+[Inspect an interior layer](inspect-mesh-interior.html) or [export the finished mesh as VTK](export-mesh-vtk.html).
+
+**Fortran equivalent.** [Size grids on connected volumes](../fortran/sample-a-multipatch.html) shows per-patch counts and target-size sampling. [How multipatch meshes share nodes](../explanation/multipatch.html) explains interface orientation and the distinction between synchronized grids and shared node IDs.

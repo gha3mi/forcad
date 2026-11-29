@@ -22,7 +22,7 @@ On Windows, launch Studio with Flang. Pixi prepares the Qt bindings automaticall
 pixi run -e flang fpm run --profile release
 ```
 
-The first run installs dependencies and builds the application. When Home appears, select **Chess** to follow [Explore a project in Studio](../tutorials/explore-studio.html).
+The first run installs dependencies and builds the application. On Home, choose **New project** to [create your first box](create-a-box.html), or open **Chess** to [inspect an existing model](../tutorials/explore-studio.html).
 
 <span id="build-and-test-the-fortran-library"></span><span id="run-the-bundled-curve-example"></span>
 For library development, see [Build the Fortran library](../fortran/build-library.html) or [Run the bundled curve example](../fortran/run-curve-example.html).

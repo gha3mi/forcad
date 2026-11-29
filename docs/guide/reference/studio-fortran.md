@@ -12,6 +12,17 @@ Find a Studio command and a worked example using the public ForCAD API. A [curve
 | **Patch → Parameter panels** · basis plot | [Evaluate a curve’s rational basis](../fortran/evaluate-rational-basis.html) with `basis`. |
 | **Snap → Snap to closest point** · while dragging a control point | [Project a physical point onto a surface](../fortran/project-a-point.html) with `nearest_point2`. For a solid, Studio snaps to an exterior face. A [Fortran volume query](../fortran/locate-a-point-in-a-volume.html) also searches its interior. |
 
+## Construct geometry
+
+| ForCAD Studio | Public Fortran API |
+| --- | --- |
+| [**Create → Box**](../how-to/create-a-box.html) | Create a volume with `set_hexahedron(L, nc)`. [Sample the box into hexahedra](../fortran/sample-volume-mesh.html). |
+| [**Create → Extrude**](../how-to/extrude-a-profile.html) | [`extrude`](../../interface/extrude.html) constructs a surface from a curve or a volume from a surface. [Run a volume extrusion](../fortran/extrude-a-surface.html). |
+| [**Create → Revolve**](../how-to/revolve-a-profile.html) | [`revolve`](../../interface/revolve.html) revolves a profile about an axis. [Build a quarter-cylinder wall](../fortran/revolve-a-profile.html). |
+| [**Create → Sweep**](../how-to/sweep-a-profile.html) | [`sweep`](../../interface/sweep.html) translates a profile along a path. [Sweep a tilted line along a circle](../fortran/sweep-a-profile.html). |
+| [**Create → Loft**](../how-to/loft-sections.html) | [`loft`](../../interface/loft.html) builds geometry through ordered sections. [Loft between two circles](../fortran/loft-sections.html). |
+| [**Model → Move, Rotate, Scale**](../how-to/transform-a-patch.html) | [Apply a matrix and translation with `transform`](../fortran/transform-a-patch.html). |
+
 ## Edit a patch
 
 | ForCAD Studio | Public Fortran API |
@@ -25,16 +36,10 @@ Find a Studio command and a worked example using the public ForCAD API. A [curve
 | [**Patch → Refine patch**](../how-to/refine-patch.html) | [Subdivide each knot span](../fortran/refine-a-patch.html) with `insert_knots`. For a degree increase in the same edit, call `elevate_degree` first. |
 | [**Patch → Set domain**](../how-to/set-domain.html) | [Map a volume's U interval to new bounds](../fortran/set-domain.html) with `reparameterize`. |
 | **Patch → Split patch** · [Divide a patch](../how-to/split-a-patch.html) | `call curve%split(u, lower, upper)` produces two patches. Surface and volume splits also take a parameter direction. [Check both halves of a unit cube](../fortran/split-a-volume.html). |
+| [**Patch → Extract range**](../how-to/extract-range.html) | [Restrict a patch to an interval](../fortran/extract-a-subpatch.html) and retain its geometry over that interval. |
+| [**Patch → Extract face**](../how-to/extract-face.html) or [**Extract section**](../how-to/extract-section.html) | [Use `slice` on a volume](../fortran/slice-a-volume.html) to obtain a surface at a boundary or interior parameter. |
+| **Patch → Reverse direction** | [Reverse a parameter direction](../fortran/reverse-a-patch.html) while preserving the physical patch. |
 | **Model → Measure** · [Measure the selection](../how-to/measure-geometry.html) | `cmp_length`, `cmp_area`, or `cmp_volume` integrates a patch of the corresponding rank. [Measurement examples](../fortran/measure-a-patch.html). |
-
-## Construct geometry
-
-| ForCAD Studio | Public Fortran API |
-| --- | --- |
-| [**Create → Extrude**](../how-to/extrude-a-profile.html) | [`extrude`](../../interface/extrude.html) constructs a surface from a curve or a volume from a surface. [Run a volume extrusion](../fortran/extrude-a-surface.html). |
-| [**Create → Revolve**](../how-to/revolve-a-profile.html) | [`revolve`](../../interface/revolve.html) revolves a profile about an axis. [Build a quarter-cylinder wall](../fortran/revolve-a-profile.html). |
-| [**Create → Sweep**](../how-to/sweep-a-profile.html) | [`sweep`](../../interface/sweep.html) translates a profile along a path. [Sweep a tilted line along a circle](../fortran/sweep-a-profile.html). |
-| [**Create → Loft**](../how-to/loft-sections.html) | [`loft`](../../interface/loft.html) builds geometry through ordered sections. [Loft between two circles](../fortran/loft-sections.html). |
 
 ## Join and mesh patches
 
@@ -43,7 +48,7 @@ Find a Studio command and a worked example using the public ForCAD API. A [curve
 | [**Multipatch → New multipatch**](../how-to/join-volume-patches.html) | For a volume assembly, use [`nurbs_multipatch_volume`](../../type/nurbs_multipatch_volume.html). [Register two members and connect their U faces](../fortran/join-volume-patches.html). |
 | **Multipatch → Check interfaces** | The assembly's `is_valid` checks the registered connections. |
 | **Mesh → Generate mesh** · [one volume](../how-to/mesh-a-volume.html) | `create` samples the patch. `get_Xg` returns nodes and `get_elem_Xg_vis` returns cell connectivity. [Generate 24 hex cells in Fortran](../fortran/sample-volume-mesh.html). |
-| **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | Assembly `create` accepts per-patch sampling counts or a target size and can synchronize joined directions. Studio then assigns common node IDs on shared faces. [Export the complete reconstruction](../how-to/export-fortran.html). |
+| **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | [Sample the assembly with `create`](../fortran/sample-a-multipatch.html) using per-patch counts or a target size. Joined directions can share their sampling. Studio then assigns common node IDs on shared faces. [Export the complete reconstruction](../how-to/export-fortran.html). |
 
 ## Exchange and project operations
 
