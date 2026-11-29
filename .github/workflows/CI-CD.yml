@@ -40,6 +40,26 @@ jobs:
         with:
           environments: ${{ matrix.compiler }}
 
+      - name: Locate the Windows Flang Studio startup failure
+        if: runner.os == 'Windows' && matrix.compiler == 'flang'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $manifest = Get-Content -Raw fpm.toml
+          $line = 'flang.windows.flags = "-O3"'
+          $withSymbols = 'flang.windows.flags = "-O3 -g"' + [Environment]::NewLine + 'flang.windows.link-time-flags = "-Wl,/debug"'
+          Set-Content fpm.toml ($manifest.Replace($line, $withSymbols))
+          pixi run -e flang fpm run --target forcad-studio --profile release --runner "cmd /c echo"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $app = Get-ChildItem build -Recurse -Filter forcad-studio.exe | Select-Object -First 1
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          $env:PATH = "$PWD\.pixi\envs\flang\build\qtf;$PWD\.pixi\envs\flang\Library\bin;$env:PATH"
+          & $cdb -y "$($app.Directory.FullName)" -c 'sxe av; g; .exr -1; kvn 45; ln @rip; q' $app.FullName --size 1180 740 --preview home --screenshot build/ci-trace.png | Tee-Object build/trace.txt
+          Write-Host "Saved screenshot: $(Test-Path build/ci-trace.png)"
+          Set-Content fpm.toml $manifest
+          if (!(Test-Path build/ci-trace.png) -or (Select-String 'Access violation' build/trace.txt -Quiet)) { exit 1 }
+
       - name: Test debug and release
         run: |
           pixi run -e "$COMPILER" fpm test --profile debug
