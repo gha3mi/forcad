@@ -4036,8 +4036,8 @@ contains
         first=start(:size(nc))
         select case(order)
         case(0)
-            call tensor_basis_derivative_local(start(1),counts(1),ders1,start(2),counts(2),ders2, &
-                start(3),counts(3),ders3,basis,Wc,elem)
+            call tensor_basis_derivative_local(start(1),counts(1),ders1(0:0,:),start(2),counts(2),ders2(0:0,:), &
+                start(3),counts(3),ders3(0:0,:),basis,Wc,elem)
         case(1)
             call tensor_basis_derivatives2_local(start(1),counts(1),ders1,start(2),counts(2),ders2, &
                 start(3),counts(3),ders3,basis,gradient,Wc=Wc)
@@ -6450,8 +6450,11 @@ contains
 
         if (.not. present(Wc)) then
             if (present(elem)) return
-            do concurrent (l3 = 0:p3, l2 = 0:p2, l1 = 0:p1)
-                values(l1+(p1+1)*(l2+(p2+1)*l3)) = ders1(o1,l1)*ders2(o2,l2)*ders3(o3,l3)
+            do l3 = 0, p3
+                do l2 = 0, p2
+                    local = (p1+1)*(l2+(p2+1)*l3)
+                    values(local:local+p1) = ders1(o1,:)*ders2(o2,l2)*ders3(o3,l3)
+                end do
             end do
             return
         end if

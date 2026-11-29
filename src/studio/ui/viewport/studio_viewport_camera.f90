@@ -19,6 +19,7 @@ module studio_viewport_camera
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
+    public :: viewport_thread_count
     public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
 
     real(dp), parameter :: live_yaw_offset=scene_yaw, live_pitch_offset=scene_pitch
@@ -563,6 +564,19 @@ contains
             (s%dragging.and.s%canvas_gesture%area_count==0))
         if(enabled.and.s%interactive_quality)enabled=.not.viewport_zoom_active(s)
     end function viewport_multisampling
+
+    integer function viewport_thread_count() result(threads)
+        interface
+            function omp_get_max_threads() bind(c, name="omp_get_max_threads") result(count)
+                use, intrinsic :: iso_c_binding, only: c_int
+                implicit none(type,external)
+                integer(c_int) :: count
+            end function omp_get_max_threads
+        end interface
+
+        threads=1
+        !$ threads=min(4,int(omp_get_max_threads()))
+    end function viewport_thread_count
 
     integer function viewport_raster_step(s,extent) result(step)
         type(studio_t),intent(in) :: s

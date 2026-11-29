@@ -14,44 +14,44 @@ permissions:
 
 jobs:
   test_fpm:
-    name: ForCAD · ${{ matrix.os }} · ${{ matrix.environment }}
+    name: ForCAD · ${{ matrix.os }} · ${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, environment: gnu}
-          - {os: ubuntu-latest, environment: intel}
-          - {os: ubuntu-latest, environment: flang}
-          - {os: macos-latest, environment: gnu}
-          - {os: macos-15-intel, environment: gnu}
-          - {os: windows-latest, environment: intel}
-          - {os: windows-latest, environment: flang}
+          - {os: ubuntu-latest, compiler: gnu}
+          - {os: ubuntu-latest, compiler: intel}
+          - {os: ubuntu-latest, compiler: flang}
+          - {os: macos-latest, compiler: gnu}
+          - {os: macos-15-intel, compiler: gnu}
+          - {os: windows-latest, compiler: intel}
+          - {os: windows-latest, compiler: flang}
+    env:
+      COMPILER: ${{ matrix.compiler }}
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v6
       - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          environments: ${{ matrix.environment }}
+          environments: ${{ matrix.compiler }}
 
-      - name: Test Debug
-        run: pixi run -e ${{ matrix.environment }} fpm test --profile debug
+      - name: Test debug and release
+        run: |
+          pixi run -e "$COMPILER" fpm test --profile debug
+          pixi run -e "$COMPILER" fpm test --profile release
 
-      - name: Test Release
-        run: pixi run -e ${{ matrix.environment }} fpm test --profile release
-
-      - name: Capture Studio Home and both bundled projects
-        shell: bash
+      - name: Capture Studio Home, Chess and Head
         env:
           QT_QPA_PLATFORM: offscreen
-          COMPILER_ENV: ${{ matrix.environment }}
         run: |
-          studio=(pixi run -e "$COMPILER_ENV" fpm run --profile release --target forcad-studio --)
-          "${studio[@]}" --preview home --size 1180 740 --screenshot build/ci-home.png
-          "${studio[@]}" --project samples/chess.fcad --size 1180 740 --screenshot build/ci-chess.png
-          "${studio[@]}" --project samples/head.fcad --size 1180 740 --screenshot build/ci-head.png
+          pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --preview home --screenshot build/ci-home.png
+          pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --project samples/chess.fcad --screenshot build/ci-chess.png
+          pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --project samples/head.fcad --screenshot build/ci-head.png
           test -s build/ci-home.png && test -s build/ci-chess.png && test -s build/ci-head.png
 
   doc_ford:

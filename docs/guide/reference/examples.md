@@ -40,3 +40,4 @@ fpm run --example example_plate_hole_4_3d --profile release
 | [`lsq_fit_bspline_3d`](https://github.com/gha3mi/forcad/blob/dev/example/lsq_fit_bspline_3d.f90) | Fit a spline volume to sampled data |
 | [`poisson_iga_solver_2d`](https://github.com/gha3mi/forcad/blob/dev/example/poisson_iga_solver_2d.f90) | [Run the unit-square Poisson problem and inspect its field](../iga/run-surface-poisson.html) |
 | [`poisson_iga_solver_3d`](https://github.com/gha3mi/forcad/blob/dev/example/poisson_iga_solver_3d.f90) | [Inspect the field inside the unit cube and verify its error](../iga/run-volume-poisson.html) |
+| [`forcad_benchmark`](https://github.com/gha3mi/forcad/tree/dev/example/benchmark) | Benchmark geometry, meshing and analysis workflows |

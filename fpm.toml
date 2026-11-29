@@ -24,7 +24,7 @@ macros = ["FORCAD_RELEASE_VERSION={version}"]
 openmp = "*"
 qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
 forIGES = {git="https://github.com/rweed/forIGES.git"}
-fordebug = {git="https://github.com/gha3mi/fordebug.git", tag="v0.2.1", preprocess.cpp.macros=["NOPURE_DEBUG"]}
+fordebug = {git="https://github.com/gha3mi/fordebug.git", tag="v0.2.1", preprocess.cpp.macros=["FOR_DEBUG", "NOPURE_DEBUG"]}
 
 [dev-dependencies]
 forunittest = {git="https://github.com/gha3mi/forunittest", tag="v0.3.2"}
@@ -56,11 +56,12 @@ gfortran.linux.flags = "-O3 -ffree-line-length-none"
 gfortran.macos.flags = "-O3 -ffree-line-length-none"
 gfortran.windows.flags = "-O3 -ffree-line-length-none"
 
-ifx.linux.flags = "-O3 -fp-model precise"
+ifx.linux.flags = "-O3 -fp-model precise -ipo"
 ifx.macos.flags = ""
 ifx.windows.flags = "/O3 /fp:precise"
 
-flang.linux.flags = "-O3"
+flang.linux.flags = "-O3 -fopenmp -flto"
+flang.linux.link-time-flags = "-fuse-ld=lld"
 flang.macos.flags = "-O3"
 flang.windows.flags = "-O3"
 
@@ -99,6 +100,11 @@ main       = "example_ppm3.f90"
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
 forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
+
+[[example]]
+name       = "forcad_benchmark"
+source-dir = "example/benchmark"
+main       = "forcad_benchmark.f90"
 
 [[example]]
 name       = "nearest_point_2d_bench"

@@ -1,12 +1,11 @@
 module studio_viewport_geometry
     use, intrinsic :: iso_fortran_env, only: int8
-    !$ use omp_lib, only: omp_get_max_threads
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_shaded,viewport_wireframe,scene_patch_drawn,studio_mesh_count
     use studio_workspace_selection, only: mesh_in_selection
     use studio_selection, only: selection_mesh,patch_edge_boundaries
     use studio_viewport_camera, only: viewport_camera,viewport_multisampling,viewport_raster_step,viewport_preview_raster, &
-        viewport_navigation_active
+        viewport_navigation_active,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad,draw_dot
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge,projected_face_axes, &
         pick_face,pick_edge,pick_vertex
@@ -169,8 +168,7 @@ contains
         if(.not.buffer%ready())return
         bias=0.85_dp/camera%scale
         translucent_faces=any(objects%opacity<255).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
-        threads=1
-        !$ threads=min(4,omp_get_max_threads())
+        threads=viewport_thread_count()
         if(threads>1.and.pixel_step==1.and.used>=parallel_face_count.and. &
             product(real(upper-lower,dp))>=parallel_pixel_count)then
             call buffer%cover_full_frame()

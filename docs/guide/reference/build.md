@@ -2,11 +2,17 @@ title: Build environments
 
 The root `fpm.toml` builds one ForCAD library from `src/`, the Studio executable from `app/`, tests from `test/` and examples from `example/`. Pixi supplies fpm, the compiler toolchain and Qt for all builds.
 
-| Pixi environment | Fortran compiler | Platforms |
-| --- | --- | --- |
-| `gnu` | GNU Fortran | Linux, macOS (Apple Silicon and Intel) |
-| `intel` | Intel ifx from Intel’s oneAPI channel | Linux, Windows |
-| `flang` | LLVM Flang | Linux, Windows |
+## Supported compilers
+
+CI builds and tests the debug and release profiles on each listed platform. Versions are taken from [pixi.lock](https://github.com/gha3mi/forcad/blob/dev/pixi.lock).
+
+| Fortran compiler | Locked version | Pixi environment | Supported platforms |
+| --- | --- | --- | --- |
+| GNU Fortran (`gfortran`) | 16.2.0 | `gnu` | Linux x86-64, macOS Intel and Apple silicon |
+| Intel Fortran (`ifx`) | 2026.2.1 | `intel` | Linux x86-64, Windows x64 |
+| LLVM Flang (`flang`) | 23.1.6 | `flang` | Linux x86-64, Windows x64 |
+
+For a manually installed NVIDIA HPC SDK on Linux, `fpm.toml` also provides `nvfortran` flags. This configuration is outside the Pixi and CI matrix.
 
 ## Build and run
 

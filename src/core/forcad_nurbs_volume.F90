@@ -5023,13 +5023,13 @@ contains
         real(rk), parameter :: log_weight_min = log(tiny(1.0_rk)) + 1.0_rk
         real(rk), allocatable :: TtT(:,:), TtX(:,:), v(:), Xsol(:,:)
         real(rk), allocatable :: Jband(:,:), Jrhs(:,:), delta_u(:,:)
-        real(rk) :: N1(0:this%degree(1)), N2(0:this%degree(2)), N3(0:this%degree(3))
+        real(rk) :: weighted_basis(product(this%degree+1)), weight_derivative(product(this%degree+1))
+        integer :: control(product(this%degree+1))
         real(rk) :: Cg(size(Xdata, 2))
-        real(rk) :: bval, cost_prev, cost_now, cost_sum, cost_reduction, damp, data_scale, denom
-        real(rk) :: epss, ha, hb, n32a, n32b
-        real(rk) :: resid, ta, tb, tol_, lamx_, mu, regw
-        integer :: dim_, it, maxit_, n, ncp, i, j, k, a1, a2, a3, b1, b2, b3
-        integer :: ia, ib, first1, first2, first3, bandwidth, n12
+        real(rk) :: cost_prev, cost_now, cost_sum, cost_reduction, damp, data_scale, denom
+        real(rk) :: epss, resid, ta, tol_, lamx_, mu, regw
+        integer :: dim_, it, maxit_, n, ncp, i, j, k, a, b, nactive
+        integer :: ia, ib, bandwidth, n12
         logical :: converged, trial_pending
 
         if (.not. this%err%ok) return
@@ -5137,57 +5137,17 @@ contains
             TtT = 0.0_rk
             TtX = 0.0_rk
             do i = 1, n
-                call basis_bspline_der(&
-                    map_parameter(Xt(i,1), this%knot1, this%nc(1), this%degree(1), this%wrap_parameters(1)),&
-                    this%knot1, this%nc(1), this%degree(1), 0, first1, N1)
-                call basis_bspline_der(&
-                    map_parameter(Xt(i,2), this%knot2, this%nc(2), this%degree(2), this%wrap_parameters(2)),&
-                    this%knot2, this%nc(2), this%degree(2), 0, first2, N2)
-                call basis_bspline_der(&
-                    map_parameter(Xt(i,3), this%knot3, this%nc(3), this%degree(3), this%wrap_parameters(3)),&
-                    this%knot3, this%nc(3), this%degree(3), 0, first3, N3)
-                denom = 0.0_rk
-                do a3 = 0, this%degree(3)
-                    if (first3+a3 < 1 .or. first3+a3 > this%nc(3)) cycle
-                    do a2 = 0, this%degree(2)
-                        if (first2+a2 < 1 .or. first2+a2 > this%nc(2)) cycle
-                        n32a = N3(a3)*N2(a2)
-                        do a1 = 0, this%degree(1)
-                            if (first1+a1 < 1 .or. first1+a1 > this%nc(1)) cycle
-                            ia = ((first3+a3-1)*this%nc(2) + first2+a2-1)*this%nc(1) + first1 + a1
-                            denom = denom + n32a*N1(a1)*this%Wc(ia)
-                        end do
+                call sample_basis(i,control,weighted_basis,nactive,denom)
+                weighted_basis(:nactive)=weighted_basis(:nactive)/denom
+                do a=1,nactive
+                    ia=control(a)
+                    ta=weighted_basis(a)
+                    do k=1,dim_
+                        TtX(ia,k)=TtX(ia,k)+ta*Xdata(i,k)
                     end do
-                end do
-                if (abs(denom) < epss) denom = sign(epss, denom)
-                do a3 = 0, this%degree(3)
-                    if (first3+a3 < 1 .or. first3+a3 > this%nc(3)) cycle
-                    do a2 = 0, this%degree(2)
-                        if (first2+a2 < 1 .or. first2+a2 > this%nc(2)) cycle
-                        n32a = N3(a3)*N2(a2)
-                        do a1 = 0, this%degree(1)
-                            if (first1+a1 < 1 .or. first1+a1 > this%nc(1)) cycle
-                            ia = ((first3+a3-1)*this%nc(2) + first2+a2-1)*this%nc(1) + first1 + a1
-                            ta = n32a*N1(a1)*this%Wc(ia)/denom
-                            do k = 1, dim_
-                                TtX(ia,k) = TtX(ia,k) + ta*Xdata(i,k)
-                            end do
-                            do b3 = 0, this%degree(3)
-                                if (first3+b3 < 1 .or. first3+b3 > this%nc(3)) cycle
-                                do b2 = 0, this%degree(2)
-                                    if (first2+b2 < 1 .or. first2+b2 > this%nc(2)) cycle
-                                    n32b = N3(b3)*N2(b2)
-                                    do b1 = 0, this%degree(1)
-                                        if (first1+b1 < 1 .or. first1+b1 > this%nc(1)) cycle
-                                        ib = ((first3+b3-1)*this%nc(2) + first2+b2-1)*this%nc(1) + first1 + b1
-                                        if (ia >= ib) then
-                                            tb = n32b*N1(b1)*this%Wc(ib)/denom
-                                            TtT(ia-ib,ib) = TtT(ia-ib,ib) + ta*tb
-                                        end if
-                                    end do
-                                end do
-                            end do
-                        end do
+                    do b=1,a
+                        ib=control(b)
+                        TtT(ia-ib,ib)=TtT(ia-ib,ib)+ta*weighted_basis(b)
                     end do
                 end do
             end do
@@ -5221,75 +5181,25 @@ contains
             Jband = 0.0_rk
             Jrhs = 0.0_rk
             do i = 1, n
-                call basis_bspline_der(&
-                    map_parameter(Xt(i,1), this%knot1, this%nc(1), this%degree(1), this%wrap_parameters(1)),&
-                    this%knot1, this%nc(1), this%degree(1), 0, first1, N1)
-                call basis_bspline_der(&
-                    map_parameter(Xt(i,2), this%knot2, this%nc(2), this%degree(2), this%wrap_parameters(2)),&
-                    this%knot2, this%nc(2), this%degree(2), 0, first2, N2)
-                call basis_bspline_der(&
-                    map_parameter(Xt(i,3), this%knot3, this%nc(3), this%degree(3), this%wrap_parameters(3)),&
-                    this%knot3, this%nc(3), this%degree(3), 0, first3, N3)
-                denom = 0.0_rk
-                do a3 = 0, this%degree(3)
-                    if (first3+a3 < 1 .or. first3+a3 > this%nc(3)) cycle
-                    do a2 = 0, this%degree(2)
-                        if (first2+a2 < 1 .or. first2+a2 > this%nc(2)) cycle
-                        n32a = N3(a3)*N2(a2)
-                        do a1 = 0, this%degree(1)
-                            if (first1+a1 < 1 .or. first1+a1 > this%nc(1)) cycle
-                            ia = ((first3+a3-1)*this%nc(2) + first2+a2-1)*this%nc(1) + first1 + a1
-                            denom = denom + n32a*N1(a1)*this%Wc(ia)
-                        end do
+                call sample_basis(i,control,weighted_basis,nactive,denom)
+                Cg=0.0_rk
+                do a=1,nactive
+                    ia=control(a)
+                    ta=weighted_basis(a)/denom
+                    do k=1,dim_
+                        Cg(k)=Cg(k)+ta*Xsol(ia,k)
                     end do
                 end do
-                if (abs(denom) < epss) denom = sign(epss, denom)
-                Cg = 0.0_rk
-                do a3 = 0, this%degree(3)
-                    if (first3+a3 < 1 .or. first3+a3 > this%nc(3)) cycle
-                    do a2 = 0, this%degree(2)
-                        if (first2+a2 < 1 .or. first2+a2 > this%nc(2)) cycle
-                        n32a = N3(a3)*N2(a2)
-                        do a1 = 0, this%degree(1)
-                            if (first1+a1 < 1 .or. first1+a1 > this%nc(1)) cycle
-                            ia = ((first3+a3-1)*this%nc(2) + first2+a2-1)*this%nc(1) + first1 + a1
-                            ta = n32a*N1(a1)*this%Wc(ia)/denom
-                            do k = 1, dim_
-                                Cg(k) = Cg(k) + ta*Xsol(ia,k)
-                            end do
-                        end do
-                    end do
-                end do
-                do k = 1, dim_
-                    resid = Cg(k) - Xdata(i,k)
-                    cost_sum = cost_sum + resid*resid
-                    do a3 = 0, this%degree(3)
-                        if (first3+a3 < 1 .or. first3+a3 > this%nc(3)) cycle
-                        do a2 = 0, this%degree(2)
-                            if (first2+a2 < 1 .or. first2+a2 > this%nc(2)) cycle
-                            n32a = N3(a3)*N2(a2)
-                            do a1 = 0, this%degree(1)
-                                if (first1+a1 < 1 .or. first1+a1 > this%nc(1)) cycle
-                                ia = ((first3+a3-1)*this%nc(2) + first2+a2-1)*this%nc(1) + first1 + a1
-                                bval = n32a*N1(a1)
-                                ha = bval*this%Wc(ia)*(Xsol(ia,k) - Cg(k))/denom
-                                Jrhs(ia,1) = Jrhs(ia,1) + ha*resid
-                                do b3 = 0, this%degree(3)
-                                    if (first3+b3 < 1 .or. first3+b3 > this%nc(3)) cycle
-                                    do b2 = 0, this%degree(2)
-                                        if (first2+b2 < 1 .or. first2+b2 > this%nc(2)) cycle
-                                        n32b = N3(b3)*N2(b2)
-                                        do b1 = 0, this%degree(1)
-                                            if (first1+b1 < 1 .or. first1+b1 > this%nc(1)) cycle
-                                            ib = ((first3+b3-1)*this%nc(2) + first2+b2-1)*this%nc(1) + first1 + b1
-                                            if (ia >= ib) then
-                                                hb = n32b*N1(b1)*this%Wc(ib)*(Xsol(ib,k) - Cg(k))/denom
-                                                Jband(ia-ib,ib) = Jband(ia-ib,ib) + ha*hb
-                                            end if
-                                        end do
-                                    end do
-                                end do
-                            end do
+                do k=1,dim_
+                    resid=Cg(k)-Xdata(i,k)
+                    cost_sum=cost_sum+resid*resid
+                    do a=1,nactive
+                        ia=control(a)
+                        weight_derivative(a)=weighted_basis(a)*(Xsol(ia,k)-Cg(k))/denom
+                        Jrhs(ia,1)=Jrhs(ia,1)+weight_derivative(a)*resid
+                        do b=1,a
+                            ib=control(b)
+                            Jband(ia-ib,ib)=Jband(ia-ib,ib)+weight_derivative(a)*weight_derivative(b)
                         end do
                     end do
                 end do
@@ -5384,6 +5294,39 @@ contains
                 location   = "lsq_fit_nurbs",&
                 suggestion = "Increase maxit or mu0, or relax tol for this data set.")
         end if
+    contains
+        pure subroutine sample_basis(sample,ids,weighted,nactive,denominator)
+            integer, intent(in) :: sample
+            integer, intent(out) :: ids(:), nactive
+            real(rk), intent(out) :: weighted(:), denominator
+            real(rk) :: N1(0:this%degree(1)), N2(0:this%degree(2)), N3(0:this%degree(3))
+            real(rk) :: n32
+            integer :: first1, first2, first3, a1, a2, a3, id
+            call basis_bspline_der(&
+                map_parameter(Xt(sample,1), this%knot1, this%nc(1), this%degree(1), this%wrap_parameters(1)),&
+                this%knot1, this%nc(1), this%degree(1), 0, first1, N1)
+            call basis_bspline_der(&
+                map_parameter(Xt(sample,2), this%knot2, this%nc(2), this%degree(2), this%wrap_parameters(2)),&
+                this%knot2, this%nc(2), this%degree(2), 0, first2, N2)
+            call basis_bspline_der(&
+                map_parameter(Xt(sample,3), this%knot3, this%nc(3), this%degree(3), this%wrap_parameters(3)),&
+                this%knot3, this%nc(3), this%degree(3), 0, first3, N3)
+            nactive=0
+            denominator=0.0_rk
+            do a3=max(0,1-first3),min(this%degree(3),this%nc(3)-first3)
+                do a2=max(0,1-first2),min(this%degree(2),this%nc(2)-first2)
+                    n32=N3(a3)*N2(a2)
+                    do a1=max(0,1-first1),min(this%degree(1),this%nc(1)-first1)
+                        id=((first3+a3-1)*this%nc(2)+first2+a2-1)*this%nc(1)+first1+a1
+                        nactive=nactive+1
+                        ids(nactive)=id
+                        weighted(nactive)=n32*N1(a1)*this%Wc(id)
+                        denominator=denominator+weighted(nactive)
+                    end do
+                end do
+            end do
+            if (abs(denominator)<epss) denominator=sign(epss,denominator)
+        end subroutine sample_basis
     end subroutine
     !===============================================================================
 end module forcad_nurbs_volume

@@ -52,6 +52,14 @@ The root [VERSION](VERSION) file supplies the package versions, the Studio About
 - Write clear, concise, and well-commented code.
 - Thoroughly test your changes before submission.
 
+### Core unit tests
+
+Run `pixi run -e gnu fpm test --profile debug` from the repository root.
+Add assertions to the matching module in `test/core/check_*.f90`. The suites
+share a ForUnitTest result and advance `ti` once per check. Update the expected
+count in `test/check.f90` when adding checks. Export tests use a temporary
+directory that is removed at the end of the run.
+
 ### Documentation
 
 - Choose the Diátaxis section under `docs/guide/` that matches the reader's goal. Use tutorials for guided learning, how-to guides for tasks, reference for lookup, and explanation for concepts. [Diátaxis](https://diataxis.fr/)
