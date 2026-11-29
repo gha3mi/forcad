@@ -12,6 +12,8 @@ CI builds and tests the debug and release profiles on each listed platform. Vers
 | Intel Fortran (`ifx`) | 2026.2.1 | `intel` | Linux x86-64, Windows x64 |
 | LLVM Flang (`flang`) | 23.1.6 | `flang` | Linux x86-64, Windows x64 |
 
+On macOS, GNU Fortran builds the Fortran code and Clang++ builds the Qt bindings against libc++.
+
 For a manually installed NVIDIA HPC SDK on Linux, `fpm.toml` also provides `nvfortran` flags. This configuration is outside the Pixi and CI matrix.
 
 ## Build and run

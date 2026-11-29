@@ -69,14 +69,14 @@ activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/li
 # GNU - macOS
 [feature.gnu.target.osx]
 dependencies.gfortran = ">=16.2,<17"
-dependencies.gxx = ">=16.2,<17"
+dependencies.cxx-compiler = "*"
 dependencies.qt6-main = ">=6.9,<7"
 dependencies.pkg-config = "*"
 activation.env.FPM_FC = "gfortran"
 activation.env.FPM_CC = "gcc"
-activation.env.FPM_CXX = "g++"
+activation.env.FPM_CXX = "clang++"
 activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network)"
-activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib'"
+activation.env.FPM_LDFLAGS = "-lc++ -L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib'"
 
 # Intel - Windows
 [feature.intel.target.win-64]
