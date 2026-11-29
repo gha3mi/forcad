@@ -4101,7 +4101,9 @@ contains
         if (present(strict)) oriented=strict
         largest=0.0_rk
         failure=0
+#ifndef __NVCOMPILER
         !$omp simd private(subtotal,code) reduction(+:measure) reduction(max:largest,failure)
+#endif
         do e=1,product(ne)
             call integrate_element(e,subtotal,code)
             measure=measure+subtotal

@@ -252,7 +252,7 @@ contains
     end subroutine invalidate_preview
 
     subroutine clear_viewport_preview(editor)
-        type(refinement_editor),intent(in) :: editor
+        type(refinement_editor),intent(inout) :: editor
 
         associate(s=>editor%workspace)
             if(.not.allocated(s%refinement_preview_patches))return

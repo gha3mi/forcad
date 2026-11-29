@@ -15,6 +15,8 @@ module studio_history_storage
         procedure :: recorded => history_blob_recorded
     end type history_blob
 
+    type(history_blob), parameter, public :: empty_history_blob=history_blob()
+
     type :: history_directory
         character(:), allocatable :: root,path
         type(file_metadata) :: identity

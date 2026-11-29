@@ -365,8 +365,6 @@ contains
         integer,intent(out) :: skipped
         character(:),allocatable,intent(out) :: error
         real(rk),intent(out) :: file_unit_metres,file_scale
-        type(nurbs_curve) :: curve
-        type(nurbs_surface) :: surface
         real(rk),allocatable :: ku(:),kv(:),controls(:,:),weights(:)
         character(len(worker_signature)) :: signature
         integer :: unit,io,count,i,rank,degree(2),nc(2),n,nku,nkv
@@ -418,14 +416,16 @@ contains
             read(unit,iostat=io)ku,kv,controls,weights
             if(io/=0)exit
             if(rank==1)then
-                curve=nurbs_curve()
-                call curve%set(knot=ku,Xc=controls,Wc=weights,degree=degree(1),wrap_parameters=wrap(1))
-                allocate(geometries(i)%geometry,source=curve)
+                allocate(nurbs_curve :: geometries(i)%geometry)
             else
-                surface=nurbs_surface()
-                call surface%set(knot1=ku,knot2=kv,Xc=controls,Wc=weights,degree=degree,wrap_parameters=wrap)
-                allocate(geometries(i)%geometry,source=surface)
+                allocate(nurbs_surface :: geometries(i)%geometry)
             end if
+            select type(patch=>geometries(i)%geometry)
+            type is(nurbs_curve)
+                call patch%set(knot=ku,Xc=controls,Wc=weights,degree=degree(1),wrap_parameters=wrap(1))
+            type is(nurbs_surface)
+                call patch%set(knot1=ku,knot2=kv,Xc=controls,Wc=weights,degree=degree,wrap_parameters=wrap)
+            end select
             deallocate(ku,kv,controls,weights)
         end do
         close(unit)

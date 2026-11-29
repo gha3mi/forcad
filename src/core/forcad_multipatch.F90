@@ -2675,7 +2675,7 @@ contains
         else
             if (present(dXc)) allocate(dXc(0,0))
             if (present(dlogWc)) dlogWc=[real(rk)::]
-            if (present(map)) map=[integer::]
+            if (present(map)) allocate(map(0))
         end if
         if (present(err)) err=status
     end subroutine
@@ -2783,7 +2783,8 @@ contains
                         suggestion="Request coordinate sensitivities alone, or use a join with an implicit weight scale.")
                 end if
                 if (.not.err%ok) then
-                    map=[integer ::]
+                    deallocate(map)
+                    allocate(map(0))
                     return
                 end if
             end associate

@@ -67,7 +67,7 @@ contains
         end select
     end subroutine open_tool_dialog
 
-    subroutine capture_preview(data)
+    recursive subroutine capture_preview(data)
         class(*),intent(inout),optional :: data
         type(QPixmap) :: pix
         type(QRect) :: frame,client

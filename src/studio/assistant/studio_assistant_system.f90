@@ -21,10 +21,11 @@ module studio_assistant_system
             integer(c_int),intent(out) :: successful
         end function poll_agent_worker
 
-        subroutine close_agent_worker(worker) bind(C,name='studio_agent_close')
-            import c_ptr
+        subroutine close_agent_worker(worker,cancelled) bind(C,name='studio_agent_close')
+            import c_ptr,c_int
             implicit none(type,external)
             type(c_ptr),value :: worker
+            integer(c_int),value :: cancelled
         end subroutine close_agent_worker
 
         integer(c_int) function c_append_agent_frame(path,data,length) bind(C,name='studio_append_event')

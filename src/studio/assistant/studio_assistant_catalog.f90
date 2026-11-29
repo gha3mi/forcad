@@ -1,11 +1,11 @@
 module studio_assistant_catalog
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: qt_string,QJsonValue,QJsonValue_Object,QProcess,QProcess_NotRunning,QProcess_NormalExit,QThread_isInterruptionRequested, &
+    use qt, only: qt_string,QJsonValue,QJsonValue_Object,QProcess,QProcess_NotRunning,QProcess_NormalExit, &
         QProcessEnvironment,QProcessEnvironment_systemEnvironment, &
         QJsonObject,QJsonArray,QJsonValue_Array,QJsonValue_Bool,QJsonValue_String
     use studio_assistant_local_http, only: assistant_environment,local_assistant_models,local_model_info, &
         local_model_efforts,local_model_metadata,has_json_string,parse_json_object,assistant_effort_label
-    use studio_assistant_process, only: start_provider_process
+    use studio_assistant_process, only: start_provider_process,worker_stop_requested
     use studio_presentation_text, only: studio_version
     implicit none(type,external)
     private
@@ -101,7 +101,7 @@ contains
         type(QProcessEnvironment) :: environment
 
         started=.false.
-        if(QThread_isInterruptionRequested())return
+        if(worker_stop_requested())return
         call process%setWorkingDirectory(workspace)
         if(program=='opencode')then
             environment=QProcessEnvironment_systemEnvironment()
@@ -150,7 +150,7 @@ contains
         frame=QJsonObject()
         call system_clock(started,rate)
         do
-            if(QThread_isInterruptionRequested())return
+            if(worker_stop_requested())return
             if(total+process%bytesAvailable()>metadata_limit)return
             if(process%canReadLine())then
                 line=process%readLine()
@@ -190,7 +190,7 @@ contains
         output=''
         call system_clock(started,rate)
         do
-            if(QThread_isInterruptionRequested())return
+            if(worker_stop_requested())return
             if(len(output)+process%bytesAvailable()>metadata_limit)return
             output=output//process%readAllStandardOutput()
             discard=process%readAllStandardError()
@@ -222,6 +222,7 @@ contains
         cursor=''
         default_added=.false.
         do page=1,20
+            if(worker_stop_requested())exit
             if(remaining_metadata_time(started,rate,7000)==0)exit
             request=QJsonObject()
             params=QJsonObject()
@@ -518,6 +519,7 @@ contains
             call params%insert('sessionId',session)
             call params%insert('configId','model')
             do i=0,models%size()-1
+                if(worker_stop_requested())exit
                 row=models%objectAt(i)
                 remaining=remaining_metadata_time(started,rate,8000)
                 if(remaining>0.and.process%state()/=QProcess_NotRunning)then
@@ -633,7 +635,7 @@ contains
         preferred=assistant_environment('FORCAD_OLLAMA_MODEL')
         unpreferred=QJsonArray()
         do i=0,models%size()-1
-            if(QThread_isInterruptionRequested())exit
+            if(worker_stop_requested())exit
             model=models%stringAt(i)
             row=local_catalog_row(model,valid)
             if(valid)then

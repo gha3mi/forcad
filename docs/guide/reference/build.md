@@ -1,24 +1,35 @@
 title: Build environments
 
-Pixi selects the compiler and fpm environment. The core uses fpm 0.14 and the
-compiler flags in the checkout's `fpm.toml`. Studio uses the GNU environment
-and qt-fortran, with its own manifest at `fpm-studio.toml`.
+The root `fpm.toml` builds one ForCAD library from `src/`, the Studio executable from `app/`, tests from `test/` and examples from `example/`. Pixi supplies fpm, the compiler toolchain and Qt for all builds.
 
-| Pixi environment | Compiler | Available on |
+| Pixi environment | Fortran compiler | Platforms |
 | --- | --- | --- |
-| `gnu` | GNU Fortran | Linux, macOS (Apple Silicon and Intel), Windows |
-| `intel` | Intel ifx | Linux, Windows |
+| `gnu` | GNU Fortran | Linux, macOS (Apple Silicon and Intel) |
+| `intel` | Intel ifx from Intel’s oneAPI channel | Linux, Windows |
 | `flang` | LLVM Flang | Linux, Windows |
-| `nvhpc` | nvfortran from an installed NVIDIA HPC SDK | Linux |
-| `studio` | GNU Fortran with Qt and a C++ toolchain | Linux, macOS (Apple Silicon and Intel), Windows |
 
-Run `pixi run -e gnu test --profile debug` to test with GNU Fortran. Substitute `intel` or `flang` on a supported platform. The shorter `pixi run build` and `pixi run test` commands select GNU automatically. To build the Studio Debug executable in `build/studio-install/bin`, run `pixi run build-studio debug`. See [Launch ForCAD Studio](../how-to/install.html) for platform prerequisites.
+## Build and run
 
-[TOC]
+Follow the [platform prerequisites](../how-to/install.html). On Windows, run fpm through Pixi from the checkout root. Pixi prepares the Qt bindings with the selected compiler before calling fpm. Use `intel` in place of `flang` for Intel.
 
-## Dependencies
+```sh
+pixi run -e flang fpm build --profile release
+pixi run -e flang fpm test --profile debug
+pixi run -e flang fpm run --profile release
+```
 
-Pixi's [environment manifest](https://github.com/gha3mi/forcad/blob/dev/pixi.toml) specifies compiler and tool versions. The [library manifest](https://github.com/gha3mi/forcad/blob/dev/fpm.toml) lists the Fortran dependencies, including those required only by particular examples. The [Studio manifest](https://github.com/gha3mi/forcad/blob/dev/fpm-studio.toml) specifies the Qt bindings.
+On Linux or macOS, enter a compiler shell and run fpm directly.
+
+```sh
+pixi shell -e gnu
+fpm build --profile release
+fpm test --profile debug
+fpm run --profile release
+```
+
+On Windows, after the first build through Pixi, you can also run fpm directly in `pixi shell -e flang` or `pixi shell -e intel`. Use the same environment for the build and the shell. To build a separate project that depends on ForCAD, enter the compiler shell from the ForCAD checkout before changing to your project directory.
+
+Debug and Release flags are specified per compiler and operating system in [fpm.toml](https://github.com/gha3mi/forcad/blob/dev/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/dev/pixi.toml) defines the tool versions and Qt environment.
 
 ## Working precision
 

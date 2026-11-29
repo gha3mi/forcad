@@ -98,9 +98,10 @@ int studio_agent_poll(void *handle, int *successful)
     return 1;
 }
 
-void studio_agent_close(void *handle)
+void studio_agent_close(void *handle, int cancelled)
 {
     struct agent_worker *worker = handle;
+    (void)cancelled;
     CloseHandle(worker->job);
     WaitForSingleObject(worker->process, INFINITE);
     CloseHandle(worker->process);
@@ -177,7 +178,7 @@ extern char **environ;
 
 struct agent_worker {
     pid_t pid;
-    int reaped;
+    int exited;
 };
 
 void *studio_agent_start(const char *program, const char *directory)
@@ -210,30 +211,34 @@ void *studio_agent_start(const char *program, const char *directory)
 int studio_agent_poll(void *handle, int *successful)
 {
     struct agent_worker *worker = handle;
-    int status = 0;
-    pid_t result;
+    siginfo_t child = {0};
+    int result;
     *successful = 0;
     do {
-        result = waitpid(worker->pid, &status, WNOHANG);
+        result = waitid(P_PID, worker->pid, &child, WEXITED | WNOHANG | WNOWAIT);
     } while (result == -1 && errno == EINTR);
-    if (result == 0) return 0;
-    if (result < 0 && errno != ECHILD) return -1;
-
-    worker->reaped = 1;
-    *successful = (result > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    if (result == -1) {
+        if (errno == ECHILD) worker->pid = -1;
+        return -1;
+    }
+    if (!child.si_pid) return 0;
+    worker->exited = 1;
+    *successful = child.si_code == CLD_EXITED && child.si_status == 0;
     return 1;
 }
 
-void studio_agent_close(void *handle)
+void studio_agent_close(void *handle, int cancelled)
 {
     struct agent_worker *worker = handle;
-    if (!worker->reaped) {
-        int status;
-        struct timespec grace = {0, 300000000L};
-        if (kill(-worker->pid, SIGTERM) == -1) kill(worker->pid, SIGTERM);
-        while (nanosleep(&grace, &grace) == -1 && errno == EINTR) {}
-        if (kill(-worker->pid, SIGKILL) == -1) kill(worker->pid, SIGKILL);
-        while (waitpid(worker->pid, &status, 0) == -1 && errno == EINTR) {}
+    if (worker->pid > 0) {
+        if (cancelled || !worker->exited) {
+            struct timespec grace = {0, 300000000L};
+            if (!worker->exited) kill(worker->pid, SIGKILL);
+            kill(-worker->pid, SIGTERM);
+            while (nanosleep(&grace, &grace) == -1 && errno == EINTR) {}
+            kill(-worker->pid, SIGKILL);
+        }
+        while (waitpid(worker->pid, NULL, 0) == -1 && errno == EINTR) {}
     }
     free(worker);
 }

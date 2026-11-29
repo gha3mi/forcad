@@ -44,7 +44,7 @@ contains
         type(QPushButton) :: apply
         integer :: i,j,index
         logical :: show_translation
-        real(dp) :: pivot_start(3)
+        real(dp) :: pivot_start(3),pivot_input(3)
         character(:), allocatable :: apply_text
 
         index=0
@@ -140,10 +140,11 @@ contains
         if(accepted)then
             if(show_translation)transform%offset=model_length([(editor%offset(i)%value(),i=1,3)],model_unit,display_unit)
             if(editor%operation%currentIndex()>0)then
-                transform%pivot=model_length([(editor%pivot(i)%value(),i=1,3)],model_unit,display_unit)
+                pivot_input=[(editor%pivot(i)%value(),i=1,3)]
+                transform%pivot=model_length(pivot_input,model_unit,display_unit)
                 if(present(initial_pivot))then
                     ! An untouched pivot retains its exact model coordinates.
-                    where([(editor%pivot(i)%value(),i=1,3)]==pivot_start)transform%pivot=initial_pivot
+                    where(pivot_input==pivot_start)transform%pivot=initial_pivot
                 end if
             end if
             select case(editor%operation%currentIndex())

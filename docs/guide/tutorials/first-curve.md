@@ -2,9 +2,7 @@ title: Evaluate your first NURBS curve
 
 Build a quadratic curve from three control points, evaluate it halfway along
 its parameter interval, and see what changes when you move the middle control
-point. You need [fpm](https://fpm.fortran-lang.org/), a supported Fortran
-compiler, and internet access to fetch the dependencies on the first run.
-See [Build environments](../reference/build.html) for compiler versions.
+point. Start a [Qt-enabled compiler shell](../reference/build.html) in the ForCAD checkout. Keep that shell open while building your own project so fpm can find the compiler and Qt. The first build needs internet access to fetch dependencies.
 
 ## Add the dependency
 

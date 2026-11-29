@@ -24,10 +24,10 @@ Open **Chess** or **Head** under **Samples** on Studio Home. To select a chess p
 
 ## Fortran examples
 
-Run a target from the checkout root. The target names below link to their source files in the repository’s `dev` branch.
+Open a [compiler shell](build.html) in the checkout root and run a target. The target names below link to their source files in the repository’s `dev` branch.
 
 ```sh
-pixi run -e gnu fpm run --example example_plate_hole_4_3d --profile release
+fpm run --example example_plate_hole_4_3d --profile release
 ```
 
 | Example target | Topic |

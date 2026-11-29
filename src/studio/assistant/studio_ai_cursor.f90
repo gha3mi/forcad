@@ -36,7 +36,7 @@ module studio_ai_cursor
     end type cursor_target
 
     type :: cursor_marker
-        type(cursor_target) :: target
+        type(cursor_target) :: target=cursor_target()
         integer :: phase=no_cursor
         character(:), allocatable :: label
         type(c_ptr) :: canvas=c_null_ptr

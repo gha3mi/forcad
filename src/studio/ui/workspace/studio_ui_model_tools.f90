@@ -1089,8 +1089,13 @@ contains
         rank=source%kind
         mesh_generation=s%document%mesh_generation
         preview_revisions=mesh_source_revisions(s,source)
-        label_width=maxval([(len(s%document%patches%patch_name(rank,source%members(i))),i=1,size(source%members))])
-        allocate(character(max(1,label_width)) :: labels(size(source%members)))
+        label_width=1
+        do i=1,size(source%members)
+            associate(name=>s%document%patches%patch_name(rank,source%members(i)))
+                label_width=max(label_width,len(name))
+            end associate
+        end do
+        allocate(character(label_width) :: labels(size(source%members)))
         do i=1,size(source%members)
             labels(i)=s%document%patches%patch_name(rank,source%members(i))
         end do

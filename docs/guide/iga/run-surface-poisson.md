@@ -9,10 +9,10 @@ u_{\mathrm{exact}}(x,y)=\frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
 
 ## Run the example
 
-From the root of a ForCAD checkout, run
+From the checkout root, run the solver in a [compiler shell](../reference/build.html).
 
 ```sh
-pixi run -e gnu fpm run --example poisson_iga_solver_2d --profile release
+fpm run --example poisson_iga_solver_2d --profile release
 ```
 
 With the default working precision, the program reports 64 analysis elements and 289 scalar degrees of freedom. The quadrature estimate of \(\lVert u_h-u_{\mathrm{exact}}\rVert_{L^2}\) is approximately \(2.67\times10^{-11}\). Compare the order of magnitude if your compiler or precision differs.

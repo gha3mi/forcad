@@ -3,7 +3,7 @@ module studio_single_patch
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_forcad, only: rk, affine_transform_t, studio_native_patch, native_patch_kind, native_knot_axis, studio_native_problem
     use studio_units, only: unitless
-    use studio_history_storage, only: history_blob
+    use studio_history_storage, only: empty_history_blob,history_blob
     implicit none(type, external)
     private
     public :: single_patch_info, read_single_patch
@@ -57,7 +57,7 @@ module studio_single_patch
         real(c_double) :: bounds(2,3)=0.0_c_double
         ! Coordinate rows, with the first parameter direction varying fastest.
         real(c_double), allocatable :: points(:,:), controls(:,:)
-        type(single_patch_axis) :: axes(3)
+        type(single_patch_axis) :: axes(3)=single_patch_axis()
         character(:), allocatable :: diagnostic
     end type single_patch_scene
 
@@ -83,7 +83,7 @@ module studio_single_patch
         integer(int64) :: revision=0_int64, mesh_revision=0_int64
         logical :: removed=.false.
         real(rk) :: bounds(2,3)=0.0_rk
-        type(native_knot_axis) :: axes(3)
+        type(native_knot_axis) :: axes(3)=native_knot_axis()
     end type patch_entry
     ! ForCAD Studio takes query copies on the GUI thread so native diagnostics and
     ! sample caches stay local to each operation.
@@ -96,18 +96,18 @@ module studio_single_patch
         integer :: multipatch_id=0
         integer(int64) :: stamp=0_int64
         character(:), allocatable :: operation
-        type(patch_entry) :: previous
+        type(patch_entry) :: previous=patch_entry()
         type(patch_entry), allocatable :: previous_set(:)
         integer :: batch_counts(3)=-1, batch_selection(3)=0
         integer, allocatable :: targets(:,:)
         logical :: select_restored=.false.
-        type(history_blob) :: before
+        type(history_blob) :: before=empty_history_blob
     end type patch_edit
 
     type :: studio_patch_replay
         private
         type(patch_edit) :: edit
-        type(history_blob) :: after
+        type(history_blob) :: after=empty_history_blob
         integer, allocatable :: targets(:,:)
         integer :: counts(3)=0,selection(3)=0
     end type studio_patch_replay

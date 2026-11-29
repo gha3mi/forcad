@@ -13,7 +13,7 @@ module studio_physical_knots
     type :: grid_cache_entry
         integer :: kind=0,variant=0
         integer(int64) :: revision=-1_int64,touched=0_int64,bytes=0_int64
-        type(physical_knot_grid) :: grid
+        type(physical_knot_grid) :: grid=physical_knot_grid()
     end type grid_cache_entry
     type(grid_cache_entry), allocatable, target :: cache(:,:)
     type(physical_knot_grid), target :: temporary_grid

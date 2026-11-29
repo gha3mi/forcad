@@ -1,8 +1,9 @@
 module studio_assistant_local_http
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QNetworkAccessManager,QNetworkRequest,QNetworkReply,QNetworkReply_NoError,QThread_isInterruptionRequested, &
+    use qt, only: QNetworkAccessManager,QNetworkRequest,QNetworkReply,QNetworkReply_NoError, &
         QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray,QJsonValue,QJsonValue_String, &
         QJsonValue_Array,QJsonValue_Bool,QJsonValue_Undefined,QJsonValue_Null
+    use studio_assistant_process, only: worker_stop_requested
     implicit none(type,external)
     private
     public :: assistant_environment,local_http_request,local_assistant_models,local_model_info,local_model_efforts
@@ -81,7 +82,7 @@ contains
             error='The local provider endpoint must use HTTP on 127.0.0.1 and a valid port.'
             return
         end if
-        if(QThread_isInterruptionRequested())then
+        if(worker_stop_requested())then
             error='The local provider request was stopped.'
             return
         end if
@@ -99,7 +100,7 @@ contains
         call system_clock(started,rate)
         do
             finished=reply%waitForFinished(25)
-            if(QThread_isInterruptionRequested())then
+            if(worker_stop_requested())then
                 error='The local provider request was stopped.'
                 exit
             end if

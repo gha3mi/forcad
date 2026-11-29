@@ -1,12 +1,11 @@
 title: Build the Fortran library
 category: Setup
 
-Install [Pixi](https://pixi.sh/) and Git. On macOS, install the Xcode command-line tools. If you already have the checkout, start in its root folder.
+Install [Pixi](https://pixi.sh/) and Git and follow the [platform prerequisites](../how-to/install.html). If you already have the checkout, start in its root folder.
 
 ```sh
 git clone --branch dev https://github.com/gha3mi/forcad.git
 cd forcad
-pixi run -e gnu build --profile release
 ```
 
-The `gnu` environment supplies GNU Fortran. fpm reports a successful build or that the project is up to date. The [build reference](../reference/build.html) lists other compiler environments and the debug test command.
+Build with `pixi run -e gnu fpm build --profile release` on Linux or macOS, or `pixi run -e flang fpm build --profile release` on Windows. The Windows command also prepares the Qt bindings. The [build reference](../reference/build.html) lists the compiler environments and shows how to use a compiler shell.

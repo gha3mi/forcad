@@ -72,7 +72,7 @@ module studio_mcp_bridge
         integer(int64) :: started=0, stamp=0, ticket=0, document_revision=-1
         integer :: units(2)=0, focus(6)=0
         logical :: selection_dependent=.false.
-        type(selection_set_t) :: selection
+        type(selection_set_t) :: selection=selection_set_t()
         character(:),allocatable :: summary,payload,project_path
     end type studio_approval
 

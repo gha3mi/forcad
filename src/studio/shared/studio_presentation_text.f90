@@ -5,8 +5,14 @@ module studio_presentation_text
 
     public :: entity_name, integer_text, number_text, without_nul
     character(*), parameter, public :: studio_product_name='ForCAD Studio'
+#ifdef __GFORTRAN__
     character(*), parameter, public :: studio_version = '&
         &FORCAD_RELEASE_VERSION'
+#else
+#define STUDIO_STRINGIFY_VALUE(x) #x
+#define STUDIO_STRINGIFY(x) STUDIO_STRINGIFY_VALUE(x)
+    character(*), parameter, public :: studio_version = STUDIO_STRINGIFY(FORCAD_RELEASE_VERSION)
+#endif
 
 contains
 

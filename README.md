@@ -30,12 +30,23 @@ ForCAD is a Fortran library for NURBS curves, surfaces, and volumes. Build geome
 
 ### Start ForCAD Studio
 
-Install Git and [Pixi](https://pixi.sh/), then run the commands below. The first launch builds Studio. [Platform prerequisites](docs/guide/how-to/install.md)
+Install Git and [Pixi](https://pixi.sh/), then clone the project. [Platform prerequisites](docs/guide/how-to/install.md)
 
 ```sh
 git clone --branch dev https://github.com/gha3mi/forcad.git
 cd forcad
-pixi run start
+```
+
+On Linux or macOS, build and launch Studio with GNU.
+
+```sh
+pixi run -e gnu fpm run --profile release
+```
+
+On Windows, run this command in an x64 developer terminal. Pixi prepares the Qt bindings automatically. For Intel, replace `flang` with `intel`.
+
+```sh
+pixi run -e flang fpm run --profile release
 ```
 
 From the home screen, open **Chess** to [inspect a multipatch model](docs/guide/tutorials/explore-studio.md).
@@ -49,7 +60,7 @@ Add ForCAD to your fpm project's `fpm.toml`.
 forcad = { git = "https://github.com/gha3mi/forcad.git", branch = "dev" }
 ```
 
-Save this program as `app/main.f90` and run `fpm run`. A tube with radii 1 and 2 and length 4 has a volume of 12π cubic units. The program prints `37.6991`.
+Save this program as `app/main.f90` and run `fpm run` in a [Qt-enabled compiler environment](docs/guide/reference/build.md). A tube with radii 1 and 2 and length 4 has a volume of 12π cubic units. The program prints `37.6991`.
 
 ```fortran
 program measure_tube
@@ -73,16 +84,16 @@ The [IGA guides](docs/guide/iga/index.md) start with a one-dimensional Poisson p
 
 ## Dependencies
 
-Pixi manages the build tools. fpm resolves the [core](fpm.toml) and [Studio](fpm-studio.toml) dependencies.
+Pixi supplies the compilers, Qt and build tools. One [fpm manifest](fpm.toml) builds the library and ForCAD Studio. Building the library also requires Qt.
 
 | Component | Dependencies |
 | --- | --- |
 | Core library | Fortran compiler, [OpenMP](https://www.openmp.org/), [forIGES](https://github.com/rweed/forIGES) for IGES exchange, [fordebug](https://github.com/gha3mi/fordebug) for diagnostics |
-| ForCAD Studio | [Qt 6](https://www.qt.io/), [qt-fortran](https://github.com/jacobwilliams/qt-fortran), a C++ compiler, pkg-config, and Python for the Qt build helper |
+| ForCAD Studio | [Qt 6](https://www.qt.io/), [qt-fortran](https://github.com/jacobwilliams/qt-fortran), a C++ compiler, pkg-config, and Python for the Windows Qt setup |
 | Optional AI Assistant | Codex CLI, OpenCode CLI, Claude Code CLI, or Ollama. See [agent roles and skills](docs/guide/assistant/roles-and-skills.md). |
 | Tests and examples | [forunittest](https://github.com/gha3mi/forunittest) with [FACE](https://github.com/szaghi/FACE) for test output. Examples use [forimage](https://github.com/gha3mi/forimage), [forcolormap](https://github.com/vmagnin/forcolormap), and [fortime](https://github.com/gha3mi/fortime). fordebug also uses fortime. |
 | Documentation and lint | [FORD](https://forddocs.readthedocs.io/) and [Fortitude](https://fortitude.readthedocs.io/) |
 
-From the checkout, `pixi run -e gnu test` runs the core tests and `pixi run docs` builds the handbook. [Compiler environments](docs/guide/reference/build.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/gha3mi/forcad/issues)
+In a compiler environment, `fpm test --profile debug` runs the core tests. From the checkout, `pixi run docs` builds the handbook. [Compiler environments](docs/guide/reference/build.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/gha3mi/forcad/issues)
 
 Copyright © 2026 Seyed Ali Ghasemi. [BSD 3-Clause License](LICENSE)

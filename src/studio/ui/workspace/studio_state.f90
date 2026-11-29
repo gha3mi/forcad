@@ -347,8 +347,9 @@ contains
 
     subroutine clear_control_dependency_preview(s)
         type(studio_t), intent(inout) :: s
+        type(control_dependency_source_t) :: empty_source
 
-        s%control_dependency_source=control_dependency_source_t()
+        s%control_dependency_source=empty_source
         s%control_dependency_preview=multipatch_control_preview_t()
     end subroutine clear_control_dependency_preview
     subroutine invalidate_canvas(self)

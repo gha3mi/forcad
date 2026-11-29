@@ -74,10 +74,11 @@ contains
     end procedure release_patch_undo
 
     module procedure release_patch_replay
+        type(studio_patch_replay) :: empty_replay
 
         call release_patch_undo(replay%edit)
         call release_history_blob(replay%after)
-        replay=studio_patch_replay()
+        replay=empty_replay
     end procedure release_patch_replay
 
     module procedure get_patch_undo_targets

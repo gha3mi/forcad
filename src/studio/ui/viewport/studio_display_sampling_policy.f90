@@ -13,7 +13,7 @@ contains
     pure function display_sampling_error(points,counts,rank) result(error)
         real(dp),intent(in) :: points(:,:)
         integer,intent(in) :: counts(3),rank
-        real(dp) :: error(3)
+        real(dp) :: error(3),side_error(2)
         integer :: size_in_points,axis,face,first,second,stride(3)
 
         error=0.0_dp
@@ -35,21 +35,13 @@ contains
             do face=1,3
                 first=mod(face,3)+1
                 second=mod(face+1,3)+1
-                call measure_volume_side(1,first,second)
-                if(counts(face)>1)call measure_volume_side(1+(counts(face)-1)*stride(face),first,second)
+                side_error=error([first,second])
+                call measure_face(points,1,counts([first,second]),stride([first,second]),side_error)
+                if(counts(face)>1)call measure_face(points,1+(counts(face)-1)*stride(face), &
+                    counts([first,second]),stride([first,second]),side_error)
+                error([first,second])=side_error
             end do
         end select
-    contains
-
-        pure subroutine measure_volume_side(start,first,second)
-            integer,intent(in) :: start,first,second
-            real(dp) :: side_error(2)
-
-            side_error=error([first,second])
-            call measure_face(points,start,counts([first,second]),stride([first,second]),side_error)
-            error([first,second])=side_error
-        end subroutine measure_volume_side
-
     end function display_sampling_error
 
     pure subroutine measure_line(points,start,count,stride,error)

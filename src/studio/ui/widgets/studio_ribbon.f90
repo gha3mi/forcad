@@ -1,6 +1,6 @@
 module studio_ribbon
     use studio_status_hints, only: set_status_hint, set_tab_status_hint, watch_status_hint, register_status_menu
-    use qt, only: QObject,QAction,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget, &
+    use qt, only: QAction,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget, &
         QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
         QToolButton_InstantPopup,Qt_AlignCenter,Qt_AlignTop,Qt_AlignRight,Qt_AlignVCenter, &
         Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon, &
@@ -52,7 +52,8 @@ module studio_ribbon
 
     abstract interface
         subroutine ribbon_action_factory(parent,text,shortcut,s,command,icon_kind,action)
-            import :: QObject, studio_t, QAction
+            use qt, only: QObject,QAction
+            import :: studio_t
             implicit none(type, external)
             class(QObject), intent(in) :: parent
             character(*), intent(in) :: text,shortcut
@@ -62,7 +63,8 @@ module studio_ribbon
         end subroutine ribbon_action_factory
 
         subroutine ribbon_menu_factory(menu,text,shortcut,s,command,icon_kind,menu_item)
-            import :: QMenu, studio_t, QAction
+            use qt, only: QMenu,QAction
+            import :: studio_t
             implicit none(type, external)
             type(QMenu), intent(inout) :: menu
             character(*), intent(in) :: text,shortcut

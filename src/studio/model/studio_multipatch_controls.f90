@@ -23,7 +23,7 @@ module studio_multipatch_controls
         integer, allocatable :: copies(:),members(:),offsets(:),map(:)
         integer(int64), allocatable :: revisions(:)
         character(:), allocatable :: message
-        type(multipatch_draft), private :: definition
+        type(multipatch_draft), private :: definition=multipatch_draft()
     end type multipatch_controls_t
 
     type :: multipatch_control_preview_t

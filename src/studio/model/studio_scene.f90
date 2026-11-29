@@ -4,7 +4,7 @@ module studio_scene
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
-    use studio_history_storage, only: history_blob,release_history_blob
+    use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
     implicit none(type, external)
     private
@@ -24,11 +24,11 @@ module studio_scene
 
     type, public :: studio_material_replay
         integer(int64) :: stamp=0
-        type(history_blob) :: payload
+        type(history_blob) :: payload=empty_history_blob
     end type studio_material_replay
 
     type, public :: studio_scene_t
-        type(scene_catalog) :: catalog(3)
+        type(scene_catalog) :: catalog(3)=scene_catalog()
         type(studio_material_replay),allocatable,private :: materials(:)
         logical :: framed=.false.
         real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp, floor=0.0_dp

@@ -3,6 +3,7 @@ module studio_assistant_worker
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QCoreApplication_applicationFilePath,QTemporaryDir,QProcess,QProcess_NotRunning, &
         QProcess_NormalExit,QThread_msleep,QApplication_processEvents,QJsonArray,QJsonObject,QJsonValue
+    use studio_assistant_process, only: set_worker_exchange,worker_stop_requested
     use studio_assistant_catalog, only: discover_assistant_catalog
     use studio_assistant_cli, only: run_assistant_cli
     use studio_assistant_events, only: assistant_events_t,append_assistant_event,append_frame,assistant_failure_hint
@@ -58,6 +59,7 @@ contains
 
         status=1
         if(.not.private_exchange(directory))return
+        call set_worker_exchange(directory)
         worker=len(role)>0
         list_only=inspect_path(directory//'/list-only',marker)
         scratch=QTemporaryDir(directory//'/worker.XXXXXX')
@@ -80,7 +82,9 @@ contains
             error='The project work folder is unavailable.'
         else if(list_only)then
             call discover_assistant_catalog(request%workspace,models,catalog,error)
-            if(len(error)==0)then
+            if(worker_stop_requested())then
+                error=''
+            else if(len(error)==0)then
                 prepared=write_text(directory//'/models',models)
                 if(prepared)prepared=write_text(directory//'/agent-catalog.json',catalog)
                 if(.not.prepared)error='Could not publish the provider catalog.'

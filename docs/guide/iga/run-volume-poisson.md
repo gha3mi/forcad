@@ -4,10 +4,10 @@ Solve Poisson’s equation on the unit cube with zero values on all six faces. T
 
 ## Run the bundled solver
 
-From the root of a ForCAD checkout, run
+From the checkout root, run the solver in a [compiler shell](../reference/build.html).
 
 ```sh
-pixi run -e gnu fpm run --example poisson_iga_solver_3d --profile release
+fpm run --example poisson_iga_solver_3d --profile release
 ```
 
 The example starts with six controls per direction and inserts knots at \(1/3\) and \(2/3\) along each axis. The resulting degree-five patch has \(3^3=27\) analysis elements and \(8^3=512\) scalar degrees of freedom before the boundary conditions are imposed.

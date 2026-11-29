@@ -9,7 +9,7 @@ contains
     module procedure commit_patch_transform
         type(patch_entry), allocatable :: candidates(:)
         type(studio_native_patch), allocatable :: members(:)
-        type(affine_transform_t), parameter :: identity=affine_transform_t()
+        type(affine_transform_t) :: identity
         character(:), allocatable :: operation
         integer :: i,variant
 

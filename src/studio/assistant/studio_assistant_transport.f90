@@ -466,7 +466,7 @@ contains
                 end do
             end if
         end if
-        call close_agent_worker(worker)
+        call close_agent_worker(worker,merge(1_c_int,0_c_int,cancelled))
     end subroutine run_worker
 
     logical function write_text(path,value) result(ok)

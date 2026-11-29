@@ -1,12 +1,26 @@
 module studio_assistant_process
-    use qt, only: QProcess,QProcessEnvironment,QProcessEnvironment_systemEnvironment
+    use qt, only: QProcess,QProcessEnvironment,QProcessEnvironment_systemEnvironment,QThread_isInterruptionRequested
     use studio_assistant_system, only: assistant_platform,platform_windows
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,resolved_file_path
     implicit none(type,external)
     private
-    public :: start_provider_process
+    public :: start_provider_process,set_worker_exchange,worker_stop_requested
+
+    character(:),allocatable :: stop_file
 
 contains
+
+    subroutine set_worker_exchange(directory)
+        character(*),intent(in) :: directory
+
+        stop_file=directory//'/stop-requested'
+    end subroutine set_worker_exchange
+
+    logical function worker_stop_requested() result(stopping)
+        stopping=QThread_isInterruptionRequested()
+        if(stopping.or..not.allocated(stop_file))return
+        inquire(file=stop_file,exist=stopping)
+    end function worker_stop_requested
 
     subroutine start_provider_process(process,program,arguments)
         type(QProcess),intent(inout) :: process

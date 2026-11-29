@@ -7,7 +7,7 @@ module studio_multipatch_collection
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project
     use studio_presentation_text, only: integer_text
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
-    use studio_history_storage, only: history_blob,release_history_blob
+    use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_multipatch_stream, only: save_group_history,load_group_history
     implicit none(type, external)
     private
@@ -23,12 +23,12 @@ module studio_multipatch_collection
     type :: multipatch_edit
         integer :: action=0,index=0
         integer(int64) :: stamp=0_int64, batch_stamp=0_int64
-        type(history_blob) :: previous
+        type(history_blob) :: previous=empty_history_blob
     end type multipatch_edit
 
     type, public :: multipatch_replay
         type(multipatch_edit), private :: edit
-        type(history_blob), private :: displaced
+        type(history_blob), private :: displaced=empty_history_blob
         type(studio_patch_replay), private :: patches
     end type multipatch_replay
 

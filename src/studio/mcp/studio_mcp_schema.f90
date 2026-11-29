@@ -453,57 +453,58 @@ module studio_mcp_schema
         '{"name":"redo","description":"Restore the latest undone edit in ForCAD Studio.","inputSchema":{"type":"object",'// &
         '"properties":{},"required":[],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
-    character(*), parameter :: catalog_json = '['// &
-        tool_inspect//','// &
-        tool_list_commands//','// &
-        tool_studio_skill//','// &
-        tool_execute//','// &
-        tool_select//','// &
-        tool_set_selection//','// &
-        tool_select_region//','// &
-        tool_inspect_patch//','// &
-        tool_inspect_assembly//','// &
-        tool_inspect_view//','// &
-        tool_set_workspace//','// &
-        tool_set_project_units//','// &
-        tool_set_camera//','// &
-        tool_set_parameter_view//','// &
-        tool_set_mesh_view//','// &
-        tool_measure//','// &
-        tool_transform_scene//','// &
-        tool_build_model//','// &
-        tool_build_curved_volume//','// &
-        tool_edit_patch//','// &
-        tool_preview_controls//','// &
-        tool_preview_refinement//','// &
-        tool_assemble//','// &
-        tool_preview_mesh//','// &
-        tool_mesh//','// &
-        tool_transform_selection//','// &
-        tool_construct//','// &
-        tool_delete//','// &
-        tool_set_material//','// &
-        tool_set_visibility//','// &
-        tool_copy_patch//','// &
-        tool_rename_patch//','// &
-        tool_set_probe//','// &
-        tool_pick_mesh_cell//','// &
-        tool_import_file//','// &
-        tool_export_file//','// &
-        tool_new_project//','// &
-        tool_save_project//','// &
-        tool_open_project//','// &
-        tool_list_project_tabs//','// &
-        tool_switch_project_tab//','// &
-        tool_close_project_tab//','// &
-        tool_undo//','// &
-        tool_redo//']'
-
 contains
 
     function studio_mcp_catalog() result(catalog)
         type(QJsonArray) :: catalog
         type(QJsonDocument) :: document
+        character(:),allocatable :: catalog_json
+
+        catalog_json='['// &
+            tool_inspect//','// &
+            tool_list_commands//','// &
+            tool_studio_skill//','// &
+            tool_execute//','// &
+            tool_select//','// &
+            tool_set_selection//','// &
+            tool_select_region//','
+        catalog_json=catalog_json//tool_inspect_patch//','// &
+            tool_inspect_assembly//','// &
+            tool_inspect_view//','// &
+            tool_set_workspace//','// &
+            tool_set_project_units//','// &
+            tool_set_camera//','// &
+            tool_set_parameter_view//','// &
+            tool_set_mesh_view//','// &
+            tool_measure//','// &
+            tool_transform_scene//','
+        catalog_json=catalog_json//tool_build_model//','// &
+            tool_build_curved_volume//','// &
+            tool_edit_patch//','// &
+            tool_preview_controls//','// &
+            tool_preview_refinement//','
+        catalog_json=catalog_json//tool_assemble//','// &
+            tool_preview_mesh//','// &
+            tool_mesh//','// &
+            tool_transform_selection//','// &
+            tool_construct//','// &
+            tool_delete//','// &
+            tool_set_material//','// &
+            tool_set_visibility//','
+        catalog_json=catalog_json//tool_copy_patch//','// &
+            tool_rename_patch//','// &
+            tool_set_probe//','// &
+            tool_pick_mesh_cell//','// &
+            tool_import_file//','// &
+            tool_export_file//','
+        catalog_json=catalog_json//tool_new_project//','// &
+            tool_save_project//','// &
+            tool_open_project//','// &
+            tool_list_project_tabs//','// &
+            tool_switch_project_tab//','// &
+            tool_close_project_tab//','// &
+            tool_undo//','// &
+            tool_redo//']'
 
         document=QJsonDocument_fromJson(catalog_json)
         catalog=document%array()

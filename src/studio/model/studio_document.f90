@@ -13,7 +13,7 @@ module studio_document
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
-    use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
+    use studio_history_storage, only: empty_history_blob,history_blob,create_history_blob,open_history_blob,release_history_blob
     use studio_units, only: unitless
     use studio_platform_files, only: last_path_separator
     implicit none(type, external)
@@ -24,7 +24,7 @@ module studio_document
         integer :: selection=0
         logical :: mesh_only=.false.
         integer, allocatable :: prior_ids(:),published_ids(:)
-        type(history_blob) :: payload
+        type(history_blob) :: payload=empty_history_blob
     end type studio_mesh_edit
 
     type, public :: studio_mesh_restore
@@ -40,7 +40,7 @@ module studio_document
 
     type :: studio_properties_edit
         integer(int64) :: stamp=0
-        type(history_blob) :: payload
+        type(history_blob) :: payload=empty_history_blob
         character(:), allocatable :: operation
     end type studio_properties_edit
 
@@ -48,14 +48,14 @@ module studio_document
         type(studio_merge_edit) :: edit
         type(studio_patch_replay) :: patches
         type(studio_mesh_edit) :: meshes
-        type(history_blob) :: groups
+        type(history_blob) :: groups=empty_history_blob
     end type studio_merge_replay
 
     type :: studio_deletion_edit
         integer(int64) :: stamp=0_int64,patch_stamp=0_int64
         integer, allocatable :: groups(:)
-        type(history_blob) :: definitions
-        type(studio_mesh_edit) :: meshes
+        type(history_blob) :: definitions=empty_history_blob
+        type(studio_mesh_edit) :: meshes=studio_mesh_edit()
         logical :: mesh_only=.false.
     end type studio_deletion_edit
 
@@ -87,7 +87,7 @@ module studio_document
         type(studio_merge_replay) :: merge
         type(studio_deletion_replay) :: deletion
         type(studio_properties_edit) :: properties
-        type(history_blob) :: appearance
+        type(history_blob) :: appearance=empty_history_blob
         type(studio_redo_entry_t), allocatable :: next
         integer(int64) :: undo_stamp=0
         integer :: source=0

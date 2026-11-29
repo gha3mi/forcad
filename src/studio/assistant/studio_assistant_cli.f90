@@ -2,10 +2,10 @@ module studio_assistant_cli
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QProcess,QProcess_NotRunning,QProcess_NormalExit,QProcessEnvironment,QProcessEnvironment_systemEnvironment, &
         QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray,QJsonValue,QJsonValue_Array,QJsonValue_String, &
-        QSaveFile,QThread_isInterruptionRequested,QUrl_fromLocalFile
+        QSaveFile,QUrl_fromLocalFile
     use studio_assistant_events, only: assistant_events_t,relay_assistant_event,clip_assistant_text,clean_assistant_text, &
         assistant_failure_hint
-    use studio_assistant_process, only: start_provider_process
+    use studio_assistant_process, only: start_provider_process,worker_stop_requested
     use studio_assistant_transport, only: read_text,write_text,valid_provider_session
     use studio_chat_attachment, only: studio_attachment
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file
@@ -113,7 +113,7 @@ contains
             end if
         end if
         call capture_failure_hint(process,events)
-        if(.not.completed.or.events%failed.or.provider_stopping(events))then
+        if(.not.completed.or.events%failed.or.worker_stop_requested())then
             if(len(error)==0.and.allocated(events%failure_hint))error=provider//' · '//events%failure_hint
             if(len(error)==0)then
                 if(process%state()==QProcess_NotRunning.and.process%exitStatus()==QProcess_NormalExit)then
@@ -437,7 +437,7 @@ contains
             call acp_call(process,2,'session/load',params,45,worker,events,permission_index,reply,error)
             id=reply%stringValue('sessionId')
             if(len(id)==0)id=saved_session
-            if(len(error)>0.and..not.provider_stopping(events))then
+            if(len(error)>0.and..not.worker_stop_requested())then
                 error=resume_failure('OpenCode',error)
             end if
         else
@@ -446,7 +446,7 @@ contains
         end if
         call params%delete()
         if(len(error)==0)call capture_provider_session('OpenCode',events,worker,id,saved_session,error)
-        if(len(error)>0.or.provider_stopping(events))then
+        if(len(error)>0.or.worker_stop_requested())then
             call reply%delete()
             return
         end if
@@ -482,7 +482,7 @@ contains
             end if
         end if
         call reply%delete()
-        if(provider_stopping(events))return
+        if(worker_stop_requested())return
 
         content=text_prompt(prompt)
         if(.not.reference_only)call add_opencode_attachments(content,attachments)
@@ -494,7 +494,7 @@ contains
         call params%delete()
         stop=reply%stringValue('stopReason')
         call reply%delete()
-        if(provider_stopping(events))call cancel_opencode_prompt(process,id)
+        if(worker_stop_requested())call cancel_opencode_prompt(process,id)
         if(len(error)>0)return
 
         select case(stop)
@@ -569,7 +569,7 @@ contains
 
         call system_clock(start,ticks)
         do
-            if(provider_stopping(events))exit
+            if(worker_stop_requested())exit
             call system_clock(now)
             if(now-start>=2*ticks)exit
             if(.not.process%canReadLine())then
@@ -633,7 +633,7 @@ contains
         end if
         call system_clock(start,ticks)
         do
-            interrupted=provider_stopping(events)
+            interrupted=worker_stop_requested()
             if(interrupted)then
                 if(method/='session/new'.or..not.process%canReadLine())exit
             end if
@@ -862,7 +862,7 @@ contains
         prefix=trim(id)//lf
         if(.not.write_private_file(permission,prefix//description//lf))return
         do while(process%state()/=QProcess_NotRunning)
-            if(provider_stopping(events))exit
+            if(worker_stop_requested())exit
             open(newunit=unit,file=decision,status='old',access='stream',form='unformatted',iostat=status)
             if(status==0)then
                 inquire(unit=unit,size=bytes,iostat=status)
@@ -968,7 +968,7 @@ contains
         completed=.false.
         session_confirmed=.false.
         do
-            interrupted=provider_stopping(events)
+            interrupted=worker_stop_requested()
             if(events%failed)exit
             if(interrupted)then
                 if(session_confirmed.or..not.process%canReadLine())return
@@ -1052,14 +1052,6 @@ contains
         if(len(detail)>0)error=error//' '//detail
         error=error//' Verify that the session is available in this working folder, or start a new conversation.'
     end function resume_failure
-
-    logical function provider_stopping(events) result(stopping)
-        type(assistant_events_t),intent(in) :: events
-
-        stopping=QThread_isInterruptionRequested()
-        if(stopping.or..not.allocated(events%exchange))return
-        inquire(file=events%exchange//'/stop-requested',exist=stopping)
-    end function provider_stopping
 
     subroutine capture_failure_hint(process,events)
         type(QProcess),intent(inout) :: process
