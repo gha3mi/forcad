@@ -88,7 +88,7 @@ dependencies.python = ">=3.11"
 activation.env.FPM_FC = "ifx"
 activation.env.FPM_CC = "icx-cc"
 activation.env.FPM_CXX = "icpx"
-activation.env.FPM_FFLAGS = '-I""%CONDA_PREFIX%/opt/compiler/include/intel64""'
+activation.env.INCLUDE = "%CONDA_PREFIX%/opt/compiler/include/intel64;%INCLUDE%"
 activation.env.FPM_CXXFLAGS = "-DQTF_EXTERNAL_SHIM"
 activation.env.FPM_LDFLAGS = '""%CONDA_PREFIX%/build/qtf/qtf.lib""'
 activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
