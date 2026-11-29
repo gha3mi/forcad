@@ -40,9 +40,34 @@ jobs:
         with:
           environments: ${{ matrix.compiler }}
 
+      - name: Diagnose the Windows ifx frontend
+        if: runner.os == 'Windows' && matrix.compiler == 'intel'
+        shell: pwsh
+        run: |
+          $src = Get-Content -Raw src/studio/model/studio_units.f90
+          New-Item -Type Directory -Force build/probe | Out-Null
+          $variants = [ordered]@{
+            original = $src
+            labels = $src -replace '(?ms)^    character\(20\), parameter :: unit_labels.*?\]', '    character(20), parameter :: unit_labels(0:5)="unit"'
+            scales = $src -replace '(?m)^    real\(c_double\), parameter :: metres_per_unit.*$', '    real(c_double), parameter :: metres_per_unit(1:5)=1.0_c_double'
+            symbols = $src -replace '(?m)^    character\(2\), parameter :: symbols.*$', '    character(2), parameter :: symbols(0:5)="mm"'
+            declarations = ($src -split '(?m)^contains')[0] -replace '(?m)^    public :: valid_unit_id.*$', ''
+          }
+          $variants.declarations += "`nend module studio_units"
+          foreach ($v in $variants.GetEnumerator()) {
+            $file = "build/probe/$($v.Key).f90"
+            Set-Content $file $v.Value
+            foreach ($flags in @('/Od','/debug:full','/check:bounds','/Qopenmp','/O3','/Od /debug:full /check:bounds /traceback /fp:precise /Qopenmp /fpp')) {
+              $arguments = $flags.Split(' ')
+              pixi run -e intel ifx /nologo /c @arguments /module:build/probe $file
+              Write-Host "Probe $($v.Key) $flags -> $LASTEXITCODE"
+            }
+          }
+          exit 0
+
       - name: Test debug and release
         run: |
-          pixi run -e "$COMPILER" fpm test --profile debug
+          pixi run -e "$COMPILER" fpm test --profile debug --verbose
           pixi run -e "$COMPILER" fpm test --profile release
 
       - name: Capture Studio Home, Chess and Head
