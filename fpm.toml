@@ -53,7 +53,7 @@ windows.build.link = ["advapi32", "bcrypt"]
 
 [features.release]
 gfortran.linux.flags = "-O3 -ffree-line-length-none"
-gfortran.macos.flags = "-O3 -ffree-line-length-none"
+gfortran.macos.flags = "-O3 -ffp-contract=off -ffree-line-length-none"
 gfortran.windows.flags = "-O3 -ffree-line-length-none"
 
 ifx.linux.flags = "-O3 -fp-model precise -ipo"
