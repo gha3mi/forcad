@@ -42,26 +42,8 @@ jobs:
 
       - name: Test debug and release
         run: |
-          pixi run -e "$COMPILER" fpm test --profile debug --verbose
+          pixi run -e "$COMPILER" fpm test --profile debug
           pixi run -e "$COMPILER" fpm test --profile release
-
-      - name: Trace the Windows ifx invocation
-        if: failure() && runner.os == 'Windows' && matrix.compiler == 'intel'
-        shell: pwsh
-        run: |
-          $src = '.\.\src\studio\model\studio_units.f90'
-          $mods = 'build\ifx_probe'
-          New-Item -Type Directory -Force $mods | Out-Null
-          $withFlags = @('/Od','/debug:full','/check:bounds','/traceback','/fp:precise','/Qopenmp','/Qopenmp','/fpp','/free','/DFORCAD_RELEASE_VERSION=0.16.1')
-          $inc = "-I$PWD/.pixi/envs/intel/opt/compiler/include/intel64"
-          $extra = @($inc,'-Ibuild\dependencies\forIGES\include',"/module:$mods","-I$mods",'-o',"$mods\src_studio_model_studio_units.f90.o")
-          $cases = [ordered]@{basic=@(); full=$withFlags; all=$withFlags+$extra; inc=@($inc); output=$extra; free=@('/free'); macro=@('/fpp','/DFORCAD_RELEASE_VERSION=0.16.1')}
-          foreach ($case in $cases.GetEnumerator()) {
-            $flags = $case.Value
-            pixi run -e intel ifx -c $src @flags
-            Write-Host "Invocation $($case.Key) -> $LASTEXITCODE"
-          }
-          exit 0
 
       - name: Capture Studio Home, Chess and Head
         env:
