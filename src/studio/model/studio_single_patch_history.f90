@@ -203,7 +203,7 @@ contains
         integer :: count,i,unit,status,closed
         logical :: names_only
 
-        stored=patch_edit_metadata(edit)
+        call copy_patch_edit_metadata(edit,stored)
         names_only=edit%operation=='rename'
         count=0
         if(edit%previous%patch_id>0)then
@@ -238,19 +238,24 @@ contains
         end if
     end procedure prepare_patch_undo
 
-    function patch_edit_metadata(edit) result(stored)
+    subroutine copy_patch_edit_metadata(edit,stored)
         type(patch_edit), intent(in) :: edit
-        type(patch_edit) :: stored
+        type(patch_edit), intent(out) :: stored
 
-        stored=patch_edit(kind=edit%kind,axis=edit%axis,created_patch_id=edit%created_patch_id, &
-            previous_selection=edit%previous_selection,multipatch_id=edit%multipatch_id, &
-            operation=edit%operation,batch_counts=edit%batch_counts,batch_selection=edit%batch_selection)
-    end function patch_edit_metadata
+        stored%kind=edit%kind
+        stored%axis=edit%axis
+        stored%created_patch_id=edit%created_patch_id
+        stored%previous_selection=edit%previous_selection
+        stored%multipatch_id=edit%multipatch_id
+        stored%operation=edit%operation
+        stored%batch_counts=edit%batch_counts
+        stored%batch_selection=edit%batch_selection
+    end subroutine copy_patch_edit_metadata
 
     module procedure prepare_patch_set_undo
         integer :: status
 
-        stored=patch_edit_metadata(edit)
+        call copy_patch_edit_metadata(edit,stored)
         stored%targets=targets
         call write_current_state(catalog,targets,.false.,stored%before,status)
         error=''
@@ -260,7 +265,7 @@ contains
     module procedure prepare_patch_snapshot_undo
         integer :: i,status,unit,closed
 
-        stored=patch_edit_metadata(edit)
+        call copy_patch_edit_metadata(edit,stored)
         stored%targets=targets
         error='Could not save geometry Undo data.'
         call create_history_blob(stored%before,unit,status,patch_history_project(catalog))
