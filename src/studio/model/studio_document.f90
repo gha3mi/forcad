@@ -596,7 +596,7 @@ contains
         end if
         call redo_single_patch(replay%patches,message,document%patches)
         if(len(message)>0)return
-        if(allocated(definitions))call append_multipatch_definitions(document%multipatches,definitions,document%patches)
+        if(allocated(definitions))call append_multipatch_definitions(document%multipatches,definitions,document%patches,document%meshes)
         if(allocated(replay%meshes%prior_ids))call apply_document_mesh_edit(document,staged)
         call append_merge_edit(document,replay%edit)
         message=replay%edit%operation//' redone'
@@ -705,7 +705,7 @@ contains
             call undo_single_patch(rank,message,catalog=document%patches,replay=replay%patches)
             if(len(message)>0.or.rank==0)return
         end if
-        if(allocated(definitions))call insert_multipatch_definitions(document%multipatches,edit%groups,definitions,document%patches)
+        if(allocated(definitions))call insert_multipatch_definitions(document%multipatches,edit%groups,definitions,document%patches,document%meshes)
         if(allocated(edit%meshes%prior_ids))call apply_document_mesh_edit(document,staged)
         document%deletion_history=document%deletion_history(:n-1)
         replay%edit=edit
@@ -1070,7 +1070,7 @@ contains
         valid=.false.
         if(id<1.or.id>document_mesh_count(document))return
         associate(mesh=>document%meshes(id))
-            if(.not.allocated(mesh%parts))return
+            if(.not.allocated(mesh%parts).or..not.mesh%joins_current)return
             if(mesh%group>0)then
                 group=document_mesh_source_group(document,id)
                 if(group==0)return

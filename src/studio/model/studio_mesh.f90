@@ -16,6 +16,7 @@ module studio_mesh
         integer(int64) :: construction_stamp=0_int64,content_revision=0_int64
         real(rk) :: target_size=0.0_rk
         logical :: visible=.true., per_patch_sizing=.false., synchronize=.true.
+        logical :: joins_current=.true.
         character(:), allocatable :: name, source_group
         type(studio_mesh_part), allocatable :: parts(:)
         real(rk), allocatable :: connected_points(:,:)
@@ -68,6 +69,7 @@ contains
         destination%nodes=source%nodes
         destination%elements=source%elements
         destination%visible=source%visible
+        destination%joins_current=source%joins_current
         destination%per_patch_sizing=source%per_patch_sizing
         destination%construction_stamp=source%construction_stamp
         destination%content_revision=source%content_revision

@@ -40,7 +40,7 @@ contains
         integer :: labels(2)
 
         labels=merge(1,0,[allocated(mesh%name),allocated(mesh%source_group)])
-        write(unit,iostat=status)mesh%construction_stamp,mesh%content_revision,mesh%nodes,mesh%elements,labels
+        write(unit,iostat=status)mesh%construction_stamp,mesh%content_revision,mesh%nodes,mesh%elements,labels,mesh%joins_current
         if(status/=0)return
         call write_mesh(unit,mesh,status=status,labels=labels)
     end subroutine write_session_mesh
@@ -140,8 +140,9 @@ contains
         integer, intent(out) :: status
         integer(int64) :: construction_stamp,content_revision
         integer :: nodes,elements,labels(2)
+        logical :: joins_current
 
-        read(unit,iostat=status)construction_stamp,content_revision,nodes,elements,labels
+        read(unit,iostat=status)construction_stamp,content_revision,nodes,elements,labels,joins_current
         if(status/=0)return
         status=1
         if(any(labels<0).or.any(labels>1))return
@@ -151,6 +152,7 @@ contains
         mesh%content_revision=content_revision
         mesh%nodes=nodes
         mesh%elements=elements
+        mesh%joins_current=joins_current
     end subroutine read_session_mesh
 
     subroutine read_mesh(unit,catalog,mesh,status,labels)

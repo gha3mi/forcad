@@ -6,6 +6,7 @@ module studio_multipatch_collection
         studio_native_patch, publish_native_patches, single_patch_undo_stamp, undo_single_patch, studio_patch_catalog, &
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project
     use studio_presentation_text, only: integer_text
+    use studio_forcad, only: joined_cells_match
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_multipatch_stream, only: save_group_history,load_group_history
@@ -117,7 +118,8 @@ contains
         call move_alloc(source%history,destination%history)
     end subroutine move_multipatch_collection
 
-    subroutine restore_multipatch_definitions(collection,definitions,catalog)
+    subroutine restore_multipatch_definitions(collection,definitions,catalog,meshes)
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         type(multipatch_collection), intent(out) :: collection
         type(multipatch_draft), intent(in) :: definitions(:)
         type(studio_patch_catalog), intent(in), optional :: catalog
@@ -127,6 +129,7 @@ contains
         do i=1,size(definitions)
             collection%groups(i)%definition=definitions(i)
             call update_entry(collection%groups(i),.true.,catalog)
+            call refresh_mesh_links(collection%groups(i)%definition,meshes)
         end do
     end subroutine restore_multipatch_definitions
 
@@ -291,7 +294,7 @@ contains
         if(id==0)then
             id=count_multipatches(collection)+1
             edit%action=created
-            call insert_group(collection,id,entry)
+            call insert_group(collection,id,entry,meshes)
         else
             edit%action=revised
             if(.not.save_group_history([collection%groups(id)%definition],edit%previous,patch_history_project(catalog)))then
@@ -418,7 +421,7 @@ contains
             message='Multipatch changes undone'
             selection=id
         case(removed)
-            call insert_group(collection,id,restored)
+            call insert_group(collection,id,restored,meshes)
             message='Multipatch restored'
             selection=id
         case default
@@ -461,7 +464,7 @@ contains
         select case(replay%edit%action)
         case(created)
             call update_entry(restored,.true.,catalog)
-            call insert_group(collection,id,restored)
+            call insert_group(collection,id,restored,meshes)
         case(revised)
             call update_entry(restored,.true.,catalog)
             call replace_group(restored,collection%groups(id),meshes)
@@ -500,16 +503,34 @@ contains
     subroutine replace_group(replacement,current,meshes)
         type(multipatch_entry), intent(inout) :: replacement,current
         type(studio_mesh_t), intent(inout), optional :: meshes(:)
-        integer :: i
 
-        if(present(meshes).and.current%definition%name/=replacement%definition%name)then
-            do i=1,size(meshes)
-                if(.not.allocated(meshes(i)%source_group))cycle
-                if(meshes(i)%source_group==current%definition%name)meshes(i)%source_group=replacement%definition%name
-            end do
-        end if
+        call refresh_mesh_links(replacement%definition,meshes,current%definition%name)
         call move_group(replacement,current)
     end subroutine replace_group
+
+    subroutine refresh_mesh_links(definition,meshes,previous_name)
+        type(multipatch_draft), intent(in) :: definition
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
+        character(*), intent(in), optional :: previous_name
+        integer :: i
+
+        if(.not.present(meshes))return
+        do i=1,size(meshes)
+            associate(mesh=>meshes(i))
+                if(.not.allocated(mesh%source_group))cycle
+                if(present(previous_name))then
+                    if(mesh%source_group==previous_name)mesh%source_group=definition%name
+                end if
+                if(mesh%source_group/=definition%name.or..not.allocated(mesh%connected_cells))cycle
+                mesh%joins_current=.false.
+                if(.not.allocated(definition%joins).or..not.allocated(mesh%parts))cycle
+                if(size(definition%joins)==0.or.definition%kind/=3)cycle
+                if(size(definition%members)/=size(mesh%parts))cycle
+                if(any(definition%members/=mesh%parts%variant))cycle
+                mesh%joins_current=joined_cells_match(mesh%parts,definition%joins,mesh%connected_cells)
+            end associate
+        end do
+    end subroutine refresh_mesh_links
 
     subroutine move_group(source,destination)
         type(multipatch_entry), intent(inout) :: source
@@ -524,7 +545,8 @@ contains
         call move_alloc(source%revisions,destination%revisions)
     end subroutine move_group
 
-    subroutine insert_group(collection,id,entry)
+    subroutine insert_group(collection,id,entry,meshes)
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         type(multipatch_collection), intent(inout) :: collection
         integer, intent(in) :: id
         type(multipatch_entry), intent(inout) :: entry
@@ -536,6 +558,7 @@ contains
         do i=1,id-1
             call move_group(collection%groups(i),resized(i))
         end do
+        call refresh_mesh_links(entry%definition,meshes)
         call move_group(entry,resized(id))
         do i=id,n
             call move_group(collection%groups(i),resized(i+1))
@@ -574,7 +597,8 @@ contains
         call move_alloc(retained,collection%groups)
     end subroutine truncate_multipatches
 
-    subroutine append_multipatch_definitions(collection,definitions,catalog)
+    subroutine append_multipatch_definitions(collection,definitions,catalog,meshes)
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         type(multipatch_collection), intent(inout) :: collection
         type(multipatch_draft), intent(in) :: definitions(:)
         type(studio_patch_catalog), intent(in), optional :: catalog
@@ -590,6 +614,7 @@ contains
         do i=1,size(definitions)
             groups(n+i)%definition=definitions(i)
             call update_entry(groups(n+i),.true.,catalog)
+            call refresh_mesh_links(groups(n+i)%definition,meshes)
         end do
         call move_alloc(groups,collection%groups)
     end subroutine append_multipatch_definitions
@@ -615,7 +640,8 @@ contains
         call move_alloc(retained,collection%groups)
     end subroutine erase_multipatch_definitions
 
-    subroutine insert_multipatch_definitions(collection,positions,definitions,catalog)
+    subroutine insert_multipatch_definitions(collection,positions,definitions,catalog,meshes)
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         type(multipatch_collection), intent(inout) :: collection
         integer, intent(in) :: positions(:)
         type(multipatch_draft), intent(in) :: definitions(:)
@@ -633,6 +659,7 @@ contains
             target=positions(i)
             restored(target)%definition=definitions(i)
             call update_entry(restored(target),.true.,catalog)
+            call refresh_mesh_links(restored(target)%definition,meshes)
         end do
         source=0
         do target=1,size_after

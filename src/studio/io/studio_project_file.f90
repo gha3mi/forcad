@@ -238,9 +238,9 @@ contains
         end if
         call install_studio_patch_catalog(staged,catalog=catalog)
         if(allocated(stored_meshes))call rebind_project_meshes(stored_meshes,catalog)
-        if(present(meshes))call move_alloc(stored_meshes,meshes)
         call clear_multipatch_history(collection)
-        call restore_multipatch_definitions(collection,definitions,catalog=catalog)
+        call restore_multipatch_definitions(collection,definitions,catalog=catalog,meshes=stored_meshes)
+        if(present(meshes))call move_alloc(stored_meshes,meshes)
         do kind=1,size(replacement%catalog)
             do variant=1,size(replacement%catalog(kind)%entries)
                 associate(entry=>replacement%catalog(kind)%entries(variant))

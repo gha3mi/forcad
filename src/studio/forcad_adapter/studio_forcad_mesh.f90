@@ -11,6 +11,8 @@ module studio_forcad_mesh
     public :: forcad_mesh_samples, sample_forcad_patch, sample_forcad_assembly
     public :: volume_assembly_size, check_forcad_mesh_joins, join_forcad_volume_mesh, estimate_forcad_mesh_samples
 
+    public :: joined_cells_match
+
     type :: forcad_mesh_samples
         integer :: variant=0, samples(3)=1
         integer(int64) :: revision=0_int64
@@ -242,11 +244,71 @@ contains
         character(:),allocatable,intent(out) :: error
         integer,allocatable,intent(out) :: connected_cells(:,:)
         real(rk),allocatable,intent(out) :: connected_points(:,:)
-        integer,allocatable :: parent(:),node_map(:),face_a(:),face_b(:),cells(:,:)
+        integer,allocatable :: node_map(:),cells(:,:)
         integer :: node_offsets(0:size(parts)),cell_offsets(0:size(parts))
         real(rk),allocatable :: points(:,:)
-        integer :: sample_nodes,part_cells,part,i,j,join,a,b
-        integer :: offset_node,offset_cell,local,used(8),filled,global
+        integer :: part,i,j,offset_node,offset_cell,local,used(8),filled,global
+
+        call volume_mesh_node_map(part_ids,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.true.)
+        if(len(error)>0)return
+        allocate(points(maxval(node_map),3),cells(cell_offsets(size(parts)),8))
+        filled=0
+        do part=1,size(parts)
+            offset_node=node_offsets(part-1)
+            offset_cell=cell_offsets(part-1)
+            associate(item=>parts(part))
+                do local=1,size(item%points,1)
+                    global=node_map(offset_node+local)
+                    if(global<=filled)cycle
+                    points(global,:)=item%points(local,:)
+                    filled=global
+                end do
+                error='A joined hexahedron has repeated node indices.'
+                do i=1,size(item%cells,1)
+                    used=node_map(offset_node+item%cells(i,:))
+                    do j=2,8
+                        if(any(used(:j-1)==used(j)))return
+                    end do
+                    cells(offset_cell+i,:)=used
+                end do
+            end associate
+        end do
+        call move_alloc(points,connected_points)
+        call move_alloc(cells,connected_cells)
+        error=''
+    end subroutine join_forcad_volume_mesh
+
+    logical function joined_cells_match(parts,joins,cells) result(matches)
+        type(forcad_mesh_samples),intent(in) :: parts(:)
+        type(multipatch_join),intent(in) :: joins(:)
+        integer,intent(in) :: cells(:,:)
+        integer :: node_offsets(0:size(parts)),cell_offsets(0:size(parts)),part,corner
+        integer,allocatable :: node_map(:)
+        character(:),allocatable :: error
+
+        matches=.false.
+        call volume_mesh_node_map(parts%variant,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.false.)
+        if(len(error)>0)return
+        if(any(shape(cells)/=[cell_offsets(size(parts)),8]))return
+        do part=1,size(parts)
+            do corner=1,8
+                if(any(cells(cell_offsets(part-1)+1:cell_offsets(part),corner)/= &
+                    node_map(node_offsets(part-1)+parts(part)%cells(:,corner))))return
+            end do
+        end do
+        matches=.true.
+    end function joined_cells_match
+
+    subroutine volume_mesh_node_map(part_ids,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions)
+        logical,intent(in) :: check_positions
+        integer,intent(in) :: part_ids(:)
+        type(forcad_mesh_samples),intent(in) :: parts(:)
+        type(multipatch_join),intent(in) :: joins(:)
+        integer,intent(out) :: node_offsets(0:),cell_offsets(0:)
+        integer,allocatable,intent(out) :: node_map(:)
+        character(:),allocatable,intent(out) :: error
+        integer,allocatable :: parent(:),face_a(:),face_b(:)
+        integer :: sample_nodes,part_cells,part,i,join,a,b
         real(rk) :: scale,delta
 
         call check_forcad_mesh_joins(reshape([(parts(part)%samples,part=1,size(parts))],[3,size(parts)]),part_ids,joins,error)
@@ -275,42 +337,19 @@ contains
                 b=findloc(part_ids,seam%patch_b,dim=1)
                 call boundary_index(parts(a)%samples,seam%side_a,.false.,.false.,[.false.,.false.],face_a)
                 call boundary_index(parts(b)%samples,seam%side_b,seam%reverse,seam%swap,seam%flip,face_b)
-                error='ForCAD mesh samples do not coincide across a planned join.'
-                scale=max(maxval(abs(parts(a)%points)),maxval(abs(parts(b)%points)),tiny(1.0_rk))
-                delta=maxval(abs(parts(a)%points(face_a,:)-parts(b)%points(face_b,:)))
-                if(delta>512.0_rk*epsilon(1.0_rk)*scale)return
+                if(check_positions)then
+                    error='ForCAD mesh samples do not coincide across a planned join.'
+                    scale=max(maxval(abs(parts(a)%points)),maxval(abs(parts(b)%points)),tiny(1.0_rk))
+                    delta=maxval(abs(parts(a)%points(face_a,:)-parts(b)%points(face_b,:)))
+                    if(delta>512.0_rk*epsilon(1.0_rk)*scale)return
+                end if
                 do i=1,size(face_a)
                     call disjoint_set_union(parent,node_offsets(a-1)+face_a(i),node_offsets(b-1)+face_b(i))
                 end do
             end associate
         end do
         call disjoint_set_map(parent,node_map)
-
-        allocate(points(maxval(node_map),3),cells(cell_offsets(size(parts)),8))
-        filled=0
-        do part=1,size(parts)
-            offset_node=node_offsets(part-1)
-            offset_cell=cell_offsets(part-1)
-            associate(item=>parts(part))
-                do local=1,size(item%points,1)
-                    global=node_map(offset_node+local)
-                    if(global<=filled)cycle
-                    points(global,:)=item%points(local,:)
-                    filled=global
-                end do
-                error='A joined hexahedron has repeated node indices.'
-                do i=1,size(item%cells,1)
-                    used=node_map(offset_node+item%cells(i,:))
-                    do j=2,8
-                        if(any(used(:j-1)==used(j)))return
-                    end do
-                    cells(offset_cell+i,:)=used
-                end do
-            end associate
-        end do
-        call move_alloc(points,connected_points)
-        call move_alloc(cells,connected_cells)
         error=''
-    end subroutine join_forcad_volume_mesh
+    end subroutine volume_mesh_node_map
 
 end module studio_forcad_mesh

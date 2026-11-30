@@ -71,6 +71,22 @@ program assembly_edits
 
     call mesh_group(first)
     call mesh_group(second)
+    if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
+    deallocate(assembly%joins)
+    call save_group(first,'First')
+    if (document_mesh_valid(document,1)) error stop 'Removed join must invalidate the welded mesh'
+    if (.not.document_mesh_valid(document,2)) error stop 'Unedited assembly mesh must remain current'
+    call save_project_document(document,path,error)
+    call check_error()
+    call open_project_document(reopened,path,error)
+    call check_error()
+    if (document_mesh_valid(reopened,1)) error stop 'Reopening must preserve stale connectivity'
+    call undo_document_edit(document,undone)
+    if (.not.undone%changed.or..not.document_mesh_valid(document,1)) error stop 'Undo must restore the welded interface'
+    if (.not.redo_document_edit(document)) error stop 'Redo join removal'
+    if (document_mesh_valid(document,1)) error stop 'Redo must invalidate the conforming mesh'
+    call undo_document_edit(document,undone)
+    assembly%joins = document%multipatches%groups(first)%definition%joins
     call save_group(first,'Renamed')
     call check_source(document,1,first,'Renamed')
     call check_source(document,2,second,'Second')
@@ -89,10 +105,42 @@ program assembly_edits
     call generate_document_mesh(reopened,source,[3,3,3],.true.,1,.false.,publication,error)
     call check_error()
     if (.not.publication%remeshed.or.size(reopened%meshes)/=2) error stop 'Remesh must replace only the renamed assembly mesh'
+    call check_partial_join_edit()
     call finish_history_storage()
     call folder%delete()
 
 contains
+
+    subroutine check_partial_join_edit()
+        type(multipatch_join) :: joins(2)
+        integer :: third
+
+        call commit_single_patch_split(kind,1,0.75_rk,third,error,catalog=document%patches,patch_id=right)
+        call check_error()
+        joins = [multipatch_join(patch_a=left,side_a=2,patch_b=right,side_b=1), &
+                 multipatch_join(patch_a=right,side_a=2,patch_b=third,side_b=1)]
+        assembly%members = [left,right,third]
+        assembly%joins = joins
+        call save_group(first,'Renamed')
+        call mesh_group(first)
+        assembly%joins = joins(2:1:-1)
+        call save_group(first,'Renamed')
+        if (.not.document_mesh_valid(document,1)) error stop 'Reordering joins must preserve the same connectivity'
+        assembly%joins = joins(1:1)
+        call save_group(first,'Renamed')
+        if (document_mesh_valid(document,1)) error stop 'Removing one of two joins must invalidate the welded mesh'
+        call mesh_group(first)
+        if (.not.document_mesh_valid(document,1)) error stop 'Remeshing must use the remaining join'
+        assembly%joins = joins(2:2)
+        call save_group(first,'Renamed')
+        if (document_mesh_valid(document,1)) error stop 'Moving the welded interface must invalidate the mesh'
+        call undo_document_edit(document,undone)
+        if (.not.document_mesh_valid(document,1)) error stop 'Undo must restore the matching single join'
+        call undo_document_edit(document,undone)
+        if (document_mesh_valid(document,1)) error stop 'Undo remesh must restore the stale two-join mesh'
+        call undo_document_edit(document,undone)
+        if (.not.document_mesh_valid(document,1)) error stop 'Undo join removal must restore the two-join mesh'
+    end subroutine check_partial_join_edit
 
     subroutine save_group(id,name)
         integer, intent(inout) :: id
