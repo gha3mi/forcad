@@ -1059,7 +1059,7 @@ contains
     module procedure run_patch_mesh_dialog
         type(mesh_source_t) :: source,current
         type(mesh_sizing_t) :: settings
-        character(:), allocatable :: labels(:),operation
+        character(:), allocatable :: labels(:),operation,patch_name
         integer :: group,i,rank,label_width
         integer(int64) :: mesh_generation
         integer(int64), allocatable :: preview_revisions(:)
@@ -1091,9 +1091,8 @@ contains
         preview_revisions=mesh_source_revisions(s,source)
         label_width=1
         do i=1,size(source%members)
-            associate(name=>s%document%patches%patch_name(rank,source%members(i)))
-                label_width=max(label_width,len(name))
-            end associate
+            patch_name=s%document%patches%patch_name(rank,source%members(i))
+            label_width=max(label_width,len(patch_name))
         end do
         allocate(character(label_width) :: labels(size(source%members)))
         do i=1,size(source%members)
