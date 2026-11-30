@@ -240,7 +240,7 @@ contains
             end do
         end do
         call store_patch_template(previous,owner)
-        call record_undo(patch_edit(kind=kind,operation='rename',previous=previous),owner,error)
+        call record_undo(patch_edit(kind=kind,operation='rename'),owner,error,previous)
         if(len(error)>0)return
         owner%catalogs(kind)%entries(variant)%name=proposed
         error=''
@@ -255,7 +255,7 @@ contains
         error='The patch is no longer available.'
         owner=>edit_catalog(catalog)
         if(.not.read_catalog_patch(kind,variant,previous,owner))return
-        call record_undo(patch_edit(kind=kind,operation='patch removal',previous=previous),owner,error)
+        call record_undo(patch_edit(kind=kind,operation='patch removal'),owner,error,previous)
         if(len(error)>0)return
         ! Keep patch IDs stable for scene entries, multipatches and earlier edits.
         owner%catalogs(kind)%entries(variant)=patch_entry(patch_id=variant,removed=.true.)

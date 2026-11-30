@@ -529,17 +529,17 @@ contains
         right%name=available_patch_name(source%name//suffix,resized(:0),owner)
         call advance_patch_revision(right)
         resized(variant)=right
-        if(split)then
-            allocate(edit%previous_set(1))
-            edit%previous_set(1)=source
-            call advance_patch_revision(left)
-            resized(source%patch_id)=left
-        end if
         edit%kind=kind
         edit%axis=axis
         edit%created_patch_id=variant
         edit%previous_selection=owner%selection(kind)
-        call record_undo(edit,owner,error)
+        if(split)then
+            call advance_patch_revision(left)
+            resized(source%patch_id)=left
+            call record_undo(edit,owner,error,source)
+        else
+            call record_undo(edit,owner,error)
+        end if
         if(len(error)>0)return
         call move_alloc(resized,owner%catalogs(kind)%entries)
         owner%selection(kind)=variant
@@ -581,7 +581,7 @@ contains
         published=read_catalog_patch(kind,variant,previous,owner)
         if (.not.published) return
         call store_patch_template(previous,owner)
-        call record_undo(patch_edit(kind=kind,axis=axis,operation=operation,previous=previous),owner,error)
+        call record_undo(patch_edit(kind=kind,axis=axis,operation=operation),owner,error,previous)
         published=len(error)==0
         if(.not.published)return
         owner%catalogs(kind)%entries(variant)=candidate

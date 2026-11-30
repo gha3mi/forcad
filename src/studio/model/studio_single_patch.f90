@@ -96,8 +96,6 @@ module studio_single_patch
         integer :: multipatch_id=0
         integer(int64) :: stamp=0_int64
         character(:), allocatable :: operation
-        type(patch_entry) :: previous=patch_entry()
-        type(patch_entry), allocatable :: previous_set(:)
         integer :: batch_counts(3)=-1, batch_selection(3)=0
         integer, allocatable :: targets(:,:)
         logical :: select_restored=.false.
@@ -619,20 +617,13 @@ module studio_single_patch
             integer, allocatable, intent(out) :: targets(:,:)
         end subroutine get_patch_undo_targets
 
-        module subroutine record_undo(edit,catalog,error)
+        module subroutine record_undo(edit,catalog,error,previous)
             implicit none(type, external)
             type(patch_edit), intent(in) :: edit
             type(studio_patch_catalog), intent(inout), target, optional :: catalog
             character(:), allocatable, intent(out) :: error
+            type(patch_entry), intent(in), optional :: previous
         end subroutine record_undo
-
-        module subroutine prepare_patch_undo(edit,catalog,stored,error)
-            implicit none(type, external)
-            type(patch_edit), intent(in) :: edit
-            type(studio_patch_catalog), intent(in) :: catalog
-            type(patch_edit), intent(out) :: stored
-            character(:), allocatable, intent(out) :: error
-        end subroutine prepare_patch_undo
 
         module subroutine prepare_patch_set_undo(edit,catalog,targets,stored,error)
             implicit none(type, external)

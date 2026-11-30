@@ -2,7 +2,7 @@ program assembly_edits
     use qt_core_classes, only: QTemporaryDir
     use studio_forcad, only: rk, box_shape
     use studio_construction, only: construct_studio_primitive
-    use studio_single_patch, only: commit_single_patch_split
+    use studio_single_patch, only: commit_single_patch_split, rename_single_patch, single_patch_name
     use studio_document, only: studio_document_t, document_has_changes, document_mesh_valid, set_document_project_directory
     use studio_project_file, only: reset_project_document, save_project_document, open_project_document
     use studio_selection, only: selection_target_t, selection_assembly
@@ -32,6 +32,13 @@ program assembly_edits
     call construct_studio_primitive(box_shape,'Block',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
         kind,left,error,catalog=document%patches)
     call check_error()
+    call rename_single_patch(kind,left,'Renamed block',error,document%patches)
+    call check_error()
+    call undo_document_edit(document,undone)
+    if (.not.undone%changed) error stop 'Undo patch rename'
+    if (single_patch_name(kind,left,document%patches)/='Block') error stop 'Undo must restore the original patch name'
+    if (.not.redo_document_edit(document)) error stop 'Redo patch rename'
+    if (single_patch_name(kind,left,document%patches)/='Renamed block') error stop 'Redo must restore the edited patch name'
     call commit_single_patch_split(kind,1,0.5_rk,right,error,catalog=document%patches,patch_id=left)
     call check_error()
     assembly%kind = kind

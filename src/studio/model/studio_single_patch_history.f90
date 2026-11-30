@@ -192,51 +192,29 @@ contains
     module procedure record_undo
         type(studio_patch_catalog), pointer :: owner
         type(patch_edit) :: stored
+        integer :: unit,status,closed
 
         owner=>edit_catalog(catalog)
-        call prepare_patch_undo(edit,owner,stored,error)
-        if(len(error)>0)return
-        call append_patch_undo(owner,stored)
-    end procedure record_undo
-
-    module procedure prepare_patch_undo
-        integer :: count,i,unit,status,closed
-        logical :: names_only
-
         call copy_patch_edit_metadata(edit,stored)
-        names_only=edit%operation=='rename'
-        count=0
-        if(edit%previous%patch_id>0)then
-            count=1
-            stored%select_restored=.true.
+        if(present(previous))then
+            error='Could not save geometry Undo data.'
+            stored%select_restored=edit%created_patch_id==0
+            allocate(stored%targets(2,1))
+            stored%targets(:,1)=[previous%dimension,previous%patch_id]
+            call create_history_blob(stored%before,unit,status,patch_history_project(owner))
+            if(status/=0)return
+            call write_history_patch(unit,previous,edit%operation=='rename',status)
+            close(unit,iostat=closed)
+            if(status/=0.or.closed/=0)then
+                call release_patch_undo(stored)
+                return
+            end if
+        else
+            allocate(stored%targets(2,0))
         end if
-        if(allocated(edit%previous_set))count=size(edit%previous_set)
-        allocate(stored%targets(2,count))
+        call append_patch_undo(owner,stored)
         error=''
-        if(count==0)return
-
-        error='Could not save geometry Undo data.'
-        call create_history_blob(stored%before,unit,status,patch_history_project(catalog))
-        if(status/=0)return
-        if(allocated(edit%previous_set))then
-            do i=1,count
-                associate(entry=>edit%previous_set(i))
-                    stored%targets(:,i)=[entry%dimension,entry%patch_id]
-                    call write_history_patch(unit,entry,names_only,status)
-                end associate
-                if(status/=0)exit
-            end do
-        else
-            stored%targets(:,1)=[edit%previous%dimension,edit%previous%patch_id]
-            call write_history_patch(unit,edit%previous,names_only,status)
-        end if
-        close(unit,iostat=closed)
-        if(status==0.and.closed==0)then
-            error=''
-        else
-            call release_patch_undo(stored)
-        end if
-    end procedure prepare_patch_undo
+    end procedure record_undo
 
     subroutine copy_patch_edit_metadata(edit,stored)
         type(patch_edit), intent(in) :: edit
