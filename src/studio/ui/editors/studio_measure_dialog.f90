@@ -1,5 +1,6 @@
 module studio_measure_dialog
-    use qt, only: QDialog, QDialogButtonBox, QDialogButtonBox_Close, QFrame, QFrame_HLine, QLabel, QVBoxLayout, Qt_PlainText, QWidget
+    use qt, only: QDialog, QDialogButtonBox, QDialogButtonBox_Close, QFrame, QFrame_HLine, QHBoxLayout, &
+        QLabel, QLineEdit, QVBoxLayout, Qt_PlainText, QWidget
     use studio_document, only: studio_document_t
     use studio_presentation_text, only: number_text
     use studio_measurements, only: measurement_t, measurement_label, measurement_unit, measurement_warning
@@ -15,7 +16,9 @@ contains
         type(QDialog), target :: dialog
         type(QDialogButtonBox) :: buttons
         type(QVBoxLayout) :: layout
+        type(QHBoxLayout) :: row
         type(QLabel) :: heading, readout
+        type(QLineEdit) :: value
         type(QFrame) :: separator
         character(:), allocatable :: result,warning,units
         integer :: dismissed,kind,rows
@@ -43,26 +46,29 @@ contains
                     call separator%setFrameShape(QFrame_HLine)
                     call layout%addWidget(separator)
                 end if
-                if(measure%error=='')then
-                    units=measurement_unit(document,kind)
-                    result=measurement_label(kind)//'  '//number_text(measure%value)
-                    if(units/='')result=result//' '//units
-                else
-                    result=measure%error
-                end if
-                readout=QLabel(result,dialog)
-                if(rows==0)call readout%setObjectName('studioMeasureResult')
-                call readout%setTextFormat(Qt_PlainText)
-                call readout%setWordWrap(.true.)
-                if(measure%error=='')then
-                    call readout%setStyleSheet('font-size:18px; font-weight:650; color:#83ead9;')
-                else
-                    call readout%setProperty('dialogRole','error')
-                end if
-                call layout%addWidget(readout)
                 rows=rows+1
+                if(len(measure%error)>0)then
+                    readout=QLabel(measurement_label(kind)//' unavailable. '//measure%error,dialog)
+                    call readout%setTextFormat(Qt_PlainText)
+                    call readout%setWordWrap(.true.)
+                    call readout%setProperty('dialogRole','error')
+                    call layout%addWidget(readout)
+                    cycle
+                end if
+                row=QHBoxLayout()
+                readout=QLabel(measurement_label(kind),dialog)
+                call row%addWidget(readout)
+                result=number_text(measure%value)
+                units=measurement_unit(document,kind)
+                if(len(units)>0)result=result//' '//units
+                value=QLineEdit(result,dialog)
+                call value%setObjectName('studioMeasureResult')
+                call value%setAccessibleName(measurement_label(kind))
+                call value%setReadOnly(.true.)
+                call row%addWidget(value,1)
+                call layout%addLayout(row)
                 warning=measurement_warning(measure)
-                if(len(warning)==0.or.len(measure%error)>0)cycle
+                if(len(warning)==0)cycle
                 readout=QLabel(warning,dialog)
                 call readout%setObjectName('studioMeasureNote')
                 call readout%setTextFormat(Qt_PlainText)

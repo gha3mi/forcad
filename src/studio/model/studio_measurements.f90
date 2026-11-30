@@ -173,10 +173,13 @@ contains
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: kind
         character(:), allocatable :: units
+        integer :: id
 
         units=''
-        if(document%model_unit==unitless.or.document%display_unit==unitless)return
-        units=trim(unit_symbol(document%display_unit))
+        if(document%model_unit==unitless)return
+        id=document%display_unit
+        if(id==unitless)id=document%model_unit
+        units=trim(unit_symbol(id))
         if(kind==2)units=units//'²'
         if(kind==3)units=units//'³'
     end function measurement_unit
