@@ -177,9 +177,7 @@ contains
 
         allowed=.true.
         if(.not.document_has_changes(s%document))return
-        choice=QMessageBox_question('Save changes?', 'Save changes to '//document_display_name(s%document)//'?', &
-            buttons=ior(ior(QMessageBox_Save,QMessageBox_Discard),QMessageBox_Cancel), &
-            defaultButton=QMessageBox_Save,parent=s%window)
+        choice=ask_to_save_changes(s%window,document_display_name(s%document))
         allowed=choice==QMessageBox_Discard
         if(choice==QMessageBox_Save)allowed=write_project(s,.false.)
     end procedure confirm_project_change
@@ -193,12 +191,29 @@ contains
             if(.not.document_has_changes(document))return
             name=document_display_name(document)
         end associate
-        choice=QMessageBox_question('Save changes?', 'Save changes to '//name//'?', &
-            buttons=ior(ior(QMessageBox_Save,QMessageBox_Discard),QMessageBox_Cancel), &
-            defaultButton=QMessageBox_Save,parent=s%window)
+        choice=ask_to_save_changes(s%window,name)
         allowed=choice==QMessageBox_Discard
         if(choice==QMessageBox_Save)allowed=write_tab_project(s,index,.false.)
     end procedure confirm_stored_document
+
+    integer function ask_to_save_changes(parent,name) result(choice)
+        use qt, only: QMessageBox,QMessageBox_Icon_Question,QAbstractButton
+        type(QMainWindow), intent(in) :: parent
+        character(*), intent(in) :: name
+        type(QMessageBox) :: dialog
+        type(QAbstractButton) :: discard
+
+        dialog=QMessageBox(parent)
+        call dialog%setWindowTitle('Save changes?')
+        call dialog%setIcon(QMessageBox_Icon_Question)
+        call dialog%setText('Save changes to '//name//'?')
+        call dialog%setStandardButtons(ior(ior(QMessageBox_Save,QMessageBox_Discard),QMessageBox_Cancel))
+        discard=dialog%button(QMessageBox_Discard)
+        call discard%setText('&Discard')
+        call dialog%setDefaultButton(QMessageBox_Save)
+        choice=dialog%exec()
+        call dialog%delete()
+    end function ask_to_save_changes
 
     module procedure write_project
         saved=write_tab_project(s,s%project_tabs%active,save_as)
