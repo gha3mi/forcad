@@ -211,15 +211,10 @@ contains
         type(studio_scene_t) :: replacement
         type(multipatch_draft), allocatable :: definitions(:)
         integer :: unit,status,closed,stored_units,stored_display,templates,kind,variant
-        integer(int64) :: length
         character :: extra
 
         error='Could not read the selected project file.'
         if(len_trim(path)==0.or.index(path,c_null_char)/=0)return
-        length=0
-        inquire(file=path,size=length,iostat=status)
-        if(status/=0)return
-        if(length<=0)return
         open(newunit=unit,file=path,status='old',action='read',access='stream',form='unformatted',iostat=status)
         if(status/=0)return
         call read_document(unit,staged,replacement,definitions,stored_units,stored_display,templates,error)
