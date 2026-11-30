@@ -1,9 +1,17 @@
 title: Measure selected geometry
-category: Inspect and measure
+category: Selection and inspection
 
-1. Select a curve, surface or volume under **Scene → Geometry**. To measure just an edge or face, select that feature in the viewport.
-2. Choose **Model → Measure**. The result is length for a curve or edge, area for a surface or face, and volume for a solid patch.
-3. Read or copy the value in **Measurements**. To use another unit, close the dialog, [set the model and display units](choose-units.html) and measure again. **Same as model** uses the model’s unit.
+Choose **Model → Measure** when you want a numeric result. Your selection determines what appears in the **Measurements** dialog.
+
+| To measure | Select |
+| --- | --- |
+| Length | A curve in **Scene → Geometry**, or an edge in the viewport |
+| Area | A surface in the tree, or a face in the viewport |
+| Volume | A whole volume in the tree, or a volume assembly under **Scene → Multipatches** |
+
+Select the result field to copy its value. A line, rectangle, or box created in Studio can be measured immediately. For example, a 2 × 3 rectangle in millimeters has area **6 mm²**. If the dialog shows area when you wanted volume, close it, select the whole solid in the tree, and measure again.
+
+To change the displayed units, [set the display unit](choose-units.html) and repeat the measurement. **Same as model** uses the stored model unit.
 
 <figure class="doc-figure">
   <a href="../../media/measure-plate.webp"><img src="../../media/measure-plate.webp" width="336" height="146" alt="Measurement dialog for Plate showing an area of 6 mm²."></a>

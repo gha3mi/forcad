@@ -3,12 +3,7 @@ category: Getting started
 
 <span id="launch-studio"></span>
 
-Install [Pixi](https://pixi.sh/) and Git. On macOS, install the Xcode command-line tools. On Windows, install the Visual Studio Build Tools C++ workload and open its x64 developer terminal.
-
-```sh
-git clone --branch dev https://github.com/gha3mi/forcad.git
-cd forcad
-```
+[Prepare the ForCAD checkout](../reference/build.html#prepare-a-checkout), then open a terminal in its root folder.
 
 On Linux or macOS, launch Studio with GNU.
 

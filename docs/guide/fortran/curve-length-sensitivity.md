@@ -1,5 +1,5 @@
 title: Differentiate arc length with respect to a control point and weight
-category: Assembly and analysis
+category: Shape sensitivity
 
 How much does a curve's length change if you raise one control point or increase its weight? Start with the [rational quadratic quarter circle](evaluate-rational-basis.html). Keep its endpoints fixed and differentiate its length \(L\) with respect to the middle control's height \(P_{2y}\) and log weight \(\eta_2=\log w_2\).
 

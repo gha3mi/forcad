@@ -1,5 +1,5 @@
 title: Size grids on connected volumes
-category: Assembly and analysis
+category: Meshing
 
 Give two adjacent blocks different numbers of cells along their lengths and matching grids on their shared face. Set `res(direction, patch)` to the number of **sample points**. An axis with \(n\) points has \(n-1\) cells.
 

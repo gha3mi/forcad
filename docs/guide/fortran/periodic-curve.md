@@ -1,5 +1,5 @@
 title: Construct a periodic NURBS curve
-category: Geometry construction
+category: Construction
 
 Create a quadratic loop with four independent controls. At the seam, the end of the last span must meet the beginning of the first span with the same first derivative. Evaluate both sides before using the loop in a mesh or analysis.
 

@@ -1,5 +1,5 @@
 title: Fit a B-spline curve to measured points
-category: Construction
+category: Fitting
 
 Fit a quadratic curve to five measured positions with known parameter values. Each row of `Xdata` holds a measured point, and the corresponding entry in `Xt` identifies its location along the curve. The least-squares fit adjusts the controls to minimize the sum of squared coordinate residuals at those parameters.
 

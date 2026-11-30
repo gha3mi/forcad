@@ -6,6 +6,8 @@ ordered_subpage: file-formats.md
 ordered_subpage: build.md
 ordered_subpage: examples.md
 
+Use this section when you know what you need to look up. For step-by-step instructions, open the [task guides](../index.html).
+
 | Look up | Where to find it |
 | --- | --- |
 | Geometry types, constructors, control arrays, and diagnostics | [Public Fortran API](api.html) |

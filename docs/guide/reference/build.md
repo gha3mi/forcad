@@ -2,6 +2,17 @@ title: Build environments
 
 The root `fpm.toml` builds one ForCAD library from `src/`, the Studio executable from `app/`, tests from `test/` and examples from `example/`. Pixi supplies fpm, the compiler toolchain and Qt for all builds.
 
+## Prepare a checkout
+
+Install [Git](https://git-scm.com/) and [Pixi](https://pixi.sh/). On macOS, install the Xcode Command Line Tools. On Windows, install the Visual Studio Build Tools C++ workload and use its x64 developer terminal. Run these commands once to get the development version.
+
+```sh
+git clone --branch dev https://github.com/gha3mi/forcad.git
+cd forcad
+```
+
+Run the Pixi commands below from this folder. The first build fetches the dependencies.
+
 ## Supported compilers
 
 CI builds and tests the debug and release profiles on each listed platform. Versions are taken from [pixi.lock](https://github.com/gha3mi/forcad/blob/dev/pixi.lock).
@@ -18,7 +29,7 @@ For a manually installed NVIDIA HPC SDK on Linux, `fpm.toml` also provides `nvfo
 
 ## Build and run
 
-Follow the [platform prerequisites](../how-to/install.html). On Windows, run fpm through Pixi from the checkout root. Pixi prepares the Qt bindings with the selected compiler before calling fpm. Use `intel` in place of `flang` for Intel.
+On Windows, run fpm through Pixi from the checkout root. Pixi prepares the Qt bindings with the selected compiler before calling fpm. Use `intel` in place of `flang` for Intel.
 
 ```sh
 pixi run -e flang fpm build --profile release

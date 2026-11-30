@@ -25,4 +25,4 @@ The corner originally at `(2, 0, 0)` moves to `(1, 1, 3)`. For a point \(\mathbf
 
 A diagonal matrix scales the coordinate axes. Use a square matrix with the same dimension as the physical coordinates. The operation updates the controls and any previously sampled geometry in place. To move connected members together, call the assembly’s `transform` with the same arguments.
 
-**In Studio** · [Transform geometry](../how-to/transform-a-patch.html).
+**Studio equivalent.** [Transform geometry](../how-to/transform-a-patch.html).

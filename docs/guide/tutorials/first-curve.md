@@ -2,12 +2,11 @@ title: Evaluate your first NURBS curve
 
 Build a quadratic curve from three control points, evaluate it halfway along
 its parameter interval, and see what changes when you move the middle control
-point. Start a [Qt-enabled compiler shell](../reference/build.html) in the ForCAD checkout. Keep that shell open while building your own project so fpm can find the compiler and Qt. The first build needs internet access to fetch dependencies.
+point. [Prepare a ForCAD checkout](../reference/build.html#prepare-a-checkout) and open its [compiler shell](../reference/build.html#build-and-run). On Windows, complete the first build through Pixi before entering the shell. Keep this shell open so your project can find the same compiler and Qt.
 
 ## Add the dependency
 
-Create a folder named `first-curve` with an `app` subfolder. Save this manifest
-as `first-curve/fpm.toml`.
+In the compiler shell, move to the parent of the ForCAD checkout. Create a separate folder named `first-curve` with an `app` subfolder. Save this manifest as `first-curve/fpm.toml`.
 
 ```toml
 name = "first-curve"

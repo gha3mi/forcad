@@ -3,6 +3,8 @@ category: Meshing
 
 Generate a hexahedral mesh on a volume assembly with [joined faces](join-volume-patches.html). A conforming mesh gives cells on opposite sides of each joined face common node IDs.
 
+For a first assembly with known counts, [build a two-patch block and refine its mesh](../tutorials/first-mesh.html).
+
 ## Set the sizing
 
 1. Select the assembly under **Scene → Multipatches**. Choose **Multipatch → Check interfaces** and read the result in the status bar.

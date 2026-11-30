@@ -1,5 +1,5 @@
 title: Move a patch by an exact distance
-category: Transforms
+category: Construction
 
 Move a [box](create-a-box.html) two units along world Z. A model transform changes its control coordinates. Orbiting the camera changes only your view.
 

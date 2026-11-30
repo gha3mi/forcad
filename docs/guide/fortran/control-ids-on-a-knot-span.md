@@ -1,5 +1,5 @@
 title: Find the active control points on a knot span
-category: Assembly and analysis
+category: Integration and basis functions
 
 For isogeometric analysis, `cmp_elem()` returns one row per positive-length knot span. The entries are one-based indices into the patch's control points. A quadratic curve has three local basis functions per span.
 

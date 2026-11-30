@@ -1,5 +1,5 @@
 title: Map an existing hex mesh into a volume
-category: Assembly and analysis
+category: Meshing
 
 Use `put_to_nurbs` when you already have node coordinates and cell connectivity and want to carry their layout into a NURBS volume. For each of the first three input columns, ForCAD maps the column minimum and maximum to the ends of the corresponding knot interval. It then evaluates the volume at each resulting parameter triple. Each column needs a nonzero range.
 

@@ -1,11 +1,13 @@
 title: Build the Fortran library
 category: Setup
 
-Install [Pixi](https://pixi.sh/) and Git and follow the [platform prerequisites](../how-to/install.html). If you already have the checkout, start in its root folder.
+[Prepare the ForCAD checkout](../reference/build.html#prepare-a-checkout). From its root folder, choose the build command for your platform.
 
-```sh
-git clone --branch dev https://github.com/gha3mi/forcad.git
-cd forcad
-```
+| Platform | Release build |
+| --- | --- |
+| Linux or macOS with GNU Fortran | `pixi run -e gnu fpm build --profile release` |
+| Windows with LLVM Flang | `pixi run -e flang fpm build --profile release` |
 
-Build with `pixi run -e gnu fpm build --profile release` on Linux or macOS, or `pixi run -e flang fpm build --profile release` on Windows. The Windows command also prepares the Qt bindings. The [build reference](../reference/build.html) lists the compiler environments and shows how to use a compiler shell.
+A successful build creates the library and Studio executable under `build/`. To run the core tests, use `fpm test` in place of `fpm build` in the same command. For other compilers or a debug build, see [Build environments](../reference/build.html#supported-compilers).
+
+Next, [run the bundled curve example](run-curve-example.html) or [use ForCAD as a dependency in your own program](../tutorials/first-curve.html).

@@ -37,12 +37,13 @@ ordered_subpage: export-mesh-vtk.md
 ordered_subpage: export-fortran.md
 ordered_subpage: exchange-files.md
 
-[Launch ForCAD Studio](install.html). For a first project, [create a box](create-a-box.html) and [set the units](choose-units.html). To learn with a finished model, [explore the bundled Chess project](../tutorials/explore-studio.html).
+New to the workspace? [Launch ForCAD Studio](install.html), then [build your first conforming mesh](../tutorials/first-mesh.html) or [explore the Chess sample](../tutorials/explore-studio.html). For a specific operation, find the task below.
 
 ## Model and inspect
 
 | Goal | Guides |
 | --- | --- |
+| Start a model | [Create a box](create-a-box.html) · [Set model and display units](choose-units.html) |
 | Select and position geometry | [Select objects and features](select-objects.html) · [Move a patch by an exact distance](transform-a-patch.html) |
 | Construct from profiles | [Extrude](extrude-a-profile.html) · [Revolve](revolve-a-profile.html) · [Sweep along a curve](sweep-a-profile.html) · [Loft between sections](loft-sections.html) |
 | Change the shape | [Move a control point](change-control-point.html) · [Edit a weight](change-weight.html) · [Edit a shared multipatch control](edit-shared-control.html) |

@@ -1,5 +1,5 @@
 title: Differentiate the volumes on either side of a shared face
-category: Assembly and analysis
+category: Shape sensitivity
 
 Moving an interior face can enlarge one volume and shrink its neighbor while the exterior stays fixed. This example computes how **each volume** responds when you change the physical \(x\) coordinate or the weight of the same NURBS control. It verifies each derivative by rebuilding and measuring both patches.
 

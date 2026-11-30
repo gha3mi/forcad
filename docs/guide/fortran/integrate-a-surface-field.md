@@ -1,5 +1,5 @@
 title: Integrate a field over a surface
-category: Assembly and analysis
+category: Integration and basis functions
 
 Integrate the scalar field \(f(x,y)=2+x\) over a rectangle spanning \([0,4]\times[0,2]\). Use `ansatz_element` when you need the physical coordinates and integration weights for your own field.
 

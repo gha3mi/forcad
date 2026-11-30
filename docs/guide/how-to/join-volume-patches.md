@@ -17,6 +17,4 @@ Create one volume assembly from two patches that share a face. To reproduce the 
 
 If the check fails, select the interface and choose **Edit**. Verify the two boundary labels and the orientation of their tangential directions before checking again. [How interface orientation works](../explanation/multipatch.html)
 
-## Fortran equivalent
-
-[Register and verify the two volume patches in Fortran](../fortran/join-volume-patches.html). To generate a conforming mesh in Studio, [mesh the assembly](mesh-a-multipatch.html).
+**Fortran equivalent.** [Register and verify the two volume patches in Fortran](../fortran/join-volume-patches.html). To generate a conforming mesh in Studio, [mesh the assembly](mesh-a-multipatch.html).

@@ -1,5 +1,5 @@
 title: Fit a NURBS volume to a sample grid
-category: Construction
+category: Fitting
 
 Fit a quarter-ring volume from 108 positions on a structured grid. U follows the angle, V increases from the inner to the outer radius, and W increases through the thickness. The example generates known positions so you can check the fit at an interior point between measurement stations.
 

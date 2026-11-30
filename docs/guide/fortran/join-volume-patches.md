@@ -1,5 +1,5 @@
 title: Join two volume patches
-category: Assembly and analysis
+category: Multipatch assembly
 
 Register two adjacent blocks in a volume assembly and pair their touching faces. This example uses matching V and W directions on both sides and checks positional continuity (\(C^0\)) across the join.
 

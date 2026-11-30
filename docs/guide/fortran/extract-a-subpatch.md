@@ -28,4 +28,4 @@ The corner coordinates are `(2, 0, 0)` and `(6, 3, 2)`. The enclosed volume is 2
 
 For surfaces and volumes, choose one parameter direction per call. A curve takes just `a` and `b`. Both bounds must lie inside the source interval, with `a < b`. To keep both pieces on either side of one cut, [split the patch](split-a-volume.html).
 
-**In Studio** · [Extract a parameter range](../how-to/extract-range.html).
+**Studio equivalent.** [Extract a parameter range](../how-to/extract-range.html).

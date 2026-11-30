@@ -1,5 +1,5 @@
 title: Fit a surface to grid measurements
-category: Construction
+category: Fitting
 
 Fit a bilinear surface to nine example height readings on a panel 100 mm wide and 60 mm high. The measurement grid supplies the parameter pairs \((u,v)=(x/100,y/60)\). Each row of `uv` corresponds to the same row of `measurements`, with U varying fastest.
 

@@ -16,6 +16,10 @@ u_h(\boldsymbol{\xi})=\sum_i R_i(\boldsymbol{\xi})\,c_i.
 
 The control points \(\mathbf{P}_i\) specify the shape. The scalar coefficients \(c_i\) are the unknowns of the field problem. ForCAD supplies the active basis indices, physical derivatives, and weighted integration measures for each element. Your Fortran program uses them to assemble the equations and impose boundary conditions.
 
+## Choose a starting point
+
+To **run an existing solver**, start with the bundled [surface](run-surface-poisson.html) or [volume](run-volume-poisson.html) example. To **write your own assembly**, start with the one-element interval problem, then move to shared degrees of freedom.
+
 ## Worked examples
 
 | Goal | What you can verify |

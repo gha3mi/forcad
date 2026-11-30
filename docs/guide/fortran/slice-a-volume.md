@@ -28,4 +28,4 @@ The program prints `1.500  0.000  2.000`. The section has the tube’s original 
 
 To get the base or top face, use the lower or upper bound of W. Here the bounds are 0 and 1. A surface also accepts `slice(dir, Xt)` and returns a curve. Use [range extraction](extract-a-subpatch.html) when the result should still be a volume.
 
-**In Studio** · [Extract a section](../how-to/extract-section.html) or [extract a boundary face](../how-to/extract-face.html).
+**Studio equivalent.** [Extract a section](../how-to/extract-section.html) or [extract a boundary face](../how-to/extract-face.html).

@@ -1,5 +1,5 @@
 title: Assemble the length sensitivity of a shared control point
-category: Assembly and analysis
+category: Shape sensitivity
 
 Join two straight curve patches at \((1,1)\), with outer endpoints at \((0,0)\) and \((2,0)\). Moving their common control point changes both segment lengths. Use `assemble_sensitivities` to add the two patch contributions to the gradient of the total length.
 

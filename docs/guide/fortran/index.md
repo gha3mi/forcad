@@ -41,7 +41,7 @@ ordered_subpage: curve-length-sensitivity.md
 ordered_subpage: shared-control-sensitivity.md
 ordered_subpage: shared-face-volume-sensitivity.md
 
-[Evaluate your first NURBS curve](../tutorials/first-curve.html) to set up an fpm project. The complete programs below can replace that project’s `app/main.f90`. Run them with `fpm run --profile release` in the [compiler environment](../reference/build.html). To work in the ForCAD checkout itself, [build the library](build-library.html) and [run a bundled example](run-curve-example.html).
+To start in your own fpm project, follow [Evaluate your first NURBS curve](../tutorials/first-curve.html). You can then paste any complete program from these guides into `app/main.f90` and run it in the same compiler shell. To try the library directly from this checkout, [run the bundled curve example](run-curve-example.html).
 
 ## Construct geometry
 

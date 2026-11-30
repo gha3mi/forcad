@@ -24,17 +24,15 @@
 </head>
 <body>
   {% set route = page_url.relative_to(output_dir).as_posix() %}
-  {% set studio = route.startswith('page/how-to/') or route == 'page/tutorials/explore-studio.html' or route == 'page/reference/studio.html' or route.startswith('page/assistant/') %}
-  {% set reference = route.startswith('page/reference/') and not studio and route != 'page/reference/api.html' %}
-  {% set api = route.startswith('page/fortran/') or route.startswith('page/iga/') or route in ['page/reference/api.html', 'page/tutorials/first-curve.html'] or ('/' in route and not route.startswith('page/')) %}
+  {% set generated_api = '/' in route and not route.startswith('page/') %}
   <a class="doc-skip" href="#main-content">Skip to content</a>
   <header class="doc-header">
     <div class="doc-header-inner">
       <a class="doc-brand" href="{{ project_url }}/index.html"{% if route == 'index.html' %} aria-current="page"{% endif %}><img src="{{ project_url }}/favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
       <nav class="doc-primary" aria-label="Primary">
-        <a href="{{ project_url }}/page/fortran/index.html"{% if api %} aria-current="{{ 'page' if route == 'page/fortran/index.html' else 'location' }}"{% endif %}>Fortran API</a>
-        <a href="{{ project_url }}/page/how-to/index.html"{% if studio %} aria-current="{{ 'page' if route == 'page/how-to/index.html' else 'location' }}"{% endif %}>ForCAD Studio</a>
-        <a href="{{ project_url }}/page/reference/index.html"{% if reference %} aria-current="{{ 'page' if route == 'page/reference/index.html' else 'location' }}"{% endif %}>Reference</a>
+        <a href="{{ project_url }}/page/index.html"{% if route == 'page/index.html' %} aria-current="page"{% elif route.startswith('page/') and route not in ['page/reference/examples.html', 'page/reference/api.html'] %} aria-current="location"{% endif %}>Handbook</a>
+        <a href="{{ project_url }}/page/reference/api.html"{% if route == 'page/reference/api.html' %} aria-current="page"{% elif generated_api %} aria-current="location"{% endif %}>API reference</a>
+        <a href="{{ project_url }}/page/reference/examples.html"{% if route == 'page/reference/examples.html' %} aria-current="page"{% endif %}>Examples</a>
       </nav>
       {% if search %}
       <form class="doc-search" action="{{ project_url }}/search.html" method="get" role="search">
