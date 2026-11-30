@@ -182,8 +182,9 @@ contains
         collection%history=[collection%history,edit]
     end subroutine remember
 
-    subroutine save_multipatch(collection,id,definition,error,catalog)
+    subroutine save_multipatch(collection,id,definition,error,catalog,meshes)
         type(multipatch_collection), intent(inout) :: collection
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         integer, intent(inout) :: id
         type(multipatch_draft), intent(in) :: definition
         character(:), allocatable, intent(out) :: error
@@ -211,7 +212,7 @@ contains
             error=entry%validation%message
             return
         end if
-        call store_entry(collection,id,entry,edit,error,catalog)
+        call store_entry(collection,id,entry,edit,error,catalog,meshes)
     end subroutine save_multipatch
 
     subroutine publish_multipatch_volume(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog)
@@ -277,8 +278,9 @@ contains
         end if
     end subroutine publish_multipatch_volume
 
-    subroutine store_entry(collection,id,entry,edit,error,catalog)
+    subroutine store_entry(collection,id,entry,edit,error,catalog,meshes)
         type(multipatch_collection), intent(inout) :: collection
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         integer, intent(inout) :: id
         type(multipatch_entry), intent(inout) :: entry
         type(multipatch_edit), intent(inout) :: edit
@@ -296,7 +298,7 @@ contains
                 error='Could not record the multipatch changes on disk.'
                 return
             end if
-            call move_group(entry,collection%groups(id))
+            call replace_group(entry,collection%groups(id),meshes)
         end if
         edit%index=id
         edit%stamp=next_patch_revision()
@@ -350,8 +352,9 @@ contains
         end associate
     end function multipatch_construction_stamp
 
-    subroutine undo_multipatch(collection,selection,message,creation_stamp,catalog,replay)
+    subroutine undo_multipatch(collection,selection,message,creation_stamp,catalog,replay,meshes)
         type(multipatch_collection), intent(inout) :: collection
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         integer, intent(out) :: selection
         character(:), allocatable, intent(out) :: message
         integer(int64), optional, intent(out) :: creation_stamp
@@ -411,7 +414,7 @@ contains
             end if
             call remove_group(collection,id)
         case(revised)
-            call move_group(restored,collection%groups(id))
+            call replace_group(restored,collection%groups(id),meshes)
             message='Multipatch changes undone'
             selection=id
         case(removed)
@@ -432,8 +435,9 @@ contains
         end if
     end subroutine undo_multipatch
 
-    subroutine redo_multipatch(collection,replay,changed,message,catalog)
+    subroutine redo_multipatch(collection,replay,changed,message,catalog,meshes)
         type(multipatch_collection), intent(inout) :: collection
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
         type(multipatch_replay), intent(inout) :: replay
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: message
@@ -460,7 +464,7 @@ contains
             call insert_group(collection,id,restored)
         case(revised)
             call update_entry(restored,.true.,catalog)
-            call move_group(restored,collection%groups(id))
+            call replace_group(restored,collection%groups(id),meshes)
         case(removed)
             call remove_group(collection,id)
         case default
@@ -492,6 +496,20 @@ contains
         end do
         deallocate(collection%history)
     end subroutine clear_multipatch_history
+
+    subroutine replace_group(replacement,current,meshes)
+        type(multipatch_entry), intent(inout) :: replacement,current
+        type(studio_mesh_t), intent(inout), optional :: meshes(:)
+        integer :: i
+
+        if(present(meshes).and.current%definition%name/=replacement%definition%name)then
+            do i=1,size(meshes)
+                if(.not.allocated(meshes(i)%source_group))cycle
+                if(meshes(i)%source_group==current%definition%name)meshes(i)%source_group=replacement%definition%name
+            end do
+        end if
+        call move_group(replacement,current)
+    end subroutine replace_group
 
     subroutine move_group(source,destination)
         type(multipatch_entry), intent(inout) :: source

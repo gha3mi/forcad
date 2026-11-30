@@ -114,7 +114,7 @@ contains
                     return
                 end if
             end if
-            call redo_multipatch(document%multipatches,replay%assembly,changed,message,document%patches)
+            call redo_multipatch(document%multipatches,replay%assembly,changed,message,document%patches,meshes=document%meshes)
             if(changed.and.allocated(replay%meshes%prior_ids))call apply_document_mesh_edit(document,meshes)
         case(undo_project_merge)
             call redo_document_merge(document,replay%merge,changed,message)
@@ -174,7 +174,7 @@ contains
                 end if
             end if
             call undo_multipatch(document%multipatches,undone%assembly_id,undone%message, &
-                creation_stamp=construction_stamp,catalog=document%patches,replay=replay%assembly)
+                creation_stamp=construction_stamp,catalog=document%patches,replay=replay%assembly,meshes=document%meshes)
             undone%undid_construction=construction_stamp>0
             if(undone%undid_construction.and.undone%removed_mesh_id>0)call apply_document_mesh_edit(document,meshes)
         case(undo_patch)

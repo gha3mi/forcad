@@ -760,7 +760,7 @@ contains
         first_variant=merge(1,3,s%document%show_templates)
         if(.not.edit_studio_multipatch(s%window,kind,member,draft,reserved_names,first_variant, &
             catalog=s%document%patches,initial_members=members))return
-        call save_multipatch(s%document%multipatches,current,draft,error,catalog=s%document%patches)
+        call save_multipatch(s%document%multipatches,current,draft,error,catalog=s%document%patches,meshes=s%document%meshes)
         if(len(error)>0)then
             call s%status%showMessage(error,5000,warning=.true.)
             return

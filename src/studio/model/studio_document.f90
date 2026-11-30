@@ -75,7 +75,7 @@ module studio_document
         type(saved_patch_state), allocatable :: patches(:)
         integer(int64), allocatable :: mesh_revisions(:)
         logical, allocatable :: mesh_visibility(:)
-        integer(int64) :: multipatch_stamp
+        integer(int64) :: multipatch_stamp,deletion_stamp
         integer :: units(2)
     end type saved_project_state
 
@@ -413,6 +413,7 @@ contains
         associate(saved=>document%saved_project)
             saved%units=[document%model_unit,document%display_unit]
             saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
+            saved%deletion_stamp=document_deletion_undo_stamp(document)
             allocate(saved%patches(size(targets,2)),saved%mesh_revisions(meshes),saved%mesh_visibility(meshes))
             do i=1,size(targets,2)
                 call read_patch_save_state(document,targets(1,i),targets(2,i),saved%patches(i))
@@ -436,6 +437,7 @@ contains
         associate(saved=>document%saved_project)
             if(any(saved%units/=[document%model_unit,document%display_unit]))return
             if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return
+            if(saved%deletion_stamp/=document_deletion_undo_stamp(document))return
             meshes=document_mesh_count(document)
             if(meshes/=size(saved%mesh_revisions))return
             do i=1,meshes

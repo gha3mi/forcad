@@ -475,7 +475,7 @@ contains
             error='The assembly ID is unavailable.'
             return
         end if
-        call save_multipatch(s%document%multipatches,id,draft,error,catalog=s%document%patches)
+        call save_multipatch(s%document%multipatches,id,draft,error,catalog=s%document%patches,meshes=s%document%meshes)
         if(len(error)>0)return
         call on_assistant_model_created(s,id,draft%kind,0,0)
         summary=assembly_identity(s,id)
