@@ -1,6 +1,6 @@
 submodule(studio_ui) studio_ui_layout
     use qt, only: QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
-        QPointF, QSlider, QShortcut, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
+        QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
     use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint
     use studio_viewport_camera, only: sync_viewport_orientation
     use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab
@@ -42,6 +42,7 @@ contains
             end if
         end if
         s%window = QMainWindow()
+        call s%window%setWindowFlag(Qt_FramelessWindowHint)
         call s%window%setWindowTitle(studio_product_name)
         call s%window%resize(studio_default_width,studio_default_height)
         call s%window%setMinimumSize(studio_min_width,studio_min_height)
