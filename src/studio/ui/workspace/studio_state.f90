@@ -1,4 +1,5 @@
 module studio_state
+    use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
     use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
     use studio_document_tabs, only: studio_document_tabs_t
@@ -115,6 +116,7 @@ module studio_state
         type(workspace_diagnostic_t) :: diagnostic
         type(studio_inspector_t) :: inspector
         type(QMainWindow) :: window
+        type(window_frame) :: frame
         type(QStackedWidget) :: pages
         type(QWidget) :: home_page
         type(studio_canvas_t) :: surface

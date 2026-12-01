@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
     use qt, only: QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
         QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
@@ -198,6 +199,7 @@ contains
         call root_layout%addWidget(s%pages,1)
         call s%window%setCentralWidget(root)
         call s%status%build(s%window,root)
+        call install_window_frame(s%frame,s%window,brand,s%project_tabs%bar,s%widgets%maximize_button)
         call s%status%context%clicked%connect(on_status_selection,s)
         call s%status%unit_button%clicked%connect(on_status_units,s)
         call s%status%assistant%clicked%connect(on_status_assistant,s)
@@ -325,6 +327,7 @@ contains
         integer :: button_style
         logical :: fullscreen, restore_icon
 
+        call layout_window_grips(s%frame)
         button_style=merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=quick_action_label_width)
         call s%command_ribbon%findChild('studioQuickInspectorButton',quick_inspector)
         call s%command_ribbon%findChild('studioAssistantButton',quick_assistant)

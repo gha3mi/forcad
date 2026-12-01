@@ -97,9 +97,7 @@ module forcad_nurbs_volume
 
     private
     public nurbs_volume, nurbs_control_lattice
-#ifndef FORCAD_PUBLIC_DOCS
     public compute_Tgc, compute_dTgc, volume_geometry_derivative
-#endif
 
     !===============================================================================
     ! author: Seyed Ali Ghasemi

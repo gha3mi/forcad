@@ -131,7 +131,6 @@ fortime     = {git="https://github.com/gha3mi/fortime.git"}
 project             = "ForCAD"
 src_dir             = ["src/core"]
 display             = ["public"]
-macro               = ["FORCAD_PUBLIC_DOCS"]
 output_dir          = "docs/ford"
 page_dir            = "docs/guide"
 media_dir           = "docs/images"

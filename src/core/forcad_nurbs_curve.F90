@@ -105,9 +105,7 @@ module forcad_nurbs_curve
 
     private
     public nurbs_curve
-#ifndef FORCAD_PUBLIC_DOCS
     public compute_Tgc, compute_dTgc
-#endif
 
     !===============================================================================
     ! author: Seyed Ali Ghasemi

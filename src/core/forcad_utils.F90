@@ -1,8 +1,7 @@
 ! author: Seyed Ali Ghasemi
 !> license: BSD 3-Clause
 !> Build coordinate grids and rectangular control nets, form rotation matrices, and solve dense systems.
-!! Import these routines from [[forcad]].
-#ifndef FORCAD_PUBLIC_DOCS
+!! Import `ndgrid`, `hexahedron_Xc`, `rotation`, and `solve` from [[forcad]].
 !!
 !! This module contains the public building blocks behind the single- and
 !! multipatch APIs. Real arguments use `rk`, and tensor-product indices are
@@ -114,7 +113,6 @@
 !! - R. E. Tarjan, "Efficiency of a Good But Not Linear Set Union Algorithm,"
 !!   *Journal of the ACM* 22 (1975), 215-225.
 !!   [doi:10.1145/321879.321884](https://doi.org/10.1145/321879.321884).
-#endif
 module forcad_utils
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan, ieee_quiet_nan, ieee_support_datatype, &
@@ -127,7 +125,6 @@ module forcad_utils
 
     private
     public :: ndgrid, hexahedron_Xc, rotation, solve
-#ifndef FORCAD_PUBLIC_DOCS
     public :: bernstein_span
     public :: geometry_jet, map_analysis_point, gradient_sensitivity, jacobian_log_sensitivity
     public :: axis_transfer, nested_edge_transfer, tensor_transfer
@@ -154,7 +151,6 @@ module forcad_utils
         nearest_sample_index, nearest_spline_point, &
         spline_element, spline_connectivity, spline_span_plan, bezier_element_data, transform_geometry, check_affine_map, resize_buffer, &
         refine_control_net, get_array
-#endif
 
     interface valid_trace_side
         module procedure valid_trace_scalar, valid_trace_vector

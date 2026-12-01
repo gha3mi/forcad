@@ -100,9 +100,7 @@ module forcad_nurbs_surface
 
     private
     public nurbs_surface
-#ifndef FORCAD_PUBLIC_DOCS
     public compute_Tgc, compute_dTgc, surface_geometry_derivative
-#endif
 
     !===============================================================================
     ! author: Seyed Ali Ghasemi

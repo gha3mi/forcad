@@ -129,7 +129,6 @@ module forcad_multipatch
 
     private
     public multipatch_connection
-#ifndef FORCAD_PUBLIC_DOCS
     public check_constraint_residuals, store_constraint_points, finish_constraint_block, finish_constraint_matrix
     public valid_multipatch, record_connection, resolve_patch_interface, interface_sampling
     public check_new_patch, check_patch_transform, require_patches, sampling_bounds, sample_count
@@ -145,7 +144,6 @@ module forcad_multipatch
     public append_bernstein_constraint, add_bernstein_shape
     public element_layout, multipatch_elements
     public resolve_connection_sides, append_connection, valid_connection_metadata
-#endif
 
     !> Bernstein coefficients of the supplied transition and projective jets on one interface cell.
     type interface_jet
