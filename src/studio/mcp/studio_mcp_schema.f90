@@ -488,9 +488,7 @@ contains
     function studio_mcp_catalog() result(catalog)
         type(QJsonArray) :: catalog
         type(QJsonDocument) :: document
-        character(:),allocatable :: catalog_json
-
-        catalog_json='['// &
+        character(*), parameter :: selection = '['// &
             tool_inspect//','// &
             tool_list_commands//','// &
             tool_studio_skill//','// &
@@ -498,7 +496,7 @@ contains
             tool_select//','// &
             tool_set_selection//','// &
             tool_select_region//','
-        catalog_json=catalog_json//tool_inspect_patch//','// &
+        character(*), parameter :: workspace = tool_inspect_patch//','// &
             tool_inspect_assembly//','// &
             tool_inspect_view//','// &
             tool_set_workspace//','// &
@@ -508,12 +506,12 @@ contains
             tool_set_mesh_view//','// &
             tool_measure//','// &
             tool_transform_scene//','
-        catalog_json=catalog_json//tool_build_model//','// &
+        character(*), parameter :: modeling = tool_build_model//','// &
             tool_build_curved_volume//','// &
             tool_edit_patch//','// &
             tool_preview_controls//','// &
             tool_preview_refinement//','
-        catalog_json=catalog_json//tool_assemble//','// &
+        character(*), parameter :: editing = tool_assemble//','// &
             tool_preview_mesh//','// &
             tool_mesh//','// &
             tool_inspect_lattice//','//tool_deform_selection//','//tool_transform_selection//','// &
@@ -521,13 +519,13 @@ contains
             tool_delete//','// &
             tool_set_material//','// &
             tool_set_visibility//','
-        catalog_json=catalog_json//tool_copy_patch//','// &
+        character(*), parameter :: objects = tool_copy_patch//','// &
             tool_rename_patch//','// &
             tool_set_probe//','// &
             tool_pick_mesh_cell//','// &
             tool_import_file//','// &
             tool_export_file//','
-        catalog_json=catalog_json//tool_new_project//','// &
+        character(*), parameter :: projects = tool_new_project//','// &
             tool_save_project//','// &
             tool_open_project//','// &
             tool_list_project_tabs//','// &
@@ -535,7 +533,9 @@ contains
             tool_close_project_tab//','// &
             tool_undo//','// &
             tool_redo//']'
+        character(len(selection)+len(workspace)+len(modeling)+len(editing)+len(objects)+len(projects)) :: catalog_json
 
+        write(catalog_json,'(*(a))') selection,workspace,modeling,editing,objects,projects
         document=QJsonDocument_fromJson(catalog_json)
         catalog=document%array()
         call document%delete()
