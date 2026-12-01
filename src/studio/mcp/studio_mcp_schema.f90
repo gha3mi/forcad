@@ -487,58 +487,68 @@ contains
 
     function studio_mcp_catalog() result(catalog)
         type(QJsonArray) :: catalog
-        type(QJsonDocument) :: document
-        character(*), parameter :: selection = '['// &
-            tool_inspect//','// &
-            tool_list_commands//','// &
-            tool_studio_skill//','// &
-            tool_execute//','// &
-            tool_select//','// &
-            tool_set_selection//','// &
-            tool_select_region//','
-        character(*), parameter :: workspace = tool_inspect_patch//','// &
-            tool_inspect_assembly//','// &
-            tool_inspect_view//','// &
-            tool_set_workspace//','// &
-            tool_set_project_units//','// &
-            tool_set_camera//','// &
-            tool_set_parameter_view//','// &
-            tool_set_mesh_view//','// &
-            tool_measure//','// &
-            tool_transform_scene//','
-        character(*), parameter :: modeling = tool_build_model//','// &
-            tool_build_curved_volume//','// &
-            tool_edit_patch//','// &
-            tool_preview_controls//','// &
-            tool_preview_refinement//','
-        character(*), parameter :: editing = tool_assemble//','// &
-            tool_preview_mesh//','// &
-            tool_mesh//','// &
-            tool_inspect_lattice//','//tool_deform_selection//','//tool_transform_selection//','// &
-            tool_construct//','// &
-            tool_delete//','// &
-            tool_set_material//','// &
-            tool_set_visibility//','
-        character(*), parameter :: objects = tool_copy_patch//','// &
-            tool_rename_patch//','// &
-            tool_set_probe//','// &
-            tool_pick_mesh_cell//','// &
-            tool_import_file//','// &
-            tool_export_file//','
-        character(*), parameter :: projects = tool_new_project//','// &
-            tool_save_project//','// &
-            tool_open_project//','// &
-            tool_list_project_tabs//','// &
-            tool_switch_project_tab//','// &
-            tool_close_project_tab//','// &
-            tool_undo//','// &
-            tool_redo//']'
-        character(len(selection)+len(workspace)+len(modeling)+len(editing)+len(objects)+len(projects)) :: catalog_json
 
-        write(catalog_json,'(*(a))') selection,workspace,modeling,editing,objects,projects
-        document=QJsonDocument_fromJson(catalog_json)
-        catalog=document%array()
-        call document%delete()
+        catalog=QJsonArray()
+        call add_tool(tool_inspect)
+        call add_tool(tool_list_commands)
+        call add_tool(tool_studio_skill)
+        call add_tool(tool_execute)
+        call add_tool(tool_select)
+        call add_tool(tool_set_selection)
+        call add_tool(tool_select_region)
+        call add_tool(tool_inspect_patch)
+        call add_tool(tool_inspect_assembly)
+        call add_tool(tool_inspect_view)
+        call add_tool(tool_set_workspace)
+        call add_tool(tool_set_project_units)
+        call add_tool(tool_set_camera)
+        call add_tool(tool_set_parameter_view)
+        call add_tool(tool_set_mesh_view)
+        call add_tool(tool_measure)
+        call add_tool(tool_transform_scene)
+        call add_tool(tool_build_model)
+        call add_tool(tool_build_curved_volume)
+        call add_tool(tool_edit_patch)
+        call add_tool(tool_preview_controls)
+        call add_tool(tool_preview_refinement)
+        call add_tool(tool_assemble)
+        call add_tool(tool_preview_mesh)
+        call add_tool(tool_mesh)
+        call add_tool(tool_inspect_lattice)
+        call add_tool(tool_deform_selection)
+        call add_tool(tool_transform_selection)
+        call add_tool(tool_construct)
+        call add_tool(tool_delete)
+        call add_tool(tool_set_material)
+        call add_tool(tool_set_visibility)
+        call add_tool(tool_copy_patch)
+        call add_tool(tool_rename_patch)
+        call add_tool(tool_set_probe)
+        call add_tool(tool_pick_mesh_cell)
+        call add_tool(tool_import_file)
+        call add_tool(tool_export_file)
+        call add_tool(tool_new_project)
+        call add_tool(tool_save_project)
+        call add_tool(tool_open_project)
+        call add_tool(tool_list_project_tabs)
+        call add_tool(tool_switch_project_tab)
+        call add_tool(tool_close_project_tab)
+        call add_tool(tool_undo)
+        call add_tool(tool_redo)
+
+    contains
+
+        subroutine add_tool(schema_json)
+            character(*), intent(in) :: schema_json
+            type(QJsonDocument) :: document
+            type(QJsonObject) :: tool
+
+            document=QJsonDocument_fromJson(schema_json)
+            tool=document%object()
+            call catalog%append(tool)
+            call tool%delete()
+            call document%delete()
+        end subroutine add_tool
     end function studio_mcp_catalog
 
     function studio_mcp_tool_schema(catalog,name) result(schema)
