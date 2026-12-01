@@ -105,7 +105,7 @@ activation.env.FPM_FC = "flang"
 activation.env.FPM_CC = "clang"
 activation.env.FPM_CXX = "clang++"
 activation.env.INCLUDE = "%CONDA_PREFIX%/Library/include/qt6;%INCLUDE%"
-activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=dll'
+activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=static'
 activation.env.FPM_LDFLAGS = '""%CONDA_PREFIX%/build/qtf/qtf.lib""'
 activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
 activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
