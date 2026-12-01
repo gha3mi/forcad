@@ -37,6 +37,7 @@ module studio_command_finder
         open_mesh_dialog_command, fit_around_panels_command, domain_details_command, &
         scene_reveal_command, scene_exit_isolation_command, scene_select_mesh_source_command, &
         viewport_layer_base, parameter_lines_layer, world_grid_command
+    use studio_commands, only: deform_command
     implicit none(type, external)
     private
     public :: find_studio_command
@@ -90,6 +91,7 @@ module studio_command_finder
         command_entry(rotate_geometry_command,'Rotate','orientation angles pivot'), &
         command_entry(scale_geometry_command,'Scale','resize factors pivot'), &
         command_entry(affine_geometry_command,'Affine matrix…','linear matrix offset pivot'), &
+        command_entry(deform_command,'Free-form deformation','ffd free form control lattice bend warp weight'), &
         command_entry(primitive_command,'Create geometry','primitive point line circle arc rectangle box cylinder tube'), &
         command_entry(extrude_command,'Extrude','construction profile direction displacement surface volume'), &
         command_entry(revolve_command,'Revolve','construction profile axis angle surface volume'), &
@@ -324,7 +326,7 @@ contains
                 case(generate_mesh_command:mesh_shaded_command)
                     if(.not.state%mesh_available(commands(i)%id))cycle
                 case(transform_command,translate_geometry_command,rotate_geometry_command,scale_geometry_command, &
-                    affine_geometry_command,export_vtk_command)
+                    affine_geometry_command,deform_command,export_vtk_command)
                     if(.not.state%has_shape_target)cycle
                 case(export_iges_command)
                     if(.not.state%can_edit.or.state%entity_kind==3.or.state%has_multipatch)cycle

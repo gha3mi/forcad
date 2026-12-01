@@ -679,6 +679,13 @@ contains
         if(one_selected.and.context%has_multipatch)then
             context%can_edit_assembly_controls=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
         end if
+        context%can_deform=context%can_edit.or.(one_selected.and.context%has_multipatch)
+        if(s%selection%count()>0)then
+            associate(items=>s%selection%items)
+                context%can_deform=(one_selected.and.items(1)%category==selection_assembly).or. &
+                    ((all(items%category==selection_patch).or.all(items%category==selection_control)).and.all(items%rank==items(1)%rank))
+            end associate
+        end if
         context%can_transform_gizmo=one_selected.and.transform_gizmo_available(s)
         context%transform_active=s%transform_mode>0
         context%domain_knots_active=s%panels(5)%isVisible().and.s%domain_edit_knots
@@ -770,6 +777,117 @@ contains
         call invoke_command(s,fit_selection_command)
         call s%status%showMessage('Multipatch saved · '//draft%name,3500)
     end procedure run_multipatch_editor
+
+    module procedure prepare_workspace_deformation
+        use studio_deformation_edit, only: begin_deformation_edit
+        integer :: kind,id,i,n,j,member
+        type(multipatch_controls_t) :: shared
+        integer, allocatable :: ids(:),controls(:,:),shared_ids(:)
+
+        id=s%selected_multipatch
+        call selected_geometry(s,kind,ids,name)
+        if(s%selection%count()>0)then
+            if(all(s%selection%items%category==selection_control).or.all(s%selection%items%category==selection_patch))then
+                id=0
+                kind=s%selection%items(1)%rank
+                if(any(s%selection%items%rank/=kind))then
+                    error='Select patches of the same kind for one control lattice.'
+                    return
+                end if
+                deallocate(ids)
+                allocate(ids(0))
+                do i=1,s%selection%count()
+                    if(.not.any(ids==s%selection%items(i)%id))ids=[ids,s%selection%items(i)%id]
+                end do
+                if(size(ids)>1)name='Selected patches'
+                if(s%selection%items(1)%category==selection_control)then
+                    n=s%selection%count()
+                    allocate(controls(2,n))
+                    controls(1,:)=s%selection%items%id
+                    controls(2,:)=s%selection%items%item
+                    name='Selected geometry controls'
+                end if
+            else if(s%selection%count()/=1.or.s%selection%items(1)%category/=selection_assembly)then
+                error='Select geometry, geometry controls, or one multipatch.'
+                return
+            end if
+        end if
+        if(id>0.and.s%shared_controls_assembly==id)then
+            if(allocated(s%selected_shared_controls))then
+                shared_ids=s%selected_shared_controls
+            else if(s%selected_control>0)then
+                shared_ids=[s%selected_control]
+            end if
+            if(allocated(shared_ids))then
+                if(size(shared_ids)>0)then
+                    call read_document_multipatch_controls(s%document,id,shared)
+                    error='The shared controls changed. Select them again.'
+                    if(.not.shared%valid)return
+                    if(any(shared_ids<1).or.any(shared_ids>size(shared%weights)))return
+                    allocate(controls(2,sum(shared%copies(shared_ids))))
+                    n=0
+                    do member=1,size(shared%members)
+                        do j=shared%offsets(member)+1,shared%offsets(member+1)
+                            if(.not.any(shared_ids==shared%map(j)))cycle
+                            n=n+1
+                            controls(:,n)=[shared%members(member),j-shared%offsets(member)]
+                        end do
+                    end do
+                    name=name//' · selected shared controls'
+                end if
+            end if
+        end if
+        call begin_deformation_edit(s%document,kind,ids,id,edit,error,controls)
+    end procedure
+
+    module procedure run_deformation_editor
+        use studio_viewport_deformation, only: open_deformation_controls
+        character(:),allocatable :: name,error
+        if(allocated(s%deformation%draft))then
+            call s%deformation%panel%show()
+            call s%surface%setFocus()
+            return
+        end if
+        allocate(s%deformation%draft)
+        call prepare_workspace_deformation(s,s%deformation%draft,name,error)
+        if(len(error)>0)then
+            deallocate(s%deformation%draft)
+            call s%status%showMessage(error,5000,warning=.true.)
+            return
+        end if
+        call open_deformation_controls(s,name,active_length_unit(s))
+    end procedure
+
+    module procedure finish_workspace_deformation
+        use studio_viewport_deformation, only: close_deformation_controls
+        use studio_deformation_edit, only: apply_deformation_edit
+        character(:),allocatable :: error
+        integer :: assembly,kind,id
+        logical :: changed
+        select type(s=>data)
+        type is(studio_t)
+            if(.not.allocated(s%deformation%draft))return
+            associate(edit=>s%deformation%draft)
+                assembly=edit%assembly
+                kind=edit%kind
+                id=edit%ids(1)
+                call apply_deformation_edit(s%document,edit,changed,error)
+            end associate
+            if(len(error)>0)then
+                call s%status%showMessage(error,6000,warning=.true.)
+                return
+            end if
+            call close_deformation_controls(s)
+            if(.not.changed)return
+            s%live_scene%valid=.false.
+            if(assembly>0)then
+                call select_multipatch_group(s,assembly,reveal=.false.)
+            else
+                call select_patch(s,kind,id,reveal=.false.)
+            end if
+            call s%status%showMessage('Applied free-form deformation',3500)
+        end select
+    end procedure
 
     module procedure run_geometry_transform
         type(affine_transform_t)::transform

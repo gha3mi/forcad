@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_documents
+    use studio_viewport_deformation, only: close_deformation_controls
     use qt, only: QShortcut,QTabBar,Qt_ElideMiddle
     use studio_document, only: move_studio_document,set_document_project_directory
     use studio_document_tabs, only: studio_document_tab_t,studio_document_view_t
@@ -242,6 +243,7 @@ contains
         type(studio_t),intent(inout),target :: s
         type(QTabWidget) :: ribbon
 
+        if(allocated(s%deformation%draft))call close_deformation_controls(s)
         associate(tab=>s%project_tabs%items(s%project_tabs%active))
             allocate(tab%document)
             associate(view=>tab%view)
@@ -313,6 +315,7 @@ contains
     subroutine advance_document_revision(s)
         type(studio_t),intent(inout) :: s
 
+        if(allocated(s%deformation%draft))call close_deformation_controls(s)
         s%project_tabs%revision=max(s%project_tabs%revision,s%document%document_revision)+1_int64
         s%document%document_revision=s%project_tabs%revision
     end subroutine advance_document_revision

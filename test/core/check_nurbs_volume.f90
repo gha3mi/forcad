@@ -24850,6 +24850,7 @@ contains
 
 
         call check_rational_fit(ut, ti)
+        call check_lattice_binding(ut,ti)
     end subroutine run_nurbs_volume_tests
 
     subroutine check_rational_fit(ut, ti)
@@ -24890,5 +24891,62 @@ contains
                                msg="Multispan rational volume fit at held-out points")
         ti = ti + 1
     end subroutine check_rational_fit
+
+    subroutine check_lattice_binding(ut,ti)
+        use forcad, only: nurbs_control_lattice
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_control_lattice) :: lattice
+        real(rk) :: xyz(4,3),delta(3)
+        real(rk),allocatable :: mapped(:,:),net(:,:),before(:,:)
+        character(:),allocatable :: error
+        integer :: i
+        logical :: correct
+        xyz=0.0_rk
+        xyz(:,1)=[10.0_rk,11.0_rk,13.0_rk,17.0_rk]
+        xyz(:,2)=2.0_rk
+        call lattice%fit(xyz,error,nc=[5,3,2],movable=[.true.,.true.,.true.,.false.])
+        if(len(error)>0)error stop error
+        call lattice%evaluate(mapped,error)
+        correct=len(error)==0.and.all(mapped==xyz)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='A fitted lattice preserves its straight source exactly')
+        ti=ti+1
+        net=lattice%volume%get_Xc()
+        delta=[1.0_rk,-0.5_rk,2.0_rk]
+        do i=1,size(net,1)
+            net(i,:)=net(i,:)+delta
+        end do
+        call lattice%volume%modify_Xc(net)
+        call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.false.,.false.])
+        correct=all(mapped(1,:)==xyz(1,:)).and.all(mapped(4,:)==xyz(4,:))
+        correct=correct.and.maxval(abs(mapped(2:3,:)-xyz(2:3,:)-spread(delta,1,2)))<1.0e-12_rk
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Translation moves selected controls and preserves pins')
+        ti=ti+1
+        before=mapped
+        call lattice%volume%modify_Wc(3.0_rk,7)
+        call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.false.,.false.])
+        correct=len(error)==0.and.any(abs(mapped(2,:)-before(2,:))>1.0e-8_rk)
+        before=mapped
+        call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.false.,.false.])
+        correct=correct.and.all(before==mapped)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Lattice weights influence the geometry without accumulating previews')
+        ti=ti+1
+        call lattice%fit(xyz,error,nc=[1,3,3])
+        correct=len(error)>0
+        call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.false.,.false.])
+        correct=correct.and.len(error)==0.and.all(before==mapped)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Rejected binding preserves the previous lattice')
+        ti=ti+1
+        correct=.true.
+        do i=1,2
+            call lattice%fit(xyz(:,:i),error)
+            if(len(error)>0)error stop error
+            call lattice%evaluate(mapped,error)
+            correct=correct.and.len(error)==0.and.size(mapped,2)==i
+            if(correct)correct=all(mapped==xyz(:,:i))
+        end do
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Lattice keeps the physical dimension of 1D and 2D curves')
+        ti=ti+1
+    end subroutine
 
 end module forcad_test_nurbs_volume

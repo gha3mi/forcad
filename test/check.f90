@@ -16,7 +16,7 @@ program check
 
     implicit none
 
-    integer, parameter :: ntests = 1724
+    integer, parameter :: ntests = 1729
 
     type(QTemporaryDir) :: directory
     character(:), allocatable :: export_directory

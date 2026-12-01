@@ -96,7 +96,7 @@ module forcad_nurbs_volume
     implicit none
 
     private
-    public nurbs_volume
+    public nurbs_volume, nurbs_control_lattice
 #ifndef FORCAD_PUBLIC_DOCS
     public compute_Tgc, compute_dTgc, volume_geometry_derivative
 #endif
@@ -275,6 +275,16 @@ module forcad_nurbs_volume
         procedure :: set_C                 !!> Construct the predefined C-shaped volume.
     end type
     !===============================================================================
+
+    !> NURBS control lattice for free-form deformation of a shared set of physical control coordinates.
+    type :: nurbs_control_lattice
+        type(nurbs_volume) :: volume
+        real(rk), private, allocatable :: source(:,:), parameters(:,:), rest(:,:)
+        integer, private, allocatable :: indices(:)
+    contains
+        procedure :: fit => fit_lattice
+        procedure :: evaluate => evaluate_lattice
+    end type
 
     !> Evaluate polynomial or rational volume points from explicit spline data.
     !! This implementation generic is private; user code should normally call
@@ -3281,6 +3291,135 @@ contains
             this%elemConn_Xg_vis = this%cmp_elem_Xg_vis()
         end if
     end subroutine
+    !> Bind physical control coordinates to an initially affine box. Rows with
+    !! movable=.false. retain their coordinates exactly. A flat axis binds at
+    !! its midpoint. Results retain the input coordinate dimension. Supply XYZ
+    !! controls when a planar geometry needs to bend out of plane.
+    pure subroutine fit_lattice(this,points,error,nc,movable)
+        class(nurbs_control_lattice), intent(inout) :: this
+        real(rk), intent(in) :: points(:,:)
+        character(:), allocatable, intent(out) :: error
+        integer, optional, intent(in) :: nc(3)
+        logical, optional, intent(in) :: movable(:)
+        type(nurbs_volume) :: box
+        integer :: counts(3),degree(3),d,i,j,stride,n,dimension
+        integer, allocatable :: ids(:)
+        real(rk) :: lo(3),hi(3),width(3),pad
+        real(rk), allocatable :: xyz(:,:),parameters(:,:),axis(:),knots(:),rest(:,:),coord(:)
+
+        error='Select at least one control with one, two or three finite coordinates.'
+        n=size(points,1)
+        dimension=size(points,2)
+        if(dimension<1.or.dimension>3.or.n==0.or..not.all(ieee_is_finite(points)))return
+        ids=[(i,i=1,n)]
+        if(present(movable))then
+            if(size(movable)/=n.or..not.any(movable))return
+            ids=pack(ids,movable)
+        end if
+        counts=3
+        if(present(nc))counts=nc
+        error='Each lattice direction needs at least two controls and a representable lattice size.'
+        if(any(counts<2))return
+        if(counts(1)>huge(n)/counts(2))return
+        if(counts(1)*counts(2)>huge(n)/counts(3))return
+        lo=0.0_rk
+        hi=0.0_rk
+        do d=1,dimension
+            lo(d)=minval(points(ids,d))
+            hi(d)=maxval(points(ids,d))
+        end do
+        width=hi-lo
+        error='The lattice bounds exceed the representable coordinate range.'
+        if(.not.all(ieee_is_finite(width)))return
+        pad=maxval(width)*0.125_rk
+        if(pad==0.0_rk)pad=1.0_rk
+        allocate(parameters(size(ids),3))
+        do d=1,3
+            if(hi(d)==lo(d))then
+                pad=max(pad,spacing(lo(d)))
+                lo(d)=lo(d)-pad
+                hi(d)=hi(d)+pad
+                width(d)=hi(d)-lo(d)
+                parameters(:,d)=0.5_rk
+            else
+                call map_parameter_values(points(ids,d),lo(d),hi(d),0.0_rk,1.0_rk,axis,box%err)
+                if(.not.box%err%ok)return
+                parameters(:,d)=axis
+            end if
+        end do
+        if(.not.all(ieee_is_finite(width)).or.any(width<=0.0_rk))return
+        degree=min(2,counts-1)
+        xyz=hexahedron_Xc(width,counts)
+        call box%set(degree=degree,nc=counts,Xc=xyz)
+        if(.not.box%err%ok)return
+        stride=1
+        do d=1,3
+            knots=box%get_knot(d)
+            coord=[(sum(knots(i+1:i+degree(d)))/degree(d),i=1,counts(d))]
+            do j=1,size(xyz,1)
+                i=1+mod((j-1)/stride,counts(d))
+                xyz(j,d)=lo(d)+width(d)*coord(i)
+            end do
+            stride=stride*counts(d)
+        end do
+        call box%modify_Xc(xyz)
+        if(.not.box%err%ok)return
+        rest=box%cmp_Xg(parameters)
+        if(any(shape(rest)/=[size(ids),3]).or..not.all(ieee_is_finite(rest)))return
+        this%volume=box
+        this%source=points
+        call move_alloc(parameters,this%parameters)
+        call move_alloc(rest,this%rest)
+        call move_alloc(ids,this%indices)
+        error=''
+    end subroutine
+
+    !> Evaluate the edited lattice at the original binding. Repeated previews
+    !! always use the source geometry and never accumulate displacements.
+    pure subroutine evaluate_lattice(this,points,error,pinned)
+        class(nurbs_control_lattice), intent(in) :: this
+        real(rk), allocatable, intent(out) :: points(:,:)
+        character(:), allocatable, intent(out) :: error
+        logical, optional, intent(in) :: pinned(:)
+        real(rk), allocatable :: moved(:,:), parameters(:,:), axis(:)
+        real(rk) :: a,b
+        integer :: d
+        type(debug) :: status
+
+        error='Fit a control lattice and provide valid control points and positive weights.'
+        if(.not.allocated(this%source).or..not.this%volume%err%ok)return
+        if(present(pinned))then
+            if(size(pinned)/=size(this%source,1))return
+        end if
+        if(.not.this%volume%is_valid())return
+        do d=1,3
+            a=this%volume%get_knot(d,this%volume%get_degree(d)+1)
+            b=this%volume%get_knot(d,this%volume%get_nc(d)+1)
+            if(a==0.0_rk.and.b==1.0_rk)cycle
+            if(.not.allocated(parameters))parameters=this%parameters
+            call map_parameter_values(this%parameters(:,d),0.0_rk,1.0_rk,a,b,axis,status)
+            if(.not.status%ok)return
+            parameters(:,d)=axis
+        end do
+        if(allocated(parameters))then
+            moved=this%volume%cmp_Xg(parameters)
+        else
+            moved=this%volume%cmp_Xg(this%parameters)
+        end if
+        if(any(shape(moved)/=shape(this%rest)))return
+        moved=moved-this%rest
+        points=this%source
+        points(this%indices,:)=this%source(this%indices,:)+moved(:,:size(points,2))
+        if(.not.all(ieee_is_finite(points)))then
+            deallocate(points)
+            return
+        end if
+        if(present(pinned))then
+            where(spread(pinned,2,size(points,2)))points=this%source
+        end if
+        error=''
+    end subroutine
+
     !===============================================================================
 
 

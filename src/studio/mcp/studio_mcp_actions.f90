@@ -12,7 +12,7 @@ module studio_mcp_actions
     use studio_mcp_inspection, only: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
     use studio_mcp_construction, only: build_model, construct_existing, build_curved_volume
-    use studio_mcp_transforms, only: transform_scene, transform_selection
+    use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection, preview_mesh
     use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
@@ -21,7 +21,7 @@ module studio_mcp_actions
     use studio_assistant_actions, only: assistant_action, assistant_action_context, available_assistant_actions, &
         resolve_assistant_action
     use studio_assistant_guidance, only: studio_skill_index,studio_skill_text
-    use studio_commands, only: undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
+    use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
     implicit none(type, external)
@@ -62,6 +62,8 @@ contains
             call preview_refinement(s,arguments,result,error)
         case('preview_controls')
             call preview_mcp_controls(s,arguments,result,error)
+        case('inspect_lattice')
+            call handle_deformation_request(s,arguments,result,error,.true.)
         case('preview_mesh')
             call preview_mesh(s,arguments,result,error)
         case('measure')
@@ -77,8 +79,10 @@ contains
         case default
             modal=QApplication_activeModalWidget()
             if(.not.modal%isNull().or.s%updating.or.s%dragging.or.s%control_dragging.or. &
-                transform_dragging(s).or.knot_edit_in_progress(s))then
+                s%deformation%drag.or.transform_dragging(s).or.knot_edit_in_progress(s))then
                 error='ForCAD Studio is handling an active edit or dialog. Finish it before issuing a command.'
+            else if(allocated(s%deformation%draft).and.tool/='set_camera'.and.tool/='deform_selection')then
+                error='Apply or cancel the lattice edit in the viewport before starting another edit.'
             else if(s%home_active.and.tool/='new_project'.and.tool/='open_project'.and.tool/='save_project'.and. &
                 tool/='switch_project_tab'.and.tool/='close_project_tab')then
                 error='Open or create a ForCAD Studio project before issuing a command.'
@@ -94,6 +98,8 @@ contains
                     call select_region(s,arguments,result,error)
                 case('transform_scene')
                     call transform_scene(s,arguments,result,error)
+                case('deform_selection')
+                    call handle_deformation_request(s,arguments,result,error,.false.)
                 case('transform_selection')
                     call transform_selection(s,arguments,result,error)
                 case('build_model')
@@ -216,6 +222,7 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: preview
         type(assistant_action_context) :: context
         character(:),allocatable :: key,label
         integer :: command
@@ -230,6 +237,11 @@ contains
             return
         end if
         select case(command)
+        case(deform_command)
+            preview=QJsonObject()
+            call preview%insert('mode','preview')
+            call handle_deformation_request(s,preview,result,error,.false.)
+            call preview%delete()
         case(copy_geometry_command)
             call copy_project_selection(s,error)
         case(paste_geometry_command)

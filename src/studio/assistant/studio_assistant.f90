@@ -28,6 +28,7 @@ module studio_assistant
     use studio_assistant_draft_context, only: capture_assistant_selection
     use studio_live_viewport, only: save_viewport_image
     use studio_diagnostics, only: studio_diagnostic_summary
+    use studio_assistant_actions, only: deformation_action_label
     use studio_ai_cursor, only: hide_studio_ai_cursor, set_studio_ai_tool_cursor
     use studio_status_hints, only: register_status_window, set_status_hint
     implicit none(type, external)
@@ -1000,16 +1001,21 @@ contains
         if(.not.assistant%busy.or.assistant%stop_requested.or..not.associated(assistant%workspace))return
         call assistant%cursor_timer%stop()
         call collect_agent_events(assistant,drain=.true.)
-        call assistant%transcript%append_tool(studio_tool_label(name)//' · Running',agent=main_agent(assistant))
-        call show_assistant_progress(assistant,'ForCAD Studio · '//studio_tool_label(name))
+        call assistant%transcript%append_tool(studio_tool_label(name,args)//' · Running',agent=main_agent(assistant))
+        call show_assistant_progress(assistant,'ForCAD Studio · '//studio_tool_label(name,args))
         call set_studio_ai_tool_cursor(assistant%workspace,name,args)
     end subroutine begin_studio_assistant_mcp_event
 
-    function studio_tool_label(name) result(label)
+    function studio_tool_label(name,args) result(label)
+        type(QJsonObject),intent(in) :: args
         character(*),intent(in) :: name
         character(:),allocatable :: label
         integer :: i
 
+        if(name=='deform_selection'.or.name=='inspect_lattice')then
+            label=deformation_action_label(name,args%stringValue('mode'))
+            return
+        end if
         label=name
         do i=1,len(label)
             if(label(i:i)=='_')label(i:i)=' '
@@ -1027,7 +1033,7 @@ contains
 
         if(.not.from_assistant.or..not.assistant%busy.or..not.associated(assistant%workspace))return
         if(committed)assistant%committed_tools=assistant%committed_tools+1
-        action=studio_tool_label(name)
+        action=studio_tool_label(name,args)
         if(result%boolValue('ok',.false.))then
             summary=action//' · Done'
         else

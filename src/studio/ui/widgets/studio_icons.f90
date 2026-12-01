@@ -27,6 +27,7 @@ module studio_icons
     integer, parameter, public :: icon_scene_filter=135, icon_chevron_up=136, icon_fast_shaded=137
     integer, parameter, public :: icon_fullscreen=138
     integer, parameter, public :: icon_face_grid=141, icon_isolate=142, icon_paste=143
+    integer, parameter, public :: icon_free_form_deformation=144
     integer, parameter, public :: viewport_style_icons(*)=[8,icon_bounding_edge,21,icon_fast_shaded]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
@@ -687,6 +688,16 @@ contains
             else
                 call p%drawPolygon([5,27,16],[9,9,24])
             end if
+        case(icon_free_form_deformation)
+            call ink(p,blue,1.65_dp)
+            call p%drawPolyline([5,10,19,28,27,22],[13,9,8,4,19,24])
+            call p%drawLine(23,8,28,4)
+            call ink(p,aqua,2.1_dp)
+            call p%drawPolyline([5,14,23,22,5,5],[13,12,8,24,27,13])
+            call p%drawPolyline([5,14,23],[20,18,16])
+            call p%drawPolyline([14,14,13],[12,18,26])
+            call solid(p,amber)
+            call p%drawRect(20,5,6,6)
         case(icon_face_grid)
             call p%drawPolyline([5,24,28,9,5],[11,7,21,25,11])
             call p%drawLine(11,10,15,24)

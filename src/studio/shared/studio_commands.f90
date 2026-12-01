@@ -189,4 +189,5 @@ module studio_commands
     integer, parameter, public :: elevate_assembly_degree_command = 359
     integer, parameter, public :: export_fortran_command = 360
     integer, parameter, public :: head_sample_command = 361
+    integer, parameter, public :: deform_command = 362
 end module studio_commands

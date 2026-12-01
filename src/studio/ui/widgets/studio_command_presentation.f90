@@ -14,7 +14,7 @@ module studio_command_presentation
         toggle_inspector_command, toggle_parameter_panels_command, toggle_patch_inspection_command, &
         show_basis_command, snap_off_command, snap_vertex_command, snap_closest_command, transform_command, &
         translate_geometry_command, rotate_geometry_command, scale_geometry_command, affine_geometry_command, &
-        measure_geometry_command, color_command, translucent_command, edit_controls_command, &
+        deform_command, measure_geometry_command, color_command, translucent_command, edit_controls_command, &
         edit_interval_command, insert_knot_command, remove_knot_command, edit_knot_values_command, &
         elevate_degree_command, reduce_degree_command, refine_command, split_patch_command, &
         reverse_patch_command, extract_patch_command, extract_section_command, extract_face_command, &
@@ -26,7 +26,7 @@ module studio_command_presentation
         fast_shaded_display_command, viewport_layer_base, parameter_lines_layer, toggle_panel_command_base, &
         viewport_style_names, viewport_shaded, viewport_edges, viewport_wireframe, viewport_fast_shaded
     use studio_icons, only: &
-        icon_bounding_vertex, icon_box_selection, icon_close, icon_copy, icon_degree_elevate, &
+        icon_free_form_deformation, icon_bounding_vertex, icon_box_selection, icon_close, icon_copy, icon_degree_elevate, &
         icon_degree_reduce, icon_export, icon_extract_face, icon_extract_section, icon_face_grid, &
         icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, &
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
@@ -148,6 +148,8 @@ contains
             visual=command_presentation_t('Snap to vertices',icon_bounding_vertex)
         case(snap_closest_command)
             visual=command_presentation_t('Snap to closest point',93)
+        case(deform_command)
+            visual=command_presentation_t('Free-form deformation',icon_free_form_deformation)
         case(transform_command)
             visual=command_presentation_t('Exact transform…',38)
         case(translate_geometry_command)

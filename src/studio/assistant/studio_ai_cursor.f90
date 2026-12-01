@@ -4,6 +4,7 @@ module studio_ai_cursor
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QJsonArray, QJsonObject, QJsonValue_Array, &
         QJsonValue_Object, QPainter, QPainter_Antialiasing, QPen, Qt_DashLine, Qt_ElideRight, Qt_NoBrush
+    use studio_assistant_actions, only: deformation_action_label
     use studio_state, only: studio_t, dp, scene_patch_drawn, scene_mesh_drawn, studio_mesh_valid
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls
@@ -139,6 +140,8 @@ contains
         end if
         label=name
         select case(name)
+        case('deform_selection','inspect_lattice')
+            label=deformation_action_label(name,args%stringValue('mode'))
         case('edit_patch','construct','transform_selection')
             label=args%stringValue('op',name)
             if(name=='edit_patch'.and.label=='control')then
@@ -188,9 +191,15 @@ contains
             else
                 call read_target(args,target)
             end if
-        case('transform_selection','set_material')
+        case('transform_selection','set_material','deform_selection','inspect_lattice')
             if(present(result))call read_selected_target(result,'selected_items',target)
             if(.not.has_identity(target))call active_target(s,target)
+            if(name=='deform_selection'.and.present(result))then
+                if(result%boolValue('ok').and.result%contains('handle_position'))then
+                    target%has_anchor=vector_arg(result,'handle_position',target%anchor)
+                    if(target%has_anchor)target%point=0
+                end if
+            end if
         case('transform_scene')
             call active_target(s,target)
             if(present(result).and.marker_in_document(s))then

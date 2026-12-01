@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_viewport_deformation, only: build_deformation_controls
     use qt, only: QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
         QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
     use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint
@@ -1023,6 +1024,7 @@ contains
         call build_transform_strip(stack,frame,s)
         call controls_layout%addWidget(s%viewport_controls,alignment=Qt_AlignRight)
         call controls_layout%addStretch(1)
+        call build_deformation_controls(s,controls_layout,finish_workspace_deformation,toggle_canvas)
         call sync_selection_filter(s)
     end subroutine build_viewport_controls
 

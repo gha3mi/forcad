@@ -402,6 +402,7 @@ contains
         call s%widgets%translucent_action%setChecked(has_shape.and.opacity<255)
         call s%widgets%material_color_action%setEnabled(has_shape)
         call s%widgets%transform_action%setEnabled(has_shape)
+        call s%widgets%ribbon%deform%setEnabled(has_shape.or.s%selection%count()>1)
         do i=1,size(s%widgets%ribbon%transform_tools)
             call s%widgets%ribbon%transform_tools(i)%setEnabled(has_shape)
         end do

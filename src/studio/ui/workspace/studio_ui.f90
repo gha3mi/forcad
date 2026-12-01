@@ -1,5 +1,6 @@
 ! Native Qt widget composition for the ForCAD Studio workspace.
 module studio_ui
+    use studio_deformation_edit, only: deformation_edit
     use studio_inspector, only: build_inspector_widgets, update_inspector_section
     use studio_project_widgets, only: build_project_home, edit_project_units
     use studio_theme, only: studio_style_sheet, studio_tooltip, studio_command_tooltip
@@ -161,6 +162,7 @@ module studio_ui
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
     public :: load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
     public :: activate_project_tab, close_project_tab, start_project_tab
+    public :: prepare_workspace_deformation,active_length_unit
     public :: select_patch,select_project_mesh,select_multipatch_group,refresh_rotated_scene, &
         on_assistant_model_created,on_assistant_geometry_changed,available_assistant_tools
 
@@ -1098,6 +1100,23 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: id
         end subroutine run_multipatch_editor
+
+        module subroutine prepare_workspace_deformation(s,edit,name,error)
+            implicit none(type,external)
+            type(studio_t), intent(in) :: s
+            type(deformation_edit), intent(out) :: edit
+            character(:), allocatable, intent(out) :: name,error
+        end subroutine
+
+        module subroutine finish_workspace_deformation(data)
+            implicit none(type,external)
+            class(*),optional,intent(inout) :: data
+        end subroutine
+
+        module subroutine run_deformation_editor(s)
+            implicit none(type,external)
+            type(studio_t), intent(inout), target :: s
+        end subroutine
 
         module subroutine run_geometry_transform(s,operation)
             implicit none(type, external)

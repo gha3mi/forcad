@@ -16,6 +16,7 @@ ordered_subpage: project-a-point.md
 ordered_subpage: locate-a-point-in-a-volume.md
 ordered_subpage: measure-a-patch.md
 ordered_subpage: transform-a-patch.md
+ordered_subpage: free-form-deformation.md
 ordered_subpage: move-volume-control.md
 ordered_subpage: change-curve-weight.md
 ordered_subpage: insert-a-knot.md

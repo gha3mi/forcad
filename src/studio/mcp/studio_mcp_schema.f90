@@ -300,6 +300,36 @@ module studio_mcp_schema
         '"oneOf":[{"required":["cells"]},{"required":["patch_cells"]},{"required":["target_size"]}]},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: lattice_axis='{"type":"string","enum":["u","v","w"]}', &
+        lattice_xyz='{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*), parameter :: lattice_edits_property = &
+        '"edits":{"type":"array","minItems":1,"items":{"type":"object","properties":{'// &
+        '"op":{"type":"string","enum":["insert","remove","move","elevate","reduce","domain","pin","unpin"]},'// &
+        '"axis":'//lattice_axis//',"row":'//lattice_axis//','// &
+        '"value":{"type":"number"},"to":{"type":"number"},"tolerance":{"type":"number","minimum":0},'// &
+        '"patch_id":{"type":"integer","minimum":1},"control":{"type":"integer","minimum":1},'// &
+        '"handle":{"type":"integer","minimum":1},"offset":'//lattice_xyz//',"position":'//lattice_xyz//','// &
+        '"weight":{"type":"number","exclusiveMinimum":0}},'// &
+        '"oneOf":[{"required":["handle"]},{"required":["op","axis"]},{"required":["op","patch_id","control"]}],'// &
+        '"additionalProperties":false}}'
+
+    character(*), parameter :: tool_inspect_lattice = &
+        '{"name":"inspect_lattice","description":"Inspect free-form deformation handles, weights, degrees and knots '// &
+        'of the open viewport lattice or current selection. Optional edits are a read-only trial. Handle IDs are '// &
+        'one-based, U fastest. Supply control_offset=0 to read geometry controls, trial positions and pins; continue '// &
+        'with next_control_offset if present.","inputSchema":{"type":"object","properties":{'//lattice_edits_property// &
+        ',"control_offset":{"type":"integer","minimum":0}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}'
+
+    character(*), parameter :: tool_deform_selection = &
+        '{"name":"deform_selection","description":"Free-form deformation of selected curves, surfaces, volumes or a multipatch. '// &
+        'Preview opens or updates the live viewport lattice. Apply (default) commits the open draft or supplied edits in one Undo. '// &
+        'Cancel discards an open draft. Handle position or offset uses model units; row translates the row through the handle '// &
+        'and weight sets its weights. Pin/unpin uses patch_id and local geometry control. Insert/remove use value; '// &
+        'move takes a stored value and to; domain takes lower value and upper to. Elevate/reduce change one degree. '// &
+        'Inspect after structural edits for current handle IDs.","inputSchema":{"type":"object","properties":{'// &
+        lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
+        '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+
     character(*), parameter :: tool_transform_selection = &
         '{"name":"transform_selection","description":"Apply an exact Move, Rotate, Scale or Affine transform to '// &
         'the selected patch or validated multipatch assembly. One Undo restores the selection. For move supply '// &
@@ -486,7 +516,7 @@ contains
         catalog_json=catalog_json//tool_assemble//','// &
             tool_preview_mesh//','// &
             tool_mesh//','// &
-            tool_transform_selection//','// &
+            tool_inspect_lattice//','//tool_deform_selection//','//tool_transform_selection//','// &
             tool_construct//','// &
             tool_delete//','// &
             tool_set_material//','// &

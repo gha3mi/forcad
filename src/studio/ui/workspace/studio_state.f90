@@ -1,4 +1,6 @@
 module studio_state
+    use studio_deformation_edit, only: deformation_edit
+    use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
     use studio_document_tabs, only: studio_document_tabs_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
@@ -80,7 +82,27 @@ module studio_state
         procedure :: update => invalidate_canvas
     end type studio_canvas_t
 
+    type, public :: viewport_deformation_editor
+        type(deformation_edit), allocatable :: draft
+        character(:),allocatable :: target
+        type(QWidget) :: panel
+        type(QLabel) :: title,degree
+        type(QWidget) :: sections(3)
+        type(QRegularExpressionValidator) :: decimal
+        type(QComboBox) :: page,axis,knots,mode
+        type(QSpinBox) :: index
+        type(QLineEdit) :: field(4),knot,tolerance,bounds(2)
+        type(QCheckBox) :: pin
+        type(QPushButton) :: apply
+        real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
+        real(dp) :: last(2),displayed(4),previous_view(5)
+        integer(int64) :: revision=0_int64
+        integer :: active=1,unit=0
+        logical :: sync=.false.,drag=.false.,restore_canvas=.false.
+    end type
+
     type :: studio_t
+        type(viewport_deformation_editor) :: deformation
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation
         type(qt_string), allocatable :: isolation_mesh_names(:)

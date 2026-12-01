@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_project
+    use studio_viewport_deformation, only: close_deformation_controls
     use studio_display_refinement, only: finish_display_refinement
     use studio_document, only: set_document_project_directory
     use studio_fortran_export, only: export_project_fortran
@@ -21,6 +22,7 @@ contains
             s%resume_assistant=studio_assistant_is_visible(s)
             if(s%resume_assistant)call hide_studio_assistant(s)
         end if
+        if(allocated(s%deformation%draft))call close_deformation_controls(s)
         s%home_active=.true.
         call s%widgets%resume_button%setVisible(s%document%document_started)
         call s%pages%setCurrentWidget(s%home_page)
@@ -80,6 +82,8 @@ contains
 
     module procedure prepare_document_view
         type(QTabWidget)::tabs
+
+        if(allocated(s%deformation%draft))call close_deformation_controls(s)
 
         call cancel_transform_drag(s)
         call cancel_area_drag(s)

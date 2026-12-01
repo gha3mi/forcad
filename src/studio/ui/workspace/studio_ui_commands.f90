@@ -7,6 +7,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_selection, only: selection_set_t
     use studio_document, only: set_document_project_directory
     use studio_commands, only: about_command, head_sample_command
+    use studio_commands, only: deform_command
     use studio_help_dialog, only: show_interaction_guide
     use studio_presentation_text, only: studio_version
     implicit none(type, external)
@@ -293,6 +294,9 @@ contains
             return
         case(export_mesh_command)
             call save_selected_mesh(s)
+            return
+        case(deform_command)
+            call run_deformation_editor(s)
             return
         case(transform_command)
             call run_geometry_transform(s)

@@ -10,7 +10,7 @@ module studio_ribbon
     use studio_workspace_widgets, only: studio_ribbon_controls
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
         icon_measure,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
-        icon_bounding_vertex,viewport_style_icons, &
+        icon_free_form_deformation,icon_bounding_vertex,viewport_style_icons, &
         icon_degree_elevate,icon_degree_reduce,icon_extract_section,icon_extract_face,icon_generate_mesh, &
         icon_camera_front,icon_camera_top,icon_refresh,icon_maximize
     use studio_viewport_camera, only: camera_names,camera_icons
@@ -39,6 +39,7 @@ module studio_ribbon
     use studio_commands, only: screenshot_command, import_iges_command, isometric_view_command, front_view_command, &
         top_view_command, zoom_in_command, zoom_out_command, select_tool_command, orbit_tool_command, shaded_layer_command, &
         wireframe_layer_command, control_net_layer_command, parameter_grid_command, basis_support_command
+    use studio_commands, only: deform_command
     implicit none(type, external)
     private
 
@@ -260,6 +261,8 @@ contains
                     trim(transform_captions(index)))
             end do
             call ribbon_command(row,group,'Exact transform…','Ctrl+T',transform_command,38,'Exact transform…','studioNumericTransformButton')
+            call ribbon_command(row,group,'Free-form deformation','',deform_command,icon_free_form_deformation, &
+                'Deform','studioDeformButton',controls%deform)
             call ribbon_group(groups,'Objects',group,row)
             call ribbon_command(row,group,'Duplicate patch','',project_duplicate_command,11,'Duplicate', &
                 'studioModelDuplicateButton',s%widgets%project_duplicate_action)

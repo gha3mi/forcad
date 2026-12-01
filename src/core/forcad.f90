@@ -69,7 +69,7 @@ module forcad
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
-    use forcad_nurbs_volume, only: nurbs_volume
+    use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
     use forcad_nurbs_construction, only: extrude, revolve, sweep, loft
     use forcad_multipatch, only: multipatch_connection
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
@@ -80,7 +80,7 @@ module forcad
     implicit none
 
     private
-    public rk, nurbs_curve, nurbs_surface, nurbs_volume
+    public rk, nurbs_curve, nurbs_surface, nurbs_volume, nurbs_control_lattice
     public extrude, revolve, sweep, loft
     public multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     public ndgrid, hexahedron_Xc, rotation, solve

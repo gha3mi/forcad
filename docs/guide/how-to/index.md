@@ -4,6 +4,7 @@ ordered_subpage: create-a-box.md
 ordered_subpage: choose-units.md
 ordered_subpage: select-objects.md
 ordered_subpage: transform-a-patch.md
+ordered_subpage: free-form-deformation.md
 ordered_subpage: extrude-a-profile.md
 ordered_subpage: revolve-a-profile.md
 ordered_subpage: sweep-a-profile.md
@@ -46,7 +47,7 @@ New to the workspace? [Launch ForCAD Studio](install.html), then [build your fir
 | Start a model | [Create a box](create-a-box.html) · [Set model and display units](choose-units.html) |
 | Select and position geometry | [Select objects and features](select-objects.html) · [Move a patch by an exact distance](transform-a-patch.html) |
 | Construct from profiles | [Extrude](extrude-a-profile.html) · [Revolve](revolve-a-profile.html) · [Sweep along a curve](sweep-a-profile.html) · [Loft between sections](loft-sections.html) |
-| Change the shape | [Move a control point](change-control-point.html) · [Edit a weight](change-weight.html) · [Edit a shared multipatch control](edit-shared-control.html) |
+| Change the shape | [Apply free-form deformation](free-form-deformation.html) · [Move a control point](change-control-point.html) · [Edit a weight](change-weight.html) · [Edit a shared multipatch control](edit-shared-control.html) |
 | Work in parameter space | [Probe a patch and read its basis plot](../tutorials/explore-studio.html#inspect-a-volume-patch) · [Set the domain](set-domain.html) |
 | Edit knots and degree | [Insert](insert-knot.html) or [remove a knot](remove-knot.html) · [Elevate](elevate-degree.html) or [reduce degree](reduce-degree.html) · [Refine spans](refine-patch.html) |
 | Divide or extract | [Split a patch](split-a-patch.html) · [Extract a range](extract-range.html) · [Extract a section](extract-section.html) · [Extract a volume face](extract-face.html) |

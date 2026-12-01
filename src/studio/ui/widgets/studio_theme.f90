@@ -22,6 +22,7 @@ module studio_theme
         viewport_layer_base, parameter_lines_layer, fast_shaded_display_command, wireframe_display_command, &
         shaded_edges_display_command, shaded_display_command
     use studio_forcad_primitives, only: point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
+    use studio_commands, only: deform_command
     implicit none(type, external)
     private
 
@@ -434,6 +435,7 @@ contains
         case(translate_geometry_command); description='Move the selection using viewport handles or exact coordinates.'
         case(rotate_geometry_command); description='Rotate the selection with viewport handles or exact angles.'
         case(scale_geometry_command); description='Resize the selection using viewport handles or axis scale factors.'
+        case(deform_command); description='Reshape the selection with a NURBS control lattice. Edit its handles, weights, knots and degree in the 3D view.'
         case(affine_geometry_command); description='Enter an exact affine matrix, offset, and optional pivot.'
         case(transform_command); description='Choose Move, Rotate, Scale, or Affine and enter exact values for the selection.'
         case(edit_controls_command); description='Edit control-point coordinates and weights for a patch or multipatch.'

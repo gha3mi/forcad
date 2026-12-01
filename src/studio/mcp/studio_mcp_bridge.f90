@@ -70,6 +70,7 @@ module studio_mcp_bridge
         integer(c_int) :: directory=-1
         integer :: decision=approval_waiting
         integer(int64) :: started=0, stamp=0, ticket=0, document_revision=-1
+        integer(int64) :: lattice_revision=-1_int64
         integer :: units(2)=0, focus(6)=0
         logical :: selection_dependent=.false.
         type(selection_set_t) :: selection=selection_set_t()
@@ -284,7 +285,7 @@ contains
             if(.not.assistant_session_current())call stop_studio_mcp(.true.)
         end if
         if(workspace%updating.or.workspace%dragging.or.workspace%control_dragging.or. &
-            knot_edit_in_progress(workspace).or.transform_dragging(workspace))return
+            workspace%deformation%drag.or.knot_edit_in_progress(workspace).or.transform_dragging(workspace))return
         modal=QApplication_activeModalWidget()
         if(.not.modal%isNull())return
         call process_pending_approval()
@@ -408,6 +409,7 @@ contains
                 if(last<len(details))pending%summary=pending%summary//'…'
             end if
         end if
+        if(name=='deform_selection')pending%lattice_revision=workspace%deformation%revision
         pending%stamp=document_undo_stamp(workspace%document)
         pending%document_revision=workspace%document%document_revision
         pending%project_path=current_project_path()
@@ -430,7 +432,7 @@ contains
         required=.true.
         select case(name)
         case('inspect','inspect_patch','inspect_assembly','inspect_view','preview_refinement','preview_controls','preview_mesh','measure', &
-             'list_commands','list_project_tabs','studio_skill', &
+             'list_commands','list_project_tabs','studio_skill','inspect_lattice', &
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.
         case('execute')
@@ -467,7 +469,7 @@ contains
 
         dependent=.false.
         select case(name)
-        case('transform_selection','set_material')
+        case('transform_selection','set_material','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
             dependent=args%boolValue('selection')
@@ -531,6 +533,8 @@ contains
                 current_project_path()/=pending%project_path.or.document_undo_stamp(workspace%document)/=pending%stamp.or. &
                 any([workspace%document%model_unit,workspace%document%display_unit]/=pending%units))then
             rejection='The design changed while waiting for approval. Inspect the design and ask again.'
+        else if(pending%lattice_revision>=0.and.pending%lattice_revision/=workspace%deformation%revision)then
+            rejection='The control lattice changed while waiting for approval. Inspect the preview and ask again.'
         else if(pending%selection_dependent)then
             if(.not.selection_current())rejection='The selection changed while waiting for approval. Inspect the selection and ask again.'
         end if

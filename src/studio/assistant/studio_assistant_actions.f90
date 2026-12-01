@@ -31,15 +31,16 @@ module studio_assistant_actions
         domain_select_command, domain_insert_command, domain_remove_command, transform_done_command, extract_section_command, &
         extract_face_command, mesh_patch_counts_command, mesh_target_size_command, remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command,copy_geometry_command,paste_geometry_command
+    use studio_commands, only: deform_command
     implicit none(type, external)
     private
     public :: assistant_action_context, assistant_catalog, resolve_assistant_action
-    public :: assistant_action, available_assistant_actions
+    public :: assistant_action, available_assistant_actions, deformation_action_label
 
     ! The context describes the current workspace and active parameter direction.
     type :: assistant_action_context
         logical :: has_curve=.false., has_surface=.false., has_volume=.false.
-        logical :: has_visible_geometry=.false., has_selection=.false., can_fit_selection=.false.
+        logical :: has_visible_geometry=.false., has_selection=.false., can_fit_selection=.false., can_deform=.false.
         logical :: can_copy=.false., can_paste=.false.
         logical :: has_multipatch=.false., can_create_multipatch=.false., can_edit_assembly_controls=.false.
         logical :: has_mesh=.false., has_selected_mesh=.false., has_visible_mesh=.false.
@@ -130,6 +131,7 @@ module studio_assistant_actions
         assistant_action('clipboard.paste','Paste objects copied in the assigned folder',paste_geometry_command,dialog_free=.true.), &
         assistant_action('selection.clear','Clear the viewport selection',clear_selection_command,dialog_free=.true.), &
         assistant_action('model.transform','Open the numeric Transform editor',transform_command), &
+        assistant_action('model.deform','Open free-form deformation for the selection',deform_command,dialog_free=.true.), &
         assistant_action('model.move','Open the Move tool',translate_geometry_command), &
         assistant_action('model.rotate','Open the Rotate tool',rotate_geometry_command), &
         assistant_action('model.scale','Open the Scale tool',scale_geometry_command), &
@@ -205,6 +207,23 @@ module studio_assistant_actions
         assistant_action('knots.v','Select the V knot vector',knots_v_command,2,dialog_free=.true.), &
         assistant_action('knots.w','Select the W knot vector',knots_w_command,3,dialog_free=.true.) ]
 contains
+
+    function deformation_action_label(name,mode) result(label)
+        character(*),intent(in) :: name,mode
+        character(:),allocatable :: label
+        if(name=='inspect_lattice')then
+            label='Inspect control lattice'
+        else
+            select case(mode)
+            case('preview')
+                label='Preview deformation'
+            case('cancel')
+                label='Cancel deformation'
+            case default
+                label='Apply deformation'
+            end select
+        end if
+    end function
     function available_assistant_actions(entity_kind,mesh_available,context) result(entries)
         integer, intent(in) :: entity_kind
         logical, intent(in), optional :: mesh_available
@@ -300,6 +319,8 @@ contains
             available=patch.and.state%domain_knots_active
         case(domain_remove_command)
             available=patch.and.state%domain_knots_active.and.state%can_remove_active_knot
+        case(deform_command)
+            if(present(context))available=state%can_deform
         case(color_command,transform_command)
             if(present(context))available=patch.or.state%has_multipatch
         case(translucent_command,affine_geometry_command)

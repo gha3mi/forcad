@@ -71,6 +71,8 @@ program assembly_edits
 
     call mesh_group(first)
     call mesh_group(second)
+    call check_assistant_lattice_schema()
+    call check_deformation_edit()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
     call save_group(first,'First')
@@ -106,10 +108,192 @@ program assembly_edits
     call check_error()
     if (.not.publication%remeshed.or.size(reopened%meshes)/=2) error stop 'Remesh must replace only the renamed assembly mesh'
     call check_partial_join_edit()
+    call check_deformation_ranks()
     call finish_history_storage()
     call folder%delete()
 
 contains
+
+    subroutine check_assistant_lattice_schema()
+        use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
+        use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments
+        type(QJsonArray) :: catalog
+        type(QJsonObject) :: schema,object
+        type(QJsonDocument) :: json
+        type(QJsonValue) :: arguments
+        integer :: i
+        character(*),parameter :: requests(*)=[character(150) :: &
+            '{"mode":"preview","edits":[{"op":"insert","axis":"w","value":0.5},{"op":"elevate","axis":"u"}]}', &
+            '{"edits":[{"handle":2,"row":"v","position":[1,1,1],"weight":2},{"op":"pin","patch_id":1,"control":1}]}', &
+            '{"mode":"apply"}','{"mode":"cancel"}','{"control_offset":0,"edits":[{"op":"reduce","axis":"w"}]}', &
+            '{"edits":[{"op":"insert","axis":"x","value":0.3}]}']
+        catalog=studio_mcp_catalog()
+        do i=1,size(requests)
+            if(i==5)then
+                schema=studio_mcp_tool_schema(catalog,'inspect_lattice')
+            else
+                schema=studio_mcp_tool_schema(catalog,'deform_selection')
+            end if
+            json=QJsonDocument_fromJson(trim(requests(i)))
+            object=json%object()
+            arguments=QJsonValue(object)
+            if(studio_mcp_valid_arguments(arguments,schema).neqv.(i<size(requests)))error stop 'Assistant lattice tool schema'
+            call arguments%delete()
+            call object%delete()
+            call json%delete()
+            call schema%delete()
+        end do
+        call catalog%delete()
+    end subroutine
+
+    subroutine check_deformation_edit()
+        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
+        use studio_edit_history, only: document_undo_stamp
+        use studio_single_patch, only: single_patch_controls,read_single_patch_controls
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(deformation_edit) :: edit
+        type(single_patch_controls) :: controls
+        integer(int64) :: stamp
+        real(rk),allocatable :: net(:,:)
+        integer :: i,last
+        logical :: changed
+
+        stamp=document_undo_stamp(document)
+        call begin_deformation_edit(document,kind,[left,right],first,edit,error)
+        call check_error()
+        call apply_deformation_edit(document,edit,changed,error)
+        call check_error()
+        if(changed.or.stamp/=document_undo_stamp(document))error stop 'Unchanged lattice made an Undo entry'
+        net=edit%lattice%volume%get_Xc()
+        net(:,3)=net(:,3)+0.25_rk*net(:,1)
+        call edit%lattice%volume%modify_Xc(net)
+        call preview_deformation_edit(edit,error)
+        call check_error()
+        if(stamp/=document_undo_stamp(document).or..not.document_mesh_valid(document,1))error stop 'Preview changed document'
+        call apply_deformation_edit(document,edit,changed,error)
+        call check_error()
+        if(.not.changed.or.document_mesh_valid(document,1))error stop 'Lattice must invalidate the old mesh'
+        do i=1,2
+            call read_single_patch_controls(kind,controls,edit%ids(i),document%patches)
+            last=edit%members(i)%last
+            if(any(controls%points/=transpose(edit%mapped(edit%members(i)%first:last,:))))error stop 'Wrong deformed controls'
+        end do
+        call undo_document_edit(document,undone)
+        if(.not.undone%changed.or.stamp/=document_undo_stamp(document))error stop 'All lattice members need one Undo'
+        if(.not.document_mesh_valid(document,1))error stop 'Undo must restore the previous mesh'
+        if(.not.redo_document_edit(document))error stop 'Redo lattice'
+        if(document_mesh_valid(document,1))error stop 'Redo must invalidate the previous mesh'
+        call undo_document_edit(document,undone)
+        call begin_deformation_edit(document,kind,[left],0,edit,error)
+        call check_error()
+        net=edit%lattice%volume%get_Xc()
+        net(:,1)=net(:,1)+0.5_rk
+        call edit%lattice%volume%modify_Xc(net)
+        call apply_deformation_edit(document,edit,changed,error)
+        if(changed.or.len(error)==0.or.stamp/=document_undo_stamp(document))error stop 'Lattice opened a connected seam'
+    end subroutine
+
+    subroutine check_deformation_ranks()
+        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,apply_deformation_edit,edit_lattice_structure,preview_deformation_edit
+        use studio_forcad, only: line_shape,rectangle_shape
+        use studio_single_patch, only: read_single_patch_controls,single_patch_controls
+        type(studio_document_t) :: model
+        type(deformation_edit) :: edit
+        type(multipatch_draft) :: group
+        type(single_patch_controls) :: controls
+        integer,parameter :: primitive(3)=[line_shape,rectangle_shape,box_shape]
+        real(rk),allocatable :: handles(:,:)
+        real(rk),allocatable :: before(:,:)
+        integer :: rank,p,id,other,g,axis
+        logical :: changed
+
+        call reset_project_document(model,.false.)
+        call set_document_project_directory(model,folder%path())
+        do rank=1,3
+            call construct_studio_primitive(primitive(rank),'Lattice fixture',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+                p,id,error,catalog=model%patches)
+            call check_error()
+            if(p/=rank)error stop 'Unexpected primitive rank'
+            call begin_deformation_edit(model,p,[id],0,edit,error,reshape([id,1],[2,1]))
+            call check_error()
+            axis=rank
+            call edit_lattice_structure(edit,'domain',axis,error,-2.0_rk,upper=2.0_rk)
+            call check_error()
+            call edit_lattice_structure(edit,'insert',axis,error,0.25_rk)
+            call check_error()
+            if(edit%lattice%volume%get_nc(axis)/=4)error stop 'Knot insertion did not add a lattice control row'
+            call edit_lattice_structure(edit,'elevate',axis,error)
+            call check_error()
+            if(edit%lattice%volume%get_degree(axis)/=3)error stop 'Wrong elevated lattice degree'
+            call edit_lattice_structure(edit,'reduce',axis,error)
+            call check_error()
+            call edit_lattice_structure(edit,'remove',axis,error,0.25_rk)
+            call check_error()
+            if(edit%lattice%volume%get_nc(axis)/=3)error stop 'Lattice knot removal failed'
+            call apply_deformation_edit(model,edit,changed,error)
+            call check_error()
+            if(changed)error stop 'Editing the fitted basis alone added a project Undo'
+            handles=edit%lattice%volume%get_Xc()
+            handles(:,3)=handles(:,3)+0.25_rk
+            call edit%lattice%volume%modify_Xc(handles)
+            call apply_deformation_edit(model,edit,changed,error)
+            call check_error()
+            if(.not.changed)error stop 'Failed to edit one control'
+            call read_single_patch_controls(p,controls,id,model%patches)
+            if(any(controls%points(:,2:)/=transpose(edit%original(2:,:))))error stop 'Unselected controls moved'
+            if(abs(controls%points(3,1)-edit%original(1,3)-0.25_rk)>1.0e-12_rk)error stop 'Wrong local lattice displacement'
+            call undo_document_edit(model,undone)
+            if(.not.undone%changed)error stop 'Failed to undo the single-patch lattice'
+            call commit_single_patch_split(p,1,0.5_rk,other,error,catalog=model%patches,patch_id=id)
+            call check_error()
+            group%name='Joined lattice fixture '//achar(48+rank)
+            group%kind=p
+            group%members=[id,other]
+            group%joins=[multipatch_join(patch_a=id,side_a=2,patch_b=other,side_b=1)]
+            g=0
+            call save_multipatch(model%multipatches,g,group,error,catalog=model%patches)
+            call check_error()
+            call begin_deformation_edit(model,p,group%members,g,edit,error)
+            call check_error()
+            handles=edit%lattice%volume%get_Xc()
+            handles(:,3)=handles(:,3)+0.2_rk*handles(:,1)
+            call edit%lattice%volume%modify_Xc(handles)
+            call edit%lattice%volume%modify_Wc(1.5_rk,14)
+            call preview_deformation_edit(edit,error)
+            call check_error()
+            before=edit%mapped
+            call edit_lattice_structure(edit,'domain',axis,error,3.0_rk,upper=7.0_rk)
+            call check_error()
+            call edit_lattice_structure(edit,'insert',axis,error,4.0_rk)
+            call check_error()
+            call edit_lattice_structure(edit,'elevate',axis,error)
+            call check_error()
+            if(maxval(abs(edit%mapped-before))>1.0e-11_rk)error stop 'Refining a weighted lattice lost a bound control'
+            call edit_lattice_structure(edit,'move',axis,error,4.0_rk,upper=8.0_rk)
+            if(len(error)==0.or.any(edit%lattice%volume%get_knot(axis)>7.0_rk))error stop 'Moved knot past the active domain'
+            call edit_lattice_structure(edit,'move',axis,error,4.0_rk,upper=4.5_rk)
+            call check_error()
+            if(count(edit%lattice%volume%get_knot(axis)==4.5_rk)/=2)error stop 'Knot group multiplicity changed'
+            call apply_deformation_edit(model,edit,changed,error)
+            call check_error()
+            if(.not.changed.or..not.model%multipatches%groups(g)%validation%valid)error stop 'Invalid deformed multipatch'
+            call undo_document_edit(model,undone)
+            if(.not.undone%changed)error stop 'Failed to undo multipatch deformation'
+            group%joins(1)%continuity=1
+            group%joins(1)%geometric=.true.
+            group%joins(1)%reparameterization=[1.0_rk]
+            call save_multipatch(model%multipatches,g,group,error,catalog=model%patches)
+            call check_error()
+            if(.not.model%multipatches%groups(g)%validation%valid)error stop 'Invalid reference smooth join'
+            call begin_deformation_edit(model,p,[id],0,edit,error)
+            call check_error()
+            handles=edit%lattice%volume%get_Xc()
+            where(handles(:,1)==minval(handles(:,1)))handles(:,3)=handles(:,3)+0.4_rk
+            call edit%lattice%volume%modify_Xc(handles)
+            call apply_deformation_edit(model,edit,changed,error)
+            if(changed.or.len(error)==0)error stop 'Broken tangent continuity was accepted'
+        end do
+    end subroutine
 
     subroutine check_partial_join_edit()
         type(multipatch_join) :: joins(2)

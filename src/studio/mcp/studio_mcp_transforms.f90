@@ -2,6 +2,7 @@ module studio_mcp_transforms
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object
+    use studio_deformation_edit, only: deformation_edit,edit_lattice_structure,apply_deformation_edit,preview_deformation_edit,change_lattice_handles,pin_geometry_control
     use studio_forcad, only: affine_transform_t, rotation_matrix
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_geometry_targets
@@ -10,16 +11,315 @@ module studio_mcp_transforms
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
     use studio_ui, only: apply_geometry_transform, refresh_rotated_scene
-    use studio_mcp_arguments, only: only_fields, number_arg, vector_arg, axis_number
+    use studio_mcp_arguments, only: only_fields, number_arg, vector_arg, axis_number,bounded_integer
     use studio_mcp_inspection, only: describe_selection, active_rank
     use studio_presentation_text, only: integer_text
     use studio_units, only: unitless, unit_ft, unit_symbol, model_length
     implicit none(type, external)
     private
 
-    public :: transform_scene, transform_selection
+    public :: transform_scene, transform_selection, handle_deformation_request
 
 contains
+
+    subroutine handle_deformation_request(s,args,result,error,inspect)
+        use studio_ui, only: prepare_workspace_deformation,active_length_unit
+        use studio_viewport_deformation, only: open_deformation_controls,close_deformation_controls,sync_lattice_preview
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        logical,intent(in) :: inspect
+        type(deformation_edit),allocatable :: edit
+        type(QJsonArray) :: steps
+        type(QJsonObject) :: item
+        type(QJsonArray) :: focus
+        real(dp),allocatable :: point(:)
+        character(:),allocatable :: name,mode
+        integer :: i,offset
+        logical :: changed,opened
+
+        opened=allocated(s%deformation%draft)
+        offset=-1
+        mode='apply'
+        if(inspect)then
+            error='Inspection accepts optional edits and a zero-based control_offset.'
+            if(.not.only_fields(args,'|edits|control_offset|'))return
+            if(args%contains('control_offset'))then
+                offset=bounded_integer(args,'control_offset',0,huge(1))
+                if(offset<0)return
+            end if
+            if(opened.and..not.args%contains('edits'))then
+                call result%insert('target',s%deformation%target)
+                call result%insert('draft_open',.true.)
+                call describe_lattice(s%deformation%draft,result,offset)
+                error=''
+                return
+            end if
+        else
+            error='Choose preview, apply or cancel and supply ordered lattice edits.'
+            if(.not.only_fields(args,'|mode|edits|'))return
+            if(args%contains('mode'))mode=args%stringValue('mode')
+            select case(mode)
+            case('cancel')
+                if(args%contains('edits'))return
+                error='There is no open deformation preview to cancel.'
+                if(.not.opened)return
+                call result%insert('target',s%deformation%target)
+                call close_deformation_controls(s)
+                call result%insert('changed',.false.)
+                call result%insert('draft_open',.false.)
+                error=''
+                return
+            case('apply')
+                error='Supply lattice edits or open a deformation preview before applying.'
+                if(.not.opened.and..not.args%contains('edits'))return
+            case('preview')
+                continue
+            case default
+                return
+            end select
+            if(opened)then
+                error='Finish the incomplete value in the viewport or cancel the deformation preview.'
+                if(.not.s%deformation%apply%isEnabled())return
+            end if
+        end if
+        if(args%contains('edits'))then
+            error='Supply an ordered array of lattice edits.'
+            if(args%valueType('edits')/=QJsonValue_Array)return
+        end if
+        allocate(edit)
+        if(opened)then
+            edit=s%deformation%draft
+            name=s%deformation%target
+            error=''
+        else
+            call prepare_workspace_deformation(s,edit,name,error)
+            if(len(error)>0)return
+        end if
+        if(args%contains('edits'))then
+            steps=args%arrayValue('edits')
+            if(steps%size()==0)error='Supply at least one lattice edit.'
+            do i=1,steps%size()
+                if(steps%typeAt(i-1)/=QJsonValue_Object)then
+                    error='Expected a lattice edit object.'
+                else
+                    item=steps%objectAt(i-1)
+                    call apply_lattice_step(edit,item,error)
+                    if(.not.inspect.and.i==steps%size().and.len(error)==0.and.item%contains('handle'))then
+                        point=edit%lattice%volume%get_Xc(item%intValue('handle'))
+                        focus=QJsonArray()
+                        call focus%append(point(1))
+                        call focus%append(point(2))
+                        call focus%append(point(3))
+                        call result%insert('handle_position',focus)
+                        call focus%delete()
+                    end if
+                    call item%delete()
+                end if
+                if(len(error)>0)then
+                    error='Edit '//integer_text(i)//' · '//error
+                    exit
+                end if
+            end do
+            call steps%delete()
+            if(len(error)>0)return
+        end if
+        call result%insert('target',name)
+        if(inspect.or.mode=='preview')then
+            if(args%contains('edits'))then
+                call preview_deformation_edit(edit,error)
+                if(len(error)>0)return
+            end if
+            if(inspect)then
+                call describe_lattice(edit,result,offset)
+            else
+                call move_alloc(edit,s%deformation%draft)
+                if(opened)then
+                    call sync_lattice_preview(s)
+                else
+                    call open_deformation_controls(s,name,active_length_unit(s))
+                end if
+                call result%insert('changed',.false.)
+            end if
+        else
+            call apply_deformation_edit(s%document,edit,changed,error)
+            if(len(error)>0)return
+            if(opened)call close_deformation_controls(s)
+            if(changed)call refresh_rotated_scene(s)
+            call result%insert('changed',changed)
+            call describe_selection(s,result)
+        end if
+        call result%insert('draft_open',allocated(s%deformation%draft))
+    end subroutine
+
+    subroutine apply_lattice_step(edit,item,error)
+        type(deformation_edit),intent(inout) :: edit
+        type(QJsonObject),intent(in) :: item
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: op
+        real(dp) :: delta(3),weight,value,tol,upper
+        real(dp),allocatable :: handles(:,:),weights(:)
+        integer :: id,axis,member,control
+
+        if(item%contains('op'))then
+            op=item%stringValue('op')
+            if(op=='pin'.or.op=='unpin')then
+                error='Use a movable geometry control from inspect_lattice with control_offset.'
+                if(.not.only_fields(item,'|op|patch_id|control|'))return
+                member=findloc(edit%ids,bounded_integer(item,'patch_id',1,huge(1)),dim=1)
+                if(member==0)return
+                associate(m=>edit%members(member))
+                    control=bounded_integer(item,'control',1,m%last-m%first+1)
+                    if(control<1)return
+                    id=m%first+control-1
+                end associate
+                if(.not.edit%movable(id))return
+                call pin_geometry_control(edit,id,op=='pin')
+                error=''
+                return
+            end if
+            error='Choose a U, V or W axis and supply the parameters for the operation.'
+            axis=axis_number(item%stringValue('axis'),'uvw')
+            if(axis==0)return
+            tol=1.0e-10_dp
+            value=0.0_dp
+            upper=0.0_dp
+            select case(op)
+            case('insert','remove')
+                if(.not.only_fields(item,'|op|axis|value|tolerance|'))return
+                if(.not.number_arg(item,'value',value))return
+            case('reduce','elevate')
+                if(.not.only_fields(item,'|op|axis|tolerance|'))return
+            case('move','domain')
+                if(.not.only_fields(item,'|op|axis|value|to|'))return
+                if(.not.number_arg(item,'value',value))return
+                if(.not.number_arg(item,'to',upper))return
+            case default
+                return
+            end select
+            if(item%contains('tolerance'))then
+                if(.not.number_arg(item,'tolerance',tol))return
+                if(tol<0.0_dp)return
+            end if
+            call edit_lattice_structure(edit,op,axis,error,value,tol,upper)
+            return
+        end if
+        error='Supply a current handle, a position or offset in model units, or a positive weight.'
+        if(.not.only_fields(item,'|handle|offset|position|weight|row|'))return
+        if(item%contains('offset').and.item%contains('position'))return
+        if(.not.(item%contains('offset').or.item%contains('position').or.item%contains('weight')))return
+        id=bounded_integer(item,'handle',1,product(edit%lattice%volume%get_nc()))
+        if(id<=0)return
+        axis=0
+        if(item%contains('row'))then
+            axis=axis_number(item%stringValue('row'),'uvw')
+            if(axis==0)return
+        end if
+        handles=edit%lattice%volume%get_Xc()
+        weights=edit%lattice%volume%get_Wc()
+        delta=0.0_dp
+        if(item%contains('offset'))then
+            if(.not.vector_arg(item,'offset',delta))return
+        else if(item%contains('position'))then
+            if(.not.vector_arg(item,'position',delta))return
+            delta=delta-handles(id,:)
+        end if
+        if(item%contains('weight'))then
+            if(.not.number_arg(item,'weight',weight))return
+            call change_lattice_handles(edit,handles,weights,id,axis,delta,error,weight)
+        else
+            call change_lattice_handles(edit,handles,weights,id,axis,delta,error)
+        end if
+    end subroutine
+
+    subroutine describe_lattice(edit,result,offset)
+        type(deformation_edit),intent(in) :: edit
+        type(QJsonObject),intent(inout) :: result
+        integer,intent(in) :: offset
+        type(QJsonArray) :: handles,xyz,axes,values
+        type(QJsonObject) :: item
+        real(dp),allocatable :: positions(:,:),weights(:),knots(:)
+        integer :: i,j
+        character(*),parameter :: uvw='uvw'
+
+        positions=edit%lattice%volume%get_Xc()
+        weights=edit%lattice%volume%get_Wc()
+        handles=QJsonArray()
+        do i=1,size(positions,1)
+            item=QJsonObject()
+            xyz=QJsonArray()
+            do j=1,3
+                call xyz%append(positions(i,j))
+            end do
+            call item%insert('id',i)
+            call item%insert('position',xyz)
+            if(size(weights)>0)then
+                call item%insert('weight',weights(i))
+            else
+                call item%insert('weight',1.0_dp)
+            end if
+            call handles%append(item)
+            call xyz%delete()
+            call item%delete()
+        end do
+        call result%insert('handles',handles)
+        call handles%delete()
+        axes=QJsonArray()
+        do i=1,3
+            item=QJsonObject()
+            values=QJsonArray()
+            knots=edit%lattice%volume%get_knot(i)
+            do j=1,size(knots)
+                call values%append(knots(j))
+            end do
+            call item%insert('axis',uvw(i:i))
+            call item%insert('degree',edit%lattice%volume%get_degree(i))
+            call item%insert('controls',edit%lattice%volume%get_nc(i))
+            call item%insert('knots',values)
+            call axes%append(item)
+            call values%delete()
+            call item%delete()
+        end do
+        call result%insert('axes',axes)
+        call axes%delete()
+        call result%insert('control_count',size(edit%pinned))
+        if(offset>=0)call describe_geometry_controls(edit,offset,result)
+    end subroutine
+
+    subroutine describe_geometry_controls(edit,offset,result)
+        type(deformation_edit),intent(in) :: edit
+        integer,intent(in) :: offset
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonArray) :: controls,xyz
+        type(QJsonObject) :: item
+        integer :: i,j,m,first,last
+        first=min(offset,size(edit%pinned))
+        last=first+min(128,size(edit%pinned)-first)
+        controls=QJsonArray()
+        do m=1,size(edit%ids)
+            if(edit%members(m)%last<=first)cycle
+            if(edit%members(m)%first>last)exit
+            do i=max(first+1,edit%members(m)%first),min(last,edit%members(m)%last)
+                item=QJsonObject()
+                call item%insert('patch_id',edit%ids(m))
+                call item%insert('control',i-edit%members(m)%first+1)
+                call item%insert('movable',edit%movable(i))
+                call item%insert('pinned',edit%pinned(i))
+                xyz=QJsonArray()
+                do j=1,3
+                    call xyz%append(edit%mapped(i,j))
+                end do
+                call item%insert('position',xyz)
+                call controls%append(item)
+                call xyz%delete()
+                call item%delete()
+            end do
+        end do
+        call result%insert('geometry_controls',controls)
+        if(last<size(edit%pinned))call result%insert('next_control_offset',last)
+        call controls%delete()
+    end subroutine
 
     subroutine transform_scene(s,args,result,error)
         type(studio_t),intent(inout),target :: s

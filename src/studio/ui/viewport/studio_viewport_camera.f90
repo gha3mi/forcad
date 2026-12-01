@@ -17,6 +17,7 @@ module studio_viewport_camera
     public :: mesh_drawable, mesh_volume_limits, fit_workspace_selection, fit_mesh_selection, fit_around_panels, fit_framed_scene_in_clear_area
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
+    public :: fit_viewport_bounds
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
     public :: viewport_thread_count
@@ -65,7 +66,7 @@ contains
         available=.false.
         if(.not.in_drawable_view(real(s%surface%width(),dp),real(s%surface%height(),dp),x,y))return
         if(covers(s%command_ribbon).or.covers(s%viewport_controls).or.covers(s%lower_row))return
-        if(covers(s%assistant_overlay))return
+        if(covers(s%assistant_overlay).or.covers(s%deformation%panel))return
         do panel=1,size(s%panels)
             if(panel==4.or.panel==6.or.panel==7)cycle
             if(covers(s%panels(panel)))return
@@ -365,10 +366,10 @@ contains
 
         fitted=.false.
         if(.not.visible_mesh_bounds(s,lower,upper,id))return
-        call fit_mesh_bounds(s,lower,upper,.true.,fitted)
+        call fit_viewport_bounds(s,lower,upper,.true.,fitted)
     end function fit_mesh_selection
 
-    subroutine fit_mesh_bounds(s,lower,upper,clear_area,fitted)
+    subroutine fit_viewport_bounds(s,lower,upper,clear_area,fitted)
         type(studio_t), intent(inout) :: s
         real(dp), intent(in) :: lower(3),upper(3)
         logical, intent(in) :: clear_area
@@ -392,7 +393,7 @@ contains
         s%zoom=s%zoom*factor
         s%pan_x=pan(1); s%pan_y=pan(2)
         if(present(fitted))fitted=.true.
-    end subroutine fit_mesh_bounds
+    end subroutine fit_viewport_bounds
 
     subroutine fit_around_panels(s)
         type(studio_t), intent(inout) :: s
@@ -403,7 +404,7 @@ contains
             return
         end if
         if(s%mesh_only)then
-            if(visible_mesh_bounds(s,lower,upper))call fit_mesh_bounds(s,lower,upper,.true.)
+            if(visible_mesh_bounds(s,lower,upper))call fit_viewport_bounds(s,lower,upper,.true.)
             return
         end if
         call frame_workspace_scene(s)
@@ -422,6 +423,9 @@ contains
                 origin=s%viewport_controls%mapTo(s%surface,QPoint(0,0))
                 bounds(2)=max(bounds(2),real(origin%y+s%viewport_controls%height()+scene_margin,dp))
             end if
+        end if
+        if(.not.s%deformation%panel%isNull())then
+            if(s%deformation%panel%isVisible())bounds(3)=bounds(3)-s%deformation%panel%width()-scene_margin
         end if
         bounds(3:)=bounds(3:)-[scene_margin,scene_bottom]
     end function clear_fit_bounds
@@ -663,7 +667,7 @@ contains
             return
         end if
         if(s%mesh_only)then
-            if(visible_mesh_bounds(s,lower,upper))call fit_mesh_bounds(s,lower,upper,.false.)
+            if(visible_mesh_bounds(s,lower,upper))call fit_viewport_bounds(s,lower,upper,.false.)
             return
         end if
         target=[s%live_scene%dimension,s%live_scene%variant]

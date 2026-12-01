@@ -18,6 +18,7 @@ module studio_canvas_input
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
+    use studio_viewport_deformation, only: press_lattice,drag_lattice,close_deformation_controls
     use qt, only: QMouseEvent, QKeyEvent, QWheelEvent, QTimer, QPoint, Qt_LeftButton, Qt_MiddleButton, Qt_RightButton, &
         Qt_NoButton, Qt_ShiftModifier, Qt_Key_Escape, Qt_StrongFocus, Qt_ClosedHandCursor, Qt_CrossCursor
     implicit none(type, external)
@@ -155,6 +156,11 @@ contains
             if(s%dragging)return
             if(.not.workspace_view_hit(s,event%x(),event%y()))return
             call clear_viewport_hover(s)
+            if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
+                call s%surface%setFocus()
+                call press_lattice(s,event)
+                return
+            end if
             s%canvas_gesture%pointer_button=event%button()
             s%canvas_gesture%middle_orbit=shifted_middle_button(event)
             s%canvas_gesture%pointer_displaced=.false.
@@ -195,6 +201,10 @@ contains
         real(dp) :: dx,dy
         select type(s=>data)
         type is(studio_t)
+            if(allocated(s%deformation%draft).and..not.s%dragging)then
+                if(s%deformation%drag)call drag_lattice(s,event)
+                return
+            end if
             if(.not.s%dragging)then
                 if(viewport_zoom_active(s))return
                 if(s%canvas_gesture%frame_time_ms>24.0_dp)then
@@ -341,6 +351,11 @@ contains
         type(selection_target_t) :: item
         select type(s=>data)
         type is(studio_t)
+            if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
+                if(s%deformation%drag)call drag_lattice(s,event)
+                s%deformation%drag=.false.
+                return
+            end if
             if(.not.s%dragging.or.event%button()/=s%canvas_gesture%pointer_button)return
             s%canvas_gesture%pointer_button=Qt_NoButton
             s%canvas_gesture%middle_orbit=.false.
@@ -356,6 +371,7 @@ contains
                 if(changed.and.associated(commit_transform))call commit_transform(s,linear,position,pivot)
                 return
             end if
+            if(allocated(s%deformation%draft))return
             if(event%button()==Qt_RightButton.and..not.s%canvas_gesture%pointer_displaced.and.associated(open_viewport_context))then
                 if(hypot(event%x()-s%last_x,event%y()-s%last_y)<orbit_drag_threshold)then
                     if(workspace_view_hit(s,event%x(),event%y()))call open_viewport_context(s,event%x(),event%y())
@@ -438,6 +454,7 @@ contains
         class(*), intent(inout), optional :: data
         select type(s=>data)
         type is(studio_t)
+            if(allocated(s%deformation%draft))return
             if(event%button()==Qt_RightButton)return
             if(shifted_middle_button(event))then
                 call surface_press(event,s)
@@ -477,6 +494,11 @@ contains
         if(event%key()/=Qt_Key_Escape)return
         select type(s=>data)
         type is(studio_t)
+            if(allocated(s%deformation%draft))then
+                call close_deformation_controls(s)
+                call event%accept()
+                return
+            end if
             if(.not.(s%surface%hasFocus().or.s%dragging.or.s%control_dragging.or.transform_dragging(s)))return
             if(s%canvas_gesture%area_count>0)then
                 call cancel_area_drag(s)

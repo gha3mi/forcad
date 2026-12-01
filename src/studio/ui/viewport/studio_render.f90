@@ -1,5 +1,6 @@
 module studio_render
     use, intrinsic :: iso_fortran_env, only: int64
+    use studio_viewport_deformation, only: paint_lattice
     use studio_display_refinement, only: connect_display_refinement,request_display_refinement
     use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
     use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_camera,prepare_camera
@@ -131,6 +132,7 @@ contains
             call painter%setRenderHint(QPainter_TextAntialiasing)
             call paint_viewport_hud(painter,s)
             call paint_viewport_selection(painter,s)
+            if(allocated(s%deformation%draft))call paint_lattice(painter,s)
             call paint_studio_ai_cursor(painter,s,4)
         end select
     end subroutine paint_surface

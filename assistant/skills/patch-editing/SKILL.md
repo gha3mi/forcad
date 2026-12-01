@@ -1,6 +1,6 @@
 ---
 name: patch-editing
-description: Inspect and edit native control coordinates, weights, knots, degrees, ranges, and exact patch sections.
+description: Inspect and edit native control coordinates, weights, knots, degrees, ranges, exact patch sections, and free-form deformation.
 ---
 
 # Edit native patches
@@ -9,3 +9,11 @@ description: Inspect and edit native control coordinates, weights, knots, degree
 2. Use `edit_patch` with the appropriate operation and active parameter direction. Control positions use model units. Knot and domain values use the patch’s native parameter coordinates. Use `set_probe` to evaluate a parameter position when a physical point needs confirmation.
 3. Run `preview_controls` with the planned control or weight edits and review dependent changes. Batch related control edits when they should share an Undo step. Use `preview_refinement` before assembly knot insertion or degree elevation, using the same starting member and operation as the edit.
 4. Reinspect changed quantities and check diagnostics. For a split, bounded extraction, face, or section, verify which native objects the operation produced.
+
+## Free-form deformation
+
+Select a curve, surface, volume, same-rank patches, geometry controls, or one multipatch. Call `inspect_lattice` to read the current lattice. If `draft_open` is true, the user and Assistant share that viewport preview. To identify geometry controls to hold fixed, request `control_offset: 0` and follow any `next_control_offset`.
+
+Use `deform_selection` with `mode: "preview"` to show an ordered edit list in the viewer. For example, `{"handle":4,"row":"u","offset":[0,0,2]}` moves the row through handle 4 by two model units along Z. Use `position` for an exact handle location and `weight` to set its influence. Pin or release geometry with `{"op":"pin","patch_id":1,"control":2}` or `"op":"unpin"`, using IDs from inspection. Knot, degree and domain edits use the lattice's own U/V/W axes. Reinspect handle IDs after changing the lattice structure.
+
+To try edits privately, send them to `inspect_lattice`. To finish a visible preview, send only `{"mode":"apply"}` or `{"mode":"cancel"}` to `deform_selection`. Resending already previewed edits would perform them a second time. Applying a changed deformation records one Undo.
