@@ -17,7 +17,7 @@ contains
         character(:),allocatable :: path,executable,sample_file
         integer :: separator
 
-        sample_file='samples/'//filename
+        sample_file='example/studio/'//filename
         path=''
         executable=QCoreApplication_applicationFilePath()
         separator=last_path_separator(executable)

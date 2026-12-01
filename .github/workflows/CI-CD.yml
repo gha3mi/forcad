@@ -2,7 +2,7 @@ name: ForCAD CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
     paths-ignore: [README.md, CHANGELOG.md, LICENSE]
   pull_request:
     branches: [main, dev]
@@ -50,8 +50,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --preview home --screenshot build/ci-home.png
-          pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --project samples/chess.fcad --screenshot build/ci-chess.png
-          pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --project samples/head.fcad --screenshot build/ci-head.png
+          pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --project example/studio/chess.fcad --screenshot build/ci-chess.png
+          pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 --project example/studio/head.fcad --screenshot build/ci-head.png
           test -s build/ci-home.png && test -s build/ci-chess.png && test -s build/ci-head.png
 
   doc_ford:

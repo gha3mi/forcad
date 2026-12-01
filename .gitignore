@@ -3,5 +3,6 @@ build
 tmp
 mod
 *.vtk
+/test/output/run-*/
 .pixi
 .vscode/

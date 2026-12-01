@@ -38,7 +38,7 @@ If you'd like to add new features, fix bugs, or enhance existing functionality, 
 
 ### Sharing Examples
 
-Contribute to ForCAD by submitting a pull request (PR) with examples. Ensure that your examples are documented.
+Place Fortran examples in `example/core/` and Studio projects in `example/studio/`. Write example exports under `example/output/` and document how to run or open the example.
 
 ### Release version
 
@@ -57,8 +57,8 @@ The root [VERSION](VERSION) file supplies the package versions, the Studio About
 Run `pixi run -e gnu fpm test --profile debug` from the repository root.
 Add assertions to the matching module in `test/core/check_*.f90`. The suites
 share a ForUnitTest result and advance `ti` once per check. Update the expected
-count in `test/check.f90` when adding checks. Export tests use a temporary
-directory that is removed at the end of the run.
+count in `test/check.f90` when adding checks. Core and Studio tests write to separate temporary
+directories under `test/output/` and remove them when they finish.
 
 ### Documentation
 

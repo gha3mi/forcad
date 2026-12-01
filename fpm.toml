@@ -76,7 +76,7 @@ main       = "logo.f90"
 
 [[example]]
 name       = "example_ppm1"
-source-dir = "example"
+source-dir = "example/core"
 main       = "example_ppm1.f90"
 [example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
@@ -85,7 +85,7 @@ fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
 name       = "example_ppm2"
-source-dir = "example"
+source-dir = "example/core"
 main       = "example_ppm2.f90"
 [example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
@@ -94,7 +94,7 @@ fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
 name       = "example_ppm3"
-source-dir = "example"
+source-dir = "example/core"
 main       = "example_ppm3.f90"
 [example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
@@ -108,21 +108,21 @@ main       = "forcad_benchmark.f90"
 
 [[example]]
 name       = "nearest_point_2d_bench"
-source-dir = "example"
+source-dir = "example/core"
 main       = "nearest_point_2d_bench.f90"
 [example.dependencies]
 fortime = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
 name       = "poisson_iga_solver_2d"
-source-dir = "example"
+source-dir = "example/core"
 main       = "poisson_iga_solver_2d.f90"
 [example.dependencies]
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
 name       = "poisson_iga_solver_3d"
-source-dir = "example"
+source-dir = "example/core"
 main       = "poisson_iga_solver_3d.f90"
 [example.dependencies]
 fortime     = {git="https://github.com/gha3mi/fortime.git"}

@@ -10,8 +10,8 @@
 
 [Documentation](https://gha3mi.github.io/forcad/) · [First Fortran curve](https://gha3mi.github.io/forcad/page/tutorials/first-curve.html) · [First Studio mesh](https://gha3mi.github.io/forcad/page/tutorials/first-mesh.html) · [API reference](https://gha3mi.github.io/forcad/page/reference/api.html)
 
-[<img src="docs/images/chess-viewport.webp" alt="Chessboard and pieces built from NURBS volumes" width="48%">](samples/chess.fcad)
-[<img src="docs/images/head-viewport.webp" alt="Two portraits constructed from freeform surface patches" width="48%">](samples/head.fcad)
+[<img src="docs/images/chess-viewport.webp" alt="Chessboard and pieces built from NURBS volumes" width="48%">](example/studio/chess.fcad)
+[<img src="docs/images/head-viewport.webp" alt="Two portraits constructed from freeform surface patches" width="48%">](example/studio/head.fcad)
 
 *Open Chess on the Studio Home screen to inspect connected volumes and their meshes. Open Head to explore freeform surfaces.*
 

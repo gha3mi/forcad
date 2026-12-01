@@ -21,7 +21,7 @@ With the default working precision, the program reports 64 analysis elements and
 
 ## Inspect the field
 
-Open `vtk/poisson_iga_solver_2d_interp.vtk` in a VTK viewer and select the point scalar `u`. The field vanishes along the outer boundary and both midlines. The lower-left and upper-right quadrants are positive. The other two are negative.
+Open `example/output/vtk/poisson_iga_solver_2d_interp.vtk` in a VTK viewer and select the point scalar `u`. The field vanishes along the outer boundary and both midlines. The lower-left and upper-right quadrants are positive. The other two are negative.
 
 <figure class="doc-figure" markdown="1">
 
@@ -30,4 +30,4 @@ Open `vtk/poisson_iga_solver_2d_interp.vtk` in a VTK viewer and select the point
 <figcaption>The field evaluated on a 50 × 50 grid from the example’s VTK output. The color scale is in thousandths. The analysis uses an 8 × 8 grid of knot spans.</figcaption>
 </figure>
 
-The companion file `vtk/poisson_iga_solver_2d.vtk` stores solution coefficients on the control net. To see how the program turns those coefficients into the pictured field, find the call to `basis` and the multiplication by the coefficient vector in the [example source](https://github.com/gha3mi/forcad/blob/dev/example/poisson_iga_solver_2d.f90).
+The companion file `example/output/vtk/poisson_iga_solver_2d.vtk` stores solution coefficients on the control net. To see how the program turns those coefficients into the pictured field, find the call to `basis` and the multiplication by the coefficient vector in the [example source](https://github.com/gha3mi/forcad/blob/dev/example/core/poisson_iga_solver_2d.f90).

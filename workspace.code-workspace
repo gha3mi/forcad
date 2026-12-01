@@ -11,14 +11,14 @@
 			"${workspaceFolder}/src",
 			"${workspaceFolder}/test",
 			"${workspaceFolder}/app",
-			"${workspaceFolder}/example"
+			"${workspaceFolder}/example/core",
+			"${workspaceFolder}/example/benchmark"
 		],
 		"fortran.fortls.excludeDirectories": [
 			"${workspaceFolder}/doc",
 			"${workspaceFolder}/tmp",
-			"${workspaceFolder}/vtk",
-			"${workspaceFolder}/iges",
-			"${workspaceFolder}/ppm"
+			"${workspaceFolder}/example/output",
+			"${workspaceFolder}/test/output"
 		]
 	}
 }

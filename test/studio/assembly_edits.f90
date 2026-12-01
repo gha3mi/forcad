@@ -1,5 +1,5 @@
 program assembly_edits
-    use qt_core_classes, only: QTemporaryDir
+    use qt_core_classes, only: QTemporaryDir, QDir_currentPath, QDir_exists
     use studio_forcad, only: rk, box_shape
     use studio_construction, only: construct_studio_primitive
     use studio_single_patch, only: commit_single_patch_split, rename_single_patch, single_patch_name
@@ -24,7 +24,11 @@ program assembly_edits
     integer :: kind, left, right, first, second, removed
     character(:), allocatable :: path, error
 
-    folder = QTemporaryDir()
+    if (QDir_exists('test/output')) then
+        folder = QTemporaryDir(QDir_currentPath()//'/test/output/run-studio-XXXXXX')
+    else
+        folder = QTemporaryDir()
+    end if
     if (.not.folder%isValid()) error stop 'Missing test folder'
     path = folder%path()//'/assemblies.fcad'
     call reset_project_document(document,.false.)

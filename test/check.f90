@@ -12,7 +12,7 @@ program check
     use forcad_test_nurbs_volume, only: run_nurbs_volume_tests
     use forcad_test_utils, only: run_utils_tests
     use forunittest, only: unit_tests
-    use qt_core_classes, only: QTemporaryDir
+    use qt_core_classes, only: QTemporaryDir, QDir_currentPath, QDir_exists
 
     implicit none
 
@@ -23,7 +23,11 @@ program check
     type(unit_tests) :: ut
     integer :: ti
 
-    directory = QTemporaryDir()
+    if (QDir_exists('test/output')) then
+        directory = QTemporaryDir(QDir_currentPath()//'/test/output/run-core-XXXXXX')
+    else
+        directory = QTemporaryDir()
+    end if
     if (.not. directory%isValid()) error stop 'Could not create the test output directory'
     export_directory = directory%path()//'/'
     call ut%initialize(n=ntests)

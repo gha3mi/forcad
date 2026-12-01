@@ -14,7 +14,7 @@ The example starts with six controls per direction and inserts knots at \(1/3\) 
 
 ## See inside the cube
 
-Open `vtk/poisson_iga_solver_3d_interp.vtk` in a VTK viewer. Select the point scalar `u` and apply a **Contour** filter at values `-0.006` and `0.006`. An isosurface joins positions where the computed field has the same value. The outer faces have prescribed value zero, so the interior contours reveal the sign changes.
+Open `example/output/vtk/poisson_iga_solver_3d_interp.vtk` in a VTK viewer. Select the point scalar `u` and apply a **Contour** filter at values `-0.006` and `0.006`. An isosurface joins positions where the computed field has the same value. The outer faces have prescribed value zero, so the interior contours reveal the sign changes.
 
 <figure class="doc-figure" markdown="1">
 
@@ -23,7 +23,7 @@ Open `vtk/poisson_iga_solver_3d_interp.vtk` in a VTK viewer. Select the point sc
 <figcaption>The positive contour (ochre) and negative contour (blue) each occupy four octants. Crossing any midplane reverses the sign. The outline marks the boundary of the unit cube.</figcaption>
 </figure>
 
-For a point check, inspect the exported nodes nearest \((0.25,0.25,0.25)\) and \((0.25,0.25,0.75)\). Their values are approximately `+0.0084163` and `−0.0084163`. The export samples 50 positions per direction, so the nearest layers are at \(z=12/49\) and \(37/49\). The companion file `vtk/poisson_iga_solver_3d.vtk` contains the spline coefficients on the control net.
+For a point check, inspect the exported nodes nearest \((0.25,0.25,0.25)\) and \((0.25,0.25,0.75)\). Their values are approximately `+0.0084163` and `−0.0084163`. The export samples 50 positions per direction, so the nearest layers are at \(z=12/49\) and \(37/49\). The companion file `example/output/vtk/poisson_iga_solver_3d.vtk` contains the spline coefficients on the control net.
 
 ## Check the error
 
@@ -54,6 +54,6 @@ After summing these squared differences over all elements and quadrature points,
 \,dV_{eq}\right]^{1/2}.
 \]
 
-Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. [Read the Fortran assembly and error calculation](https://github.com/gha3mi/forcad/blob/dev/example/poisson_iga_solver_3d.f90).
+Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. [Read the Fortran assembly and error calculation](https://github.com/gha3mi/forcad/blob/dev/example/core/poisson_iga_solver_3d.f90).
 
 For a volume solve with an internal interface, [assemble two connected volumes and check the two outward fluxes](solve-two-volumes-poisson.html).
