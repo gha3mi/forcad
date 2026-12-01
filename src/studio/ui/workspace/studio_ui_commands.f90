@@ -6,7 +6,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_storage_paths, only: studio_project_directory
     use studio_selection, only: selection_set_t
     use studio_document, only: set_document_project_directory
-    use studio_commands, only: about_command, head_sample_command
+    use studio_commands, only: about_command, head_sample_command, studio_samples
     use studio_commands, only: deform_command
     use studio_help_dialog, only: show_interaction_guide
     use studio_presentation_text, only: studio_version
@@ -27,6 +27,25 @@ contains
         end if
         if(len(path)==0)path=resolved_file_path(sample_file)
     end function sample_path
+
+    module procedure open_studio_sample
+        character(:),allocatable :: path
+        integer :: i
+
+        i=findloc(studio_samples%command,command,dim=1)
+        if(i==0)then
+            error='Unknown Studio sample.'
+            return
+        end if
+        associate(sample=>studio_samples(i))
+            path=sample_path(trim(sample%key)//'.fcad')
+            if(len(path)==0)then
+                error=trim(sample%title)//' sample is unavailable.'
+                return
+            end if
+            call open_project_tab(s,path,error,sample_title=trim(sample%title))
+        end associate
+    end procedure open_studio_sample
 
     subroutine save_workspace_screenshot(s)
         type(studio_t),intent(inout) :: s
@@ -73,7 +92,7 @@ contains
     end subroutine save_workspace_screenshot
 
     module procedure invoke_command
-        character(len=:),allocatable::path,text,sample_title
+        character(len=:),allocatable::text
         integer::i,result,axis
         integer(int64) :: selected_multipatch_stamp
         type(selection_target_t) :: focused
@@ -206,19 +225,8 @@ contains
 
             return
         case(sample_project_command,head_sample_command)
-            if(command==sample_project_command)then
-                path=sample_path('chess.fcad')
-                sample_title='Chess'
-            else
-                path=sample_path('head.fcad')
-                sample_title='Head'
-            end if
-            if(len(path)==0)then
-                call s%status%showMessage(sample_title//' sample is unavailable',6500,warning=.true.)
-                return
-            end if
-            call open_project_tab(s,path,text,sample_title=sample_title)
-            if(len(text)>0)call s%status%showMessage('Could not open the '//sample_title//' sample',6500,warning=.true.,detail=text)
+            call open_studio_sample(s,command,text)
+            if(len(text)>0)call s%status%showMessage(text,6500,warning=.true.)
             return
         case(import_iges_command)
             call run_geometry_import(s)

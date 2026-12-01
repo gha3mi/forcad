@@ -190,4 +190,13 @@ module studio_commands
     integer, parameter, public :: export_fortran_command = 360
     integer, parameter, public :: head_sample_command = 361
     integer, parameter, public :: deform_command = 362
+    type, public :: studio_sample
+        character(16) :: key, title
+        integer :: command, icon
+        character(64) :: description
+    end type studio_sample
+
+    type(studio_sample), parameter, public :: studio_samples(*)=[ &
+        studio_sample('chess','Chess',sample_project_command,85,'Multipatch board and pieces with saved meshes'), &
+        studio_sample('head','Head',head_sample_command,24,'Portrait modeled with surface patches') ]
 end module studio_commands

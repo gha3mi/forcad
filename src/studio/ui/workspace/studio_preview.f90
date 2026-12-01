@@ -1,14 +1,14 @@
 module studio_preview
     use qt, only: QApplication_processEvents,QTabWidget
     use studio_state, only: studio_t,dp
-    use studio_ui, only: invoke_command,new_studio_project,select_entity,show_home,show_ready
+    use studio_ui, only: invoke_command,new_studio_project,select_entity,show_home,show_ready,open_studio_sample
     use studio_live_viewport, only: fit_around_panels,zoom_live_viewport
     use studio_commands, only: sample_project_command,canvas_command,toggle_parameter_panels_command, &
         top_view_command,wireframe_display_command,show_inspector_command,show_assistant_command,clean_display_command, &
         project_ribbon_tab,create_ribbon_tab,model_ribbon_tab,patch_ribbon_tab,multipatch_ribbon_tab,view_ribbon_tab
     implicit none(type,external)
     private
-    public :: validate_preview,is_dialog_preview,apply_preview
+    public :: is_preview,is_dialog_preview,apply_preview
 
     character(17),parameter :: ribbon_previews(*)=[character(17):: &
         'ribbon-project','ribbon-create','ribbon-model','ribbon-parameters','ribbon-assembly','ribbon-view']
@@ -17,18 +17,17 @@ module studio_preview
 
 contains
 
-    subroutine validate_preview(name)
+    logical function is_preview(name)
         character(*),intent(in) :: name
 
-        if(any(name==ribbon_previews))return
         select case(name)
         case('home','default','chess','chess-close','chess-parameters','canvas','empty','units','commands', &
             'top','wireframe','inspector','assistant','clean')
-            return
+            is_preview=.true.
         case default
-            error stop 'Unknown preview state.'
+            is_preview=any(name==ribbon_previews)
         end select
-    end subroutine validate_preview
+    end function is_preview
 
     logical function is_dialog_preview(name)
         character(*),intent(in) :: name
@@ -36,12 +35,14 @@ contains
         is_dialog_preview=name=='commands'.or.name=='units'
     end function is_dialog_preview
 
-    subroutine apply_preview(s,name)
+    subroutine apply_preview(s,name,error)
         type(studio_t),intent(inout),target :: s
         character(*),intent(in) :: name
+        character(:),allocatable,intent(out) :: error
         type(QTabWidget) :: ribbon
         integer :: index
 
+        error=''
         select case(name)
         case('home')
             call show_home(s)
@@ -50,7 +51,8 @@ contains
             call new_studio_project(s,'')
             return
         case default
-            call invoke_command(s,sample_project_command)
+            call open_studio_sample(s,sample_project_command,error)
+            if(len(error)>0)return
         end select
 
         select case(name)

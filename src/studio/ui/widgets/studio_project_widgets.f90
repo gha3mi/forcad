@@ -7,7 +7,7 @@ module studio_project_widgets
     use studio_icons, only: line_icon
     use studio_command_presentation, only: command_visual
     use studio_commands, only: new_project_command, open_project_command, resume_project_command, &
-        sample_project_command, head_sample_command
+        studio_samples
     use studio_presentation_text, only: integer_text, studio_product_name
     use studio_units, only: unitless, unit_labels
     implicit none(type, external)
@@ -33,6 +33,8 @@ contains
         type(QHBoxLayout)::columns
         type(QWidget)::content,card
         type(QLabel)::label
+
+        integer :: i
 
         s%home_page=QWidget()
         call s%home_page%setObjectName('studioHome')
@@ -61,10 +63,12 @@ contains
         call actions_layout%addStretch()
         call columns%addWidget(card,2)
         call home_card(card,samples_layout,'Samples')
-        call home_sample_button(samples_layout,s,connect_button,'Chess',sample_project_command,85, &
-            'Multipatch board and pieces with saved meshes')
-        call home_sample_button(samples_layout,s,connect_button,'Head',head_sample_command,24, &
-            'Portrait modeled with surface patches')
+        do i=1,size(studio_samples)
+            associate(sample=>studio_samples(i))
+                call home_sample_button(samples_layout,s,connect_button,trim(sample%title),sample%command,sample%icon, &
+                    trim(sample%description))
+            end associate
+        end do
         call samples_layout%addStretch()
         call columns%addWidget(card,3)
         call body%addLayout(columns)

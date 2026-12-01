@@ -160,7 +160,7 @@ module studio_ui
     public :: build_ui, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
     public :: select_entity, open_studio_scene, show_scene_multipatch, rebuild_project_tree
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
-    public :: load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
+    public :: open_studio_sample, load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
     public :: activate_project_tab, close_project_tab, start_project_tab
     public :: prepare_workspace_deformation,active_length_unit
     public :: select_patch,select_project_mesh,select_multipatch_group,refresh_rotated_scene, &
@@ -335,6 +335,13 @@ module studio_ui
             type(studio_t),intent(in) :: s
             character(*),intent(in) :: path
         end function find_project_tab
+
+        module subroutine open_studio_sample(s,command,error)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            integer,intent(in) :: command
+            character(:),allocatable,intent(out) :: error
+        end subroutine open_studio_sample
 
         module subroutine open_project_tab(s,path,error,remembered_path,project_directory,sample_title)
             implicit none(type, external)
