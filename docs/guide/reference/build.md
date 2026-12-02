@@ -2,9 +2,17 @@ title: Build environments
 
 The root `fpm.toml` builds one ForCAD library from `src/`, the Studio executable from `app/`, tests from `test/` and examples from `example/`. Pixi supplies fpm, the compiler toolchain and Qt for all builds.
 
+## Platform prerequisites
+
+Install [Pixi](https://pixi.sh/) on all platforms.
+
+- **Linux x86-64** — Pixi supplies the build tools.
+- **macOS** — Install the Xcode Command Line Tools with `xcode-select --install` to provide the macOS SDK.
+- **Windows x64** — Install Visual Studio Build Tools with **Desktop development with C++**, including the Windows SDK. Pixi activates these tools for both Intel and Flang.
+
 ## Prepare a checkout
 
-Install [Git](https://git-scm.com/) and [Pixi](https://pixi.sh/). On macOS, install the Xcode Command Line Tools. On Windows, install the Visual Studio Build Tools with the Desktop development with C++ workload. Check out ForCAD v1.0.0.
+Clone ForCAD v1.0.0 with Git.
 
 ```sh
 git clone --branch v1.0.0 https://github.com/gha3mi/forcad.git

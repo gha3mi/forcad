@@ -17,14 +17,14 @@
 
 ## Start ForCAD Studio
 
-Install Git and [Pixi](https://pixi.sh/). On macOS, install the Xcode Command Line Tools. On Windows, install the Visual Studio Build Tools with the Desktop development with C++ workload. Clone ForCAD v1.0.0.
+Install [Pixi](https://pixi.sh/). On macOS and Windows, complete the [platform setup](https://gha3mi.github.io/forcad/page/reference/build.html#platform-prerequisites).
 
 ```sh
 git clone --branch v1.0.0 https://github.com/gha3mi/forcad.git
 cd forcad
 ```
 
-To start ForCAD Studio, run the command for a compiler supported on your platform.
+From the ForCAD folder, run the launch command for a compiler supported on your platform.
 
 | Pixi compiler | Linux x86-64 | macOS Intel / Apple silicon | Windows x64 | Launch ForCAD Studio |
 | --- | :---: | :---: | :---: | --- |
