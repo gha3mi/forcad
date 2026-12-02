@@ -110,6 +110,7 @@ contains
         call check_edge_bands(ut, ti)
         call check_camera_settle(ut, ti, studio)
         call check_panel_scroll(ut, ti)
+        call check_refinement_batches(ut, ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
@@ -237,6 +238,75 @@ contains
         ti = ti + 1
         call panel%delete()
     end subroutine check_panel_scroll
+
+    subroutine check_refinement_batches(ut, ti)
+        use forcad, only: nurbs_curve, rk
+        use qt, only: QMainWindow, QTabWidget, QApplication_processEvents, QThread_msleep
+        use studio_display_refinement, only: connect_display_refinement, request_display_refinement, finish_display_refinement, display_grid_current
+        use studio_single_patch, only: studio_native_patch, publish_native_patches
+        use studio_scene, only: refresh_studio_scene
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        integer, parameter :: n = 41
+        type(studio_t), target :: studio
+        type(studio_native_patch) :: members(n)
+        type(nurbs_curve) :: curve
+        character(16) :: names(n)
+        character(:), allocatable :: error
+        integer :: i, kind, last, hidden, resolutions(3,n)
+        integer(int64) :: started, now, rate
+        logical :: complete, replaced
+
+        call curve%set(knot=[0,0,0,1,1,1]*1.0_rk, Xc=reshape([0,1,2,0,2,0]*1.0_rk,[3,2]), degree=2)
+        do i=1,n
+            write(names(i),'(a,i0)') 'Curve ',i
+            allocate(members(i)%geometry,source=curve)
+        end do
+        resolutions=1
+        resolutions(1,:)=2
+        call publish_native_patches(members,names,kind,last,error,record=.false.,resolutions=resolutions,catalog=studio%document%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(studio%document%scene,studio%document%patches)
+        studio%window=QMainWindow()
+        studio%widgets%ribbon_tabs=QTabWidget(studio%window)
+        studio%surface%QtfWidget=QtfWidget(studio%window)
+        call studio%surface%resize(640,480)
+        studio%viewport_quality=quality_presentation
+        call connect_display_refinement(studio)
+        call request_display_refinement(studio)
+        hidden=last-n+1
+        replaced=.false.
+        call system_clock(started,rate)
+        do
+            call QApplication_processEvents()
+            if(.not.replaced.and.associated(studio%display_cache%batch))then
+                studio%document%document_revision=studio%document%document_revision+1
+                studio%document%scene%catalog(kind)%entries(hidden)%visible=.false.
+                call request_display_refinement(studio)
+                replaced=.true.
+            end if
+            if(studio%display_cache%redraw_requested)exit
+            call system_clock(now)
+            if(now-started>=10*rate)exit
+            call QThread_msleep(1)
+        end do
+        complete=replaced.and.studio%display_cache%redraw_requested.and..not.display_grid_current(studio,kind,hidden)
+        do i=hidden+1,last
+            if(.not.display_grid_current(studio,kind,i))then
+                complete=.false.
+                exit
+            end if
+            associate(entry=>studio%display_cache%ranks(kind)%entries(i))
+                complete=complete.and.entry%base(1)==2.and.entry%counts(1)>2.and.entry%error(1)>0.0_c_double
+            end associate
+        end do
+        call ut%test(ti)%check(name="Presentation refines every visible coarse curve after replacing an in-flight batch", &
+            group="studio_widgets",res=complete,expected=.true.)
+        ti=ti+1
+        call finish_display_refinement(studio)
+        call studio%window%delete()
+    end subroutine check_refinement_batches
 
     subroutine check_edge_bands(ut, ti)
         type(unit_tests), intent(inout) :: ut

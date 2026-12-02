@@ -4,11 +4,11 @@ module studio_display_refinement
     use studio_state, only: studio_t,dp,scene_patch_drawn,viewport_wireframe
     use studio_signals, only: connect_notification
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
-    use studio_display_cache, only: display_cache_entry,display_sample_job,display_view
+    use studio_display_cache, only: display_cache_entry,display_sample_job,display_sample_batch,display_view
     use studio_edit_history, only: document_undo_stamp
     use studio_scene, only: studio_scene_count
     use studio_selection, only: selection_target_t
-    use studio_display_sampling_policy, only: display_sampling_error,display_sample_counts
+    use studio_display_sampling_policy, only: display_sampling_error,display_sample_counts,display_point_count
     use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
     use studio_forcad, only: rk,sample_display_grid
     use studio_viewport_camera, only: viewport_camera,prepare_camera,viewport_zoom_active,viewport_box_visible
@@ -20,6 +20,7 @@ module studio_display_refinement
     public :: display_refinement_pending,display_grid_current,watch_panel_scroll,refined_frame_ready
 
     integer,parameter :: settle_ms=90,worker_poll_ms=24,assessment_yield_ms=4,panel_scroll_idle_ms=160
+    integer,parameter :: batch_point_budget=32768
     real(dp),parameter :: minimum_adaptive_zoom=1.05_dp
 
 contains
@@ -186,7 +187,7 @@ contains
     logical function display_refinement_pending(s) result(pending)
         type(studio_t),intent(in) :: s
 
-        pending=associated(s%display_cache%job).or.s%display_cache%redraw_requested
+        pending=associated(s%display_cache%batch).or.s%display_cache%redraw_requested
         if(.not.s%display_cache%timer%isNull())pending=pending.or.s%display_cache%timer%isActive()
     end function display_refinement_pending
 
@@ -210,7 +211,6 @@ contains
     subroutine refine_display(data)
         class(*),intent(inout),optional :: data
         type(viewport_camera) :: camera
-        integer :: kind,variant,counts(3)
         integer(int64) :: now,rate
         logical :: changed,deferred
 
@@ -224,7 +224,7 @@ contains
                 call s%display_cache%timer%start(worker_poll_ms)
                 return
             end if
-            if(associated(s%display_cache%job))then
+            if(associated(s%display_cache%batch))then
                 if(s%display_cache%worker%isRunning())then
                     call s%display_cache%timer%start(worker_poll_ms)
                     return
@@ -246,28 +246,28 @@ contains
                 call s%display_cache%timer%start(settle_ms)
                 return
             end if
-            call find_refinement(s,camera,kind,variant,counts,deferred)
+            call schedule_samples(s,camera,deferred)
+            if(associated(s%display_cache%batch))return
             if(deferred)then
                 call s%display_cache%timer%start(assessment_yield_ms)
-            else if(kind>0)then
-                call start_samples(s,kind,variant,counts)
             else if(s%display_cache%dirty)then
                 call queue_refined_frame(s)
             end if
         end select
     end subroutine refine_display
 
-    subroutine find_refinement(s,camera,kind,variant,counts,deferred)
-        type(studio_t),intent(inout) :: s
+    subroutine schedule_samples(s,camera,deferred)
+        type(studio_t),intent(inout),target :: s
         type(viewport_camera),intent(in) :: camera
-        integer,intent(out) :: kind,variant,counts(3)
         logical,intent(out) :: deferred
-        integer :: rank,id,count,grid,first
+        integer :: rank,id,count,grid,first,counts(3),scanned
+        real(dp) :: points,patch_points
         integer(int64) :: revision,started,now,rate
         type(display_cache_entry),allocatable :: resized(:)
         logical,allocatable :: covered(:,:)
 
-        kind=0; variant=0; counts=1
+        points=0.0_dp
+        scanned=0
         deferred=.false.
         call mesh_covered_patches(s,covered)
         call system_clock(started,rate)
@@ -278,8 +278,8 @@ contains
                 end do
                 cache%document=s%document%document_revision
             end if
-            do rank=cache%next_rank,3
-                if(.not.allocated(s%document%scene%catalog(rank)%entries))cycle
+            scan: do rank=cache%next_rank,3
+                if(.not.allocated(s%document%scene%catalog(rank)%entries))cycle scan
                 count=size(s%document%scene%catalog(rank)%entries)
                 first=1
                 if(rank==cache%next_rank)first=cache%next_variant
@@ -301,21 +301,24 @@ contains
                         call move_alloc(resized,list%entries)
                     end if
                     do id=first,count
+                        cache%next_rank=rank
+                        cache%next_variant=id
+                        if(scanned>0)then
+                            call system_clock(now)
+                            if(now-started>=assessment_yield_ms*real(rate,dp)/1000.0_dp)then
+                                deferred=.true.
+                                exit scan
+                            end if
+                        end if
+                        scanned=scanned+1
                         if(.not.scene_patch_drawn(s,rank,id))cycle
                         if(covered(id,rank))cycle
                         associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch,entry=>list%entries(id))
                             if(rank==1.and.patch%degree(1)<2.and.patch%control_counts(1)<=2)cycle
                             if(any(patch%sample_counts(:rank)<2))cycle
                             if(.not.viewport_box_visible(camera,patch%controls,cache%view%clip))cycle
-                            cache%next_rank=rank
-                            cache%next_variant=id
                             revision=single_patch_revision(rank,id,catalog=s%document%patches)
                             if(entry%revision/=revision.or.any(entry%base/=patch%sample_counts))then
-                                call system_clock(now)
-                                if(id/=first.and.rate>0.and.1000.0_dp*(now-started)>=assessment_yield_ms*real(rate,dp))then
-                                    deferred=.true.
-                                    return
-                                end if
                                 entry=display_cache_entry()
                                 entry%revision=revision
                                 entry%base=patch%sample_counts
@@ -324,67 +327,60 @@ contains
                                 entry%needs_pilot=any(entry%base(:rank)==2)
                             end if
                             if(entry%needs_pilot)then
+                                counts=1
                                 counts(:rank)=max(5,min(9,entry%base(:rank)))
-                                kind=rank; variant=id
-                                return
-                            end if
-                            counts=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts,quality=s%viewport_quality)
-                            if(all(counts==entry%base))then
-                                if(allocated(entry%grids(1)%points))then
-                                    do grid=1,6
-                                        if(allocated(entry%grids(grid)%points))deallocate(entry%grids(grid)%points)
-                                    end do
-                                    entry%counts=entry%base
-                                    cache%dirty=.true.
+                            else
+                                counts=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts,quality=s%viewport_quality)
+                                if(all(counts==entry%base))then
+                                    if(allocated(entry%grids(1)%points))then
+                                        do grid=1,6
+                                            if(allocated(entry%grids(grid)%points))deallocate(entry%grids(grid)%points)
+                                        end do
+                                        entry%counts=entry%base
+                                        cache%dirty=.true.
+                                    end if
+                                    entry%attempted=0
+                                    cycle
                                 end if
-                                entry%attempted=0
-                                cycle
+                                if(all(counts==entry%counts).or.all(counts==entry%attempted))cycle
                             end if
-                            if(all(counts==entry%counts).or.all(counts==entry%attempted))cycle
-                            kind=rank; variant=id
-                            return
+                            patch_points=max(display_point_count(counts,rank),real(size(patch%points,2),dp))+size(patch%controls,2)
+                            if(associated(cache%batch))then
+                                if(points+patch_points>batch_point_budget)exit scan
+                            else
+                                allocate(cache%batch)
+                            end if
+                            cache%batch%count=cache%batch%count+1
+                            associate(job=>cache%batch%jobs(cache%batch%count))
+                                job%kind=rank
+                                job%variant=id
+                                job%base=entry%base
+                                job%counts=counts
+                                job%document=cache%document
+                                job%revision=entry%revision
+                                job%bounds=patch%bounds
+                                job%pilot=entry%needs_pilot
+                                call copy_single_patch_geometry(rank,id,job%geometry,catalog=s%document%patches)
+                            end associate
+                            points=points+patch_points
+                            if(cache%batch%count==size(cache%batch%jobs).or.points>=batch_point_budget)exit scan
                         end associate
                     end do
                 end associate
-            end do
-        end associate
-    end subroutine find_refinement
-
-    subroutine start_samples(s,kind,variant,counts)
-        type(studio_t),intent(inout),target :: s
-        integer,intent(in) :: kind,variant,counts(3)
-
-        associate(cache=>s%display_cache,entry=>s%display_cache%ranks(kind)%entries(variant))
-            allocate(cache%job)
-            cache%job%kind=kind
-            cache%job%variant=variant
-            cache%job%base=entry%base
-            cache%job%counts=counts
-            cache%job%document=cache%document
-            cache%job%revision=entry%revision
-            cache%job%bounds=s%document%scene%catalog(kind)%entries(variant)%patch%bounds
-            cache%job%pilot=entry%needs_pilot
-            if(entry%needs_pilot)then
-                entry%needs_pilot=.false.
-            else
-                entry%attempted=counts
-            end if
-            call copy_single_patch_geometry(kind,variant,cache%job%geometry,catalog=s%document%patches)
-            if(.not.allocated(cache%job%geometry))then
-                deallocate(cache%job)
-                call cache%timer%start(worker_poll_ms)
+            end do scan
+            if(.not.associated(cache%batch))return
+            cache%next_rank=cache%batch%jobs(1)%kind
+            cache%next_variant=cache%batch%jobs(1)%variant
+            cache%worker=QThread_create(sample_display,cache%batch)
+            if(cache%worker%isNull())then
+                deallocate(cache%batch)
+                deferred=.true.
                 return
             end if
-            cache%worker=QThread_create(sample_display,cache%job)
-            if(cache%worker%isNull())then
-                deallocate(cache%job)
-                call cache%timer%start(worker_poll_ms)
-            else
-                call cache%worker%finished%connect(on_samples_finished,s)
-                call cache%worker%start()
-            end if
+            call cache%worker%finished%connect(on_samples_finished,s)
+            call cache%worker%start()
         end associate
-    end subroutine start_samples
+    end subroutine schedule_samples
 
     subroutine on_samples_finished(data)
         class(*),intent(inout),optional :: data
@@ -398,21 +394,32 @@ contains
 
     subroutine sample_display(data)
         class(*),intent(inout),optional :: data
+        integer :: i
+
+        select type(batch=>data)
+        type is(display_sample_batch)
+            do i=1,batch%count
+                if(QThread_isInterruptionRequested())return
+                call sample_patch(batch%jobs(i))
+            end do
+        end select
+    end subroutine sample_display
+
+    subroutine sample_patch(job)
+        type(display_sample_job),intent(inout) :: job
         real(rk),allocatable :: points(:,:)
         integer :: side
 
-        select type(job=>data)
-        type is(display_sample_job)
-            do side=1,merge(6,1,job%kind==3)
-                if(QThread_isInterruptionRequested())return
-                if(.not.sample_display_grid(job%geometry,job%counts,real(job%bounds,rk),side,points))return
-                job%grids(side)%points=real(points,dp)
-                deallocate(points)
-            end do
-            if(job%pilot)call measure_pilot_grid(job)
-            job%valid=.true.
-        end select
-    end subroutine sample_display
+        if(.not.allocated(job%geometry))return
+        do side=1,merge(6,1,job%kind==3)
+            if(QThread_isInterruptionRequested())return
+            if(.not.sample_display_grid(job%geometry,job%counts,real(job%bounds,rk),side,points))return
+            job%grids(side)%points=real(points,dp)
+            deallocate(points)
+        end do
+        if(job%pilot)call measure_pilot_grid(job)
+        job%valid=.true.
+    end subroutine sample_patch
 
     subroutine measure_pilot_grid(job)
         type(display_sample_job),intent(inout) :: job
@@ -451,24 +458,29 @@ contains
     subroutine collect_samples(s,changed)
         type(studio_t),intent(inout) :: s
         logical,intent(out) :: changed
-        integer :: rank,id,side,wanted(3)
+        integer :: i,side,wanted(3)
+        logical :: ready
         type(viewport_camera) :: camera
 
         changed=.false.
         associate(cache=>s%display_cache)
             call cache%worker%wait()
             call cache%worker%delete()
-            associate(job=>cache%job)
-                rank=job%kind; id=job%variant
-                if(display_source_matches(s,job))then
-                    associate(entry=>cache%ranks(rank)%entries(id))
+            ready=refinement_available(s)
+            if(ready)ready=prepare_camera(s,camera)
+            do i=1,cache%batch%count
+                associate(job=>cache%batch%jobs(i))
+                    if(.not.display_source_matches(s,job))cycle
+                    associate(entry=>cache%ranks(job%kind)%entries(job%variant))
                         if(job%pilot)then
+                            entry%needs_pilot=.false.
                             if(job%valid)entry%error=max(entry%error,job%error)
-                        else if(refinement_available(s).and.prepare_camera(s,camera))then
-                            wanted=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts,quality=s%viewport_quality)
+                        else if(ready)then
+                            wanted=display_sample_counts(entry%base,job%kind,entry%error,camera%scale,entry%counts,quality=s%viewport_quality)
                             if(all(wanted==job%counts))then
+                                entry%attempted=job%counts
                                 if(job%valid)then
-                                    do side=1,merge(6,1,rank==3)
+                                    do side=1,merge(6,1,job%kind==3)
                                         call move_alloc(job%grids(side)%points,entry%grids(side)%points)
                                     end do
                                     entry%counts=job%counts
@@ -481,9 +493,9 @@ contains
                             entry%attempted=0
                         end if
                     end associate
-                end if
-            end associate
-            deallocate(cache%job)
+                end associate
+            end do
+            deallocate(cache%batch)
         end associate
     end subroutine collect_samples
 
@@ -497,13 +509,13 @@ contains
             end if
             if(.not.cache%panel_scroll_timer%isNull())call cache%panel_scroll_timer%delete()
             cache%redraw_requested=.false.
-            if(.not.associated(cache%job))return
+            if(.not.associated(cache%batch))return
             if(.not.cache%worker%isNull())then
                 call cache%worker%requestInterruption()
                 call cache%worker%wait()
                 call cache%worker%delete()
             end if
-            deallocate(cache%job)
+            deallocate(cache%batch)
         end associate
     end subroutine finish_display_refinement
 

@@ -4,7 +4,7 @@ module studio_display_sampling_policy
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
     implicit none(type,external)
     private
-    public :: display_sampling_error,display_sample_counts
+    public :: display_sampling_error,display_sample_counts,display_point_count
 
     real(dp),parameter :: target_error=0.35_dp,refine_error=0.44_dp,coarsen_error=0.24_dp
     integer,parameter :: curve_limit=1025,face_limit=257,display_budget=32768
