@@ -129,7 +129,7 @@
     <div class="col-md-9" id='text'>
       <p>Topology, continuity constraints, and assembly data for surface patches.</p>
 <p>Patches remain complete <a href="../type/nurbs_surface.html">nurbs_surface</a> objects. Connections identify
-oriented boundary curves. <a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map">cmp_dof_map</a> merges
+oriented boundary curves. <a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map~2">cmp_dof_map</a> merges
 directly matching controls. <a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_constraint">cmp_dof_constraint</a>
 couples nested clamped edges by knot insertion at order zero and supplies
 sparse equations on matching trace spaces for normal derivatives through order
@@ -145,7 +145,7 @@ operators; it provides the topology and algebraic data required to do so.</p>
 <p>Unmerged scalar control variables are concatenated by patch,
 <script type="math/tex">\mathbf q=[(\mathbf q^{(1)})^T,\ldots]^T</script>. An order-zero interface may be
 represented by the compact map from
-<a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map">cmp_dof_map</a> only when its normal endpoints are
+<a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map~2">cmp_dof_map</a> only when its normal endpoints are
 interpolatory. General unclamped traces and higher continuity are returned as
 <script type="math/tex">\mathbf A\mathbf q=\mathbf0</script> in one-based CSR form and are not silently
 folded into element connectivity. Raw rows act on polynomial coefficients
@@ -157,11 +157,11 @@ numerator controls <script type="math/tex">w_iq_i</script>, together with a comp
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
-                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
                   <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
-                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
                   <li class="list-inline-item">fordebug</li>
+                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
               </ul>
             </li>
         </ul>
@@ -203,7 +203,7 @@ numerator controls <script type="math/tex">w_iq_i</script>, together with a comp
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-err"></span>
+              <span class="anchor" id="variable-err~11"></span>
               type(debug),
             </td>
               <td>public</td>
@@ -244,8 +244,8 @@ numerator controls <script type="math/tex">w_iq_i</script>, together with a comp
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map'>cmp_dof_map</a></strong> => cmp_dof_map_surface</td>
-                  <td><p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map~2'>cmp_dof_map</a></strong> => cmp_dof_map_surface</td>
+                  <td><p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_dof_map~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -254,8 +254,8 @@ numerator controls <script type="math/tex">w_iq_i</script>, together with a comp
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-cmp_elem'>cmp_elem</a></strong> => cmp_elem_surface</td>
-                  <td><p>Concatenate patch element connectivity with optional shared numbering.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_elem" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-cmp_elem~2'>cmp_elem</a></strong> => cmp_elem_surface</td>
+                  <td><p>Concatenate patch element connectivity with optional shared numbering.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_elem~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -274,28 +274,28 @@ numerator controls <script type="math/tex">w_iq_i</script>, together with a comp
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-create'>create</a></strong> => create_common, create_uniform, create_patches, create_automatic</td>
-                  <td><p>Sample patches with common, patch-specific, or physically scaled resolutions.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-create" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-create~2'>create</a></strong> => create_common, create_uniform, create_patches, create_automatic</td>
+                  <td><p>Sample patches with common, patch-specific, or physically scaled resolutions.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-create~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-export_xc'>export_Xc</a></strong> => export_Xc_surface</td>
-                  <td><p>Export separate or combined patch control nets.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-export_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-export_xc~2'>export_Xc</a></strong> => export_Xc_surface</td>
+                  <td><p>Export separate or combined patch control nets.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-export_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-export_xg'>export_Xg</a></strong> => export_Xg_surface</td>
-                  <td><p>Export separate or combined cached patch geometry.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-export_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-export_xg~2'>export_Xg</a></strong> => export_Xg_surface</td>
+                  <td><p>Export separate or combined cached patch geometry.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-export_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-export_xth_in_xg'>export_Xth_in_Xg</a></strong> => export_Xth_in_Xg_surface</td>
-                  <td><p>Export separate or combined embedded parameter grids.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-export_xth_in_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-export_xth_in_xg~2'>export_Xth_in_Xg</a></strong> => export_Xth_in_Xg_surface</td>
+                  <td><p>Export separate or combined embedded parameter grids.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-export_xth_in_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-finalize'>finalize</a></strong> => clear_surface</td>
-                  <td><p>Release patches and connections and reset counts.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-finalize" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-finalize~2'>finalize</a></strong> => clear_surface</td>
+                  <td><p>Release patches and connections and reset counts.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-finalize~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -304,8 +304,8 @@ numerator controls <script type="math/tex">w_iq_i</script>, together with a comp
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-get_elem'>get_elem</a></strong> => cmp_elem_surface</td>
-                  <td><p>Alias for <a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_elem">cmp_elem</a>.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-get_elem" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-get_elem~2'>get_elem</a></strong> => cmp_elem_surface</td>
+                  <td><p>Alias for <a href="../type/nurbs_multipatch_surface.html#boundprocedure-cmp_elem~2">cmp_elem</a>.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-get_elem~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -329,38 +329,38 @@ numerator controls <script type="math/tex">w_iq_i</script>, together with a comp
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-is_rational'>is_rational</a></strong> => is_rational_surface</td>
-                  <td><p>Report whether any patch has nonuniform rational weights.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-is_rational" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-is_rational~2'>is_rational</a></strong> => is_rational_surface</td>
+                  <td><p>Report whether any patch has nonuniform rational weights.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-is_rational~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-is_valid'>is_valid</a></strong> => is_valid_surface</td>
-                  <td><p>Validate patch states, traces, orientations, and continuity.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-is_valid" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-is_valid~2'>is_valid</a></strong> => is_valid_surface</td>
+                  <td><p>Validate patch states, traces, orientations, and continuity.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-is_valid~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xc'>rotate_Xc</a></strong> => rotate_Xc_surface</td>
-                  <td><p>Rotate all patch control points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xc~2'>rotate_Xc</a></strong> => rotate_Xc_surface</td>
+                  <td><p>Rotate all patch control points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xg'>rotate_Xg</a></strong> => rotate_Xg_surface</td>
-                  <td><p>Rotate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xg~2'>rotate_Xg</a></strong> => rotate_Xg_surface</td>
+                  <td><p>Rotate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-rotate_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-transform'>transform</a></strong> => transform_surface</td>
-                  <td><p>Apply one affine map to every patch and cache.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-transform" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-transform~2'>transform</a></strong> => transform_surface</td>
+                  <td><p>Apply one affine map to every patch and cache.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-transform~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-translate_xc'>translate_Xc</a></strong> => translate_Xc_surface</td>
-                  <td><p>Translate all patch control points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-translate_xc" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-translate_xc~2'>translate_Xc</a></strong> => translate_Xc_surface</td>
+                  <td><p>Translate all patch control points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-translate_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-translate_xg'>translate_Xg</a></strong> => translate_Xg_surface</td>
-                  <td><p>Translate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-translate_xg" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_surface.html#boundprocedure-translate_xg~2'>translate_Xg</a></strong> => translate_Xg_surface</td>
+                  <td><p>Translate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_surface.html#boundprocedure-translate_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
           </tbody>
         </table>

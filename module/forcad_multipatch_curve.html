@@ -129,13 +129,13 @@
     <div class="col-md-9" id='text'>
       <p>Topology, continuity constraints, and assembly data for curve patches.</p>
 <p>Patches remain complete <a href="../type/nurbs_curve.html">nurbs_curve</a> objects. The container records
-oriented endpoint connections; <a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~5">is_valid</a> verifies
+oriented endpoint connections; <a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~6">is_valid</a> verifies
 their physical and derivative traces. Two complementary global algebraic
 objects are exposed:</p>
 <ul>
-<li><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~5">cmp_dof_map</a> composes intrinsic periodic equivalences and corresponding <script type="math/tex">C^0</script>
+<li><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~6">cmp_dof_map</a> composes intrinsic periodic equivalences and corresponding <script type="math/tex">C^0</script>
   interface controls only where both endpoint bases are interpolatory;</li>
-<li><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~2">cmp_dof_constraint</a> returns sparse equations for
+<li><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~3">cmp_dof_constraint</a> returns sparse equations for
   derivative continuity through any requested order
   <script type="math/tex">0\le n\le\min(p_A,p_B)</script>.</li>
 </ul>
@@ -154,12 +154,12 @@ o_k=1+\sum_{\ell</p>
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
-                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
                   <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
-                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
+                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
                   <li class="list-inline-item">fordebug</li>
+                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
               </ul>
             </li>
         </ul>
@@ -201,7 +201,7 @@ o_k=1+\sum_{\ell</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~78"></span>
+              <span class="anchor" id="variable-err~82"></span>
               type(debug),
             </td>
               <td>public</td>
@@ -227,133 +227,133 @@ o_k=1+\sum_{\ell</p>
           <tbody>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-add_patch~2'>add_patch</a></strong> => add_patch_curve</td>
-                  <td><p>Append a validated patch copy and optionally return its identifier.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-add_patch~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-add_patch~3'>add_patch</a></strong> => add_patch_curve</td>
+                  <td><p>Append a validated patch copy and optionally return its identifier.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-add_patch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-assemble_sensitivities~2'>assemble_sensitivities</a></strong> => assemble_sensitivities_curve</td>
-                  <td><p>Assemble independent control and log-weight gradients.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-assemble_sensitivities~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-assemble_sensitivities~3'>assemble_sensitivities</a></strong> => assemble_sensitivities_curve</td>
+                  <td><p>Assemble independent control and log-weight gradients.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-assemble_sensitivities~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~2'>cmp_dof_constraint</a></strong> => cmp_dof_constraint_curve</td>
-                  <td><p>Assemble derivative-continuity equations in CSR form.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~3'>cmp_dof_constraint</a></strong> => cmp_dof_constraint_curve</td>
+                  <td><p>Assemble derivative-continuity equations in CSR form.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~5'>cmp_dof_map</a></strong> => cmp_dof_map_curve</td>
-                  <td><p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~6'>cmp_dof_map</a></strong> => cmp_dof_map_curve</td>
+                  <td><p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_offsets~2'>cmp_dof_offsets</a></strong> => cmp_dof_offsets_curve</td>
-                  <td><p>Return prefix offsets for unmerged patch control variables.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_offsets~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_offsets~3'>cmp_dof_offsets</a></strong> => cmp_dof_offsets_curve</td>
+                  <td><p>Return prefix offsets for unmerged patch control variables.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_offsets~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~5'>cmp_elem</a></strong> => cmp_elem_curve</td>
-                  <td><p>Concatenate patch element connectivity with optional shared numbering.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~6'>cmp_elem</a></strong> => cmp_elem_curve</td>
+                  <td><p>Concatenate patch element connectivity with optional shared numbering.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_local~2'>cmp_elem_local</a></strong> => cmp_elem_local_curve</td>
-                  <td><p>Return the patch-local identifier for every global element.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_local~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_local~3'>cmp_elem_local</a></strong> => cmp_elem_local_curve</td>
+                  <td><p>Return the patch-local identifier for every global element.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_local~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_patch~2'>cmp_elem_patch</a></strong> => cmp_elem_patch_curve</td>
-                  <td><p>Return the owning patch identifier for every global element.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_patch~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_patch~3'>cmp_elem_patch</a></strong> => cmp_elem_patch_curve</td>
+                  <td><p>Return the owning patch identifier for every global element.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_patch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-connect~2'>connect</a></strong> => connect_curve</td>
-                  <td><p>Validate connection metadata and record an oriented endpoint interface.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-connect~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-connect~3'>connect</a></strong> => connect_curve</td>
+                  <td><p>Validate connection metadata and record an oriented endpoint interface.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-connect~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-create~5'>create</a></strong> => create_common, create_patches, create_automatic</td>
-                  <td><p>Sample patches with common, patch-specific, or physically scaled resolutions.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-create~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-create~6'>create</a></strong> => create_common, create_patches, create_automatic</td>
+                  <td><p>Sample patches with common, patch-specific, or physically scaled resolutions.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-create~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-export_xc~5'>export_Xc</a></strong> => export_Xc_curve</td>
-                  <td><p>Export separate or combined patch control polygons.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xc~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-export_xc~6'>export_Xc</a></strong> => export_Xc_curve</td>
+                  <td><p>Export separate or combined patch control polygons.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-export_xg~5'>export_Xg</a></strong> => export_Xg_curve</td>
-                  <td><p>Export separate or combined cached patch geometry.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xg~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-export_xg~6'>export_Xg</a></strong> => export_Xg_curve</td>
+                  <td><p>Export separate or combined cached patch geometry.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-export_xth_in_xg~5'>export_Xth_in_Xg</a></strong> => export_Xth_in_Xg_curve</td>
-                  <td><p>Export separate or combined embedded parameter lines.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xth_in_xg~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-export_xth_in_xg~6'>export_Xth_in_Xg</a></strong> => export_Xth_in_Xg_curve</td>
+                  <td><p>Export separate or combined embedded parameter lines.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xth_in_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-finalize~5'>finalize</a></strong> => clear_curve</td>
-                  <td><p>Release patches and connections and reset counts.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-finalize~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-finalize~6'>finalize</a></strong> => clear_curve</td>
+                  <td><p>Release patches and connections and reset counts.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-finalize~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_connection~2'>get_connection</a></strong> => get_connection_curve</td>
-                  <td><p>Return a copy of one connection.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_connection~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_connection~3'>get_connection</a></strong> => get_connection_curve</td>
+                  <td><p>Return a copy of one connection.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_connection~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_elem~5'>get_elem</a></strong> => cmp_elem_curve</td>
-                  <td><p>Alias for <a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~5">cmp_elem</a>.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_elem~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_elem~6'>get_elem</a></strong> => cmp_elem_curve</td>
+                  <td><p>Alias for <a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~6">cmp_elem</a>.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_elem~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_nconnection~2'>get_nconnection</a></strong> => get_nconnection_curve</td>
-                  <td><p>Return the active connection count.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_nconnection~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_nconnection~3'>get_nconnection</a></strong> => get_nconnection_curve</td>
+                  <td><p>Return the active connection count.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_nconnection~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_npatch~2'>get_npatch</a></strong> => get_npatch_curve</td>
-                  <td><p>Return the active patch count.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_npatch~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_npatch~3'>get_npatch</a></strong> => get_npatch_curve</td>
+                  <td><p>Return the active patch count.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_npatch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_patch~2'>get_patch</a></strong> => get_patch_curve</td>
-                  <td><p>Return a copy of one patch.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_patch~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-get_patch~3'>get_patch</a></strong> => get_patch_curve</td>
+                  <td><p>Return a copy of one patch.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-get_patch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-is_rational~5'>is_rational</a></strong> => is_rational_curve</td>
-                  <td><p>Report whether any patch has nonuniform rational weights.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_rational~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-is_rational~6'>is_rational</a></strong> => is_rational_curve</td>
+                  <td><p>Report whether any patch has nonuniform rational weights.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_rational~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~5'>is_valid</a></strong> => is_valid_curve</td>
-                  <td><p>Validate patch states, interfaces, orientations, and requested continuity.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~6'>is_valid</a></strong> => is_valid_curve</td>
+                  <td><p>Validate patch states, interfaces, orientations, and requested continuity.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xc~5'>rotate_Xc</a></strong> => rotate_Xc_curve</td>
-                  <td><p>Rotate all patch control points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xc~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xc~6'>rotate_Xc</a></strong> => rotate_Xc_curve</td>
+                  <td><p>Rotate all patch control points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xg~5'>rotate_Xg</a></strong> => rotate_Xg_curve</td>
-                  <td><p>Rotate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xg~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xg~6'>rotate_Xg</a></strong> => rotate_Xg_curve</td>
+                  <td><p>Rotate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-transform~6'>transform</a></strong> => transform_curve</td>
-                  <td><p>Apply one affine map to every patch and cache.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-transform~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-transform~7'>transform</a></strong> => transform_curve</td>
+                  <td><p>Apply one affine map to every patch and cache.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-transform~7" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-translate_xc~5'>translate_Xc</a></strong> => translate_Xc_curve</td>
-                  <td><p>Translate all patch control points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-translate_xc~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-translate_xc~6'>translate_Xc</a></strong> => translate_Xc_curve</td>
+                  <td><p>Translate all patch control points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-translate_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-translate_xg~5'>translate_Xg</a></strong> => translate_Xg_curve</td>
-                  <td><p>Translate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-translate_xg~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_multipatch_curve.html#boundprocedure-translate_xg~6'>translate_Xg</a></strong> => translate_Xg_curve</td>
+                  <td><p>Translate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_curve.html#boundprocedure-translate_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
           </tbody>
         </table>

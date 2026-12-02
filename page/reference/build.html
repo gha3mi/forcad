@@ -63,9 +63,10 @@
 <li><strong>Windows x64</strong> — Install Visual Studio Build Tools with <strong>Desktop development with C++</strong>, including the Windows SDK. Pixi activates these tools for both Intel and Flang.</li>
 </ul>
 <h2 id="prepare-a-checkout">Prepare a checkout</h2>
-<p>Clone ForCAD v1.0.0 with Git.</p>
-<div class="codehilite"><pre><span></span><code>git clone --branch v1.0.0 https://github.com/gha3mi/forcad.git
+<p>Clone ForCAD and check out the <code>v1.0.0</code> tag.</p>
+<div class="codehilite"><pre><span></span><code>git clone https://github.com/gha3mi/forcad.git
 <span class="nb">cd</span> forcad
+git switch --detach v1.0.0
 </code></pre></div>
 
 <p>Run the Pixi commands below from this folder. The first build fetches the dependencies.</p>
