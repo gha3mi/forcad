@@ -1,5 +1,5 @@
 module studio_mcp_stdio
-    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_ptr,c_loc
+    use, intrinsic :: iso_c_binding, only: c_char,c_int
     use, intrinsic :: iso_fortran_env, only: output_unit,int64
     use qt, only: QJsonArray,QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonValue, &
         QJsonValue_Object,QJsonValue_String,QJsonValue_Double,QJsonValue_Bool,QThread_msleep
@@ -35,10 +35,10 @@ module studio_mcp_stdio
         end function interrupted
 
         integer(c_int) function read_input(buffer,capacity,milliseconds) bind(C,name='studio_ipc_read')
-            import c_int,c_ptr
+            import c_int,c_char
             implicit none(type,external)
-            type(c_ptr), value :: buffer
             integer(c_int), value :: capacity,milliseconds
+            character(kind=c_char), intent(out) :: buffer(capacity)
         end function read_input
     end interface
 
@@ -73,11 +73,11 @@ contains
     subroutine collect_input(input,milliseconds)
         type(rpc_input), intent(inout) :: input
         integer(c_int), intent(in) :: milliseconds
-        character(kind=c_char,len=65536), target :: bytes
+        character(kind=c_char,len=65536) :: bytes
         integer(c_int) :: count
 
         if(input%ended.or.interrupted()/=0)return
-        count=read_input(c_loc(bytes(1:1)),len(bytes,kind=c_int),milliseconds)
+        count=read_input(bytes,len(bytes,kind=c_int),milliseconds)
         if(count>0)then
             input%pending=input%pending//bytes(:count)
         else if(count<0)then

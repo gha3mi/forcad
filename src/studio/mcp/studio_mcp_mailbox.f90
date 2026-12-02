@@ -136,12 +136,14 @@ contains
     function read_mcp_response(mailbox,response_status) result(response)
         type(mcp_mailbox), intent(in) :: mailbox
         integer, intent(out) :: response_status
-        character(kind=c_char,len=:), allocatable, target :: response
+        character(kind=c_char,len=:), allocatable :: response
         type(file_metadata) :: metadata
         integer(c_int) :: file,status
         integer(c_size_t) :: length,offset
         integer(c_int64_t) :: count
+        character(kind=c_char,len=:),allocatable,target :: buffer
 
+        response=''
         response_status=mcp_response_pending
         if(.not.file_present(mailbox%directory_fd,response_file))return
         response_status=mcp_response_invalid
@@ -152,14 +154,17 @@ contains
             if(is_regular_file(metadata).and.metadata%is_private==1.and.metadata%links==1.and. &
                 metadata%bytes>0.and.metadata%bytes<=max_response)then
                 length=int(metadata%bytes,c_size_t)
-                allocate(character(kind=c_char,len=length)::response)
+                allocate(character(kind=c_char,len=length)::buffer)
                 offset=0
                 do while(offset<length)
-                    count=read_file(file,c_loc(response(offset+1:offset+1)),length-offset)
+                    count=read_file(file,c_loc(buffer(offset+1:offset+1)),length-offset)
                     if(count<=0)exit
                     offset=offset+count
                 end do
-                if(offset==length)response_status=mcp_response_valid
+                if(offset==length)then
+                    call move_alloc(buffer,response)
+                    response_status=mcp_response_valid
+                end if
             end if
         end if
         status=close_file(file)

@@ -4,6 +4,8 @@ module forcad_test_studio_widgets
     use qt, only: QApplication, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
         QTimer_singleShot, QApplication_activeModalWidget
     use studio_assistant_system, only: set_process_environment
+    use studio_signals, only: connect_notification
+    use qt, only: qt_string
     use studio_state, only: studio_t
     use studio_commands, only: studio_samples
     use studio_storage_paths, only: studio_sample_path
@@ -17,7 +19,6 @@ module forcad_test_studio_widgets
     implicit none
     private
     logical :: wired(size(studio_samples))
-    character(:), allocatable :: dialog_text
     public :: run_studio_widgets_tests
 
 contains
@@ -28,6 +29,9 @@ contains
 
         type(QApplication) :: app
         type(studio_t) :: studio
+        type(qt_string), target :: dialog_text
+        integer, target :: notifications
+        type(QLineEdit) :: field
         type(QToolButton) :: tile
         type(QImage) :: image
         type(measurement_t) :: measures(3)
@@ -67,20 +71,32 @@ contains
             res=all(wired), expected=.true.)
         ti = ti + 1
 
-        call QTimer_singleShot(0, read_about)
+        field = QLineEdit()
+        notifications = 0
+        call connect_notification(field%textChanged, count_changes, notifications)
+        call field%setText('first')
+        call field%setText('second')
+        call field%setText('second')
+        call field%delete()
+        call ut%test(ti)%check(name="Text changes notify a slot that only uses its context", group="studio_widgets", &
+            res=notifications, expected=2)
+        ti = ti + 1
+
+        dialog_text%s = ''
+        call QTimer_singleShot(0, read_about, dialog_text)
         call show_about_dialog(studio%home_page)
         call ut%test(ti)%check(name="About displays the running version", group="studio_widgets", &
-            res=dialog_text=='Version '//studio_version, expected=.true.)
+            res=dialog_text%s=='Version '//studio_version, expected=.true.)
         ti = ti + 1
         studio%document%display_unit = unit_mm
         studio%document%model_unit = unit_mm
         measures(3)%count = 1
         measures(3)%value = 24
         measures(3)%error = ''
-        call QTimer_singleShot(0, read_measurement)
+        call QTimer_singleShot(0, read_measurement, dialog_text)
         call show_geometry_measure(studio%home_page, studio%document, measures,'Test box')
         call ut%test(ti)%check(name="Measurements displays the numeric volume and unit", group="studio_widgets", &
-            res=dialog_text=='24 mm³', expected=.true.)
+            res=dialog_text%s=='24 mm³', expected=.true.)
         ti = ti + 1
         call check_viewport_pixels(ut, ti)
         call studio%pages%delete()
@@ -140,9 +156,17 @@ contains
         integer, intent(in) :: command
         integer :: i
         do i=1, size(studio_samples)
-            if (command == studio_samples(i)%command) wired(i) = button%text()==studio_samples(i)%title
+            if (command == studio_samples(i)%command) wired(i) = .not.studio%home_page%isNull().and.button%text()==studio_samples(i)%title
         end do
     end subroutine check_connection
+
+    subroutine count_changes(data)
+        class(*), intent(inout), optional :: data
+        select type (data)
+        type is (integer)
+            data = data + 1
+        end select
+    end subroutine count_changes
 
     subroutine read_about(data)
         class(*), intent(inout), optional :: data
@@ -150,8 +174,11 @@ contains
         type(QLabel) :: version
         modal = QApplication_activeModalWidget()
         call modal%findChild('studioAboutVersion', version)
-        dialog_text = ''
-        if (.not.version%isNull()) dialog_text = version%text()
+        select type (data)
+        type is (qt_string)
+            data%s = ''
+            if (.not.version%isNull()) data%s = version%text()
+        end select
         call modal%close()
     end subroutine read_about
 
@@ -161,8 +188,11 @@ contains
         type(QLineEdit) :: value
         modal = QApplication_activeModalWidget()
         call modal%findChild('studioMeasureResult', value)
-        dialog_text = ''
-        if (.not.value%isNull()) dialog_text = value%text()
+        select type (data)
+        type is (qt_string)
+            data%s = ''
+            if (.not.value%isNull()) data%s = value%text()
+        end select
         call modal%close()
     end subroutine read_measurement
 

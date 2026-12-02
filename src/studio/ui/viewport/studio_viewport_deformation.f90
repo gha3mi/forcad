@@ -1,4 +1,5 @@
 module studio_viewport_deformation
+    use studio_signals, only: connect_notification
     use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
         QLabel,QPushButton,QCheckBox,QMouseEvent,Qt_PlainText,Qt_AlignRight,Qt_AlignBottom,QTimer_singleShot,QSizePolicy_Ignored,QSizePolicy_Fixed, &
         QPainter,QColor,QPen
@@ -98,7 +99,7 @@ contains
                     call numeric_field(e%field(i),'Weight',grid,1+(i-1)/2,mod(i-1,2))
                 end if
                 call e%field(i)%setObjectName('studioLatticeField'//integer_text(i))
-                call e%field(i)%textChanged%connect(edit_number,s)
+                call connect_notification(e%field(i)%textChanged,edit_number,s)
             end do
             e%pin=QCheckBox('Pin geometry controls')
             call grid%addWidget(e%pin,3,0,1,2)
@@ -521,8 +522,7 @@ contains
         end associate
     end subroutine
 
-    recursive subroutine edit_number(input,data)
-        character(*),intent(in) :: input
+    recursive subroutine edit_number(data)
         class(*),optional,intent(inout) :: data
         real(rk) :: delta(3),weight,values(4)
         integer :: i

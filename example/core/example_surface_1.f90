@@ -148,7 +148,7 @@ contains
         real(rk), intent(in) :: peak_height
         real(rk), allocatable :: control_points(:,:)
 
-        integer  :: i, j, idx
+        integer  :: idx
         real(rk) :: x_spacing, y_spacing, x_offset, y_offset
         real(rk) :: x, y, z
 
@@ -160,7 +160,7 @@ contains
 
         allocate(control_points(num_rows*num_cols, 3))
 
-        do concurrent (i = 1:num_rows, j = 1:num_cols) local(idx, x, y, z)
+        do concurrent (integer :: i = 1:num_rows, j = 1:num_cols) local(idx, x, y, z)
             idx = (i-1)*num_cols+j
 
             x = x_offset+real(j-1, rk)*x_spacing

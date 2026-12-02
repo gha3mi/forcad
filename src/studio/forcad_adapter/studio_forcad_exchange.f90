@@ -82,7 +82,7 @@ contains
         separator=','
         terminator=';'
         if(.not.allocated(model%Grecords))return
-        if(size(model%Grecords)>huge(record)/72)return
+        if(size(model%Grecords,kind=int64)*72_int64>huge(record))return
         allocate(character(72*size(model%Grecords))::globals)
         do record=1,size(model%Grecords)
             globals(72*(record-1)+1:72*record)=model%Grecords(record)(:72)

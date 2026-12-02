@@ -135,7 +135,7 @@ contains
         current_restored=.false.
         if(same_document)call restore_project_tree(view,previous,current_restored, &
             expansion_only=allocated(s%selection%items).and.s%selection%count()==0)
-        call apply_project_filter(view,s)
+        call apply_project_filter(view)
         call scrollbar%setValue(scroll)
         if(present(restored_current))restored_current=current_restored
     end subroutine build_project_rows
@@ -199,7 +199,7 @@ contains
             return
         end do
         call fill_project_mesh_rows(view,s,changed)
-        if(changed)call apply_project_filter(view,s)
+        if(changed)call apply_project_filter(view)
     end subroutine update_project_mesh_rows
 
     subroutine fill_project_mesh_rows(view,s,changed)
@@ -513,9 +513,8 @@ contains
         view%visibility_dirty=.false.
     end subroutine update_project_visibility_columns
 
-    subroutine apply_project_filter(view,s)
+    subroutine apply_project_filter(view)
         type(project_tree_view), intent(inout) :: view
-        type(studio_t), intent(in) :: s
         type(QScrollBar) :: scrollbar
         character(:), allocatable :: query
         integer :: results
@@ -762,7 +761,7 @@ contains
         character(:), allocatable :: patches,meshes
 
         if(view%filter_mode==scene_filter_hidden.and.view%visibility_dirty)then
-            call apply_project_filter(view,s)
+            call apply_project_filter(view)
         else
             call update_project_visibility_columns(view)
         end if

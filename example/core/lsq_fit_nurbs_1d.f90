@@ -5,7 +5,7 @@ program lsq_fit_nurbs_1d
    implicit none
 
    type(nurbs_curve) :: nrb
-   integer  :: n, i
+   integer  :: n
    real(rk), parameter :: pi = acos(-1.0_rk)
    real(rk), allocatable :: Xdata(:,:)
    real(rk), allocatable :: Xt(:)
@@ -16,13 +16,13 @@ program lsq_fit_nurbs_1d
 
    ! create parametric grid points
    allocate(Xt(n))
-   do concurrent (i = 1: n)
+   do concurrent (integer :: i = 1: n)
       Xt(i) = real(i-1, rk) / real(n-1, rk)
    end do
 
    ! data points to be fitted
    allocate(Xdata(n, 3))
-   do concurrent (i = 1: n)
+   do concurrent (integer :: i = 1: n)
       Xdata(i,1) = 0.0_rk + 1.0_rk * cos(2.0_rk*pi * Xt(i) )
       Xdata(i,2) = 0.0_rk + 1.0_rk * sin(2.0_rk*pi * Xt(i) )
       Xdata(i,3) = 0.0_rk

@@ -47,7 +47,7 @@ contains
             associate(entry=>cache(i,bucket))
                 if(entry%kind/=kind.or.entry%variant/=variant.or.entry%revision/=revision)cycle
                 entry%touched=use_clock
-                if(allocated(entry%grid%points))grid=>entry%grid
+                if(allocated(entry%grid%points))grid=>cache(i,bucket)%grid
                 return
             end associate
         end do
@@ -71,7 +71,7 @@ contains
             entry%touched=use_clock
             entry%bytes=bytes
             cached_bytes=cached_bytes+bytes
-            if(allocated(entry%grid%points))grid=>entry%grid
+            if(allocated(entry%grid%points))grid=>cache(slot,bucket)%grid
         end associate
     end subroutine read_physical_knot_grid
 

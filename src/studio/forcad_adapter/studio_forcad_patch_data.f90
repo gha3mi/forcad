@@ -1,4 +1,5 @@
 module studio_forcad_patch_data
+    use studio_system_memory, only: max_xyz_points
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume
@@ -156,7 +157,7 @@ contains
         width=counts(first)
         height=1
         if(rank>1)height=counts(second)
-        if(int(width,int64)*height>int(huge(point_count),int64)/3)return
+        if(int(width,int64)*height>max_xyz_points)return
         point_count=width*height
 
         first_values=linspace(bounds(1,first),bounds(2,first),width)

@@ -1,5 +1,6 @@
 ! Create simple scene objects with ForCAD's native constructors.
 module studio_primitive_dialog
+    use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use studio_forcad, only: rk, primitive_names, &
         point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
@@ -115,10 +116,10 @@ contains
         call body%addWidget(buttons)
         call update_editor(editor,max(1,primitive))
         call editor%choice%currentIndexChanged%connect(on_shape_changed,editor)
-        call editor%name%textChanged%connect(input_changed,editor)
+        call connect_notification(editor%name%textChanged,input_changed,editor)
         do i=1,3
-            call editor%coordinates(i)%textChanged%connect(input_changed,editor)
-            call editor%inputs(i)%textChanged%connect(input_changed,editor)
+            call connect_notification(editor%coordinates(i)%textChanged,input_changed,editor)
+            call connect_notification(editor%inputs(i)%textChanged,input_changed,editor)
         end do
         call buttons%accepted%connect(on_create,editor)
         call buttons%rejected%connect(on_cancel,editor)
@@ -247,8 +248,7 @@ contains
         end select
     end subroutine on_shape_changed
 
-    subroutine input_changed(text,data)
-        character(*), intent(in) :: text
+    subroutine input_changed(data)
         class(*), optional, intent(inout) :: data
 
         select type(editor=>data)

@@ -225,7 +225,7 @@ module forcad_nurbs_curve
         procedure :: reverse               !!> Reverse the parameter direction on the original domain.
         procedure, private :: reparameterize_interval, reparameterize_axes
         generic :: reparameterize => reparameterize_interval, reparameterize_axes !!> Rescale or reorder parameter axes.
-        procedure :: split                 !!> Split into two bounded curves at an interior parameter.
+        procedure :: split => split_curve   !!> Split into two bounded curves at an interior parameter.
         procedure :: is_valid              !!> Report whether complete, internally consistent curve geometry is stored.
         procedure, private :: basis_vector !!> Evaluate all rational basis functions at many parameters.
         procedure, private :: basis_scalar !!> Evaluate all rational basis functions at one parameter.
@@ -623,7 +623,7 @@ contains
         integer, allocatable, intent(out) :: elemConn(:,:)
         integer, intent(in), optional :: res
         real(rk), allocatable :: U(:), Ur(:), Ur_eval(:)
-        integer :: nspan, res_min, n, s, r, o, ncoord
+        integer :: nspan, res_min, n, o, ncoord
 
         if (.not. this%err%ok) return
 
@@ -680,7 +680,7 @@ contains
         n = nspan*(res_min - 1) + 1
         allocate(Ur(n), elemConn(1,n))
 
-        do concurrent (s = 1:nspan, r = 1:res_min-1) local(o)
+        do concurrent (integer :: s = 1:nspan, r = 1:res_min-1) local(o)
             o = (s - 1)*(res_min - 1)
             Ur(o+r) = U(s) + (U(s+1) - U(s))*real(r - 1, rk)/real(res_min - 1, rk)
         end do
@@ -693,7 +693,7 @@ contains
             Xg = compute_Xg(Ur_eval, this%knot, this%degree, this%nc, n, this%Xc, wrap_parameters=this%wrap_parameters)
         end if
 
-        do concurrent (r = 1:n)
+        do concurrent (integer :: r = 1:n)
             elemConn(1,r) = r
         end do
     end subroutine
@@ -2105,7 +2105,7 @@ contains
     !! wrapping. At a discontinuity the left result ends with the left trace and
     !! the right result starts with the right trace; these points need not coincide.
     !! Failure leaves both results empty with the same diagnostic.
-    pure subroutine split(this,Xt,left,right)
+    pure subroutine split_curve(this,Xt,left,right)
         class(nurbs_curve), intent(in) :: this
         real(rk), intent(in) :: Xt
         type(nurbs_curve), intent(out) :: left,right
@@ -2130,7 +2130,7 @@ contains
             call left%finalize()
             call right%finalize()
         end if
-    end subroutine split
+    end subroutine split_curve
 
 
     !> Reverse the complete knot vector and control order on the original domain.
@@ -2522,7 +2522,10 @@ contains
             !! First active control-point index for every parameter.
         real(rk), allocatable, intent(out) :: Dgc(:,:)
             !! Local derivatives `[degree+1,npoint]`.
-        integer :: point, trace
+        integer :: trace
+#if defined(__NVCOMPILER_STDPAR_GPU)
+        integer :: point
+#endif
         real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
@@ -2550,10 +2553,10 @@ contains
         trace=curve_trace(side)
         nullify(weights)
         if (this%is_rational()) weights=>this%Wc
-#if defined(__NVCOMPILER)
+#if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(Xt)
 #else
-        do concurrent (point = 1:size(Xt))
+        do concurrent (integer :: point = 1:size(Xt))
 #endif
             call evaluate_basis_order(this,Xt(point),order,Dgc(:,point),weights,trace, &
                 first_active=first_active(point))
@@ -2630,7 +2633,10 @@ contains
             !! Optional positive generated parameter count.
         real(rk), intent(in), contiguous, optional :: Xt(:)
             !! Optional explicit parameter vector; takes precedence over `res`.
-        integer :: point, trace
+        integer :: trace
+#if defined(__NVCOMPILER_STDPAR_GPU)
+        integer :: point
+#endif
         real(rk), allocatable :: parameters(:)
         real(rk), pointer, contiguous :: weights(:)
         logical :: valid
@@ -2662,11 +2668,10 @@ contains
         trace=curve_trace(side)
         nullify(weights)
         if (this%is_rational()) weights=>this%Wc
-#if defined(__NVCOMPILER)
-        ! NVFORTRAN 26.3 cannot lower the pure local kernel for stdpar GPU execution.
+#if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(parameters)
 #else
-        do concurrent (point = 1:size(parameters))
+        do concurrent (integer :: point = 1:size(parameters))
 #endif
             call evaluate_basis_order(this,parameters(point),order,Dgc(point,:),weights,trace)
         end do
@@ -3146,7 +3151,6 @@ contains
         real(rk), intent(in) :: radius
             !! Finite signed scale; use a nonzero value for a nondegenerate circle.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
 
@@ -3161,7 +3165,7 @@ contains
         Xc(7,:)= [ 1.0_rk,  0.0_rk,              0.0_rk]
 
         ! Scale and translate the control points
-        do concurrent (i = 1:size(Xc, 1), d = 1:size(Xc, 2))
+        do concurrent (integer :: i = 1:size(Xc, 1), d = 1:size(Xc, 2))
             Xc(i,d) = center(d) + Xc(i,d)*radius
         end do
 
@@ -3195,7 +3199,6 @@ contains
         real(rk), intent(in) :: radius
             !! Finite signed scale; use a nonzero value for a nondegenerate arc.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
 
@@ -3208,7 +3211,7 @@ contains
         Xc(5,:)= [-0.5_rk, -sqrt(3.0_rk)/2.0_rk, 0.0_rk]
 
         ! Scale and translate the control points
-        do concurrent (i = 1:size(Xc, 1), d = 1:size(Xc, 2))
+        do concurrent (integer :: i = 1:size(Xc, 1), d = 1:size(Xc, 2))
             Xc(i,d) = center(d) + Xc(i,d)*radius
         end do
 
@@ -3258,14 +3261,14 @@ contains
     pure function cmp_dof_map(this) result(map)
         class(nurbs_curve), intent(in) :: this
         integer, allocatable :: map(:)
-        integer :: i, independent_count
+        integer :: independent_count
 
         if (.not. this%is_valid()) return
 
         allocate(map(this%nc))
         independent_count = this%nc
         if (this%get_parameter_topology() == "periodic") independent_count = this%nc - this%degree
-        do concurrent (i = 1:this%nc)
+        do concurrent (integer :: i = 1:this%nc)
             map(i) = modulo(i-1, independent_count) + 1
         end do
     end function
@@ -3318,12 +3321,11 @@ contains
     pure subroutine translate_Xc(this, vec)
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) return
 
-        do concurrent (i = 1:this%nc, d = 1:size(this%Xc,2))
+        do concurrent (integer :: i = 1:this%nc, d = 1:size(this%Xc,2))
             this%Xc(i,d) = this%Xc(i,d) + vec(d)
         end do
     end subroutine
@@ -3339,12 +3341,11 @@ contains
     pure subroutine translate_Xg(this, vec)
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xg)) return
 
-        do concurrent (i = 1:this%ng, d = 1:size(this%Xg,2))
+        do concurrent (integer :: i = 1:this%ng, d = 1:size(this%Xg,2))
             this%Xg(i,d) = this%Xg(i,d) + vec(d)
         end do
     end subroutine
@@ -3369,7 +3370,6 @@ contains
             !! Finite legacy template scale. The represented radius is `abs(radius)/2`; use a nonzero value for a
             !! nondegenerate curve.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
 
@@ -3382,7 +3382,7 @@ contains
         Xc(5,:) = [-0.5_rk, 0.0_rk, 0.0_rk]
 
         ! Scale and translate the control points
-        do concurrent (i = 1:size(Xc, 1), d = 1:size(Xc, 2))
+        do concurrent (integer :: i = 1:size(Xc, 1), d = 1:size(Xc, 2))
             Xc(i,d) = center(d) + Xc(i,d)*radius
         end do
 
@@ -3628,7 +3628,10 @@ contains
         real(rk), pointer, contiguous :: weights(:)
         real(rk) :: basis(0:this%degree), gradient(0:this%degree,1), unused_hessian(0,1,1)
         real(rk) :: tangent(curve_ncoord(this)), parameter, width, speed, contribution, partial, cell_sum
-        integer :: span, point, first, nq, invalid_points
+        integer :: point, first, nq, invalid_points
+#if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
+        integer :: span
+#endif
         logical :: ready, strict_, valid
 
         length = 0.0_rk
@@ -3660,10 +3663,10 @@ contains
         if (this%rational .and. allocated(this%Wc)) weights => this%Wc
         partial = 0.0_rk
         invalid_points = 0
-#if defined(__NVCOMPILER) || defined(__GFORTRAN__)
+#if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do span = this%degree+1, this%nc
 #else
-        do concurrent (span = this%degree+1:this%nc) &
+        do concurrent (integer :: span = this%degree+1:this%nc) &
             local(basis,gradient,unused_hessian,tangent,parameter,width,speed,contribution,valid,cell_sum,point,first) &
             reduce(+:length) reduce(max:invalid_points) reduce(max:partial)
 #endif
@@ -3750,7 +3753,10 @@ contains
         real(rk), intent(in), contiguous, optional :: Wc(:)
         real(rk) :: basis(0:degree), gradient(0:degree,1), hessian(0:degree,1,1)
         logical :: wrap
-        integer :: trace, point, first, local, global, order, npoint
+        integer :: trace, first, local, global, order, npoint
+#if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
+        integer :: point
+#endif
 
         trace=curve_trace(side)
         wrap=.false.
@@ -3763,10 +3769,10 @@ contains
         if (present(Tgc)) allocate(Tgc(npoint,nc), source=0.0_rk)
         if (present(dTgc)) allocate(dTgc(npoint,nc), source=0.0_rk)
         if (present(d2Tgc)) allocate(d2Tgc(npoint,nc), source=0.0_rk)
-#if defined(__NVCOMPILER) || defined(__GFORTRAN__)
+#if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do point = 1, npoint
 #else
-        do concurrent (point = 1:npoint) local(basis,gradient,hessian,first,local,global)
+        do concurrent (integer :: point = 1:npoint) local(basis,gradient,hessian,first,local,global)
 #endif
             call compute_basis_jet(Xt(point),knot,degree,nc,order,first,basis,gradient,hessian,wrap,Wc,trace)
             do local = max(0,1-first), min(degree,nc-first)
@@ -3832,16 +3838,19 @@ contains
         logical, intent(in), optional :: wrap_parameters
         real(rk), allocatable :: Xg(:,:)
         logical :: wrap
-        integer :: trace, point
+        integer :: trace
+#if defined(__NVCOMPILER_STDPAR_GPU)
+        integer :: point
+#endif
 
         trace=curve_trace(side)
         wrap=.false.
         if (present(wrap_parameters)) wrap=wrap_parameters
         allocate(Xg(ng,size(Xc,2)),source=0.0_rk)
-#if defined(__NVCOMPILER) || defined(__GFORTRAN__)
+#if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,ng
 #else
-        do concurrent (point=1:ng)
+        do concurrent (integer :: point=1:ng)
 #endif
             Xg(point,:)=compute_Xg_scalar(Xt(point),knot,degree,nc,Xc,Wc,wrap,trace)
         end do
@@ -4255,7 +4264,7 @@ contains
         real(rk) :: Cg(size(Xdata, 2))
         real(rk) :: cost_prev, cost_now, cost_sum, cost_reduction, damp, data_scale, denom, epss, ha, hb, resid, ta, tb
         real(rk) :: tol_, lamx_, mu, regw
-        integer :: dim_, it, maxit_, i, j, k, a, b, ia, ib, first
+        integer :: dim_, it, maxit_, i, k, a, b, ia, ib, first
         logical :: converged, trial_pending
 
         if (.not. this%err%ok) return
@@ -4367,7 +4376,7 @@ contains
                 end do
             end do
             if (lamx_ > 0.0_rk) then
-                do concurrent (j = 1:this%nc)
+                do concurrent (integer :: j = 1:this%nc)
                     TtT(0,j) = TtT(0,j) + lamx_
                 end do
             end if
@@ -4375,7 +4384,7 @@ contains
             if (size(Xsol,1) /= this%nc .or. size(Xsol,2) /= dim_ .or. &
                 any(.not. ieee_is_finite(Xsol))) then
                 if (trial_pending) then
-                    do concurrent (j = 1:this%nc)
+                    do concurrent (integer :: j = 1:this%nc)
                         this%Wc(j) = exp(v(j))
                     end do
                     mu = min(damping_max, 10.0_rk*max(mu, sqrt(epsilon(1.0_rk))))
@@ -4438,7 +4447,7 @@ contains
 
             if (trial_pending) then
                 if (.not. ieee_is_finite(cost_now) .or. cost_now > cost_prev) then
-                    do concurrent (j = 1:this%nc)
+                    do concurrent (integer :: j = 1:this%nc)
                         this%Wc(j) = exp(v(j))
                     end do
                     mu = min(damping_max, 10.0_rk*max(mu, sqrt(epsilon(1.0_rk))))
@@ -4479,7 +4488,7 @@ contains
             end if
 
             damp = max(mu + regw, sqrt(epsilon(1.0_rk)))
-            do concurrent (j = 1:this%nc)
+            do concurrent (integer :: j = 1:this%nc)
                 Jband(0,j) = Jband(0,j) + damp
             end do
 
@@ -4502,7 +4511,7 @@ contains
                 minval(delta_u(:,1)) < log_weight_min) then
                 mu = min(damping_max, 10.0_rk*max(mu, sqrt(epsilon(1.0_rk))))
             else
-                do concurrent (j = 1:this%nc)
+                do concurrent (integer :: j = 1:this%nc)
                     this%Wc(j) = exp(delta_u(j,1))
                 end do
                 trial_pending = .true.
@@ -4511,7 +4520,7 @@ contains
 
         if (.not. converged) then
             if (trial_pending) then
-                do concurrent (j = 1:this%nc)
+                do concurrent (integer :: j = 1:this%nc)
                     this%Wc(j) = exp(v(j))
                 end do
             end if

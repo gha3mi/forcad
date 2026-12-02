@@ -1,5 +1,6 @@
 ! Native knot editing for the current ForCAD single-patch direction.
 module studio_knot_editor
+    use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -168,11 +169,11 @@ contains
         call buttons%accepted%connect(apply_edit,editor)
         call buttons%rejected%connect(cancel_edit,editor)
         if (removing) then
-            call editor%group_input%currentIndexChanged%connect(group_changed,editor)
+            call connect_notification(editor%group_input%currentIndexChanged,group_changed,editor)
         else
-            call editor%value_input%textChanged%connect(value_changed,editor)
+            call connect_notification(editor%value_input%textChanged,value_changed,editor)
         end if
-        call editor%count_input%valueChanged%connect(copies_changed,editor)
+        call connect_notification(editor%count_input%valueChanged,copies_changed,editor)
         call refresh_direction(editor,initial)
         if (removing) then
             if (editor%group_count>0) call editor%group_input%setFocus()
@@ -383,8 +384,7 @@ contains
         call editor%context%setText(message)
     end subroutine update_context
 
-    subroutine group_changed(index_,data)
-        integer, intent(in) :: index_
+    subroutine group_changed(data)
         class(*), intent(inout), optional :: data
         select type(editor=>data)
         type is(knot_editor)
@@ -392,8 +392,7 @@ contains
         end select
     end subroutine group_changed
 
-    subroutine copies_changed(value,data)
-        integer, intent(in) :: value
+    subroutine copies_changed(data)
         class(*), intent(inout), optional :: data
         select type(editor=>data)
         type is(knot_editor)
@@ -401,8 +400,7 @@ contains
         end select
     end subroutine copies_changed
 
-    subroutine value_changed(text,data)
-        character(len=*), intent(in) :: text
+    subroutine value_changed(data)
         class(*), intent(inout), optional :: data
         select type(editor=>data)
         type is(knot_editor)

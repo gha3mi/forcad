@@ -19903,8 +19903,7 @@ contains
         type(nurbs_surface) :: empty_surface, nonfinite_surface
         logical :: rejected
 
-        allocate(empty_Xc(4,0), nonfinite_Xc(4,2))
-        nonfinite_Xc = 0.0_rk
+        allocate(empty_Xc(4,0), nonfinite_Xc(4,2), source=0.0_rk)
         nonfinite_Xc(4,2) = ieee_value(0.0_rk,ieee_quiet_nan)
         call empty_surface%set(&
             knot1  = knot,&
@@ -20898,7 +20897,9 @@ contains
         logical :: correct
 
         controls(:,1)=[(real(mod(i-1,4),rk)/3.0_rk,i=1,12)]
-        controls(:,2)=[(real((i-1)/4,rk)/2.0_rk,i=1,12)]
+        do i=0,2
+            controls(4*i+1:4*i+4,2)=0.5_rk*i
+        end do
         weights=[1.0_rk,0.7_rk,2.0_rk,1.3_rk,0.8_rk,1.7_rk,0.6_rk,1.1_rk,1.4_rk,0.9_rk,1.8_rk,1.2_rk]
         correct=.true.
         do variant=1,2
@@ -20955,7 +20956,9 @@ contains
         logical :: correct
 
         controls(:,1)=[(real(mod(i-1,4),rk)/3.0_rk,i=1,12)]
-        controls(:,2)=[(real((i-1)/4,rk)/2.0_rk,i=1,12)]
+        do i=0,2
+            controls(4*i+1:4*i+4,2)=0.5_rk*i
+        end do
         parameters(:,1)=[0.73_rk,0.11_rk,-0.2_rk]
         parameters(:,2)=[0.43_rk,0.92_rk,0.44_rk]
         call surface%set(degree=[2,2],nc=[4,3],Xc=controls, &
@@ -21030,7 +21033,9 @@ contains
         logical :: correct
 
         controls(:,1)=[(real(mod(i-1,4),rk)/3.0_rk,i=1,12)]
-        controls(:,2)=[(real((i-1)/4,rk)/2.0_rk,i=1,12)]
+        do i=0,2
+            controls(4*i+1:4*i+4,2)=0.5_rk*i
+        end do
         controls(:,3)=controls(:,1)*controls(:,2)
         call surface%set(degree=[2,2],nc=[4,3],Xc=controls, &
             Wc=[1.0_rk,0.7_rk,2.0_rk,1.3_rk,0.8_rk,1.7_rk,0.6_rk,1.1_rk,1.4_rk,0.9_rk,1.8_rk,1.2_rk])
@@ -22991,7 +22996,7 @@ contains
         if (size(scalar)==2) correct=correct .and. maxval(abs(scalar-[1.0_rk,0.0_rk]))<1.0e-12_rk
         scalar=missing%cmp_Xg([0.3_rk,0.7_rk],order=[1,0])
         correct=correct .and. size(scalar)==0 .and. missing%err%ok
-        allocate(empty(0,2))
+        allocate(empty(0,2), source=0.0_rk)
         actual=surface%cmp_Xg(empty,order=[1,0])
         correct=correct .and. all(shape(actual)==[0,2])
         actual=surface%cmp_Xg(empty,order=[1])

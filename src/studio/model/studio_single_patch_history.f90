@@ -7,11 +7,6 @@ submodule (studio_single_patch) studio_single_patch_history
 
 contains
 
-    module procedure next_patch_revision
-        revision_clock=revision_clock+1_int64
-        revision=revision_clock
-    end procedure next_patch_revision
-
     module procedure advance_patch_revision
 
         patch%revision=next_patch_revision()

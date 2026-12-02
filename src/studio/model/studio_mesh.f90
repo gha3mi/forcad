@@ -1,5 +1,6 @@
 ! Keep the sampled mesh returned by ForCAD separate from editable patch geometry.
 module studio_mesh
+    use studio_system_memory, only: max_xyz_points
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_forcad, only: rk, studio_mesh_part=>forcad_mesh_samples,sample_forcad_patch,sample_forcad_assembly, &
         volume_assembly_size,join_forcad_volume_mesh,studio_native_problem
@@ -41,7 +42,7 @@ contains
         fits=.false.
         if(kind<1.or.kind>3.or.size(samples,1)/=3.or.size(samples,2)==0)return
         if(any(samples(:kind,:)<2))return
-        node_budget=int(huge(1),int64)/3
+        node_budget=max_xyz_points
         cell_budget=int(huge(1),int64)/(2**kind)
         do part=1,size(samples,2)
             nodes=1

@@ -2,6 +2,7 @@ module forcad_test_studio_assistant_actions
     use forunittest, only: unit_tests
     use studio_assistant_actions, only: assistant_action_context, assistant_action, resolve_assistant_action, &
         available_assistant_actions
+    use studio_mcp_mailbox, only: mcp_mailbox, read_mcp_response, mcp_response_pending
     use studio_commands, only: fit_scene_command, basis_w_command, validate_multipatch_command, generate_mesh_command
     implicit none
     private
@@ -16,7 +17,14 @@ contains
         type(assistant_action_context) :: context
         type(assistant_action), allocatable :: actions(:)
         character(:), allocatable :: label
-        integer :: command
+        type(mcp_mailbox) :: mailbox
+        character(:), allocatable :: response
+        integer :: command, response_status
+
+        response = read_mcp_response(mailbox, response_status)
+        call ut%test(ti)%check(name="An unanswered Assistant request returns an empty response", group="studio_assistant_actions", &
+            res=response_status==mcp_response_pending .and. len(response)==0, expected=.true.)
+        ti = ti + 1
 
         call resolve_assistant_action('camera.fit', 2, command, label)
         call ut%test(ti)%check(name="Camera action resolves to the ribbon command", group="studio_assistant_actions", &

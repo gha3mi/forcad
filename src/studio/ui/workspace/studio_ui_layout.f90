@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
     use qt, only: QAbstractButton, QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
@@ -88,7 +89,7 @@ contains
         call s%surface%setAccessibleName('Interactive 3D scene')
         call s%surface%setMouseTracking(.true.)
         call s%surface%setObjectName('surfaceCanvas')
-        call s%workspace%resizeEvent%connect(on_workspace_resize,s)
+        call connect_notification(s%workspace%resizeEvent,on_workspace_resize,s)
         workspace_layout=QVBoxLayout(s%surface)
         call workspace_layout%setContentsMargins(workspace_side_inset,workspace_gap,workspace_side_inset,workspace_bottom_inset)
         call workspace_layout%setSpacing(workspace_gap)
@@ -101,7 +102,7 @@ contains
         call build_ribbon(s,make_command,menu_action,fullscreen_action)
         window_events=QtfEventFilter(s%window)
         call window_events%showEvent%connect(on_window_shown,s)
-        call window_events%resizeEvent%connect(on_window_resize,s)
+        call connect_notification(window_events%resizeEvent,on_window_shown,s)
         call build_volume_mesh_controls(s)
         call workspace_layout%addWidget(s%command_ribbon)
         s%columns = QSplitter(Qt_Horizontal)
@@ -122,7 +123,7 @@ contains
         call s%viewport_aperture%setObjectName('studioViewportAperture')
         call set_status_hint(s%viewport_aperture,camera_guidance)
         call s%viewport_aperture%setMinimumSize(285,230)
-        call s%viewport_aperture%resizeEvent%connect(on_viewport_aperture_resize,s)
+        call connect_notification(s%viewport_aperture%resizeEvent,on_viewport_aperture_resize,s)
         call build_viewport_controls(s)
         call s%center_rows%addWidget(s%viewport_aperture)
         lower_row = QWidget(); s%lower_row=lower_row; lower_layout = QHBoxLayout(lower_row)
@@ -169,7 +170,7 @@ contains
         call right%hideEvent%connect(on_inspector_visibility,s)
         call s%columns%addWidget(left); call s%columns%addWidget(center); call s%columns%addWidget(right)
         call s%columns%setSizes([264,1041,342]); call s%columns%setStretchFactor(1,1)
-        call s%columns%splitterMoved%connect(on_scene_divider_moved,s)
+        call connect_notification(s%columns%splitterMoved,on_scene_divider_moved,s)
         s%assistant_columns=QSplitter(Qt_Horizontal)
         call s%assistant_columns%setObjectName('studioAssistantColumns')
         call s%assistant_columns%setChildrenCollapsible(.false.)
@@ -181,11 +182,11 @@ contains
         call s%assistant_columns%addWidget(s%assistant_space)
         call s%assistant_columns%setStretchFactor(0,1)
         call s%assistant_space%hide()
-        call s%assistant_columns%splitterMoved%connect(on_assistant_divider_moved,s)
+        call connect_notification(s%assistant_columns%splitterMoved,on_assistant_divider_moved,s)
         assistant_columns_events=QtfEventFilter(s%assistant_columns)
-        call assistant_columns_events%resizeEvent%connect(on_assistant_columns_resize,s)
+        call connect_notification(assistant_columns_events%resizeEvent,on_assistant_columns_resize,s)
         assistant_space_events=QtfEventFilter(s%assistant_space)
-        call assistant_space_events%resizeEvent%connect(on_assistant_space_resize,s)
+        call connect_notification(assistant_space_events%resizeEvent,on_assistant_space_resize,s)
         call workspace_layout%addWidget(s%assistant_columns,1)
         s%panel_resize_guide=QWidget(s%command_ribbon)
         call s%panel_resize_guide%setObjectName('studioPanelResizeGuide')
@@ -351,15 +352,7 @@ contains
         end select
     end subroutine on_window_shown
 
-    subroutine on_window_resize(event,data)
-        type(QResizeEvent),intent(in) :: event
-        class(*),intent(inout),optional :: data
-
-        call on_window_shown(data)
-    end subroutine on_window_resize
-
-    recursive subroutine on_workspace_resize(event,data)
-        type(QResizeEvent),intent(in)::event
+    recursive subroutine on_workspace_resize(data)
         class(*),intent(inout),optional::data
         select type(s=>data)
         type is(studio_t)
@@ -367,8 +360,7 @@ contains
         end select
     end subroutine on_workspace_resize
 
-    subroutine on_viewport_aperture_resize(event,data)
-        type(QResizeEvent),intent(in)::event
+    subroutine on_viewport_aperture_resize(data)
         class(*),intent(inout),optional::data
 
         select type(s=>data)
@@ -467,34 +459,31 @@ contains
         end select
     end subroutine hide_panel_resize_guide
 
-    subroutine on_scene_divider_moved(position,index,data)
-        integer,intent(in) :: position,index
+    subroutine on_scene_divider_moved(data)
         class(*),intent(inout),optional :: data
         integer :: width
 
         select type(s=>data)
         type is(studio_t)
-            if(index/=1.or..not.s%focused_surface.or..not.s%left_column%isVisible())return
+            if(.not.s%focused_surface.or..not.s%left_column%isVisible())return
             width=s%left_column%width()
             s%normal_columns(2)=max(1,s%normal_columns(2)+s%normal_columns(1)-width)
             s%normal_columns(1)=width
         end select
     end subroutine on_scene_divider_moved
 
-    subroutine on_assistant_divider_moved(position,index,data)
-        integer,intent(in) :: position,index
+    subroutine on_assistant_divider_moved(data)
         class(*),intent(inout),optional :: data
 
         select type(s=>data)
         type is(studio_t)
-            if(index/=1.or..not.s%assistant_space%isVisible())return
+            if(.not.s%assistant_space%isVisible())return
             s%assistant_width=s%assistant_space%width()
             call position_assistant_overlay(s)
         end select
     end subroutine on_assistant_divider_moved
 
-    subroutine on_assistant_columns_resize(event,data)
-        type(QResizeEvent),intent(in) :: event
+    subroutine on_assistant_columns_resize(data)
         class(*),intent(inout),optional :: data
 
         select type(s=>data)
@@ -503,8 +492,7 @@ contains
         end select
     end subroutine on_assistant_columns_resize
 
-    subroutine on_assistant_space_resize(event,data)
-        type(QResizeEvent),intent(in) :: event
+    subroutine on_assistant_space_resize(data)
         class(*),intent(inout),optional :: data
 
         select type(s=>data)
@@ -938,7 +926,7 @@ contains
             call s%domain_overlays(i)%setIcon(line_icon(icons(i)))
             call s%domain_overlays(i)%setCheckable(.true.)
             call s%domain_overlays(i)%setChecked(s%domain_layers(i))
-            call s%domain_overlays(i)%toggled%connect(on_domain,s)
+            call connect_notification(s%domain_overlays(i)%toggled,on_domain,s)
             button=QToolButton(parent)
             call button%setDefaultAction(s%domain_overlays(i))
             call watch_status_hint(button)
@@ -1602,7 +1590,7 @@ contains
 
         was_updating=s%updating
         s%updating=.true.
-        call apply_project_filter(s%widgets%project_browser,s)
+        call apply_project_filter(s%widgets%project_browser)
         call sync_selection_rows(s)
         s%updating=was_updating
     end subroutine sync_scene_filter_ui
@@ -1754,9 +1742,9 @@ contains
         call build_inspector_widgets(layout,[s%u,s%v,s%w],s%inspector,s%probe_u,s%probe_v,s%probe_w, &
             s%probe_label,s%diagnostic_label)
         call connect_button(s%inspector%headers(1),s,inspector_section_command_base+1)
-        call s%probe_u%valueChanged%connect(on_probe,s)
-        call s%probe_v%valueChanged%connect(on_probe,s)
-        call s%probe_w%valueChanged%connect(on_probe,s)
+        call connect_notification(s%probe_u%valueChanged,on_probe,s)
+        call connect_notification(s%probe_v%valueChanged,on_probe,s)
+        call connect_notification(s%probe_w%valueChanged,on_probe,s)
         call connect_button(s%inspector%reset_probe,s,reset_probe_command)
         call connect_button(s%inspector%edit_control,s,edit_controls_command)
         call connect_button(s%inspector%headers(2),s,inspector_section_command_base+2)

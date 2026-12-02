@@ -4,6 +4,7 @@ module studio_system_memory
     implicit none(type, external)
     private
     public :: mesh_memory_budget
+    integer, parameter, public :: max_xyz_points=(huge(0)-mod(huge(0),3))/3
 
     interface
         integer(c_int64_t) function available_memory() bind(C,name='studio_available_memory')

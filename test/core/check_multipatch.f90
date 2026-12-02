@@ -1,5 +1,6 @@
 module forcad_test_multipatch
 
+    use, intrinsic :: ieee_arithmetic, only: ieee_next_after
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, &
         nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     use fordebug, only: debug
@@ -1594,11 +1595,11 @@ contains
         real(rk), parameter :: xa=0.1_rk, xb=-xa, ma=nearest(xa,1.0_rk), mb=nearest(xb,1.0_rk)
         real(rk), parameter :: quad(12)=[0.0_rk,k(:2),mid,mid,mid,t,t,t,k(3:),1.0_rk]
 
-        real(rk), parameter :: u=nearest(0.0_rk,1.0_rk)
-        real(rk), parameter :: tiny_cells(12)=u*[0,0,0,1,1,1,2,2,2,3,3,3]
+        real(rk) :: tiny_cells(12)
         real(rk), parameter :: large_cells(12)=h*[-1.0_rk,-1.0_rk,-1.0_rk,-0.5_rk,-0.5_rk,-0.5_rk, &
             0.5_rk,0.5_rk,0.5_rk,1.0_rk,1.0_rk,1.0_rk]
 
+        tiny_cells=ieee_next_after(0.0_rk,1.0_rk)*[0,0,0,1,1,1,2,2,2,3,3,3]
         call check_pair("Affine trace domains", k, 2*k+1, .true.)
         call check_pair("Different active endpoint multiplicity", k, [k(:2),mid,1.0_rk], .false.)
         call check_pair("Exact internal repeat versus one-ULP span", jump, split, .false.)
@@ -1764,13 +1765,15 @@ contains
     end function
 
     logical function unclamped_denominator() result(ok)
-        real(rk), parameter :: knots(6)=[-2.0_rk,-1.0_rk,0.0_rk,1.0_rk,2.0_rk,3.0_rk], u=nearest(0.0_rk,1.0_rk)
+        real(rk), parameter :: knots(6)=[-2.0_rk,-1.0_rk,0.0_rk,1.0_rk,2.0_rk,3.0_rk]
+        real(rk) :: u
         type(nurbs_curve) :: a,b
         type(nurbs_multipatch_curve) :: mp
         type(debug) :: err
         real(rk), allocatable :: val(:)
         integer, allocatable :: row(:), col(:)
 
+        u=ieee_next_after(0.0_rk,1.0_rk)
         ! The two active controls have weights u on both sides and coordinates 0 and 2.
         call a%set(knot=knots,degree=2,Xc=reshape([0.0_rk,0.0_rk,2.0_rk],[3,1]),Wc=[1.0_rk,u,u])
         call b%set(knot=knots,degree=2,Xc=reshape([0.0_rk,2.0_rk,3.0_rk],[3,1]),Wc=[u,u,1.0_rk])
@@ -1788,7 +1791,8 @@ contains
     end function
 
     logical function projective_edge() result(ok)
-        real(rk), parameter :: u=nearest(0.0_rk,1.0_rk), third=1.0_rk/3
+        real(rk), parameter :: third=1.0_rk/3
+        real(rk) :: u
         real(rk) :: x(4,2)
         type(nurbs_surface) :: a,b
         type(nurbs_multipatch_surface) :: mp
@@ -1796,6 +1800,7 @@ contains
         real(rk), allocatable :: val(:)
         integer, allocatable :: row(:), col(:)
 
+        u=ieee_next_after(0.0_rk,1.0_rk)
         x(:,1) = [0,1,0,1]
         x(:,2) = [0,0,1,1]
         call a%set(nc=[2,2],Xc=x,Wc=[2*u,u,2*u,u])

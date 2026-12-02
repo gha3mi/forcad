@@ -1,5 +1,6 @@
 ! Native Qt editors for the four ForCAD construction operations.
 module studio_construction_dialog
+    use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use qt, only: QButtonGroup, QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
         QDialogButtonBox_Cancel, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, &
@@ -172,24 +173,24 @@ contains
         end if
         call group%idClicked%connect(on_kind_changed,editor)
         if(operation==loft_operation)then
-            call editor%source%currentIndexChanged%connect(on_picker_changed,editor)
-            call editor%sections%currentRowChanged%connect(on_picker_changed,editor)
+            call connect_notification(editor%source%currentIndexChanged,on_picker_changed,editor)
+            call connect_notification(editor%sections%currentRowChanged,on_picker_changed,editor)
             call editor%add_section%clicked%connect(on_add_section,editor)
             call editor%remove_section%clicked%connect(on_remove_section,editor)
             call editor%up%clicked%connect(on_move_up,editor)
             call editor%down%clicked%connect(on_move_down,editor)
         end if
-        call editor%name%textChanged%connect(input_changed,editor)
+        call connect_notification(editor%name%textChanged,input_changed,editor)
         if(operation==extrude_operation.or.operation==revolve_operation)then
             do i=1,3
-                call editor%vector(i)%textChanged%connect(input_changed,editor)
+                call connect_notification(editor%vector(i)%textChanged,input_changed,editor)
             end do
         end if
         if(operation==revolve_operation)then
             do i=1,3
-                call editor%axis_point(i)%textChanged%connect(input_changed,editor)
+                call connect_notification(editor%axis_point(i)%textChanged,input_changed,editor)
             end do
-            call editor%angle%textChanged%connect(input_changed,editor)
+            call connect_notification(editor%angle%textChanged,input_changed,editor)
         end if
         call buttons%accepted%connect(on_create,editor)
         call buttons%rejected%connect(on_cancel,editor)
@@ -411,8 +412,7 @@ contains
         end select
     end subroutine on_kind_changed
 
-    subroutine on_picker_changed(index,data)
-        integer,intent(in) :: index
+    subroutine on_picker_changed(data)
         class(*),intent(inout),optional :: data
 
         select type(editor=>data)
@@ -503,8 +503,7 @@ contains
         valid=.true.
     end function read_vector
 
-    subroutine input_changed(text,data)
-        character(*), intent(in) :: text
+    subroutine input_changed(data)
         class(*), optional, intent(inout) :: data
 
         select type(editor=>data)

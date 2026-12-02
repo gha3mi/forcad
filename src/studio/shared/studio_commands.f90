@@ -101,6 +101,9 @@ module studio_commands
     integer, parameter, public :: viewport_layer_base = 226
     integer, parameter, public :: parameter_lines_layer=5, viewport_layer_count=parameter_lines_layer
     logical, parameter, public :: default_viewport_layers(viewport_layer_count)=[.true.,.false.,.true.,.true.,.true.]
+    logical,parameter :: clean_layers(viewport_layer_count)=[.true.,.false.,.false.,.false.,.false.]
+    logical,parameter, public :: display_layer_presets(viewport_layer_count,2)= &
+        reshape([clean_layers,default_viewport_layers],[viewport_layer_count,2])
     integer, parameter, public :: basis_legend_command = 233
     integer, parameter, public :: basis_probe_command = 234
     integer, parameter, public :: world_grid_command = 235

@@ -1,4 +1,5 @@
 module studio_mesh_dialog
+    use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: QHeaderView, QHeaderView_Stretch, QHeaderView_ResizeToContents, QHBoxLayout, QLineEdit, QRegularExpressionValidator, QTableWidget, QTableWidgetItem, &
@@ -269,8 +270,8 @@ contains
         call layout%addWidget(editor%table,1)
         call editor%pages%addWidget(page)
 
-        call editor%target%textChanged%connect(target_text_changed,editor)
-        call editor%synchronize%toggled%connect(target_sync_changed,editor)
+        call connect_notification(editor%target%textChanged,target_settings_changed,editor)
+        call connect_notification(editor%synchronize%toggled,target_settings_changed,editor)
         call estimate%clicked%connect(preview_target_counts,editor)
     end subroutine add_target_sizing
 
@@ -317,8 +318,7 @@ contains
         end select
     end subroutine preview_target_counts
 
-    subroutine target_text_changed(text,data)
-        character(*), intent(in) :: text
+    subroutine target_settings_changed(data)
         class(*), optional, intent(inout) :: data
 
         if(.not.present(data))return
@@ -326,18 +326,7 @@ contains
         type is(mesh_size_editor)
             call clear_target_preview(editor)
         end select
-    end subroutine target_text_changed
-
-    subroutine target_sync_changed(checked,data)
-        logical, intent(in) :: checked
-        class(*), optional, intent(inout) :: data
-
-        if(.not.present(data))return
-        select type(editor=>data)
-        type is(mesh_size_editor)
-            call clear_target_preview(editor)
-        end select
-    end subroutine target_sync_changed
+    end subroutine target_settings_changed
 
     subroutine clear_target_preview(editor)
         type(mesh_size_editor), intent(inout) :: editor

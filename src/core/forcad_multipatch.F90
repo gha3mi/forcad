@@ -266,7 +266,6 @@ contains
     !! tangential parameters, or physical arc length/area on A when physical is true.
     pure subroutine interface_quadrature(patches,npatch,connections,nconnection,ndim,object_err,connection, &
             Xt_a,Xt_b,weight,ngauss,physical,err)
-        use forcad_utils, only: active_knots, scaled_measure
         class(*), optional, intent(in) :: patches(:)
         type(multipatch_connection), optional, intent(in) :: connections(:)
         integer, intent(in) :: npatch,nconnection,ndim,connection
@@ -276,6 +275,47 @@ contains
         logical, optional, intent(in) :: physical
         type(debug), optional, intent(out) :: err
         type(debug) :: status
+
+        status=object_err
+        if (status%ok) then
+            if (valid_request()) then
+                call build_interface_rule(patches,connections(connection),ndim,Xt_a,Xt_b,weight,ngauss,physical,status)
+            else
+                call status%set(code=205,severity=1,category="forcad_multipatch",location="interface_quadrature", &
+                    message="Invalid interface, patch, or quadrature order.", &
+                    suggestion="Use a stored interface and positive tangent orders.")
+            end if
+        end if
+        if (.not.status%ok) then
+            if (allocated(weight)) deallocate(weight,Xt_a,Xt_b)
+            allocate(weight(0),Xt_a(0,ndim),Xt_b(0,ndim))
+        end if
+        if (present(err)) err=status
+    contains
+        pure logical function valid_request() result(valid)
+            valid=.false.
+            if (.not.present(connections).or..not.present(patches)) return
+            if (connection<1.or.connection>min(nconnection,size(connections))) return
+            if (ndim/=2.and.ndim/=3) return
+            if (present(ngauss)) then
+                if (size(ngauss)/=ndim-1.or.any(ngauss<1)) return
+            end if
+            associate(conn=>connections(connection))
+                if (.not.valid_connection_metadata(conn,min(npatch,size(patches)),ndim)) return
+                valid=patch_is_valid(patches(conn%patch_a)).and.patch_is_valid(patches(conn%patch_b))
+            end associate
+        end function valid_request
+    end subroutine interface_quadrature
+
+    pure subroutine build_interface_rule(patches,conn,ndim,Xt_a,Xt_b,weight,ngauss,physical,status)
+        use forcad_utils, only: active_knots, scaled_measure
+        class(*), intent(in) :: patches(:)
+        type(multipatch_connection), intent(in) :: conn
+        integer, intent(in) :: ndim
+        real(rk), allocatable, intent(out) :: Xt_a(:,:),Xt_b(:,:),weight(:)
+        integer, optional, intent(in) :: ngauss(:)
+        logical, optional, intent(in) :: physical
+        type(debug), intent(inout) :: status
         integer, allocatable :: weight_power(:)
         type(paired_axis) :: rule(2)
         real(rk), allocatable :: knot(:),ka(:),kb(:)
@@ -283,21 +323,10 @@ contains
         integer :: axes(3,2),nc(3,2),p(3,2),side(2),patch(2),d,j,s,q,nq,i,power
         logical :: reflect(2),ok
 
-        status=object_err
-        if (.not.status%ok) goto 900
-        if (connection<1.or.connection>nconnection.or..not.present(connections).or..not.present(patches)) goto 800
-        if (ndim/=2.and.ndim/=3) goto 800
-        if (present(ngauss)) then
-            if (size(ngauss)/=ndim-1.or.any(ngauss<1)) goto 800
-        end if
-        associate(conn=>connections(connection))
-            if (.not.valid_connection_metadata(conn,npatch,ndim)) goto 800
-            call volume_interface_axes(conn,axes(:,1),axes(:,2),reflect)
-            side=[conn%side_a,conn%side_b]
-            patch=[conn%patch_a,conn%patch_b]
-        end associate
+        call volume_interface_axes(conn,axes(:,1),axes(:,2),reflect)
+        side=[conn%side_a,conn%side_b]
+        patch=[conn%patch_a,conn%patch_b]
         do s=1,2
-            if (.not.patch_is_valid(patches(patch(s)))) goto 800
             call patch_basis(patches(patch(s)),nc(:,s),p(:,s))
             j=axes(3,s)
             knot=patch_axis_knots(patches(patch(s)),j)
@@ -313,12 +342,18 @@ contains
             rule(d)%order=max(p(axes(d,1),1),p(j,2))+1
             if (present(ngauss)) rule(d)%order=ngauss(d)
             call merge_trace_breaks(ka,kb,rule(d))
-            if (rule(d)%ncell>huge(nq)/rule(d)%order/nq/ndim) goto 810
+            if (rule(d)%ncell>huge(nq)/rule(d)%order/nq/ndim) then
+                call rule_range_error(status)
+                return
+            end if
             nq=nq*rule(d)%order*rule(d)%ncell
         end do
         do d=1,ndim-1
             call sample_trace_axis(rule(d),ok)
-            if (.not.ok) goto 810
+            if (.not.ok) then
+                call rule_range_error(status)
+                return
+            end if
             if (reflect(d)) rule(d)%node(:,2)=-rule(d)%node(:,2)
         end do
         allocate(Xt_a(nq,ndim),Xt_b(nq,ndim),weight(nq),weight_power(nq))
@@ -348,20 +383,15 @@ contains
             call status%set(code=208,severity=1,category="forcad_multipatch",location="interface_quadrature", &
                 message="A quadrature weight is singular or outside the working real range.", &
                 suggestion="Check the tangents on side A and the requested integration measure.")
-            goto 900
         end if
-        if (present(err)) err=status
-        return
-800     call status%set(code=205,severity=1,category="forcad_multipatch",location="interface_quadrature", &
-            message="Invalid interface, patch, or quadrature order.",suggestion="Use a stored interface and positive tangent orders.")
-        goto 900
-810     call status%set(code=208,severity=1,category="forcad_multipatch",location="interface_quadrature", &
-            message="The paired Gauss rule exceeds the available index or parameter precision.", &
-            suggestion="Use representable knot intervals and Gauss orders.")
-900     if (allocated(weight)) deallocate(weight,Xt_a,Xt_b)
-        allocate(weight(0),Xt_a(0,ndim),Xt_b(0,ndim))
-        if (present(err)) err=status
-    end subroutine
+    contains
+        pure subroutine rule_range_error(status)
+            type(debug), intent(inout) :: status
+            call status%set(code=208,severity=1,category="forcad_multipatch",location="interface_quadrature", &
+                message="The paired Gauss rule exceeds the available index or parameter precision.", &
+                suggestion="Use representable knot intervals and Gauss orders.")
+        end subroutine
+    end subroutine build_interface_rule
 
     !> Bound derivative workspace while evaluating the actual rational geometry on side A.
     pure subroutine weight_physical_trace(patch,side,points,weight,power)
@@ -2834,7 +2864,10 @@ contains
                         row%first=lo
                         row%target=ids(offsets(f)+t%fine(j))
                         row%parent=ids(offsets(c)+t%coarse(lo:hi))
-                        if (lo>hi.or.row%target<=0.or.any(row%parent<=0)) goto 204
+                        if (lo>hi.or.row%target<=0.or.any(row%parent<=0)) then
+                            call inconsistent_dependencies(err)
+                            return
+                        end if
                         if (hi>lo) then
                             weights=patch_weights(patches(c),t%coarse(lo:hi))
                             call weighted_trace_sum(t%val(lo:hi),weights,denom,power)
@@ -2872,7 +2905,10 @@ contains
                 row%target=group(row%target)
                 row%parent=group(row%parent)
                 if (all(row%parent==row%target)) cycle
-                if (any(row%alpha==0.0_rk)) goto 208
+                if (any(row%alpha==0.0_rk)) then
+                    call unrepresentable_adjoint(err)
+                    return
+                end if
                 owner(row%target)=-1
                 row%needed=size(row%parent)
                 do j=1,size(row%parent)
@@ -2883,7 +2919,10 @@ contains
         end do
         ! Each class stores its local partial followed by the contributions from rows that use it.
         do i=1,n
-            if (ptr(i+1)>=huge(i)-ptr(i)) goto 208
+            if (ptr(i+1)>=huge(i)-ptr(i)) then
+                call unrepresentable_adjoint(err)
+                return
+            end if
             ptr(i+1)=ptr(i)+1+ptr(i+1)
         end do
         allocate(consumer(ptr(n+1)-1))
@@ -2918,7 +2957,10 @@ contains
                 order(tail)=target
             end do
         end do
-        if (tail/=n) goto 204
+        if (tail/=n) then
+            call inconsistent_dependencies(err)
+            return
+        end if
         deallocate(consumer)
         order=order(n:1:-1)
 
@@ -2945,7 +2987,10 @@ contains
                     paths(source,:)=paths(source,:)+rows(h)%alpha(j)*paths(i,:)
                 end do
             end do
-            if (any(abs(paths(roots,1)-paths(roots,2))>128*epsilon(denom)*max(paths(roots,1),paths(roots,2)))) goto 204
+            if (any(abs(paths(roots,1)-paths(roots,2))>128*epsilon(denom)*max(paths(roots,1),paths(roots,2)))) then
+                call inconsistent_dependencies(err)
+                return
+            end if
         end do
         ndim=0
         if (allocated(gx)) ndim=size(gx,2)
@@ -2962,7 +3007,10 @@ contains
             else
                 call sum_design_column(group,gx(:,d),adj,ok)
             end if
-            if (.not.ok) goto 208
+            if (.not.ok) then
+                call unrepresentable_adjoint(err)
+                return
+            end if
             cursor=ptr(:n)
             terms(cursor)=adj
             do k=1,n
@@ -2971,7 +3019,10 @@ contains
                 last=cursor(target)
                 if (last>first) then
                     call sum_design_column(ones(:last-first+1),terms(first:last),value,ok)
-                    if (.not.ok) goto 208
+                    if (.not.ok) then
+                        call unrepresentable_adjoint(err)
+                        return
+                    end if
                     adj(target)=value(1)
                 end if
                 r=owner(target)
@@ -2984,7 +3035,10 @@ contains
                             call nested_row_weight_terms(patches(row%coarse),t%coarse(lo:hi),row%alpha,x(target,:),adj(target), &
                                 weights(:size(row%parent)),ok)
                         end associate
-                        if (.not.ok) goto 208
+                        if (.not.ok) then
+                            call unrepresentable_adjoint(err)
+                            return
+                        end if
                     else
                         weights(:size(row%parent))=row%alpha*adj(target)
                     end if
@@ -3004,15 +3058,21 @@ contains
         do i=1,size(ids)
             if (ids(i)>0) ids(i)=owner(group(ids(i)))
         end do
-        return
-204     call err%set(code=204,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
-            message="Nested control dependencies have a cycle or incompatible definitions.", &
-            suggestion="Supply nested interfaces with a consistent coarse-to-fine design hierarchy.")
-        return
-208     call err%set(code=208,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
-            message="A nested design coefficient or adjoint is outside the working real range.", &
-            suggestion="Rescale the weights or objective.")
-    end subroutine
+    contains
+        pure subroutine inconsistent_dependencies(err)
+            type(debug), intent(inout) :: err
+            call err%set(code=204,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+                message="Nested control dependencies have a cycle or incompatible definitions.", &
+                suggestion="Supply nested interfaces with a consistent coarse-to-fine design hierarchy.")
+        end subroutine inconsistent_dependencies
+
+        pure subroutine unrepresentable_adjoint(err)
+            type(debug), intent(inout) :: err
+            call err%set(code=208,severity=1,category="forcad_multipatch",location="assemble_sensitivities", &
+                message="A nested design coefficient or adjoint is outside the working real range.", &
+                suggestion="Rescale the weights or objective.")
+        end subroutine unrepresentable_adjoint
+    end subroutine nested_design_pullback
 
     !> Different orientations or periodic aliases may give the same row in class numbering.
     pure logical function same_design_row(a,wa,b,wb) result(ok)

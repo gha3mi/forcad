@@ -21070,8 +21070,7 @@ contains
         type(nurbs_volume) :: empty_volume, nonfinite_volume
         logical :: rejected
 
-        allocate(empty_Xc(8,0), nonfinite_Xc(8,3))
-        nonfinite_Xc = 0.0_rk
+        allocate(empty_Xc(8,0), nonfinite_Xc(8,3), source=0.0_rk)
         nonfinite_Xc(8,3) = ieee_value(0.0_rk,ieee_quiet_nan)
         call empty_volume%set(&
             knot1  = knot,&
@@ -22139,7 +22138,8 @@ contains
         integer, intent(inout) :: ti
         type(nurbs_volume) :: volume(2), missing
         real(rk), parameter :: knot(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
-        real(rk) :: controls(8,3), weights(8), rows(8,8), u,v,w,nan,empty(0,3)
+        real(rk) :: controls(8,3), weights(8), rows(8,8), u,v,w,nan
+        real(rk), parameter :: empty(0,3)=0.0_rk
         real(rk), allocatable :: points(:,:), single(:), basis(:), cached(:,:), params1(:),params2(:),params3(:)
         real(rk), allocatable :: rejected(:,:)
         integer :: i, model
@@ -24526,7 +24526,7 @@ contains
         if (size(scalar)==3) correct=correct .and. maxval(abs(scalar-[1.0_rk,0.0_rk,0.0_rk]))<1.0e-12_rk
         scalar=missing%cmp_Xg([0.3_rk,0.7_rk,0.2_rk],order=[1,0,0])
         correct=correct .and. size(scalar)==0 .and. missing%err%ok
-        allocate(empty(0,3))
+        allocate(empty(0,3), source=0.0_rk)
         actual=volume%cmp_Xg(empty,order=[1,0,0])
         correct=correct .and. all(shape(actual)==[0,3])
         actual=volume%cmp_Xg(empty,order=[1,0])

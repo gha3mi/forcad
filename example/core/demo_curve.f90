@@ -54,20 +54,18 @@ contains
         real(rk), intent(in) :: radius, height
         real(rk), allocatable :: control_points(:,:)
 
-        integer  :: i, coil, idx
+        integer  :: idx
         real(rk) :: pi, delta, theta, coil_height
-
-        if (num_coils == 1) coil_height = 0.0_rk
 
         allocate(control_points(num_coils*num_points_per_coil, 3))
 
         pi    = acos(-1.0_rk)
         delta = 2.0_rk * pi / real(num_points_per_coil, rk)
 
-        do concurrent (coil = 1:num_coils, i = 1:num_points_per_coil) local(idx, theta, coil_height)
+        do concurrent (integer :: coil = 1:num_coils, i = 1:num_points_per_coil) local(idx, theta, coil_height)
             idx = (coil-1)*num_points_per_coil + i
             theta = real(i, rk)*delta
-            coil_height = height*real(coil-1, rk)/real(num_coils-1, rk)
+            coil_height = height*real(coil-1, rk)/real(max(1,num_coils-1), rk)
             control_points(idx, 1) = radius*cos(theta)
             control_points(idx, 2) = radius*sin(theta)
             control_points(idx, 3) = coil_height

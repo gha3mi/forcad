@@ -1,5 +1,6 @@
 ! Local chat with an in-canvas dock and a native detached window.
 module studio_assistant
+    use studio_signals, only: connect_notification
     use, intrinsic :: iso_c_binding, only: c_null_char
     use qt, only: QClipboard, QDir_exists, QGuiApplication_clipboard, QJsonObject, QKeyEvent, QMainWindow, &
         QJsonDocument, QJsonDocument_fromJson, &
@@ -426,8 +427,8 @@ contains
         call dock_host%addDockWidget(Qt_RightDockWidgetArea,assistant%panel%dock)
         call s%assistant_overlay%setGeometry(QRect(0,0,0,0))
         call s%assistant_overlay%show()
-        call assistant%panel%dock%visibilityChanged%connect(on_dock_changed,assistant)
-        call assistant%panel%dock%topLevelChanged%connect(on_dock_changed,assistant)
+        call connect_notification(assistant%panel%dock%visibilityChanged,on_dock_changed,assistant)
+        call connect_notification(assistant%panel%dock%topLevelChanged,on_dock_changed,assistant)
     end subroutine build_assistant
 
     subroutine sync_studio_tools_control(state,available,active)
@@ -450,8 +451,7 @@ contains
         end if
     end subroutine sync_studio_tools_control
 
-    recursive subroutine on_dock_changed(changed,data)
-        logical, intent(in) :: changed
+    recursive subroutine on_dock_changed(data)
         class(*), intent(inout), optional :: data
         select type(state=>data)
         type is(assistant_t)

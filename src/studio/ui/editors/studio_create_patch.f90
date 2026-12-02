@@ -1,5 +1,6 @@
 ! Native dialog for adding an independent patch to the current ForCAD Studio session.
 module studio_create_patch
+    use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: QButtonGroup, QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
@@ -132,8 +133,8 @@ contains
 
         call update_geometry(editor,max(1,min(size(geometry_names),initial_kind)))
         call group%idClicked%connect(geometry_changed,editor)
-        call editor%source%currentIndexChanged%connect(source_changed,editor)
-        call editor%name%textChanged%connect(name_changed,editor)
+        call connect_notification(editor%source%currentIndexChanged,source_changed,editor)
+        call connect_notification(editor%name%textChanged,name_changed,editor)
         call buttons%accepted%connect(add_patch,editor)
         call buttons%rejected%connect(cancel_patch,editor)
         call editor%name%setFocus()
@@ -204,8 +205,7 @@ contains
         end select
     end subroutine geometry_changed
 
-    subroutine source_changed(index,data)
-        integer, intent(in) :: index
+    subroutine source_changed(data)
         class(*), intent(inout), optional :: data
 
         select type(editor=>data)
@@ -214,8 +214,7 @@ contains
         end select
     end subroutine source_changed
 
-    subroutine name_changed(text,data)
-        character(len=*), intent(in) :: text
+    subroutine name_changed(data)
         class(*), intent(inout), optional :: data
 
         select type(editor=>data)

@@ -1,6 +1,6 @@
 module studio_mesh_operations
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_system_memory, only: mesh_memory_budget
+    use studio_system_memory, only: mesh_memory_budget,max_xyz_points
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, document_mesh_source_group, &
@@ -113,7 +113,7 @@ contains
         budget=mesh_memory_budget()/mesh_sample_bytes(kind)
         probes=min(budget,preview_work_bytes/mesh_sample_bytes(kind))
         cross_section=int(size(source%members),int64)*2_int64**(kind-1)
-        maximum=int(min(probes,int(huge(0),int64)/3)/cross_section)
+        maximum=int(min(probes,int(max_xyz_points,int64))/cross_section)
         error='The target-size preview exceeds the available mesh work budget.'
         if(maximum<3)return
 

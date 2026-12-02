@@ -486,15 +486,6 @@ contains
         end associate
     end procedure store_patch_template
 
-    module procedure edit_catalog
-
-        if(present(catalog))then
-            owner=>catalog
-        else
-            owner=>default_catalog
-        end if
-    end procedure edit_catalog
-
     module procedure copy_single_patch_geometry
         type(patch_entry) :: patch
 

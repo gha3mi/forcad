@@ -63,7 +63,8 @@ module studio_ui
     use studio_commands, only: measure_geometry_command, extract_section_command, extract_face_command, &
         viewport_edges,viewport_wireframe,viewport_style_commands,viewport_style_names, &
         shaded_display_command,shaded_edges_display_command,fast_shaded_display_command,control_structure_command
-    use studio_commands, only: parameter_lines_layer, viewport_layer_count, default_viewport_layers
+    use studio_state, only: mesh_presentation_names
+    use studio_commands, only: parameter_lines_layer, viewport_layer_count, default_viewport_layers, display_layer_presets
     use studio_commands, only: close_panel_command_base, toggle_panel_command_base, workspace_panels, shaded_layer_command, wireframe_layer_command, control_net_layer_command, &
         close_window_command, minimize_window_command, maximize_window_command, fullscreen_command, reset_presentation_command, &
         inspector_section_command_base, interaction_guide_command, basis_u_command, basis_du_command, basis_dw_command, &
@@ -153,8 +154,6 @@ module studio_ui
     integer,parameter,public :: studio_min_width=1180, studio_min_height=740
     integer,parameter,public :: studio_default_width=1536, studio_default_height=900
     character(*),parameter,public :: studio_min_size_message='Minimum supported size is 1180 x 740'
-    character(12),parameter :: mesh_presentation_names(mesh_exterior:mesh_layer)=[character(12):: &
-        'Exterior','Full lattice','Cell layer']
 
     public :: set_workspace_units,capture_workspace
     public :: build_ui, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
@@ -177,11 +176,7 @@ module studio_ui
     character(*),parameter::studio_project_filter=studio_product_name//' project (*.fcad)'
 
 
-    character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
     integer,parameter :: wide_workspace_with_chat=1610
-    logical,parameter :: clean_layers(viewport_layer_count)=[.true.,.false.,.false.,.false.,.false.]
-    logical,parameter :: display_layer_presets(viewport_layer_count,2)= &
-        reshape([clean_layers,default_viewport_layers],[viewport_layer_count,2])
     interface
         recursive module subroutine invoke_command(s,command)
             implicit none(type, external)
@@ -849,15 +844,13 @@ module studio_ui
             class(*), intent(inout), optional :: data
         end subroutine on_knot_table_selection
 
-        module subroutine on_domain(checked,data)
+        module subroutine on_domain(data)
             implicit none(type, external)
-            logical, intent(in) :: checked
             class(*), intent(inout), optional :: data
         end subroutine on_domain
 
-        module subroutine on_probe(value,data)
+        module subroutine on_probe(data)
             implicit none(type, external)
-            real(dp), intent(in) :: value
             class(*), intent(inout), optional :: data
         end subroutine on_probe
 

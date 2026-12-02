@@ -169,7 +169,7 @@ module forcad_nurbs_volume
         procedure, private :: bezier_element, bezier_all
         generic :: bezier => bezier_element, bezier_all !!> Extract one exact Bezier element or decompose the patch.
         procedure :: restrict              !!> Extract an independent bounded patch on one parameter interval.
-        procedure :: split                 !!> Split into two bounded patches at one interior parameter.
+        procedure :: split => split_volume   !!> Split into two bounded patches at one interior parameter.
         procedure :: reverse               !!> Reverse one parameter direction without changing its active interval.
         procedure, private :: reparameterize_interval, reparameterize_axes
         generic :: reparameterize => reparameterize_interval, reparameterize_axes !!> Rescale or reorder parameter axes.
@@ -1243,7 +1243,7 @@ contains
 
     !> Split at a strictly interior literal parameter; a failure empties both outputs.
     !! The left patch keeps the trace from below and the right patch from above.
-    pure subroutine split(this,dir,Xt,left,right)
+    pure subroutine split_volume(this,dir,Xt,left,right)
         class(nurbs_volume), intent(in) :: this
         integer, intent(in) :: dir
         real(rk), intent(in) :: Xt
@@ -1264,7 +1264,7 @@ contains
         call right%finalize()
         left%err=err
         right%err=err
-    end subroutine split
+    end subroutine split_volume
     !===============================================================================
 
 
@@ -2386,7 +2386,9 @@ contains
             !! First active control-point indices `[3,npoint]`.
         real(rk), allocatable, intent(out) :: Dgc(:,:)
             !! Local derivatives `[product(degree+1),product(grid sizes)]`.
-        integer :: point1, point2, point3
+#if defined(__NVCOMPILER_STDPAR_GPU)
+        integer :: point3, point2, point1
+#endif
         real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
@@ -2414,17 +2416,17 @@ contains
         allocate(first_active(3,size(Xt1)*size(Xt2)*size(Xt3)), source=0)
         nullify(weights)
         if (this%is_rational()) weights=>this%Wc
-#if defined(__NVCOMPILER)
+#if defined(__NVCOMPILER_STDPAR_GPU)
         do point3 = 1, size(Xt3)
             do point2 = 1, size(Xt2)
                 do point1 = 1, size(Xt1)
 #else
-        do concurrent (point3 = 1:size(Xt3), point2 = 1:size(Xt2), point1 = 1:size(Xt1))
+        do concurrent (integer :: point3 = 1:size(Xt3), point2 = 1:size(Xt2), point1 = 1:size(Xt1))
 #endif
             call evaluate_basis_order(this,[Xt1(point1),Xt2(point2),Xt3(point3)],order, &
                 Dgc(:,point1+size(Xt1)*((point2-1)+size(Xt2)*(point3-1))),weights,side, &
                 first_active=first_active(:,point1+size(Xt1)*((point2-1)+size(Xt2)*(point3-1))))
-#if defined(__NVCOMPILER)
+#if defined(__NVCOMPILER_STDPAR_GPU)
                 end do
             end do
 #endif
@@ -2522,7 +2524,10 @@ contains
             !! Optional positive generated counts by direction.
         real(rk), intent(in), contiguous, optional :: Xt1(:), Xt2(:), Xt3(:)
             !! Optional explicit directional parameter vectors.
-        integer :: point, ng(3)
+        integer :: ng(3)
+#if defined(__NVCOMPILER_STDPAR_GPU)
+        integer :: point
+#endif
         real(rk), allocatable :: Xt(:,:)
         real(rk), pointer, contiguous :: weights(:)
         logical :: valid
@@ -2553,11 +2558,10 @@ contains
         allocate(Dgc(product(ng),product(this%nc)), source=0.0_rk)
         nullify(weights)
         if (this%is_rational()) weights=>this%Wc
-#if defined(__NVCOMPILER)
-        ! NVFORTRAN 26.3 cannot lower the pure local kernel for stdpar GPU execution.
+#if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(Xt,1)
 #else
-        do concurrent (point = 1:size(Xt,1))
+        do concurrent (integer :: point = 1:size(Xt,1))
 #endif
             call evaluate_basis_order(this,Xt(point,:),order,Dgc(point,:),weights,side)
         end do
@@ -3528,7 +3532,7 @@ contains
     pure function cmp_dof_map(this) result(map)
         class(nurbs_volume), intent(in) :: this
         integer, allocatable :: map(:)
-        integer :: i, independent_count(3)
+        integer :: independent_count(3)
 
         if (.not. this%is_valid()) return
 
@@ -3544,7 +3548,7 @@ contains
         end if
 
         allocate(map(product(this%nc)))
-        do concurrent (i = 0:product(this%nc)-1)
+        do concurrent (integer :: i = 0:product(this%nc)-1)
             map(i+1) = modulo(modulo(i,this%nc(1)),independent_count(1)) + 1 + &
                 modulo(modulo(i/this%nc(1),this%nc(2)),independent_count(2))*independent_count(1) + &
                 modulo(i/(this%nc(1)*this%nc(2)),independent_count(3))*&
@@ -3604,12 +3608,11 @@ contains
     pure subroutine translate_Xc(this, vec)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) return
 
-        do concurrent (i = 1:this%nc(1)*this%nc(2)*this%nc(3), d = 1:size(this%Xc,2))
+        do concurrent (integer :: i = 1:this%nc(1)*this%nc(2)*this%nc(3), d = 1:size(this%Xc,2))
             this%Xc(i,d) = this%Xc(i,d) + vec(d)
         end do
     end subroutine
@@ -3626,12 +3629,11 @@ contains
     pure subroutine translate_Xg(this, vec)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: vec(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xg)) return
 
-        do concurrent (i = 1:this%ng(1)*this%ng(2)*this%ng(3), d = 1:size(this%Xg,2))
+        do concurrent (integer :: i = 1:this%ng(1)*this%ng(2)*this%ng(3), d = 1:size(this%Xg,2))
             this%Xg(i,d) = this%Xg(i,d) + vec(d)
         end do
     end subroutine
@@ -3663,7 +3665,6 @@ contains
         real(rk), intent(in) :: length
             !! Finite signed extrusion length; use a nonzero value for a nondegenerate volume.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:), knot3(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
 
@@ -3710,7 +3711,7 @@ contains
         Xc(22:28,1:2) = Xc(22:28,1:2) * radius2
 
         ! Translate the control points
-        do concurrent (i = 1:size(Xc, 1), d = 1:size(Xc, 2))
+        do concurrent (integer :: i = 1:size(Xc, 1), d = 1:size(Xc, 2))
             Xc(i,d) = center(d) + Xc(i,d)
         end do
 
@@ -3756,7 +3757,6 @@ contains
         real(rk), intent(in) :: length
             !! Finite signed extrusion length; use a nonzero value for a nondegenerate volume.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:), knot3(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
 
@@ -3795,7 +3795,7 @@ contains
         Xc(16:20,1:2) = Xc(16:20,1:2) * radius2
 
         ! Translate the control points
-        do concurrent (i = 1:size(Xc, 1), d = 1:size(Xc, 2))
+        do concurrent (integer :: i = 1:size(Xc, 1), d = 1:size(Xc, 2))
             Xc(i,d) = center(d) + Xc(i,d)
         end do
 
@@ -3841,7 +3841,6 @@ contains
         real(rk), intent(in) :: length
             !! Finite signed extrusion length; use a nonzero value for a nondegenerate volume.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:), knot3(:)
-        integer :: i, d
 
         if (.not. this%err%ok) return
 
@@ -3880,7 +3879,7 @@ contains
         Xc(16:20,1:2) = Xc(16:20,1:2) * radius2
 
         ! Translate the control points
-        do concurrent (i = 1:size(Xc, 1), d = 1:size(Xc, 2))
+        do concurrent (integer :: i = 1:size(Xc, 1), d = 1:size(Xc, 2))
             Xc(i,d) = center(d) + Xc(i,d)
         end do
 
@@ -4023,7 +4022,7 @@ contains
     pure function cell_nodes(counts, ie) result(nodes)
         integer, intent(in) :: counts(3),ie
         integer, allocatable :: nodes(:)
-        integer :: ne(3),e(3),i,j,k
+        integer :: ne(3), e(3)
         ne=counts-1
         if (any(ne<1) .or. ie<1 .or. ie>product(ne)) then
             allocate(nodes(0))
@@ -4031,7 +4030,7 @@ contains
         end if
         e=[mod(ie-1,ne(1))+1,mod((ie-1)/ne(1),ne(2))+1,(ie-1)/(ne(1)*ne(2))+1]
         allocate(nodes(8))
-        do concurrent(k=0:1,j=0:1,i=0:1)
+        do concurrent(integer :: k=0:1,j=0:1,i=0:1)
             nodes(1+i+2*(j+2*k))=e(1)+i+counts(1)*(e(2)+j-1+counts(2)*(e(3)+k-1))
         end do
     end function cell_nodes
@@ -4289,7 +4288,10 @@ contains
         real(rk) :: gradient(0:merge(product(degree+1),0,order>0)-1,3)
         real(rk) :: hessian(0:merge(product(degree+1),0,order>1)-1,3,3)
         logical :: wrap(3)
-        integer :: point, npoint, ncp, first(3), local, global, l1, l2, l3, plane, a, b
+        integer :: npoint, ncp, first(3), local, global, l1, l2, l3, plane, a, b
+#if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
+        integer :: point
+#endif
 
         npoint=size(Xt,1)
         if (present(ng)) npoint=product(ng)
@@ -4300,10 +4302,10 @@ contains
         wrap=.false.
         if (present(wrap_parameters)) wrap(1:min(3,size(wrap_parameters)))= &
             wrap_parameters(1:min(3,size(wrap_parameters)))
-#if defined(__NVCOMPILER) || defined(__GFORTRAN__)
+#if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do point=1,npoint
 #else
-        do concurrent (point=1:npoint) local(basis,gradient,hessian,ders1,ders2,ders3,first,local,global,l1,l2,l3,plane,a,b)
+        do concurrent (integer :: point=1:npoint) local(basis,gradient,hessian,ders1,ders2,ders3,first,local,global,l1,l2,l3,plane,a,b)
 #endif
             call tensor_basis_jet(Xt(point,:),knot1,knot2,knot3,degree,nc,order,wrap, &
                 first,basis,gradient,hessian,ders1,ders2,ders3,Wc,side=side)
@@ -4407,15 +4409,18 @@ contains
         logical, intent(in), optional :: wrap_parameters(:)
         real(rk), intent(in), contiguous, optional :: Wc(:)
         real(rk), allocatable :: Xg(:,:)
-        integer :: npoint, point
+        integer :: npoint
+#if defined(__NVCOMPILER_STDPAR_GPU)
+        integer :: point
+#endif
 
         npoint=size(Xt,1)
         if (present(ng)) npoint=product(ng)
         allocate(Xg(npoint,size(Xc,2)),source=0.0_rk)
-#if defined(__NVCOMPILER) || defined(__GFORTRAN__)
+#if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,npoint
 #else
-        do concurrent (point=1:npoint)
+        do concurrent (integer :: point=1:npoint)
 #endif
             Xg(point,:)=compute_Xg_3d_1point(Xt(point,:),knot1,knot2,knot3,degree,nc,Xc,wrap_parameters,Wc,side)
         end do
@@ -5165,7 +5170,7 @@ contains
         real(rk) :: Cg(size(Xdata, 2))
         real(rk) :: cost_prev, cost_now, cost_sum, cost_reduction, damp, data_scale, denom
         real(rk) :: epss, resid, ta, tol_, lamx_, mu, regw
-        integer :: dim_, it, maxit_, n, ncp, i, j, k, a, b, nactive
+        integer :: dim_, it, maxit_, n, ncp, i, k, a, b, nactive
         integer :: ia, ib, bandwidth, n12
         logical :: converged, trial_pending
 
@@ -5289,7 +5294,7 @@ contains
                 end do
             end do
             if (lamx_ > 0.0_rk) then
-                do concurrent (j = 1:ncp)
+                do concurrent (integer :: j = 1:ncp)
                     TtT(0,j) = TtT(0,j) + lamx_
                 end do
             end if
@@ -5297,7 +5302,7 @@ contains
             if (size(Xsol,1) /= ncp .or. size(Xsol,2) /= dim_ .or. &
                 any(.not. ieee_is_finite(Xsol))) then
                 if (trial_pending) then
-                    do concurrent (j = 1:ncp)
+                    do concurrent (integer :: j = 1:ncp)
                         this%Wc(j) = exp(v(j))
                     end do
                     mu = min(damping_max, 10.0_rk*max(mu, sqrt(epsilon(1.0_rk))))
@@ -5345,7 +5350,7 @@ contains
 
             if (trial_pending) then
                 if (.not. ieee_is_finite(cost_now) .or. cost_now > cost_prev) then
-                    do concurrent (j = 1:ncp)
+                    do concurrent (integer :: j = 1:ncp)
                         this%Wc(j) = exp(v(j))
                     end do
                     mu = min(damping_max, 10.0_rk*max(mu, sqrt(epsilon(1.0_rk))))
@@ -5386,7 +5391,7 @@ contains
             end if
 
             damp = max(mu + regw, sqrt(epsilon(1.0_rk)))
-            do concurrent (j = 1:ncp)
+            do concurrent (integer :: j = 1:ncp)
                 Jband(0,j) = Jband(0,j) + damp
             end do
 
@@ -5409,7 +5414,7 @@ contains
                 minval(delta_u(:,1)) < log_weight_min) then
                 mu = min(damping_max, 10.0_rk*max(mu, sqrt(epsilon(1.0_rk))))
             else
-                do concurrent (j = 1:ncp)
+                do concurrent (integer :: j = 1:ncp)
                     this%Wc(j) = exp(delta_u(j,1))
                 end do
                 trial_pending = .true.
@@ -5418,7 +5423,7 @@ contains
 
         if (.not. converged) then
             if (trial_pending) then
-                do concurrent (j = 1:ncp)
+                do concurrent (integer :: j = 1:ncp)
                     this%Wc(j) = exp(v(j))
                 end do
             end if

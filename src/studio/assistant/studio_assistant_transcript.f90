@@ -1,6 +1,7 @@
 module studio_assistant_transcript
+    use studio_signals, only: connect_notification
     use qt, only: QClipboard, QCoreApplication_sendEvent, QFontMetrics, QFrame_NoFrame, QGuiApplication_clipboard, QHBoxLayout, QLabel, &
-        QIcon, QPushButton, QResizeEvent, QSize, &
+        QIcon, QPushButton, QSize, &
         QScrollArea, QScrollBar, QSizePolicy_Expanding, QSizePolicy_Ignored, QSizePolicy_Preferred, QTextEdit, QTimer, QVBoxLayout, QWidget, &
         QWheelEvent, Qt_PlainText, Qt_ScrollBarAlwaysOff, QtfEventFilter
     use studio_icons, only: line_icon, icon_copy
@@ -89,9 +90,9 @@ contains
         call transcript%view%setWidgetResizable(.true.)
         call transcript%view%setHorizontalScrollBarPolicy(Qt_ScrollBarAlwaysOff)
         call transcript%scrollbar%valueChanged%connect(on_scroll_changed,transcript)
-        call transcript%scrollbar%rangeChanged%connect(on_range_changed,transcript)
+        call connect_notification(transcript%scrollbar%rangeChanged,on_layout_changed,transcript)
         resize_events=QtfEventFilter(view%viewport())
-        call resize_events%resizeEvent%connect(on_resize,transcript)
+        call connect_notification(resize_events%resizeEvent,on_layout_changed,transcript)
         call transcript%restore('')
     end subroutine attach
 
@@ -510,7 +511,7 @@ contains
         if(entry%collapsed)call entry%editor%hide()
         call entry%editor%setFixedHeight(measurement_height)
         selection_events=QtfEventFilter(entry%editor)
-        call selection_events%focusOutEvent%connect(on_editor_focus_lost,entry)
+        call connect_notification(selection_events%focusOutEvent,on_editor_focus_lost,entry)
         wheel_events=QtfEventFilter(entry%editor%viewport())
         call wheel_events%wheelEvent%connect(on_editor_wheel,entry)
         call cards%addWidget(row)
@@ -620,8 +621,7 @@ contains
         end select
     end subroutine copy_card_text
 
-    subroutine on_editor_focus_lost(reason,data)
-        integer, intent(in) :: reason
+    subroutine on_editor_focus_lost(data)
         class(*), intent(inout), optional :: data
 
         select type(entry=>data)
@@ -958,8 +958,7 @@ contains
         end select
     end subroutine on_scroll_changed
 
-    subroutine on_range_changed(minimum,maximum,data)
-        integer, intent(in) :: minimum,maximum
+    subroutine on_layout_changed(data)
         class(*), intent(inout), optional :: data
 
         select type(transcript=>data)
@@ -967,18 +966,7 @@ contains
             if(transcript%moving_scrollbar)return
             call queue_layout(transcript)
         end select
-    end subroutine on_range_changed
-
-    subroutine on_resize(event,data)
-        type(QResizeEvent), intent(in) :: event
-        class(*), intent(inout), optional :: data
-
-        select type(transcript=>data)
-        type is(assistant_transcript_t)
-            if(transcript%moving_scrollbar)return
-            call queue_layout(transcript)
-        end select
-    end subroutine on_resize
+    end subroutine on_layout_changed
 
     function assistant_html(body) result(html)
         character(*), intent(in) :: body

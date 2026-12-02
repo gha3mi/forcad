@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_patch_tools
+    use studio_signals, only: connect_notification
     use studio_selection_status, only: knot_status_text
     use studio_status_hints, only: publish_window_status
     use qt, only: QButtonGroup
@@ -551,8 +552,8 @@ contains
         call layout%addLayout(inputs)
         call set_status_hint(fields%subdivisions,'1 keeps existing spans.')
         call set_status_hint(fields%degree,'0 keeps the current degree. Degree elevation runs before subdivision.')
-        call fields%subdivisions%valueChanged%connect(refinement_value_changed,fields)
-        call fields%degree%valueChanged%connect(refinement_value_changed,fields)
+        call connect_notification(fields%subdivisions%valueChanged,refinement_value_changed,fields)
+        call connect_notification(fields%degree%valueChanged,refinement_value_changed,fields)
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,dialog)
         apply=buttons%addButton('Refine patch',QDialogButtonBox_AcceptRole)
         call apply%setObjectName('studioRefineApply')
@@ -598,8 +599,7 @@ contains
         end select
     end subroutine update_refinement_inputs
 
-    subroutine refinement_value_changed(value,data)
-        integer, intent(in) :: value
+    subroutine refinement_value_changed(data)
         class(*), optional, intent(inout) :: data
 
         select type(fields=>data)

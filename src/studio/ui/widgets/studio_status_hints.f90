@@ -1,4 +1,5 @@
 module studio_status_hints
+    use studio_signals, only: connect_notification
     use, intrinsic :: iso_c_binding, only: c_associated
     use qt, only: QAction, QApplication_activeModalWidget, QObject, QPoint, QRect, QCursor_pos, QHeaderView, &
         QMainWindow, QMenu, QStatusBar, QTabBar, QTabWidget, QTableWidget, QTableWidgetItem, QTimer, &
@@ -255,7 +256,7 @@ contains
         watches=>watch
         filter=QtfEventFilter(widget)
         call filter%focusInEvent%connect(focus_hint,watch)
-        call filter%focusOutEvent%connect(clear_focus_hint,watch)
+        call connect_notification(filter%focusOutEvent,clear_focus_hint,watch)
         if(widget%inherits('QMenu'))call filter%showEvent%connect(show_menu,watch)
         if(widget%inherits('QDialog'))then
             call filter%showEvent%connect(show_editor_status,watch)
@@ -354,8 +355,7 @@ contains
         end select
     end subroutine focus_hint
 
-    subroutine clear_focus_hint(reason,data)
-        integer, intent(in) :: reason
+    subroutine clear_focus_hint(data)
         class(*), optional, intent(inout) :: data
         type(hint_site), pointer :: site
         type(QWidget) :: empty

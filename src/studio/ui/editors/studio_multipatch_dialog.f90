@@ -1,5 +1,6 @@
 ! Edit assembly membership and native interface declarations in Qt.
 module studio_multipatch_dialog
+    use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -19,7 +20,7 @@ module studio_multipatch_dialog
     public :: edit_studio_multipatch
 
     character(7), parameter :: ranks(3)=[character(7)::'Curve','Surface','Volume']
-    character(8), parameter :: interface_types(3)=[character(8)::'endpoints','edges','faces']
+    character(9), parameter :: interface_types(3)=[character(9)::'endpoints','edges','faces']
     character(*), parameter :: dialog_style=&
         'QLabel#assemblyHeading { font-size:15px; font-weight:650; color:#edf5fb; }'// &
         'QLabel#assemblyHint { color:'//studio_secondary_text//'; }'// &
@@ -240,8 +241,8 @@ contains
         call editor%name%textChanged%connect(name_changed,editor)
         call editor%filter%textChanged%connect(filter_members,editor)
         call editor%kind_box%currentIndexChanged%connect(change_kind,editor)
-        call editor%table%cellDoubleClicked%connect(double_click_join,editor)
-        call editor%table%currentCellChanged%connect(change_join_row,editor)
+        call connect_notification(editor%table%cellDoubleClicked,edit_join,editor)
+        call connect_notification(editor%table%currentCellChanged,change_join_row,editor)
         call editor%add_button%clicked%connect(add_join,editor)
         call editor%edit_button%clicked%connect(edit_join,editor)
         call editor%remove_button%clicked%connect(remove_join,editor)
@@ -328,7 +329,7 @@ contains
                 call check%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
                 call set_status_hint(check,patch_name)
                 call check%setChecked(any(editor%drafts(kind)%members==i))
-                call check%toggled%connect(member_changed,editor)
+                call connect_notification(check%toggled,member_changed,editor)
                 if(len(patch_name)>0)then
                     call layout%addWidget(check)
                 else
@@ -379,8 +380,7 @@ contains
         end do
     end function fold_name
 
-    subroutine member_changed(checked,data)
-        logical, intent(in) :: checked
+    subroutine member_changed(data)
         class(*), optional, intent(inout) :: data
         integer :: i
         logical, allocatable :: members(:)
@@ -416,8 +416,7 @@ contains
         end select
     end subroutine change_kind
 
-    subroutine change_join_row(row,column,previous_row,previous_column,data)
-        integer, intent(in) :: row,column,previous_row,previous_column
+    subroutine change_join_row(data)
         class(*), optional, intent(inout) :: data
         select type(editor=>data)
         type is(multipatch_editor)
@@ -425,12 +424,6 @@ contains
             call show_interface_detail(editor)
         end select
     end subroutine change_join_row
-
-    subroutine double_click_join(row,column,data)
-        integer, intent(in) :: row,column
-        class(*), optional, intent(inout) :: data
-        call edit_join(data)
-    end subroutine double_click_join
 
     subroutine add_join(data)
         class(*), optional, intent(inout) :: data
@@ -852,15 +845,15 @@ contains
         call editor%preview%clicked%connect(preview_interface,editor)
         call buttons%accepted%connect(accept_interface,editor)
         call buttons%rejected%connect(cancel_interface,editor)
-        call editor%continuity%currentIndexChanged%connect(interface_option_changed,editor)
-        call editor%order%valueChanged%connect(interface_option_changed,editor)
-        call editor%jet%textChanged%connect(interface_text_changed,editor)
-        call editor%reverse%toggled%connect(interface_orientation_changed,editor)
-        call editor%swap%toggled%connect(interface_orientation_changed,editor)
+        call connect_notification(editor%continuity%currentIndexChanged,interface_option_changed,editor)
+        call connect_notification(editor%order%valueChanged,interface_option_changed,editor)
+        call connect_notification(editor%jet%textChanged,interface_input_changed,editor)
+        call connect_notification(editor%reverse%toggled,interface_input_changed,editor)
+        call connect_notification(editor%swap%toggled,interface_input_changed,editor)
         do a=1,2
-            call editor%patches(a)%currentIndexChanged%connect(interface_option_changed,editor)
-            call editor%sides(a)%currentIndexChanged%connect(interface_option_changed,editor)
-            call editor%flip(a)%toggled%connect(interface_orientation_changed,editor)
+            call connect_notification(editor%patches(a)%currentIndexChanged,interface_option_changed,editor)
+            call connect_notification(editor%sides(a)%currentIndexChanged,interface_option_changed,editor)
+            call connect_notification(editor%flip(a)%toggled,interface_input_changed,editor)
         end do
         call update_interface(editor)
         call editor%patches(1)%setFocus()
@@ -872,8 +865,7 @@ contains
         call editor%dialog%delete()
     end function edit_interface
 
-    subroutine interface_option_changed(index,data)
-        integer, intent(in) :: index
+    subroutine interface_option_changed(data)
         class(*), optional, intent(inout) :: data
         select type(editor=>data)
         type is(interface_editor)
@@ -882,23 +874,13 @@ contains
         end select
     end subroutine interface_option_changed
 
-    subroutine interface_text_changed(text,data)
-        character(*), intent(in) :: text
+    subroutine interface_input_changed(data)
         class(*), optional, intent(inout) :: data
         select type(editor=>data)
         type is(interface_editor)
             call publish_window_status(editor%dialog,'',blocking=.true.)
         end select
-    end subroutine interface_text_changed
-
-    subroutine interface_orientation_changed(checked,data)
-        logical, intent(in) :: checked
-        class(*), optional, intent(inout) :: data
-        select type(editor=>data)
-        type is(interface_editor)
-            call publish_window_status(editor%dialog,'',blocking=.true.)
-        end select
-    end subroutine interface_orientation_changed
+    end subroutine interface_input_changed
 
     subroutine update_interface(editor)
         type(interface_editor), intent(inout) :: editor

@@ -90,13 +90,12 @@ contains
         type(studio_patch_catalog), intent(inout), optional :: catalog
         type(studio_patch_catalog) :: empty
         type(studio_scene_t) :: empty_scene
-        type(multipatch_collection) :: empty_collection
         integer :: kind
 
         call clear_material_history(scene)
         call clear_multipatch_history(collection)
         scene=empty_scene
-        collection=empty_collection
+        if(allocated(collection%groups))deallocate(collection%groups)
         call install_studio_patch_catalog(empty,catalog=catalog)
         do kind=1,3
             ! Keep the internal templates hidden until the user chooses one.

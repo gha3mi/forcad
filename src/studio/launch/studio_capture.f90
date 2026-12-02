@@ -1,6 +1,6 @@
 module studio_capture
     use, intrinsic :: iso_c_binding, only: c_null_char
-    use qt, only: QDialog,QLineEdit,QPixmap,QTemporaryDir,QTimer_singleShot,QApplication_processEvents,QApplication_quit
+    use qt, only: QDialog,QLineEdit,QPixmap,QTemporaryDir,QTimer,QTimer_singleShot,QApplication_processEvents,QApplication_quit
     use studio_display_refinement, only: display_refinement_pending,request_display_refinement
     use studio_live_viewport, only: save_viewport_image
     use studio_platform_files, only: last_path_separator,replace_file
@@ -15,6 +15,7 @@ module studio_capture
     character(:),allocatable,protected :: capture_error
     character(:),allocatable :: preview_name,screenshot_path,staged_path
     logical :: viewport_only
+    type(QTimer) :: preview_timer, dialog_timer
     integer :: refinement_waits=0
 contains
     subroutine schedule_preview(workspace,preview,screenshot,viewport)
@@ -30,7 +31,15 @@ contains
         if(allocated(screenshot))then
             screenshot_path=screenshot
             capture_error='Studio closed before saving the screenshot: '//screenshot_path
-            call QTimer_singleShot(400,capture_preview,workspace)
+            preview_timer=QTimer(workspace%window)
+            call preview_timer%setSingleShot(.true.)
+            call preview_timer%timeout%connect(capture_preview,workspace)
+            if(is_dialog_preview(preview))then
+                dialog_timer=QTimer(workspace%window)
+                call dialog_timer%setSingleShot(.true.)
+                call dialog_timer%timeout%connect(capture_tool_dialog,workspace)
+            end if
+            call preview_timer%start(400)
         else if(is_dialog_preview(preview_name))then
             call QTimer_singleShot(0,open_tool_dialog,workspace)
         end if
@@ -94,7 +103,7 @@ contains
                 call request_display_refinement(s)
                 if(display_refinement_pending(s))then
                     refinement_waits=refinement_waits+1
-                    call QTimer_singleShot(40,capture_preview,s)
+                    call preview_timer%start(40)
                     return
                 end if
             end if
@@ -106,7 +115,7 @@ contains
             if(staging%isValid())then
                 staged_path=staging%filePath(screenshot_path(separator+1:))
                 if(is_dialog_preview(preview_name))then
-                    call QTimer_singleShot(100,capture_tool_dialog,s)
+                    call dialog_timer%start(100)
                     call open_tool_dialog(s)
                     saved=len(capture_error)==0
                 else if(viewport_only)then

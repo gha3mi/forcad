@@ -1057,9 +1057,11 @@ contains
         type(debug), intent(inout) :: err
         integer :: ne(size(nc)), first(size(nc)), selected(size(nc)), d, e
 
-        allocate(ids(0))
         bounds=0.0_rk
-        if (.not.err%ok) return
+        if (.not.err%ok) then
+            allocate(ids(0))
+            return
+        end if
         ne=1
         selected=0
         if (present(spans)) then
@@ -1070,6 +1072,7 @@ contains
             if (present(knot3)) ne(3)=active_span_count(knot3,nc(3),degree(3))
         end if
         if (.not.present(spans) .and. (ie<1 .or. ie>product(ne) .or. any(ne<1))) then
+            allocate(ids(0))
             call err%set(code=100,severity=1,category="forcad_utils",location="bezier", &
                 message="The requested active element does not exist.",suggestion="Use a one-based active element index.")
             return
@@ -1566,7 +1569,7 @@ contains
         pure function split_fraction(value) result(pair)
             real(rk), intent(in) :: value
             real(rk) :: pair(2)
-            integer, parameter :: half = digits(1.0_rk)/2
+            integer, parameter :: half = shiftr(digits(1.0_rk),1)
             pair(1) = scale(anint(scale(fraction(value),half)),-half)
             pair(2) = fraction(value)-pair(1)
         end function
@@ -2518,7 +2521,7 @@ contains
         real(rk), intent(in) :: a, b
         real(rk), allocatable, intent(out) :: knots(:), Xout(:,:), Wout(:)
         type(debug), intent(inout) :: err
-        real(rk), allocatable :: controls(:,:), restricted(:,:), polynomial_weights(:)
+        real(rk), allocatable :: controls(:,:), restricted(:,:)
         integer :: weight_exponent, counts(size(nc))
         logical :: weighted, success
 
@@ -2535,7 +2538,7 @@ contains
         if (weighted) then
             call pack_refinement_controls(Xc,Wc,nc,dir,controls,weight_exponent,err)
         else
-            call pack_refinement_controls(Xc,polynomial_weights,nc,dir,controls,weight_exponent,err)
+            call pack_refinement_controls(Xc,nc=nc,dir=dir,Xdir=controls,weight_exponent=weight_exponent,err=err)
         end if
         if (.not.err%ok) return
         call restrict_spline(knot,degree,controls,a,b,knots,restricted,success=success)
@@ -2841,14 +2844,14 @@ contains
 
     !> Pack any tensor direction as rows, with orthogonal lines then coordinates in columns.
     !! Counts, controls and optional stored weights must describe a valid geometry.
-    !! Unallocated weights select polynomial controls. One radix-power gauge is
+    !! Omitted or unallocated weights select polynomial controls. One radix-power gauge is
     !! shared by the complete homogeneous net and restored by unpacking. Prefer
     !! a gauge keeping every nonzero homogeneous component normal; use subnormal
     !! range only when necessary. An unrepresentable workspace returns empty
     !! Xdir and optionally sets err, before any geometry is changed.
     pure subroutine pack_refinement_controls(Xc, Wc, nc, dir, Xdir, weight_exponent, err)
         real(rk), intent(in) :: Xc(:,:)
-        real(rk), allocatable, intent(in) :: Wc(:)
+        real(rk), optional, intent(in) :: Wc(:)
         integer, intent(in) :: nc(:), dir
         real(rk), allocatable, intent(out) :: Xdir(:,:)
         integer, intent(out) :: weight_exponent
@@ -2861,7 +2864,7 @@ contains
         ncoord = size(Xc,2)
         weight_exponent = 0
         packing: block
-            if (allocated(Wc)) then
+            if (present(Wc)) then
                 smallest = minval(exponent(Wc))
                 largest = maxval(exponent(Wc))
                 do c = 1, ncoord
@@ -2879,18 +2882,18 @@ contains
                 if (lower>upper) exit packing
                 weight_exponent = max(lower,min(exponent(maxval(Wc)),upper))
             end if
-            allocate(Xdir(nc(dir),nline*(ncoord+merge(1,0,allocated(Wc)))))
+            allocate(Xdir(nc(dir),nline*(ncoord+merge(1,0,present(Wc)))))
             do point = 1, size(Xc,1)
                 row = mod((point-1)/stride,nc(dir))+1
                 line = mod(point-1,stride)+1+stride*((point-1)/(stride*nc(dir)))
-                if (allocated(Wc)) then
+                if (present(Wc)) then
                     weight = scale(Wc(point),-weight_exponent)
                     if (.not.ieee_is_finite(weight) .or. weight<=0.0_rk) exit packing
                     Xdir(row,line+ncoord*nline) = weight
                 end if
                 do c = 1, ncoord
                     value = Xc(point,c)
-                    if (allocated(Wc)) value = scale(fraction(value)*fraction(Wc(point)), &
+                    if (present(Wc)) value = scale(fraction(value)*fraction(Wc(point)), &
                         exponent(value)+exponent(Wc(point))-weight_exponent)
                     if (.not.ieee_is_finite(value) .or. (value==0.0_rk .and. Xc(point,c)/=0.0_rk)) exit packing
                     Xdir(row,line+(c-1)*nline) = value
@@ -4510,14 +4513,14 @@ contains
             !! Last value when `size(x)>1`.
         real(rk), intent(out), contiguous :: x(:)
             !! Caller-owned contiguous output array.
-        integer :: i, n
+        integer :: n
 
         n = size(x)
         if (n < 1) return
         if (n == 1) then
             x(1) = a
         else
-            do concurrent (i = 1:n)
+            do concurrent (integer :: i = 1:n)
                 x(i) = a + (b - a)*real(i - 1, rk)/real(n - 1, rk)
             end do
         end if
@@ -4815,7 +4818,7 @@ contains
         real(rk), allocatable :: control_work(:,:), control_step(:,:)
         real(rk), allocatable :: Twork(:,:), Tstep(:,:), Tcomposed(:,:)
         real(rk) :: period
-        integer :: insertion, span, multiplicity, nc_step, unique_count, i
+        integer :: insertion, span, multiplicity, nc_step, unique_count
 
         nq = -1
         if (p < 1 .or. r < 0 .or. .not. ieee_is_finite(u) .or. &
@@ -4864,7 +4867,7 @@ contains
         control_work = Pw
         if (present(T)) then
             allocate(Twork(size(Pw,1),size(Pw,1)), source=0.0_rk)
-            do concurrent (i = 1:size(Pw,1))
+            do concurrent (integer :: i = 1:size(Pw,1))
                 Twork(i,i) = 1.0_rk
             end do
         end if
@@ -5274,15 +5277,7 @@ contains
         integer, allocatable, intent(out) :: idx(:)
             !! One-element layer index, or `[0]` for an invalid side.
 
-        allocate(idx(1))
-        select case(side)
-        case(1)
-            idx(1) = 1 + layer
-        case(2)
-            idx(1) = nc - layer
-        case default
-            idx(1) = 0
-        end select
+        call control_layer([nc], side, layer, reverse, idx)
     end subroutine
     !===============================================================================
 
@@ -5307,7 +5302,7 @@ contains
         integer, allocatable, intent(out) :: idx(:)
             !! Flattened one-based layer indices; empty for an invalid side.
 
-        call control_layer(nc, side, layer, reverse, idx)
+        call control_layer(nc(:2), side, layer, reverse, idx)
     end subroutine
     !===============================================================================
 
@@ -5336,7 +5331,7 @@ contains
         integer, allocatable, intent(out) :: idx(:)
             !! Flattened one-based layer indices; empty for an invalid side.
 
-        call control_layer(nc, side, layer, reverse, idx, swap, flip)
+        call control_layer(nc(:3), side, layer, reverse, idx, swap, flip)
     end subroutine
     !===============================================================================
 
@@ -5365,7 +5360,7 @@ contains
         end if
     end function
 
-    !> Enumerate an oriented edge or face at a fixed inward control layer.
+    !> Enumerate an endpoint, oriented edge or face at a fixed inward control layer.
     pure subroutine control_layer(nc, side, layer, reverse, idx, swap, flip)
         integer, intent(in) :: nc(:), side, layer
         logical, intent(in) :: reverse
@@ -5373,9 +5368,9 @@ contains
         logical, optional, intent(in) :: swap, flip(:)
         integer :: ndim, normal, axes(3), extent(2), stride(2), origin, depth, i, j
 
-        ndim=merge(3,2,present(swap))
+        ndim=size(nc)
         if (side<1 .or. side>2*ndim) then
-            allocate(idx(0))
+            allocate(idx(merge(1,0,ndim==1)), source=0)
             return
         end if
         axes=boundary_axes(side,swap,flip,reverse)
@@ -5777,7 +5772,9 @@ contains
         integer, intent(in) :: nc, degree
         real(rk) :: a
 
-        a = knot(degree+1)
+        associate (active => knot(degree+1:nc+1))
+            a = active(1)
+        end associate
     end function
     !===============================================================================
 
@@ -5934,7 +5931,9 @@ contains
         integer, intent(in) :: nc, degree
         real(rk) :: b
 
-        b = knot(nc+1)
+        associate (active => knot(degree+1:nc+1))
+            b = active(size(active))
+        end associate
     end function
     !===============================================================================
 
@@ -6769,11 +6768,11 @@ contains
             !! Right vector, varying fastest in the result.
         real(rk) :: w(size(u)*size(v))
             !! Kronecker product of length `size(u)*size(v)`.
-        integer :: i, j, n
+        integer :: n
 
         n = size(v)
 
-        do concurrent(i = 1:size(u), j = 1:n)
+        do concurrent(integer :: i = 1:size(u), j = 1:n)
             w((i-1)*n + j) = u(i)*v(j)
         end do
     end function
@@ -6794,13 +6793,13 @@ contains
             !! Right matrix of shape `[r,c]`.
         real(rk) :: B(size(u)*size(A,1), size(A,2))
             !! Kronecker product of shape `[m*r,c]`.
-        integer :: i, j, k, m, r, c
+        integer :: m, r, c
 
         m = size(u)
         r = size(A, 1)
         c = size(A, 2)
 
-        do concurrent (i=1:m, j=1:r, k=1:c)
+        do concurrent (integer :: i=1:m, j=1:r, k=1:c)
             B((i-1)*r + j, k) = u(i) * A(j, k)
         end do
     end function
@@ -6811,8 +6810,7 @@ contains
     pure function kron_t2_t2(A,B) result(C)
         real(rk), intent(in) :: A(:,:), B(:,:)
         real(rk) :: C(size(A,1)*size(B,1),size(A,2)*size(B,2))
-        integer :: i,j,a_,b_
-        do concurrent (j=1:size(A,2),i=1:size(A,1),b_=1:size(B,2),a_=1:size(B,1))
+        do concurrent (integer :: j=1:size(A,2),i=1:size(A,1),b_=1:size(B,2),a_=1:size(B,1))
             C(a_+(i-1)*size(B,1),b_+(j-1)*size(B,2))=A(i,j)*B(a_,b_)
         end do
     end function kron_t2_t2
@@ -6833,12 +6831,12 @@ contains
             !! Third tensor factor, varying fastest.
         real(rk) :: out(size(u)*size(v)*size(w))
             !! Flattened product `u(i)*v(j)*w(k)`.
-        integer :: i, j, k, nv, nw
+        integer :: nv, nw
 
         nv = size(v)
         nw = size(w)
 
-        do concurrent(i = 1:size(u), j = 1:nv, k = 1:nw)
+        do concurrent(integer :: i = 1:size(u), j = 1:nv, k = 1:nw)
             out(((i-1)*nv + j -1)*nw + k) = u(i) * v(j) * w(k)
         end do
     end function
@@ -6859,7 +6857,6 @@ contains
         integer, intent(in) :: ncoord
             !! Number of independent components.
         real(rk), allocatable :: B(:,:)
-        integer :: i, j, r
 
         if (ncoord <= 0) then
             allocate(B(0,0))
@@ -6867,7 +6864,7 @@ contains
         end if
 
         allocate(B(size(A,1)*ncoord, size(A,2)*ncoord), source=0.0_rk)
-        do concurrent (r = 1:ncoord, i = 1:size(A,1), j = 1:size(A,2))
+        do concurrent (integer :: r = 1:ncoord, i = 1:size(A,1), j = 1:size(A,2))
             B((i-1)*ncoord + r, (j-1)*ncoord + r) = A(i,j)
         end do
     end function
@@ -6897,7 +6894,7 @@ contains
         real(rk), allocatable, intent(out) :: C(:,:)
             !! Allocatable result of shape `[size(A,1),size(B,2)]`.
         real(rk) :: aik
-        integer :: i, j, k, nrow, nmid, ncol
+        integer :: j, k, nrow, nmid, ncol
 
         if (size(A,2) /= size(B,1)) then
             allocate(C(0,0))
@@ -6909,7 +6906,7 @@ contains
         ncol = size(B,2)
         allocate(C(nrow, ncol))
 
-        do concurrent (i = 1:nrow) local(aik, j, k)
+        do concurrent (integer :: i = 1:nrow) local(aik, j, k)
             do j = 1, ncol
                 C(i,j) = 0.0_rk
             end do
@@ -6935,12 +6932,12 @@ contains
     pure subroutine ndgrid2(X_dir1,X_dir2, Xt)
         real(rk), intent(in), contiguous :: X_dir1(:), X_dir2(:)
         real(rk), allocatable, intent(out) :: Xt(:,:)
-        integer :: s1, s2, i, j
+        integer :: s1, s2
 
         s1 = size(X_dir1)
         s2 = size(X_dir2)
         allocate(Xt(s1*s2,2))
-        do concurrent (j = 1:s2, i = 1:s1)
+        do concurrent (integer :: j = 1:s2, i = 1:s1)
             Xt((j-1)*s1+i, 1) = X_dir1(i)
             Xt((j-1)*s1+i, 2) = X_dir2(j)
         end do
@@ -6956,13 +6953,13 @@ contains
     pure subroutine ndgrid3(X_dir1,X_dir2,X_dir3, Xt)
         real(rk), intent(in), contiguous :: X_dir1(:), X_dir2(:), X_dir3(:)
         real(rk), allocatable, intent(out) :: Xt(:,:)
-        integer :: s1, s2, s3, i, j, k, idx
+        integer :: s1, s2, s3, idx
 
         s1 = size(X_dir1)
         s2 = size(X_dir2)
         s3 = size(X_dir3)
         allocate(Xt(s1*s2*s3,3))
-        do concurrent (k = 1:s3, j = 1:s2, i = 1:s1) local(idx)
+        do concurrent (integer :: k = 1:s3, j = 1:s2, i = 1:s1) local(idx)
             idx = ((k-1)*s2 + j - 1)*s1 + i
             Xt(idx, 1) = X_dir1(i)
             Xt(idx, 2) = X_dir2(j)
@@ -7030,7 +7027,7 @@ contains
     pure function cmp_elemConn_C0_L(nnode,p) result(elemConn)
       integer, intent(in) :: nnode, p
       integer, allocatable :: elemConn(:,:)
-      integer :: nelem, e, j
+      integer :: nelem
 
       if (p < 1 .or. nnode < 1) then
          allocate(elemConn(0,0))
@@ -7044,7 +7041,7 @@ contains
       nelem = (nnode-1)/p
 
       allocate(elemConn(nelem, p+1))
-      do concurrent (e = 1:nelem, j = 0:p)
+      do concurrent (integer :: e = 1:nelem, j = 0:p)
          elemConn(e, j+1) = (e-1)*p + 1 + j
       end do
     end function
@@ -7092,9 +7089,8 @@ contains
     pure function connectivity_product(left,right,stride) result(elem)
         integer, intent(in) :: left(:,:), right(:,:), stride
         integer, allocatable :: elem(:,:)
-        integer :: i, j, a, b
         allocate(elem(size(left,1)*size(right,1),size(left,2)*size(right,2)))
-        do concurrent (j=1:size(right,1),i=1:size(left,1),b=1:size(right,2),a=1:size(left,2))
+        do concurrent (integer :: j=1:size(right,1),i=1:size(left,1),b=1:size(right,2),a=1:size(left,2))
             elem(i+size(left,1)*(j-1),a+size(left,2)*(b-1))=left(i,a)+stride*(right(j,b)-1)
         end do
     end function connectivity_product
@@ -7109,7 +7105,7 @@ contains
         integer,  allocatable, intent(out):: elemConn(:,:)
             !! One-based connectivity `[nelem,p+1]`, or shape `[0,0]` for invalid dimensions.
 
-        integer :: nelem, i, j
+        integer :: nelem, i
         integer, allocatable :: pref(:)
 
         nelem = size(Xth)-1
@@ -7126,7 +7122,7 @@ contains
             pref(i) = pref(i-1) + vecKnot_mul(i)
         end do
 
-        do concurrent (i = 1:nelem, j = 0:p)
+        do concurrent (integer :: i = 1:nelem, j = 0:p)
             elemConn(i, j+1) = pref(i)-p+j
         end do
     end subroutine
@@ -7913,12 +7909,12 @@ contains
             !! with x/direction 1 fastest.
         real(rk), allocatable :: Xc(:,:)
         real(rk) :: d(3)
-        integer :: i, j, k, idx
+        integer :: idx
 
         d = L/real(nc-1, rk)
 
         allocate(Xc(nc(1) * nc(2) * nc(3), 3))
-        do concurrent (k = 0:nc(3)-1, j = 0:nc(2)-1, i = 0:nc(1)-1) local(idx)
+        do concurrent (integer :: k = 0:nc(3)-1, j = 0:nc(2)-1, i = 0:nc(1)-1) local(idx)
             idx = i+nc(1)*(j+k*nc(2))+1
             Xc(idx, 1) = real(i, rk)*d(1)
             Xc(idx, 2) = real(j, rk)*d(2)
@@ -7945,12 +7941,12 @@ contains
             !! in `z=0`, and stores x/direction 1 fastest.
         real(rk), allocatable :: Xc(:,:)
         real(rk) :: d(2)
-        integer :: i, j, idx
+        integer :: idx
 
         d = L/real(nc-1, rk)
 
         allocate(Xc(nc(1) * nc(2), 3))
-        do concurrent (j = 0:nc(2)-1, i = 0:nc(1)-1) local(idx)
+        do concurrent (integer :: j = 0:nc(2)-1, i = 0:nc(1)-1) local(idx)
             idx = i+j*nc(1)+1
             Xc(idx, 1) = real(i, rk)*d(1)
             Xc(idx, 2) = real(j, rk)*d(2)
@@ -8374,7 +8370,7 @@ contains
             !! Rotation about y in degrees.
         real(rk), intent(in) :: theta
             !! Rotation about z in degrees.
-        integer :: i, ncoord, npoint
+        integer :: ncoord, npoint
         real(rk) :: ca, sa, cb, sb, ct, st, r11, r12, r13, r21, r22, r23, r31, r32, r33
         real(rk) :: x, y, z
 
@@ -8397,19 +8393,19 @@ contains
 
         select case (ncoord)
         case (1)
-            do concurrent (i = 1:npoint) local(x)
+            do concurrent (integer :: i = 1:npoint) local(x)
                 x = points(i, 1)
                 points(i, 1) = r11*x
             end do
         case (2)
-            do concurrent (i = 1:npoint) local(x, y)
+            do concurrent (integer :: i = 1:npoint) local(x, y)
                 x = points(i, 1)
                 y = points(i, 2)
                 points(i, 1) = r11*x + r12*y
                 points(i, 2) = r21*x + r22*y
             end do
         case default
-            do concurrent (i = 1:npoint) local(x, y, z)
+            do concurrent (integer :: i = 1:npoint) local(x, y, z)
                 x = points(i, 1)
                 y = points(i, 2)
                 z = points(i, 3)
@@ -8680,11 +8676,9 @@ contains
             !! Nonnegative matrix order.
         real(rk), allocatable :: I(:,:)
 
-        ! local variables
-        integer :: k
 
         allocate(I(n,n), source=0.0_rk)
-        do concurrent (k = 1: n)
+        do concurrent (integer :: k = 1: n)
             I(k, k) = 1.0_rk
         end do
     end function
@@ -8841,8 +8835,7 @@ contains
     !! at least two finite entries; these are caller preconditions. A finite
     !! non-increasing interval fills both arrays with quiet NaNs. On compilers other than
     !! NVFORTRAN, failure of a root iteration after 100 updates also returns
-    !! NaNs. The NVFORTRAN compatibility path uses the last iterate instead of
-    !! performing that post-loop failure assignment.
+    !! NaNs.
     pure subroutine gauss_legendre(x, w, interval)
         real(rk), intent(out) :: x(:), w(:)
             !! Nodes and weights; their common length is the quadrature order.
@@ -8889,13 +8882,11 @@ contains
                 ! Check for convergence
                 converged = (abs(delta) <= tol*abs(xi))
             end do
-#if !defined(__NVCOMPILER)
             if (.not. converged) then
                 x = ieee_value(1.0_rk, ieee_quiet_nan)
                 w = ieee_value(1.0_rk, ieee_quiet_nan)
                 return
             end if
-#endif
             ! Store symmetric nodes and weights
             x(i)     = xi
             x(n+1-i) = -xi

@@ -1522,7 +1522,7 @@ contains
         real(rk), parameter :: geometry_axis_Xc(2,3) = reshape([&
             2.0_rk,2.0_rk,0.0_rk,0.0_rk,-1.0_rk,1.0_rk], [2,3])
         real(rk), parameter :: geometry_loft_parameters(4) = [0.0_rk,0.18_rk,0.64_rk,1.0_rk]
-        real(rk), parameter :: geometry_surface_loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
+        real(rk), parameter :: loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
         type(nurbs_curve) :: axis_curve, curve_sections(4)
         type(nurbs_surface) :: lofted_surface
         type(nurbs_surface) :: surface_sections(3)
@@ -1568,7 +1568,7 @@ contains
         end do
         lofted_volume = loft(&
             sections   = surface_sections,&
-            parameters = geometry_surface_loft_parameters,&
+            parameters = loft_parameters,&
             degree     = 2)
         call axis_curve%err%print()
         call curve_sections(1)%err%print()
@@ -1606,7 +1606,7 @@ contains
         real(rk), parameter :: geometry_axis_Xc(2,3) = reshape([&
             2.0_rk,2.0_rk,0.0_rk,0.0_rk,-1.0_rk,1.0_rk], [2,3])
         real(rk), parameter :: geometry_loft_parameters(4) = [0.0_rk,0.18_rk,0.64_rk,1.0_rk]
-        real(rk), parameter :: geometry_surface_loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
+        real(rk), parameter :: loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
         type(nurbs_curve) :: axis_curve, curve_sections(4)
         type(nurbs_surface) :: lofted_surface
         type(nurbs_surface) :: surface_sections(3)
@@ -1652,7 +1652,7 @@ contains
         end do
         lofted_volume = loft(&
             sections   = surface_sections,&
-            parameters = geometry_surface_loft_parameters,&
+            parameters = loft_parameters,&
             degree     = 2)
         call axis_curve%err%print()
         call curve_sections(1)%err%print()
@@ -1691,7 +1691,7 @@ contains
         real(rk), parameter :: geometry_axis_Xc(2,3) = reshape([&
             2.0_rk,2.0_rk,0.0_rk,0.0_rk,-1.0_rk,1.0_rk], [2,3])
         real(rk), parameter :: geometry_loft_parameters(4) = [0.0_rk,0.18_rk,0.64_rk,1.0_rk]
-        real(rk), parameter :: geometry_surface_loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
+        real(rk), parameter :: loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
         type(nurbs_curve) :: axis_curve, curve_sections(4)
         type(nurbs_surface) :: lofted_surface
         type(nurbs_surface) :: surface_sections(3)
@@ -1736,7 +1736,7 @@ contains
         end do
         lofted_volume = loft(&
             sections   = surface_sections,&
-            parameters = geometry_surface_loft_parameters,&
+            parameters = loft_parameters,&
             degree     = 2)
         loft_error = 0.0_rk
         do section = 1, size(surface_sections)
@@ -1744,7 +1744,7 @@ contains
                 xi = real(2*sample-1,rk)/6.0_rk
                 surface_point = surface_sections(section)%cmp_Xg([xi,1.0_rk-xi])
                 volume_point = lofted_volume%cmp_Xg(&
-                    [xi,1.0_rk-xi,geometry_surface_loft_parameters(section)])
+                    [xi,1.0_rk-xi,loft_parameters(section)])
                 loft_error = max(loft_error,maxval(abs(volume_point-surface_point)))
             end do
         end do
@@ -1785,7 +1785,7 @@ contains
         real(rk), parameter :: geometry_axis_Xc(2,3) = reshape([&
             2.0_rk,2.0_rk,0.0_rk,0.0_rk,-1.0_rk,1.0_rk], [2,3])
         real(rk), parameter :: geometry_loft_parameters(4) = [0.0_rk,0.18_rk,0.64_rk,1.0_rk]
-        real(rk), parameter :: geometry_surface_loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
+        real(rk), parameter :: loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
         type(nurbs_curve) :: axis_curve, curve_sections(4)
         type(nurbs_surface) :: invalid_surface, lofted_surface, surface_sections(3)
         type(nurbs_volume) :: lofted_volume
@@ -1829,7 +1829,7 @@ contains
         end do
         lofted_volume = loft(&
             sections   = surface_sections,&
-            parameters = geometry_surface_loft_parameters,&
+            parameters = loft_parameters,&
             degree     = 2)
         loft_error = 0.0_rk
         do section = 1, size(surface_sections)
@@ -1837,7 +1837,7 @@ contains
                 xi = real(2*sample-1,rk)/6.0_rk
                 surface_point = surface_sections(section)%cmp_Xg([xi,1.0_rk-xi])
                 volume_point = lofted_volume%cmp_Xg(&
-                    [xi,1.0_rk-xi,geometry_surface_loft_parameters(section)])
+                    [xi,1.0_rk-xi,loft_parameters(section)])
                 loft_error = max(loft_error,maxval(abs(volume_point-surface_point)))
             end do
         end do
@@ -1882,7 +1882,7 @@ contains
         real(rk), parameter :: geometry_axis_Xc(2,3) = reshape([&
             2.0_rk,2.0_rk,0.0_rk,0.0_rk,-1.0_rk,1.0_rk], [2,3])
         real(rk), parameter :: geometry_loft_parameters(4) = [0.0_rk,0.18_rk,0.64_rk,1.0_rk]
-        real(rk), parameter :: geometry_surface_loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
+        real(rk), parameter :: loft_parameters(3) = [0.0_rk,0.40_rk,1.0_rk]
         type(nurbs_curve) :: axis_curve, curve_sections(4)
         type(nurbs_surface) :: invalid_surface, lofted_surface, surface_sections(3)
         type(nurbs_volume) :: lofted_volume
@@ -1926,7 +1926,7 @@ contains
         end do
         lofted_volume = loft(&
             sections   = surface_sections,&
-            parameters = geometry_surface_loft_parameters,&
+            parameters = loft_parameters,&
             degree     = 2)
         loft_error = 0.0_rk
         do section = 1, size(surface_sections)
@@ -1934,7 +1934,7 @@ contains
                 xi = real(2*sample-1,rk)/6.0_rk
                 surface_point = surface_sections(section)%cmp_Xg([xi,1.0_rk-xi])
                 volume_point = lofted_volume%cmp_Xg(&
-                    [xi,1.0_rk-xi,geometry_surface_loft_parameters(section)])
+                    [xi,1.0_rk-xi,loft_parameters(section)])
                 loft_error = max(loft_error,maxval(abs(volume_point-surface_point)))
             end do
         end do

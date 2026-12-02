@@ -34,53 +34,52 @@ static wchar_t *native_path(const char *utf8)
     return wide;
 }
 
+static struct agent_worker *launch_worker(const wchar_t *program, wchar_t *command)
+{
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
+    STARTUPINFOW startup = { .cb = sizeof(startup) };
+    PROCESS_INFORMATION child = {0};
+    struct agent_worker *worker = malloc(sizeof(*worker));
+    if (!worker) return NULL;
+
+    worker->job = CreateJobObjectW(NULL, NULL);
+    if (worker->job) {
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (SetInformationJobObject(worker->job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) &&
+            CreateProcessW(program, command, NULL, NULL, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
+                           NULL, NULL, &startup, &child)) {
+            if (AssignProcessToJobObject(worker->job, child.hProcess) && ResumeThread(child.hThread) != (DWORD)-1) {
+                CloseHandle(child.hThread);
+                worker->process = child.hProcess;
+                return worker;
+            }
+            TerminateProcess(child.hProcess, 1);
+            WaitForSingleObject(child.hProcess, INFINITE);
+            CloseHandle(child.hThread);
+            CloseHandle(child.hProcess);
+        }
+        CloseHandle(worker->job);
+    }
+    free(worker);
+    return NULL;
+}
+
 void *studio_agent_start(const char *application, const char *directory)
 {
     static const wchar_t arguments[] = L" --assistant-worker ";
     wchar_t *program = native_path(application);
     wchar_t *folder = native_path(directory);
-    wchar_t *command = NULL;
     struct agent_worker *worker = NULL;
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION job_limits = {0};
-    STARTUPINFOW startup = { .cb = sizeof(startup) };
-    PROCESS_INFORMATION child = {0};
-    HANDLE job = NULL;
 
-    if (!program || !folder) goto finish;
-    size_t capacity = wcslen(program) + wcslen(folder) + sizeof(arguments) / sizeof(*arguments) + 4;
-    command = malloc(capacity * sizeof(*command));
-    if (!command) goto finish;
-    if (swprintf(command, capacity, L"\"%ls\"%ls\"%ls\"", program, arguments, folder) < 0) goto finish;
-
-    worker = malloc(sizeof(*worker));
-    if (!worker) goto finish;
-    job = CreateJobObjectW(NULL, NULL);
-    if (!job) goto failed;
-    job_limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &job_limits, sizeof(job_limits))) goto failed;
-    if (!CreateProcessW(program, command, NULL, NULL, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
-                        NULL, NULL, &startup, &child)) goto failed;
-    if (!AssignProcessToJobObject(job, child.hProcess)) goto failed;
-    if (ResumeThread(child.hThread) == (DWORD)-1) goto failed;
-
-    worker->process = child.hProcess;
-    worker->job = job;
-    CloseHandle(child.hThread);
-    goto finish;
-
-failed:
-    if (child.hProcess) {
-        TerminateProcess(child.hProcess, 1);
-        WaitForSingleObject(child.hProcess, INFINITE);
-        CloseHandle(child.hThread);
-        CloseHandle(child.hProcess);
+    if (program && folder) {
+        size_t capacity = wcslen(program) + wcslen(folder) + sizeof(arguments) / sizeof(*arguments) + 4;
+        wchar_t *command = malloc(capacity * sizeof(*command));
+        if (command) {
+            if (swprintf(command, capacity, L"\"%ls\"%ls\"%ls\"", program, arguments, folder) >= 0)
+                worker = launch_worker(program, command);
+            free(command);
+        }
     }
-    if (job) CloseHandle(job);
-    free(worker);
-    worker = NULL;
-
-finish:
-    free(command);
     free(folder);
     free(program);
     return worker;

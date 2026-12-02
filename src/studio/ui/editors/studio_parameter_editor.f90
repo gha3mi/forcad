@@ -403,7 +403,8 @@ contains
 
         select type(editor=>data)
         type is(parameter_editor)
-            if (column==value_column) call publish_window_status(editor%dialog,'',blocking=.true.)
+            if (column/=value_column.or.row<0.or.row>=editor%table%rowCount()) return
+            if (interior_knot(editor,editor%patch%knots(editor%group_start(row+1)))) call publish_window_status(editor%dialog,'',blocking=.true.)
         end select
     end subroutine knot_draft_changed
 

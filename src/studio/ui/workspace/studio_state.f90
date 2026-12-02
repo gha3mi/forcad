@@ -34,6 +34,8 @@ module studio_state
     integer, parameter :: dp = c_double
     integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2
     integer, parameter :: mesh_exterior=0,mesh_lattice=1,mesh_layer=2
+    character(12),parameter, public :: mesh_presentation_names(mesh_exterior:mesh_layer)=[character(12):: &
+        'Exterior','Full lattice','Cell layer']
     public :: viewport_shaded, viewport_edges, viewport_wireframe, viewport_fast_shaded
     integer, parameter :: area_click=0,area_box=1,area_lasso=2
     integer, parameter :: axis_rgb(3,3)=reshape([94,221,219, 135,181,247, 234,155,214],[3,3])

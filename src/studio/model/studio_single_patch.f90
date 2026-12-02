@@ -326,12 +326,6 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout) :: catalog
         end subroutine store_patch_template
 
-        module function edit_catalog(catalog) result(owner)
-            implicit none(type, external)
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
-            type(studio_patch_catalog), pointer :: owner
-        end function edit_catalog
-
         module subroutine copy_single_patch_geometry(kind,variant,geometry,catalog)
             implicit none(type, external)
             integer, intent(in) :: kind,variant
@@ -552,10 +546,6 @@ module studio_single_patch
     end interface
 
     interface
-        module integer(int64) function next_patch_revision() result(revision)
-            implicit none(type, external)
-        end function next_patch_revision
-
         module subroutine advance_patch_revision(patch,mesh_revision)
             implicit none(type, external)
             type(patch_entry), intent(inout) :: patch
@@ -664,6 +654,23 @@ module studio_single_patch
     end interface
 
 contains
+
+    function edit_catalog(catalog) result(owner)
+        type(studio_patch_catalog), intent(inout), target, optional :: catalog
+        type(studio_patch_catalog), pointer :: owner
+
+        if(present(catalog))then
+            owner=>catalog
+        else
+            owner=>default_catalog
+        end if
+    end function edit_catalog
+
+    integer(int64) function next_patch_revision() result(revision)
+        implicit none(type, external)
+        revision_clock=revision_clock+1_int64
+        revision=revision_clock
+    end function next_patch_revision
 
     subroutine set_history_project(catalog,project)
         class(studio_patch_catalog), intent(inout) :: catalog

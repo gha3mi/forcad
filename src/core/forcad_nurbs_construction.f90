@@ -148,7 +148,7 @@ contains
             !! the source dimension and three.
         type(nurbs_surface) :: surface
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:), Xc_out(:,:), Wc_out(:)
-        integer :: degree, nc, ndim, i, j, d, n
+        integer :: degree, nc, ndim, n
 
         if (.not. curve%err%ok) then
             call surface%err%set(&
@@ -185,7 +185,7 @@ contains
         ndim = size(vector)
         allocate(Xc_out(2*nc,ndim), Wc_out(2*nc))
 
-        do concurrent (j = 1:2, i = 1:nc, d = 1:ndim) local(n)
+        do concurrent (integer :: j = 1:2, i = 1:nc, d = 1:ndim) local(n)
             n = i + (j-1)*nc
             if (d <= size(Xc,2)) then
                 Xc_out(n,d) = Xc(i,d)
@@ -194,7 +194,7 @@ contains
             end if
             if (j == 2) Xc_out(n,d) = Xc_out(n,d) + vector(d)
         end do
-        do concurrent (j = 1:2, i = 1:nc)
+        do concurrent (integer :: j = 1:2, i = 1:nc)
             Wc_out(i+(j-1)*nc) = Wc(i)
         end do
 
@@ -226,7 +226,7 @@ contains
             !! the source dimension and three.
         type(nurbs_volume) :: volume
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:), Xc_out(:,:), Wc_out(:)
-        integer :: degree(2), nc, ndim, i, j, d, n
+        integer :: degree(2), nc, ndim, n
 
         if (.not. surface%err%ok) then
             call volume%err%set(&
@@ -264,7 +264,7 @@ contains
         ndim = size(vector)
         allocate(Xc_out(2*nc,ndim), Wc_out(2*nc))
 
-        do concurrent (j = 1:2, i = 1:nc, d = 1:ndim) local(n)
+        do concurrent (integer :: j = 1:2, i = 1:nc, d = 1:ndim) local(n)
             n = i + (j-1)*nc
             if (d <= size(Xc,2)) then
                 Xc_out(n,d) = Xc(i,d)
@@ -273,7 +273,7 @@ contains
             end if
             if (j == 2) Xc_out(n,d) = Xc_out(n,d) + vector(d)
         end do
-        do concurrent (j = 1:2, i = 1:nc)
+        do concurrent (integer :: j = 1:2, i = 1:nc)
             Wc_out(i+(j-1)*nc) = Wc(i)
         end do
 
@@ -475,7 +475,7 @@ contains
         real(rk), allocatable, intent(out) :: Xc_out(:,:), Wc_out(:), knot(:)
         real(rk) :: axis(3), point(3), projection(3), radial(3), tangent(3), rotated(3)
         real(rk) :: pi, step, theta, arc_weight, factor, axis_scale
-        integer :: narc, nlayer, nc, i, j, k, n
+        integer :: narc, nlayer, nc, k, n, d
 
         pi = acos(-1.0_rk)
         narc = ceiling(abs(angle)/(0.5_rk*pi))
@@ -494,8 +494,8 @@ contains
         end do
         knot(size(knot)-2:) = 1.0_rk
 
-        do concurrent (j = 1:nlayer, i = 1:nc) &
-            local(point, projection, radial, tangent, rotated, theta, factor, n)
+        do concurrent (integer :: j = 1:nlayer, i = 1:nc) &
+            local(point, projection, radial, tangent, rotated, theta, factor, n, d)
             point = 0.0_rk
             point(1:size(Xc,2)) = Xc(i,:)
             projection = axis_point + dot_product(point-axis_point,axis)*axis
@@ -512,7 +512,9 @@ contains
             end if
             rotated = projection + factor*(cos(theta)*radial+sin(theta)*tangent)
             n = i + (j-1)*nc
-            Xc_out(n,:) = rotated
+            do d = 1, size(rotated)
+                Xc_out(n,d) = rotated(d)
+            end do
             if (mod(j,2) == 1) then
                 Wc_out(n) = Wc(i)
             else
@@ -547,7 +549,7 @@ contains
         real(rk), allocatable :: profile_Xc(:,:), spine_Xc(:,:), profile_Wc(:), spine_Wc(:)
         real(rk), allocatable :: profile_knot(:), spine_knot(:), Xc_out(:,:), Wc_out(:)
         real(rk) :: coordinate
-        integer :: profile_degree, spine_degree, np, ns, ndim, i, j, d, n
+        integer :: profile_degree, spine_degree, np, ns, ndim, n
         logical :: invalid_origin
 
         if (.not. profile%err%ok .or. .not. spine%err%ok) then
@@ -595,7 +597,7 @@ contains
         ns = size(spine_Xc,1)
         allocate(Xc_out(np*ns,ndim), Wc_out(np*ns))
 
-        do concurrent (j = 1:ns, i = 1:np, d = 1:ndim) local(coordinate, n)
+        do concurrent (integer :: j = 1:ns, i = 1:np, d = 1:ndim) local(coordinate, n)
             coordinate = 0.0_rk
             if (present(origin)) coordinate = -origin(d)
             if (d <= size(profile_Xc,2)) coordinate = coordinate + profile_Xc(i,d)
@@ -603,7 +605,7 @@ contains
             n = i + (j-1)*np
             Xc_out(n,d) = coordinate
         end do
-        do concurrent (j = 1:ns, i = 1:np)
+        do concurrent (integer :: j = 1:ns, i = 1:np)
             Wc_out(i+(j-1)*np) = profile_Wc(i)*spine_Wc(j)
         end do
 
@@ -638,7 +640,7 @@ contains
         real(rk), allocatable :: profile_knot1(:), profile_knot2(:), spine_knot(:)
         real(rk), allocatable :: Xc_out(:,:), Wc_out(:)
         real(rk) :: coordinate
-        integer :: profile_degree(2), spine_degree, np, ns, ndim, i, j, d, n
+        integer :: profile_degree(2), spine_degree, np, ns, ndim, n
         logical :: invalid_origin
 
         if (.not. profile%err%ok .or. .not. spine%err%ok) then
@@ -687,7 +689,7 @@ contains
         ns = size(spine_Xc,1)
         allocate(Xc_out(np*ns,ndim), Wc_out(np*ns))
 
-        do concurrent (j = 1:ns, i = 1:np, d = 1:ndim) local(coordinate, n)
+        do concurrent (integer :: j = 1:ns, i = 1:np, d = 1:ndim) local(coordinate, n)
             coordinate = 0.0_rk
             if (present(origin)) coordinate = -origin(d)
             if (d <= size(profile_Xc,2)) coordinate = coordinate + profile_Xc(i,d)
@@ -695,7 +697,7 @@ contains
             n = i + (j-1)*np
             Xc_out(n,d) = coordinate
         end do
-        do concurrent (j = 1:ns, i = 1:np)
+        do concurrent (integer :: j = 1:ns, i = 1:np)
             Wc_out(i+(j-1)*np) = profile_Wc(i)*spine_Wc(j)
         end do
 
@@ -742,7 +744,7 @@ contains
         type(nurbs_surface) :: surface
         real(rk), allocatable :: Xc(:,:), knot(:), section_Xc(:,:), section_Wc(:), section_knot(:)
         real(rk), allocatable :: parameters_(:), data(:,:), control(:,:), loft_knot(:), Xc_out(:,:), Wc_out(:)
-        integer :: nsection, section_degree, loft_degree, nc, ndim, section, i, d, n
+        integer :: nsection, section_degree, loft_degree, nc, ndim, section, n
         logical :: ok
 
         nsection = size(sections)
@@ -849,10 +851,10 @@ contains
                 deallocate(section_Wc)
                 allocate(section_Wc(nc), source=1.0_rk)
             end if
-            do concurrent (i = 1:nc, d = 1:ndim)
+            do concurrent (integer :: i = 1:nc, d = 1:ndim)
                 data(section,(i-1)*(ndim+1)+d) = section_Xc(i,d)*section_Wc(i)
             end do
-            do concurrent (i = 1:nc)
+            do concurrent (integer :: i = 1:nc)
                 data(section,i*(ndim+1)) = section_Wc(i)
             end do
         end do
@@ -870,7 +872,7 @@ contains
         end if
 
         allocate(Wc_out(nc*nsection))
-        do concurrent (section = 1:nsection, i = 1:nc) local(n)
+        do concurrent (integer :: section = 1:nsection, i = 1:nc) local(n)
             n = i + (section-1)*nc
             Wc_out(n) = control(section,i*(ndim+1))
         end do
@@ -885,7 +887,7 @@ contains
             return
         end if
         allocate(Xc_out(nc*nsection,ndim))
-        do concurrent (section = 1:nsection, i = 1:nc, d = 1:ndim) local(n)
+        do concurrent (integer :: section = 1:nsection, i = 1:nc, d = 1:ndim) local(n)
             n = i + (section-1)*nc
             Xc_out(n,d) = control(section,(i-1)*(ndim+1)+d)/Wc_out(n)
         end do
@@ -934,7 +936,7 @@ contains
         real(rk), allocatable :: Xc(:,:), knot1(:), knot2(:)
         real(rk), allocatable :: section_Xc(:,:), section_Wc(:), section_knot1(:), section_knot2(:)
         real(rk), allocatable :: parameters_(:), data(:,:), control(:,:), loft_knot(:), Xc_out(:,:), Wc_out(:)
-        integer :: nsection, section_degree(2), section_nc(2), loft_degree, nc, ndim, section, i, d, n
+        integer :: nsection, section_degree(2), section_nc(2), loft_degree, nc, ndim, section, n
         logical :: ok
 
         nsection = size(sections)
@@ -1047,10 +1049,10 @@ contains
                 deallocate(section_Wc)
                 allocate(section_Wc(nc), source=1.0_rk)
             end if
-            do concurrent (i = 1:nc, d = 1:ndim)
+            do concurrent (integer :: i = 1:nc, d = 1:ndim)
                 data(section,(i-1)*(ndim+1)+d) = section_Xc(i,d)*section_Wc(i)
             end do
-            do concurrent (i = 1:nc)
+            do concurrent (integer :: i = 1:nc)
                 data(section,i*(ndim+1)) = section_Wc(i)
             end do
         end do
@@ -1068,7 +1070,7 @@ contains
         end if
 
         allocate(Wc_out(nc*nsection))
-        do concurrent (section = 1:nsection, i = 1:nc) local(n)
+        do concurrent (integer :: section = 1:nsection, i = 1:nc) local(n)
             n = i + (section-1)*nc
             Wc_out(n) = control(section,i*(ndim+1))
         end do
@@ -1083,7 +1085,7 @@ contains
             return
         end if
         allocate(Xc_out(nc*nsection,ndim))
-        do concurrent (section = 1:nsection, i = 1:nc, d = 1:ndim) local(n)
+        do concurrent (integer :: section = 1:nsection, i = 1:nc, d = 1:ndim) local(n)
             n = i + (section-1)*nc
             Xc_out(n,d) = control(section,(i-1)*(ndim+1)+d)/Wc_out(n)
         end do

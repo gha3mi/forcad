@@ -1,6 +1,6 @@
 module forcad_test_nurbs_curve
 
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_quiet_nan, ieee_value, ieee_positive_inf
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_quiet_nan, ieee_value, ieee_positive_inf, ieee_next_after
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve, compute_dTgc, compute_Tgc
     use forcad_utils, only: rotation, solve, linspace, kron_eye, valid_knot_vector, knot_start, knot_end, &
@@ -25475,8 +25475,7 @@ contains
         real(rk), allocatable :: empty_Xc(:,:), nonfinite_Xc(:,:)
         type(nurbs_curve) :: empty_curve, nonfinite_curve
 
-        allocate(empty_Xc(2,0), nonfinite_Xc(2,1))
-        nonfinite_Xc = 0.0_rk
+        allocate(empty_Xc(2,0), nonfinite_Xc(2,1), source=0.0_rk)
         nonfinite_Xc(2,1) = ieee_value(0.0_rk,ieee_quiet_nan)
         call empty_curve%set(&
             knot   = knot,&
@@ -25716,7 +25715,7 @@ contains
 
         correct = .not.err%ok .and. all(point==0.0_rk) .and. all(jacobian==0.0_rk)
         call curve%err%reset()
-        call curve%set(Xc=reshape([0.0_rk,1.0e-310_rk],[2,1]))
+        call curve%set(Xc=reshape([0.0_rk,ieee_next_after(0.0_rk,1.0_rk)],[2,1]))
         call curve%ansatz(1,1,values,gradients,measure,err=err,Xg=point,dXg_dXt=jacobian)
         correct = correct .and. .not.err%ok .and. all(values==0.0_rk) .and. all(gradients==0.0_rk) .and. &
             all(point==0.0_rk) .and. all(jacobian==0.0_rk) .and. measure==0.0_rk
@@ -27245,7 +27244,7 @@ contains
             Xc=reshape([10.0_rk,20.0_rk,0.0_rk,1.0e-300_rk,1.0_rk,2.0_rk],[6,1]),degree=1)
         call curve%nearest_point2([0.37e-300_rk],1.0e-12_rk,30,parameter,continuous,err=status)
         correct=correct .and. status%ok .and. abs(parameter-0.4537_rk)<1.0e-10_rk &
-            .and. maxval(abs(continuous-0.37e-300_rk))<1.0e-310_rk
+            .and. maxval(abs(continuous-0.37e-300_rk))/1.0e-300_rk<1.0e-10_rk
         call curve%set(Xc=reshape([1.0e-300_rk,1.0e300_rk],[2,1]))
         call curve%nearest_point2([1.0e-300_rk],1.0e-12_rk,20,parameter,continuous,initial_Xt=0.0_rk,err=status)
         correct=correct .and. status%ok .and. parameter==0.0_rk .and. all(continuous==1.0e-300_rk)
@@ -27277,7 +27276,10 @@ contains
             if(model==2) gauge=1.0e-200_rk
             if(model==3) gauge=1.0e200_rk
             weights=gauge*[1.0_rk,2.0_rk,1.0_rk]
-            if(model==5) weights=[5.0e-310_rk,nearest(5.0e-310_rk,1.0_rk),5.0e-310_rk]
+            if(model==5) then
+                gauge=tiny(gauge)/32
+                weights=[gauge,nearest(gauge,1.0_rk),gauge]
+            end if
             if(model==4) weights=[1.0_rk,1.0_rk+48.0_rk*epsilon(1.0_rk),1.0_rk]
             do translated=0,1
                 shift=1024.0_rk*real(translated,rk)
@@ -28265,7 +28267,7 @@ contains
         correct=correct .and. all(shape(actual)==0)
         scalar=missing%cmp_Xg(0.37_rk,order=1)
         correct=correct .and. size(scalar)==0 .and. missing%err%ok
-        allocate(empty(0))
+        allocate(empty(0), source=0.0_rk)
         actual=curve%cmp_Xg(empty,order=2)
         correct=correct .and. all(shape(actual)==[0,2])
         actual=curve%cmp_Xg(empty,order=-1)

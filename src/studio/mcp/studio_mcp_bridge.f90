@@ -97,7 +97,7 @@ contains
         nullify(observe_start)
         if(present(started))observe_start=>started
         timer=QTimer(s%window)
-        call timer%timeout%connect(poll_mailbox)
+        call timer%timeout%connect(poll_mailbox,s)
     end subroutine bind_studio_mcp
 
     function start_studio_mcp(for_assistant,require_approval) result(path)
@@ -284,8 +284,13 @@ contains
         if(assistant_session%root_fd>=0)then
             if(.not.assistant_session_current())call stop_studio_mcp(.true.)
         end if
-        if(workspace%updating.or.workspace%dragging.or.workspace%control_dragging.or. &
-            workspace%deformation%drag.or.knot_edit_in_progress(workspace).or.transform_dragging(workspace))return
+        select type (s=>data)
+        type is (studio_t)
+            if(s%updating.or.s%dragging.or.s%control_dragging.or.s%deformation%drag.or. &
+                knot_edit_in_progress(s).or.transform_dragging(s))return
+        class default
+            return
+        end select
         modal=QApplication_activeModalWidget()
         if(.not.modal%isNull())return
         call process_pending_approval()

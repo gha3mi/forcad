@@ -1,4 +1,5 @@
 module studio_render
+    use studio_signals, only: connect_notification
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_viewport_deformation, only: paint_lattice
     use studio_display_refinement, only: connect_display_refinement,request_display_refinement
@@ -15,7 +16,7 @@ module studio_render
         control_selection_handler, selection_handler, transform_handler, viewport_context_handler, region_selection_handler
     use studio_theme, only: studio_active_edge, studio_frame_edge
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainter_Antialiasing, &
-        QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QResizeEvent, QTimer, &
+        QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, &
         Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp, axis_rgb
     implicit none(type, external)
@@ -49,7 +50,7 @@ contains
         s%viewport_resize_timer=QTimer(s%surface)
         call s%viewport_resize_timer%setSingleShot(.true.)
         call s%viewport_resize_timer%timeout%connect(on_viewport_resize_settled,s)
-        call s%workspace%resizeEvent%connect(on_viewport_resize,s)
+        call connect_notification(s%workspace%resizeEvent,on_viewport_resize,s)
         call s%surface%paintEvent%connect(paint_surface,s)
         call s%domain%paintEvent%connect(paint_domain,s)
         call s%basis%paintEvent%connect(paint_basis,s)
@@ -181,8 +182,7 @@ contains
         if(.not.s%viewport_frame%isNull())call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
     end subroutine paint_viewport_frame
 
-    subroutine on_viewport_resize(event,data)
-        type(QResizeEvent),intent(in) :: event
+    subroutine on_viewport_resize(data)
         class(*),intent(inout),optional :: data
 
         select type(s=>data)

@@ -11574,7 +11574,7 @@ contains
         logical :: ok
         real(rk), allocatable :: empty(:)
 
-        allocate(empty(0))
+        allocate(empty(0), source=0.0_rk)
         call infer_knot_shape(empty, [0.0_rk, 0.0_rk], 0, degree2, nc2, ok)
 
         call ut%test(ti)%check(&
@@ -11599,7 +11599,7 @@ contains
         logical :: ok
         real(rk), allocatable :: empty(:)
 
-        allocate(empty(0))
+        allocate(empty(0), source=0.0_rk)
         call infer_knot_shape(empty, [0.0_rk, 0.0_rk], 0, degree2, nc2, ok)
 
         call infer_knot_shape(empty, [0.0_rk, 0.0_rk], [0.0_rk, 0.0_rk], 0, degree3, nc3, ok)
@@ -14884,7 +14884,7 @@ contains
 
         real(rk), allocatable :: empty_knot(:)
 
-        allocate(empty_knot(0))
+        allocate(empty_knot(0), source=0.0_rk)
 
         call ut%test(ti)%check(&
             name     = "knot_tolerance_empty_vector",&
@@ -15612,7 +15612,8 @@ contains
     subroutine forcad_utils_0168(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
-        real(rk) :: factors(4), result, ordinary(8), empty(0)
+        real(rk) :: factors(4), result, ordinary(8)
+        real(rk), parameter :: empty(0) = [real(rk) ::]
         logical :: ok
 
         factors = [1.0e200_rk,1.0e200_rk,1.0e-200_rk,1.0e-200_rk]

@@ -1,5 +1,6 @@
 ! Select a literal parameter cut or bounded range for a native modeling operation.
 module studio_patch_range_dialog
+    use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -233,8 +234,8 @@ contains
                 call selected_direction%setFocus()
             end if
         else
-            call editor%lower_field%textChanged%connect(clear_feedback,editor)
-            if(has_upper)call editor%upper_field%textChanged%connect(clear_feedback,editor)
+            call connect_notification(editor%lower_field%textChanged,clear_feedback,editor)
+            if(has_upper)call connect_notification(editor%upper_field%textChanged,clear_feedback,editor)
             call editor%lower_field%setFocus()
         end if
 
@@ -303,8 +304,7 @@ contains
         end select
     end subroutine direction_changed
 
-    subroutine clear_feedback(input,data)
-        character(*), intent(in) :: input
+    subroutine clear_feedback(data)
         class(*), optional, intent(inout) :: data
 
         select type(editor=>data)

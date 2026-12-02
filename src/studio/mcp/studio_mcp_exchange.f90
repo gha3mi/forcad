@@ -248,7 +248,7 @@ contains
         if(.not.allocated(s%project_tabs%items(index)%document))return
         associate(other=>s%project_tabs%items(index)%document)
             if(.not.allocated(other%project_directory))return
-            if(other%project_directory==s%document%project_directory)document=>other
+            if(other%project_directory==s%document%project_directory)document=>s%project_tabs%items(index)%document
         end associate
     end function scoped_project_tab
 

@@ -1,5 +1,6 @@
 ! Native degree elevation and reduction for the selected ForCAD direction.
 module studio_degree_editor
+    use studio_signals, only: connect_notification
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QAbstractButton, QButtonGroup, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
@@ -132,7 +133,7 @@ contains
             call form%addWidget(label,2,2)
             editor%decimal=QRegularExpressionValidator( &
                 '[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?',editor%dialog)
-            call editor%tolerance%textChanged%connect(tolerance_changed,editor)
+            call connect_notification(editor%tolerance%textChanged,tolerance_changed,editor)
         end if
         call layout%addLayout(form)
         call add_degree_summary(layout,editor)
@@ -271,8 +272,7 @@ contains
         end select
     end subroutine amount_changed
 
-    subroutine tolerance_changed(text,data)
-        character(len=*), intent(in) :: text
+    subroutine tolerance_changed(data)
         class(*), intent(inout), optional :: data
 
         select type(editor=>data)

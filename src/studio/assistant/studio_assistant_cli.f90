@@ -1116,8 +1116,8 @@ contains
         if(.not.is_regular_file(metadata).or.metadata%bytes<12.or.metadata%bytes>20971520)return
         signature=read_text(path,12,0)
         if(len(signature)/=12)return
-        accepted=signature(:8)==achar(137)//'PNG'//achar(13)//lf//achar(26)//lf.or. &
-            signature(:3)==achar(255)//achar(216)//achar(255).or.signature(:6)=='GIF87a'.or. &
+        accepted=signature(:8)==char(137)//'PNG'//achar(13)//lf//achar(26)//lf.or. &
+            signature(:3)==char(255)//char(216)//char(255).or.signature(:6)=='GIF87a'.or. &
             signature(:6)=='GIF89a'.or.(signature(:4)=='RIFF'.and.signature(9:12)=='WEBP').or.signature(:5)=='%PDF-'
     end function is_inline_reference
 

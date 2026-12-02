@@ -5,6 +5,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_multipatch_collection, only: publish_multipatch_volume
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
+    character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
 contains
     module procedure update_assembly_ribbon
         integer::i
@@ -512,7 +513,7 @@ contains
     module procedure reset_transform_values
         integer::i
         real(dp),parameter::steps(3)=[0.1_dp,15.0_dp,0.1_dp]
-        character(len=11),parameter::units(3)=[character(len=11)::'World units','Degrees','Scale factor']
+        character(len=12),parameter::units(3)=[character(len=12)::'World units','Degrees','Scale factor']
 
         if(s%transform_mode<1.or.s%transform_mode>3)return
         if(s%transform_mode==1)then

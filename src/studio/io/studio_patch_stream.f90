@@ -1,4 +1,5 @@
 module studio_patch_stream
+    use studio_system_memory, only: max_xyz_points
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: native_patch_data,collect_native_patch_data,restore_native_patch_data
@@ -94,7 +95,7 @@ contains
         integer :: axis, capacity
 
         fits=.false.
-        capacity=huge(capacity)/3
+        capacity=max_xyz_points
         do axis=1,size(counts)
             if(counts(axis)<1.or.counts(axis)>capacity)return
             capacity=capacity/counts(axis)

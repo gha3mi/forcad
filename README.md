@@ -110,18 +110,18 @@ cd forcad
 
 From the ForCAD folder, run the launch command for a compiler supported on your platform.
 
-| Compiler | Linux x86-64 | macOS Intel / Apple silicon | Windows x64 | Launch ForCAD Studio |
-| --- | :---: | :---: | :---: | --- |
-| GNU Fortran | ✓ | ✓ | — | `pixi run -e gnu fpm run --profile release` |
-| Intel ifx | ✓ | — | ✓ | `pixi run -e intel fpm run --profile release` |
-| LLVM Flang | ✓ | — | ✓ | `pixi run -e flang fpm run --profile release` |
-| NVIDIA HPC SDK (beta) | ✓ | — | — | `pixi run -e nvhpc fpm run --profile release` |
+| Compiler | Version | Linux x86-64 | macOS Intel / Apple silicon | Windows x64 | Launch ForCAD Studio |
+| --- | --- | :---: | :---: | :---: | --- |
+| GNU Fortran | 16.2.0 | ✓ | ✓ | — | `pixi run -e gnu fpm run --profile release` |
+| Intel ifx | 2026.2.1 | ✓ | — | ✓ | `pixi run -e intel fpm run --profile release` |
+| LLVM Flang | 23.1.6 | ✓ | — | ✓ | `pixi run -e flang fpm run --profile release` |
+| NVIDIA HPC SDK (beta) | 26.11ng-beta | ✓ | — | — | `pixi run -e nvhpc fpm run --profile release` |
 
 The first launch installs the Pixi environment and builds Studio. For NVIDIA, install the 26.11ng-beta HPC SDK first and add its compilers to your `PATH`. The [build reference](https://gha3mi.github.io/forcad/page/reference/build.html) lists compiler versions and debug commands.
 
 ## Use ForCAD in Fortran
 
-Add ForCAD v1.0.0 to your project's `fpm.toml`.
+Add ForCAD to your project's `fpm.toml`.
 
 ```toml
 [dependencies]

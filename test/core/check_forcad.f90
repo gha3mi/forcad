@@ -471,8 +471,9 @@ contains
         valid = valid .and. abs(measure/1.0e200_rk-1.0_rk) < 1.0e-12_rk
         valid = valid .and. abs(frame(3,3)/1.0e200_rk-1.0_rk) < 1.0e-12_rk
         extreme_valid = valid
-        jacobian = reshape([1.5e308_rk,1.5e308_rk,0.0_rk,0.0_rk,1.0e-308_rk,0.0_rk, &
+        jacobian = reshape([1.5e308_rk,1.5e308_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk, &
             0.0_rk,0.0_rk,1.0_rk],[3,3])
+        jacobian(2,2) = 1.5_rk / jacobian(1,1)
         call jacobian_frame(jacobian,frame,measure,inverted,valid)
         valid = valid .and. extreme_valid .and. all(ieee_is_finite(frame)) .and. .not. inverted
         valid = valid .and. abs(measure-1.5_rk) < 1.0e-12_rk

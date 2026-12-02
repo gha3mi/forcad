@@ -767,7 +767,7 @@ contains
     module procedure on_knot_table_selection
         character(:),allocatable :: text
 
-        if(row==previous_row)return
+        if(merge(row,-1,column>=0)==merge(previous_row,-1,previous_column>=0))return
         select type(s=>data)
         type is(studio_t)
             call s%domain%update()
