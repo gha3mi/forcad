@@ -51,4 +51,4 @@ end program
 
 The twelve controls and their positive weights are fitted to all 108 samples. At the unused parameter triple \((0.37,0.42,0.58)\), the fitted point is approximately \((20.2412,13.2992,8.7000)\) mm. Its distance from the known point is **0.01947 mm**. This checks one location. With measured data, reserve independent points across the region where you need to meet a tolerance.
 
-For a larger example that fits a torus volume and writes VTK files, run `fpm run --example lsq_fit_nurbs_3d --profile release` from the checkout. [Bundled example source](https://github.com/gha3mi/forcad/blob/dev/example/core/lsq_fit_nurbs_3d.f90).
+For a larger example that fits a torus volume and writes VTK files, run `fpm run --example lsq_fit_nurbs_3d --profile release` from the checkout. [Bundled example source](https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/lsq_fit_nurbs_3d.f90).

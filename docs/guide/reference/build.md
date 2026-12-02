@@ -4,10 +4,10 @@ The root `fpm.toml` builds one ForCAD library from `src/`, the Studio executable
 
 ## Prepare a checkout
 
-Install [Git](https://git-scm.com/) and [Pixi](https://pixi.sh/). On macOS, install the Xcode Command Line Tools. On Windows, install the Visual Studio Build Tools C++ workload and use its x64 developer terminal. Run these commands once to get the development version.
+Install [Git](https://git-scm.com/) and [Pixi](https://pixi.sh/). On macOS, install the Xcode Command Line Tools. On Windows, install the Visual Studio Build Tools with the Desktop development with C++ workload. Check out ForCAD v1.0.0.
 
 ```sh
-git clone --branch dev https://github.com/gha3mi/forcad.git
+git clone --branch v1.0.0 https://github.com/gha3mi/forcad.git
 cd forcad
 ```
 
@@ -15,7 +15,7 @@ Run the Pixi commands below from this folder. The first build fetches the depend
 
 ## Supported compilers
 
-CI builds and tests the debug and release profiles on each listed platform. Versions are taken from [pixi.lock](https://github.com/gha3mi/forcad/blob/dev/pixi.lock).
+CI builds and tests the debug and release profiles on each listed platform. Versions are taken from [pixi.lock](https://github.com/gha3mi/forcad/blob/v1.0.0/pixi.lock).
 
 | Fortran compiler | Locked version | Pixi environment | Supported platforms |
 | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ fpm run --profile release
 
 On Windows, after the first build through Pixi, you can also run fpm directly in `pixi shell -e flang` or `pixi shell -e intel`. Use the same environment for the build and the shell. To build a separate project that depends on ForCAD, enter the compiler shell from the ForCAD checkout before changing to your project directory.
 
-Debug and Release flags are specified per compiler and operating system in [fpm.toml](https://github.com/gha3mi/forcad/blob/dev/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/dev/pixi.toml) defines the tool versions and Qt environment.
+Debug and Release flags are specified per compiler and operating system in [fpm.toml](https://github.com/gha3mi/forcad/blob/v1.0.0/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/v1.0.0/pixi.toml) defines the tool versions and Qt environment.
 
 ## Working precision
 

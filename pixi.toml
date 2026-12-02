@@ -83,6 +83,7 @@ activation.env.FPM_LDFLAGS = "-lc++ -L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PRE
 tasks.fpm = { cmd = 'cd "$INIT_CWD" && fpm.exe', depends-on = ["setup-qt"] }
 dependencies.ifx_win-64 = ">=2026.2.1"
 dependencies.dpcpp_win-64 = ">=2026.2.1"
+dependencies.vs_win-64 = "*"
 dependencies.qt6-main = ">=6.9,<7"
 dependencies.python = ">=3.11"
 activation.env.FPM_FC = "ifx"
@@ -99,6 +100,7 @@ activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 tasks.fpm = { cmd = 'cd "$INIT_CWD" && fpm.exe', depends-on = ["setup-qt"] }
 dependencies.flang_win-64 = "23.*"
 dependencies.clangxx = "23.*"
+dependencies.vs_win-64 = "*"
 dependencies.qt6-main = ">=6.9,<7"
 dependencies.python = ">=3.11"
 activation.env.FPM_FC = "flang"

@@ -54,6 +54,6 @@ After summing these squared differences over all elements and quadrature points,
 \,dV_{eq}\right]^{1/2}.
 \]
 
-Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. [Read the Fortran assembly and error calculation](https://github.com/gha3mi/forcad/blob/dev/example/core/poisson_iga_solver_3d.f90).
+Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. [Read the Fortran assembly and error calculation](https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/poisson_iga_solver_3d.f90).
 
 For a volume solve with an internal interface, [assemble two connected volumes and check the two outward fluxes](solve-two-volumes-poisson.html).

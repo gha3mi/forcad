@@ -5,9 +5,9 @@ Declare the result as `real(rk)` and call the binding for the rank of your initi
 
 | Patch | Call | Runnable example |
 | --- | --- | --- |
-| Curve | `call curve%cmp_length(value)` | [Line segment of length 2](https://github.com/gha3mi/forcad/blob/dev/example/core/cmp_length.f90) |
-| Surface | `call surface%cmp_area(value)` | [Square of area 4](https://github.com/gha3mi/forcad/blob/dev/example/core/cmp_area.f90) |
-| Volume | `call volume%cmp_volume(value)` | [Cube of volume 8](https://github.com/gha3mi/forcad/blob/dev/example/core/cmp_volume.f90) |
+| Curve | `call curve%cmp_length(value)` | [Line segment of length 2](https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/cmp_length.f90) |
+| Surface | `call surface%cmp_area(value)` | [Square of area 4](https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/cmp_area.f90) |
+| Volume | `call volume%cmp_volume(value)` | [Cube of volume 8](https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/cmp_volume.f90) |
 
 Check the patch's `err%ok` before using the result. If your coordinates are in millimeters, length is in mm, area in mm², and volume in mm³.
 

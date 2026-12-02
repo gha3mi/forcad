@@ -10,10 +10,9 @@ In the compiler shell, move to the parent of the ForCAD checkout. Create a separ
 
 ```toml
 name = "first-curve"
-version = "0.1.0"
 
 [dependencies]
-forcad = { git = "https://github.com/gha3mi/forcad.git", branch = "dev" }
+forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.0.0" }
 ```
 
 ## Write the program
@@ -35,7 +34,7 @@ program first_curve
     control(2, :) = [1._rk, 2._rk]
     control(3, :) = [2._rk, 0._rk]
 
-    call curve%set(knots, control, degree=2)
+    call curve%set(knots, control)
     if (.not. curve%err%ok) error stop "Could not construct the curve"
 
     point = curve%cmp_Xg(0.5_rk)
