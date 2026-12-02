@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 0.1% of total for procedures.</p>Including implementation: 59 statements,  1.0% of total for procedures.">6 statements</a>
+                 title="<p> 0.1% of total for procedures.</p>Including implementation: 60 statements,  1.0% of total for procedures.">6 statements</a>
             </li>
 
         </ul>
@@ -68,7 +68,7 @@
       <div class="col">
         <nav aria-label="breadcrumb">
           <ol class="breadcrumb justify-content-end mb-0">
-                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
+                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
             <li class="breadcrumb-item active" aria-current="page">compute_dTgc</li>
           </ol>
         </nav>
@@ -114,10 +114,10 @@
       </a>
       <div id="modprocs-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_nurbs_3d_vector">compute_dTgc_nurbs_3d_vector</a>
-            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_bspline_3d_vector">compute_dTgc_bspline_3d_vector</a>
-            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_nurbs_3d_scalar">compute_dTgc_nurbs_3d_scalar</a>
-            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_bspline_3d_scalar">compute_dTgc_bspline_3d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_nurbs_1d_vector">compute_dTgc_nurbs_1d_vector</a>
+            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_bspline_1d_vector">compute_dTgc_bspline_1d_vector</a>
+            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_nurbs_1d_scalar">compute_dTgc_nurbs_1d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_dtgc~2.html#proc-compute_dtgc_bspline_1d_scalar">compute_dTgc_bspline_1d_scalar</a>
         </div>
       </div>
     </div>
@@ -131,14 +131,14 @@
 
     <div class="col-md-9" id='text'>
       <h2>public interface compute_dTgc</h2>
-      <p>Evaluate dense first parametric derivatives of the volume basis.
-The last derivative dimension follows parameter directions 1, 2, and 3.
-Optional <code>Tgc</code> is computed in the same pass.
-For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p>
+      <p>Evaluate dense first parametric derivatives of the curve basis.
+The <code>Tgc</code> output returns basis values computed in the same pass.
+Rational overloads apply the quotient rule consistently to values and
+derivatives.</p>
 <p>
 <script type="math/tex; mode=display">
-R_{ijk,\alpha}
-=\frac{w_{ijk}(B_{ijk,\alpha}W-B_{ijk}W_{,\alpha})}{W^2}.
+R_i'=\frac{w_i(N_i'W-N_iW')}{W^2},\qquad
+W'=\sum_jN_j'w_j .
 </script>
 </p>
 <br>
@@ -146,10 +146,13 @@ R_{ijk,\alpha}
 
         <h2>Module Procedures</h2>
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_3d_vector"></span> <h3>private pure subroutine compute_dTgc_nurbs_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, Wc, dTgc, Tgc, wrap_parameters)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_1d_vector"></span> <h3>private pure subroutine compute_dTgc_nurbs_1d_vector(Xt, knot, degree, nc, ng, Wc, dTgc, Tgc, wrap_parameters)  
 </h3></div>
     <div class="card-body">
-        <p>Positional adapter for the exported rational gradient overload.</p>
+        <p>Evaluate rational curve basis values and first derivatives at many parameters.</p>
+<p><code>Tgc</code> and <code>dTgc</code> have shape <code>[ng_,nc]</code>. The quotient rule uses the same
+local polynomial basis pass for values and derivatives, while optional
+parameter wrapping is applied independently to every row.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -172,14 +175,14 @@ R_{ijk,\alpha}
               contiguous
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:,:)</td>
+            <td><strong>Xt</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~35"></span>
+              <span class="anchor" id="variable-knot~33"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -187,44 +190,14 @@ R_{ijk,\alpha}
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
+            <td><strong>knot</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~35"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot3~16"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot3</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-degree~42"></span>
+              <span class="anchor" id="variable-degree~48"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -232,14 +205,14 @@ R_{ijk,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(3)</td>
+            <td><strong>degree</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~40"></span>
+              <span class="anchor" id="variable-nc~54"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -247,14 +220,14 @@ R_{ijk,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(3)</td>
+            <td><strong>nc</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~18"></span>
+              <span class="anchor" id="variable-ng~13"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -262,7 +235,7 @@ R_{ijk,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>ng</strong>(3)</td>
+            <td><strong>ng</strong></td>
             <td>
                 
             </td>
@@ -292,14 +265,14 @@ R_{ijk,\alpha}
               allocatable
             </td>
             <td>::</td>
-            <td><strong>dTgc</strong>(:,:,:)</td>
+            <td><strong>dTgc</strong>(:,:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~37"></span>
+              <span class="anchor" id="variable-tgc~33"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -314,15 +287,15 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~28"></span>
+              <span class="anchor" id="variable-wrap_parameters~26"></span>
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
+              <td>optional</td>            <td>
+              
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
+            <td><strong>wrap_parameters</strong></td>
             <td>
                 
             </td>
@@ -335,10 +308,12 @@ R_{ijk,\alpha}
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_3d_vector"></span> <h3>private pure subroutine compute_dTgc_bspline_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, dTgc, Tgc, wrap_parameters)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_1d_vector"></span> <h3>private pure subroutine compute_dTgc_bspline_1d_vector(Xt, knot, degree, nc, ng, dTgc, Tgc, wrap_parameters)  
 </h3></div>
     <div class="card-body">
-        <p>Positional adapter for the exported polynomial gradient overload.</p>
+        <p>Evaluate polynomial curve basis values and first derivatives at many parameters.</p>
+<p>Outputs have shape <code>[ng_,nc]</code>; each row contains at most <code>degree+1</code>
+nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -361,14 +336,14 @@ R_{ijk,\alpha}
               contiguous
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:,:)</td>
+            <td><strong>Xt</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~37"></span>
+              <span class="anchor" id="variable-knot~35"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -376,44 +351,14 @@ R_{ijk,\alpha}
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
+            <td><strong>knot</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~37"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot3~18"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot3</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-degree~44"></span>
+              <span class="anchor" id="variable-degree~50"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -421,14 +366,14 @@ R_{ijk,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(3)</td>
+            <td><strong>degree</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~42"></span>
+              <span class="anchor" id="variable-nc~56"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -436,14 +381,14 @@ R_{ijk,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(3)</td>
+            <td><strong>nc</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~19"></span>
+              <span class="anchor" id="variable-ng~14"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -451,7 +396,7 @@ R_{ijk,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>ng</strong>(3)</td>
+            <td><strong>ng</strong></td>
             <td>
                 
             </td>
@@ -466,14 +411,14 @@ R_{ijk,\alpha}
               allocatable
             </td>
             <td>::</td>
-            <td><strong>dTgc</strong>(:,:,:)</td>
+            <td><strong>dTgc</strong>(:,:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~39"></span>
+              <span class="anchor" id="variable-tgc~35"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -488,15 +433,15 @@ R_{ijk,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~30"></span>
+              <span class="anchor" id="variable-wrap_parameters~28"></span>
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
+              <td>optional</td>            <td>
+              
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
+            <td><strong>wrap_parameters</strong></td>
             <td>
                 
             </td>
@@ -509,11 +454,14 @@ R_{ijk,\alpha}
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_3d_scalar"></span> <h3>private pure subroutine compute_dTgc_nurbs_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, Wc, dTgc, Tgc, elem, wrap_parameters)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_1d_scalar"></span> <h3>private pure subroutine compute_dTgc_nurbs_1d_scalar(Xt, knot, degree, nc, Wc, dTgc, Tgc, elem, wrap_parameters)  
 </h3></div>
     <div class="card-body">
-        <p>Positional adapter for the exported rational gradient overload.
-Local weights normalize the supplied list; global weights normalize full support.</p>
+        <p>Evaluate rational curve basis values and first derivatives at one parameter.</p>
+<p>Without <code>elem</code>, dense outputs of length <code>nc</code> are returned. With <code>elem</code>,
+output order follows that one-based control-index list and <code>Wc</code> may be
+either the full global weight vector or an element-local vector of the
+same length as <code>elem</code>.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -531,19 +479,19 @@ Local weights normalize the supplied list; global weights normalize full support
               <span class="anchor" id="variable-xt~64"></span>
               real(kind=rk),
             </td>
-<td>intent(in),</td>
+<td>intent(in)</td>
               <td></td>            <td>
-              contiguous
+              
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:)</td>
+            <td><strong>Xt</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~36"></span>
+              <span class="anchor" id="variable-knot~34"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -551,44 +499,14 @@ Local weights normalize the supplied list; global weights normalize full support
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
+            <td><strong>knot</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~36"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot3~17"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot3</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-degree~43"></span>
+              <span class="anchor" id="variable-degree~49"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -596,14 +514,14 @@ Local weights normalize the supplied list; global weights normalize full support
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(3)</td>
+            <td><strong>degree</strong></td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~41"></span>
+              <span class="anchor" id="variable-nc~55"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -611,7 +529,7 @@ Local weights normalize the supplied list; global weights normalize full support
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(3)</td>
+            <td><strong>nc</strong></td>
             <td>
                 
             </td>
@@ -641,14 +559,14 @@ Local weights normalize the supplied list; global weights normalize full support
               allocatable
             </td>
             <td>::</td>
-            <td><strong>dTgc</strong>(:,:)</td>
+            <td><strong>dTgc</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~38"></span>
+              <span class="anchor" id="variable-tgc~34"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -663,7 +581,154 @@ Local weights normalize the supplied list; global weights normalize full support
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~26"></span>
+              <span class="anchor" id="variable-elem~24"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>elem</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wrap_parameters~27"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>wrap_parameters</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+    </div>
+  </div>
+
+            <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_1d_scalar"></span> <h3>private pure subroutine compute_dTgc_bspline_1d_scalar(Xt, knot, degree, nc, dTgc, Tgc, elem, wrap_parameters)  
+</h3></div>
+    <div class="card-body">
+        <p>Evaluate polynomial curve basis values and first derivatives at one parameter.</p>
+<p>Without <code>elem</code>, outputs use global basis order and length <code>nc</code>. With
+<code>elem</code>, they use the supplied one-based control-index order and have
+length <code>size(elem)</code>; inactive or invalid listed indices remain zero.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-xt~66"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>Xt</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot~36"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~51"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>degree</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-nc~57"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>nc</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-dtgc~24"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>dTgc</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-tgc~36"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>Tgc</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-elem~25"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -682,185 +747,11 @@ Local weights normalize the supplied list; global weights normalize full support
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-    </tbody>
-  </table>
-
-
-    </div>
-  </div>
-
-            <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_3d_scalar"></span> <h3>private pure subroutine compute_dTgc_bspline_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, dTgc, Tgc, elem, wrap_parameters)  
-</h3></div>
-    <div class="card-body">
-        <p>Positional adapter for the exported polynomial gradient overload.</p>
-
-  <h4>Arguments</h4>
-      <table class="table table-striped varlist">
-    <thead>
-      <tr>
-        <th scope="col">Type</th>
-<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
-        <th scope="col"></th>
-        <th scope="col">Name</th>
-        <th scope="col"></th>
-    </thead>
-    <tbody>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-xt~66"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>Xt</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot1~38"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot2~38"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot3~19"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot3</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-degree~45"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>degree</strong>(3)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-nc~43"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>nc</strong>(3)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-dtgc~24"></span>
-              real(kind=rk),
-            </td>
-<td>intent(out),</td>
-              <td></td>            <td>
-              allocatable
-            </td>
-            <td>::</td>
-            <td><strong>dTgc</strong>(:,:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-tgc~40"></span>
-              real(kind=rk),
-            </td>
-<td>intent(out),</td>
-              <td></td>            <td>
-              allocatable
-            </td>
-            <td>::</td>
-            <td><strong>Tgc</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-elem~27"></span>
-              integer,
-            </td>
-<td>intent(in),</td>
               <td>optional</td>            <td>
               
             </td>
             <td>::</td>
-            <td><strong>elem</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-wrap_parameters~31"></span>
-              logical,
-            </td>
-<td>intent(in),</td>
-              <td>optional,</td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>wrap_parameters</strong>(:)</td>
+            <td><strong>wrap_parameters</strong></td>
             <td>
                 
             </td>
