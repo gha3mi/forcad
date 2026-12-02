@@ -39,22 +39,32 @@ jobs:
         with:
           environments: ${{ matrix.compiler }}
 
-      - name: Test debug and release
-        run: |
-          pixi run -e "$COMPILER" fpm test --profile debug
-          pixi run -e "$COMPILER" fpm test --profile release
+      - name: Test release
+        run: pixi run -e "$COMPILER" fpm test --profile release
 
-      - name: Capture Studio Home, Chess and Head
+      - name: Check Studio screenshots and missing-project handling
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          studio() { pixi run -e "$COMPILER" fpm run --profile release -- --size 1180 740 "$@"; }
+          executable=$(find build -path '*/app/forcad-studio' -o -path '*/app/forcad-studio.exe')
+          test -x "$executable"
+          studio() { pixi run -e "$COMPILER" "$executable" --size 1180 740 "$@"; }
+
           studio --screenshot build/ci-home.png
           studio --sample chess --view top --viewport-only --screenshot build/ci-chess.png
           studio example/studio/chess.fcad example/studio/head.fcad --screenshot build/ci-head.png
-          test -s build/ci-home.png && test -s build/ci-chess.png && test -s build/ci-head.png
-          if studio build/missing.fcad --screenshot build/ci-missing.png; then exit 1; fi
+          test -s build/ci-home.png
+          test -s build/ci-chess.png
+          test -s build/ci-head.png
+
+          status=0
+          studio build/missing.fcad --screenshot build/ci-missing.png >build/ci-missing.log 2>&1 || status=$?
+          test "$status" -eq 1
+          grep -Fq 'Could not read the selected project file' build/ci-missing.log
           test ! -e build/ci-missing.png
+
+      - name: Test debug
+        run: pixi run -e "$COMPILER" fpm test --profile debug
 
   doc_ford:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
