@@ -46,7 +46,7 @@ flang.linux.flags = "-O0 -g"
 flang.macos.flags = "-O0 -g"
 flang.windows.flags = "-O0 -g"
 
-nvfortran.linux.flags = "-O0 -g"
+nvfortran.linux.flags = "-O0 -g -Kieee"
 
 windows.build.link = ["advapi32", "bcrypt"]
 
@@ -64,7 +64,7 @@ flang.linux.link-time-flags = "-fuse-ld=lld"
 flang.macos.flags = "-O3"
 flang.windows.flags = "-O3"
 
-nvfortran.linux.flags = "-O3"
+nvfortran.linux.flags = "-O3 -Kieee"
 
 windows.build.link = ["advapi32", "bcrypt"]
 

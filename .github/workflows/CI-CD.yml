@@ -23,6 +23,7 @@ jobs:
           - {os: ubuntu-latest, compiler: gnu}
           - {os: ubuntu-latest, compiler: intel}
           - {os: ubuntu-latest, compiler: flang}
+          - {os: ubuntu-latest, compiler: nvhpc}
           - {os: macos-latest, compiler: gnu}
           - {os: macos-15-intel, compiler: gnu}
           - {os: windows-latest, compiler: intel}
@@ -35,6 +36,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+      - name: Install NVIDIA HPC SDK
+        if: matrix.compiler == 'nvhpc'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          repo=https://developer.download.nvidia.com/hpc-sdk/ngbeta/ubuntu
+          keyring=/usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg
+          curl -fsSL "$repo/DEB-GPG-KEY-NVIDIA-HPC-SDK" | sudo gpg --dearmor -o "$keyring"
+          echo "deb [signed-by=$keyring] $repo/amd64 /" | sudo tee /etc/apt/sources.list.d/nvhpc.list
+          sudo apt-get update -y
+          sudo apt-get install -y nvhpc-26-11ng-beta
+          echo "/opt/nvidia/hpc_sdk/Linux_x86_64/26.11ng-beta/compilers/bin" >> "$GITHUB_PATH"
+
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           environments: ${{ matrix.compiler }}

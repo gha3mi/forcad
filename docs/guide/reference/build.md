@@ -6,7 +6,7 @@ Use a Pixi compiler environment to build the Fortran library, run the tests, or 
 
 Install [Pixi](https://pixi.sh/) on all platforms.
 
-- **Linux x86-64** — Pixi supplies the build tools.
+- **Linux x86-64** — Pixi supplies the GNU, Intel and LLVM toolchains. For NVIDIA, install the [26.11ng-beta HPC SDK](https://developer.nvidia.com/hpc-sdk/releases/ngbeta) and put its `compilers/bin` directory on your `PATH` before running Pixi.
 - **macOS** — Install the Xcode Command Line Tools with `xcode-select --install` to provide the macOS SDK.
 - **Windows x64** — Install Visual Studio Build Tools with **Desktop development with C++**, including the Windows SDK. Pixi activates these tools for both Intel and Flang.
 
@@ -23,17 +23,18 @@ Run the Pixi commands below from this folder. The first build fetches the depend
 
 ## Supported compilers
 
-CI builds and tests the debug and release profiles on each listed platform. Versions are taken from [pixi.lock](https://github.com/gha3mi/forcad/blob/v1.0.0/pixi.lock).
+CI runs the debug and release tests and checks Studio on the platforms below. The GNU, Intel and LLVM versions are pinned in [pixi.lock](https://github.com/gha3mi/forcad/blob/v1.0.0/pixi.lock). The NVIDIA toolchain comes from the HPC SDK.
 
-| Fortran compiler | Locked version | Pixi environment | Supported platforms |
+| Fortran compiler | Version | Pixi environment | Supported platforms |
 | --- | --- | --- | --- |
 | GNU Fortran (`gfortran`) | 16.2.0 | `gnu` | Linux x86-64, macOS Intel and Apple silicon |
 | Intel Fortran (`ifx`) | 2026.2.1 | `intel` | Linux x86-64, Windows x64 |
 | LLVM Flang (`flang`) | 23.1.6 | `flang` | Linux x86-64, Windows x64 |
+| NVIDIA Fortran (`nvfortran`) | 26.11ng-beta | `nvhpc` | Linux x86-64 |
 
 On macOS, GNU Fortran builds the Fortran code and Clang++ builds the Qt bindings against libc++.
 
-For a manually installed NVIDIA HPC SDK on Linux, `fpm.toml` also provides `nvfortran` flags. This configuration is outside the Pixi and CI matrix.
+On Linux, `nvhpc` selects `nvfortran`, `nvc` and `nvc++` from the installed SDK. Both Fortran profiles use `-Kieee` to preserve subnormal values and IEEE floating-point behavior.
 
 ## Build and run
 
