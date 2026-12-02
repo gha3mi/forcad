@@ -1,0 +1,351 @@
+<!-- -*- mode: jinja2 -*- -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>revolve &ndash; ForCAD</title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
+      </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
+    <h1>revolve
+      <small>Interface</small>
+      
+    </h1>
+      <div class="container p-2 mb-4 bg-light border rounded-3">
+    <div class="row align-items-center justify-content-between" id="info-bar">
+      <div class="col">
+        <ul class="list-inline" style="margin-bottom:0px;display:inline">
+
+            <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
+              <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
+                 title="<p> 0.1% of total for procedures.</p>Including implementation: 59 statements,  1.0% of total for procedures.">4 statements</a>
+            </li>
+
+        </ul>
+      </div>
+      <div class="col">
+        <nav aria-label="breadcrumb">
+          <ol class="breadcrumb justify-content-end mb-0">
+                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_construction.html'>forcad_nurbs_construction</a></li>
+            <li class="breadcrumb-item active" aria-current="page">revolve</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+  <script>
+    // Enable Bootstrap tooltips
+    (function () {
+      const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]')
+      const tooltipList = [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl))
+    })();
+  </script>
+
+  </div>
+
+  <div class="row">
+    <div class="col-md-3 hidden-xs hidden-sm visible-md visible-lg">
+        <div id="sidebar">
+      <h3>Contents</h3>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#modprocs-0"
+         aria-expanded="false" aria-controls="modprocs-0">
+         <h4 class="card-header bg-primary text-white">Module Procedures</h4>
+      </a>
+      <div id="modprocs-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../interface/revolve.html#proc-revolve_curve">revolve_curve</a>
+            <a class="list-group-item" href="../interface/revolve.html#proc-revolve_surface">revolve_surface</a>
+        </div>
+      </div>
+    </div>
+
+  
+
+
+  </div>
+
+    </div>
+
+    <div class="col-md-9" id='text'>
+      <h2>public interface revolve</h2>
+      <p>Construct an exact rational revolution of a curve or surface.</p>
+<p>Curve input returns a surface and surface input returns a volume. The
+output adds a quadratic rational direction whose control count and knot
+multiplicities depend only on the number of at-most-quarter-circle arcs.</p>
+<br>
+
+
+        <h2>Module Procedures</h2>
+            <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-revolve_curve"></span> <h3>private pure function revolve_curve(curve, axis_point, axis_direction, angle) result(surface)  
+</h3></div>
+    <div class="card-body">
+        <p>Revolve a NURBS curve exactly into a rational quadratic-arc surface.
+The angle is signed and measured in radians. The axis is defined by a
+three-dimensional point and any finite nonzero direction vector.
+Every arc spans at most <script type="math/tex">\pi/2</script>; its middle-layer weight is multiplied
+by <script type="math/tex">\cos(\Delta\theta/2)</script>. The source parameter is direction 1 and the
+revolution parameter is direction 2.</p>
+<p>For an arc of signed angle <script type="math/tex">\Delta\theta</script>, endpoint layers use the
+original section weight <script type="math/tex">w_i</script>, while the tangent-intersection layer
+uses <script type="math/tex">w_i\cos(\Delta\theta/2)</script>. This is the exact projective conic
+construction, not a polynomial approximation. One- and two-coordinate
+source controls are embedded in three dimensions by appending zeros.</p>
+<p>See Piegl and Tiller, <em>The NURBS Book</em>, 2nd ed., Section 8.4.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-curve~2"></span>
+              type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>curve</strong></td>
+            <td>
+                <p>Valid source curve with at most three coordinate components.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-axis_point"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>axis_point</strong>(:)</td>
+            <td>
+                <p>Point on the axis, shape <code>[3]</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-axis_direction"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>axis_direction</strong>(:)</td>
+            <td>
+                <p>Finite nonzero axis direction, shape <code>[3]</code>; it need not be normalized.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-angle"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>angle</strong></td>
+            <td>
+                <p>Nonzero signed revolution angle in radians.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>)</small>
+    </h4>
+    
+
+    </div>
+  </div>
+
+            <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-revolve_surface"></span> <h3>private pure function revolve_surface(surface, axis_point, axis_direction, angle) result(volume)  
+</h3></div>
+    <div class="card-body">
+        <p>Revolve a NURBS surface exactly into a rational quadratic-arc volume.
+The angle is signed and measured in radians. The axis is defined by a
+three-dimensional point and any finite nonzero direction vector.
+Source directions 1 and 2 are retained; the revolution parameter becomes
+direction 3. Every rational arc spans at most <script type="math/tex">\pi/2</script>. One- and
+two-coordinate source controls are embedded in three dimensions by
+appending zeros.</p>
+<p>See Piegl and Tiller, <em>The NURBS Book</em>, 2nd ed., Section 8.4.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-surface~4"></span>
+              type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>surface</strong></td>
+            <td>
+                <p>Valid source surface with at most three coordinate components.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-axis_point~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>axis_point</strong>(:)</td>
+            <td>
+                <p>Point on the axis, shape <code>[3]</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-axis_direction~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>axis_direction</strong>(:)</td>
+            <td>
+                <p>Finite nonzero axis direction, shape <code>[3]</code>; it need not be normalized.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-angle~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>angle</strong></td>
+            <td>
+                <p>Nonzero signed revolution angle in radians.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>)</small>
+    </h4>
+    
+
+    </div>
+  </div>
+
+</div>
+  </div>
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
+</html>

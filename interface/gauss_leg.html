@@ -1,85 +1,54 @@
 <!-- -*- mode: jinja2 -*- -->
 
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-      <meta name="description" content="">
-    <meta name="author" content="Seyed Ali Ghasemi" >
-    <link rel="icon" href="../favicon.png">
-
-    <title>gauss_leg &ndash; ForCAD</title>
-
-    <!-- Bootstrap -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>gauss_leg &ndash; ForCAD</title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
           integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
             integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-    <!-- Font Awesome -->
-    <link href="../css/fontawesome.min.css" rel="stylesheet">
-    <link href="../css/brands.min.css" rel="stylesheet">
-    <link href="../css/regular.min.css" rel="stylesheet">
-    <link href="../css/solid.min.css" rel="stylesheet">
-    <link href="../css/v4-font-face.min.css" rel="stylesheet">
-    <link href="../css/v4-shims.min.css" rel="stylesheet">
-    <!-- MathJax -->
-    <script type="text/x-mathjax-config">
-      MathJax.Hub.Config({
-        TeX: { equationNumbers: { autoNumber: "AMS" } }
-      });
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
             integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
-    <!-- Other scripts and stylesheets -->
-    <link href="../css/local.css" rel="stylesheet">
-    <link href="../css/pygments.css" rel="stylesheet">
-    <script src="../js/svg-pan-zoom.min.js"></script>
-  </head>
-
-  <body>
-
-    <!-- Fixed navbar -->
-    <div class="container-fluid mb-sm-4 mb-xl-2">
-      <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
-        <div class="container">
-          <a class="navbar-brand" href="../index.html">ForCAD </a>
-          <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar"
-                  aria-expanded="false" aria-controls="navbar" aria-label="Toggle navigation">
-                  <span class="navbar-toggler-icon">
-          </button>
-
-          <div id="navbar" class="navbar-collapse collapse">
-            <ul class="navbar-nav">
-                  <li class="nav-item">
-                    <a class="nav-link" href="../lists/files.html">Source Files</a>
-                  </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/modules.html">Modules</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/procedures.html">Procedures</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/types.html">Derived Types</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/programs.html">Programs</a>
-                </li>
-            </ul>
-              <div class="d-flex align-items-end flex-grow-1">
-                <form action="../search.html" role="search" class="ms-auto">
-                  <input type="text" class="form-control" aria-label="Search" placeholder="Search" name="q" id="tipue_search_input" autocomplete="off" required>
-                </form>
-              </div>
-          </div><!--/.nav-collapse -->
-        </div>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
       </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </div>
-
-    <div class="container">
-  <div class="row">
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
     <h1>gauss_leg
       <small>Interface</small>
       
@@ -88,23 +57,17 @@
     <div class="row align-items-center justify-content-between" id="info-bar">
       <div class="col">
         <ul class="list-inline" style="margin-bottom:0px;display:inline">
-            <li class="list-inline-item" id="meta-license"><i class="fa fa-legal"></i> BSD 3-Clause</li>
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 0.1% of total for procedures.</p>Including implementation: 38 statements,  0.4% of total for procedures.">5 statements</a>
+                 title="<p> 0.1% of total for procedures.</p>Including implementation: 60 statements,  1.0% of total for procedures.">5 statements</a>
             </li>
 
-            <li class="list-inline-item" id="source-file">
-              <i class="fa fa-code"></i>
-              <a href="../src/forcad_utils.F90"> Source File</a>
-            </li>
         </ul>
       </div>
       <div class="col">
         <nav aria-label="breadcrumb">
           <ol class="breadcrumb justify-content-end mb-0">
-                <li class="breadcrumb-item"><a href='../sourcefile/forcad_utils.f90.html'>forcad_utils.F90</a></li>
                 <li class="breadcrumb-item"><a href='../module/forcad_utils.html'>forcad_utils</a></li>
             <li class="breadcrumb-item active" aria-current="page">gauss_leg</li>
           </ol>
@@ -151,9 +114,10 @@
       </a>
       <div id="modprocs-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../interface/gauss_leg.html#moduleprocedure-gauss_legendre_1d">gauss_legendre_1D</a>
-            <a class="list-group-item" href="../interface/gauss_leg.html#moduleprocedure-gauss_legendre_2d">gauss_legendre_2D</a>
-            <a class="list-group-item" href="../interface/gauss_leg.html#moduleprocedure-gauss_legendre_3d">gauss_legendre_3D</a>
+            <a class="list-group-item" href="../interface/gauss_leg.html#proc-gauss_legendre_1d">gauss_legendre_1D</a>
+            <a class="list-group-item" href="../interface/gauss_leg.html#proc-gauss_legendre_2d">gauss_legendre_2D</a>
+            <a class="list-group-item" href="../interface/gauss_leg.html#proc-gauss_legendre_3d">gauss_legendre_3D</a>
+            <a class="list-group-item" href="../interface/gauss_leg.html#proc-gauss_legendre_tensor">gauss_legendre_tensor</a>
         </div>
       </div>
     </div>
@@ -167,663 +131,29 @@
 
     <div class="col-md-9" id='text'>
       <h2>public interface gauss_leg</h2>
-      
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">Calls</h3>
-          </div>
-          <div class="card-body">
-            <div class="depgraph"><?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: interface~~gauss_leg~~CallsGraph Pages: 1 -->
-<svg id="interfacegauss_legCallsGraph" width="546pt" height="200pt"
- viewBox="0.00 0.00 546.00 200.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="interface~~gauss_leg~~CallsGraph" class="graph" transform="scale(1 1) rotate(0) translate(4 196.27)">
-<title>interface~~gauss_leg~~CallsGraph</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-196.27 542.08,-196.27 542.08,4 -4,4"/>
-<!-- interface~gauss_leg -->
-<g id="interface~~gauss_leg~~CallsGraph_node1" class="node">
-<title>interface~gauss_leg</title>
-<polygon fill="none" stroke="black" points="64.02,-150.27 0,-150.27 0,-126 64.02,-126 64.02,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="32.01" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50">gauss_leg</text>
-</g>
-<!-- proc~gauss_legendre_1d -->
-<g id="interface~~gauss_leg~~CallsGraph_node2" class="node">
-<title>proc~gauss_legendre_1d</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node2"><a xlink:href="../proc/gauss_legendre_1d.html" xlink:title="gauss_legendre_1D">
-<polygon fill="#d9534f" stroke="#d9534f" points="215.04,-192.27 100.02,-192.27 100.02,-168 215.04,-168 215.04,-192.27"/>
-<text xml:space="preserve" text-anchor="middle" x="157.53" y="-176.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">gauss_legendre_1D</text>
-</a>
-</g>
-</g>
-<!-- interface~gauss_leg&#45;&gt;proc~gauss_legendre_1d -->
-<g id="interface~~gauss_leg~~CallsGraph_edge1" class="edge">
-<title>interface~gauss_leg&#45;&gt;proc~gauss_legendre_1d</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M64.5,-148.84C77.96,-153.42 93.96,-158.86 108.82,-163.91"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="107.36,-167.11 117.96,-167.02 109.62,-160.49 107.36,-167.11"/>
-</g>
-<!-- proc~gauss_legendre_2d -->
-<g id="interface~~gauss_leg~~CallsGraph_node3" class="node">
-<title>proc~gauss_legendre_2d</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node3"><a xlink:href="../proc/gauss_legendre_2d.html" xlink:title="gauss_legendre_2D">
-<polygon fill="#d9534f" stroke="#d9534f" points="215.04,-108.27 100.02,-108.27 100.02,-84 215.04,-84 215.04,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="157.53" y="-92.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">gauss_legendre_2D</text>
-</a>
-</g>
-</g>
-<!-- interface~gauss_leg&#45;&gt;proc~gauss_legendre_2d -->
-<g id="interface~~gauss_leg~~CallsGraph_edge2" class="edge">
-<title>interface~gauss_leg&#45;&gt;proc~gauss_legendre_2d</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M64.5,-127.43C77.96,-122.85 93.96,-117.41 108.82,-112.36"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="109.62,-115.78 117.96,-109.25 107.36,-109.16 109.62,-115.78"/>
-</g>
-<!-- proc~gauss_legendre_3d -->
-<g id="interface~~gauss_leg~~CallsGraph_node4" class="node">
-<title>proc~gauss_legendre_3d</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node4"><a xlink:href="../proc/gauss_legendre_3d.html" xlink:title="gauss_legendre_3D">
-<polygon fill="#d9534f" stroke="#d9534f" points="215.04,-150.27 100.02,-150.27 100.02,-126 215.04,-126 215.04,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="157.53" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">gauss_legendre_3D</text>
-</a>
-</g>
-</g>
-<!-- interface~gauss_leg&#45;&gt;proc~gauss_legendre_3d -->
-<g id="interface~~gauss_leg~~CallsGraph_edge3" class="edge">
-<title>interface~gauss_leg&#45;&gt;proc~gauss_legendre_3d</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M64.5,-138.13C71.87,-138.13 80.01,-138.13 88.3,-138.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="88.13,-141.64 98.13,-138.14 88.13,-134.64 88.13,-141.64"/>
-</g>
-<!-- proc~gauss_legendre -->
-<g id="interface~~gauss_leg~~CallsGraph_node7" class="node">
-<title>proc~gauss_legendre</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node7"><a xlink:href="../proc/gauss_legendre.html" xlink:title="gauss_legendre">
-<polygon fill="#d9534f" stroke="#d9534f" points="345.81,-192.27 251.04,-192.27 251.04,-168 345.81,-168 345.81,-192.27"/>
-<text xml:space="preserve" text-anchor="middle" x="298.42" y="-176.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">gauss_legendre</text>
-</a>
-</g>
-</g>
-<!-- proc~gauss_legendre_1d&#45;&gt;proc~gauss_legendre -->
-<g id="interface~~gauss_leg~~CallsGraph_edge4" class="edge">
-<title>proc~gauss_legendre_1d&#45;&gt;proc~gauss_legendre</title>
-<path fill="none" stroke="#ff0000" d="M215.42,-180.13C223.28,-180.13 231.35,-180.13 239.23,-180.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="239.06,-183.64 249.06,-180.14 239.06,-176.64 239.06,-183.64"/>
-</g>
-<!-- interface~kron -->
-<g id="interface~~gauss_leg~~CallsGraph_node5" class="node">
-<title>interface~kron</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node5"><a xlink:href="../interface/kron.html" xlink:title="kron">
-<polygon fill="#a7506f" stroke="#a7506f" points="325.42,-108.27 271.42,-108.27 271.42,-84 325.42,-84 325.42,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="298.42" y="-92.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron</text>
-</a>
-</g>
-</g>
-<!-- proc~gauss_legendre_2d&#45;&gt;interface~kron -->
-<g id="interface~~gauss_leg~~CallsGraph_edge5" class="edge">
-<title>proc~gauss_legendre_2d&#45;&gt;interface~kron</title>
-<path fill="none" stroke="#00ff00" d="M215.42,-96.13C230.37,-96.13 246.13,-96.13 259.79,-96.13"/>
-<polygon fill="#00ff00" stroke="#00ff00" points="259.66,-99.64 269.66,-96.14 259.66,-92.64 259.66,-99.64"/>
-</g>
-<!-- interface~ndgrid -->
-<g id="interface~~gauss_leg~~CallsGraph_node6" class="node">
-<title>interface~ndgrid</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node6"><a xlink:href="../interface/ndgrid.html" xlink:title="ndgrid">
-<polygon fill="#a7506f" stroke="#a7506f" points="325.42,-150.27 271.42,-150.27 271.42,-126 325.42,-126 325.42,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="298.42" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">ndgrid</text>
-</a>
-</g>
-</g>
-<!-- proc~gauss_legendre_2d&#45;&gt;interface~ndgrid -->
-<g id="interface~~gauss_leg~~CallsGraph_edge6" class="edge">
-<title>proc~gauss_legendre_2d&#45;&gt;interface~ndgrid</title>
-<path fill="none" stroke="#00ff00" d="M200.2,-108.74C219.26,-114.5 241.66,-121.27 260.15,-126.86"/>
-<polygon fill="#00ff00" stroke="#00ff00" points="259.06,-130.19 269.65,-129.74 261.09,-123.49 259.06,-130.19"/>
-</g>
-<!-- proc~gauss_legendre_2d&#45;&gt;proc~gauss_legendre -->
-<g id="interface~~gauss_leg~~CallsGraph_edge7" class="edge">
-<title>proc~gauss_legendre_2d&#45;&gt;proc~gauss_legendre</title>
-<path fill="none" stroke="#00ff00" d="M199.9,-108.69C205.21,-111.1 210.4,-113.9 215.04,-117.13 235.21,-131.2 231.37,-144.38 251.04,-159.13 252.37,-160.13 253.75,-161.09 255.17,-162.02"/>
-<polygon fill="#00ff00" stroke="#00ff00" points="253.23,-164.94 263.64,-166.9 256.72,-158.87 253.23,-164.94"/>
-</g>
-<!-- proc~gauss_legendre_3d&#45;&gt;interface~kron -->
-<g id="interface~~gauss_leg~~CallsGraph_edge8" class="edge">
-<title>proc~gauss_legendre_3d&#45;&gt;interface~kron</title>
-<path fill="none" stroke="#0000ff" d="M200.2,-125.53C219.26,-119.77 241.66,-113 260.15,-107.41"/>
-<polygon fill="#0000ff" stroke="#0000ff" points="261.09,-110.78 269.65,-104.53 259.06,-104.08 261.09,-110.78"/>
-</g>
-<!-- proc~gauss_legendre_3d&#45;&gt;interface~ndgrid -->
-<g id="interface~~gauss_leg~~CallsGraph_edge9" class="edge">
-<title>proc~gauss_legendre_3d&#45;&gt;interface~ndgrid</title>
-<path fill="none" stroke="#0000ff" d="M215.42,-138.13C230.37,-138.13 246.13,-138.13 259.79,-138.13"/>
-<polygon fill="#0000ff" stroke="#0000ff" points="259.66,-141.64 269.66,-138.14 259.66,-134.64 259.66,-141.64"/>
-</g>
-<!-- proc~gauss_legendre_3d&#45;&gt;proc~gauss_legendre -->
-<g id="interface~~gauss_leg~~CallsGraph_edge10" class="edge">
-<title>proc~gauss_legendre_3d&#45;&gt;proc~gauss_legendre</title>
-<path fill="none" stroke="#0000ff" d="M200.2,-150.74C214.21,-154.97 230.03,-159.75 244.77,-164.21"/>
-<polygon fill="#0000ff" stroke="#0000ff" points="243.75,-167.56 254.33,-167.1 245.77,-160.86 243.75,-167.56"/>
-</g>
-<!-- proc~kron3 -->
-<g id="interface~~gauss_leg~~CallsGraph_node8" class="node">
-<title>proc~kron3</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node8"><a xlink:href="../proc/kron3.html" xlink:title="kron3">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="441.94,-24.27 387.94,-24.27 387.94,0 441.94,0 441.94,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="414.94" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron3</text>
-</a>
-</g>
-</g>
-<!-- interface~kron&#45;&gt;proc~kron3 -->
-<g id="interface~~gauss_leg~~CallsGraph_edge11" class="edge">
-<title>interface~kron&#45;&gt;proc~kron3</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M314.96,-83.71C331.33,-70.74 358,-49.98 381.81,-33.13 382.82,-32.42 383.85,-31.7 384.89,-30.98"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="386.82,-33.9 393.16,-25.41 382.91,-28.09 386.82,-33.9"/>
-</g>
-<!-- proc~kron_t1_t1 -->
-<g id="interface~~gauss_leg~~CallsGraph_node9" class="node">
-<title>proc~kron_t1_t1</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node9"><a xlink:href="../proc/kron_t1_t1.html" xlink:title="kron_t1_t1">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="448.08,-108.27 381.81,-108.27 381.81,-84 448.08,-84 448.08,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="414.94" y="-92.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron_t1_t1</text>
-</a>
-</g>
-</g>
-<!-- interface~kron&#45;&gt;proc~kron_t1_t1 -->
-<g id="interface~~gauss_leg~~CallsGraph_edge12" class="edge">
-<title>interface~kron&#45;&gt;proc~kron_t1_t1</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M325.7,-96.13C338.96,-96.13 355.39,-96.13 370.47,-96.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="370.15,-99.64 380.15,-96.14 370.15,-92.64 370.15,-99.64"/>
-</g>
-<!-- proc~kron_t1_t2 -->
-<g id="interface~~gauss_leg~~CallsGraph_node10" class="node">
-<title>proc~kron_t1_t2</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node10"><a xlink:href="../proc/kron_t1_t2.html" xlink:title="kron_t1_t2">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="448.08,-66.27 381.81,-66.27 381.81,-42 448.08,-42 448.08,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="414.94" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron_t1_t2</text>
-</a>
-</g>
-</g>
-<!-- interface~kron&#45;&gt;proc~kron_t1_t2 -->
-<g id="interface~~gauss_leg~~CallsGraph_edge13" class="edge">
-<title>interface~kron&#45;&gt;proc~kron_t1_t2</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M325.7,-86.5C339.09,-81.59 355.72,-75.49 370.91,-69.92"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="372.06,-73.23 380.24,-66.5 369.65,-66.65 372.06,-73.23"/>
-</g>
-<!-- proc~ndgrid2 -->
-<g id="interface~~gauss_leg~~CallsGraph_node11" class="node">
-<title>proc~ndgrid2</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node11"><a xlink:href="../proc/ndgrid2.html" xlink:title="ndgrid2">
-<polygon fill="#d9534f" stroke="#d9534f" points="441.94,-150.27 387.94,-150.27 387.94,-126 441.94,-126 441.94,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="414.94" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">ndgrid2</text>
-</a>
-</g>
-</g>
-<!-- interface~ndgrid&#45;&gt;proc~ndgrid2 -->
-<g id="interface~~gauss_leg~~CallsGraph_edge14" class="edge">
-<title>interface~ndgrid&#45;&gt;proc~ndgrid2</title>
-<path fill="none" stroke="#00ff00" stroke-dasharray="5,2" d="M325.7,-138.13C340.83,-138.13 360.09,-138.13 376.75,-138.13"/>
-<polygon fill="#00ff00" stroke="#00ff00" points="376.28,-141.64 386.28,-138.14 376.28,-134.64 376.28,-141.64"/>
-</g>
-<!-- proc~ndgrid3 -->
-<g id="interface~~gauss_leg~~CallsGraph_node12" class="node">
-<title>proc~ndgrid3</title>
-<g id="a_interface~~gauss_leg~~CallsGraph_node12"><a xlink:href="../proc/ndgrid3.html" xlink:title="ndgrid3">
-<polygon fill="#d9534f" stroke="#d9534f" points="441.94,-192.27 387.94,-192.27 387.94,-168 441.94,-168 441.94,-192.27"/>
-<text xml:space="preserve" text-anchor="middle" x="414.94" y="-176.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">ndgrid3</text>
-</a>
-</g>
-</g>
-<!-- interface~ndgrid&#45;&gt;proc~ndgrid3 -->
-<g id="interface~~gauss_leg~~CallsGraph_edge15" class="edge">
-<title>interface~ndgrid&#45;&gt;proc~ndgrid3</title>
-<path fill="none" stroke="#00ff00" stroke-dasharray="5,2" d="M325.7,-147.77C340.97,-153.37 360.46,-160.52 377.23,-166.67"/>
-<polygon fill="#00ff00" stroke="#00ff00" points="375.78,-169.87 386.37,-170.02 378.19,-163.29 375.78,-169.87"/>
-</g>
-<!-- local -->
-<g id="interface~~gauss_leg~~CallsGraph_node13" class="node">
-<title>local</title>
-<polygon fill="#777777" stroke="#777777" points="538.08,-171.27 484.08,-171.27 484.08,-147 538.08,-147 538.08,-171.27"/>
-<text xml:space="preserve" text-anchor="middle" x="511.08" y="-155.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">local</text>
-</g>
-<!-- proc~ndgrid2&#45;&gt;local -->
-<g id="interface~~gauss_leg~~CallsGraph_edge16" class="edge">
-<title>proc~ndgrid2&#45;&gt;local</title>
-<path fill="none" stroke="#0066ff" d="M442.42,-144.04C451.82,-146.14 462.59,-148.54 472.73,-150.8"/>
-<polygon fill="#0066ff" stroke="#0066ff" points="471.81,-154.18 482.33,-152.94 473.33,-147.35 471.81,-154.18"/>
-</g>
-<!-- proc~ndgrid3&#45;&gt;local -->
-<g id="interface~~gauss_leg~~CallsGraph_edge17" class="edge">
-<title>proc~ndgrid3&#45;&gt;local</title>
-<path fill="none" stroke="#cc00ff" d="M442.42,-174.23C451.82,-172.13 462.59,-169.73 472.73,-167.47"/>
-<polygon fill="#cc00ff" stroke="#cc00ff" points="473.33,-170.92 482.33,-165.33 471.81,-164.09 473.33,-170.92"/>
-</g>
-</g>
-</svg>
-</div>          <div>
-            <a type="button" class="graph-help" data-bs-toggle="modal" href="#CallsGraph-help-text">Help</a>
-          </div>
-          <div class="modal fade" id="CallsGraph-help-text" tabindex="-1" role="dialog">
-            <div class="modal-dialog modal-lg" role="document">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h4 class="modal-title" id="-graph-help-label">Graph Key</h4>
-                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-<p>Nodes of different colours represent the following: </p>
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: Graph Key Pages: 1 -->
-<svg width="641pt" height="28pt"
- viewBox="0.00 0.00 641.00 28.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(0.873868 0.873868) rotate(0) translate(4 28.27)">
-<title>Graph Key</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-28.27 729.52,-28.27 729.52,4 -4,4"/>
-<!-- Subroutine -->
-<g id="node1" class="node">
-<title>Subroutine</title>
-<polygon fill="#d9534f" stroke="#d9534f" points="69.27,-24.27 0,-24.27 0,0 69.27,0 69.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="34.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Subroutine</text>
-</g>
-<!-- Function -->
-<g id="node2" class="node">
-<title>Function</title>
-<polygon fill="#d94e8f" stroke="#d94e8f" points="143.89,-24.27 87.38,-24.27 87.38,0 143.89,0 143.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="115.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Function</text>
-</g>
-<!-- Interface -->
-<g id="node3" class="node">
-<title>Interface</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="221.39,-24.27 161.88,-24.27 161.88,0 221.39,0 221.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="191.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Interface</text>
-</g>
-<!-- Type Bound Procedure -->
-<g id="node4" class="node">
-<title>Type Bound Procedure</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="368.27,-24.27 239,-24.27 239,0 368.27,0 368.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="303.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Type Bound Procedure</text>
-</g>
-<!-- Unknown Procedure Type -->
-<g id="node5" class="node">
-<title>Unknown Procedure Type</title>
-<polygon fill="#777777" stroke="#777777" points="529.39,-24.27 385.88,-24.27 385.88,0 529.39,0 529.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="457.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Unknown Procedure Type</text>
-</g>
-<!-- Program -->
-<g id="node6" class="node">
-<title>Program</title>
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="603.89,-24.27 547.38,-24.27 547.38,0 603.89,0 603.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="575.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Program</text>
-</g>
-<!-- This Page&#39;s Entity -->
-<g id="node7" class="node">
-<title>This Page&#39;s Entity</title>
-<polygon fill="none" stroke="black" points="725.52,-24.27 621.75,-24.27 621.75,0 725.52,0 725.52,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="673.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50">This Page&#39;s Entity</text>
-</g>
-</g>
-</svg>
-
-<p>Solid arrows point from a procedure to one which it calls. Dashed 
-arrows point from an interface to procedures which implement that interface.
-This could include the module procedures in a generic interface or the
-implementation in a submodule of an interface in a parent module.
-</p>
- Where possible, edges connecting nodes are
-given different colours to make them easier to distinguish in
-large graphs.</div>
-            </div>
-          </div>
-        </div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">Called by</h3>
-          </div>
-          <div class="card-body">
-            <div class="depgraph"><?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: interface~~gauss_leg~~CalledByGraph Pages: 1 -->
-<svg id="interfacegauss_legCalledByGraph" width="587pt" height="242pt"
- viewBox="0.00 0.00 587.00 242.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="interface~~gauss_leg~~CalledByGraph" class="graph" transform="scale(1 1) rotate(0) translate(4 238.27)">
-<title>interface~~gauss_leg~~CalledByGraph</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-238.27 582.58,-238.27 582.58,4 -4,4"/>
-<!-- interface~gauss_leg -->
-<g id="interface~~gauss_leg~~CalledByGraph_node1" class="node">
-<title>interface~gauss_leg</title>
-<polygon fill="none" stroke="black" points="578.58,-87.27 514.56,-87.27 514.56,-63 578.58,-63 578.58,-87.27"/>
-<text xml:space="preserve" text-anchor="middle" x="546.57" y="-71.54" font-family="Helvetica,sans-Serif" font-size="10.50">gauss_leg</text>
-</g>
-<!-- proc~ansatz -->
-<g id="interface~~gauss_leg~~CalledByGraph_node2" class="node">
-<title>proc~ansatz</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node2"><a xlink:href="../proc/ansatz.html" xlink:title="nurbs_volume%ansatz">
-<polygon fill="#d9534f" stroke="#d9534f" points="478.56,-150.27 347.79,-150.27 347.79,-126 478.56,-126 478.56,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="413.18" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_volume%ansatz</text>
-</a>
-</g>
-</g>
-<!-- proc~ansatz&#45;&gt;interface~gauss_leg -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge1" class="edge">
-<title>proc~ansatz&#45;&gt;interface~gauss_leg</title>
-<path fill="none" stroke="#ff0000" d="M457.68,-125.56C464.78,-123.05 471.96,-120.22 478.56,-117.14 492.45,-110.64 506.98,-101.81 518.95,-93.93"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="520.74,-96.94 527.07,-88.44 516.82,-91.14 520.74,-96.94"/>
-</g>
-<!-- proc~ansatz~2 -->
-<g id="interface~~gauss_leg~~CalledByGraph_node3" class="node">
-<title>proc~ansatz~2</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node3"><a xlink:href="../proc/ansatz~2.html" xlink:title="nurbs_curve%ansatz">
-<polygon fill="#d9534f" stroke="#d9534f" points="473.69,-108.27 352.67,-108.27 352.67,-84 473.69,-84 473.69,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="413.18" y="-92.54" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_curve%ansatz</text>
-</a>
-</g>
-</g>
-<!-- proc~ansatz~2&#45;&gt;interface~gauss_leg -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge2" class="edge">
-<title>proc~ansatz~2&#45;&gt;interface~gauss_leg</title>
-<path fill="none" stroke="#ff0000" d="M474.1,-86.56C483.81,-85.01 493.69,-83.43 502.88,-81.96"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="503.27,-85.44 512.6,-80.41 502.17,-78.53 503.27,-85.44"/>
-</g>
-<!-- proc~ansatz~3 -->
-<g id="interface~~gauss_leg~~CalledByGraph_node4" class="node">
-<title>proc~ansatz~3</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node4"><a xlink:href="../proc/ansatz~3.html" xlink:title="nurbs_surface%ansatz">
-<polygon fill="#d9534f" stroke="#d9534f" points="478.56,-66.27 347.79,-66.27 347.79,-42 478.56,-42 478.56,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="413.18" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_surface%ansatz</text>
-</a>
-</g>
-</g>
-<!-- proc~ansatz~3&#45;&gt;interface~gauss_leg -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge3" class="edge">
-<title>proc~ansatz~3&#45;&gt;interface~gauss_leg</title>
-<path fill="none" stroke="#ff0000" d="M478.72,-64.45C486.91,-65.76 495.12,-67.07 502.85,-68.31"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="502.21,-71.75 512.64,-69.87 503.32,-64.84 502.21,-71.75"/>
-</g>
-<!-- program~test_forcad_utils -->
-<g id="interface~~gauss_leg~~CalledByGraph_node5" class="node">
-<title>program~test_forcad_utils</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node5"><a xlink:href="../program/test_forcad_utils.html" xlink:title="test_forcad_utils">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="461.69,-24.27 364.67,-24.27 364.67,0 461.69,0 461.69,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="413.18" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_forcad_utils</text>
-</a>
-</g>
-</g>
-<!-- program~test_forcad_utils&#45;&gt;interface~gauss_leg -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge4" class="edge">
-<title>program~test_forcad_utils&#45;&gt;interface~gauss_leg</title>
-<path fill="none" stroke="#ff0000" d="M457.68,-24.71C464.78,-27.22 471.96,-30.05 478.56,-33.13 492.45,-39.63 506.98,-48.46 518.95,-56.34"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="516.82,-59.13 527.07,-61.83 520.74,-53.33 516.82,-59.13"/>
-</g>
-<!-- proc~cmp_area -->
-<g id="interface~~gauss_leg~~CalledByGraph_node6" class="node">
-<title>proc~cmp_area</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node6"><a xlink:href="../proc/cmp_area.html" xlink:title="nurbs_surface%cmp_area">
-<polygon fill="#d9534f" stroke="#d9534f" points="303.92,-66.27 155.15,-66.27 155.15,-42 303.92,-42 303.92,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="229.53" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_surface%cmp_area</text>
-</a>
-</g>
-</g>
-<!-- proc~cmp_area&#45;&gt;proc~ansatz~3 -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge8" class="edge">
-<title>proc~cmp_area&#45;&gt;proc~ansatz~3</title>
-<path fill="none" stroke="#00ffff" d="M304.41,-54.13C314.87,-54.13 325.64,-54.13 336.14,-54.13"/>
-<polygon fill="#00ffff" stroke="#00ffff" points="335.88,-57.64 345.88,-54.14 335.88,-50.64 335.88,-57.64"/>
-</g>
-<!-- proc~cmp_length -->
-<g id="interface~~gauss_leg~~CalledByGraph_node7" class="node">
-<title>proc~cmp_length</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node7"><a xlink:href="../proc/cmp_length.html" xlink:title="nurbs_curve%cmp_length">
-<polygon fill="#d9534f" stroke="#d9534f" points="303.92,-108.27 155.15,-108.27 155.15,-84 303.92,-84 303.92,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="229.53" y="-92.54" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_curve%cmp_length</text>
-</a>
-</g>
-</g>
-<!-- proc~cmp_length&#45;&gt;proc~ansatz~2 -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge7" class="edge">
-<title>proc~cmp_length&#45;&gt;proc~ansatz~2</title>
-<path fill="none" stroke="#7fff00" d="M304.41,-96.14C316.47,-96.14 328.94,-96.14 340.93,-96.14"/>
-<polygon fill="#7fff00" stroke="#7fff00" points="340.74,-99.64 350.74,-96.14 340.74,-92.64 340.74,-99.64"/>
-</g>
-<!-- proc~cmp_volume -->
-<g id="interface~~gauss_leg~~CalledByGraph_node8" class="node">
-<title>proc~cmp_volume</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node8"><a xlink:href="../proc/cmp_volume.html" xlink:title="nurbs_volume%cmp_volume">
-<polygon fill="#d9534f" stroke="#d9534f" points="311.79,-192.27 147.27,-192.27 147.27,-168 311.79,-168 311.79,-192.27"/>
-<text xml:space="preserve" text-anchor="middle" x="229.53" y="-176.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_volume%cmp_volume</text>
-</a>
-</g>
-</g>
-<!-- proc~cmp_volume&#45;&gt;proc~ansatz -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge5" class="edge">
-<title>proc~cmp_volume&#45;&gt;proc~ansatz</title>
-<path fill="none" stroke="#ff0000" d="M285.03,-167.53C304.43,-163.05 326.47,-157.95 346.69,-153.28"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="347.28,-156.73 356.24,-151.07 345.71,-149.91 347.28,-156.73"/>
-</g>
-<!-- program~poisson_iga_solver_2d -->
-<g id="interface~~gauss_leg~~CalledByGraph_node9" class="node">
-<title>program~poisson_iga_solver_2d</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node9"><a xlink:href="../program/poisson_iga_solver_2d.html" xlink:title="poisson_iga_solver_2d">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="294.54,-24.27 164.52,-24.27 164.52,0 294.54,0 294.54,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="229.53" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">poisson_iga_solver_2d</text>
-</a>
-</g>
-</g>
-<!-- program~poisson_iga_solver_2d&#45;&gt;proc~ansatz~3 -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge9" class="edge">
-<title>program~poisson_iga_solver_2d&#45;&gt;proc~ansatz~3</title>
-<path fill="none" stroke="#00ffff" d="M285.03,-24.74C304.43,-29.22 326.47,-34.32 346.69,-38.99"/>
-<polygon fill="#00ffff" stroke="#00ffff" points="345.71,-42.36 356.24,-41.2 347.28,-35.54 345.71,-42.36"/>
-</g>
-<!-- program~poisson_iga_solver_3d -->
-<g id="interface~~gauss_leg~~CalledByGraph_node10" class="node">
-<title>program~poisson_iga_solver_3d</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node10"><a xlink:href="../program/poisson_iga_solver_3d.html" xlink:title="poisson_iga_solver_3d">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="294.54,-150.27 164.52,-150.27 164.52,-126 294.54,-126 294.54,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="229.53" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">poisson_iga_solver_3d</text>
-</a>
-</g>
-</g>
-<!-- program~poisson_iga_solver_3d&#45;&gt;proc~ansatz -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge6" class="edge">
-<title>program~poisson_iga_solver_3d&#45;&gt;proc~ansatz</title>
-<path fill="none" stroke="#ff0000" d="M294.83,-138.13C308.14,-138.13 322.29,-138.13 335.98,-138.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="335.84,-141.64 345.84,-138.14 335.84,-134.64 335.84,-141.64"/>
-</g>
-<!-- program~compute_area -->
-<g id="interface~~gauss_leg~~CalledByGraph_node11" class="node">
-<title>program~compute_area</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node11"><a xlink:href="../program/compute_area.html" xlink:title="compute_area">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="99.64,-66.27 11.62,-66.27 11.62,-42 99.64,-42 99.64,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="55.63" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">compute_area</text>
-</a>
-</g>
-</g>
-<!-- program~compute_area&#45;&gt;proc~cmp_area -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge10" class="edge">
-<title>program~compute_area&#45;&gt;proc~cmp_area</title>
-<path fill="none" stroke="#ff0000" d="M100.01,-54.13C113.25,-54.13 128.28,-54.13 143.29,-54.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="143.22,-57.64 153.22,-54.14 143.22,-50.64 143.22,-57.64"/>
-</g>
-<!-- program~compute_length -->
-<g id="interface~~gauss_leg~~CalledByGraph_node12" class="node">
-<title>program~compute_length</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node12"><a xlink:href="../program/compute_length.html" xlink:title="compute_length">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="104.52,-150.27 6.75,-150.27 6.75,-126 104.52,-126 104.52,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="55.63" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">compute_length</text>
-</a>
-</g>
-</g>
-<!-- program~compute_length&#45;&gt;proc~cmp_length -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge12" class="edge">
-<title>program~compute_length&#45;&gt;proc~cmp_length</title>
-<path fill="none" stroke="#cbff00" d="M104.97,-126.32C123.91,-121.7 145.88,-116.33 166,-111.41"/>
-<polygon fill="#cbff00" stroke="#cbff00" points="166.6,-114.87 175.48,-109.1 164.94,-108.07 166.6,-114.87"/>
-</g>
-<!-- program~compute_volume -->
-<g id="interface~~gauss_leg~~CalledByGraph_node13" class="node">
-<title>program~compute_volume</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node13"><a xlink:href="../program/compute_volume.html" xlink:title="compute_volume">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="107.52,-234.27 3.75,-234.27 3.75,-210 107.52,-210 107.52,-234.27"/>
-<text xml:space="preserve" text-anchor="middle" x="55.63" y="-218.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">compute_volume</text>
-</a>
-</g>
-</g>
-<!-- program~compute_volume&#45;&gt;proc~cmp_volume -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge14" class="edge">
-<title>program~compute_volume&#45;&gt;proc~cmp_volume</title>
-<path fill="none" stroke="#00ff66" d="M107.74,-209.65C126.03,-205.18 146.84,-200.09 165.98,-195.42"/>
-<polygon fill="#00ff66" stroke="#00ff66" points="166.67,-198.85 175.55,-193.08 165.01,-192.05 166.67,-198.85"/>
-</g>
-<!-- program~test_nurbs_curve -->
-<g id="interface~~gauss_leg~~CalledByGraph_node14" class="node">
-<title>program~test_nurbs_curve</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node14"><a xlink:href="../program/test_nurbs_curve.html" xlink:title="test_nurbs_curve">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="106.39,-108.27 4.87,-108.27 4.87,-84 106.39,-84 106.39,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="55.63" y="-92.54" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_nurbs_curve</text>
-</a>
-</g>
-</g>
-<!-- program~test_nurbs_curve&#45;&gt;proc~cmp_length -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge13" class="edge">
-<title>program~test_nurbs_curve&#45;&gt;proc~cmp_length</title>
-<path fill="none" stroke="#cbff00" d="M106.82,-96.14C118.27,-96.14 130.76,-96.14 143.23,-96.14"/>
-<polygon fill="#cbff00" stroke="#cbff00" points="143.13,-99.64 153.13,-96.14 143.13,-92.64 143.13,-99.64"/>
-</g>
-<!-- program~test_nurbs_surface -->
-<g id="interface~~gauss_leg~~CalledByGraph_node15" class="node">
-<title>program~test_nurbs_surface</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node15"><a xlink:href="../program/test_nurbs_surface.html" xlink:title="test_nurbs_surface">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="111.27,-24.27 0,-24.27 0,0 111.27,0 111.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="55.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_nurbs_surface</text>
-</a>
-</g>
-</g>
-<!-- program~test_nurbs_surface&#45;&gt;proc~cmp_area -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge11" class="edge">
-<title>program~test_nurbs_surface&#45;&gt;proc~cmp_area</title>
-<path fill="none" stroke="#ff0000" d="M108.21,-24.74C126.4,-29.18 147.04,-34.22 166.03,-38.86"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="164.98,-42.21 175.52,-41.18 166.64,-35.41 164.98,-42.21"/>
-</g>
-<!-- program~test_nurbs_volume -->
-<g id="interface~~gauss_leg~~CalledByGraph_node16" class="node">
-<title>program~test_nurbs_volume</title>
-<g id="a_interface~~gauss_leg~~CalledByGraph_node16"><a xlink:href="../program/test_nurbs_volume.html" xlink:title="test_nurbs_volume">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="111.27,-192.27 0,-192.27 0,-168 111.27,-168 111.27,-192.27"/>
-<text xml:space="preserve" text-anchor="middle" x="55.63" y="-176.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_nurbs_volume</text>
-</a>
-</g>
-</g>
-<!-- program~test_nurbs_volume&#45;&gt;proc~cmp_volume -->
-<g id="interface~~gauss_leg~~CalledByGraph_edge15" class="edge">
-<title>program~test_nurbs_volume&#45;&gt;proc~cmp_volume</title>
-<path fill="none" stroke="#00ff66" d="M111.5,-180.13C119.26,-180.13 127.42,-180.13 135.67,-180.13"/>
-<polygon fill="#00ff66" stroke="#00ff66" points="135.42,-183.64 145.42,-180.14 135.42,-176.64 135.42,-183.64"/>
-</g>
-</g>
-</svg>
-</div>          <div>
-            <a type="button" class="graph-help" data-bs-toggle="modal" href="#CalledByGraph-help-text">Help</a>
-          </div>
-          <div class="modal fade" id="CalledByGraph-help-text" tabindex="-1" role="dialog">
-            <div class="modal-dialog modal-lg" role="document">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h4 class="modal-title" id="-graph-help-label">Graph Key</h4>
-                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-<p>Nodes of different colours represent the following: </p>
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: Graph Key Pages: 1 -->
-<svg width="641pt" height="28pt"
- viewBox="0.00 0.00 641.00 28.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(0.873868 0.873868) rotate(0) translate(4 28.27)">
-<title>Graph Key</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-28.27 729.52,-28.27 729.52,4 -4,4"/>
-<!-- Subroutine -->
-<g id="node1" class="node">
-<title>Subroutine</title>
-<polygon fill="#d9534f" stroke="#d9534f" points="69.27,-24.27 0,-24.27 0,0 69.27,0 69.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="34.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Subroutine</text>
-</g>
-<!-- Function -->
-<g id="node2" class="node">
-<title>Function</title>
-<polygon fill="#d94e8f" stroke="#d94e8f" points="143.89,-24.27 87.38,-24.27 87.38,0 143.89,0 143.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="115.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Function</text>
-</g>
-<!-- Interface -->
-<g id="node3" class="node">
-<title>Interface</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="221.39,-24.27 161.88,-24.27 161.88,0 221.39,0 221.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="191.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Interface</text>
-</g>
-<!-- Type Bound Procedure -->
-<g id="node4" class="node">
-<title>Type Bound Procedure</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="368.27,-24.27 239,-24.27 239,0 368.27,0 368.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="303.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Type Bound Procedure</text>
-</g>
-<!-- Unknown Procedure Type -->
-<g id="node5" class="node">
-<title>Unknown Procedure Type</title>
-<polygon fill="#777777" stroke="#777777" points="529.39,-24.27 385.88,-24.27 385.88,0 529.39,0 529.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="457.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Unknown Procedure Type</text>
-</g>
-<!-- Program -->
-<g id="node6" class="node">
-<title>Program</title>
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="603.89,-24.27 547.38,-24.27 547.38,0 603.89,0 603.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="575.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Program</text>
-</g>
-<!-- This Page&#39;s Entity -->
-<g id="node7" class="node">
-<title>This Page&#39;s Entity</title>
-<polygon fill="none" stroke="black" points="725.52,-24.27 621.75,-24.27 621.75,0 725.52,0 725.52,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="673.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50">This Page&#39;s Entity</text>
-</g>
-</g>
-</svg>
-
-<p>Solid arrows point from a procedure to one which it calls. Dashed 
-arrows point from an interface to procedures which implement that interface.
-This could include the module procedures in a generic interface or the
-implementation in a submodule of an interface in a parent module.
-</p>
- Where possible, edges connecting nodes are
-given different colours to make them easier to distinguish in
-large graphs.</div>
-            </div>
-          </div>
-        </div>
-          </div>
-        </div>
+      <p>Generate tensor-product Gauss-Legendre points and weights.</p>
+<p>Despite its name, <code>degree</code> is the number of quadrature points minus one.
+Thus <script type="math/tex">n_q=degree+1</script> points integrate every univariate polynomial of
+degree at most <script type="math/tex">2n_q-1=2\,degree+1</script> exactly in exact arithmetic.
+Tensor products have this directional exactness separately in each
+coordinate.</p>
+<p><strong>Original reference:</strong> C. F. Gauss, <em>Methodus nova integralium valores
+per approximationem inveniendi</em>, H. Dieterich, Gottingae, 1815.
+<a href="https://gallica.bnf.fr/ark:/12148/bpt6k2412190">Digitized original</a>.</p>
 <br>
 
 
         <h2>Module Procedures</h2>
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-gauss_legendre_1d"></span> <h3>private pure subroutine <a href='../proc/gauss_legendre_1d.html'>gauss_legendre_1D</a>(interval, degree, Xksi, Wksi)  
+    <div class="card-header codesum"><span class="anchor" id="proc-gauss_legendre_1d"></span> <h3>private pure subroutine gauss_legendre_1D(interval, degree, Xksi, Wksi)  
 </h3></div>
     <div class="card-body">
-              <dl class="dl-horizontal">
-        <dt>Author</dt><dd>Seyed Ali Ghasemi</dd>
-        <dt>License</dt><dd>BSD 3-Clause</dd>
-    </dl>
-
-  
+        <p>Generate a one-dimensional Gauss-Legendre rule on an interval.</p>
+<p><code>degree+1</code> nodes integrate polynomials through degree <code>2*degree+1</code> in
+exact arithmetic. <code>degree&gt;=0</code> and <code>size(interval)&gt;=2</code> are unchecked shape
+preconditions. The first two interval entries must also be finite. When
+they are finite but not strictly increasing, allocated nodes and weights
+are filled with NaNs.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -848,12 +178,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>interval</strong>(:)</td>
             <td>
-
+                <p>Integration interval; the first two entries are used.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~78"></span>
+              <span class="anchor" id="variable-degree~64"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -863,12 +193,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>degree</strong></td>
             <td>
-
+                <p>Quadrature order minus one; must be nonnegative.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xksi~5"></span>
+              <span class="anchor" id="variable-xksi"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -878,12 +208,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Xksi</strong>(:)</td>
             <td>
-
+                <p>Allocated nodes and weights, each of length <code>degree+1</code>.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wksi~5"></span>
+              <span class="anchor" id="variable-wksi"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -893,7 +223,7 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Wksi</strong>(:)</td>
             <td>
-
+                <p>Allocated nodes and weights, each of length <code>degree+1</code>.</p>
             </td>
         </tr>
     </tbody>
@@ -904,15 +234,16 @@ large graphs.</div>
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-gauss_legendre_2d"></span> <h3>private pure subroutine <a href='../proc/gauss_legendre_2d.html'>gauss_legendre_2D</a>(interval1, interval2, degree, Xksi, Wksi)  
+    <div class="card-header codesum"><span class="anchor" id="proc-gauss_legendre_2d"></span> <h3>private pure subroutine gauss_legendre_2D(interval1, interval2, degree, Xksi, Wksi)  
 </h3></div>
     <div class="card-body">
-              <dl class="dl-horizontal">
-        <dt>Author</dt><dd>Seyed Ali Ghasemi</dd>
-        <dt>License</dt><dd>BSD 3-Clause</dd>
-    </dl>
-
-  
+        <p>Generate a tensor-product Gauss-Legendre rule on a rectangle.</p>
+<p>Direction 1 varies fastest. <code>Xksi</code> has shape
+<code>[(degree(1)+1)*(degree(2)+1),2]</code>; <code>Wksi</code> contains the corresponding
+products of one-dimensional weights. <code>degree</code> must contain at least two
+nonnegative entries, and both interval arrays must contain at least two
+finite entries with increasing first pair; these preconditions are not
+shape-validated by this wrapper.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -937,7 +268,7 @@ large graphs.</div>
             <td>::</td>
             <td><strong>interval1</strong>(:)</td>
             <td>
-
+                <p>Strictly increasing direction-1 interval.</p>
             </td>
         </tr>
         <tr>
@@ -952,12 +283,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>interval2</strong>(:)</td>
             <td>
-
+                <p>Strictly increasing direction-2 interval.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~79"></span>
+              <span class="anchor" id="variable-degree~65"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -967,12 +298,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>degree</strong>(:)</td>
             <td>
-
+                <p>Quadrature orders minus one <code>[q1-1,q2-1]</code>.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xksi~6"></span>
+              <span class="anchor" id="variable-xksi~2"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -982,12 +313,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Xksi</strong>(:,:)</td>
             <td>
-
+                <p>Flattened parameter pairs and tensor-product weights.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wksi~6"></span>
+              <span class="anchor" id="variable-wksi~2"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -997,7 +328,7 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Wksi</strong>(:)</td>
             <td>
-
+                <p>Flattened parameter pairs and tensor-product weights.</p>
             </td>
         </tr>
     </tbody>
@@ -1008,15 +339,15 @@ large graphs.</div>
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-gauss_legendre_3d"></span> <h3>private pure subroutine <a href='../proc/gauss_legendre_3d.html'>gauss_legendre_3D</a>(interval1, interval2, interval3, degree, Xksi, Wksi)  
+    <div class="card-header codesum"><span class="anchor" id="proc-gauss_legendre_3d"></span> <h3>private pure subroutine gauss_legendre_3D(interval1, interval2, interval3, degree, Xksi, Wksi)  
 </h3></div>
     <div class="card-body">
-              <dl class="dl-horizontal">
-        <dt>Author</dt><dd>Seyed Ali Ghasemi</dd>
-        <dt>License</dt><dd>BSD 3-Clause</dd>
-    </dl>
-
-  
+        <p>Generate a tensor-product Gauss-Legendre rule on a cuboid.</p>
+<p>Direction 1 varies fastest, then direction 2. <code>Xksi</code> has three columns
+and one row per tensor-product point; <code>Wksi</code> uses the same ordering.
+<code>degree</code> must contain at least three nonnegative entries, and every
+interval must contain at least two finite entries with increasing first
+pair; these preconditions are not shape-validated by this wrapper.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -1041,7 +372,7 @@ large graphs.</div>
             <td>::</td>
             <td><strong>interval1</strong>(:)</td>
             <td>
-
+                <p>Strictly increasing direction-1 interval.</p>
             </td>
         </tr>
         <tr>
@@ -1056,7 +387,7 @@ large graphs.</div>
             <td>::</td>
             <td><strong>interval2</strong>(:)</td>
             <td>
-
+                <p>Strictly increasing direction-2 interval.</p>
             </td>
         </tr>
         <tr>
@@ -1071,12 +402,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>interval3</strong>(:)</td>
             <td>
-
+                <p>Strictly increasing direction-3 interval.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~80"></span>
+              <span class="anchor" id="variable-degree~66"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1086,12 +417,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>degree</strong>(:)</td>
             <td>
-
+                <p>Quadrature orders minus one <code>[q1-1,q2-1,q3-1]</code>.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xksi~7"></span>
+              <span class="anchor" id="variable-xksi~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1101,12 +432,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Xksi</strong>(:,:)</td>
             <td>
-
+                <p>Flattened parameter triples and tensor-product weights.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wksi~7"></span>
+              <span class="anchor" id="variable-wksi~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1116,7 +447,107 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Wksi</strong>(:)</td>
             <td>
+                <p>Flattened parameter triples and tensor-product weights.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
 
+
+    </div>
+  </div>
+
+            <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-gauss_legendre_tensor"></span> <h3>private pure subroutine gauss_legendre_tensor(intervals, degree, Xksi, Wksi, ig)  
+</h3></div>
+    <div class="card-body">
+        <p>Tensor Gauss rule in direction-1-fastest order, or just its one-based point ig.
+Column d holds the interval for axis d. An invalid selection returns an empty rule.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-intervals~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>intervals</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~67"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>degree</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-xksi~4"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>Xksi</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wksi~4"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>Wksi</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-ig~3"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>ig</strong></td>
+            <td>
+                
             </td>
         </tr>
     </tbody>
@@ -1128,26 +559,17 @@ large graphs.</div>
 
 </div>
   </div>
-      <hr>
-    </div> <!-- /container -->
-    <footer>
-      <div class="container">
-        <div class="row justify-content-between">
-          <div class="col">
-            <p>
-              ForCAD
- was developed by Seyed Ali Ghasemi<br>              &copy; 2023-2025 BSD 3-Clause
-</p>
-          </div>
-          <div class="col">
-            <p class="text-end">
-              Documentation generated by
-              <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-07-22T02:10:39.310716+0000             </p>
-          </div>
-        </div>
-        <br>
-      </div> <!-- /container -->
-    </footer>
-  </body>
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
 </html>

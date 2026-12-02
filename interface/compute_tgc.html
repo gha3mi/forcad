@@ -1,85 +1,54 @@
 <!-- -*- mode: jinja2 -*- -->
 
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-      <meta name="description" content="">
-    <meta name="author" content="Seyed Ali Ghasemi" >
-    <link rel="icon" href="../favicon.png">
-
-    <title>compute_Tgc &ndash; ForCAD</title>
-
-    <!-- Bootstrap -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>compute_Tgc &ndash; ForCAD</title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
           integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
             integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-    <!-- Font Awesome -->
-    <link href="../css/fontawesome.min.css" rel="stylesheet">
-    <link href="../css/brands.min.css" rel="stylesheet">
-    <link href="../css/regular.min.css" rel="stylesheet">
-    <link href="../css/solid.min.css" rel="stylesheet">
-    <link href="../css/v4-font-face.min.css" rel="stylesheet">
-    <link href="../css/v4-shims.min.css" rel="stylesheet">
-    <!-- MathJax -->
-    <script type="text/x-mathjax-config">
-      MathJax.Hub.Config({
-        TeX: { equationNumbers: { autoNumber: "AMS" } }
-      });
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
             integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
-    <!-- Other scripts and stylesheets -->
-    <link href="../css/local.css" rel="stylesheet">
-    <link href="../css/pygments.css" rel="stylesheet">
-    <script src="../js/svg-pan-zoom.min.js"></script>
-  </head>
-
-  <body>
-
-    <!-- Fixed navbar -->
-    <div class="container-fluid mb-sm-4 mb-xl-2">
-      <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
-        <div class="container">
-          <a class="navbar-brand" href="../index.html">ForCAD </a>
-          <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar"
-                  aria-expanded="false" aria-controls="navbar" aria-label="Toggle navigation">
-                  <span class="navbar-toggler-icon">
-          </button>
-
-          <div id="navbar" class="navbar-collapse collapse">
-            <ul class="navbar-nav">
-                  <li class="nav-item">
-                    <a class="nav-link" href="../lists/files.html">Source Files</a>
-                  </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/modules.html">Modules</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/procedures.html">Procedures</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/types.html">Derived Types</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/programs.html">Programs</a>
-                </li>
-            </ul>
-              <div class="d-flex align-items-end flex-grow-1">
-                <form action="../search.html" role="search" class="ms-auto">
-                  <input type="text" class="form-control" aria-label="Search" placeholder="Search" name="q" id="tipue_search_input" autocomplete="off" required>
-                </form>
-              </div>
-          </div><!--/.nav-collapse -->
-        </div>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
       </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </div>
-
-    <div class="container">
-  <div class="row">
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
     <h1>compute_Tgc
       <small>Interface</small>
       
@@ -88,23 +57,17 @@
     <div class="row align-items-center justify-content-between" id="info-bar">
       <div class="col">
         <ul class="list-inline" style="margin-bottom:0px;display:inline">
-            <li class="list-inline-item" id="meta-license"><i class="fa fa-legal"></i> BSD 3-Clause</li>
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 0.1% of total for procedures.</p>Including implementation: 65 statements,  0.7% of total for procedures.">6 statements</a>
+                 title="<p> 0.1% of total for procedures.</p>Including implementation: 60 statements,  1.0% of total for procedures.">6 statements</a>
             </li>
 
-            <li class="list-inline-item" id="source-file">
-              <i class="fa fa-code"></i>
-              <a href="../src/forcad_nurbs_volume.F90"> Source File</a>
-            </li>
         </ul>
       </div>
       <div class="col">
         <nav aria-label="breadcrumb">
           <ol class="breadcrumb justify-content-end mb-0">
-                <li class="breadcrumb-item"><a href='../sourcefile/forcad_nurbs_volume.f90.html'>forcad_nurbs_volume.F90</a></li>
                 <li class="breadcrumb-item"><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
             <li class="breadcrumb-item active" aria-current="page">compute_Tgc</li>
           </ol>
@@ -151,10 +114,10 @@
       </a>
       <div id="modprocs-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../interface/compute_tgc.html#moduleprocedure-compute_tgc_nurbs_3d_vector">compute_Tgc_nurbs_3d_vector</a>
-            <a class="list-group-item" href="../interface/compute_tgc.html#moduleprocedure-compute_tgc_bspline_3d_vector">compute_Tgc_bspline_3d_vector</a>
-            <a class="list-group-item" href="../interface/compute_tgc.html#moduleprocedure-compute_tgc_nurbs_3d_scalar">compute_Tgc_nurbs_3d_scalar</a>
-            <a class="list-group-item" href="../interface/compute_tgc.html#moduleprocedure-compute_tgc_bspline_3d_scalar">compute_Tgc_bspline_3d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_tgc.html#proc-compute_tgc_nurbs_3d_vector">compute_Tgc_nurbs_3d_vector</a>
+            <a class="list-group-item" href="../interface/compute_tgc.html#proc-compute_tgc_bspline_3d_vector">compute_Tgc_bspline_3d_vector</a>
+            <a class="list-group-item" href="../interface/compute_tgc.html#proc-compute_tgc_nurbs_3d_scalar">compute_Tgc_nurbs_3d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_tgc.html#proc-compute_tgc_bspline_3d_scalar">compute_Tgc_bspline_3d_scalar</a>
         </div>
       </div>
     </div>
@@ -168,483 +131,20 @@
 
     <div class="col-md-9" id='text'>
       <h2>public interface compute_Tgc</h2>
-      
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">Calls</h3>
-          </div>
-          <div class="card-body">
-            <div class="depgraph"><?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: interface~~compute_tgc~~CallsGraph Pages: 1 -->
-<svg id="interfacecompute_tgcCallsGraph" width="533pt" height="158pt"
- viewBox="0.00 0.00 533.00 158.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="interface~~compute_tgc~~CallsGraph" class="graph" transform="scale(1 1) rotate(0) translate(4 154.27)">
-<title>interface~~compute_tgc~~CallsGraph</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-154.27 528.58,-154.27 528.58,4 -4,4"/>
-<!-- interface~compute_tgc -->
-<g id="interface~~compute_tgc~~CallsGraph_node1" class="node">
-<title>interface~compute_tgc</title>
-<polygon fill="none" stroke="black" points="83.52,-87.27 0,-87.27 0,-63 83.52,-63 83.52,-87.27"/>
-<text xml:space="preserve" text-anchor="middle" x="41.76" y="-71.53" font-family="Helvetica,sans-Serif" font-size="10.50">compute_Tgc</text>
-</g>
-<!-- proc~compute_tgc_bspline_3d_scalar -->
-<g id="interface~~compute_tgc~~CallsGraph_node2" class="node">
-<title>proc~compute_tgc_bspline_3d_scalar</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node2"><a xlink:href="../proc/compute_tgc_bspline_3d_scalar.html" xlink:title="compute_Tgc_bspline_3d_scalar">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="303.54,-66.27 120.27,-66.27 120.27,-42 303.54,-42 303.54,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="211.91" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">compute_Tgc_bspline_3d_scalar</text>
-</a>
-</g>
-</g>
-<!-- interface~compute_tgc&#45;&gt;proc~compute_tgc_bspline_3d_scalar -->
-<g id="interface~~compute_tgc~~CallsGraph_edge1" class="edge">
-<title>interface~compute_tgc&#45;&gt;proc~compute_tgc_bspline_3d_scalar</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M83.89,-70C91.69,-69.02 100.15,-67.97 108.89,-66.88"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="109.08,-70.38 118.57,-65.67 108.21,-63.43 109.08,-70.38"/>
-</g>
-<!-- proc~compute_tgc_bspline_3d_vector -->
-<g id="interface~~compute_tgc~~CallsGraph_node3" class="node">
-<title>proc~compute_tgc_bspline_3d_vector</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node3"><a xlink:href="../proc/compute_tgc_bspline_3d_vector.html" xlink:title="compute_Tgc_bspline_3d_vector">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="304.29,-24.27 119.52,-24.27 119.52,0 304.29,0 304.29,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="211.91" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">compute_Tgc_bspline_3d_vector</text>
-</a>
-</g>
-</g>
-<!-- interface~compute_tgc&#45;&gt;proc~compute_tgc_bspline_3d_vector -->
-<g id="interface~~compute_tgc~~CallsGraph_edge2" class="edge">
-<title>interface~compute_tgc&#45;&gt;proc~compute_tgc_bspline_3d_vector</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M62.24,-62.52C77.34,-53.23 99.07,-40.91 119.52,-33.13 124.49,-31.25 129.68,-29.5 134.95,-27.88"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="135.74,-31.3 144.39,-25.18 133.81,-24.57 135.74,-31.3"/>
-</g>
-<!-- proc~compute_tgc_nurbs_3d_scalar -->
-<g id="interface~~compute_tgc~~CallsGraph_node4" class="node">
-<title>proc~compute_tgc_nurbs_3d_scalar</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node4"><a xlink:href="../proc/compute_tgc_nurbs_3d_scalar.html" xlink:title="compute_Tgc_nurbs_3d_scalar">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="299.42,-150.27 124.4,-150.27 124.4,-126 299.42,-126 299.42,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="211.91" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">compute_Tgc_nurbs_3d_scalar</text>
-</a>
-</g>
-</g>
-<!-- interface~compute_tgc&#45;&gt;proc~compute_tgc_nurbs_3d_scalar -->
-<g id="interface~~compute_tgc~~CallsGraph_edge3" class="edge">
-<title>interface~compute_tgc&#45;&gt;proc~compute_tgc_nurbs_3d_scalar</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M62.24,-87.75C77.34,-97.04 99.07,-109.36 119.52,-117.13 124.49,-119.02 129.68,-120.77 134.95,-122.39"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="133.81,-125.7 144.39,-125.09 135.74,-118.97 133.81,-125.7"/>
-</g>
-<!-- proc~compute_tgc_nurbs_3d_vector -->
-<g id="interface~~compute_tgc~~CallsGraph_node5" class="node">
-<title>proc~compute_tgc_nurbs_3d_vector</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node5"><a xlink:href="../proc/compute_tgc_nurbs_3d_vector.html" xlink:title="compute_Tgc_nurbs_3d_vector">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="300.17,-108.27 123.65,-108.27 123.65,-84 300.17,-84 300.17,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="211.91" y="-92.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">compute_Tgc_nurbs_3d_vector</text>
-</a>
-</g>
-</g>
-<!-- interface~compute_tgc&#45;&gt;proc~compute_tgc_nurbs_3d_vector -->
-<g id="interface~~compute_tgc~~CallsGraph_edge4" class="edge">
-<title>interface~compute_tgc&#45;&gt;proc~compute_tgc_nurbs_3d_vector</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M83.89,-80.27C92.65,-81.37 102.26,-82.57 112.15,-83.8"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="111.55,-87.25 121.9,-85.02 112.41,-80.31 111.55,-87.25"/>
-</g>
-<!-- interface~kron -->
-<g id="interface~~compute_tgc~~CallsGraph_node6" class="node">
-<title>interface~kron</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node6"><a xlink:href="../interface/kron.html" xlink:title="kron">
-<polygon fill="#a7506f" stroke="#a7506f" points="408.3,-108.27 354.3,-108.27 354.3,-84 408.3,-84 408.3,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="381.3" y="-92.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron</text>
-</a>
-</g>
-</g>
-<!-- proc~compute_tgc_bspline_3d_scalar&#45;&gt;interface~kron -->
-<g id="interface~~compute_tgc~~CallsGraph_edge5" class="edge">
-<title>proc~compute_tgc_bspline_3d_scalar&#45;&gt;interface~kron</title>
-<path fill="none" stroke="#ff0000" d="M269.55,-66.75C281.07,-69.42 293.08,-72.3 304.29,-75.13 316.99,-78.35 330.82,-82.09 343.16,-85.52"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="341.96,-88.82 352.54,-88.15 343.85,-82.08 341.96,-88.82"/>
-</g>
-<!-- proc~basis_bspline -->
-<g id="interface~~compute_tgc~~CallsGraph_node7" class="node">
-<title>proc~basis_bspline</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node7"><a xlink:href="../proc/basis_bspline.html" xlink:title="basis_bspline">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="422.31,-66.27 340.29,-66.27 340.29,-42 422.31,-42 422.31,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="381.3" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">basis_bspline</text>
-</a>
-</g>
-</g>
-<!-- proc~compute_tgc_bspline_3d_scalar&#45;&gt;proc~basis_bspline -->
-<g id="interface~~compute_tgc~~CallsGraph_edge6" class="edge">
-<title>proc~compute_tgc_bspline_3d_scalar&#45;&gt;proc~basis_bspline</title>
-<path fill="none" stroke="#ff0000" d="M303.95,-54.13C312.3,-54.13 320.55,-54.13 328.37,-54.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="328.35,-57.64 338.35,-54.14 328.35,-50.64 328.35,-57.64"/>
-</g>
-<!-- proc~compute_tgc_bspline_3d_vector&#45;&gt;interface~kron -->
-<g id="interface~~compute_tgc~~CallsGraph_edge7" class="edge">
-<title>proc~compute_tgc_bspline_3d_vector&#45;&gt;interface~kron</title>
-<path fill="none" stroke="#7fff00" d="M286.86,-24.74C292.96,-27.08 298.86,-29.85 304.29,-33.13 325.33,-45.86 321.06,-59.81 340.29,-75.13 341.59,-76.17 342.96,-77.18 344.36,-78.17"/>
-<polygon fill="#7fff00" stroke="#7fff00" points="342.39,-81.06 352.72,-83.37 346.08,-75.12 342.39,-81.06"/>
-</g>
-<!-- proc~compute_tgc_bspline_3d_vector&#45;&gt;proc~basis_bspline -->
-<g id="interface~~compute_tgc~~CallsGraph_edge8" class="edge">
-<title>proc~compute_tgc_bspline_3d_vector&#45;&gt;proc~basis_bspline</title>
-<path fill="none" stroke="#7fff00" d="M269.55,-24.75C281.07,-27.42 293.08,-30.3 304.29,-33.13 312.32,-35.17 320.8,-37.41 329.07,-39.65"/>
-<polygon fill="#7fff00" stroke="#7fff00" points="328.12,-43.02 338.69,-42.29 329.97,-36.27 328.12,-43.02"/>
-</g>
-<!-- proc~compute_tgc_nurbs_3d_scalar&#45;&gt;interface~kron -->
-<g id="interface~~compute_tgc~~CallsGraph_edge9" class="edge">
-<title>proc~compute_tgc_nurbs_3d_scalar&#45;&gt;interface~kron</title>
-<path fill="none" stroke="#00ffff" d="M269.55,-125.52C281.07,-122.85 293.08,-119.97 304.29,-117.13 316.99,-113.92 330.82,-110.18 343.16,-106.75"/>
-<polygon fill="#00ffff" stroke="#00ffff" points="343.85,-110.19 352.54,-104.12 341.96,-103.45 343.85,-110.19"/>
-</g>
-<!-- proc~compute_tgc_nurbs_3d_scalar&#45;&gt;proc~basis_bspline -->
-<g id="interface~~compute_tgc~~CallsGraph_edge10" class="edge">
-<title>proc~compute_tgc_nurbs_3d_scalar&#45;&gt;proc~basis_bspline</title>
-<path fill="none" stroke="#00ffff" d="M286.86,-125.53C292.96,-123.19 298.86,-120.42 304.29,-117.13 325.33,-104.41 321.06,-90.46 340.29,-75.13 341.39,-74.26 342.54,-73.4 343.72,-72.56"/>
-<polygon fill="#00ffff" stroke="#00ffff" points="345.31,-75.69 351.89,-67.38 341.57,-69.78 345.31,-75.69"/>
-</g>
-<!-- proc~compute_tgc_nurbs_3d_vector&#45;&gt;interface~kron -->
-<g id="interface~~compute_tgc~~CallsGraph_edge11" class="edge">
-<title>proc~compute_tgc_nurbs_3d_vector&#45;&gt;interface~kron</title>
-<path fill="none" stroke="#7f00ff" d="M300.52,-96.13C315.27,-96.13 329.86,-96.13 342.44,-96.13"/>
-<polygon fill="#7f00ff" stroke="#7f00ff" points="342.32,-99.64 352.32,-96.14 342.32,-92.64 342.32,-99.64"/>
-</g>
-<!-- proc~compute_tgc_nurbs_3d_vector&#45;&gt;proc~basis_bspline -->
-<g id="interface~~compute_tgc~~CallsGraph_edge12" class="edge">
-<title>proc~compute_tgc_nurbs_3d_vector&#45;&gt;proc~basis_bspline</title>
-<path fill="none" stroke="#7f00ff" d="M269.55,-83.52C281.07,-80.85 293.08,-77.97 304.29,-75.13 312.32,-73.1 320.8,-70.86 329.07,-68.62"/>
-<polygon fill="#7f00ff" stroke="#7f00ff" points="329.97,-72 338.69,-65.98 328.12,-65.25 329.97,-72"/>
-</g>
-<!-- proc~kron3 -->
-<g id="interface~~compute_tgc~~CallsGraph_node8" class="node">
-<title>proc~kron3</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node8"><a xlink:href="../proc/kron3.html" xlink:title="kron3">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="518.45,-150.27 464.45,-150.27 464.45,-126 518.45,-126 518.45,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="491.45" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron3</text>
-</a>
-</g>
-</g>
-<!-- interface~kron&#45;&gt;proc~kron3 -->
-<g id="interface~~compute_tgc~~CallsGraph_edge13" class="edge">
-<title>interface~kron&#45;&gt;proc~kron3</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M408.76,-106.41C422.34,-111.69 439.11,-118.2 453.91,-123.94"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="452.26,-127.06 462.85,-127.42 454.8,-120.54 452.26,-127.06"/>
-</g>
-<!-- proc~kron_t1_t1 -->
-<g id="interface~~compute_tgc~~CallsGraph_node9" class="node">
-<title>proc~kron_t1_t1</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node9"><a xlink:href="../proc/kron_t1_t1.html" xlink:title="kron_t1_t1">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="524.58,-108.27 458.31,-108.27 458.31,-84 524.58,-84 524.58,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="491.45" y="-92.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron_t1_t1</text>
-</a>
-</g>
-</g>
-<!-- interface~kron&#45;&gt;proc~kron_t1_t1 -->
-<g id="interface~~compute_tgc~~CallsGraph_edge14" class="edge">
-<title>interface~kron&#45;&gt;proc~kron_t1_t1</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M408.76,-96.13C420.15,-96.13 433.78,-96.13 446.61,-96.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="446.57,-99.64 456.57,-96.14 446.57,-92.64 446.57,-99.64"/>
-</g>
-<!-- proc~kron_t1_t2 -->
-<g id="interface~~compute_tgc~~CallsGraph_node10" class="node">
-<title>proc~kron_t1_t2</title>
-<g id="a_interface~~compute_tgc~~CallsGraph_node10"><a xlink:href="../proc/kron_t1_t2.html" xlink:title="kron_t1_t2">
-<polygon fill="#d94e8f" stroke="#d94e8f" points="524.58,-66.27 458.31,-66.27 458.31,-42 524.58,-42 524.58,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="491.45" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">kron_t1_t2</text>
-</a>
-</g>
-</g>
-<!-- interface~kron&#45;&gt;proc~kron_t1_t2 -->
-<g id="interface~~compute_tgc~~CallsGraph_edge15" class="edge">
-<title>interface~kron&#45;&gt;proc~kron_t1_t2</title>
-<path fill="none" stroke="#ff0000" stroke-dasharray="5,2" d="M408.76,-85.86C420.38,-81.35 434.34,-75.93 447.4,-70.85"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="448.62,-74.13 456.68,-67.25 446.09,-67.61 448.62,-74.13"/>
-</g>
-</g>
-</svg>
-</div>          <div>
-            <a type="button" class="graph-help" data-bs-toggle="modal" href="#CallsGraph-help-text">Help</a>
-          </div>
-          <div class="modal fade" id="CallsGraph-help-text" tabindex="-1" role="dialog">
-            <div class="modal-dialog modal-lg" role="document">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h4 class="modal-title" id="-graph-help-label">Graph Key</h4>
-                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-<p>Nodes of different colours represent the following: </p>
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: Graph Key Pages: 1 -->
-<svg width="641pt" height="28pt"
- viewBox="0.00 0.00 641.00 28.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(0.873868 0.873868) rotate(0) translate(4 28.27)">
-<title>Graph Key</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-28.27 729.52,-28.27 729.52,4 -4,4"/>
-<!-- Subroutine -->
-<g id="node1" class="node">
-<title>Subroutine</title>
-<polygon fill="#d9534f" stroke="#d9534f" points="69.27,-24.27 0,-24.27 0,0 69.27,0 69.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="34.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Subroutine</text>
-</g>
-<!-- Function -->
-<g id="node2" class="node">
-<title>Function</title>
-<polygon fill="#d94e8f" stroke="#d94e8f" points="143.89,-24.27 87.38,-24.27 87.38,0 143.89,0 143.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="115.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Function</text>
-</g>
-<!-- Interface -->
-<g id="node3" class="node">
-<title>Interface</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="221.39,-24.27 161.88,-24.27 161.88,0 221.39,0 221.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="191.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Interface</text>
-</g>
-<!-- Type Bound Procedure -->
-<g id="node4" class="node">
-<title>Type Bound Procedure</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="368.27,-24.27 239,-24.27 239,0 368.27,0 368.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="303.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Type Bound Procedure</text>
-</g>
-<!-- Unknown Procedure Type -->
-<g id="node5" class="node">
-<title>Unknown Procedure Type</title>
-<polygon fill="#777777" stroke="#777777" points="529.39,-24.27 385.88,-24.27 385.88,0 529.39,0 529.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="457.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Unknown Procedure Type</text>
-</g>
-<!-- Program -->
-<g id="node6" class="node">
-<title>Program</title>
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="603.89,-24.27 547.38,-24.27 547.38,0 603.89,0 603.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="575.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Program</text>
-</g>
-<!-- This Page&#39;s Entity -->
-<g id="node7" class="node">
-<title>This Page&#39;s Entity</title>
-<polygon fill="none" stroke="black" points="725.52,-24.27 621.75,-24.27 621.75,0 725.52,0 725.52,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="673.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50">This Page&#39;s Entity</text>
-</g>
-</g>
-</svg>
-
-<p>Solid arrows point from a procedure to one which it calls. Dashed 
-arrows point from an interface to procedures which implement that interface.
-This could include the module procedures in a generic interface or the
-implementation in a submodule of an interface in a parent module.
-</p>
- Where possible, edges connecting nodes are
-given different colours to make them easier to distinguish in
-large graphs.</div>
-            </div>
-          </div>
-        </div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">Called by</h3>
-          </div>
-          <div class="card-body">
-            <div class="depgraph"><?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: interface~~compute_tgc~~CalledByGraph Pages: 1 -->
-<svg id="interfacecompute_tgcCalledByGraph" width="615pt" height="74pt"
- viewBox="0.00 0.00 615.00 74.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="interface~~compute_tgc~~CalledByGraph" class="graph" transform="scale(1 1) rotate(0) translate(4 70.27)">
-<title>interface~~compute_tgc~~CalledByGraph</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-70.27 611.08,-70.27 611.08,4 -4,4"/>
-<!-- interface~compute_tgc -->
-<g id="interface~~compute_tgc~~CalledByGraph_node1" class="node">
-<title>interface~compute_tgc</title>
-<polygon fill="none" stroke="black" points="607.08,-45.27 523.56,-45.27 523.56,-21 607.08,-21 607.08,-45.27"/>
-<text xml:space="preserve" text-anchor="middle" x="565.32" y="-29.53" font-family="Helvetica,sans-Serif" font-size="10.50">compute_Tgc</text>
-</g>
-<!-- proc~basis_scalar -->
-<g id="interface~~compute_tgc~~CalledByGraph_node2" class="node">
-<title>proc~basis_scalar</title>
-<g id="a_interface~~compute_tgc~~CalledByGraph_node2"><a xlink:href="../proc/basis_scalar.html" xlink:title="nurbs_volume%basis_scalar">
-<polygon fill="#d9534f" stroke="#d9534f" points="486.81,-66.27 326.04,-66.27 326.04,-42 486.81,-42 486.81,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="406.42" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_volume%basis_scalar</text>
-</a>
-</g>
-</g>
-<!-- proc~basis_scalar&#45;&gt;interface~compute_tgc -->
-<g id="interface~~compute_tgc~~CalledByGraph_edge1" class="edge">
-<title>proc~basis_scalar&#45;&gt;interface~compute_tgc</title>
-<path fill="none" stroke="#ff0000" d="M487.25,-43.45C495.59,-42.33 503.91,-41.22 511.84,-40.16"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="512.17,-43.65 521.61,-38.85 511.24,-36.71 512.17,-43.65"/>
-</g>
-<!-- proc~basis_vector -->
-<g id="interface~~compute_tgc~~CalledByGraph_node3" class="node">
-<title>proc~basis_vector</title>
-<g id="a_interface~~compute_tgc~~CalledByGraph_node3"><a xlink:href="../proc/basis_vector.html" xlink:title="nurbs_volume%basis_vector">
-<polygon fill="#d9534f" stroke="#d9534f" points="487.56,-24.27 325.29,-24.27 325.29,0 487.56,0 487.56,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="406.42" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_volume%basis_vector</text>
-</a>
-</g>
-</g>
-<!-- proc~basis_vector&#45;&gt;interface~compute_tgc -->
-<g id="interface~~compute_tgc~~CalledByGraph_edge2" class="edge">
-<title>proc~basis_vector&#45;&gt;interface~compute_tgc</title>
-<path fill="none" stroke="#ff0000" d="M487.71,-22.88C496.02,-23.99 504.3,-25.1 512.18,-26.16"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="511.52,-29.6 521.89,-27.46 512.44,-22.66 511.52,-29.6"/>
-</g>
-<!-- none~basis -->
-<g id="interface~~compute_tgc~~CalledByGraph_node4" class="node">
-<title>none~basis</title>
-<g id="a_interface~~compute_tgc~~CalledByGraph_node4"><a xlink:href="../type/nurbs_volume.html#boundprocedure-basis" xlink:title="nurbs_volume%basis">
-<polygon fill="#a7506f" stroke="#a7506f" points="289.29,-45.27 166.02,-45.27 166.02,-21 289.29,-21 289.29,-45.27"/>
-<text xml:space="preserve" text-anchor="middle" x="227.65" y="-29.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_volume%basis</text>
-</a>
-</g>
-</g>
-<!-- none~basis&#45;&gt;proc~basis_scalar -->
-<g id="interface~~compute_tgc~~CalledByGraph_edge3" class="edge">
-<title>none~basis&#45;&gt;proc~basis_scalar</title>
-<path fill="none" stroke="#ff0000" d="M289.49,-40.36C297.61,-41.33 306.08,-42.33 314.58,-43.34"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="313.9,-46.79 324.25,-44.49 314.73,-39.84 313.9,-46.79"/>
-</g>
-<!-- none~basis&#45;&gt;proc~basis_vector -->
-<g id="interface~~compute_tgc~~CalledByGraph_edge4" class="edge">
-<title>none~basis&#45;&gt;proc~basis_vector</title>
-<path fill="none" stroke="#00ffff" d="M289.49,-25.91C297.32,-24.98 305.46,-24.01 313.65,-23.04"/>
-<polygon fill="#00ffff" stroke="#00ffff" points="313.79,-26.55 323.31,-21.89 312.97,-19.59 313.79,-26.55"/>
-</g>
-<!-- program~poisson_iga_solver_3d -->
-<g id="interface~~compute_tgc~~CalledByGraph_node5" class="node">
-<title>program~poisson_iga_solver_3d</title>
-<g id="a_interface~~compute_tgc~~CalledByGraph_node5"><a xlink:href="../program/poisson_iga_solver_3d.html" xlink:title="poisson_iga_solver_3d">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="130.02,-66.27 0,-66.27 0,-42 130.02,-42 130.02,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="65.01" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">poisson_iga_solver_3d</text>
-</a>
-</g>
-</g>
-<!-- program~poisson_iga_solver_3d&#45;&gt;none~basis -->
-<g id="interface~~compute_tgc~~CalledByGraph_edge5" class="edge">
-<title>program~poisson_iga_solver_3d&#45;&gt;none~basis</title>
-<path fill="none" stroke="#ff0000" d="M130.42,-45.71C138.32,-44.68 146.42,-43.62 154.42,-42.58"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="154.65,-46.08 164.12,-41.31 153.75,-39.14 154.65,-46.08"/>
-</g>
-<!-- program~test_nurbs_volume -->
-<g id="interface~~compute_tgc~~CalledByGraph_node6" class="node">
-<title>program~test_nurbs_volume</title>
-<g id="a_interface~~compute_tgc~~CalledByGraph_node6"><a xlink:href="../program/test_nurbs_volume.html" xlink:title="test_nurbs_volume">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="120.64,-24.27 9.37,-24.27 9.37,0 120.64,0 120.64,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="65.01" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_nurbs_volume</text>
-</a>
-</g>
-</g>
-<!-- program~test_nurbs_volume&#45;&gt;none~basis -->
-<g id="interface~~compute_tgc~~CalledByGraph_edge6" class="edge">
-<title>program~test_nurbs_volume&#45;&gt;none~basis</title>
-<path fill="none" stroke="#ff0000" d="M120.85,-19.3C131.68,-20.72 143.21,-22.23 154.53,-23.71"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="153.86,-27.15 164.23,-24.97 154.77,-20.21 153.86,-27.15"/>
-</g>
-</g>
-</svg>
-</div>          <div>
-            <a type="button" class="graph-help" data-bs-toggle="modal" href="#CalledByGraph-help-text">Help</a>
-          </div>
-          <div class="modal fade" id="CalledByGraph-help-text" tabindex="-1" role="dialog">
-            <div class="modal-dialog modal-lg" role="document">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h4 class="modal-title" id="-graph-help-label">Graph Key</h4>
-                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-<p>Nodes of different colours represent the following: </p>
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: Graph Key Pages: 1 -->
-<svg width="641pt" height="28pt"
- viewBox="0.00 0.00 641.00 28.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(0.873868 0.873868) rotate(0) translate(4 28.27)">
-<title>Graph Key</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-28.27 729.52,-28.27 729.52,4 -4,4"/>
-<!-- Subroutine -->
-<g id="node1" class="node">
-<title>Subroutine</title>
-<polygon fill="#d9534f" stroke="#d9534f" points="69.27,-24.27 0,-24.27 0,0 69.27,0 69.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="34.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Subroutine</text>
-</g>
-<!-- Function -->
-<g id="node2" class="node">
-<title>Function</title>
-<polygon fill="#d94e8f" stroke="#d94e8f" points="143.89,-24.27 87.38,-24.27 87.38,0 143.89,0 143.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="115.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Function</text>
-</g>
-<!-- Interface -->
-<g id="node3" class="node">
-<title>Interface</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="221.39,-24.27 161.88,-24.27 161.88,0 221.39,0 221.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="191.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Interface</text>
-</g>
-<!-- Type Bound Procedure -->
-<g id="node4" class="node">
-<title>Type Bound Procedure</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="368.27,-24.27 239,-24.27 239,0 368.27,0 368.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="303.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Type Bound Procedure</text>
-</g>
-<!-- Unknown Procedure Type -->
-<g id="node5" class="node">
-<title>Unknown Procedure Type</title>
-<polygon fill="#777777" stroke="#777777" points="529.39,-24.27 385.88,-24.27 385.88,0 529.39,0 529.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="457.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Unknown Procedure Type</text>
-</g>
-<!-- Program -->
-<g id="node6" class="node">
-<title>Program</title>
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="603.89,-24.27 547.38,-24.27 547.38,0 603.89,0 603.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="575.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Program</text>
-</g>
-<!-- This Page&#39;s Entity -->
-<g id="node7" class="node">
-<title>This Page&#39;s Entity</title>
-<polygon fill="none" stroke="black" points="725.52,-24.27 621.75,-24.27 621.75,0 725.52,0 725.52,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="673.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50">This Page&#39;s Entity</text>
-</g>
-</g>
-</svg>
-
-<p>Solid arrows point from a procedure to one which it calls. Dashed 
-arrows point from an interface to procedures which implement that interface.
-This could include the module procedures in a generic interface or the
-implementation in a submodule of an interface in a parent module.
-</p>
- Where possible, edges connecting nodes are
-given different colours to make them easier to distinguish in
-large graphs.</div>
-            </div>
-          </div>
-        </div>
-          </div>
-        </div>
+      <p>Evaluate dense trivariate tensor-product basis values.
+Scalar overloads return <code>product(nc)</code> values; vector overloads return one
+row per parameter triple. Rational overloads normalize with <code>Wc</code>.
+For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
+<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p>
 <br>
 
 
         <h2>Module Procedures</h2>
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_3d_vector"></span> <h3>private pure function <a href='../proc/compute_tgc_nurbs_3d_vector.html'>compute_Tgc_nurbs_3d_vector</a>(Xt, knot1, knot2, knot3, degree, nc, ng, Wc) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_3d_vector"></span> <h3>private pure function compute_Tgc_nurbs_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, Wc, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-              <dl class="dl-horizontal">
-        <dt>Author</dt><dd>Seyed Ali Ghasemi</dd>
-        <dt>License</dt><dd>BSD 3-Clause</dd>
-    </dl>
-
-  
+        <p>Positional adapter for the exported rational basis overload.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -659,7 +159,7 @@ large graphs.</div>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~25"></span>
+              <span class="anchor" id="variable-xt~47"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -669,12 +169,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Xt</strong>(:,:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~20"></span>
+              <span class="anchor" id="variable-knot1~33"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -684,12 +184,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot1</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~20"></span>
+              <span class="anchor" id="variable-knot2~33"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -699,12 +199,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot2</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~20"></span>
+              <span class="anchor" id="variable-knot3~28"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -714,12 +214,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot3</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~20"></span>
+              <span class="anchor" id="variable-degree~85"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -729,12 +229,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>degree</strong>(3)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~20"></span>
+              <span class="anchor" id="variable-nc~93"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -744,7 +244,171 @@ large graphs.</div>
             <td>::</td>
             <td><strong>nc</strong>(3)</td>
             <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-ng~8"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>ng</strong>(3)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wc~54"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>Wc</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wrap_parameters~8"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>wrap_parameters</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
 
+    <h4>
+    Return Value
+    <small>real(kind=rk), allocatable, (:,:)</small>
+    </h4>
+    
+
+    </div>
+  </div>
+
+            <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_3d_vector"></span> <h3>private pure function compute_Tgc_bspline_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, wrap_parameters) result(Tgc)  
+</h3></div>
+    <div class="card-body">
+        <p>Positional adapter for the exported polynomial basis overload.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-xt~49"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>Xt</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot1~35"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot1</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot2~35"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot2</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot3~30"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~87"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>degree</strong>(3)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-nc~95"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>nc</strong>(3)</td>
+            <td>
+                
             </td>
         </tr>
         <tr>
@@ -759,22 +423,22 @@ large graphs.</div>
             <td>::</td>
             <td><strong>ng</strong>(3)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~20"></span>
-              real(kind=rk),
+              <span class="anchor" id="variable-wrap_parameters~10"></span>
+              logical,
             </td>
 <td>intent(in),</td>
-              <td></td>            <td>
+              <td>optional,</td>            <td>
               contiguous
             </td>
             <td>::</td>
-            <td><strong>Wc</strong>(:)</td>
+            <td><strong>wrap_parameters</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
     </tbody>
@@ -790,15 +454,11 @@ large graphs.</div>
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_3d_vector"></span> <h3>private pure function <a href='../proc/compute_tgc_bspline_3d_vector.html'>compute_Tgc_bspline_3d_vector</a>(Xt, knot1, knot2, knot3, degree, nc, ng) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_3d_scalar"></span> <h3>private pure function compute_Tgc_nurbs_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, Wc, elem, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-              <dl class="dl-horizontal">
-        <dt>Author</dt><dd>Seyed Ali Ghasemi</dd>
-        <dt>License</dt><dd>BSD 3-Clause</dd>
-    </dl>
-
-  
+        <p>Positional adapter for the exported rational basis overload.
+Local weights normalize the supplied list; global weights normalize full support.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -813,146 +473,7 @@ large graphs.</div>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~27"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>Xt</strong>(:,:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot1~22"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot1</strong>(:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot2~22"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot2</strong>(:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot3~22"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>knot3</strong>(:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-degree~22"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>degree</strong>(3)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-nc~22"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>nc</strong>(3)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-ng~10"></span>
-              integer,
-            </td>
-<td>intent(in),</td>
-              <td>optional</td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>ng</strong>(3)</td>
-            <td>
-
-            </td>
-        </tr>
-    </tbody>
-  </table>
-
-    <h4>
-    Return Value
-    <small>real(kind=rk), allocatable, (:,:)</small>
-    </h4>
-    
-
-    </div>
-  </div>
-
-            <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_3d_scalar"></span> <h3>private pure function <a href='../proc/compute_tgc_nurbs_3d_scalar.html'>compute_Tgc_nurbs_3d_scalar</a>(Xt, knot1, knot2, knot3, degree, nc, Wc) result(Tgc)  
-</h3></div>
-    <div class="card-body">
-              <dl class="dl-horizontal">
-        <dt>Author</dt><dd>Seyed Ali Ghasemi</dd>
-        <dt>License</dt><dd>BSD 3-Clause</dd>
-    </dl>
-
-  
-
-  <h4>Arguments</h4>
-      <table class="table table-striped varlist">
-    <thead>
-      <tr>
-        <th scope="col">Type</th>
-<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
-        <th scope="col"></th>
-        <th scope="col">Name</th>
-        <th scope="col"></th>
-    </thead>
-    <tbody>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-xt~26"></span>
+              <span class="anchor" id="variable-xt~48"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -962,12 +483,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Xt</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~21"></span>
+              <span class="anchor" id="variable-knot1~34"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -977,12 +498,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot1</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~21"></span>
+              <span class="anchor" id="variable-knot2~34"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -992,12 +513,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot2</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~21"></span>
+              <span class="anchor" id="variable-knot3~29"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1007,12 +528,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot3</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~21"></span>
+              <span class="anchor" id="variable-degree~86"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1022,12 +543,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>degree</strong>(3)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~21"></span>
+              <span class="anchor" id="variable-nc~94"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1037,12 +558,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>nc</strong>(3)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~21"></span>
+              <span class="anchor" id="variable-wc~55"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1052,7 +573,37 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Wc</strong>(:)</td>
             <td>
-
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-elem~18"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>elem</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wrap_parameters~9"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>wrap_parameters</strong>(:)</td>
+            <td>
+                
             </td>
         </tr>
     </tbody>
@@ -1068,15 +619,10 @@ large graphs.</div>
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_3d_scalar"></span> <h3>private pure function <a href='../proc/compute_tgc_bspline_3d_scalar.html'>compute_Tgc_bspline_3d_scalar</a>(Xt, knot1, knot2, knot3, degree, nc) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_3d_scalar"></span> <h3>private pure function compute_Tgc_bspline_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, elem, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-              <dl class="dl-horizontal">
-        <dt>Author</dt><dd>Seyed Ali Ghasemi</dd>
-        <dt>License</dt><dd>BSD 3-Clause</dd>
-    </dl>
-
-  
+        <p>Positional adapter for the exported polynomial basis overload.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -1091,7 +637,7 @@ large graphs.</div>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~28"></span>
+              <span class="anchor" id="variable-xt~50"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1101,12 +647,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>Xt</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~23"></span>
+              <span class="anchor" id="variable-knot1~36"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1116,12 +662,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot1</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~23"></span>
+              <span class="anchor" id="variable-knot2~36"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1131,12 +677,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot2</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~23"></span>
+              <span class="anchor" id="variable-knot3~31"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1146,12 +692,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>knot3</strong>(:)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~23"></span>
+              <span class="anchor" id="variable-degree~88"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1161,12 +707,12 @@ large graphs.</div>
             <td>::</td>
             <td><strong>degree</strong>(3)</td>
             <td>
-
+                
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~23"></span>
+              <span class="anchor" id="variable-nc~96"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1176,7 +722,37 @@ large graphs.</div>
             <td>::</td>
             <td><strong>nc</strong>(3)</td>
             <td>
-
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-elem~19"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>elem</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wrap_parameters~11"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>wrap_parameters</strong>(:)</td>
+            <td>
+                
             </td>
         </tr>
     </tbody>
@@ -1193,26 +769,17 @@ large graphs.</div>
 
 </div>
   </div>
-      <hr>
-    </div> <!-- /container -->
-    <footer>
-      <div class="container">
-        <div class="row justify-content-between">
-          <div class="col">
-            <p>
-              ForCAD
- was developed by Seyed Ali Ghasemi<br>              &copy; 2023-2025 BSD 3-Clause
-</p>
-          </div>
-          <div class="col">
-            <p class="text-end">
-              Documentation generated by
-              <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-07-22T02:10:39.310716+0000             </p>
-          </div>
-        </div>
-        <br>
-      </div> <!-- /container -->
-    </footer>
-  </body>
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
 </html>

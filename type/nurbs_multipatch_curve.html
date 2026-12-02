@@ -1,0 +1,2878 @@
+<!-- -*- mode: jinja2 -*- -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>nurbs_multipatch_curve &ndash; ForCAD </title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
+      </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
+    <h1>nurbs_multipatch_curve
+      <small>Derived Type</small>
+      
+    </h1>
+      <div class="container p-2 mb-4 bg-light border rounded-3">
+    <div class="row align-items-center justify-content-between" id="info-bar">
+      <div class="col">
+        <ul class="list-inline" style="margin-bottom:0px;display:inline">
+
+            <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
+              <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
+                 title="<p> 6.9% of total for derived types.</p>Including implementation: 362 statements,  4.6% of total for derived types.">37 statements</a>
+            </li>
+
+        </ul>
+      </div>
+      <div class="col">
+        <nav aria-label="breadcrumb">
+          <ol class="breadcrumb justify-content-end mb-0">
+                <li class="breadcrumb-item"><a href='../module/forcad_multipatch_curve.html'>forcad_multipatch_curve</a></li>
+            <li class="breadcrumb-item active" aria-current="page">nurbs_multipatch_curve</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+  <script>
+    // Enable Bootstrap tooltips
+    (function () {
+      const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]')
+      const tooltipList = [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl))
+    })();
+  </script>
+
+  </div>
+  
+  <div class="row">
+    <div class="col-md-3 hidden-xs hidden-sm visible-md visible-lg">
+      <div id="sidebar">
+      <h3>Contents</h3>
+  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#vars-0"
+         aria-expanded="false" aria-controls="vars-0">
+         <h4 class="card-header bg-primary text-white">Variables</h4>
+      </a>
+      <div id="vars-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#variable-err~78">err</a>
+        </div>
+      </div>
+    </div>
+
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#boundprocs-0"
+         aria-expanded="false" aria-controls="boundprocs-0">
+         <h4 class="card-header bg-primary text-white">Type-Bound Procedures</h4>
+      </a>
+      <div id="boundprocs-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-add_patch~2">add_patch</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-assemble_sensitivities~2">assemble_sensitivities</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~2">cmp_dof_constraint</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~5">cmp_dof_map</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_offsets~2">cmp_dof_offsets</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~5">cmp_elem</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_local~2">cmp_elem_local</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem_patch~2">cmp_elem_patch</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-connect~2">connect</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-create~5">create</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xc~5">export_Xc</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xg~5">export_Xg</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-export_xth_in_xg~5">export_Xth_in_Xg</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-finalize~5">finalize</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-get_connection~2">get_connection</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-get_elem~5">get_elem</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-get_nconnection~2">get_nconnection</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-get_npatch~2">get_npatch</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-get_patch~2">get_patch</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-is_rational~5">is_rational</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~5">is_valid</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xc~5">rotate_Xc</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-rotate_xg~5">rotate_Xg</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-transform~6">transform</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-translate_xc~5">translate_Xc</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_curve.html#boundprocedure-translate_xg~5">translate_Xg</a>
+        </div>
+      </div>
+    </div>
+
+  
+  
+
+
+  </div>
+
+    </div>
+    
+    <div class="col-md-9" id='text'>
+      <h2 id="type-def-statement">
+        type, public :: nurbs_multipatch_curve</h2>
+    <p>Ordered collection of connected NURBS curve patches.</p>
+<p>Valid side labels accepted by <code>connect</code> are <code>left</code>, <code>right</code>, <code>min</code>, and
+<code>max</code> (case variants shown in the implementation are accepted).
+<code>continuity=-1</code> retains an interface without continuity equations.
+Nonnegative orders appear in the sparse constraint matrix; direct
+endpoint sharing is additionally available for interpolatory endpoints.</p>
+<p>Sampling is independent of the IGA knot discretization. In
+<code>create(res=n)</code>, <code>n</code> is broadcast to every patch; <code>create(res=r)</code> with
+rank-one integer <code>r</code> uses <code>r(k)</code> for patch <code>k</code>; and
+<code>create(target_size=h)</code> estimates every patch count from its physical
+control-polygon length.</p>
+<p>Diagnostic codes are: 201 invalid patch identifier; 202 invalid side;
+203 invalid continuity metadata; 204 incompatible interface geometry or
+trace space; 205 invalid patch state; 206 invalid sampling request; and
+207 invalid transformation data and 208 invalid or unrepresentable sensitivity data.</p>
+    <br>
+
+    <section>
+    <h2>Components</h2>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Visibility</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+<th></th><th scope="col">Initial</th>        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~78"></span>
+              type(debug),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+                <td></td>
+                <td></td>
+            <td>
+                <p>Recoverable diagnostic state for the most recent failed operation.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    </section>
+    <br>
+    
+
+
+      <section>
+        <h2>Type-Bound Procedures</h2>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-add_patch~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>add_patch</strong> => add_patch_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Append a validated patch copy and optionally return its identifier.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine add_patch_curve(this, patch, id)  
+</h3>
+
+  <p>Append a copy of a valid curve patch.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>Multipatch container.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>patch</strong></td>
+            <td>
+                <p>Complete, internally consistent curve geometry with a clear diagnostic state.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>id</strong></td>
+            <td>
+                <p>Assigned one-based patch identifier; zero is returned on failure.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-assemble_sensitivities~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>assemble_sensitivities</strong> => assemble_sensitivities_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Assemble independent control and log-weight gradients.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine assemble_sensitivities_curve(this, local_dXc, local_dlogWc, dXc, dlogWc, err, map)  
+</h3>
+
+  <p>Assemble patch-local partials in independent design variables. See <code>assemble_design_gradient</code>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>local_dXc</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>local_dlogWc</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td>optional,</td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>dXc</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td>optional,</td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>dlogWc</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(out),</td>
+              <td>optional,</td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>map</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-cmp_dof_constraint~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>cmp_dof_constraint</strong> => cmp_dof_constraint_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Assemble derivative-continuity equations in CSR form.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine cmp_dof_constraint_curve(this, rowptr, col, val, geometric, field, err, active_only)  
+</h3>
+
+  <p>Assemble one-based sparse continuity equations for connected endpoints.
+Call <code>is_valid</code> to verify the geometry. See <code>constraint_rows</code>
+for the field, solver-numbering and connection-filter options.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>rowptr</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>col</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>val</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>geometric</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>field</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>active_only</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-cmp_dof_map~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>cmp_dof_map</strong> => cmp_dof_map_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function cmp_dof_map_curve(this, active_only) result(map)  
+</h3>
+
+  <p>Number scalar controls across periodic seams and directly shareable endpoints.
+The input index follows patch storage order. A directly shared trace requires
+an interpolatory endpoint on each side and proportional oriented trace weights.
+Call <code>is_valid</code> to check the geometry. General traces use
+<a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_constraint~2">cmp_dof_constraint</a>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>active_only</strong></td>
+            <td>
+                <p>Number participating controls in first-active storage order and return zero elsewhere.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer, allocatable, (:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-cmp_dof_offsets~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>cmp_dof_offsets</strong> => cmp_dof_offsets_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return prefix offsets for unmerged patch control variables.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function cmp_dof_offsets_curve(this) result(offsets)  
+</h3>
+
+  <p>Return prefix offsets into patch-concatenated control-variable numbering.
+The result has size <code>get_npatch()+1</code>, starts at zero, and the final entry
+is the total number of unmerged patch control points.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer, allocatable, (:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-cmp_elem~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>cmp_elem</strong> => cmp_elem_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Concatenate patch element connectivity with optional shared numbering.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function cmp_elem_curve(this, shared, active_only) result(elem)  
+</h3>
+
+  <p>Concatenate active-span element connectivity from all patches.</p>
+<p>Rows follow patch insertion order and then each patch's span order.
+Columns are padded with zero when patch degrees differ. By default node
+identifiers use unmerged patch offsets; with <code>shared=.true.</code>, the result
+uses identifiers from <a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~5">cmp_dof_map</a>. Unclamped
+traces that are not directly shareable still require the returned sparse
+constraint matrix.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>Multipatch curve.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>shared</strong></td>
+            <td>
+                <p>Compact directly shareable <script type="math/tex">C^0</script> controls; default false.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>active_only</strong></td>
+            <td>
+                <p>Use the shared active solver IDs, with zero padding for shorter element rows.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer, allocatable, (:,:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-cmp_elem_local~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>cmp_elem_local</strong> => cmp_elem_local_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the patch-local identifier for every global element.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function cmp_elem_local_curve(this) result(local_id)  
+</h3>
+
+  <p>Return each concatenated element's one-based patch-local identifier.</p>
+<p>Result ordering is identical to <a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~5">cmp_elem</a>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer, allocatable, (:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-cmp_elem_patch~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>cmp_elem_patch</strong> => cmp_elem_patch_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the owning patch identifier for every global element.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function cmp_elem_patch_curve(this) result(patch_id)  
+</h3>
+
+  <p>Return the owning patch identifier for every concatenated element.</p>
+<p>Result ordering is identical to <a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~5">cmp_elem</a>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer, allocatable, (:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-connect~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>connect</strong> => connect_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Validate connection metadata and record an oriented endpoint interface.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine connect_curve(this, patch_a, side_a, patch_b, side_b, continuity, reverse, geometric, reparameterization)  
+</h3>
+
+  <p>Record two curve endpoints with parametric <script type="math/tex">C^n</script> or geometric <script type="math/tex">G^n</script> metadata.
+<code>continuity</code> defaults to zero and <code>geometric</code> defaults to <code>.false.</code>.
+A G^n connection requires <code>reparameterization(k)</code> to
+contain the kth derivative of patch B's normalized parameter with
+respect to patch A's normalized local parameter at the interface. The
+scalar transition is the complete local reparameterization model for a
+curve endpoint. <code>reverse</code> has no mathematical effect because an endpoint
+has no tangential coordinate; it is stored only for API symmetry.</p>
+<p>This routine validates identifiers, side labels, continuity order, and
+transition-jet shape before recording the connection. Endpoint
+coincidence, derivative residuals, coordinate dimensions, and rational
+projective compatibility are checked later by
+<a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~5">is_valid</a>.</p>
+<div class="alert alert-warning">
+<p class="alert-title h4">Warning</p>
+<p>A recorded connection is not proof of a valid geometric join;
+call <a href="../type/nurbs_multipatch_curve.html#boundprocedure-is_valid~5">is_valid</a> before assembly or analysis.</p>
+</div>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>Multipatch container.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>patch_a</strong></td>
+            <td>
+                <p>One-based first patch identifier.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>side_a</strong></td>
+            <td>
+                <p>First endpoint label: <code>left</code>/<code>min</code> or <code>right</code>/<code>max</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>patch_b</strong></td>
+            <td>
+                <p>One-based second patch identifier.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>side_b</strong></td>
+            <td>
+                <p>Second endpoint label.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>continuity</strong></td>
+            <td>
+                <p>Requested order, default zero; <code>-1</code> disables constraints.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>reverse</strong></td>
+            <td>
+                <p>Rank-consistent metadata flag; it has no effect for a single endpoint.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>geometric</strong></td>
+            <td>
+                <p>Select geometric rather than parametric continuity.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>reparameterization</strong>(:)</td>
+            <td>
+                <p>Normalized transition derivatives for <script type="math/tex">G^n</script>.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-create~5"></span>
+      <h3>
+          generic, public ::
+  <strong>create</strong> => create_common, create_patches, create_automatic
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Sample patches with common, patch-specific, or physically scaled resolutions.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine create_curve(this, res, Xt)  
+</h3>
+
+  <p>Sample every patch and cache its single-patch geometry data.
+<code>res</code> is passed to every patch. When <code>Xt</code> is present, the same explicit
+parameter vector is used for every patch and <code>res</code> is ignored by the
+corresponding single-patch overload.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>res</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>Xt</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine create_curve_patches(this, res)  
+</h3>
+
+  <p>Sample curve patches with independent resolutions.</p>
+<p><code>res(i)</code> is the number of cached parameter samples for patch <code>i</code>.
+Curve interfaces are points and therefore impose no tangential sampling
+compatibility between neighboring patches.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>res</strong>(:)</td>
+            <td>
+                <p>Positive sample count for every active patch.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine create_curve_automatic(this, target_size, min_res, max_res)  
+</h3>
+
+  <p>Choose patch resolutions from a physical target segment size.</p>
+<p>For patch <script type="math/tex">k</script>, let <script type="math/tex">L_k</script> be the length of its control polygon. The
+generated sample count is</p>
+<p>
+<script type="math/tex; mode=display">
+n_k=\min\!\left(n_{\max},
+    \max\!\left(n_{\min},1+\left\lceil L_k/h\right\rceil\right)\right),
+</script>
+</p>
+<p>where <script type="math/tex">h=\mathtt{target\_size}</script>. Positive rational weights preserve
+the convex-hull and variation-diminishing construction underlying this
+inexpensive physical-space density estimate. It controls visualization
+density; it is not a certified Hausdorff-error bound.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>target_size</strong></td>
+            <td>
+                <p>Positive finite target physical segment size.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>min_res</strong></td>
+            <td>
+                <p>Minimum samples per patch; default is two.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>max_res</strong></td>
+            <td>
+                <p>Maximum samples per patch; default is the integer range limit.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-export_xc~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>export_Xc</strong> => export_Xc_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Export separate or combined patch control polygons.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private impure subroutine export_Xc_curve(this, prefix, encoding, combined)  
+</h3>
+
+  <p>Export patch control polygons in legacy VTK format.</p>
+<p>By default patch <code>i</code> is written as <code>&lt;prefix&gt;_Xc_&lt;i&gt;.vtk</code>. With
+<code>combined=.true.</code>, all cells are written to <code>&lt;prefix&gt;_Xc.vtk</code> and retain
+their one-based owner in the cell field <code>patch_id</code>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>prefix</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>encoding</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>combined</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-export_xg~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>export_Xg</strong> => export_Xg_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Export separate or combined cached patch geometry.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private impure subroutine export_Xg_curve(this, prefix, encoding, combined)  
+</h3>
+
+  <p>Export cached patch geometry in legacy VTK format.</p>
+<p>By default patch <code>i</code> is written as <code>&lt;prefix&gt;_Xg_&lt;i&gt;.vtk</code>. With
+<code>combined=.true.</code>, all cells are written to <code>&lt;prefix&gt;_Xg.vtk</code> and retain
+their one-based owner in the cell field <code>patch_id</code>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>prefix</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>encoding</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>combined</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-export_xth_in_xg~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>export_Xth_in_Xg</strong> => export_Xth_in_Xg_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Export separate or combined embedded parameter lines.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private impure subroutine export_Xth_in_Xg_curve(this, prefix, res, encoding, combined)  
+</h3>
+
+  <p>Export parameter lines mapped into every curve patch.</p>
+<p>By default patch <code>i</code> is written as <code>&lt;prefix&gt;_Xth_&lt;i&gt;.vtk</code>. With
+<code>combined=.true.</code>, all line segments are written to
+<code>&lt;prefix&gt;_Xth.vtk</code> with cell field <code>patch_id</code>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>prefix</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>res</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>encoding</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>combined</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-finalize~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>finalize</strong> => clear_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Release patches and connections and reset counts.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental subroutine clear_curve(this)  
+</h3>
+
+  <p>Release all owned curve patches and connections.</p>
+<p>Active counts are reset to zero and the multipatch diagnostic is
+preserved.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_connection~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_connection</strong> => get_connection_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return a copy of one connection.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function get_connection_curve(this, i) result(conn)  
+</h3>
+
+  <p>Return a value copy of connection <code>i</code>.</p>
+<p>An out-of-range one-based identifier returns a default connection.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>i</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='multipatch_connection.html'>multipatch_connection</a>)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_elem~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_elem</strong> => cmp_elem_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Alias for <a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_elem~5">cmp_elem</a>.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function cmp_elem_curve(this, shared, active_only) result(elem)  
+</h3>
+
+  <p>Concatenate active-span element connectivity from all patches.</p>
+<p>Rows follow patch insertion order and then each patch's span order.
+Columns are padded with zero when patch degrees differ. By default node
+identifiers use unmerged patch offsets; with <code>shared=.true.</code>, the result
+uses identifiers from <a href="../type/nurbs_multipatch_curve.html#boundprocedure-cmp_dof_map~5">cmp_dof_map</a>. Unclamped
+traces that are not directly shareable still require the returned sparse
+constraint matrix.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>Multipatch curve.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>shared</strong></td>
+            <td>
+                <p>Compact directly shareable <script type="math/tex">C^0</script> controls; default false.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>active_only</strong></td>
+            <td>
+                <p>Use the shared active solver IDs, with zero padding for shorter element rows.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer, allocatable, (:,:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_nconnection~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_nconnection</strong> => get_nconnection_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the active connection count.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_nconnection_curve(this) result(n)  
+</h3>
+
+  <p>Return the number of recorded endpoint connections.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_npatch~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_npatch</strong> => get_npatch_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the active patch count.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_npatch_curve(this) result(n)  
+</h3>
+
+  <p>Return the number of active curve patches.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_patch~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_patch</strong> => get_patch_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return a copy of one patch.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function get_patch_curve(this, i) result(patch)  
+</h3>
+
+  <p>Return a value copy of patch <code>i</code>.</p>
+<p>An out-of-range one-based identifier returns a default empty patch.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>i</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='nurbs_curve.html'>nurbs_curve</a>)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-is_rational~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>is_rational</strong> => is_rational_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Report whether any patch has nonuniform rational weights.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function is_rational_curve(this) result(r)  
+</h3>
+
+  <p>Report whether at least one active patch uses nonuniform rational weights.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-is_valid~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>is_valid</strong> => is_valid_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Validate patch states, interfaces, orientations, and requested continuity.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function is_valid_curve(this, rtol, atol) result(ok)  
+</h3>
+
+  <p>Validate the stored curve patches, their oriented interfaces and homogeneous continuity residuals.
+See <code>valid_multipatch</code> for the residual test used by geometry sensitivity assembly.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>rtol</strong></td>
+            <td>
+                <p>Relative trace and homogeneous-residual tolerance; default <code>sqrt(epsilon(rk))</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>atol</strong></td>
+            <td>
+                <p>Absolute homogeneous-residual tolerance; default zero.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-rotate_xc~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>rotate_Xc</strong> => rotate_Xc_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Rotate all patch control points.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine rotate_Xc_curve(this, alpha, beta, theta)  
+</h3>
+
+  <p>Apply one x-y-z Euler rotation in degrees to every control polygon.</p>
+<p>Cached physical samples are not changed.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>alpha</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>beta</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>theta</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-rotate_xg~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>rotate_Xg</strong> => rotate_Xg_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Rotate all cached patch geometry points.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine rotate_Xg_curve(this, alpha, beta, theta)  
+</h3>
+
+  <p>Apply one x-y-z Euler rotation in degrees to every sampled patch.</p>
+<p>Control points are not changed.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>alpha</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>beta</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>theta</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-transform~6"></span>
+      <h3>
+          procedure, public ::
+  <strong>transform</strong> => transform_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Apply one affine map to every patch and cache.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine transform_curve(this, linear, translation, center)  
+</h3>
+
+  <p>Apply one common affine transformation to all curve patches.</p>
+<p>Every control polygon and existing sampled-geometry cache receives
+<script type="math/tex">\widetilde{\mathbf x}=\mathbf c+\mathbf A(\mathbf x-\mathbf c)+
+\mathbf b</script>. A common affine map preserves matching interface jets and
+homogeneous projective relations, so recorded <script type="math/tex">C^n</script> and <script type="math/tex">G^n</script>
+connections remain valid whenever the original multipatch was valid.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>linear</strong>(:,:)</td>
+            <td>
+                <p>Square linear map shared by every patch.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>translation</strong>(:)</td>
+            <td>
+                <p>Shared translation vector.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>center</strong>(:)</td>
+            <td>
+                <p>Shared transformation center.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-translate_xc~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>translate_Xc</strong> => translate_Xc_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Translate all patch control points.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine translate_Xc_curve(this, vec)  
+</h3>
+
+  <p>Translate every patch control polygon by physical vector <code>vec</code>.</p>
+<p>Cached physical samples are not changed.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>vec</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-translate_xg~5"></span>
+      <h3>
+          procedure, public ::
+  <strong>translate_Xg</strong> => translate_Xg_curve
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Translate all cached patch geometry points.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine translate_Xg_curve(this, vec)  
+</h3>
+
+  <p>Translate every patch's cached samples by physical vector <code>vec</code>.</p>
+<p>Control points are not changed.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_curve.html'>nurbs_multipatch_curve</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>vec</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+      </section>
+
+    
+    </div>
+  </div>
+
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
+</html>

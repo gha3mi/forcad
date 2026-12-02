@@ -1,0 +1,398 @@
+<!-- -*- mode: jinja2 -*- -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>forcad_multipatch_volume &ndash; ForCAD</title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
+      </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
+    <h1>forcad_multipatch_volume
+      <small>Module</small>
+      
+    </h1>
+      <div class="container p-2 mb-4 bg-light border rounded-3">
+    <div class="row align-items-center justify-content-between" id="info-bar">
+      <div class="col">
+        <ul class="list-inline" style="margin-bottom:0px;display:inline">
+            <li class="list-inline-item" id="meta-license"><i class="fa fa-legal"></i> BSD 3-Clause</li>
+
+            <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
+              <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
+                 title=" 2.7% of total for modules and submodules.">553 statements</a>
+            </li>
+
+        </ul>
+      </div>
+      <div class="col">
+        <nav aria-label="breadcrumb">
+          <ol class="breadcrumb justify-content-end mb-0">
+            <li class="breadcrumb-item active" aria-current="page">forcad_multipatch_volume</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+  <script>
+    // Enable Bootstrap tooltips
+    (function () {
+      const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]')
+      const tooltipList = [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl))
+    })();
+  </script>
+
+  </div>
+
+  <div class="row">
+    <div class="col-md-3">
+        <div id="sidebar">
+      <h3>Contents</h3>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#types-0"
+         aria-expanded="false" aria-controls="types-0">
+         <h4 class="card-header bg-primary text-white">Derived Types</h4>
+      </a>
+      <div id="types-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../module/forcad_multipatch_volume.html#type-nurbs_multipatch_volume">nurbs_multipatch_volume</a>
+        </div>
+      </div>
+    </div>
+
+  
+  
+  
+  
+  
+  
+  
+  
+  
+
+
+  </div>
+
+    </div>
+
+    <div class="col-md-9" id='text'>
+      <p>Topology, continuity constraints, and assembly data for volume patches.</p>
+<p>Patches remain complete <a href="../type/nurbs_volume.html">nurbs_volume</a> mappings. Connections identify
+oriented boundary surfaces and validate both tangential trace spaces after
+the requested reversal, axis exchange, and flips.
+<a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6">cmp_dof_map</a> merges controls paired by recorded
+matching <script type="math/tex">C^0</script> face topology with interpolatory normal endpoints.
+<a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_constraint~3">cmp_dof_constraint</a> couples nested faces at order
+zero and supplies normal-derivative equations on matching spaces through order
+<script type="math/tex">0\le n\le\min(p_{n,A},p_{n,B})</script>. A compact geometric connection uses the
+separable map
+<script type="math/tex">\Phi(\boldsymbol\tau,\eta)=(T\boldsymbol\tau,\phi(\eta))</script>. A general
+connection supplies tensor-product Bernstein fields for every normal
+derivative of all three mapped coordinates and, for rational patches, every
+derivative of a nonvanishing projective factor. The assembled <script type="math/tex">G^n</script>
+equations therefore include tangentially varying normal jets, mixed
+derivatives, and the complete projective product rule.</p>
+<p>Global elements are ordered by patch insertion and then by each volume's
+direction-1-fastest active-span ordering. The type supplies topology and
+assembly metadata but does not assemble or solve a physical model.</p>
+<p>Unmerged scalar control variables are concatenated by patch,
+<script type="math/tex">\mathbf q=[(\mathbf q^{(1)})^T,\ldots]^T</script>. An order-zero interface may be
+represented by the compact map from
+<a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6">cmp_dof_map</a> only when its normal endpoints are
+interpolatory. General unclamped traces and higher continuity are returned as
+<script type="math/tex">\mathbf A\mathbf q=\mathbf0</script> in one-based CSR form. Face reversal,
+tangential-axis exchange, and flips are applied before equations are formed.
+Raw rows act on polynomial coefficients or homogeneous rational controls.
+Rational scalar fields require weighted numerator controls <script type="math/tex">w_iq_i</script>,
+together with a compatible denominator.</p>
+<br>          <div class="card mb-4">
+      <h3 class="card-header card-title bg-light">Uses</h3>
+      <div class="card-body">
+        <ul class="list-group list-group-flush">
+            <li class="list-group-item">
+              <ul class="list-inline">
+                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
+                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item"><a href='forcad_multipatch.html'>forcad_multipatch</a></li>
+                  <li class="list-inline-item">fordebug</li>
+              </ul>
+            </li>
+        </ul>
+      </div>
+    </div>
+
+      
+      <br>
+
+
+
+
+
+
+        <section>
+          <h2>Derived Types</h2>
+              <div class="card">
+    <div class="card-header codesum">
+      <span class="anchor" id="type-nurbs_multipatch_volume"></span>
+      <h3>
+        type, public&nbsp;::&nbsp;
+        <a href='../type/nurbs_multipatch_volume.html'>nurbs_multipatch_volume</a>
+        
+      </h3>
+    </div>
+    <div class="card-body">
+      <p>Ordered collection of connected trivariate NURBS patches.</p><a href="../type/nurbs_multipatch_volume.html" class="pull-right"><emph>Read more&hellip;</emph></a>
+
+        <h4>Components</h4>
+          <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Visibility</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+<th></th><th scope="col">Initial</th>        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~81"></span>
+              type(debug),
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+                <td></td>
+                <td></td>
+            <td>
+<p>Recoverable diagnostic state for the most recent failed operation.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+
+
+        <h4>Type-Bound Procedures</h4>
+        <table class="table table-striped varlist">
+          <tbody>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-add_patch~3'>add_patch</a></strong> => add_patch_volume</td>
+                  <td><p>Append a validated patch copy and optionally return its identifier.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-add_patch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-assemble_sensitivities~3'>assemble_sensitivities</a></strong> => assemble_sensitivities_volume</td>
+                  <td><p>Assemble independent control and log-weight gradients.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-assemble_sensitivities~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_constraint~3'>cmp_dof_constraint</a></strong> => cmp_dof_constraint_volume</td>
+                  <td><p>Assemble derivative-continuity equations in CSR form.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_constraint~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6'>cmp_dof_map</a></strong> => cmp_dof_map_volume</td>
+                  <td><p>Compact directly shareable <script type="math/tex">C^0</script> controls.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_map~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_offsets~3'>cmp_dof_offsets</a></strong> => cmp_dof_offsets_volume</td>
+                  <td><p>Return prefix offsets for unmerged patch controls.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_dof_offsets~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~6'>cmp_elem</a></strong> => cmp_elem_volume</td>
+                  <td><p>Concatenate patch element connectivity with optional shared numbering.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem_local~3'>cmp_elem_local</a></strong> => cmp_elem_local_volume</td>
+                  <td><p>Return the patch-local identifier for every global element.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem_local~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem_patch~3'>cmp_elem_patch</a></strong> => cmp_elem_patch_volume</td>
+                  <td><p>Return the owning patch identifier for every global element.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem_patch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-connect~3'>connect</a></strong> => connect_volume</td>
+                  <td><p>Validate metadata and trace-space shape, then record a face interface.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-connect~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  generic, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-create~6'>create</a></strong> => create_common, create_uniform, create_patches, create_automatic</td>
+                  <td><p>Sample patches with common, patch-specific, or physically scaled resolutions.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-create~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xc~6'>export_Xc</a></strong> => export_Xc_volume</td>
+                  <td><p>Export separate or combined patch control lattices.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xg~6'>export_Xg</a></strong> => export_Xg_volume</td>
+                  <td><p>Export separate or combined cached patch geometry.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-export_xth_in_xg~6'>export_Xth_in_Xg</a></strong> => export_Xth_in_Xg_volume</td>
+                  <td><p>Export separate or combined embedded parameter grids.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xth_in_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-finalize~6'>finalize</a></strong> => clear_volume</td>
+                  <td><p>Release patches and connections and reset counts.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-finalize~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-get_connection~3'>get_connection</a></strong> => get_connection_volume</td>
+                  <td><p>Return a copy of one connection.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-get_connection~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-get_elem~6'>get_elem</a></strong> => cmp_elem_volume</td>
+                  <td><p>Alias for <a href="../type/nurbs_multipatch_volume.html#boundprocedure-cmp_elem~6">cmp_elem</a>.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-get_elem~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-get_nconnection~3'>get_nconnection</a></strong> => get_nconnection_volume</td>
+                  <td><p>Return the active connection count.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-get_nconnection~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-get_npatch~3'>get_npatch</a></strong> => get_npatch_volume</td>
+                  <td><p>Return the active patch count.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-get_npatch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-get_patch~3'>get_patch</a></strong> => get_patch_volume</td>
+                  <td><p>Return a copy of one patch.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-get_patch~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-interface_quadrature~2'>interface_quadrature</a></strong> => interface_quadrature_volume</td>
+                  <td><p>Paired integration on a connected boundary.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-interface_quadrature~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-is_rational~6'>is_rational</a></strong> => is_rational_volume</td>
+                  <td><p>Report whether any patch has nonuniform rational weights.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-is_rational~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-is_valid~6'>is_valid</a></strong> => is_valid_volume</td>
+                  <td><p>Validate patch states, face maps, traces, and continuity.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-is_valid~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xc~6'>rotate_Xc</a></strong> => rotate_Xc_volume</td>
+                  <td><p>Rotate all patch control points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xg~6'>rotate_Xg</a></strong> => rotate_Xg_volume</td>
+                  <td><p>Rotate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-rotate_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-transform~7'>transform</a></strong> => transform_volume</td>
+                  <td><p>Apply one affine map to every patch and cache.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-transform~7" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-translate_xc~6'>translate_Xc</a></strong> => translate_Xc_volume</td>
+                  <td><p>Translate all patch control points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-translate_xc~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='../type/nurbs_multipatch_volume.html#boundprocedure-translate_xg~6'>translate_Xg</a></strong> => translate_Xg_volume</td>
+                  <td><p>Translate all cached patch geometry points.</p><a href="../type/nurbs_multipatch_volume.html#boundprocedure-translate_xg~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+              </tr>
+          </tbody>
+        </table>
+    </div>
+  </div>
+
+        </section>
+        <br>
+
+
+
+
+
+    </div>
+  </div>
+
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
+</html>

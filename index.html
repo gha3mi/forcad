@@ -1,546 +1,103 @@
-
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-      <meta name="description" content="">
-    <meta name="author" content="Seyed Ali Ghasemi" >
-    <link rel="icon" href="./favicon.png">
-
-    <title> ForCAD </title>
-
-    <!-- Bootstrap -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>ForCAD documentation</title>
+  <link rel="icon" href="./favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
           integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
             integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-    <!-- Font Awesome -->
-    <link href="./css/fontawesome.min.css" rel="stylesheet">
-    <link href="./css/brands.min.css" rel="stylesheet">
-    <link href="./css/regular.min.css" rel="stylesheet">
-    <link href="./css/solid.min.css" rel="stylesheet">
-    <link href="./css/v4-font-face.min.css" rel="stylesheet">
-    <link href="./css/v4-shims.min.css" rel="stylesheet">
-    <!-- MathJax -->
-    <script type="text/x-mathjax-config">
-      MathJax.Hub.Config({
-        TeX: { equationNumbers: { autoNumber: "AMS" } }
-      });
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+    <link rel="stylesheet" href="./css/fontawesome.min.css">
+    <link rel="stylesheet" href="./css/brands.min.css">
+    <link rel="stylesheet" href="./css/regular.min.css">
+    <link rel="stylesheet" href="./css/solid.min.css">
+    <link rel="stylesheet" href="./css/v4-font-face.min.css">
+    <link rel="stylesheet" href="./css/v4-shims.min.css">
+    <link rel="stylesheet" href="./css/local.css">
+    <link rel="stylesheet" href="./css/pygments.css">
+<link rel="stylesheet" href="./css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
             integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
-    <!-- Other scripts and stylesheets -->
-    <link href="./css/local.css" rel="stylesheet">
-    <link href="./css/pygments.css" rel="stylesheet">
-    <script src="./js/svg-pan-zoom.min.js"></script>
-  </head>
-
-  <body>
-
-    <!-- Fixed navbar -->
-    <div class="container-fluid mb-sm-4 mb-xl-2">
-      <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
-        <div class="container">
-          <a class="navbar-brand" href="./index.html">ForCAD </a>
-          <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar"
-                  aria-expanded="false" aria-controls="navbar" aria-label="Toggle navigation">
-                  <span class="navbar-toggler-icon">
-          </button>
-
-          <div id="navbar" class="navbar-collapse collapse">
-            <ul class="navbar-nav">
-                  <li class="nav-item">
-                    <a class="nav-link" href="./lists/files.html">Source Files</a>
-                  </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="./lists/modules.html">Modules</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="./lists/procedures.html">Procedures</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="./lists/types.html">Derived Types</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="./lists/programs.html">Programs</a>
-                </li>
-            </ul>
-              <div class="d-flex align-items-end flex-grow-1">
-                <form action="./search.html" role="search" class="ms-auto">
-                  <input type="text" class="form-control" aria-label="Search" placeholder="Search" name="q" id="tipue_search_input" autocomplete="off" required>
-                </form>
-              </div>
-          </div><!--/.nav-collapse -->
-        </div>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="./index.html" aria-current="page"><img src="./favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="./page/index.html">Handbook</a>
+        <a href="./page/reference/api.html">API reference</a>
+        <a href="./page/reference/examples.html">Examples</a>
       </nav>
+      <form class="doc-search" action="./search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+    <div id="text" class="doc-home"><div class="doc-intro" id="model-and-mesh-spline-geometry">
+<div class="intro-copy">
+<h1 id="nurbs-geometry-and-meshing"><span>NURBS</span> geometry and meshing</h1>
+<p>Model curves, surfaces and volumes in ForCAD Studio or from Fortran. Connect patches for structured meshing and use the same spline basis for analysis.</p>
+<div class="intro-actions">
+<a href="page/tutorials/first-curve.html">First curve in Fortran <span aria-hidden="true">→</span></a>
+<a href="page/tutorials/first-mesh.html">First mesh in Studio <span aria-hidden="true">→</span></a>
+</div>
+</div>
+<fieldset class="model-browser">
+<legend class="visually-hidden">Preview a bundled model</legend>
+<input class="model-choice" type="radio" name="preview-model" id="preview-chess" checked>
+<label for="preview-chess">Chess</label>
+<input class="model-choice" type="radio" name="preview-model" id="preview-head">
+<label for="preview-head">Head</label>
+<figure class="model-preview chess">
+<img src="media/chess.webp" width="1664" height="1040" alt="Chessboard and ranks of light and dark NURBS pieces" fetchpriority="high">
+<figcaption>Chess pieces assembled from NURBS volumes</figcaption>
+</figure>
+<figure class="model-preview head">
+<img src="media/head.webp" width="1664" height="1040" alt="Two heads modeled with surface patches, one wearing a cap and the other glasses">
+<figcaption>Facial features modeled with freeform surface patches</figcaption>
+</figure>
+</fieldset>
+</div>
 
-    <div class="container">
-  <!-- Main component for a primary marketing message or call to action -->
-    <div class="p-5 mb-4 bg-light border rounded-3" id="jumbotron">
-      <p style="text-align: center"><img alt="ForCAD" src="https://github.com/gha3mi/forcad/raw/main/logo/logo.png" style="max-width: 100%; height: auto;"></p>
-        <p> Find us on&hellip;</p>
-      <p>
-        <a class="btn btn-lg btn-primary" href="https://github.com/gha3mi/forcad" role="button">GitHub</a>
-        
-        
-        
-        
-      </p>
+<h2 id="browse-the-documentation">Explore the handbook</h2>
+<nav class="doc-paths" aria-label="Handbook sections">
+<a href="page/how-to/index.html"><i class="fas fa-cube" aria-hidden="true"></i><strong>ForCAD Studio</strong><span>Create and edit geometry, join patches, and inspect meshes in the viewport.</span></a>
+<a href="page/fortran/index.html"><i class="fas fa-code" aria-hidden="true"></i><strong>Fortran guides</strong><span>Construct and fit patches, evaluate the basis, and compute sensitivities with worked examples.</span></a>
+<a href="page/assistant/index.html"><i class="fas fa-comments" aria-hidden="true"></i><strong>AI Assistant</strong><span>Generate geometry from a description or reference, review edits, and manage conversations.</span></a>
+<a href="page/iga/index.html"><i class="fas fa-wave-square" aria-hidden="true"></i><strong>Isogeometric analysis</strong><span>Solve Poisson problems on one patch or across interfaces with shared degrees of freedom.</span></a>
+</nav>
+
+<h2 id="worked-problems">Quick reference</h2>
+<div class="doc-shortcuts">
+<a href="page/reference/studio-fortran.html">Studio and Fortran equivalents</a>
+<a href="page/reference/api.html">Public API</a>
+<a href="page/reference/file-formats.html">File formats</a>
+<a href="page/reference/build.html">Platforms and compilers</a>
+<a href="page/reference/studio.html">Viewport shortcuts</a>
+</div></div>
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="./page/index.html">All guides</a>
+      <a href="./page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
-
-      <div class="row" id='text'>
-        <div class=col-md-8>
-          <h1>ForCAD</h1>
-          <p><a href="https://github.com/gha3mi/forcad"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-ForCAD-blue.svg?style=social&amp;logo=github"></a>
-<a href="https://github.com/gha3mi/forcad/releases"><img alt="Version" src="https://img.shields.io/github/v/tag/gha3mi/forcad?label=version&amp;sort=semver"></a>
-<a href="https://gha3mi.github.io/forcad/"><img alt="Documentation" src="https://img.shields.io/badge/ford-Documentation%20-blueviolet.svg"></a>
-<a href="https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml"><img alt="Setup Fortran Conda CI/CD" src="https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg?branch=main"></a>
-<a href="https://codecov.io/gh/gha3mi/forcad"><img alt="codecov" src="https://codecov.io/gh/gha3mi/forcad/branch/main/graph/badge.svg?token=N69NG6C86I"></a>
-<a href="https://github.com/gha3mi/forcad/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/gha3mi/forcad?color=green"></a>
-<a href="https://zenodo.org/doi/10.5281/zenodo.10904447"><img alt="DOI" src="https://zenodo.org/badge/778032800.svg"></a></p>
-<p><img alt="" src="logo/logo.png"></p>
-<p><strong>ForCAD</strong>: A parallel Fortran library for geometric modeling using NURBS (Non-Uniform Rational B-Splines).</p>
-<p>ForCAD supports <strong>B-Spline</strong>, <strong>NURBS</strong>, <strong>Bezier</strong> and <strong>Rational Bezier</strong> curves, surfaces and volumes.</p>
-<h2>Table of Contents</h2>
-<ul>
-<li><a href="#table-of-contents">Table of Contents</a></li>
-<li><a href="#main-features">Main Features</a></li>
-<li><a href="#examples">Examples</a></li>
-<li><a href="#installation">Installation</a></li>
-<li><a href="#requirements">Requirements</a></li>
-<li><a href="#clone-the-repository">Clone the repository</a></li>
-<li><a href="#install-pyvista-optional">Install PyVista (Optional)</a></li>
-<li><a href="#using-fpm">Using fpm</a><ul>
-<li><a href="#running-examples-with-fpm">Running Examples with fpm</a></li>
-<li><a href="#using-forcad-as-a-fpm-dependency">Using ForCAD as a fpm Dependency</a></li>
-</ul>
-</li>
-<li><a href="#using-cmake">Using CMake</a><ul>
-<li><a href="#install">Install</a></li>
-<li><a href="#uninstall">Uninstall</a></li>
-<li><a href="#using-forcad-with-cmake">Using ForCAD with CMake</a></li>
-</ul>
-</li>
-<li><a href="#configuration">Configuration</a></li>
-<li><a href="#do-concurrent-support">Do Concurrent Support</a></li>
-<li><a href="#precision-configuration">Precision Configuration</a></li>
-<li><a href="#dependencies">Dependencies</a></li>
-<li><a href="#ci-status">CI Status</a></li>
-<li><a href="#api-documentation">API documentation</a></li>
-<li><a href="#contributing">Contributing</a></li>
-<li><a href="#citation">Citation</a></li>
-<li><a href="#references">References</a></li>
-</ul>
-<h2>Main Features</h2>
-<ul>
-<li>Parallelized using <code>do concurrent</code>.</li>
-<li>Create NURBS objects by specifying control points, weights and knots.</li>
-<li>Refine NURBS objects by inserting or removing knots and elevating degree.</li>
-<li>Compute analytical basis functions and their first and second derivatives for NURBS and B-Spline objects.</li>
-<li>Generation of IGA-compatible element connectivity and shape functions.</li>
-<li>Obtain visualized elements connectivity and coordinates for geometry and control geometry.</li>
-<li>Mesh insertion into a NURBS object.</li>
-<li>Export NURBS objects to VTK files for visualization.</li>
-<li>Export of NURBS curves and surfaces to IGES format (volumes currently not supported).</li>
-<li>Includes predefined NURBS shapes: Circle, Half Circle, Tetragon, Hexahedron, 2D Ring, Half 2D Ring, 3D Ring, Half 3D Ring, C-shapes.</li>
-<li>Rotate and translate NURBS objects.</li>
-<li>Visualization using provided python PyVista scripts.</li>
-<li>Least squares fitting for NURBS curves, surfaces and volumes.</li>
-<li>Numerical integration of: NURBS curve length, NURBS surface area and NURBS volume.</li>
-</ul>
-<h2>Examples</h2>
-<p>Below are some sample outputs from the <code>examples</code> directory:</p>
-<p><img src="https://github.com/gha3mi/forcad/raw/main/vtk/1.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/2.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/3.png" width="30%"></p>
-<p><img src="https://github.com/gha3mi/forcad/raw/main/vtk/4.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/5.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/6.png" width="30%"></p>
-<p><img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_bend_pipe90.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_bend_pipe270.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_bend_pipe360.png" width="30%"></p>
-<p><img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_helix_pipe.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_twist_taper.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_toroidal_pipe.png" width="30%"></p>
-<p><img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_plate_hole_4_3d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_plate_hole_1_3d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_plate_hole_2_2d.png" width="30%"></p>
-<p><img src="https://github.com/gha3mi/forcad/raw/main/ppm/example_ppm1.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/ppm/example_ppm2.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/ppm/example_ppm3.png" width="30%"></p>
-<p><img src="https://github.com/gha3mi/forcad/raw/main/vtk/lsq_fit_bspline_3d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/poisson_iga_solver_2d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/poisson_iga_solver_3d.png" width="30%"></p>
-<h2>Installation</h2>
-<h3>Requirements</h3>
-<ul>
-<li>
-<p>Fortran compiler:</p>
-</li>
-<li>
-<p><a href="https://gcc.gnu.org/fortran/">GNU Fortran (<code>gfortran</code>)</a></p>
-</li>
-<li><a href="https://www.intel.com/content/www/us/en/developer/tools/oneapi/hpc-toolkit.html">Intel Fortran Compiler (<code>ifx</code>)</a></li>
-<li><a href="https://developer.nvidia.com/hpc-sdk">NVIDIA HPC SDK Fortran Compiler (<code>nvfortran</code>)</a></li>
-<li><a href="https://flang.llvm.org/">LLVM Flang (<code>flang</code>)</a></li>
-</ul>
-<p><strong>Note:</strong> Latest compiler versions are required to ensure compatibility.</p>
-<ul>
-<li>
-<p>Build system:</p>
-</li>
-<li>
-<p><a href="https://fpm.fortran-lang.org/">Fortran Package Manager (<code>fpm</code>)</a> </p>
-</li>
-<li>
-<p><a href="https://cmake.org/">CMake</a></p>
-</li>
-<li>
-<p>Optional visualization tools:</p>
-</li>
-<li>
-<p><a href="https://pyvista.org/">PyVista</a> (recommended)</p>
-</li>
-<li><a href="https://www.paraview.org/">ParaView</a></li>
-</ul>
-<h3>Clone the repository</h3>
-<p>Clone the ForCAD repository from GitHub:</p>
-<div class="codehilite"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/gha3mi/forcad.git
-<span class="nb">cd</span><span class="w"> </span>forcad
-</code></pre></div>
-
-<h3>Install PyVista (Optional)</h3>
-<p>To install PyVista, run the following command:</p>
-<div class="codehilite"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>pyvista
-</code></pre></div>
-
-<p>By default PyVista visualization is enabled. To disable it, define the preprocessor flag <code>NOSHOW_PYVISTA</code> in the <code>fpm.toml</code> file or pass it as a compiler flag.</p>
-<h3>Using fpm</h3>
-<h4>Running Examples with fpm</h4>
-<div class="codehilite"><pre><span></span><code>fpm<span class="w"> </span>run<span class="w"> </span>--example<span class="w"> </span>&lt;file<span class="w"> </span>name<span class="w"> </span>excluding<span class="w"> </span>the<span class="w"> </span>.f90<span class="w"> </span>extension&gt;<span class="w"> </span>--compiler<span class="w"> </span>gfortran<span class="w"> </span>--profile<span class="w"> </span>release<span class="w"> </span>--flag<span class="w"> </span><span class="s2">&quot;-ftree-parallelize-loops=8 -march=native&quot;</span>
-</code></pre></div>
-
-<p>After executing the examples, <code>.vtk</code> files will be generated in the <code>vtk</code> directory. To visualize these files, a <code>show()</code> method is provided which utilizes PyVista. Alternatively, other visualization tools like ParaView can also be used.</p>
-<h4>Using ForCAD as a fpm Dependency</h4>
-<p>If you want to use ForCAD as a dependency in your own fpm project,
-you can easily include it by adding the following line to your <code>fpm.toml</code> file:</p>
-<div class="codehilite"><pre><span></span><code><span class="k">[dependencies]</span>
-<span class="n">forcad</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="n">git</span><span class="p">=</span><span class="s2">&quot;https://github.com/gha3mi/forcad.git&quot;</span><span class="p">}</span>
-</code></pre></div>
-
-<h3>Using CMake</h3>
-<h4>Install</h4>
-<div class="codehilite"><pre><span></span><code>cmake<span class="w"> </span>-S<span class="w"> </span>.<span class="w"> </span>-B<span class="w"> </span>build/cmake<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release<span class="w"> </span>-DBUILD_SHARED_LIBS<span class="o">=</span>ON<span class="w"> </span>-DCMAKE_INSTALL_PREFIX<span class="o">=</span>.<span class="w"> </span>-G<span class="w"> </span>Ninja
-cmake<span class="w"> </span>--build<span class="w"> </span>build/cmake<span class="w"> </span>--config<span class="w"> </span>Release
-cmake<span class="w"> </span>--install<span class="w"> </span>build/cmake<span class="w"> </span>--config<span class="w"> </span>Release<span class="w"> </span>--verbose
-</code></pre></div>
-
-<h4>Uninstall</h4>
-<div class="codehilite"><pre><span></span><code>cmake<span class="w"> </span>--build<span class="w"> </span>build/cmake<span class="w"> </span>--target<span class="w"> </span>uninstall
-</code></pre></div>
-
-<h4>Using ForCAD with CMake</h4>
-<div class="codehilite"><pre><span></span><code><span class="nb">find_package</span><span class="p">(</span><span class="s">forcad</span><span class="w"> </span><span class="s">REQUIRED</span><span class="p">)</span>
-<span class="nb">add_executable</span><span class="p">(</span><span class="s">app</span><span class="w"> </span><span class="s">main.f90</span><span class="p">)</span>
-<span class="nb">target_link_libraries</span><span class="p">(</span><span class="s">app</span><span class="w"> </span><span class="s">PRIVATE</span><span class="w"> </span><span class="s">forcad::forcad</span><span class="p">)</span>
-</code></pre></div>
-
-<h2>Configuration</h2>
-<h3>Do Concurrent Support</h3>
-<p>Compiler flags for enabling <code>do concurrent</code> parallelism:</p>
-<table>
-<thead>
-<tr>
-<th>Compiler</th>
-<th>Flag(s)</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>gfortran</code></td>
-<td><code>-fopenmp -ftree-parallelize-loops=n</code></td>
-</tr>
-<tr>
-<td><code>ifx</code></td>
-<td><code>-qopenmp -fopenmp-target-do-concurrent</code></td>
-</tr>
-<tr>
-<td><code>nvfortran</code></td>
-<td><code>-stdpar=multicore,gpu -Minfo=stdpar,accel</code></td>
-</tr>
-<tr>
-<td><code>flang(-new)</code></td>
-<td><code>-fopenmp -fdo-concurrent-to-openmp=[host|device]</code></td>
-</tr>
-<tr>
-<td><code>lfortran</code></td>
-<td>?</td>
-</tr>
-</tbody>
-</table>
-<p><em>flang-new 21.1.0: warning: Mapping <code>do concurrent</code> to OpenMP is still experimental.</em></p>
-<p>Compiler flags can be passed to fpm using the <code>--flag</code> option, for example:</p>
-<div class="codehilite"><pre><span></span><code>fpm<span class="w"> </span>build<span class="w"> </span>--flag<span class="w"> </span><span class="s2">&quot;-stdpar=multicore,gpu -Minfo=stdpar,accel&quot;</span>
-</code></pre></div>
-
-<p>Alternatively, flags can be added to a <code>fpm.rsp</code> file in the root directory of the project.</p>
-<h3>Precision Configuration</h3>
-<p>The library uses <strong>double precision</strong> (<code>real64</code>) by default for all real-valued computations. To change the precision, you can define one of the following preprocessor flags during compilation:</p>
-<table>
-<thead>
-<tr>
-<th>Preprocessor Flag</th>
-<th>Fortran Kind</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>REAL32</code></td>
-<td><code>selected_real_kind(6)</code></td>
-<td>Single precision</td>
-</tr>
-<tr>
-<td><code>REAL64</code> <em>(default)</em></td>
-<td><code>selected_real_kind(15)</code></td>
-<td>Double precision</td>
-</tr>
-<tr>
-<td><code>REALXDP</code></td>
-<td><code>selected_real_kind(18)</code></td>
-<td>Extended double precision</td>
-</tr>
-<tr>
-<td><code>REAL128</code></td>
-<td><code>selected_real_kind(33)</code></td>
-<td>Quadruple precision</td>
-</tr>
-</tbody>
-</table>
-<p><strong>Note</strong>: The examples <code>example_ppm1.f90</code>, <code>example_ppm2.f90</code> and <code>example_ppm3.f90</code> use the <code>ForColormap</code> library, which only supports <code>REAL64</code> precision.</p>
-<p>Example: Building with double precision</p>
-<div class="codehilite"><pre><span></span><code>fpm<span class="w"> </span>build<span class="w"> </span>--profile<span class="w"> </span>release<span class="w"> </span>--flag<span class="w"> </span><span class="s2">&quot;-DREAL64&quot;</span>
-</code></pre></div>
-
-<h2>Dependencies</h2>
-<div class="codehilite"><pre><span></span><code><span class="n">flowchart</span><span class="w"> </span><span class="n">LR</span>
-<span class="w">  </span><span class="n">N1</span><span class="o">[</span><span class="n">forcad</span><span class="o">]</span>
-<span class="w">  </span><span class="n">N2</span><span class="o">[</span><span class="n">forIGES</span><span class="o">]</span>
-<span class="w">  </span><span class="n">N3</span><span class="o">[</span><span class="n">fordebug</span><span class="o">]</span>
-<span class="w">  </span><span class="n">N4</span><span class="o">[</span><span class="n">forunittest</span><span class="o">]</span>
-<span class="w">  </span><span class="n">N5</span><span class="o">[</span><span class="n">forimage</span><span class="o">]</span>
-<span class="w">  </span><span class="n">N6</span><span class="o">[</span><span class="n">forcolormap</span><span class="o">]</span>
-<span class="w">  </span><span class="n">N7</span><span class="o">[</span><span class="n">fortime</span><span class="o">]</span>
-<span class="w">  </span><span class="n">N8</span><span class="o">[</span><span class="n">FACE</span><span class="o">]</span>
-
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N1</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/gha3mi/forcad&quot;</span><span class="w"> </span><span class="ss">&quot;A parallel Fortran library for geometric modeling using NURBS&quot;</span>
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N2</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/rweed/forIGES&quot;</span><span class="w"> </span><span class="ss">&quot;Modern Fortran Library for Reading and Writing IGES CAD Files&quot;</span>
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N3</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/gha3mi/fordebug&quot;</span><span class="w"> </span><span class="ss">&quot;A Fortran library for handling errors, warnings and info messages with debugging support in pure procedures&quot;</span>
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N4</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/gha3mi/forunittest&quot;</span><span class="w"> </span><span class="ss">&quot;A Fortran library for unit testing&quot;</span>
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N5</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/gha3mi/forimage&quot;</span><span class="w"> </span><span class="ss">&quot;A Fortran library for processing and editing images and managing colors&quot;</span>
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N6</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/vmagnin/forcolormap&quot;</span><span class="w"> </span><span class="ss">&quot;A Fortran colormap library&quot;</span>
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N7</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/gha3mi/fortime&quot;</span><span class="w"> </span><span class="ss">&quot;A Fortran library for measuring elapsed time, DATE_AND_TIME time, CPU time, OMP time and MPI time&quot;</span>
-<span class="w">  </span><span class="n">click</span><span class="w"> </span><span class="n">N8</span><span class="w"> </span><span class="n">href</span><span class="w"> </span><span class="ss">&quot;https://github.com/szaghi/FACE&quot;</span><span class="w"> </span><span class="ss">&quot;Fortran Ansi Colors (and Styles) Environment&quot;</span>
-
-<span class="w">  </span><span class="o">%%</span><span class="w"> </span><span class="n">core</span><span class="w"> </span><span class="n">dependencies</span>
-<span class="w">  </span><span class="n">N1</span><span class="w"> </span><span class="c1">--&gt; N2</span>
-<span class="w">  </span><span class="n">N1</span><span class="w"> </span><span class="c1">--&gt; N3</span>
-<span class="w">  </span><span class="n">N3</span><span class="w"> </span><span class="c1">--&gt; N7</span>
-<span class="w">  </span><span class="n">N7</span><span class="w"> </span><span class="c1">--&gt; N8</span>
-
-<span class="w">  </span><span class="o">%%</span><span class="w"> </span><span class="n">example</span><span class="w"> </span><span class="n">dependency</span><span class="w"> </span><span class="p">(</span><span class="n">dashed</span><span class="w"> </span><span class="n">line</span><span class="p">)</span>
-<span class="w">  </span><span class="n">N1</span><span class="w"> </span><span class="o">-</span><span class="p">.</span><span class="o">-&gt;|</span><span class="n">example</span><span class="o">|</span><span class="w"> </span><span class="n">N6</span>
-<span class="w">  </span><span class="n">N6</span><span class="w"> </span><span class="c1">--&gt; N5</span>
-
-<span class="w">  </span><span class="o">%%</span><span class="w"> </span><span class="n">test</span><span class="w"> </span><span class="n">dependency</span><span class="w"> </span><span class="p">(</span><span class="n">dotted</span><span class="w"> </span><span class="n">line</span><span class="p">)</span>
-<span class="w">  </span><span class="n">N1</span><span class="w"> </span><span class="p">...</span><span class="o">-&gt;|</span><span class="n">test</span><span class="o">|</span><span class="w"> </span><span class="n">N4</span>
-<span class="w">  </span><span class="n">N4</span><span class="w"> </span><span class="c1">--&gt; N8</span>
-</code></pre></div>
-
-<p>Graph generated with <a href="https://github.com/ivan-pi/fpm-deps">fpm-deps</a>, modified to include example and test dependencies.</p>
-<h2>CI Status</h2>
-<!-- STATUS:setup-fortran-conda:START -->
-
-<table>
-<thead>
-<tr>
-<th>OS</th>
-<th>Compiler</th>
-<th style="text-align: right;">Version</th>
-<th style="text-align: center;">fpm</th>
-<th style="text-align: center;">cmake</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>ubuntu 24.04</td>
-<td><code>flang-new</code></td>
-<td style="text-align: right;">22.1.5</td>
-<td style="text-align: center;">0.13.0 ✅</td>
-<td style="text-align: center;">4.3.3 ✅</td>
-</tr>
-<tr>
-<td>ubuntu 24.04</td>
-<td><code>gfortran</code></td>
-<td style="text-align: right;">15.2.0</td>
-<td style="text-align: center;">0.13.0 ✅</td>
-<td style="text-align: center;">4.3.3 ✅</td>
-</tr>
-<tr>
-<td>ubuntu 24.04</td>
-<td><code>ifx</code></td>
-<td style="text-align: right;">2026.0.0</td>
-<td style="text-align: center;">0.13.0 ✅</td>
-<td style="text-align: center;">4.3.3 ✅</td>
-</tr>
-<tr>
-<td>ubuntu 24.04</td>
-<td><code>nvfortran</code></td>
-<td style="text-align: right;">26.3</td>
-<td style="text-align: center;">0.13.0 ✅</td>
-<td style="text-align: center;">4.3.3 ✅</td>
-</tr>
-<tr>
-<td>macos 15</td>
-<td><code>gfortran</code></td>
-<td style="text-align: right;">15.2.0</td>
-<td style="text-align: center;">0.13.0 ✅</td>
-<td style="text-align: center;">4.3.3 ✅</td>
-</tr>
-<tr>
-<td>windows 2025</td>
-<td><code>gfortran</code></td>
-<td style="text-align: right;">15.2.0</td>
-<td style="text-align: center;">0.13.0 ✅</td>
-<td style="text-align: center;">4.3.3 ✅</td>
-</tr>
-<tr>
-<td>windows 2025</td>
-<td><code>ifx</code></td>
-<td style="text-align: right;">2026.0.0</td>
-<td style="text-align: center;">0.12.0 ✅</td>
-<td style="text-align: center;">4.3.3 ✅</td>
-</tr>
-</tbody>
-</table>
-<!-- STATUS:setup-fortran-conda:END -->
-
-<p>This table is automatically generated by the CI workflow using <a href="https://github.com/gha3mi/setup-fortran-conda">setup-fortran-conda</a>.</p>
-<h2>API documentation</h2>
-<p>The most up-to-date API documentation for the master branch is available
-<a href="https://gha3mi.github.io/forcad/">here</a>.
-To generate the API documentation for ForCAD using
-<a href="https://github.com/Fortran-FOSS-Programmers/ford">ford</a> run the following
-command:</p>
-<div class="codehilite"><pre><span></span><code>ford<span class="w"> </span>README.md
-</code></pre></div>
-
-<h2>Contributing</h2>
-<p>To contribute to ForCAD, please review the <a href="https://github.com/gha3mi/forcad/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p>
-<h2>Citation</h2>
-<p>If you use ForCAD in your research, please cite it as follows:</p>
-<div class="codehilite"><pre><span></span><code><span class="nc">@software</span><span class="p">{</span><span class="nl">seyed_ali_ghasemi_2025_10904447</span><span class="p">,</span>
-<span class="w">  </span><span class="na">author</span><span class="w">       </span><span class="p">=</span><span class="w"> </span><span class="s">{Ghasemi, S. A.}</span><span class="p">,</span>
-<span class="w">  </span><span class="na">title</span><span class="w">        </span><span class="p">=</span><span class="w"> </span><span class="s">{gha3mi/ForCAD}</span><span class="p">,</span>
-<span class="w">  </span><span class="na">year</span><span class="w">         </span><span class="p">=</span><span class="w"> </span><span class="s">{2025}</span><span class="p">,</span>
-<span class="w">  </span><span class="na">publisher</span><span class="w">    </span><span class="p">=</span><span class="w"> </span><span class="s">{Zenodo}</span><span class="p">,</span>
-<span class="w">  </span><span class="na">doi</span><span class="w">          </span><span class="p">=</span><span class="w"> </span><span class="s">{10.5281/zenodo.10904447}</span><span class="p">,</span>
-<span class="w">  </span><span class="na">url</span><span class="w">          </span><span class="p">=</span><span class="w"> </span><span class="s">{https://doi.org/10.5281/zenodo.10904447}</span>
-<span class="p">}</span>
-</code></pre></div>
-
-<h2>References</h2>
-<ul>
-<li>
-<p>Piegl, L., &amp; Tiller, W. (1995). The NURBS Book. In Monographs in Visual Communications. Springer Berlin Heidelberg. <a href="https://doi.org/10.1007/978-3-642-97385-7">https://doi.org/10.1007/978-3-642-97385-7</a></p>
-</li>
-<li>
-<p>An Introduction to NURBS. (2001). Elsevier. <a href="https://doi.org/10.1016/b978-1-55860-669-2.x5000-3">https://doi.org/10.1016/b978-1-55860-669-2.x5000-3</a></p>
-</li>
-<li>
-<p>Sullivan et al., (2019). PyVista: 3D plotting and mesh analysis through a streamlined interface for the Visualization Toolkit (VTK). Journal of Open Source Software, 4(37), 1450, https://doi.org/10.21105/joss.01450</p>
-</li>
-<li>
-<p>Ahrens, James, Geveci, Berk, Law, Charles, ParaView: An End-User Tool for Large Data Visualization, Visualization Handbook, Elsevier, 2005, ISBN-13: 9780123875822</p>
-</li>
-</ul>
-        </div>
-          <div class="col-md-4">
-            <div class="card card-body bg-light">
-              <h2 class="card-title">Developer Info</h2>
-              <h4 class="card-text">Seyed Ali Ghasemi</h4>
-              <p class="card-text"></p>
-                <div class="text-center"><div class="btn-group" role="group">
-                      <a class="btn btn-lg btn-primary" href="mailto:info@gha3mi.com"><i class="fa fa-envelope fa-lg"></i></a>
-                    
-                    <a class="btn btn-lg btn-primary" href="https://github.com/gha3mi"><i class="fa fa-github fa-lg"></i></a>
-                    
-                    
-                    
-                    
-                    
-                    
-                </div></div>
-            </div>
-          </div>
-      </div>
-        <div class="row">
-          <hr>
-          <div class="col-xs-6 col-sm-3">
-            <div>
-              <h3>Source Files</h3>
-              <ul><li><a href='sourcefile/cmp_area.f90.html'>cmp_area.f90</a></li><li><a href='sourcefile/cmp_length.f90.html'>cmp_length.f90</a></li><li><a href='sourcefile/cmp_volume.f90.html'>cmp_volume.f90</a></li><li><a href='sourcefile/demo_curve.f90.html'>demo_curve.f90</a></li><li><a href='sourcefile/demo_surface.f90.html'>demo_surface.f90</a></li><li><a href='sourcefile/demo_volume.f90.html'>demo_volume.f90</a></li><li><a href='sourcefile/example_bend_pipe.f90.html'>example_bend_pipe.f90</a></li><li><a href='sourcefile/example_curve_1.f90.html'>example_curve_1.f90</a></li><li><a href='sourcefile/example_helix_pipe.f90.html'>example_helix_pipe.f90</a></li><li><a href='sourcefile/example_plate_hole_1_2d.f90.html'>example_plate_hole_1_2d.f90</a></li></ul>
-            </div>
-            <div>
-              <ul>
-                <li><a href="./lists/files.html"><em>All source files&hellip;</em></a></li>
-              </ul>
-            </div>
-          </div>
-          <div class="col-xs-6 col-sm-3">
-            <div>
-              <h3>Modules</h3>
-              <ul><li><a href='module/forcad.html'>forcad</a></li><li><a href='module/forcad_interface.html'>forcad_interface</a></li><li><a href='module/forcad_kinds.html'>forcad_kinds</a></li><li><a href='module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li><li><a href='module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li><li><a href='module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li><li><a href='module/forcad_utils.html'>forcad_utils</a></li></ul>
-            </div>
-            <div>
-              <ul>
-                <li><a href="./lists/modules.html"><em>All modules&hellip;</em></a></li>
-              </ul>
-            </div>
-          </div>
-          <div class="col-xs-6 col-sm-3">
-            <div>
-              <h3>Procedures</h3>
-              <ul><li><a href='proc/ansatz.html'>ansatz</a></li><li><a href='proc/ansatz~2.html'>ansatz</a></li><li><a href='proc/ansatz~3.html'>ansatz</a></li><li><a href='proc/basis_bernstein.html'>basis_bernstein</a></li><li><a href='proc/basis_bspline.html'>basis_bspline</a></li><li><a href='interface/basis_bspline_2der.html'>basis_bspline_2der</a></li><li><a href='proc/basis_bspline_2der_a.html'>basis_bspline_2der_A</a></li><li><a href='proc/basis_bspline_2der_b.html'>basis_bspline_2der_B</a></li><li><a href='proc/basis_bspline_2der_c.html'>basis_bspline_2der_C</a></li><li><a href='interface/basis_bspline_der.html'>basis_bspline_der</a></li></ul>
-            </div>
-            <div>
-              <ul>
-                <li><a href="./lists/procedures.html"><em>All procedures&hellip;</em></a></li>
-              </ul>
-            </div>
-          </div>
-          <div class="col-xs-6 col-sm-3">
-            <div>
-              <h3>Derived Types</h3>
-              <ul><li><a href='type/nurbs_curve.html'>nurbs_curve</a></li><li><a href='type/nurbs_surface.html'>nurbs_surface</a></li><li><a href='type/nurbs_volume.html'>nurbs_volume</a></li></ul>
-            </div>
-            <div>
-              <ul>
-                <li><a href="./lists/types.html"><em>All derived types&hellip;</em></a></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      <hr>
-    </div> <!-- /container -->
-    <footer>
-      <div class="container">
-        <div class="row justify-content-between">
-          <div class="col">
-            <p>
-              ForCAD
- was developed by Seyed Ali Ghasemi<br>              &copy; 2023-2025 BSD 3-Clause
-</p>
-          </div>
-          <div class="col">
-            <p class="text-end">
-              Documentation generated by
-              <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-07-22T02:10:39.310716+0000             </p>
-          </div>
-        </div>
-        <br>
-      </div> <!-- /container -->
-    </footer>
-  </body>
+  </footer>
+</body>
 </html>

@@ -1,85 +1,54 @@
 <!-- -*- mode: jinja2 -*- -->
 
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-      <meta name="description" content="">
-    <meta name="author" content="Seyed Ali Ghasemi" >
-    <link rel="icon" href="../favicon.png">
-
-    <title>rotation &ndash; ForCAD</title>
-
-    <!-- Bootstrap -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>rotation &ndash; ForCAD</title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
           integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
             integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-    <!-- Font Awesome -->
-    <link href="../css/fontawesome.min.css" rel="stylesheet">
-    <link href="../css/brands.min.css" rel="stylesheet">
-    <link href="../css/regular.min.css" rel="stylesheet">
-    <link href="../css/solid.min.css" rel="stylesheet">
-    <link href="../css/v4-font-face.min.css" rel="stylesheet">
-    <link href="../css/v4-shims.min.css" rel="stylesheet">
-    <!-- MathJax -->
-    <script type="text/x-mathjax-config">
-      MathJax.Hub.Config({
-        TeX: { equationNumbers: { autoNumber: "AMS" } }
-      });
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
             integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
-    <!-- Other scripts and stylesheets -->
-    <link href="../css/local.css" rel="stylesheet">
-    <link href="../css/pygments.css" rel="stylesheet">
-    <script src="../js/svg-pan-zoom.min.js"></script>
-  </head>
-
-  <body>
-
-    <!-- Fixed navbar -->
-    <div class="container-fluid mb-sm-4 mb-xl-2">
-      <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
-        <div class="container">
-          <a class="navbar-brand" href="../index.html">ForCAD </a>
-          <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar"
-                  aria-expanded="false" aria-controls="navbar" aria-label="Toggle navigation">
-                  <span class="navbar-toggler-icon">
-          </button>
-
-          <div id="navbar" class="navbar-collapse collapse">
-            <ul class="navbar-nav">
-                  <li class="nav-item">
-                    <a class="nav-link" href="../lists/files.html">Source Files</a>
-                  </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/modules.html">Modules</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/procedures.html">Procedures</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/types.html">Derived Types</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="../lists/programs.html">Programs</a>
-                </li>
-            </ul>
-              <div class="d-flex align-items-end flex-grow-1">
-                <form action="../search.html" role="search" class="ms-auto">
-                  <input type="text" class="form-control" aria-label="Search" placeholder="Search" name="q" id="tipue_search_input" autocomplete="off" required>
-                </form>
-              </div>
-          </div><!--/.nav-collapse -->
-        </div>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
       </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </div>
-
-    <div class="container">
-  <div class="row">
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
     <h1>rotation
       <small>Function</small>
       
@@ -88,24 +57,18 @@
     <div class="row align-items-center justify-content-between" id="info-bar">
       <div class="col">
         <ul class="list-inline" style="margin-bottom:0px;display:inline">
-            <li class="list-inline-item" id="meta-author"><i class="fa fa-pencil"></i> Seyed Ali Ghasemi</li>
             <li class="list-inline-item" id="meta-license"><i class="fa fa-legal"></i> BSD 3-Clause</li>
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.1% of total for procedures.">13 statements</a>
+                 title=" 0.2% of total for procedures.">15 statements</a>
             </li>
 
-            <li class="list-inline-item" id="source-file">
-              <i class="fa fa-code"></i>
-              <a href="../src/forcad_utils.F90"> Source File</a>
-            </li>
         </ul>
       </div>
       <div class="col">
         <nav aria-label="breadcrumb">
           <ol class="breadcrumb justify-content-end mb-0">
-                <li class="breadcrumb-item"><a href='../sourcefile/forcad_utils.f90.html'>forcad_utils.F90</a></li>
                 <li class="breadcrumb-item"><a href='../module/forcad_utils.html'>forcad_utils</a></li>
             <li class="breadcrumb-item active" aria-current="page">rotation</li>
           </ol>
@@ -158,6 +121,11 @@
 </h2>
     
 
+    <p>Return an active right-handed Euler rotation matrix.</p>
+<p>Angles are in degrees and
+<script type="math/tex">R=R_z(\theta)R_y(\beta)R_x(\alpha)</script> acts on column vectors. Thus the
+active rotations are applied successively about the fixed x, y, and z
+axes (the extrinsic xyz convention).</p>
 
 
     <h3>Arguments</h3>
@@ -173,7 +141,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-alpha~8"></span>
+              <span class="anchor" id="variable-alpha~10"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -183,12 +151,12 @@
             <td>::</td>
             <td><strong>alpha</strong></td>
             <td>
-                
+                <p>Rotation about the x axis in degrees.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-beta~10"></span>
+              <span class="anchor" id="variable-beta~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -198,12 +166,12 @@
             <td>::</td>
             <td><strong>beta</strong></td>
             <td>
-                
+                <p>Rotation about the y axis in degrees.</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-theta~11"></span>
+              <span class="anchor" id="variable-theta~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -213,7 +181,7 @@
             <td>::</td>
             <td><strong>theta</strong></td>
             <td>
-                
+                <p>Rotation about the z axis in degrees.</p>
             </td>
         </tr>
     </tbody>
@@ -221,492 +189,11 @@
 
       <h3>Return Value
         <small>
-          <span class="anchor" id="variable-r~7"></span>
+          <span class="anchor" id="variable-r"></span>
           real(kind=rk), (3,3)
         </small>
       </h3>
       
-    <br>
-    <div class="card">
-      <div class="card-header">
-  <h3 class="card-title">Calls</h3>
-      </div>
-      <div class="card-body">
-  <div class="depgraph"><?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: proc~~rotation~~CallsGraph Pages: 1 -->
-<svg id="procrotationCallsGraph" width="152pt" height="74pt"
- viewBox="0.00 0.00 152.00 74.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="proc~~rotation~~CallsGraph" class="graph" transform="scale(1 1) rotate(0) translate(4 70.27)">
-<title>proc~~rotation~~CallsGraph</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-70.27 148,-70.27 148,4 -4,4"/>
-<!-- proc~rotation -->
-<g id="proc~~rotation~~CallsGraph_node1" class="node">
-<title>proc~rotation</title>
-<polygon fill="none" stroke="black" points="54,-45.27 0,-45.27 0,-21 54,-21 54,-45.27"/>
-<text xml:space="preserve" text-anchor="middle" x="27" y="-29.53" font-family="Helvetica,sans-Serif" font-size="10.50">rotation</text>
-</g>
-<!-- cosd -->
-<g id="proc~~rotation~~CallsGraph_node2" class="node">
-<title>cosd</title>
-<polygon fill="#777777" stroke="#777777" points="144,-66.27 90,-66.27 90,-42 144,-42 144,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="117" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">cosd</text>
-</g>
-<!-- proc~rotation&#45;&gt;cosd -->
-<g id="proc~~rotation~~CallsGraph_edge1" class="edge">
-<title>proc~rotation&#45;&gt;cosd</title>
-<path fill="none" stroke="#ff0000" d="M54.4,-39.44C61.97,-41.24 70.38,-43.25 78.48,-45.18"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="77.6,-48.57 88.14,-47.49 79.23,-41.76 77.6,-48.57"/>
-</g>
-<!-- sind -->
-<g id="proc~~rotation~~CallsGraph_node3" class="node">
-<title>sind</title>
-<polygon fill="#777777" stroke="#777777" points="144,-24.27 90,-24.27 90,0 144,0 144,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="117" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">sind</text>
-</g>
-<!-- proc~rotation&#45;&gt;sind -->
-<g id="proc~~rotation~~CallsGraph_edge2" class="edge">
-<title>proc~rotation&#45;&gt;sind</title>
-<path fill="none" stroke="#ff0000" d="M54.4,-26.83C61.97,-25.03 70.38,-23.02 78.48,-21.09"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="79.23,-24.51 88.14,-18.78 77.6,-17.7 79.23,-24.51"/>
-</g>
-</g>
-</svg>
-</div>          <div>
-            <a type="button" class="graph-help" data-bs-toggle="modal" href="#CallsGraph-help-text">Help</a>
-          </div>
-          <div class="modal fade" id="CallsGraph-help-text" tabindex="-1" role="dialog">
-            <div class="modal-dialog modal-lg" role="document">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h4 class="modal-title" id="-graph-help-label">Graph Key</h4>
-                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-<p>Nodes of different colours represent the following: </p>
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: Graph Key Pages: 1 -->
-<svg width="641pt" height="28pt"
- viewBox="0.00 0.00 641.00 28.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(0.873868 0.873868) rotate(0) translate(4 28.27)">
-<title>Graph Key</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-28.27 729.52,-28.27 729.52,4 -4,4"/>
-<!-- Subroutine -->
-<g id="node1" class="node">
-<title>Subroutine</title>
-<polygon fill="#d9534f" stroke="#d9534f" points="69.27,-24.27 0,-24.27 0,0 69.27,0 69.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="34.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Subroutine</text>
-</g>
-<!-- Function -->
-<g id="node2" class="node">
-<title>Function</title>
-<polygon fill="#d94e8f" stroke="#d94e8f" points="143.89,-24.27 87.38,-24.27 87.38,0 143.89,0 143.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="115.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Function</text>
-</g>
-<!-- Interface -->
-<g id="node3" class="node">
-<title>Interface</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="221.39,-24.27 161.88,-24.27 161.88,0 221.39,0 221.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="191.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Interface</text>
-</g>
-<!-- Type Bound Procedure -->
-<g id="node4" class="node">
-<title>Type Bound Procedure</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="368.27,-24.27 239,-24.27 239,0 368.27,0 368.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="303.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Type Bound Procedure</text>
-</g>
-<!-- Unknown Procedure Type -->
-<g id="node5" class="node">
-<title>Unknown Procedure Type</title>
-<polygon fill="#777777" stroke="#777777" points="529.39,-24.27 385.88,-24.27 385.88,0 529.39,0 529.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="457.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Unknown Procedure Type</text>
-</g>
-<!-- Program -->
-<g id="node6" class="node">
-<title>Program</title>
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="603.89,-24.27 547.38,-24.27 547.38,0 603.89,0 603.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="575.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Program</text>
-</g>
-<!-- This Page&#39;s Entity -->
-<g id="node7" class="node">
-<title>This Page&#39;s Entity</title>
-<polygon fill="none" stroke="black" points="725.52,-24.27 621.75,-24.27 621.75,0 725.52,0 725.52,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="673.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50">This Page&#39;s Entity</text>
-</g>
-</g>
-</svg>
-
-<p>Solid arrows point from a procedure to one which it calls. Dashed 
-arrows point from an interface to procedures which implement that interface.
-This could include the module procedures in a generic interface or the
-implementation in a submodule of an interface in a parent module.
-</p>
- Where possible, edges connecting nodes are
-given different colours to make them easier to distinguish in
-large graphs.</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header">
-  <h3 class="card-title">Called by</h3>
-      </div>
-      <div class="card-body">
-  <div class="depgraph"><?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: proc~~rotation~~CalledByGraph Pages: 1 -->
-<svg id="procrotationCalledByGraph" width="396pt" height="284pt"
- viewBox="0.00 0.00 396.00 284.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="proc~~rotation~~CalledByGraph" class="graph" transform="scale(1 1) rotate(0) translate(4 280.27)">
-<title>proc~~rotation~~CalledByGraph</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-280.27 391.54,-280.27 391.54,4 -4,4"/>
-<!-- proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_node1" class="node">
-<title>proc~rotation</title>
-<polygon fill="none" stroke="black" points="387.54,-150.27 333.54,-150.27 333.54,-126 387.54,-126 387.54,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="360.54" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50">rotation</text>
-</g>
-<!-- proc~rotate_xc -->
-<g id="proc~~rotation~~CalledByGraph_node2" class="node">
-<title>proc~rotate_xc</title>
-<g id="a_proc~~rotation~~CalledByGraph_node2"><a xlink:href="../proc/rotate_xc.html" xlink:title="nurbs_volume%rotate_Xc">
-<polygon fill="#d9534f" stroke="#d9534f" points="297.16,-234.27 150.64,-234.27 150.64,-210 297.16,-210 297.16,-234.27"/>
-<text xml:space="preserve" text-anchor="middle" x="223.9" y="-218.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_volume%rotate_Xc</text>
-</a>
-</g>
-</g>
-<!-- proc~rotate_xc&#45;&gt;proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_edge1" class="edge">
-<title>proc~rotate_xc&#45;&gt;proc~rotation</title>
-<path fill="none" stroke="#ff0000" d="M279.74,-209.61C285.94,-207.23 292.01,-204.43 297.54,-201.13 315.53,-190.41 331.97,-173.21 343.39,-159.49"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="345.98,-161.85 349.5,-151.85 340.52,-157.47 345.98,-161.85"/>
-</g>
-<!-- proc~rotate_xc~2 -->
-<g id="proc~~rotation~~CalledByGraph_node3" class="node">
-<title>proc~rotate_xc~2</title>
-<g id="a_proc~~rotation~~CalledByGraph_node3"><a xlink:href="../proc/rotate_xc~2.html" xlink:title="nurbs_curve%rotate_Xc">
-<polygon fill="#d9534f" stroke="#d9534f" points="292.29,-150.27 155.52,-150.27 155.52,-126 292.29,-126 292.29,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="223.9" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_curve%rotate_Xc</text>
-</a>
-</g>
-</g>
-<!-- proc~rotate_xc~2&#45;&gt;proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_edge2" class="edge">
-<title>proc~rotate_xc~2&#45;&gt;proc~rotation</title>
-<path fill="none" stroke="#ff0000" d="M292.62,-138.13C302.63,-138.13 312.64,-138.13 321.74,-138.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="321.61,-141.64 331.61,-138.14 321.61,-134.64 321.61,-141.64"/>
-</g>
-<!-- proc~rotate_xc~3 -->
-<g id="proc~~rotation~~CalledByGraph_node4" class="node">
-<title>proc~rotate_xc~3</title>
-<g id="a_proc~~rotation~~CalledByGraph_node4"><a xlink:href="../proc/rotate_xc~3.html" xlink:title="nurbs_surface%rotate_Xc">
-<polygon fill="#d9534f" stroke="#d9534f" points="297.16,-108.27 150.64,-108.27 150.64,-84 297.16,-84 297.16,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="223.9" y="-92.54" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_surface%rotate_Xc</text>
-</a>
-</g>
-</g>
-<!-- proc~rotate_xc~3&#45;&gt;proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_edge3" class="edge">
-<title>proc~rotate_xc~3&#45;&gt;proc~rotation</title>
-<path fill="none" stroke="#ff0000" d="M269.56,-108.7C278.83,-111.41 288.52,-114.31 297.54,-117.14 305.59,-119.66 314.19,-122.49 322.34,-125.23"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="321.05,-128.49 331.64,-128.39 323.3,-121.86 321.05,-128.49"/>
-</g>
-<!-- proc~rotate_xg -->
-<g id="proc~~rotation~~CalledByGraph_node5" class="node">
-<title>proc~rotate_xg</title>
-<g id="a_proc~~rotation~~CalledByGraph_node5"><a xlink:href="../proc/rotate_xg.html" xlink:title="nurbs_volume%rotate_Xg">
-<polygon fill="#d9534f" stroke="#d9534f" points="297.54,-276.27 150.27,-276.27 150.27,-252 297.54,-252 297.54,-276.27"/>
-<text xml:space="preserve" text-anchor="middle" x="223.9" y="-260.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_volume%rotate_Xg</text>
-</a>
-</g>
-</g>
-<!-- proc~rotate_xg&#45;&gt;proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_edge4" class="edge">
-<title>proc~rotate_xg&#45;&gt;proc~rotation</title>
-<path fill="none" stroke="#ff0000" d="M283.55,-251.56C288.53,-249.21 293.29,-246.43 297.54,-243.13 324.86,-221.96 342.55,-185.08 351.78,-161.14"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="354.99,-162.58 355.12,-151.98 348.41,-160.18 354.99,-162.58"/>
-</g>
-<!-- proc~rotate_xg~2 -->
-<g id="proc~~rotation~~CalledByGraph_node6" class="node">
-<title>proc~rotate_xg~2</title>
-<g id="a_proc~~rotation~~CalledByGraph_node6"><a xlink:href="../proc/rotate_xg~2.html" xlink:title="nurbs_curve%rotate_Xg">
-<polygon fill="#d9534f" stroke="#d9534f" points="292.66,-192.27 155.14,-192.27 155.14,-168 292.66,-168 292.66,-192.27"/>
-<text xml:space="preserve" text-anchor="middle" x="223.9" y="-176.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_curve%rotate_Xg</text>
-</a>
-</g>
-</g>
-<!-- proc~rotate_xg~2&#45;&gt;proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_edge5" class="edge">
-<title>proc~rotate_xg~2&#45;&gt;proc~rotation</title>
-<path fill="none" stroke="#ff0000" d="M269.56,-167.57C278.83,-164.86 288.52,-161.96 297.54,-159.13 305.59,-156.61 314.19,-153.78 322.34,-151.04"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="323.3,-154.41 331.64,-147.88 321.05,-147.78 323.3,-154.41"/>
-</g>
-<!-- proc~rotate_xg~3 -->
-<g id="proc~~rotation~~CalledByGraph_node7" class="node">
-<title>proc~rotate_xg~3</title>
-<g id="a_proc~~rotation~~CalledByGraph_node7"><a xlink:href="../proc/rotate_xg~3.html" xlink:title="nurbs_surface%rotate_Xg">
-<polygon fill="#d9534f" stroke="#d9534f" points="297.54,-66.27 150.27,-66.27 150.27,-42 297.54,-42 297.54,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="223.9" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">nurbs_surface%rotate_Xg</text>
-</a>
-</g>
-</g>
-<!-- proc~rotate_xg~3&#45;&gt;proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_edge6" class="edge">
-<title>proc~rotate_xg~3&#45;&gt;proc~rotation</title>
-<path fill="none" stroke="#ff0000" d="M279.74,-66.66C285.94,-69.04 292.01,-71.84 297.54,-75.14 315.53,-85.86 331.97,-103.06 343.39,-116.78"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="340.52,-118.8 349.5,-124.42 345.98,-114.42 340.52,-118.8"/>
-</g>
-<!-- program~test_forcad_utils -->
-<g id="proc~~rotation~~CalledByGraph_node8" class="node">
-<title>program~test_forcad_utils</title>
-<g id="a_proc~~rotation~~CalledByGraph_node8"><a xlink:href="../program/test_forcad_utils.html" xlink:title="test_forcad_utils">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="272.41,-24.27 175.39,-24.27 175.39,0 272.41,0 272.41,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="223.9" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_forcad_utils</text>
-</a>
-</g>
-</g>
-<!-- program~test_forcad_utils&#45;&gt;proc~rotation -->
-<g id="proc~~rotation~~CalledByGraph_edge7" class="edge">
-<title>program~test_forcad_utils&#45;&gt;proc~rotation</title>
-<path fill="none" stroke="#ff0000" d="M272.72,-20.37C281.56,-23.38 290.28,-27.51 297.54,-33.13 324.86,-54.31 342.55,-91.19 351.78,-115.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="348.41,-116.09 355.12,-124.29 354.99,-113.69 348.41,-116.09"/>
-</g>
-<!-- program~example1_curve -->
-<g id="proc~~rotation~~CalledByGraph_node9" class="node">
-<title>program~example1_curve</title>
-<g id="a_proc~~rotation~~CalledByGraph_node9"><a xlink:href="../program/example1_curve.html" xlink:title="example1_curve">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="106.77,-150.27 7.5,-150.27 7.5,-126 106.77,-126 106.77,-150.27"/>
-<text xml:space="preserve" text-anchor="middle" x="57.13" y="-134.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">example1_curve</text>
-</a>
-</g>
-</g>
-<!-- program~example1_curve&#45;&gt;proc~rotate_xc~2 -->
-<g id="proc~~rotation~~CalledByGraph_edge10" class="edge">
-<title>program~example1_curve&#45;&gt;proc~rotate_xc~2</title>
-<path fill="none" stroke="#ffda00" d="M107.13,-138.13C118.67,-138.13 131.28,-138.13 143.78,-138.13"/>
-<polygon fill="#ffda00" stroke="#ffda00" points="143.68,-141.64 153.68,-138.14 143.68,-134.64 143.68,-141.64"/>
-</g>
-<!-- program~example1_curve&#45;&gt;proc~rotate_xg~2 -->
-<g id="proc~~rotation~~CalledByGraph_edge17" class="edge">
-<title>program~example1_curve&#45;&gt;proc~rotate_xg~2</title>
-<path fill="none" stroke="#0091ff" d="M107.13,-150.62C124.49,-155.05 144.23,-160.08 162.43,-164.72"/>
-<polygon fill="#0091ff" stroke="#0091ff" points="161.51,-168.1 172.07,-167.18 163.24,-161.31 161.51,-168.1"/>
-</g>
-<!-- program~example3_volume -->
-<g id="proc~~rotation~~CalledByGraph_node10" class="node">
-<title>program~example3_volume</title>
-<g id="a_proc~~rotation~~CalledByGraph_node10"><a xlink:href="../program/example3_volume.html" xlink:title="example3_volume">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="111.64,-234.27 2.62,-234.27 2.62,-210 111.64,-210 111.64,-234.27"/>
-<text xml:space="preserve" text-anchor="middle" x="57.13" y="-218.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">example3_volume</text>
-</a>
-</g>
-</g>
-<!-- program~example3_volume&#45;&gt;proc~rotate_xc -->
-<g id="proc~~rotation~~CalledByGraph_edge8" class="edge">
-<title>program~example3_volume&#45;&gt;proc~rotate_xc</title>
-<path fill="none" stroke="#ff0000" d="M112.09,-222.13C120.67,-222.13 129.71,-222.13 138.79,-222.13"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="138.75,-225.64 148.75,-222.14 138.75,-218.64 138.75,-225.64"/>
-</g>
-<!-- program~example3_volume&#45;&gt;proc~rotate_xg -->
-<g id="proc~~rotation~~CalledByGraph_edge15" class="edge">
-<title>program~example3_volume&#45;&gt;proc~rotate_xg</title>
-<path fill="none" stroke="#00ff91" d="M107.57,-234.74C124.84,-239.14 144.42,-244.13 162.49,-248.73"/>
-<polygon fill="#00ff91" stroke="#00ff91" points="161.48,-252.09 172.04,-251.17 163.21,-245.31 161.48,-252.09"/>
-</g>
-<!-- program~example_ppm2 -->
-<g id="proc~~rotation~~CalledByGraph_node11" class="node">
-<title>program~example_ppm2</title>
-<g id="a_proc~~rotation~~CalledByGraph_node11"><a xlink:href="../program/example_ppm2.html" xlink:title="example_ppm2">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="103.77,-108.27 10.5,-108.27 10.5,-84 103.77,-84 103.77,-108.27"/>
-<text xml:space="preserve" text-anchor="middle" x="57.13" y="-92.54" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">example_ppm2</text>
-</a>
-</g>
-</g>
-<!-- program~example_ppm2&#45;&gt;proc~rotate_xc~3 -->
-<g id="proc~~rotation~~CalledByGraph_edge12" class="edge">
-<title>program~example_ppm2&#45;&gt;proc~rotate_xc~3</title>
-<path fill="none" stroke="#48ff00" d="M104.03,-96.14C114.93,-96.14 126.89,-96.14 138.9,-96.14"/>
-<polygon fill="#48ff00" stroke="#48ff00" points="138.88,-99.64 148.88,-96.14 138.88,-92.64 138.88,-99.64"/>
-</g>
-<!-- program~example_surface_1 -->
-<g id="proc~~rotation~~CalledByGraph_node12" class="node">
-<title>program~example_surface_1</title>
-<g id="a_proc~~rotation~~CalledByGraph_node12"><a xlink:href="../program/example_surface_1.html" xlink:title="example_surface_1">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="114.27,-24.27 0,-24.27 0,0 114.27,0 114.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="57.13" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">example_surface_1</text>
-</a>
-</g>
-</g>
-<!-- program~example_surface_1&#45;&gt;proc~rotate_xc~3 -->
-<g id="proc~~rotation~~CalledByGraph_edge13" class="edge">
-<title>program~example_surface_1&#45;&gt;proc~rotate_xc~3</title>
-<path fill="none" stroke="#48ff00" d="M99.23,-24.71C104.5,-27.12 109.66,-29.92 114.27,-33.13 134.42,-47.22 129.6,-61.83 150.27,-75.14 152.25,-76.41 154.32,-77.61 156.44,-78.74"/>
-<polygon fill="#48ff00" stroke="#48ff00" points="154.8,-81.84 165.34,-82.88 157.75,-75.49 154.8,-81.84"/>
-</g>
-<!-- program~example_surface_1&#45;&gt;proc~rotate_xg~3 -->
-<g id="proc~~rotation~~CalledByGraph_edge19" class="edge">
-<title>program~example_surface_1&#45;&gt;proc~rotate_xg~3</title>
-<path fill="none" stroke="#4800ff" d="M107.57,-24.74C124.84,-29.14 144.42,-34.13 162.49,-38.73"/>
-<polygon fill="#4800ff" stroke="#4800ff" points="161.48,-42.09 172.04,-41.17 163.21,-35.31 161.48,-42.09"/>
-</g>
-<!-- program~test_nurbs_curve -->
-<g id="proc~~rotation~~CalledByGraph_node13" class="node">
-<title>program~test_nurbs_curve</title>
-<g id="a_proc~~rotation~~CalledByGraph_node13"><a xlink:href="../program/test_nurbs_curve.html" xlink:title="test_nurbs_curve">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="107.89,-192.27 6.37,-192.27 6.37,-168 107.89,-168 107.89,-192.27"/>
-<text xml:space="preserve" text-anchor="middle" x="57.13" y="-176.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_nurbs_curve</text>
-</a>
-</g>
-</g>
-<!-- program~test_nurbs_curve&#45;&gt;proc~rotate_xc~2 -->
-<g id="proc~~rotation~~CalledByGraph_edge11" class="edge">
-<title>program~test_nurbs_curve&#45;&gt;proc~rotate_xc~2</title>
-<path fill="none" stroke="#ffda00" d="M107.57,-167.53C124.84,-163.13 144.42,-158.14 162.49,-153.54"/>
-<polygon fill="#ffda00" stroke="#ffda00" points="163.21,-156.96 172.04,-151.1 161.48,-150.18 163.21,-156.96"/>
-</g>
-<!-- program~test_nurbs_curve&#45;&gt;proc~rotate_xg~2 -->
-<g id="proc~~rotation~~CalledByGraph_edge18" class="edge">
-<title>program~test_nurbs_curve&#45;&gt;proc~rotate_xg~2</title>
-<path fill="none" stroke="#0091ff" d="M108.02,-180.13C119.22,-180.13 131.37,-180.13 143.44,-180.13"/>
-<polygon fill="#0091ff" stroke="#0091ff" points="143.43,-183.64 153.43,-180.14 143.43,-176.64 143.43,-183.64"/>
-</g>
-<!-- program~test_nurbs_surface -->
-<g id="proc~~rotation~~CalledByGraph_node14" class="node">
-<title>program~test_nurbs_surface</title>
-<g id="a_proc~~rotation~~CalledByGraph_node14"><a xlink:href="../program/test_nurbs_surface.html" xlink:title="test_nurbs_surface">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="112.77,-66.27 1.5,-66.27 1.5,-42 112.77,-42 112.77,-66.27"/>
-<text xml:space="preserve" text-anchor="middle" x="57.13" y="-50.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_nurbs_surface</text>
-</a>
-</g>
-</g>
-<!-- program~test_nurbs_surface&#45;&gt;proc~rotate_xc~3 -->
-<g id="proc~~rotation~~CalledByGraph_edge14" class="edge">
-<title>program~test_nurbs_surface&#45;&gt;proc~rotate_xc~3</title>
-<path fill="none" stroke="#48ff00" d="M107.57,-66.74C124.84,-71.14 144.42,-76.13 162.49,-80.73"/>
-<polygon fill="#48ff00" stroke="#48ff00" points="161.48,-84.09 172.04,-83.17 163.21,-77.31 161.48,-84.09"/>
-</g>
-<!-- program~test_nurbs_surface&#45;&gt;proc~rotate_xg~3 -->
-<g id="proc~~rotation~~CalledByGraph_edge20" class="edge">
-<title>program~test_nurbs_surface&#45;&gt;proc~rotate_xg~3</title>
-<path fill="none" stroke="#4800ff" d="M113,-54.13C121.2,-54.13 129.82,-54.13 138.46,-54.13"/>
-<polygon fill="#4800ff" stroke="#4800ff" points="138.29,-57.64 148.29,-54.14 138.29,-50.64 138.29,-57.64"/>
-</g>
-<!-- program~test_nurbs_volume -->
-<g id="proc~~rotation~~CalledByGraph_node15" class="node">
-<title>program~test_nurbs_volume</title>
-<g id="a_proc~~rotation~~CalledByGraph_node15"><a xlink:href="../program/test_nurbs_volume.html" xlink:title="test_nurbs_volume">
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="112.77,-276.27 1.5,-276.27 1.5,-252 112.77,-252 112.77,-276.27"/>
-<text xml:space="preserve" text-anchor="middle" x="57.13" y="-260.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">test_nurbs_volume</text>
-</a>
-</g>
-</g>
-<!-- program~test_nurbs_volume&#45;&gt;proc~rotate_xc -->
-<g id="proc~~rotation~~CalledByGraph_edge9" class="edge">
-<title>program~test_nurbs_volume&#45;&gt;proc~rotate_xc</title>
-<path fill="none" stroke="#ff0000" d="M107.57,-251.53C124.84,-247.13 144.42,-242.14 162.49,-237.54"/>
-<polygon fill="#ff0000" stroke="#ff0000" points="163.21,-240.96 172.04,-235.1 161.48,-234.18 163.21,-240.96"/>
-</g>
-<!-- program~test_nurbs_volume&#45;&gt;proc~rotate_xg -->
-<g id="proc~~rotation~~CalledByGraph_edge16" class="edge">
-<title>program~test_nurbs_volume&#45;&gt;proc~rotate_xg</title>
-<path fill="none" stroke="#00ff91" d="M113,-264.13C121.2,-264.13 129.82,-264.13 138.46,-264.13"/>
-<polygon fill="#00ff91" stroke="#00ff91" points="138.29,-267.64 148.29,-264.14 138.29,-260.64 138.29,-267.64"/>
-</g>
-</g>
-</svg>
-</div>          <div>
-            <a type="button" class="graph-help" data-bs-toggle="modal" href="#CalledByGraph-help-text">Help</a>
-          </div>
-          <div class="modal fade" id="CalledByGraph-help-text" tabindex="-1" role="dialog">
-            <div class="modal-dialog modal-lg" role="document">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h4 class="modal-title" id="-graph-help-label">Graph Key</h4>
-                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-<p>Nodes of different colours represent the following: </p>
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
- "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- Generated by graphviz version 14.1.2 (20260126.1125)
- -->
-<!-- Title: Graph Key Pages: 1 -->
-<svg width="641pt" height="28pt"
- viewBox="0.00 0.00 641.00 28.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(0.873868 0.873868) rotate(0) translate(4 28.27)">
-<title>Graph Key</title>
-<polygon fill="white" stroke="none" points="-4,4 -4,-28.27 729.52,-28.27 729.52,4 -4,4"/>
-<!-- Subroutine -->
-<g id="node1" class="node">
-<title>Subroutine</title>
-<polygon fill="#d9534f" stroke="#d9534f" points="69.27,-24.27 0,-24.27 0,0 69.27,0 69.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="34.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Subroutine</text>
-</g>
-<!-- Function -->
-<g id="node2" class="node">
-<title>Function</title>
-<polygon fill="#d94e8f" stroke="#d94e8f" points="143.89,-24.27 87.38,-24.27 87.38,0 143.89,0 143.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="115.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Function</text>
-</g>
-<!-- Interface -->
-<g id="node3" class="node">
-<title>Interface</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="221.39,-24.27 161.88,-24.27 161.88,0 221.39,0 221.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="191.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Interface</text>
-</g>
-<!-- Type Bound Procedure -->
-<g id="node4" class="node">
-<title>Type Bound Procedure</title>
-<polygon fill="#a7506f" stroke="#a7506f" points="368.27,-24.27 239,-24.27 239,0 368.27,0 368.27,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="303.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Type Bound Procedure</text>
-</g>
-<!-- Unknown Procedure Type -->
-<g id="node5" class="node">
-<title>Unknown Procedure Type</title>
-<polygon fill="#777777" stroke="#777777" points="529.39,-24.27 385.88,-24.27 385.88,0 529.39,0 529.39,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="457.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Unknown Procedure Type</text>
-</g>
-<!-- Program -->
-<g id="node6" class="node">
-<title>Program</title>
-<polygon fill="#f0ad4e" stroke="#f0ad4e" points="603.89,-24.27 547.38,-24.27 547.38,0 603.89,0 603.89,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="575.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50" fill="white">Program</text>
-</g>
-<!-- This Page&#39;s Entity -->
-<g id="node7" class="node">
-<title>This Page&#39;s Entity</title>
-<polygon fill="none" stroke="black" points="725.52,-24.27 621.75,-24.27 621.75,0 725.52,0 725.52,-24.27"/>
-<text xml:space="preserve" text-anchor="middle" x="673.63" y="-8.53" font-family="Helvetica,sans-Serif" font-size="10.50">This Page&#39;s Entity</text>
-</g>
-</g>
-</svg>
-
-<p>Solid arrows point from a procedure to one which it calls. Dashed 
-arrows point from an interface to procedures which implement that interface.
-This could include the module procedures in a generic interface or the
-implementation in a submodule of an interface in a parent module.
-</p>
- Where possible, edges connecting nodes are
-given different colours to make them easier to distinguish in
-large graphs.</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
     <br>
 
 
@@ -723,26 +210,17 @@ large graphs.</div>
     </div>
   </div>
 
-      <hr>
-    </div> <!-- /container -->
-    <footer>
-      <div class="container">
-        <div class="row justify-content-between">
-          <div class="col">
-            <p>
-              ForCAD
- was developed by Seyed Ali Ghasemi<br>              &copy; 2023-2025 BSD 3-Clause
-</p>
-          </div>
-          <div class="col">
-            <p class="text-end">
-              Documentation generated by
-              <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-07-22T02:10:39.310716+0000             </p>
-          </div>
-        </div>
-        <br>
-      </div> <!-- /container -->
-    </footer>
-  </body>
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
 </html>

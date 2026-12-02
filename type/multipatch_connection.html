@@ -1,0 +1,1356 @@
+<!-- -*- mode: jinja2 -*- -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>multipatch_connection &ndash; ForCAD </title>
+  <link rel="icon" href="../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../css/brands.min.css">
+    <link rel="stylesheet" href="../css/regular.min.css">
+    <link rel="stylesheet" href="../css/solid.min.css">
+    <link rel="stylesheet" href="../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../css/local.css">
+    <link rel="stylesheet" href="../css/pygments.css">
+<link rel="stylesheet" href="../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../index.html"><img src="../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../page/index.html">Handbook</a>
+        <a href="../page/reference/api.html" aria-current="location">API reference</a>
+        <a href="../page/reference/examples.html">Examples</a>
+      </nav>
+      <form class="doc-search" action="../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+      <div class="row">
+    <h1>multipatch_connection
+      <small>Derived Type</small>
+      
+    </h1>
+      <div class="container p-2 mb-4 bg-light border rounded-3">
+    <div class="row align-items-center justify-content-between" id="info-bar">
+      <div class="col">
+        <ul class="list-inline" style="margin-bottom:0px;display:inline">
+
+            <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
+              <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
+                 title="<p> 5.8% of total for derived types.</p>Including implementation: 149 statements,  1.9% of total for derived types.">31 statements</a>
+            </li>
+
+        </ul>
+      </div>
+      <div class="col">
+        <nav aria-label="breadcrumb">
+          <ol class="breadcrumb justify-content-end mb-0">
+                <li class="breadcrumb-item"><a href='../module/forcad_multipatch.html'>forcad_multipatch</a></li>
+            <li class="breadcrumb-item active" aria-current="page">multipatch_connection</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+  <script>
+    // Enable Bootstrap tooltips
+    (function () {
+      const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]')
+      const tooltipList = [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl))
+    })();
+  </script>
+
+  </div>
+  
+  <div class="row">
+    <div class="col-md-3 hidden-xs hidden-sm visible-md visible-lg">
+      <div id="sidebar">
+      <h3>Contents</h3>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#boundprocs-0"
+         aria-expanded="false" aria-controls="boundprocs-0">
+         <h4 class="card-header bg-primary text-white">Type-Bound Procedures</h4>
+      </a>
+      <div id="boundprocs-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_continuity~3">get_continuity</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_patch_a">get_patch_a</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_patch_b">get_patch_b</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_projective_jet">get_projective_jet</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_reparameterization">get_reparameterization</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_side_a">get_side_a</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_side_b">get_side_b</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-get_transition_jet">get_transition_jet</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-has_projective_jet">has_projective_jet</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-has_transition_jet">has_transition_jet</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-is_flipped">is_flipped</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-is_geometric">is_geometric</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-is_reversed">is_reversed</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-is_swapped">is_swapped</a>
+            <a class="list-group-item" href="../type/multipatch_connection.html#boundprocedure-set~3">set</a>
+        </div>
+      </div>
+    </div>
+
+  
+  
+
+
+  </div>
+
+    </div>
+    
+    <div class="col-md-9" id='text'>
+      <h2 id="type-def-statement">
+        type, public :: multipatch_connection</h2>
+    <p>Oriented interface and continuity metadata for two patches.</p>
+<p>Patch identifiers are one-based. Side identifiers use the rank-specific
+ordering: curve <code>left/right = 1/2</code>; surface
+<code>u_min/u_max/v_min/v_max = 1:4</code>; and volume adds
+<code>w_min/w_max = 5/6</code>.</p>
+<p><code>reverse</code> reverses the single tangential direction. Curve endpoints have
+no tangential direction, so <code>reverse</code> has no effect for curve patches and
+is retained only for rank-consistent metadata. For volume faces,
+<code>swap</code> exchanges the two tangential directions and <code>flip(1:2)</code> reverses
+either direction after that mapping. For geometric continuity,
+<code>reparameterization(k)</code> is <script type="math/tex">\phi^{(k)}(0)</script>, the <script type="math/tex">k</script>-th derivative of
+the normalized patch-B normal coordinate with respect to patch A's
+normalized local increment at the interface. Surface and volume
+connections may instead store all mapped-coordinate normal derivatives
+as Bernstein fields in <code>transition_jet</code>; <code>projective_jet</code> stores the
+Bernstein fields for the homogeneous scale and its normal derivatives.</p>
+<div class="alert alert-warning">
+<p class="alert-title h4">Warning</p>
+<p><a href="../type/multipatch_connection.html#boundprocedure-set~3">set</a> is a low-level metadata setter. It
+does not have access to patches and cannot validate topology or spline
+compatibility. Prefer the rank-specific <code>connect</code> binding.</p>
+</div>
+    <br>
+
+    
+
+
+      <section>
+        <h2>Type-Bound Procedures</h2>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_continuity~3"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_continuity</strong> => get_connection_continuity
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the requested continuity order.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_continuity(this) result(continuity)  
+</h3>
+
+  <p>Return the requested continuity order.
+The value <code>-1</code> records topology without continuity equations.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_patch_a"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_patch_a</strong> => get_connection_patch_a
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the first patch identifier.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_patch_a(this) result(patch_id)  
+</h3>
+
+  <p>Return the one-based identifier of the first connected patch.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_patch_b"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_patch_b</strong> => get_connection_patch_b
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the second patch identifier.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_patch_b(this) result(patch_id)  
+</h3>
+
+  <p>Return the one-based identifier of the second connected patch.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_projective_jet"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_projective_jet</strong> => get_connection_projective_jet
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the projective-factor jet.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function get_connection_projective_jet(this) result(projective_jet)  
+</h3>
+
+  <p>Return the projective-factor jet Bernstein coefficients.
+The final index stores derivative orders zero through <script type="math/tex">n</script>. An absent
+jet returns a zero-sized array.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>real(kind=rk), allocatable, (:,:,:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_reparameterization"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_reparameterization</strong> => get_connection_reparameterization
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return a copy of the transition jet.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function get_connection_reparameterization(this) result(reparameterization)  
+</h3>
+
+  <p>Return a copy of the normalized normal-coordinate transition derivatives.
+An unallocated transition jet is represented by a zero-length result.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>real(kind=rk), allocatable, (:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_side_a"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_side_a</strong> => get_connection_side_a
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the first boundary identifier.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_side_a(this) result(side)  
+</h3>
+
+  <p>Return the rank-specific side identifier on the first patch.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_side_b"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_side_b</strong> => get_connection_side_b
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the second boundary identifier.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_side_b(this) result(side)  
+</h3>
+
+  <p>Return the rank-specific side identifier on the second patch.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_transition_jet"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_transition_jet</strong> => get_connection_transition_jet
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return the multivariate transition jet.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function get_connection_transition_jet(this) result(transition_jet)  
+</h3>
+
+  <p>Return the full multivariate transition-jet Bernstein coefficients.
+A surface jet has shape <code>[q+1,1,2,n]</code>; a volume jet has shape
+<code>[q1+1,q2+1,3,n]</code>. An absent jet returns a zero-sized array.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>real(kind=rk), allocatable, (:,:,:,:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-has_projective_jet"></span>
+      <h3>
+          procedure, public ::
+  <strong>has_projective_jet</strong> => connection_has_projective_jet
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Report a variable projective-factor jet.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function connection_has_projective_jet(this) result(has_jet)  
+</h3>
+
+  <p>Report whether a variable projective-factor jet is stored.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-has_transition_jet"></span>
+      <h3>
+          procedure, public ::
+  <strong>has_transition_jet</strong> => connection_has_transition_jet
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Report a full multivariate transition jet.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function connection_has_transition_jet(this) result(has_jet)  
+</h3>
+
+  <p>Report whether full multivariate transition data are stored.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-is_flipped"></span>
+      <h3>
+          procedure, public ::
+  <strong>is_flipped</strong> => get_connection_flip
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Report a selected tangential-axis flip.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_flip(this, dir) result(flip)  
+</h3>
+
+  <p>Report reversal of mapped tangential direction <code>dir</code>.
+Invalid directions return <code>.false.</code>.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>dir</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-is_geometric"></span>
+      <h3>
+          procedure, public ::
+  <strong>is_geometric</strong> => get_connection_geometric
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Report whether geometric continuity is selected.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_geometric(this) result(geometric)  
+</h3>
+
+  <p>Report whether the connection requests geometric continuity.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-is_reversed"></span>
+      <h3>
+          procedure, public ::
+  <strong>is_reversed</strong> => get_connection_reverse
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Report tangential reversal.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_reverse(this) result(reverse)  
+</h3>
+
+  <p>Report reversal of the mapped tangential ordering.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-is_swapped"></span>
+      <h3>
+          procedure, public ::
+  <strong>is_swapped</strong> => get_connection_swap
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Report tangential-axis exchange.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure elemental function get_connection_swap(this) result(swap)  
+</h3>
+
+  <p>Report exchange of the two mapped tangential face directions.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-set~3"></span>
+      <h3>
+          procedure, public ::
+  <strong>set</strong> => set_connection
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Replace all connection metadata without patch-level validation.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine set_connection(this, patch_a, side_a, patch_b, side_b, continuity, reverse, swap, flip, geometric, reparameterization, transition_jet, projective_jet)  
+</h3>
+
+  <p>Store low-level connection metadata and reset omitted options to defaults.</p>
+<div class="alert alert-warning">
+<p class="alert-title h4">Warning</p>
+<p>This routine performs no patch-level validation. Rank-specific
+<code>connect</code> methods should be used for normal construction.</p>
+</div>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>Connection to replace.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>patch_a</strong></td>
+            <td>
+                <p>One-based first patch identifier.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>side_a</strong></td>
+            <td>
+                <p>First boundary identifier using rank-specific numbering.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>patch_b</strong></td>
+            <td>
+                <p>One-based second patch identifier.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>side_b</strong></td>
+            <td>
+                <p>Second boundary identifier using rank-specific numbering.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>continuity</strong></td>
+            <td>
+                <p>Requested order; defaults to zero.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>reverse</strong></td>
+            <td>
+                <p>Reverse the mapped boundary orientation; defaults to false.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>swap</strong></td>
+            <td>
+                <p>Exchange volume-face tangential directions; defaults to false.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>flip</strong>(:)</td>
+            <td>
+                <p>Up to two volume-face tangential flips; omitted entries are false.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>geometric</strong></td>
+            <td>
+                <p>Select the scalar normal-transition model instead of normalized <script type="math/tex">C^n</script>; defaults to false.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>reparameterization</strong>(:)</td>
+            <td>
+                <p>Normal transition derivatives 1 through <script type="math/tex">n</script>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>transition_jet</strong>(:,:,:,:)</td>
+            <td>
+                <p>Full transition-jet Bernstein coefficients.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>projective_jet</strong>(:,:,:)</td>
+            <td>
+                <p>Projective-factor Bernstein coefficients for orders zero through <script type="math/tex">n</script>.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+      </section>
+
+    
+    </div>
+  </div>
+
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../page/index.html">All guides</a>
+      <a href="../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
+</html>

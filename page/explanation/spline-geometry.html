@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>NURBS geometry and parameter space · ForCAD</title>
+  <link rel="icon" href="../../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="../../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../../css/brands.min.css">
+    <link rel="stylesheet" href="../../css/regular.min.css">
+    <link rel="stylesheet" href="../../css/solid.min.css">
+    <link rel="stylesheet" href="../../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../../css/local.css">
+    <link rel="stylesheet" href="../../css/pygments.css">
+<link rel="stylesheet" href="../../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../../index.html"><img src="../../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../../page/index.html" aria-current="location">Handbook</a>
+        <a href="../../page/reference/api.html">API reference</a>
+        <a href="../../page/reference/examples.html">Examples</a>
+      </nav>
+      <form class="doc-search" action="../../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+    <div class="guide-layout">
+  <article class="guide-article" data-page="spline-geometry">
+    <nav class="doc-crumbs" aria-label="Breadcrumb">
+      <a href="../../index.html">Home</a>
+<span aria-hidden="true">/</span><a href='../index.html'>Handbook</a><span aria-hidden="true">/</span><a href='index.html'>Explanation</a>    </nav>
+    <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
+    <div id="text">
+      <h1>NURBS geometry and parameter space</h1>
+      <h2 id="two-coordinate-systems">Two coordinate systems</h2>
+<p>A patch maps parameters to a physical point. The <strong>Parameter Space</strong> panel shows one axis for a curve, a rectangle for a surface, and a box for a volume. Studio labels the axes <strong>U</strong>, <strong>V</strong>, and <strong>W</strong>. In formulas the corresponding coordinates are <script type="math/tex">u</script>, <script type="math/tex">v</script>, and <script type="math/tex">w</script>. A curve in 3D still needs only <script type="math/tex">u</script> to locate a point on it.</p>
+<p>The Inspector uses a normalized probe value <script type="math/tex">\hat u</script> between zero and one. If the active knot interval is <script type="math/tex">[a,b]</script>, the parameter passed to the patch is</p>
+<p>
+<script type="math/tex; mode=display">
+u=a+(b-a)\hat u.
+</script>
+</p>
+<p>For example, a probe value of 0.5 on the interval from 2 to 6 evaluates the patch at 4. This is the midpoint of the parameter interval. The physical distance traveled along a curve also depends on its shape and parameterization.</p>
+<h2 id="what-a-control-point-changes">What a control point changes</h2>
+<p>A non-uniform rational B-spline (NURBS) curve blends its control points <script type="math/tex">\mathbf{P}_i</script> using the degree-<script type="math/tex">p</script> B-spline basis <script type="math/tex">N_{i,p}</script> and positive weights <script type="math/tex">w_i</script>. With <script type="math/tex">n_c</script> control points, indexed from one as in Fortran,</p>
+<p>
+<script type="math/tex; mode=display">
+\mathbf{C}(u)=
+\frac{\sum_{i=1}^{n_c}N_{i,p}(u)\,w_i\,\mathbf{P}_i}
+     {\sum_{i=1}^{n_c}N_{i,p}(u)\,w_i}.
+</script>
+</p>
+<p>The coefficient of each point in this sum is its rational basis value, <script type="math/tex">R_i(u)=N_{i,p}(u)w_i / \sum_j N_{j,p}(u)w_j</script>. The Fortran binding <code>curve%basis</code> returns these coefficients in control-point order. <a href="../fortran/evaluate-rational-basis.html">Evaluate them on a quarter circle</a>.</p>
+<p>Increasing one weight draws the curve toward its control point wherever that basis function contributes. Multiplying all weights by the same positive number leaves the curve unchanged. <a href="../fortran/change-curve-weight.html">Change a weight in Fortran</a> shows the effect at the midpoint of a quadratic curve.</p>
+<h2 id="knots-and-smoothness">Knots and smoothness</h2>
+<p>Distinct knots divide a parameter direction into spans. At an interior knot repeated <script type="math/tex">s</script> times, a degree-<script type="math/tex">p</script> spline has at least <script type="math/tex">C^{p-s}</script> continuity for <script type="math/tex">1\le s\le p</script>. For a cubic curve, a simple knot guarantees continuity of the first two derivatives. A knot of multiplicity two guarantees continuity of the first derivative. Inserting a knot preserves the current geometry. The extra control points give later edits more freedom.</p>
+<p>In Studio, <strong>Basis Functions</strong> follows the direction selected in <strong>Parameter Space</strong>. For a surface or volume, the other parameters stay at the probe position as the plot samples that direction. <a href="../tutorials/explore-studio.html#inspect-a-volume-patch">Inspect the parameter cube and basis plot</a>.</p>
+<p>For the mathematical definitions, see <a href="https://doi.org/10.1007/978-3-642-97385-7"><em>The NURBS Book</em></a>.</p>
+    </div>
+  </article>
+  <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
+    <a class="guide-root" href="../index.html">Guide contents</a>
+      <details>
+        <summary>Tutorials</summary>
+        <ul>
+          <li><a href="../tutorials/index.html">Tutorials overview</a></li>
+              <li><a href="../tutorials/first-curve.html">Evaluate your first NURBS curve</a></li>
+              <li><a href="../tutorials/first-mesh.html">Build your first conforming mesh</a></li>
+              <li><a href="../tutorials/explore-studio.html">Explore a project in Studio</a></li>
+        </ul>
+      </details>
+      <details>
+        <summary>ForCAD Studio</summary>
+        <ul>
+          <li><a href="../how-to/index.html">ForCAD Studio overview</a></li>
+              <li><details class="guide-group">
+                <summary>Getting started</summary>
+                <ul>
+              <li><a href="../how-to/install.html">Launch ForCAD Studio</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Construction</summary>
+                <ul>
+              <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
+              <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
+              <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
+              <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
+              <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Projects and exchange</summary>
+                <ul>
+              <li><a href="../how-to/choose-units.html">Set model and display units</a></li>
+              <li><a href="../how-to/save-project.html">Save a project</a></li>
+              <li><a href="../how-to/copy-between-projects.html">Copy objects between project tabs</a></li>
+              <li><a href="../how-to/import-fcad.html">Import an FCAD project</a></li>
+              <li><a href="../how-to/import-iges.html">Import IGES geometry</a></li>
+              <li><a href="../how-to/export-iges.html">Export a patch as IGES</a></li>
+              <li><a href="../how-to/export-geometry-vtk.html">Export sampled geometry as VTK</a></li>
+              <li><a href="../how-to/export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
+              <li><a href="../how-to/export-fortran.html">Export a project as Fortran</a></li>
+              <li><a href="../how-to/exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Selection and inspection</summary>
+                <ul>
+              <li><a href="../how-to/select-objects.html">Select objects and features</a></li>
+              <li><a href="../how-to/measure-geometry.html">Measure selected geometry</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Patch editing</summary>
+                <ul>
+              <li><a href="../how-to/free-form-deformation.html">Apply free-form deformation</a></li>
+              <li><a href="../how-to/change-control-point.html">Move a control point</a></li>
+              <li><a href="../how-to/change-weight.html">Change a control weight</a></li>
+              <li><a href="../how-to/edit-shared-control.html">Edit a shared multipatch control</a></li>
+              <li><a href="../how-to/insert-knot.html">Insert a knot</a></li>
+              <li><a href="../how-to/remove-knot.html">Remove a knot</a></li>
+              <li><a href="../how-to/split-a-patch.html">Split a patch</a></li>
+              <li><a href="../how-to/extract-range.html">Extract part of a patch</a></li>
+              <li><a href="../how-to/extract-section.html">Extract a section at one parameter</a></li>
+              <li><a href="../how-to/extract-face.html">Extract a volume face</a></li>
+              <li><a href="../how-to/elevate-degree.html">Elevate the degree of a patch</a></li>
+              <li><a href="../how-to/reduce-degree.html">Reduce the degree of a patch</a></li>
+              <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
+              <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
+              <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Multipatch assembly</summary>
+                <ul>
+              <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Multipatch editing</summary>
+                <ul>
+              <li><a href="../how-to/refine-a-multipatch.html">Insert a knot across a multipatch join</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Meshing</summary>
+                <ul>
+              <li><a href="../how-to/mesh-a-volume.html">Mesh a curve, surface, or volume</a></li>
+              <li><a href="../how-to/mesh-a-multipatch.html">Mesh a multipatch volume</a></li>
+              <li><a href="../how-to/inspect-mesh-interior.html">Inspect a layer of volume mesh cells</a></li>
+</ul></details></li>        </ul>
+      </details>
+      <details>
+        <summary>Fortran API</summary>
+        <ul>
+          <li><a href="../fortran/index.html">Fortran API overview</a></li>
+              <li><details class="guide-group">
+                <summary>Setup</summary>
+                <ul>
+              <li><a href="../fortran/build-library.html">Build the Fortran library</a></li>
+              <li><a href="../fortran/run-curve-example.html">Run the bundled curve example</a></li>
+              <li><a href="../fortran/handle-errors.html">Recover from a rejected edit</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Construction</summary>
+                <ul>
+              <li><a href="../fortran/periodic-curve.html">Construct a periodic NURBS curve</a></li>
+              <li><a href="../fortran/extrude-a-surface.html">Extrude a surface into a volume</a></li>
+              <li><a href="../fortran/revolve-a-profile.html">Revolve a curve into a surface</a></li>
+              <li><a href="../fortran/sweep-a-profile.html">Sweep a curve along a path</a></li>
+              <li><a href="../fortran/loft-sections.html">Loft a surface between two curves</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Fitting</summary>
+                <ul>
+              <li><a href="../fortran/fit-a-curve.html">Fit a B-spline curve to measured points</a></li>
+              <li><a href="../fortran/fit-a-surface.html">Fit a surface to grid measurements</a></li>
+              <li><a href="../fortran/fit-a-volume.html">Fit a NURBS volume to a sample grid</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Evaluation</summary>
+                <ul>
+              <li><a href="../fortran/evaluate-a-surface.html">Evaluate a surface point and its tangents</a></li>
+              <li><a href="../fortran/evaluate-rational-basis.html">Evaluate the rational basis of a curve</a></li>
+              <li><a href="../fortran/project-a-point.html">Project a point onto a surface</a></li>
+              <li><a href="../fortran/locate-a-point-in-a-volume.html">Locate a physical point in a volume</a></li>
+              <li><a href="../fortran/measure-a-patch.html">Measure a patch in Fortran</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Patch editing</summary>
+                <ul>
+              <li><a href="../fortran/transform-a-patch.html">Transform a patch about a pivot</a></li>
+              <li><a href="../fortran/move-volume-control.html">Move a volume control point</a></li>
+              <li><a href="../fortran/change-curve-weight.html">Change a curve weight</a></li>
+              <li><a href="../fortran/insert-a-knot.html">Insert a knot in a curve</a></li>
+              <li><a href="../fortran/remove-a-knot.html">Remove a knot from a curve</a></li>
+              <li><a href="../fortran/refine-a-patch.html">Refine the knot spans of a surface</a></li>
+              <li><a href="../fortran/elevate-degree.html">Elevate a surface degree</a></li>
+              <li><a href="../fortran/reduce-degree.html">Reduce a curve degree within a tolerance</a></li>
+              <li><a href="../fortran/set-domain.html">Change a parameter interval</a></li>
+              <li><a href="../fortran/reverse-a-patch.html">Reverse a parameter direction</a></li>
+              <li><a href="../fortran/slice-a-volume.html">Extract a face or section from a volume</a></li>
+              <li><a href="../fortran/extract-a-subpatch.html">Extract a parameter range</a></li>
+              <li><a href="../fortran/split-a-volume.html">Split a volume at a parameter</a></li>
+              <li><a href="../fortran/extract-bezier-element.html">Extract a Bézier element</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Geometry editing</summary>
+                <ul>
+              <li><a href="../fortran/free-form-deformation.html">Apply free-form deformation to a patch control net</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Multipatch assembly</summary>
+                <ul>
+              <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Meshing</summary>
+                <ul>
+              <li><a href="../fortran/sample-volume-mesh.html">Get hexahedral nodes and cells</a></li>
+              <li><a href="../fortran/sample-a-multipatch.html">Size grids on connected volumes</a></li>
+              <li><a href="../fortran/map-mesh-nodes.html">Map an existing hex mesh into a volume</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>File exchange</summary>
+                <ul>
+              <li><a href="../fortran/export-volume-vtk.html">Export a sampled volume to VTK</a></li>
+              <li><a href="../fortran/export-curve-iges.html">Export a NURBS curve to IGES</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Integration and basis functions</summary>
+                <ul>
+              <li><a href="../fortran/control-ids-on-a-knot-span.html">Find the active control points on a knot span</a></li>
+              <li><a href="../fortran/integrate-a-surface-field.html">Integrate a field over a surface</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Shape sensitivity</summary>
+                <ul>
+              <li><a href="../fortran/curve-length-sensitivity.html">Differentiate arc length with respect to a control point and weight</a></li>
+              <li><a href="../fortran/shared-control-sensitivity.html">Assemble the length sensitivity of a shared control point</a></li>
+              <li><a href="../fortran/shared-face-volume-sensitivity.html">Differentiate the volumes on either side of a shared face</a></li>
+</ul></details></li>        </ul>
+      </details>
+      <details>
+        <summary>AI Assistant</summary>
+        <ul>
+          <li><a href="../assistant/index.html">AI Assistant overview</a></li>
+              <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
+              <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
+              <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
+              <li><a href="../assistant/configure-team.html">Configure an agent team</a></li>
+              <li><a href="../assistant/roles-and-skills.html">Agent roles and skills</a></li>
+              <li><a href="../assistant/save-chat.html">Save a chat</a></li>
+              <li><a href="../assistant/reopen-chat.html">Reopen a chat</a></li>
+              <li><a href="../assistant/delete-chat.html">Delete a saved chat</a></li>
+              <li><a href="../assistant/project-data.html">Where Assistant data goes</a></li>
+        </ul>
+      </details>
+      <details>
+        <summary>Isogeometric analysis</summary>
+        <ul>
+          <li><a href="../iga/index.html">Isogeometric analysis overview</a></li>
+              <li><a href="../iga/run-surface-poisson.html">Reproduce a two-dimensional Poisson solution</a></li>
+              <li><a href="../iga/run-volume-poisson.html">Verify a three-dimensional Poisson solution</a></li>
+              <li><a href="../iga/solve-poisson.html">Solve a one-dimensional Poisson problem</a></li>
+              <li><a href="../iga/share-interface-dofs.html">Share scalar degrees of freedom across an interface</a></li>
+              <li><a href="../iga/solve-two-patch-poisson.html">Solve Poisson across two surface patches</a></li>
+              <li><a href="../iga/solve-two-volumes-poisson.html">Solve 3D Poisson across two volumes</a></li>
+        </ul>
+      </details>
+      <details open>
+        <summary>Explanation</summary>
+        <ul>
+          <li><a href="index.html">Explanation overview</a></li>
+              <li><a href="spline-geometry.html" aria-current="page">NURBS geometry and parameter space</a></li>
+              <li><a href="multipatch.html">Multipatch interfaces and conforming meshes</a></li>
+        </ul>
+      </details>
+      <details>
+        <summary>Reference</summary>
+        <ul>
+          <li><a href="../reference/index.html">Reference overview</a></li>
+              <li><a href="../reference/api.html">Public Fortran API</a></li>
+              <li><a href="../reference/studio.html">Studio controls</a></li>
+              <li><a href="../reference/cli.html">Studio command line</a></li>
+              <li><a href="../reference/studio-fortran.html">Studio and Fortran equivalents</a></li>
+              <li><a href="../reference/file-formats.html">File formats</a></li>
+              <li><a href="../reference/build.html">Build environments</a></li>
+              <li><a href="../reference/examples.html">Bundled examples</a></li>
+        </ul>
+      </details>
+    <a class="guide-jump" href="#text">Back to the guide ↑</a>
+  </nav>
+</div>
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../../page/index.html">All guides</a>
+      <a href="../../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad/tree/v1.0.0">Repository</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
+</html>
