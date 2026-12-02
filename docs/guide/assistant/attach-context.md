@@ -13,6 +13,6 @@ Use the buttons below the message box to identify what the agent should work on.
   <figcaption>From left to right below the draft, attach files, the current selection or a viewport screenshot. The × on the attached item removes it from this message.</figcaption>
 </figure>
 
-Check the attachments above the message box. Remove any you do not want to send, write the request, and choose **Send**.
+Check the attachments above the message box. Remove any you do not want to send, write the request, and choose **Send**. Attachments and the captured selection go with that message. Attach them again to include them in another request.
 
 For example, attach a drawing and the target selection, then ask “Which dimensions in this drawing are needed to rebuild the selected patch?” File selection accepts any regular file. Choose a vision-capable model when the agent must interpret an image.

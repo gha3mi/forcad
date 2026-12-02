@@ -1,8 +1,9 @@
 module studio_storage_paths
-    use, intrinsic :: iso_c_binding, only: c_int,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_int,c_int64_t,c_size_t,c_char,c_loc,c_null_char
     use qt, only: QCoreApplication_applicationFilePath,QDir_mkpath
     use studio_platform_files, only: resolved_file_path,last_path_separator,current_directory, &
-        open_directory,close_file,inspect_file,file_metadata,create_private_child,private_directory
+        open_directory,close_file,inspect_file,inspect_entry,file_metadata,create_private_child,private_directory, &
+        create_private_file,write_file,remove_child
     implicit none(type,external)
     private
     public :: studio_sample_path
@@ -127,15 +128,36 @@ contains
         if(len(root)==0)return
         parent_fd=open_directory(current_directory,root//c_null_char)
         if(parent_fd<0)return
-        created=create_private_child(parent_fd,name)
         child_fd=open_directory(parent_fd,name//c_null_char)
+        if(child_fd<0)then
+            created=create_private_child(parent_fd,name)
+            child_fd=open_directory(parent_fd,name//c_null_char)
+        end if
         closed=close_file(parent_fd)
         if(child_fd<0)return
         status=inspect_file(child_fd,metadata)
+        if(status==0.and.metadata%is_private==1.and.metadata%owned==1)then
+            if(name=='.forcad'.or.name=='.forcad-studio')call ignore_private_storage(child_fd)
+            if(root(len(root):)/='/')root=root//'/'
+            folder=root//name
+        end if
         closed=close_file(child_fd)
-        if(status/=0)return
-        if(metadata%is_private/=1.or.metadata%owned/=1)return
-        if(root(len(root):)/='/')root=root//'/'
-        folder=root//name
     end function storage_child
+
+    subroutine ignore_private_storage(parent)
+        integer(c_int),intent(in) :: parent
+        character(kind=c_char,len=2),target :: rule
+        character(*),parameter :: filename='.gitignore'//c_null_char
+        type(file_metadata) :: existing
+        integer(c_int) :: file,status
+        integer(c_int64_t) :: written
+
+        if(inspect_entry(parent,filename,existing)==0)return
+        file=create_private_file(parent,filename)
+        if(file<0)return
+        rule='*'//achar(10)
+        written=write_file(file,c_loc(rule(1:1)),len(rule,kind=c_size_t))
+        status=close_file(file)
+        if(written/=len(rule).or.status/=0)status=remove_child(parent,filename,0_c_int)
+    end subroutine ignore_private_storage
 end module studio_storage_paths

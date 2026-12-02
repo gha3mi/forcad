@@ -1,0 +1,63 @@
+module forcad_test_studio_sampling
+    use forunittest, only: unit_tests
+    use, intrinsic :: iso_c_binding, only: dp => c_double
+    use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts
+    implicit none
+    private
+    public :: run_studio_sampling_tests
+
+contains
+
+    subroutine run_studio_sampling_tests(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+
+        integer, parameter :: n = 17
+        real(dp) :: points(3, n), error(3), u, saddle(3, 4)
+        integer :: i, base(3), near(3), far(3)
+
+        base = [n, 1, 1]
+        do i = 1, n
+            u = real(i-1, dp)/real(n-1, dp)
+            points(:, i) = [u*u, 2*u*u, -u*u]
+        end do
+        error = display_sampling_error(points, base, 1)
+        call ut%test(ti)%check(name="Nonuniform straight curve needs no extra samples", group="studio_sampling", &
+            res=error, expected=[0.0_dp, 0.0_dp, 0.0_dp], tol=1.0e-12_dp)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Zoom preserves straight sample counts", group="studio_sampling", &
+            res=display_sample_counts(base, 1, error, 10000.0_dp), expected=base)
+        ti = ti + 1
+        do i = 1, n
+            u = 2*acos(-1.0_dp)*real(i-1, dp)/real(n-1, dp)
+            points(:, i) = [cos(u), sin(u), 0.0_dp]
+        end do
+        error = display_sampling_error(points, base, 1)
+        near = display_sample_counts(base, 1, error, 500.0_dp)
+        far = display_sample_counts(base, 1, error, 10.0_dp)
+        call ut%test(ti)%check(name="Distant circle uses the base sampling", group="studio_sampling", &
+            res=far, expected=base)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Zoom refines the curved direction", group="studio_sampling", &
+            res=near(1) > far(1), expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Refined samples include the original intervals", group="studio_sampling", &
+            res=mod(near(1)-1, base(1)-1), expected=0)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Scrolling within the hysteresis band retains detail", group="studio_sampling", &
+            res=display_sample_counts(base, 1, error, 0.40_dp/error(1), previous=[33, 1, 1]), expected=[33, 1, 1])
+        ti = ti + 1
+        near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=64)
+        call ut%test(ti)%check(name="Zoom respects the requested display budget", group="studio_sampling", &
+            res=near(1) > n .and. near(1) <= 64, expected=.true.)
+        ti = ti + 1
+        base = [2, 2, 1]
+        saddle = reshape([0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 1.0_dp, 1.0_dp, 1.0_dp], [3, 4])
+        error = display_sampling_error(saddle, base, 2)
+        near = display_sample_counts(base, 2, error, 400.0_dp)
+        call ut%test(ti)%check(name="A twisted quad refines both surface directions", group="studio_sampling", &
+            res=all(near(:2) > 2) .and. near(3) == 1, expected=.true.)
+        ti = ti + 1
+    end subroutine run_studio_sampling_tests
+
+end module forcad_test_studio_sampling

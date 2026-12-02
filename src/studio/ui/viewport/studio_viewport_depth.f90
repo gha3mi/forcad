@@ -1,6 +1,6 @@
 module studio_viewport_depth
     use, intrinsic :: iso_fortran_env, only: int8
-    use, intrinsic :: iso_c_binding, only: dp=>c_double,c_int32_t
+    use, intrinsic :: iso_c_binding, only: dp=>c_double,c_int32_t,c_int,c_ptr,c_f_pointer,c_associated
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QColor,QImage,QPainter,QPainter_SmoothPixmapTransform
     implicit none(type, external)
@@ -29,6 +29,16 @@ module studio_viewport_depth
         procedure :: paint
         procedure :: depth_at
     end type viewport_depth_t
+
+    interface
+        function studio_image_argb32_pixels(image,stride) bind(C) result(address)
+            import :: c_ptr,c_int
+            implicit none(type, external)
+            type(c_ptr),value :: image
+            integer(c_int),intent(out) :: stride
+            type(c_ptr) :: address
+        end function studio_image_argb32_pixels
+    end interface
 
 contains
 
@@ -454,6 +464,9 @@ contains
         type(QColor) :: color
         integer(c_int32_t) :: pixel
         integer(c_int32_t) :: pixels(max_samples)
+        integer(c_int32_t),pointer :: image_pixels(:,:)
+        integer(c_int) :: stride
+        type(c_ptr) :: address
         integer :: x,y,alpha,rgb(3),extent(2),origin(2)
 
         extent=self%last-self%first+1
@@ -463,11 +476,25 @@ contains
             call image%delete()
             return
         end if
-        call image%fill(QColor(0,0,0,0))
+        address=studio_image_argb32_pixels(image%ptr,stride)
+        nullify(image_pixels)
+        if(c_associated(address))then
+            call c_f_pointer(address,image_pixels,[int(stride),extent(2)])
+        else
+            call image%fill(QColor(0,0,0,0))
+        end if
         do y=self%first(2),self%last(2)
+            if(associated(image_pixels).and.self%samples==1)then
+                image_pixels(:extent(1),y-self%first(2)+1)=self%colors(1,self%first(1):self%last(1),y)
+                cycle
+            end if
             do x=self%first(1),self%last(1)
                 pixel=self%colors(1,x,y)
                 if(all(self%colors(:,x,y)==pixel))then
+                    if(associated(image_pixels))then
+                        image_pixels(x-self%first(1)+1,y-self%first(2)+1)=pixel
+                        cycle
+                    end if
                     alpha=ibits(pixel,24,8)
                     if(alpha==0)cycle
                     rgb=[ibits(pixel,16,8),ibits(pixel,8,8),ibits(pixel,0,8)]
@@ -479,6 +506,10 @@ contains
                         sum(ibits(pixels(:self%samples),0,8))]
                     rgb=(255*rgb+alpha/2)/alpha
                     alpha=(alpha+self%samples/2)/self%samples
+                end if
+                if(associated(image_pixels).and.alpha==255)then
+                    image_pixels(x-self%first(1)+1,y-self%first(2)+1)=packed_rgba(rgb,alpha)
+                    cycle
                 end if
                 color%r=rgb(1)
                 color%g=rgb(2)

@@ -104,7 +104,6 @@ contains
     module procedure refresh_inspector
         character(len=:),allocatable::parameter_summary
         integer::i,variant
-        logical::was_updating
         integer,parameter::icons(3)=[23,24,8]
         select case(s%entity_kind)
         case(1)
@@ -134,7 +133,7 @@ contains
         end do
         call refresh_live_data(s)
         call refresh_inline_interval(s)
-        call refresh_live_inspector(s,parameter_summary)
+        call refresh_inspector_context(s,parameter_summary)
         call refresh_multipatch_card(s)
         call refresh_shared_controls(s)
         call on_control_selection(s)
@@ -148,11 +147,7 @@ contains
             call s%domain_overlays(3)%setText('Element preview')
             call s%domain_overlays(5)%setText('Selected element')
         end if
-        call refresh_domain_readout(s)
-        call refresh_basis_readout(s)
-        was_updating=s%updating; s%updating=.true.
-        call s%probe_u%setValue(s%u); call s%probe_v%setValue(s%v); call s%probe_w%setValue(s%w)
-        s%updating=was_updating
+        call refresh_probe_widgets(s)
         call refresh_workspace_status(s)
         call sync_studio_assistant(s)
         call sync_project_title(s)
@@ -182,12 +177,14 @@ contains
         call set_status_hint(s%basis,hint)
     end subroutine refresh_basis_readout
 
-    subroutine refresh_live_data(s)
+    subroutine refresh_live_data(s,context_changed)
         type(studio_t),intent(inout)::s
+        logical, optional, intent(out) :: context_changed
         real(dp)::normalized(3)
         integer::axis,patch_id,previous_counts(3)
         logical::moved,same_patch,slice_moved
 
+        if(present(context_changed))context_changed=.true.
         patch_id=active_patch_id(s%entity_kind,catalog=s%document%patches)
         if((allocated(s%selection%items).and.s%selection%count()==0).or. &
             s%selected_mesh>0.or..not.document_patch(s,s%entity_kind,patch_id))then
@@ -197,6 +194,7 @@ contains
             return
         end if
         same_patch=s%live_scene%dimension==s%entity_kind.and.s%live_scene%variant==patch_id
+        if(present(context_changed))context_changed=.not.same_patch.or..not.s%live_scene%valid
         if(.not.same_patch.or..not.s%live_scene%valid)then
             call refresh_studio_scene(s%document%scene,catalog=s%document%patches)
             previous_counts=s%live_scene%control_counts
@@ -478,19 +476,14 @@ contains
         call s%diagnostic_label%setText(issue)
     end procedure refresh_studio_diagnostics
 
-    subroutine refresh_live_inspector(s,parameter_summary)
-
+    subroutine refresh_inspector_context(s,parameter_summary)
         type(studio_t),intent(inout)::s
         character(len=*),intent(in)::parameter_summary
-        character(len=:),allocatable::text,parameters,degrees,controls,note
-        character(len=3),parameter::axes='UVW'
-        character(len=3),parameter::derivative_axes='uvw'
+        character(len=:),allocatable::text,degrees,controls
         integer::i
 
-        call refresh_studio_diagnostics(s)
         call s%inspector%sections(1)%setVisible(s%selected_mesh==0.and.s%selected_multipatch==0)
         if(s%selected_multipatch>0)return
-        associate(info=>s%live_probe,scene=>s%live_scene)
         if(s%selected_mesh>0)then
             associate(mesh=>s%document%meshes(s%selected_mesh))
                 call s%inspector%context_identity%setText(mesh%name)
@@ -499,19 +492,16 @@ contains
                 call s%inspector%context_dimensions%setText(text)
             end associate
             call set_inspector_context_icon(s,5,icon_mesh)
-            call set_probe_readout(s%probe_label,'Select a patch to inspect parameters.')
-            call set_status_hint(s%probe_label,'')
             return
         end if
-        if(.not.scene%valid)then
+        if(.not.s%live_scene%valid)then
             call s%inspector%context_identity%setText('No patch selected')
             call s%inspector%context_dimensions%setText('Create or select geometry to inspect it.')
-            call set_probe_readout(s%probe_label,'Select a patch to inspect parameters.')
-            call set_status_hint(s%probe_label,'')
             return
         end if
         call s%inspector%context_identity%setText(single_patch_name(s%entity_kind,active_patch_id(s%entity_kind,catalog=s%document%patches),catalog=s%document%patches))
 
+        associate(scene=>s%live_scene)
         degrees=''
         controls=''
         do i=1,scene%dimension
@@ -524,6 +514,30 @@ contains
         end do
         call s%inspector%context_dimensions%setText(parameter_summary//new_line('a')//'Degree '//degrees// &
             new_line('a')//'Control points '//controls)
+        end associate
+    end subroutine refresh_inspector_context
+
+    subroutine refresh_probe_widgets(s)
+        type(studio_t), intent(inout) :: s
+        character(:), allocatable :: text,parameters,note
+        character(len=3), parameter :: axes='UVW',derivative_axes='uvw'
+        integer :: i
+        logical :: was_updating
+
+        call refresh_studio_diagnostics(s)
+        call refresh_domain_readout(s)
+        call refresh_basis_readout(s)
+        was_updating=s%updating; s%updating=.true.
+        call s%probe_u%setValue(s%u); call s%probe_v%setValue(s%v); call s%probe_w%setValue(s%w)
+        s%updating=was_updating
+        if(s%selected_multipatch>0)return
+        if(s%selected_mesh>0.or..not.s%live_scene%valid)then
+            call set_probe_readout(s%probe_label,'Select a patch to inspect parameters.')
+            call set_status_hint(s%probe_label,'')
+            return
+        end if
+
+        associate(info=>s%live_probe)
         if(.not.info%valid)then
             note='Probe data unavailable.'
             if(allocated(info%message))then
@@ -553,7 +567,7 @@ contains
         call set_probe_readout(s%probe_label,text//'</table>')
         call set_status_hint(s%probe_label,note)
         end associate
-    end subroutine refresh_live_inspector
+    end subroutine refresh_probe_widgets
 
     subroutine set_probe_readout(label,text)
         type(QLabel), intent(inout) :: label
@@ -786,9 +800,15 @@ contains
 
     module procedure set_parameter_probe
         character(:),allocatable :: text
+        logical :: context_changed
 
         s%u=normalized(1); s%v=normalized(2); s%w=normalized(3)
-        call refresh_inspector(s)
+        call refresh_live_data(s,context_changed)
+        if(context_changed)then
+            call refresh_inspector(s)
+        else
+            call refresh_probe_widgets(s)
+        end if
         call repaint_all(s)
         text=probe_status_text(s)
         if(len(text)>0)call s%status%showMessage(text,3500,record=.false.)

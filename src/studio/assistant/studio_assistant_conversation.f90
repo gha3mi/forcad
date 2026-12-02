@@ -6,7 +6,7 @@ module studio_assistant_conversation
     public :: assistant_conversation_t
 
     type :: assistant_conversation_t
-        character(:), allocatable :: id, title, provider, agent_model, agent_effort, provider_session, provider_workspace
+        character(:), allocatable :: id, title, provider, agent_model, agent_effort, provider_session
         character(:),allocatable :: project
         logical :: dirty=.false.
     contains
@@ -27,7 +27,6 @@ contains
         conversation%agent_model=''
         conversation%agent_effort=''
         conversation%provider_session=''
-        conversation%provider_workspace=''
         conversation%project=''
         conversation%dirty=.false.
     end subroutine clear
@@ -36,12 +35,11 @@ contains
         class(assistant_conversation_t), intent(inout) :: conversation
         character(*), intent(in) :: question,provider,agent_model,agent_effort,project
 
+        if(conversation%provider/=provider.or.conversation%agent_model/=agent_model.or.conversation%project/=project)then
+            conversation%provider_session=''
+        end if
         conversation%project=project
         conversation%dirty=.true.
-        if(conversation%provider/=provider)then
-            conversation%provider_session=''
-            conversation%provider_workspace=''
-        end if
         conversation%provider=provider
         conversation%agent_model=agent_model
         conversation%agent_effort=agent_effort
@@ -83,7 +81,6 @@ contains
         conversation%agent_model=record%agent_model
         conversation%agent_effort=record%agent_effort
         conversation%provider_session=''
-        conversation%provider_workspace=''
         conversation%dirty=.false.
     end subroutine restore
 

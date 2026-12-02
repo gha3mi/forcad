@@ -3,7 +3,6 @@ description= "A parallel Fortran library for geometric modeling using NURBS"
 version    = "VERSION"
 license    = "BSD 3-Clause License"
 author     = "Seyed Ali Ghasemi"
-maintainer = "info@gha3mi.com"
 homepage   = "https://github.com/gha3mi/forcad"
 copyright  = "Copyright 2026, Seyed Ali Ghasemi"
 categories = ["graphics"]

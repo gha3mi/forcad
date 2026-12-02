@@ -1,0 +1,69 @@
+module forcad_test_studio_model_plan
+    use forunittest, only: unit_tests
+    use forcad, only: rk, nurbs_volume
+    use studio_model_plan, only: model_step, build_model_plan, model_plan_text
+    use studio_forcad, only: native_patch_kind
+    use studio_single_patch, only: studio_native_patch
+    implicit none
+    private
+    public :: run_studio_model_plan_tests
+
+contains
+
+    subroutine run_studio_model_plan_tests(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+
+        type(model_step) :: steps(3)
+        type(studio_native_patch), allocatable :: patches(:)
+        character(96), allocatable :: names(:)
+        character(:), allocatable :: error, review
+        real(rk) :: corner(3)
+        integer :: ranks(2)
+
+        steps(1) = model_step('rectangle','Base', origin=[-1.0_rk, -2.0_rk, 0.0_rk], values=[2.0_rk, 4.0_rk, 0.0_rk])
+        steps(2) = model_step('extrude','Solid', source=1, values=[0.0_rk, 0.0_rk, 3.0_rk])
+        call build_model_plan(steps(:2), patches, names, error)
+        call ut%test(ti)%check(name="Extrusion plan resolves its source profile", group="studio_model_plan", &
+            res=len(error), expected=0)
+        ti = ti + 1
+        ranks = 0
+        corner = 0.0_rk
+        if (allocated(patches)) then
+            if (size(patches)==2) then
+                ranks = [native_patch_kind(patches(1)%geometry), native_patch_kind(patches(2)%geometry)]
+                select type (volume => patches(2)%geometry)
+                type is (nurbs_volume)
+                    corner = volume%cmp_Xg([1.0_rk, 1.0_rk, 1.0_rk])
+                end select
+            end if
+        end if
+        call ut%test(ti)%check(name="Planned native patch ranks", group="studio_model_plan", &
+            res=ranks, expected=[2, 3])
+        ti = ti + 1
+        call ut%test(ti)%check(name="Extruded upper corner", group="studio_model_plan", &
+            res=corner, expected=[1.0_rk, 2.0_rk, 3.0_rk], tol=1.0e-10_rk)
+        ti = ti + 1
+        review = model_plan_text(steps(:2))
+        call ut%test(ti)%check(name="Preview includes extrusion displacement", group="studio_model_plan", &
+            res=index(review,'Displacement (0, 0, 3)')>0, expected=.true.)
+        ti = ti + 1
+        steps(2)%source = 3
+        call build_model_plan(steps(:2), patches, names, error)
+        call ut%test(ti)%check(name="Forward reference rejected without partial output", group="studio_model_plan", &
+            res=len(error)>0 .and. .not.allocated(patches), expected=.true.)
+        ti = ti + 1
+        steps(2) = model_step('rectangle','Top', origin=[-1.0_rk, -2.0_rk, 3.0_rk], values=[2.0_rk, 4.0_rk, 0.0_rk])
+        steps(3) = model_step('loft','Body', sections=[1, 2], degree=1)
+        call build_model_plan(steps, patches, names, error)
+        call ut%test(ti)%check(name="Loft accepts distinct compatible sections", group="studio_model_plan", &
+            res=len(error), expected=0)
+        ti = ti + 1
+        steps(3)%sections = [2, 2]
+        call build_model_plan(steps, patches, names, error)
+        call ut%test(ti)%check(name="Repeated loft sections do not publish partial geometry", group="studio_model_plan", &
+            res=len(error)>0 .and. .not.allocated(patches), expected=.true.)
+        ti = ti + 1
+    end subroutine run_studio_model_plan_tests
+
+end module forcad_test_studio_model_plan

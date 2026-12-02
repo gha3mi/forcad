@@ -70,8 +70,11 @@ contains
         else
             if(command_argument_count()==2.or.command_argument_count()==3)then
                 role=studio_argument(3)
-                if(len(role)>0)ignored=unset_process_environment('FORCAD_MCP_SESSION'//c_null_char)
-                status=run_studio_assistant_worker(studio_argument(2),role)
+                ! The embedded Assistant receives its project connection in the request.
+                ! An inherited session belongs to an external MCP client.
+                if(unset_process_environment('FORCAD_MCP_SESSION'//c_null_char)==0)then
+                    status=run_studio_assistant_worker(studio_argument(2),role)
+                end if
             end if
         end if
         call app%delete()

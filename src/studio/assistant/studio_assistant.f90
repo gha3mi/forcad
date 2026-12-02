@@ -79,7 +79,7 @@ module studio_assistant
         logical :: stop_requested = .false.
         logical :: listing_models = .false.
         logical :: model_ready = .false.
-        logical :: refresh_after_reply = .false., reply_started = .false.
+        logical :: reply_started = .false.
         logical :: timeline_stream=.false.
         character(len=:), allocatable :: selected_model
         character(len=:), allocatable :: resume_model
@@ -276,13 +276,7 @@ contains
         call assistant%panel%dock%show()
         if (assistant%panel%dock%isFloating()) call assistant%panel%dock%activateWindow()
         call assistant%panel%prompt%setFocus()
-        if (reopening) then
-            if (assistant%busy) then
-                assistant%refresh_after_reply=.true.
-            else
-                call on_refresh_models(assistant)
-            end if
-        end if
+        if (reopening.and..not.assistant%model_ready) call on_refresh_models(assistant)
     end subroutine show_studio_assistant
 
     subroutine hide_studio_assistant(s)
@@ -627,7 +621,7 @@ contains
                 call show_assistant_status(state,'This chat belongs to another project. Start a new chat or return to its folder.',warning=.true.)
                 return
             end if
-            call state%session%prepare_reply(state%workspace%document%project_directory)
+            call state%session%prepare_reply(project)
 
             if (len_trim(state%session%request%error)>0) then
                 call show_assistant_status(state,state%session%request%error,warning=.true.)
@@ -661,17 +655,13 @@ contains
             state%session%request%team_mode=state%team_mode.and.len(state%session%request%mcp_session)>0
             if(state%session%request%team_mode)state%session%request%team_workers=state%team_workers
             associate(request=>state%session%request,conversation=>state%conversation)
-                request%resume_session=''
-                if(request%model==conversation%provider.and.request%working_directory==conversation%provider_workspace)then
-                    request%resume_session=conversation%provider_session
-                end if
+                call conversation%begin_turn(request%question,request%model,request%agent_model,request%agent_effort,project)
+                request%resume_session=conversation%provider_session
                 request%history=''
                 if(len(request%resume_session)==0)request%history=state%session%serialize_history()
             end associate
             state%requested_document=state%workspace%document%document_revision
 
-            if(allocated(state%session%request%attachments))deallocate(state%session%request%attachments)
-            if(allocated(state%attachments))state%session%request%attachments=state%attachments
             state%session%request%attachment_reference_only=attachment_vision(state)==0
 
             state%session%request%context=''
@@ -683,11 +673,6 @@ contains
             call hide_studio_ai_cursor(state%workspace)
             state%busy=.true.
             call start_elapsed(state)
-            associate(request=>state%session%request)
-                call state%conversation%begin_turn(request%question,request%model,request%agent_model,request%agent_effort,project)
-                state%conversation%provider_session=request%resume_session
-                state%conversation%provider_workspace=request%working_directory
-            end associate
             call update_chat_status(state)
             draft_context=state%session%request%question
             if(allocated(state%attachments))then
@@ -723,6 +708,8 @@ contains
                     end associate
                 end do
             end if
+            call move_alloc(state%attachments,state%session%request%attachments)
+            call clear_attachment(state)
             call start_worker(.false.)
 
             call state%progress_timer%start(stream_interval_ms)
@@ -1127,10 +1114,6 @@ contains
                 call finish_model_list(state)
             else
                 call finish_reply(state)
-                if (state%refresh_after_reply) then
-                    state%refresh_after_reply=.false.
-                    call on_refresh_models(assistant)
-                end if
             end if
         end select
     end subroutine on_worker_finished
@@ -1207,9 +1190,10 @@ contains
 
     subroutine finish_reply(state)
         type(assistant_t), intent(inout) :: state
-        logical :: completed, stopped, follow, keep_cursor
+        logical :: completed, stopped, follow, keep_cursor, retry_draft
         character(:),allocatable :: validation_error,answer,turn_note
 
+        retry_draft=.false.
         stopped=state%stop_requested.or.state%session%request%cancelled
         keep_cursor=len(state%session%request%mcp_session)>0.and..not.stopped
         follow=state%transcript%at_end()
@@ -1246,7 +1230,15 @@ contains
 
             if(.not.completed)then
                 if(.not.stopped.and.state%committed_tools==0.and.len_trim(state%panel%prompt%toPlainText())==0)then
-                    call state%panel%prompt%setPlainText(request%question)
+                    retry_draft=state%requested_document==state%workspace%document%document_revision.and. &
+                        assistant_project_folder(state)==request%working_directory
+                    if(retry_draft)then
+                        call state%panel%prompt%setPlainText(request%question)
+                        if(allocated(request%attachments))then
+                            call move_alloc(request%attachments,state%attachments)
+                            state%attachment_folder=request%working_directory
+                        end if
+                    end if
                 end if
                 if(state%committed_tools>0)then
                     turn_note=turn_note//' ForCAD Studio confirmed '//count_text(state%committed_tools)// &
@@ -1258,6 +1250,10 @@ contains
                 answer=turn_note
             end if
             call state%session%remember_turn(request%question,answer)
+            if(allocated(request%history))deallocate(request%history)
+            if(allocated(request%attachments))deallocate(request%attachments)
+            if(allocated(request%context))deallocate(request%context)
+            if(.not.retry_draft)call clear_draft_selection(state)
         end associate
         if(state%committed_tools>0.and.(.not.completed.or.state%failed_tools>0))then
             validation_error=count_text(state%committed_tools)//' tool calls changed the scene. Applied changes are still present.'
@@ -1339,7 +1335,6 @@ contains
         assistant%stop_requested=.false.
         assistant%listing_models=.false.
         assistant%model_ready=.false.
-        assistant%refresh_after_reply=.false.
         call assistant%conversation%clear()
         assistant%studio_permission_ticket=0_int64
         assistant%permission_pending=.false.

@@ -1,0 +1,86 @@
+module forcad_test_studio_measurements
+    use forunittest, only: unit_tests
+    use forcad, only: rk
+    use studio_forcad, only: line_shape, rectangle_shape, box_shape
+    use studio_construction, only: construct_studio_primitive
+    use studio_document, only: studio_document_t
+    use studio_edit_history, only: document_undo_stamp
+    use studio_measurements, only: measurement_unit, measurement_t, measure_document_geometry, measure_document_selection
+    use studio_selection, only: selection_target_t, selection_patch, pick_face, pick_edge
+    use studio_single_patch, only: commit_single_patch_reverse
+    use studio_units, only: unit_cm, unit_mm
+    use, intrinsic :: iso_fortran_env, only: int64
+    implicit none
+    private
+    public :: run_studio_measurements_tests
+
+contains
+
+    subroutine run_studio_measurements_tests(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+
+        type(studio_document_t) :: doc
+        type(measurement_t) :: parts(3)
+        integer, parameter :: primitive(3) = [line_shape, rectangle_shape, box_shape]
+        real(rk), parameter :: expected(3) = [20.0_rk, 600.0_rk, 24000.0_rk]
+        real(rk) :: values(3), result
+        integer(int64) :: before
+        integer :: i, rank, id
+        character(:), allocatable :: error
+        logical :: changed, reversed
+
+        doc%model_unit = unit_cm
+        doc%display_unit = unit_mm
+        do i = 1, 3
+            values = [2.0_rk, 3.0_rk, 4.0_rk]
+            if (i == 1) values(2:) = 0.0_rk
+            call construct_studio_primitive(primitive(i), 'Fixture', [0.0_rk, 0.0_rk, 0.0_rk], values, rank, id, &
+                error, doc%patches)
+            call ut%test(ti)%check(name="Created primitive rank", group="studio_measurements", &
+                res=rank, expected=i)
+            ti = ti + 1
+            before = document_undo_stamp(doc)
+            call measure_document_geometry(doc, rank, [id, id], result, error)
+            call ut%test(ti)%check(name="Measurement accepts an unweighted primitive", group="studio_measurements", &
+                res=len(error), expected=0)
+            ti = ti + 1
+            call ut%test(ti)%check(name="Duplicate picks count once in display units", group="studio_measurements", &
+                res=result, expected=expected(i), tol=1.0e-8_rk)
+            ti = ti + 1
+            call ut%test(ti)%check(name="Measuring preserves undo history", group="studio_measurements", &
+                res=document_undo_stamp(doc) == before, expected=.true.)
+            ti = ti + 1
+        end do
+        call ut%test(ti)%check(name="Surface measurement units", group="studio_measurements", &
+            res=measurement_unit(doc, 2) == 'mm²', expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Volume measurement units", group="studio_measurements", &
+            res=measurement_unit(doc, 3) == 'mm³', expected=.true.)
+        ti = ti + 1
+        call measure_document_geometry(doc, 3, [0], result, error)
+        call ut%test(ti)%check(name="Missing geometry has a diagnostic", group="studio_measurements", &
+            res=len(error) > 0, expected=.true.)
+        ti = ti + 1
+        call commit_single_patch_reverse(3, 1, changed, error, catalog=doc%patches, patch_id=id)
+        call measure_document_geometry(doc, 3, [id], result, error, reversed)
+        call ut%test(ti)%check(name="Reversed volume reports its orientation", group="studio_measurements", &
+            res=reversed, expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Reversed volume has positive magnitude", group="studio_measurements", &
+            res=result, expected=expected(3), tol=1.0e-8_rk)
+        ti = ti + 1
+        call measure_document_selection(doc, [selection_target_t(selection_patch, id, 3, item=1, feature=pick_face), &
+            selection_target_t(selection_patch, id, 3, item=1, feature=pick_edge)], parts)
+        call ut%test(ti)%check(name="Selected face and edge have separate dimensions", group="studio_measurements", &
+            res=parts%count, expected=[1, 1, 0])
+        ti = ti + 1
+        call ut%test(ti)%check(name="Exact volume edge length", group="studio_measurements", &
+            res=parts(1)%value, expected=20.0_rk, tol=1.0e-8_rk)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Exact volume face area", group="studio_measurements", &
+            res=parts(2)%value, expected=1200.0_rk, tol=1.0e-8_rk)
+        ti = ti + 1
+    end subroutine run_studio_measurements_tests
+
+end module forcad_test_studio_measurements

@@ -11,12 +11,30 @@ program check
     use forcad_test_nurbs_surface, only: run_nurbs_surface_tests
     use forcad_test_nurbs_volume, only: run_nurbs_volume_tests
     use forcad_test_utils, only: run_utils_tests
+    use forcad_test_studio_selection, only: run_studio_selection_tests
+    use forcad_test_studio_measurements, only: run_studio_measurements_tests
+    use forcad_test_studio_sampling, only: run_studio_sampling_tests
+    use forcad_test_studio_mesh, only: run_studio_mesh_tests
+    use forcad_test_studio_mesh_section, only: run_studio_mesh_section_tests
+    use forcad_test_studio_model_plan, only: run_studio_model_plan_tests
+    use forcad_test_studio_patch, only: run_studio_patch_tests
+    use forcad_test_studio_multipatch_refinement, only: run_studio_multipatch_refinement_tests
+    use forcad_test_studio_project_file, only: run_studio_project_file_tests
+    use forcad_test_studio_assistant_actions, only: run_studio_assistant_actions_tests
+    use forcad_test_studio_chat_history, only: run_studio_chat_history_tests
+    use forcad_test_studio_widgets, only: run_studio_widgets_tests
+    use forcad_test_studio_edit_history, only: run_studio_edit_history_tests
+    use forcad_test_studio_attachments, only: run_studio_attachments_tests
+    use forcad_test_studio_diagnostics, only: run_studio_diagnostics_tests
+    use, intrinsic :: iso_c_binding, only: c_null_char
+    use studio_assistant_system, only: set_process_environment
+    use studio_history_storage, only: finish_history_storage
     use forunittest, only: unit_tests
     use qt_core_classes, only: QTemporaryDir, QDir_currentPath, QDir_exists
 
     implicit none
 
-    integer, parameter :: ntests = 1729
+    integer, parameter :: ntests = 1915
 
     type(QTemporaryDir) :: directory
     character(:), allocatable :: export_directory
@@ -24,7 +42,7 @@ program check
     integer :: ti
 
     if (QDir_exists('test/output')) then
-        directory = QTemporaryDir(QDir_currentPath()//'/test/output/run-core-XXXXXX')
+        directory = QTemporaryDir(QDir_currentPath()//'/test/output/run-XXXXXX')
     else
         directory = QTemporaryDir()
     end if
@@ -45,6 +63,26 @@ program check
     call run_nurbs_volume_tests(ut, ti, export_directory)
     call run_utils_tests(ut, ti, export_directory)
 
+    if (set_process_environment('FORCAD_STUDIO_CONFIG_DIR'//c_null_char, directory%path()//c_null_char) /= 0) then
+        error stop 'Could not isolate Studio storage for the tests'
+    end if
+    call run_studio_selection_tests(ut, ti)
+    call run_studio_measurements_tests(ut, ti)
+    call run_studio_sampling_tests(ut, ti)
+    call run_studio_mesh_tests(ut, ti)
+    call run_studio_mesh_section_tests(ut, ti)
+    call run_studio_model_plan_tests(ut, ti)
+    call run_studio_patch_tests(ut, ti)
+    call run_studio_multipatch_refinement_tests(ut, ti)
+    call run_studio_project_file_tests(ut, ti, export_directory)
+    call run_studio_assistant_actions_tests(ut, ti)
+    call run_studio_chat_history_tests(ut, ti, export_directory)
+    call run_studio_edit_history_tests(ut, ti, export_directory)
+    call run_studio_attachments_tests(ut, ti, export_directory)
+    call run_studio_diagnostics_tests(ut, ti)
+    call run_studio_widgets_tests(ut, ti)
+
+    call finish_history_storage()
     call directory%delete()
     if (ti /= ntests + 1) error stop "check: incorrect test count"
     call ut%summary(verbose=3, required_score=100.0, stop_fail=.true.)

@@ -1,3 +1,4 @@
+#include <QtGui/QImage>
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -18,4 +19,12 @@ extern "C" bool studio_start_window_gesture(QWidget *widget, int horizontal, int
     if (vertical < 0) edges |= Qt::TopEdge;
     if (vertical > 0) edges |= Qt::BottomEdge;
     return edges ? window->startSystemResize(edges) : window->startSystemMove();
+}
+
+extern "C" void *studio_image_argb32_pixels(QImage *image, int *stride)
+{
+    if (image->format() != QImage::Format_ARGB32_Premultiplied)
+        return nullptr;
+    *stride = image->bytesPerLine() / sizeof(QRgb);
+    return image->bits();
 }

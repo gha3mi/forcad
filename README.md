@@ -12,7 +12,7 @@
 
 ## Studio examples
 
-Open any example from **Home → Samples** in ForCAD Studio, or select its preview below to get the project. Mesh counts run from coarse to fine.
+Open any example from **Home → Samples** in ForCAD Studio, or select its name below to get the project. Mesh counts run from coarse to fine.
 
 <table>
 <tr>
@@ -27,41 +27,73 @@ A portrait assembled from freeform surface patches.
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="example/studio/plate.fcad"><img src="docs/images/plate.gif" alt="Structured quads follow bends, holes and slots in a formed plate." width="480" height="300"><br><strong>Plate</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/plate.gif">
+<img src="example/studio/previews/plate.png" alt="Formed plate with bends, holes and slots" width="480" height="300">
+</picture><br>
+<a href="example/studio/plate.fcad"><strong>Plate</strong></a> · <a href="docs/images/plate.gif">Animation</a><br>
 Four bends, six holes and three slots in a sheet midsurface. The finest mesh has 9 864 quads.
 </td>
 <td width="50%" valign="top">
-<a href="example/studio/bracket.fcad"><img src="docs/images/bracket.gif" alt="A saddle bracket and three conforming hex meshes." width="480" height="300"><br><strong>Bracket</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/bracket.gif">
+<img src="example/studio/previews/bracket.png" alt="Saddle bracket with three passages" width="480" height="300">
+</picture><br>
+<a href="example/studio/bracket.fcad"><strong>Bracket</strong></a> · <a href="docs/images/bracket.gif">Animation</a><br>
 A chamfered bore, a freeform opening and an inclined passage share one 31 590-cell hex mesh.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="example/studio/gear.fcad"><img src="docs/images/gear.gif" alt="The annular blank grows, 24 spiral teeth are added, and three hex meshes follow." width="480" height="300"><br><strong>Gear</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/gear.gif">
+<img src="example/studio/previews/gear.png" alt="Hypoid ring gear with spiral teeth" width="480" height="300">
+</picture><br>
+<a href="example/studio/gear.fcad"><strong>Gear</strong></a> · <a href="docs/images/gear.gif">Animation</a><br>
 A hypoid ring gear with 24 spiral teeth, an 18 mm shaft offset and illustrative tooth flanks.<br>Hexes &nbsp; 2 832 → 22 656 → 76 464
 </td>
 <td width="50%" valign="top">
-<a href="example/studio/pipe.fcad"><img src="docs/images/pipe.gif" alt="A control lattice bends a hollow pipe in two planes before meshing." width="480" height="300"><br><strong>Pipe</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/pipe.gif">
+<img src="example/studio/previews/pipe.png" alt="Hollow pipe bent in two planes" width="480" height="300">
+</picture><br>
+<a href="example/studio/pipe.fcad"><strong>Pipe</strong></a> · <a href="docs/images/pipe.gif">Animation</a><br>
 An editable NURBS control lattice bends a pipe in two planes. Its final mesh has 14 400 hexes.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="example/studio/airfoil.fcad"><img src="docs/images/airfoil.gif" alt="Successive rings form the domain around one airfoil, followed by coarse, medium and fine quadrilateral meshes." width="480" height="300"><br><strong>Airfoil</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/airfoil.gif">
+<img src="example/studio/previews/airfoil.png" alt="Structured grid around a cambered airfoil" width="480" height="300">
+</picture><br>
+<a href="example/studio/airfoil.fcad"><strong>Airfoil</strong></a> · <a href="docs/images/airfoil.gif">Animation</a><br>
 A structured grid wraps around a cambered airfoil and expands to a rounded outer boundary.<br>Quads &nbsp; 1 498 → 5 992 → 13 482
 </td>
 <td width="50%" valign="top">
-<a href="example/studio/nozzle.fcad"><img src="docs/images/nozzle.gif" alt="The passage forms around three swept guide vanes and a lobed centerbody, followed by three hex meshes." width="480" height="300"><br><strong>Nozzle</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/nozzle.gif">
+<img src="example/studio/previews/nozzle.png" alt="Nozzle with three swept guide vanes" width="480" height="300">
+</picture><br>
+<a href="example/studio/nozzle.fcad"><strong>Nozzle</strong></a> · <a href="docs/images/nozzle.gif">Animation</a><br>
 Three swept guide vanes turn the passage around a shaped centerbody toward a six-lobed outlet.<br>Hexes &nbsp; 3 456 → 27 648 → 93 312
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="example/studio/joint.fcad"><img src="docs/images/joint.gif" alt="Rolled steel beams meet a stiffened column. The hex mesh follows the flange cutbacks, round root fillets and six end-plate holes." width="480" height="300"><br><strong>Joint</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/joint.gif">
+<img src="example/studio/previews/joint.png" alt="Three beams joined to a stiffened column" width="480" height="300">
+</picture><br>
+<a href="example/studio/joint.fcad"><strong>Joint</strong></a> · <a href="docs/images/joint.gif">Animation</a><br>
 Three IPE 300 beams meet an HE 300 B column. The mesh follows the root fillets, flange cutbacks and six end-plate holes.<br>Hexes &nbsp; 3 778 → 7 243 → 19 418
 </td>
 <td width="50%" valign="top">
-<a href="example/studio/frame.fcad"><img src="docs/images/frame.gif" alt="A two-storey steel frame is assembled from base plates, columns, girders, joists and diagonal braces before three hex meshes appear." width="480" height="300"><br><strong>Frame</strong></a><br>
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/frame.gif">
+<img src="example/studio/previews/frame.png" alt="Two-storey structural steel frame" width="480" height="300">
+</picture><br>
+<a href="example/studio/frame.fcad"><strong>Frame</strong></a> · <a href="docs/images/frame.gif">Animation</a><br>
 Girders, joists and diagonal braces connect nine columns across four bays and two storeys.<br>Hexes &nbsp; 3 597 → 28 776 → 97 119
 </td>
 </tr>
