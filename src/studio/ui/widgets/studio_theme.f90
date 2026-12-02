@@ -107,6 +107,9 @@ contains
             'QDialog QTabBar::tab:hover:!selected { background:#2a3b47; }'// &
             'QDialog QListWidget,QDialog QTableWidget {'// &
             'selection-background-color:'//studio_selected_fill//'; selection-color:#f5fbff; }'// &
+            'QFileDialog QAbstractItemView { background:#17222c; alternate-background-color:#20303a; color:#edf3f7;'// &
+            'selection-background-color:#396d82; selection-color:#f5fbff; border:1px solid '//studio_frame_edge//'; }'// &
+            'QFileDialog QAbstractItemView:focus { border-color:'//studio_active_edge//'; }'// &
             'QLabel#studioAboutName { color:#f4f9fd; font-size:22px; font-weight:700; }'// &
             'QLabel#studioAboutVersion { color:#a0e3de; font-weight:600; }'// &
             'QTextBrowser#studioAboutInfo { background:transparent; color:#e4edf3; border:0; padding:0; }'// &
