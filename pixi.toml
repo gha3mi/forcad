@@ -71,11 +71,12 @@ activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/li
 # NVIDIA HPC SDK - Linux
 [feature.nvhpc.target.linux-64]
 dependencies.qt6-main = ">=6.9,<7"
+dependencies.libgl-devel = "*"
 dependencies.pkg-config = "*"
 activation.env.FPM_FC = "nvfortran"
 activation.env.FPM_CC = "nvc"
 activation.env.FPM_CXX = "nvc++"
-activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network)"
+activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network gl)"
 activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib' -Wl,-rpath-link,'$CONDA_PREFIX/lib'"
 
 # GNU - macOS
