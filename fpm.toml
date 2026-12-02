@@ -3,17 +3,10 @@ description= "A parallel Fortran library for geometric modeling using NURBS"
 version    = "VERSION"
 license    = "BSD 3-Clause License"
 author     = "Seyed Ali Ghasemi"
-maintainer = "info@gha3mi.com"
 homepage   = "https://github.com/gha3mi/forcad"
-copyright  = "Copyright 2025, Seyed Ali Ghasemi"
+copyright  = "Copyright 2026, Seyed Ali Ghasemi"
 categories = ["graphics"]
 keywords   = ["Fortran", "CAD","NURBS", "b-spline","bezier","rational bezier","geometry"]
-
-[build]
-auto-executables = false
-auto-tests       = true
-auto-examples    = false
-module-naming    = false
 
 [install]
 library = true
@@ -23,33 +16,57 @@ implicit-typing   = false
 implicit-external = false
 source-form       = "free"
 
-[preprocess]
 [preprocess.cpp]
+macros = ["FORCAD_RELEASE_VERSION={version}"]
 
 [dependencies]
 openmp = "*"
+qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
 forIGES = {git="https://github.com/rweed/forIGES.git"}
-fordebug = {git="https://github.com/gha3mi/fordebug.git", preprocess.cpp.macros=["NOPURE_DEBUG"]}
-# stdlib = { git="https://github.com/fortran-lang/stdlib", branch="stdlib-fpm", preprocess.cpp.macros=["STDLIB_EXTERNAL_BLAS", "STDLIB_EXTERNAL_LAPACK"] }
-# stdlib = { git="https://github.com/fortran-lang/stdlib", branch="stdlib-fpm" }
+fordebug = {git="https://github.com/gha3mi/fordebug.git", tag="v0.2.1", preprocess.cpp.macros=["FOR_DEBUG", "NOPURE_DEBUG"]}
 
 [dev-dependencies]
-forunittest = {git="https://github.com/gha3mi/forunittest"}
+forunittest = {git="https://github.com/gha3mi/forunittest", tag="v0.3.2"}
 
-[[example]]
-name       = "demo_curve"
-source-dir = "example"
-main       = "demo_curve.f90"
+[[executable]]
+name = "forcad-studio"
+source-dir = "app"
+main = "main.f90"
 
-[[example]]
-name       = "demo_surface"
-source-dir = "example"
-main       = "demo_surface.f90"
+[features.debug]
+gfortran.linux.flags = "-O0 -g -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.macos.flags = "-O0 -g -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.windows.flags = "-O0 -g -fcheck=bounds -fbacktrace -ffree-line-length-none"
 
-[[example]]
-name       = "demo_volume"
-source-dir = "example"
-main       = "demo_volume.f90"
+ifx.linux.flags = "-O0 -g -check bounds -traceback -fp-model precise"
+ifx.macos.flags = ""
+ifx.windows.flags = "/Od /debug:full /check:bounds /traceback /fp:precise"
+
+flang.linux.flags = "-O0 -g"
+flang.macos.flags = "-O0 -g"
+flang.windows.flags = "-O0 -g"
+
+nvfortran.linux.flags = "-O0 -g -Kieee"
+
+windows.build.link = ["advapi32", "bcrypt"]
+
+[features.release]
+gfortran.linux.flags = "-O3 -ffree-line-length-none"
+gfortran.macos.flags = "-O3 -ffp-contract=off -ffree-line-length-none"
+gfortran.windows.flags = "-O3 -ffree-line-length-none"
+
+ifx.linux.flags = "-O3 -fp-model precise -ipo"
+ifx.macos.flags = ""
+ifx.windows.flags = "/O3 /fp:precise"
+
+flang.linux.flags = "-O3 -fopenmp -flto"
+flang.linux.link-time-flags = "-fuse-ld=lld"
+flang.macos.flags = "-O3"
+flang.windows.flags = "-O3"
+
+nvfortran.linux.flags = "-O3 -Kieee"
+
+windows.build.link = ["advapi32", "bcrypt"]
 
 [[example]]
 name       = "logo"
@@ -57,83 +74,8 @@ source-dir = "logo"
 main       = "logo.f90"
 
 [[example]]
-name       = "example_curve_1"
-source-dir = "example"
-main       = "example_curve_1.f90"
-
-[[example]]
-name       = "example_surface_1"
-source-dir = "example"
-main       = "example_surface_1.f90"
-
-[[example]]
-name       = "example_volume_1"
-source-dir = "example"
-main       = "example_volume_1.f90"
-
-[[example]]
-name       = "shape_hexahedron"
-source-dir = "example"
-main       = "shape_hexahedron.f90"
-
-[[example]]
-name       = "shape_circle"
-source-dir = "example"
-main       = "shape_circle.f90"
-
-[[example]]
-name       = "shape_half_circle"
-source-dir = "example"
-main       = "shape_half_circle.f90"
-
-[[example]]
-name       = "shape_C_1d"
-source-dir = "example"
-main       = "shape_C_1d.f90"
-
-[[example]]
-name       = "shape_C_2d"
-source-dir = "example"
-main       = "shape_C_2d.f90"
-
-[[example]]
-name       = "shape_C_3d"
-source-dir = "example"
-main       = "shape_C_3d.f90"
-
-[[example]]
-name       = "shape_tetragon"
-source-dir = "example"
-main       = "shape_tetragon.f90"
-
-[[example]]
-name       = "shape_ring_2d"
-source-dir = "example"
-main       = "shape_ring_2d.f90"
-
-[[example]]
-name       = "shape_ring_3d"
-source-dir = "example"
-main       = "shape_ring_3d.f90"
-
-[[example]]
-name       = "shape_half_ring_2d"
-source-dir = "example"
-main       = "shape_half_ring_2d.f90"
-
-[[example]]
-name       = "shape_half_ring_3d"
-source-dir = "example"
-main       = "shape_half_ring_3d.f90"
-
-[[example]]
-name       = "put_to_nurbs"
-source-dir = "example"
-main       = "put_to_nurbs.f90"
-
-[[example]]
 name       = "example_ppm1"
-source-dir = "example"
+source-dir = "example/core"
 main       = "example_ppm1.f90"
 [example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
@@ -142,7 +84,7 @@ fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
 name       = "example_ppm2"
-source-dir = "example"
+source-dir = "example/core"
 main       = "example_ppm2.f90"
 [example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
@@ -151,7 +93,7 @@ fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
 name       = "example_ppm3"
-source-dir = "example"
+source-dir = "example/core"
 main       = "example_ppm3.f90"
 [example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
@@ -159,158 +101,46 @@ forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
-name       = "nearest_point_1d"
-source-dir = "example"
-main       = "nearest_point_1d.f90"
-
-[[example]]
-name       = "nearest_point_2d"
-source-dir = "example"
-main       = "nearest_point_2d.f90"
-
-[[example]]
-name       = "nearest_point_3d"
-source-dir = "example"
-main       = "nearest_point_3d.f90"
+name       = "forcad_benchmark"
+source-dir = "example/benchmark"
+main       = "forcad_benchmark.f90"
 
 [[example]]
 name       = "nearest_point_2d_bench"
-source-dir = "example"
+source-dir = "example/core"
 main       = "nearest_point_2d_bench.f90"
 [example.dependencies]
 fortime = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
-name       = "cmp_length"
-source-dir = "example"
-main       = "cmp_length.f90"
-
-[[example]]
-name       = "cmp_area"
-source-dir = "example"
-main       = "cmp_area.f90"
-
-[[example]]
-name       = "cmp_volume"
-source-dir = "example"
-main       = "cmp_volume.f90"
-
-[[example]]
-name       = "lsq_fit_bspline_1d"
-source-dir = "example"
-main       = "lsq_fit_bspline_1d.f90"
-
-[[example]]
-name       = "lsq_fit_bspline_2d"
-source-dir = "example"
-main       = "lsq_fit_bspline_2d.f90"
-
-[[example]]
-name       = "lsq_fit_bspline_3d"
-source-dir = "example"
-main       = "lsq_fit_bspline_3d.f90"
-
-[[example]]
-name       = "lsq_fit_nurbs_1d"
-source-dir = "example"
-main       = "lsq_fit_nurbs_1d.f90"
-
-[[example]]
-name       = "lsq_fit_nurbs_2d"
-source-dir = "example"
-main       = "lsq_fit_nurbs_2d.f90"
-
-[[example]]
-name       = "lsq_fit_nurbs_3d"
-source-dir = "example"
-main       = "lsq_fit_nurbs_3d.f90"
-
-[[example]]
 name       = "poisson_iga_solver_2d"
-source-dir = "example"
+source-dir = "example/core"
 main       = "poisson_iga_solver_2d.f90"
 [example.dependencies]
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [[example]]
 name       = "poisson_iga_solver_3d"
-source-dir = "example"
+source-dir = "example/core"
 main       = "poisson_iga_solver_3d.f90"
 [example.dependencies]
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
-[[example]]
-name       = "example_bend_pipe"
-source-dir = "example"
-main       = "example_bend_pipe.f90"
-
-[[example]]
-name       = "example_twist_taper"
-source-dir = "example"
-main       = "example_twist_taper.f90"
-
-[[example]]
-name       = "example_helix_pipe"
-source-dir = "example"
-main       = "example_helix_pipe.f90"
-
-[[example]]
-name       = "example_toroidal_pipe"
-source-dir = "example"
-main       = "example_toroidal_pipe.f90"
-
-[[example]]
-name       = "example_plate_hole_1_2d"
-source-dir = "example"
-main       = "example_plate_hole_1_2d.f90"
-
-[[example]]
-name       = "example_plate_hole_2_2d"
-source-dir = "example"
-main       = "example_plate_hole_2_2d.f90"
-
-[[example]]
-name       = "example_plate_hole_4_2d"
-source-dir = "example"
-main       = "example_plate_hole_4_2d.f90"
-
-[[example]]
-name       = "example_plate_hole_1_3d"
-source-dir = "example"
-main       = "example_plate_hole_1_3d.f90"
-
-[[example]]
-name       = "example_plate_hole_2_3d"
-source-dir = "example"
-main       = "example_plate_hole_2_3d.f90"
-
-[[example]]
-name       = "example_plate_hole_4_3d"
-source-dir = "example"
-main       = "example_plate_hole_4_3d.f90"
-
-
 [extra.ford]
 project             = "ForCAD"
-year                = "2023-2025"
-summary             = '<p style="text-align: center"><img alt="ForCAD" src="https://github.com/gha3mi/forcad/raw/main/logo/logo.png" style="max-width: 100%; height: auto;"></p>'
-project_github      = "https://github.com/gha3mi/forcad"
-author              = "Seyed Ali Ghasemi"
-email               = "info@gha3mi.com"
-github              = "https://github.com/gha3mi"
-license             = "BSD 3-Clause"
-src_dir             = ["src", "example", "test"]
-output_dir          = "doc"
-source              = true
-incl_src            = true
-graph               = true
-coloured_edges      = true
+src_dir             = ["src/core"]
+display             = ["public"]
+output_dir          = "docs/ford"
+page_dir            = "docs/guide"
+media_dir           = "docs/images"
+css                 = "docs/ford.css"
+html_template_dir   = ["docs/templates"]
+md_extensions       = ["markdown.extensions.toc"]
+incl_src            = false
 search              = true
-print_creation_date = true
-sort                = "permission-alpha"
-display             = ["public", "private", "protected"]
+sort                = "alpha"
 favicon             = "logo/logo.png"
 
 
 [extra.fortitude.check]
-ignore = ["S001", "S061", "S081", "C003", "C061", "C051", "E001"]
+ignore = ["C003", "C051", "C061", "C143", "C191", "E001", "S001", "S061", "S081", "S241"]

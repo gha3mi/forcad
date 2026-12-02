@@ -1,3 +1,27 @@
+## [v1.0.0](https://github.com/gha3mi/forcad/compare/v0.16.1...v1.0.0)
+
+### ForCAD Studio
+
+- Build and edit NURBS curves, surfaces, and volumes in a shared 3D viewport. Inspect knots and basis functions in parameter space, or deform connected patches with an editable NURBS control lattice.
+- Generate conforming structured meshes by cell count or target size. Select individual cells and inspect the interior of a volume mesh.
+- Save geometry, assemblies, and meshes in the first FCAD project format (version 1). Open projects in tabs, exchange geometry through IGES, export meshes to VTK, or generate a Fortran program that rebuilds a project.
+- Explore ten bundled projects, including Chess and Head. The command-line interface can open projects or samples and capture the viewport.
+
+### AI Assistant
+
+- Use Codex CLI, OpenCode, Claude Code, or Ollama to create geometry from a description, edit a selection, and generate meshes. Attach files or provide reference images to a vision-capable model.
+- Follow tool calls and results in Studio, choose when edits need approval, and undo committed changes. Agent teams can plan and review work in parallel.
+
+### Fortran library
+
+- Construct patches with `extrude`, `revolve`, `sweep`, and `loft`. Connect curve ends, surface edges, and volume faces into multipatches.
+- Assemble shared degrees of freedom for isogeometric analysis. Evaluate shape sensitivities with respect to control positions and weights, including controls shared across an interface.
+
+### Upgrading from v0.16.1
+
+- Build with fpm and use Pixi to set up the compiler and Qt 6. This replaces the CMake build and the Conda `environment.yml` workflow. Use double precision when building Studio.
+- If your code imports `use forcad_interface, only: solve`, change it to `use forcad, only: solve`.
+
 ## [v0.16.1](https://github.com/gha3mi/forcad/compare/v0.16.0...v0.16.1) - 2025-09-16
 
 

@@ -1,5 +1,10 @@
 build
-doc
+/docs/ford/
 tmp
 mod
 *.vtk
+/test/output/run-*/
+.pixi
+.forcad/
+.forcad-studio/
+.vscode/

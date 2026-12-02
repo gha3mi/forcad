@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title }} · {{ project }}{% endblock %}
+{% block body %}
+<div class="guide-layout">
+  <article class="guide-article" data-page="{{ page_url.stem }}">
+    <nav class="doc-crumbs" aria-label="Breadcrumb">
+      <a href="{{ project_url }}/index.html">Home</a>
+      {% for ancestor in page.hierarchy %}<span aria-hidden="true">/</span>{{ ancestor | relurl(page_url) }}{% endfor %}
+    </nav>
+    <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
+    <div id="text">
+      <h1>{{ page.title }}</h1>
+      {{ page.contents }}
+    </div>
+  </article>
+  <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
+    <a class="guide-root" href="{{ pages.url | relurl(page_url) }}"{% if page == pages %} aria-current="page"{% endif %}>Guide contents</a>
+    {% macro section_menu(section) %}
+      <details{% if section == page or section in page.hierarchy %} open{% endif %}>
+        <summary>{{ section.title }}</summary>
+        <ul>
+          <li><a href="{{ section.url | relurl(page_url) }}"{% if section == page %} aria-current="page"{% endif %}>{{ section.title }} overview</a></li>
+          {% for category in section.subpages | map(attribute='meta.category') | unique %}
+            {% if category %}
+              <li><details class="guide-group"{% if page.meta.category == category and section in page.hierarchy %} open{% endif %}>
+                <summary>{{ category }}</summary>
+                <ul>
+            {% endif %}
+            {% for child in section.subpages if child.meta.category == category %}
+              <li><a href="{{ child.url | relurl(page_url) }}"{% if child == page %} aria-current="page"{% endif %}>{{ child.title }}</a></li>
+            {% endfor %}
+            {% if category %}</ul></details></li>{% endif %}
+          {% endfor %}
+        </ul>
+      </details>
+    {% endmacro %}
+    {% for section in pages.subpages %}{{ section_menu(section) }}{% endfor %}
+    <a class="guide-jump" href="#text">Back to the guide ↑</a>
+  </nav>
+</div>
+{% endblock %}

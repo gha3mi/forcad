@@ -1,302 +1,177 @@
-[![GitHub](https://img.shields.io/badge/GitHub-ForCAD-blue.svg?style=social&logo=github)](https://github.com/gha3mi/forcad)
-[![Version](https://img.shields.io/github/v/tag/gha3mi/forcad?label=version&sort=semver)](https://github.com/gha3mi/forcad/releases)
-[![Documentation](https://img.shields.io/badge/ford-Documentation%20-blueviolet.svg)](https://gha3mi.github.io/forcad/)
-[![Setup Fortran Conda CI/CD](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg?branch=main)](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml)
-[![codecov](https://codecov.io/gh/gha3mi/forcad/branch/main/graph/badge.svg?token=N69NG6C86I)](https://codecov.io/gh/gha3mi/forcad)
-[![License](https://img.shields.io/github/license/gha3mi/forcad?color=green)](https://github.com/gha3mi/forcad/blob/main/LICENSE)
-[![DOI](https://zenodo.org/badge/778032800.svg)](https://zenodo.org/doi/10.5281/zenodo.10904447)
+<h1><img src="logo/logo.png" alt="ForCAD" width="320"></h1>
 
-![](logo/logo.png)
+[![ForCAD v1.0.0](https://img.shields.io/badge/ForCAD-v1.0.0-336d91)](https://github.com/gha3mi/forcad/releases/tag/v1.0.0)
+[![Build and tests](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg)](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml)
+[![Documentation](https://img.shields.io/badge/docs-FORD-336d91)](https://gha3mi.github.io/forcad/)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
+[![DOI](https://zenodo.org/badge/778032800.svg)](https://doi.org/10.5281/zenodo.10904447)
 
-**ForCAD**: A parallel Fortran library for geometric modeling using NURBS (Non-Uniform Rational B-Splines).
+**Model NURBS geometry, generate structured meshes, and use the same spline basis for analysis.** Build curves, surfaces, and volumes with the Fortran library or work interactively in ForCAD Studio. Studio can export an editable project as a Fortran program that rebuilds its geometry, patch connections, and meshes.
 
-ForCAD supports **B-Spline**, **NURBS**, **Bezier** and **Rational Bezier** curves, surfaces and volumes.
+[Documentation](https://gha3mi.github.io/forcad/) · [First Fortran curve](https://gha3mi.github.io/forcad/page/tutorials/first-curve.html) · [First Studio mesh](https://gha3mi.github.io/forcad/page/tutorials/first-mesh.html) · [API reference](https://gha3mi.github.io/forcad/page/reference/api.html)
 
-## Table of Contents
-- [Table of Contents](#table-of-contents)
-- [Main Features](#main-features)
-- [Examples](#examples)
-- [Installation](#installation)
-  - [Requirements](#requirements)
-  - [Clone the repository](#clone-the-repository)
-  - [Install PyVista (Optional)](#install-pyvista-optional)
-  - [Using fpm](#using-fpm)
-    - [Running Examples with fpm](#running-examples-with-fpm)
-    - [Using ForCAD as a fpm Dependency](#using-forcad-as-a-fpm-dependency)
-  - [Using CMake](#using-cmake)
-    - [Install](#install)
-    - [Uninstall](#uninstall)
-    - [Using ForCAD with CMake](#using-forcad-with-cmake)
-- [Configuration](#configuration)
-  - [Do Concurrent Support](#do-concurrent-support)
-  - [Precision Configuration](#precision-configuration)
-- [Dependencies](#dependencies)
-- [CI Status](#ci-status)
-- [API documentation](#api-documentation)
-- [Contributing](#contributing)
-- [Citation](#citation)
-- [References](#references)
+## Studio examples
 
+Open any example from **Home → Samples** in ForCAD Studio, or select its name below to get the project. Mesh counts run from coarse to fine.
 
-## Main Features
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="example/studio/chess.fcad"><img src="docs/images/chess.webp" alt="A chessboard with two sets of solid NURBS pieces." width="480" height="300"><br><strong>Chess</strong></a><br>
+A board and pieces assembled from NURBS volumes.
+</td>
+<td width="50%" valign="top">
+<a href="example/studio/head.fcad"><img src="docs/images/head.webp" alt="Two views of a head modeled with freeform patches." width="480" height="300"><br><strong>Head</strong></a><br>
+A portrait assembled from freeform surface patches.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/plate.gif">
+<img src="example/studio/previews/plate.png" alt="Formed plate with bends, holes and slots" width="480" height="300">
+</picture><br>
+<a href="example/studio/plate.fcad"><strong>Plate</strong></a> · <a href="docs/images/plate.gif">Animation</a><br>
+Four bends, six holes and three slots in a sheet midsurface. The finest mesh has 9 864 quads.
+</td>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/bracket.gif">
+<img src="example/studio/previews/bracket.png" alt="Saddle bracket with three passages" width="480" height="300">
+</picture><br>
+<a href="example/studio/bracket.fcad"><strong>Bracket</strong></a> · <a href="docs/images/bracket.gif">Animation</a><br>
+A chamfered bore, a freeform opening and an inclined passage share one 31 590-cell hex mesh.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/gear.gif">
+<img src="example/studio/previews/gear.png" alt="Hypoid ring gear with spiral teeth" width="480" height="300">
+</picture><br>
+<a href="example/studio/gear.fcad"><strong>Gear</strong></a> · <a href="docs/images/gear.gif">Animation</a><br>
+A hypoid ring gear with 24 spiral teeth, an 18 mm shaft offset and illustrative tooth flanks.<br>Hexes &nbsp; 2 832 → 22 656 → 76 464
+</td>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/pipe.gif">
+<img src="example/studio/previews/pipe.png" alt="Hollow pipe bent in two planes" width="480" height="300">
+</picture><br>
+<a href="example/studio/pipe.fcad"><strong>Pipe</strong></a> · <a href="docs/images/pipe.gif">Animation</a><br>
+An editable NURBS control lattice bends a pipe in two planes. Its final mesh has 14 400 hexes.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/airfoil.gif">
+<img src="example/studio/previews/airfoil.png" alt="Structured grid around a cambered airfoil" width="480" height="300">
+</picture><br>
+<a href="example/studio/airfoil.fcad"><strong>Airfoil</strong></a> · <a href="docs/images/airfoil.gif">Animation</a><br>
+A structured grid wraps around a cambered airfoil and expands to a rounded outer boundary.<br>Quads &nbsp; 1 498 → 5 992 → 13 482
+</td>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/nozzle.gif">
+<img src="example/studio/previews/nozzle.png" alt="Nozzle with three swept guide vanes" width="480" height="300">
+</picture><br>
+<a href="example/studio/nozzle.fcad"><strong>Nozzle</strong></a> · <a href="docs/images/nozzle.gif">Animation</a><br>
+Three swept guide vanes turn the passage around a shaped centerbody toward a six-lobed outlet.<br>Hexes &nbsp; 3 456 → 27 648 → 93 312
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/joint.gif">
+<img src="example/studio/previews/joint.png" alt="Three beams joined to a stiffened column" width="480" height="300">
+</picture><br>
+<a href="example/studio/joint.fcad"><strong>Joint</strong></a> · <a href="docs/images/joint.gif">Animation</a><br>
+Three IPE 300 beams meet an HE 300 B column. The mesh follows the root fillets, flange cutbacks and six end-plate holes.<br>Hexes &nbsp; 3 778 → 7 243 → 19 418
+</td>
+<td width="50%" valign="top">
+<picture>
+<source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/frame.gif">
+<img src="example/studio/previews/frame.png" alt="Two-storey structural steel frame" width="480" height="300">
+</picture><br>
+<a href="example/studio/frame.fcad"><strong>Frame</strong></a> · <a href="docs/images/frame.gif">Animation</a><br>
+Girders, joists and diagonal braces connect nine columns across four bays and two storeys.<br>Hexes &nbsp; 3 597 → 28 776 → 97 119
+</td>
+</tr>
+</table>
 
-- Parallelized using `do concurrent`.
-- Create NURBS objects by specifying control points, weights and knots.
-- Refine NURBS objects by inserting or removing knots and elevating degree.
-- Compute analytical basis functions and their first and second derivatives for NURBS and B-Spline objects.
-- Generation of IGA-compatible element connectivity and shape functions.
-- Obtain visualized elements connectivity and coordinates for geometry and control geometry.
-- Mesh insertion into a NURBS object.
-- Export NURBS objects to VTK files for visualization.
-- Export of NURBS curves and surfaces to IGES format (volumes currently not supported).
-- Includes predefined NURBS shapes: Circle, Half Circle, Tetragon, Hexahedron, 2D Ring, Half 2D Ring, 3D Ring, Half 3D Ring, C-shapes.
-- Rotate and translate NURBS objects.
-- Visualization using provided python PyVista scripts.
-- Least squares fitting for NURBS curves, surfaces and volumes.
-- Numerical integration of: NURBS curve length, NURBS surface area and NURBS volume.
+## Start ForCAD Studio
 
-## Examples
+Install [Pixi](https://pixi.sh/). On macOS and Windows, complete the [platform setup](https://gha3mi.github.io/forcad/page/reference/build.html#platform-prerequisites).
 
-Below are some sample outputs from the `examples` directory:
-
-<img src="https://github.com/gha3mi/forcad/raw/main/vtk/1.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/2.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/3.png" width="30%">
-
-<img src="https://github.com/gha3mi/forcad/raw/main/vtk/4.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/5.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/6.png" width="30%">
-
-<img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_bend_pipe90.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_bend_pipe270.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_bend_pipe360.png" width="30%">
-
-<img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_helix_pipe.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_twist_taper.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_toroidal_pipe.png" width="30%">
-
-<img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_plate_hole_4_3d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_plate_hole_1_3d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/example_plate_hole_2_2d.png" width="30%">
-
-<img src="https://github.com/gha3mi/forcad/raw/main/ppm/example_ppm1.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/ppm/example_ppm2.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/ppm/example_ppm3.png" width="30%">
-
-<img src="https://github.com/gha3mi/forcad/raw/main/vtk/lsq_fit_bspline_3d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/poisson_iga_solver_2d.png" width="30%"> <img src="https://github.com/gha3mi/forcad/raw/main/vtk/poisson_iga_solver_3d.png" width="30%">
-
-## Installation
-
-### Requirements
-
-* Fortran compiler:
-
-  * [GNU Fortran (`gfortran`)](https://gcc.gnu.org/fortran/)
-  * [Intel Fortran Compiler (`ifx`)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/hpc-toolkit.html)
-  * [NVIDIA HPC SDK Fortran Compiler (`nvfortran`)](https://developer.nvidia.com/hpc-sdk)
-  * [LLVM Flang (`flang`)](https://flang.llvm.org/)
-
-  **Note:** Latest compiler versions are required to ensure compatibility.
-
-* Build system:
-
-  * [Fortran Package Manager (`fpm`)](https://fpm.fortran-lang.org/) 
-  * [CMake](https://cmake.org/)
-
-* Optional visualization tools:
-
-  * [PyVista](https://pyvista.org/) (recommended)
-  * [ParaView](https://www.paraview.org/)
-
-
-### Clone the repository
-
-Clone the ForCAD repository from GitHub:
-
-```shell
-git clone https://github.com/gha3mi/forcad.git
+```sh
+git clone --branch v1.0.0 https://github.com/gha3mi/forcad.git
 cd forcad
 ```
 
-### Install PyVista (Optional)
+From the ForCAD folder, run the launch command for a compiler supported on your platform.
 
-To install PyVista, run the following command:
+| Compiler | Version | Linux x86-64 | macOS Intel / Apple silicon | Windows x64 | Launch ForCAD Studio |
+| --- | --- | :---: | :---: | :---: | --- |
+| GNU Fortran | 16.2.0 | ✓ | ✓ | — | `pixi run -e gnu fpm run --profile release` |
+| Intel ifx | 2026.2.1 | ✓ | — | ✓ | `pixi run -e intel fpm run --profile release` |
+| LLVM Flang | 23.1.6 | ✓ | — | ✓ | `pixi run -e flang fpm run --profile release` |
+| NVIDIA HPC SDK (beta) | 26.11ng-beta | ✓ | — | — | `pixi run -e nvhpc fpm run --profile release` |
 
-```shell
-pip install pyvista
-```
+The first launch installs the Pixi environment and builds Studio. For NVIDIA, install the 26.11ng-beta HPC SDK first and add its compilers to your `PATH`. The [build reference](https://gha3mi.github.io/forcad/page/reference/build.html) lists compiler versions and debug commands.
 
-By default PyVista visualization is enabled. To disable it, define the preprocessor flag `NOSHOW_PYVISTA` in the `fpm.toml` file or pass it as a compiler flag.
+## Use ForCAD in Fortran
 
-### Using fpm
-
-#### Running Examples with fpm
-
-```shell
-fpm run --example <file name excluding the .f90 extension> --compiler gfortran --profile release --flag "-ftree-parallelize-loops=8 -march=native"
-```
-After executing the examples, `.vtk` files will be generated in the `vtk` directory. To visualize these files, a `show()` method is provided which utilizes PyVista. Alternatively, other visualization tools like ParaView can also be used.
-
-
-#### Using ForCAD as a fpm Dependency
-
-If you want to use ForCAD as a dependency in your own fpm project,
-you can easily include it by adding the following line to your `fpm.toml` file:
+Add ForCAD to your project's `fpm.toml`.
 
 ```toml
 [dependencies]
-forcad = {git="https://github.com/gha3mi/forcad.git"}
+forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.0.0" }
 ```
 
-### Using CMake
+To evaluate a NURBS curve from your own data, supply a knot vector, one row of coordinates per control point, and one weight per row. This function returns the coordinates at parameter `u`.
 
-#### Install
+```fortran
+function point_on_curve(knots, control_points, weights, u) result(point)
+    use forcad, only: nurbs_curve, rk
+    implicit none
+    real(rk), intent(in) :: knots(:), control_points(:,:), weights(:), u
+    real(rk), allocatable :: point(:)
+    type(nurbs_curve) :: curve
 
-```shell
-cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX=. -G Ninja
-cmake --build build/cmake --config Release
-cmake --install build/cmake --config Release --verbose
+    call curve%set(knots, control_points, weights)
+    if (.not. curve%err%ok) error stop "Invalid curve data"
+    point = curve%cmp_Xg(u)
+end function point_on_curve
 ```
 
-#### Uninstall
+Place the function inside a program or module. For a runnable program with example inputs, see [Evaluate your first NURBS curve](https://gha3mi.github.io/forcad/page/tutorials/first-curve.html).
 
-```shell
-cmake --build build/cmake --target uninstall
-```
+**Dependencies.** ForCAD uses OpenMP, [forIGES](https://github.com/rweed/forIGES) for IGES exchange, and [fordebug](https://github.com/gha3mi/fordebug) for diagnostics. ForCAD Studio uses Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran).
 
-#### Using ForCAD with CMake
+## Precision configuration
 
-```cmake
-find_package(forcad REQUIRED)
-add_executable(app main.f90)
-target_link_libraries(app PRIVATE forcad::forcad)
-```
+Use `real(rk)` for geometry. Choose at most one flag supported by your compiler. Studio requires the default double precision.
 
-## Configuration
+| Preprocessor flag | Fortran kind | Precision |
+| --- | --- | --- |
+| `REAL32` | `selected_real_kind(6)` | Single |
+| `REAL64` (default) | `selected_real_kind(15)` | Double |
+| `REALXDP` | `selected_real_kind(18)` | Extended |
+| `REAL128` | `selected_real_kind(33)` | Quadruple |
 
-### Do Concurrent Support
+## Explore the features
 
-Compiler flags for enabling `do concurrent` parallelism:
+| Task | What you can do |
+| --- | --- |
+| [Build geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Start with primitives, define Bézier, B-spline or NURBS patches from control points, or fit splines to measured data in Fortran. Extrude, revolve, sweep and loft profiles. |
+| [Edit and refine patches](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Move control points, adjust weights, insert or remove knots, and raise or lower the degree. Split a patch or extract a face, section or parameter range. |
+| [Transform and deform](https://gha3mi.github.io/forcad/page/how-to/free-form-deformation.html) | Move, rotate or scale geometry. Bend a patch or a whole assembly with an editable NURBS control lattice. |
+| [Connect patches](https://gha3mi.github.io/forcad/page/explanation/multipatch.html) | Join curve ends, surface edges or volume faces. Check interface continuity and preserve tangent continuity when editing shared controls. |
+| [Generate structured meshes](https://gha3mi.github.io/forcad/page/how-to/mesh-a-multipatch.html) | Generate line, quadrilateral and hexahedral cells by count or target size. Match nodes across joined volume faces and inspect interior cells in Studio. |
+| [Inspect and measure](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Explore parameter domains and basis plots, find closest points, and measure curve length, surface area or solid volume. |
+| [Isogeometric analysis](https://gha3mi.github.io/forcad/page/iga/index.html) | Use basis values, physical gradients and quadrature weights to assemble systems in Fortran with shared degrees of freedom across patches. |
+| [Shape sensitivity](https://gha3mi.github.io/forcad/page/fortran/shared-face-volume-sensitivity.html) | Compute how lengths, areas and volumes respond to changes in control positions or weights, including controls shared by adjacent patches. |
+| [Save and exchange models](https://gha3mi.github.io/forcad/page/reference/file-formats.html) | Work in FCAD project tabs with Undo and Redo. Exchange IGES curves and surfaces, export VTK geometry or meshes, or rebuild a project from generated Fortran code. |
+| [AI Assistant](https://gha3mi.github.io/forcad/page/assistant/index.html) | Ask an agent to build geometry from dimensions or reference images, edit the model, or generate a mesh. Review proposed edits or coordinate a team of agents. |
 
-| Compiler      | Flag(s)                                             |
-| ------------- | --------------------------------------------------- |
-| `gfortran`    | `-fopenmp -ftree-parallelize-loops=n`               |
-| `ifx`         | `-qopenmp -fopenmp-target-do-concurrent`            |
-| `nvfortran`   | `-stdpar=multicore,gpu -Minfo=stdpar,accel`         |
-| `flang(-new)` | `-fopenmp -fdo-concurrent-to-openmp=[host\|device]` |
-| `lfortran`    | ?                                                   |
-
-*flang-new 21.1.0: warning: Mapping `do concurrent` to OpenMP is still experimental.*
-
-Compiler flags can be passed to fpm using the `--flag` option, for example:
-
-```shell
-fpm build --flag "-stdpar=multicore,gpu -Minfo=stdpar,accel"
-```
-
-Alternatively, flags can be added to a `fpm.rsp` file in the root directory of the project.
-
-### Precision Configuration
-
-The library uses **double precision** (`real64`) by default for all real-valued computations. To change the precision, you can define one of the following preprocessor flags during compilation:
-
-| Preprocessor Flag    | Fortran Kind             | Description               |
-| -------------------- | ------------------------ | ------------------------- |
-| `REAL32`             | `selected_real_kind(6)`  | Single precision          |
-| `REAL64` *(default)* | `selected_real_kind(15)` | Double precision          |
-| `REALXDP`            | `selected_real_kind(18)` | Extended double precision |
-| `REAL128`            | `selected_real_kind(33)` | Quadruple precision       |
-
-**Note**: The examples `example_ppm1.f90`, `example_ppm2.f90` and `example_ppm3.f90` use the `ForColormap` library, which only supports `REAL64` precision.
-
-Example: Building with double precision
-
-```bash
-fpm build --profile release --flag "-DREAL64"
-```
-
-## Dependencies
-
-```mermaid
-flowchart LR
-  N1[forcad]
-  N2[forIGES]
-  N3[fordebug]
-  N4[forunittest]
-  N5[forimage]
-  N6[forcolormap]
-  N7[fortime]
-  N8[FACE]
-
-  click N1 href "https://github.com/gha3mi/forcad" "A parallel Fortran library for geometric modeling using NURBS"
-  click N2 href "https://github.com/rweed/forIGES" "Modern Fortran Library for Reading and Writing IGES CAD Files"
-  click N3 href "https://github.com/gha3mi/fordebug" "A Fortran library for handling errors, warnings and info messages with debugging support in pure procedures"
-  click N4 href "https://github.com/gha3mi/forunittest" "A Fortran library for unit testing"
-  click N5 href "https://github.com/gha3mi/forimage" "A Fortran library for processing and editing images and managing colors"
-  click N6 href "https://github.com/vmagnin/forcolormap" "A Fortran colormap library"
-  click N7 href "https://github.com/gha3mi/fortime" "A Fortran library for measuring elapsed time, DATE_AND_TIME time, CPU time, OMP time and MPI time"
-  click N8 href "https://github.com/szaghi/FACE" "Fortran Ansi Colors (and Styles) Environment"
-
-  %% core dependencies
-  N1 --> N2
-  N1 --> N3
-  N3 --> N7
-  N7 --> N8
-
-  %% example dependency (dashed line)
-  N1 -.->|example| N6
-  N6 --> N5
-
-  %% test dependency (dotted line)
-  N1 ...->|test| N4
-  N4 --> N8
-```
-Graph generated with [fpm-deps](https://github.com/ivan-pi/fpm-deps), modified to include example and test dependencies.
-
-## CI Status
-
-<!-- STATUS:setup-fortran-conda:START -->
-
-| OS | Compiler | Version | fpm | cmake |
-| --- | --- | ---: | :---: | :---: |
-| ubuntu 24.04 | `flang-new` | 22.1.5 | 0.13.0 ✅ | 4.3.3 ✅ |
-| ubuntu 24.04 | `gfortran` | 15.2.0 | 0.13.0 ✅ | 4.3.3 ✅ |
-| ubuntu 24.04 | `ifx` | 2026.0.0 | 0.13.0 ✅ | 4.3.3 ✅ |
-| ubuntu 24.04 | `nvfortran` | 26.3 | 0.13.0 ✅ | 4.3.3 ✅ |
-| macos 15 | `gfortran` | 15.2.0 | 0.13.0 ✅ | 4.3.3 ✅ |
-| windows 2025 | `gfortran` | 15.2.0 | 0.13.0 ✅ | 4.3.3 ✅ |
-| windows 2025 | `ifx` | 2026.0.0 | 0.12.0 ✅ | 4.3.3 ✅ |
-
-<!-- STATUS:setup-fortran-conda:END -->
-
-This table is automatically generated by the CI workflow using [setup-fortran-conda](https://github.com/gha3mi/setup-fortran-conda).
-
-## API documentation
-
-The most up-to-date API documentation for the master branch is available
-[here](https://gha3mi.github.io/forcad/).
-To generate the API documentation for ForCAD using
-[ford](https://github.com/Fortran-FOSS-Programmers/ford) run the following
-command:
-
-```shell
-ford README.md
-```
-
-## Contributing
-
-To contribute to ForCAD, please review the [CONTRIBUTING.md](https://github.com/gha3mi/forcad/blob/main/CONTRIBUTING.md).
-
-## Citation
-
-If you use ForCAD in your research, please cite it as follows:
-
-
-```bibtex
-@software{seyed_ali_ghasemi_2025_10904447,
-  author       = {Ghasemi, S. A.},
-  title        = {gha3mi/ForCAD},
-  year         = {2025},
-  publisher    = {Zenodo},
-  doi          = {10.5281/zenodo.10904447},
-  url          = {https://doi.org/10.5281/zenodo.10904447}
-}
-```
-
-## References
-
-- Piegl, L., & Tiller, W. (1995). The NURBS Book. In Monographs in Visual Communications. Springer Berlin Heidelberg. [https://doi.org/10.1007/978-3-642-97385-7](https://doi.org/10.1007/978-3-642-97385-7)
-
-- An Introduction to NURBS. (2001). Elsevier. [https://doi.org/10.1016/b978-1-55860-669-2.x5000-3](https://doi.org/10.1016/b978-1-55860-669-2.x5000-3)
-
-- Sullivan et al., (2019). PyVista: 3D plotting and mesh analysis through a streamlined interface for the Visualization Toolkit (VTK). Journal of Open Source Software, 4(37), 1450, https://doi.org/10.21105/joss.01450
-
-- Ahrens, James, Geveci, Berk, Law, Charles, ParaView: An End-User Tool for Large Data Visualization, Visualization Handbook, Elsevier, 2005, ISBN-13: 9780123875822
+[Report an issue](https://github.com/gha3mi/forcad/issues) · [Cite ForCAD](https://doi.org/10.5281/zenodo.10904447) · [BSD 3-Clause License](LICENSE)

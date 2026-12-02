@@ -1,0 +1,84 @@
+title: Studio controls
+
+[TOC]
+
+## Navigate and select
+
+| Viewport action | Input |
+| --- | --- |
+| Orbit | Right-drag or Shift+middle-drag |
+| Pan | Middle-drag |
+| Zoom | Scroll |
+| Fit all visible geometry | F |
+| Restore the isometric view | R |
+| Fit the selection | Shift+F |
+| Add to selection | Shift+click |
+| Toggle an item in the selection | Ctrl+click |
+| Clear the selection or cancel area selection | Esc |
+| Recall the last curve, surface, or volume | Ctrl+1, Ctrl+2, or Ctrl+3 |
+
+[Select objects and features](../how-to/select-objects.html) shows where to switch between clicking, box selection and lasso selection, and how to pick faces or whole assemblies.
+
+In the viewport's **Snap** menu, **Snap to closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
+
+## Work in Parameter Space
+
+Open **Patch → Parameter panels** with a curve, surface, or volume selected.
+
+| Action | Input |
+| --- | --- |
+| Zoom or pan the parameter view | Scroll to zoom, middle-drag to pan |
+| Orbit a volume’s parameter cube | Right-drag or Shift+middle-drag |
+| Move a knot group | Choose **Knots**, then drag its handle |
+| Change an exact knot value or its multiplicity | Use the [Patch ribbon commands](../how-to/edit-a-patch.html#refine-or-reparameterize) |
+
+The [Chess tutorial](../tutorials/explore-studio.html#inspect-a-volume-patch) shows how the probe corresponds to a point on the geometry.
+
+## Display the model
+
+The **Display** menu in the viewport toolbar groups shading, presets and guides. **Control structure** makes the control lattice visible on selected geometry. **Clean preview** clears the construction guides. Turn on **Knot lines** to see knot boundaries on the physical patch.
+
+| To see | Control |
+| --- | --- |
+| Continuous shaded faces | **View → Shaded** |
+| Shaded faces with their boundaries | **View → Shaded + edges** |
+| Geometry outlines | **View → Wireframe** |
+| A lighter shaded rendering | **View → Fast Shaded** |
+| A lighter preview while scrolling | **View → Interactive Quality** restores full quality when zooming stops |
+| Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
+
+To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
+
+## Workspace
+
+| Action | Shortcut |
+| --- | --- |
+| Open the interaction guide | F1 |
+| Find a command | Ctrl+K |
+| Find objects in Scene | Ctrl+F |
+| Toggle Parameter panels | Shift+F11 |
+| Toggle Assistant | Ctrl+Shift+A |
+| Toggle Canvas only | Ctrl+Shift+F |
+| Toggle fullscreen | F11 |
+| Previous or next project tab | Ctrl+Shift+Tab or Ctrl+Tab |
+
+The status bar at the bottom of the workspace gives selection details, command guidance, and feedback after edits.
+
+Choose **About ForCAD Studio** at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.
+
+## Projects and edits
+
+| Action | Shortcut |
+| --- | --- |
+| Open a project | Ctrl+O |
+| Save | Ctrl+S |
+| Save as | Ctrl+Shift+S |
+| Capture a workspace image | Ctrl+Alt+S |
+| Delete selected objects | Delete while the viewport or Scene has focus |
+| Copy or paste objects between project tabs | Ctrl+C, Ctrl+V |
+| Undo | Ctrl+Z |
+| Redo | Ctrl+Shift+Z or Ctrl+Y |
+
+## File formats
+
+See [File formats](file-formats.html) for import and export support and the commands for each format.

@@ -1,0 +1,147 @@
+[workspace]
+name = "forcad"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
+
+[dependencies]
+fpm = "0.14.*"
+git = "*"
+
+[environments]
+gnu   = ["gnu"]
+intel = ["intel"]
+flang = ["flang"]
+nvhpc = ["nvhpc"]
+docs  = ["docs"]
+lint  = ["lint"]
+
+[feature]
+gnu.platforms   = ["linux-64", "osx-64", "osx-arm64"]
+intel.platforms = ["linux-64", "win-64"]
+flang.platforms = ["linux-64", "win-64"]
+nvhpc.platforms = ["linux-64"]
+intel.channels  = ["https://software.repos.intel.com/python/conda"]
+
+[target.unix.tasks]
+fpm = 'cd "$INIT_CWD" && fpm'
+
+# GNU - Linux
+[feature.gnu.target.linux-64]
+dependencies.gfortran = ">=16.2,<17"
+dependencies.gxx = ">=16.2,<17"
+dependencies.qt6-main = ">=6.9,<7"
+dependencies.pkg-config = "*"
+activation.env.FPM_FC = "gfortran"
+activation.env.FPM_CC = "gcc"
+activation.env.FPM_CXX = "g++"
+activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network)"
+activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib' -Wl,-rpath-link,'$CONDA_PREFIX/lib'"
+
+# Intel - Linux
+[feature.intel.target.linux-64]
+dependencies.ifx_linux-64 = ">=2026.2.1"
+dependencies.dpcpp_linux-64 = ">=2026.2.1"
+dependencies.libgcc-devel_linux-64 = "*"
+dependencies.libstdcxx-devel_linux-64 = "*"
+dependencies.qt6-main = ">=6.9,<7"
+dependencies.pkg-config = "*"
+activation.env.FPM_FC = "ifx"
+activation.env.FPM_CC = "icx"
+activation.env.FPM_CXX = "icpx"
+activation.env.FPM_AR = "$CONDA_PREFIX/bin/compiler/llvm-ar"
+activation.env.LD_LIBRARY_PATH = "$CONDA_PREFIX/lib"
+activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network) --target=x86_64-conda-linux-gnu --gcc-toolchain='$CONDA_PREFIX'"
+activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib' -Wl,-rpath-link,'$CONDA_PREFIX/lib'"
+
+# Flang - Linux
+[feature.flang.target.linux-64]
+dependencies.flang_linux-64 = "23.*"
+dependencies.clangxx = "23.*"
+dependencies.lld = "23.*"
+dependencies.qt6-main = ">=6.9,<7"
+dependencies.pkg-config = "*"
+activation.env.FPM_FC = "flang"
+activation.env.FPM_CC = "clang"
+activation.env.FPM_CXX = "clang++"
+activation.env.FPM_AR = "llvm-ar"
+activation.env.FPM_FFLAGS = "--target=x86_64-unknown-linux-gnu --config=x86_64-conda-linux-gnu-flang.cfg"
+activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network)"
+activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib' -Wl,-rpath-link,'$CONDA_PREFIX/lib'"
+
+# NVIDIA HPC SDK - Linux
+[feature.nvhpc.target.linux-64]
+dependencies.qt6-main = ">=6.9,<7"
+dependencies.libgl-devel = "*"
+dependencies.pkg-config = "*"
+activation.env.FPM_FC = "nvfortran"
+activation.env.FPM_CC = "nvc"
+activation.env.FPM_CXX = "nvc++"
+activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network gl)"
+activation.env.FPM_LDFLAGS = "-L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib' -Wl,-rpath-link,'$CONDA_PREFIX/lib'"
+
+# GNU - macOS
+[feature.gnu.target.osx]
+dependencies.gfortran = ">=16.2,<17"
+dependencies.cxx-compiler = "*"
+dependencies.qt6-main = ">=6.9,<7"
+dependencies.pkg-config = "*"
+activation.env.FPM_FC = "gfortran"
+activation.env.FPM_CC = "gcc"
+activation.env.FPM_CXX = "clang++"
+activation.env.FPM_CXXFLAGS = "-std=c++17 -fPIC $(pkg-config --cflags Qt6OpenGLWidgets Qt6Svg Qt6Network)"
+activation.env.FPM_LDFLAGS = "-lc++ -L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PREFIX/lib'"
+
+# Intel - Windows
+[feature.intel.target.win-64]
+tasks.fpm = { cmd = 'cd "$INIT_CWD" && fpm.exe', depends-on = ["setup-qt"] }
+dependencies.ifx_win-64 = ">=2026.2.1"
+dependencies.dpcpp_win-64 = ">=2026.2.1"
+dependencies.vs_win-64 = "*"
+dependencies.qt6-main = ">=6.9,<7"
+dependencies.python = ">=3.11"
+activation.env.FPM_FC = "ifx"
+activation.env.FPM_CC = "icx-cc"
+activation.env.FPM_CXX = "icpx"
+activation.env.INCLUDE = "%CONDA_PREFIX%/opt/compiler/include/intel64;%CONDA_PREFIX%/Library/include/qt6;%INCLUDE%"
+activation.env.FPM_FFLAGS = "/libs:dll"
+activation.env.FPM_CFLAGS = "-fms-runtime-lib=dll"
+activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=dll'
+activation.env.FPM_LDFLAGS = '""%CONDA_PREFIX%/build/qtf/qtf.lib""'
+activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
+activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
+
+# Flang - Windows
+[feature.flang.target.win-64]
+tasks.fpm = { cmd = 'cd "$INIT_CWD" && fpm.exe', depends-on = ["setup-qt"] }
+dependencies.flang_win-64 = "23.*"
+dependencies.clangxx = "23.*"
+dependencies.vs_win-64 = "*"
+dependencies.qt6-main = ">=6.9,<7"
+dependencies.python = ">=3.11"
+activation.env.FPM_FC = "flang"
+activation.env.FPM_CC = "clang"
+activation.env.FPM_CXX = "clang++"
+activation.env.INCLUDE = "%CONDA_PREFIX%/Library/include/qt6;%INCLUDE%"
+activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=static'
+activation.env.FPM_LDFLAGS = '""%CONDA_PREFIX%/build/qtf/qtf.lib""'
+activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
+activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
+
+# qt-fortran 0.1.0 uses "ifx" for Windows linker settings. QTF_CXX selects the C++ compiler.
+[target.win-64.tasks.setup-qt]
+env.FPM_BUILD_DIR = "build"
+cmd = """
+fpm.exe update --fetch-only &&
+cd "$CONDA_PREFIX" &&
+QTF_CXX="$FPM_CXX" python "$PIXI_PROJECT_ROOT/build/dependencies/qt-fortran/tools/fpm_qt.py" --env --compiler ifx
+"""
+
+# Documentation
+[feature.docs]
+dependencies.ford = "7.*"
+tasks.docs = 'ford --revision "$(cat VERSION)" --no-externalize - < docs/index.md'
+
+# Linting
+[feature.lint]
+dependencies.fortitude-lint = "*"
+tasks.lint = "fortitude check"
