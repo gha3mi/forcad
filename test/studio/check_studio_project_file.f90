@@ -24,7 +24,8 @@ contains
         type(QTemporaryDir) :: export_folder
         character(:), allocatable :: error, project, source
         character(256) :: line
-        integer :: rank, id, unit, status
+        character(len('ForCAD Studio project')) :: signature
+        integer :: rank, id, unit, status, file_version
         logical :: public_api, volume, depends_on_studio
 
         project = output_dir//'round trip.fcad'
@@ -49,6 +50,18 @@ contains
         ti = ti + 1
         call ut%test(ti)%check(name="Project keeps geometry identity", group="studio_project_file", &
             res=single_patch_name(3, id, catalog=loaded%patches)=='Saved solid', expected=.true.)
+        ti = ti + 1
+
+        open(newunit=unit, file=project, status='old', access='stream', form='unformatted', action='readwrite')
+        read(unit) signature, file_version
+        call ut%test(ti)%check(name="FCAD writes the version 1 header", group="studio_project_file", &
+            res=signature=='ForCAD Studio project' .and. file_version==1, expected=.true.)
+        ti = ti + 1
+        write(unit,pos=1) signature, file_version + 1
+        close(unit)
+        call open_project_document(loaded, project, error)
+        call ut%test(ti)%check(name="FCAD rejects an unknown format version", group="studio_project_file", &
+            res=index(error,'version or numeric encoding is unsupported')>0, expected=.true.)
         ti = ti + 1
 
         open(newunit=unit, file=output_dir//'invalid.fcad', status='replace', action='write')

@@ -26,7 +26,7 @@ module studio_project_file
     public :: write_patch,read_patch
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=2,endian_marker=int(z'01020304')
+    integer, parameter :: version=1,endian_marker=int(z'01020304')
 
 contains
     subroutine reset_project_document(document,include_templates)
