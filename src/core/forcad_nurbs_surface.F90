@@ -81,6 +81,7 @@
 module forcad_nurbs_surface
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
+    use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
@@ -164,8 +165,8 @@ module forcad_nurbs_surface
         procedure, private :: set4         !!> Construct an open uniform surface from degrees and sizes.
         generic :: set => set1, set2, set3, set4 !!> Replace surface geometry or initialize a fitting space.
         procedure :: create                !!> Sample a tensor grid and cache parameters, points, and connectivity.
-        procedure, private :: cmp_Xg_scalar, cmp_Xg_vector
-        generic :: cmp_Xg => cmp_Xg_scalar, cmp_Xg_vector !!> Evaluate a point or paired batch without changing samples.
+        procedure, private :: cmp_Xg_scalar, cmp_Xg_vector, cmp_Xg_grid
+        generic :: cmp_Xg => cmp_Xg_scalar, cmp_Xg_vector, cmp_Xg_grid !!> Evaluate a point, paired batch, or tensor grid without changing samples.
         procedure :: slice                 !!> Extract an exact isoparametric curve by fixing one parameter.
         procedure, private :: bezier_element, bezier_all
         generic :: bezier => bezier_element, bezier_all !!> Extract one exact Bezier element or decompose the patch.
@@ -1402,6 +1403,66 @@ contains
 
         call surface_geometry_derivative(this,Xt,order,Xg,side)
     end function cmp_Xg_vector
+
+    !> Evaluate the Cartesian product of two parameter axes, with direction 1 varying fastest.
+    pure function cmp_Xg_grid(this, Xt1, Xt2, side) result(Xg)
+        class(nurbs_surface), intent(in) :: this
+        real(rk), intent(in) :: Xt1(:), Xt2(:)
+        integer, intent(in), optional :: side(:) !! Trace at interior knots in each direction.
+        real(rk), allocatable :: Xg(:,:)
+        integer :: trace(2)
+
+        if (.not.geometry_ready(this) .or. .not.valid_trace_side(side,2)) then
+            allocate(Xg(0,0))
+            return
+        end if
+        if (.not.all(ieee_is_finite(Xt1)) .or. .not.all(ieee_is_finite(Xt2))) then
+            allocate(Xg(0,0))
+            return
+        end if
+        if (size(Xt1)==0 .or. size(Xt2)==0) then
+            allocate(Xg(0,size(this%Xc,2)))
+            return
+        end if
+        if (size(Xt1)>huge(1)/size(Xt2)) then
+            allocate(Xg(0,0))
+            return
+        end if
+        trace=0
+        if (present(side)) trace=side(:2)
+        if (this%is_rational()) then
+            call grid_points(Xg,this%Wc)
+        else
+            call grid_points(Xg)
+        end if
+    contains
+        pure subroutine grid_points(points,weights)
+            real(rk), intent(in), contiguous, optional :: weights(:)
+            real(rk), allocatable, intent(out) :: points(:,:)
+            real(rk), allocatable :: basis_u(:,:,:)
+            integer, allocatable :: first_u(:)
+            real(rk) :: basis_v(1,this%degree(2)+1), basis(product(this%degree+1))
+            real(rk), parameter :: identity(1,1)=1.0_rk
+            integer :: u, v, first_v, row
+
+            allocate(first_u(size(Xt1)),basis_u(1,this%degree(1)+1,size(Xt1)))
+            do u=1,size(Xt1)
+                call basis_bspline_der_all_active(Xt1(u),this%knot1,this%nc(1),this%degree(1),0,first_u(u), &
+                    basis_u(:,:,u),trace(1),this%wrap_parameters(1))
+            end do
+            allocate(points(size(Xt1)*size(Xt2),size(this%Xc,2)))
+            do v=1,size(Xt2)
+                call basis_bspline_der_all_active(Xt2(v),this%knot2,this%nc(2),this%degree(2),0,first_v, &
+                    basis_v,trace(2),this%wrap_parameters(2))
+                do u=1,size(Xt1)
+                    call tensor_basis_derivative_local(first_u(u),this%nc(1),basis_u(:,:,u),first_v,this%nc(2), &
+                        basis_v,1,1,identity,basis,weights)
+                    row=u+(v-1)*size(Xt1)
+                    points(row,:)=point_from_basis([first_u(u),first_v],this%degree,this%nc(1),basis,this%Xc)
+                end do
+            end do
+        end subroutine grid_points
+    end function cmp_Xg_grid
 
     !> Evaluate patch geometry, optionally retaining a common binary exponent per derivative row.
     pure subroutine surface_geometry_derivative(patch,Xt,order,Xg,side,row_power)
@@ -4116,20 +4177,29 @@ contains
         logical, intent(in), optional :: wrap_parameters(:)
         real(rk), intent(in), contiguous, optional :: Wc(:)
         real(rk) :: Xg(size(Xc,2)), basis(product(degree+1))
-        integer :: first(2), l1, l2, local, global, d
+        integer :: first(2)
 
-        Xg = 0.0_rk
         call compute_basis_jet_2d(Xt,knot1,knot2,degree,nc,0,first,basis,wrap_parameters=wrap_parameters,Wc=Wc,side=side)
+        Xg=point_from_basis(first,degree,nc(1),basis,Xc)
+    end function compute_Xg_scalar
+
+    pure function point_from_basis(first,degree,nc1,basis,Xc) result(Xg)
+        integer, intent(in) :: first(2), degree(2), nc1
+        real(rk), intent(in), contiguous :: basis(:), Xc(:,:)
+        real(rk) :: Xg(size(Xc,2))
+        integer :: l1,l2,local,global,d
+
+        Xg=0.0_rk
         do l2 = 0, degree(2)
             do l1 = 0, degree(1)
-                global = first(1)+l1+nc(1)*(first(2)+l2-1)
+                global = first(1)+l1+nc1*(first(2)+l2-1)
                 local = l1+(degree(1)+1)*l2+1
                 do d = 1, size(Xc,2)
                     Xg(d) = Xg(d)+basis(local)*Xc(global,d)
                 end do
             end do
         end do
-    end function compute_Xg_scalar
+    end function point_from_basis
     !===============================================================================
 
 

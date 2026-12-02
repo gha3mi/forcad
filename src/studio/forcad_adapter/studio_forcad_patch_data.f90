@@ -177,11 +177,10 @@ contains
             boundary=geometry%slice(normal,bounds(endpoint,normal))
             if(.not.boundary%err%ok)return
             if(normal==2)then
-                call ndgrid(second_values,first_values,parameters)
+                rows=boundary%cmp_Xg(Xt1=second_values,Xt2=first_values)
             else
-                call ndgrid(first_values,second_values,parameters)
+                rows=boundary%cmp_Xg(Xt1=first_values,Xt2=second_values)
             end if
-            rows=boundary%cmp_Xg(parameters)
         end select
 
         if(.not.allocated(rows))return
