@@ -80,10 +80,12 @@ contains
             'QMainWindow,QWidget#workspace,QWidget#root { background:#10161c; }'// &
             'QWidget#studioHome { background:qradialgradient(cx:.56,cy:.25,radius:.88,fx:.56,fy:.25,'// &
             'stop:0 #223845,stop:.56 #15222c,stop:1 #111820); }'// &
-            'QLabel#studioHomeTitle { color:#f3f8fc; font-size:44px; font-weight:700; }'// &
-            'QLabel#studioHomeSubtitle { color:#b4c8d6; font-size:16px; }'// &
+            'QLabel#studioHomeTitle { color:#f3f8fc; font-size:34px; font-weight:700; }'// &
             'QLabel#studioHomeSection { font-size:17px; font-weight:700; }'// &
-            'QWidget#studioHomeCard { background:#192630; border:1px solid #344a59; }'// &
+            'QToolButton[sampleTile="true"] { padding:5px; background:#1b2934; border:1px solid #354c5a; '// &
+            'color:#e7f2f9; font-size:14px; font-weight:600; }'// &
+            'QToolButton[sampleTile="true"]:hover { background:#293d49; border-color:#698b9c; }'// &
+            'QToolButton[sampleTile="true"]:focus { border-color:#9cf5e9; }'// &
             'QPushButton[welcomeAction="true"] { text-align:left; padding:10px 14px; '// &
             'background:#202f3a; border-color:#3b505e; color:#e7f2f9; font-size:14px; }'// &
             'QPushButton[welcomeAction="true"]:hover { background:#2b414e; border-color:#6a94aa; }'// &
@@ -105,6 +107,9 @@ contains
             'QDialog QTabBar::tab:hover:!selected { background:#2a3b47; }'// &
             'QDialog QListWidget,QDialog QTableWidget {'// &
             'selection-background-color:'//studio_selected_fill//'; selection-color:#f5fbff; }'// &
+            'QLabel#studioAboutName { color:#f4f9fd; font-size:22px; font-weight:700; }'// &
+            'QLabel#studioAboutVersion { color:#a0e3de; font-weight:600; }'// &
+            'QTextBrowser#studioAboutInfo { background:transparent; color:#e4edf3; border:0; padding:0; }'// &
             'QDialog QLabel#studioDialogTitle,QDialog QLabel[dialogRole="title"] {'// &
             'color:#f4f9fd; font-size:19px; font-weight:700; padding:5px 9px;'// &
             'background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #263945,stop:1 #202c37);'// &

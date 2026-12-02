@@ -5,9 +5,26 @@ module studio_storage_paths
         open_directory,close_file,inspect_file,file_metadata,create_private_child,private_directory
     implicit none(type,external)
     private
+    public :: studio_sample_path
     public :: studio_application_directory,studio_project_directory,studio_work_directory
 
 contains
+
+    function studio_sample_path(filename) result(path)
+        character(*),intent(in) :: filename
+        character(:),allocatable :: path,executable,sample_file
+        integer :: separator
+
+        sample_file='example/studio/'//filename
+        path=''
+        executable=QCoreApplication_applicationFilePath()
+        separator=last_path_separator(executable)
+        if(separator>0)then
+            path=resolved_file_path(executable(:separator)//'../share/forcad-studio/'//filename)
+            if(len(path)==0)path=resolved_file_path(executable(:separator)//'../../../'//sample_file)
+        end if
+        if(len(path)==0)path=resolved_file_path(sample_file)
+    end function studio_sample_path
 
     function studio_application_directory(area) result(folder)
         character(*),intent(in),optional :: area

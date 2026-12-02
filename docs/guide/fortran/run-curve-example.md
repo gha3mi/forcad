@@ -1,7 +1,7 @@
 title: Run the bundled curve example
 category: Setup
 
-From the ForCAD checkout, open a [compiler shell](build-library.html) and run the curve example.
+From the ForCAD checkout, open a [compiler shell](../reference/build.html#build-and-run) and run the curve example.
 
 ```sh
 fpm run --example demo_curve --profile release

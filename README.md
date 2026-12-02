@@ -10,10 +10,62 @@
 
 [Documentation](https://gha3mi.github.io/forcad/) · [First Fortran curve](https://gha3mi.github.io/forcad/page/tutorials/first-curve.html) · [First Studio mesh](https://gha3mi.github.io/forcad/page/tutorials/first-mesh.html) · [API reference](https://gha3mi.github.io/forcad/page/reference/api.html)
 
-[<img src="docs/images/chess-viewport.webp" alt="Chessboard and pieces built from NURBS volumes" width="48%">](example/studio/chess.fcad)
-[<img src="docs/images/head-viewport.webp" alt="Two portraits constructed from freeform surface patches" width="48%">](example/studio/head.fcad)
+## Studio examples
 
-*Open Chess on the Studio Home screen to inspect connected volumes and their meshes. Open Head to explore freeform surfaces.*
+Open any example from **Home → Samples** in ForCAD Studio, or select its preview below to get the project. Mesh counts run from coarse to fine.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="example/studio/chess.fcad"><img src="docs/images/chess.webp" alt="A chessboard with two sets of solid NURBS pieces." width="480" height="300"><br><strong>Chess</strong></a><br>
+A board and pieces assembled from NURBS volumes.
+</td>
+<td width="50%" valign="top">
+<a href="example/studio/head.fcad"><img src="docs/images/head.webp" alt="Two views of a head modeled with freeform patches." width="480" height="300"><br><strong>Head</strong></a><br>
+A portrait assembled from freeform surface patches.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="example/studio/plate.fcad"><img src="docs/images/plate.gif" alt="Structured quads follow bends, holes and slots in a formed plate." width="480" height="300"><br><strong>Plate</strong></a><br>
+Four bends, six holes and three slots in a sheet midsurface. The finest mesh has 9 864 quads.
+</td>
+<td width="50%" valign="top">
+<a href="example/studio/bracket.fcad"><img src="docs/images/bracket.gif" alt="A saddle bracket and three conforming hex meshes." width="480" height="300"><br><strong>Bracket</strong></a><br>
+A chamfered bore, a freeform opening and an inclined passage share one 31 590-cell hex mesh.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="example/studio/gear.fcad"><img src="docs/images/gear.gif" alt="The annular blank grows, 24 spiral teeth are added, and three hex meshes follow." width="480" height="300"><br><strong>Gear</strong></a><br>
+A hypoid ring gear with 24 spiral teeth, an 18 mm shaft offset and illustrative tooth flanks.<br>Hexes &nbsp; 2 832 → 22 656 → 76 464
+</td>
+<td width="50%" valign="top">
+<a href="example/studio/pipe.fcad"><img src="docs/images/pipe.gif" alt="A control lattice bends a hollow pipe in two planes before meshing." width="480" height="300"><br><strong>Pipe</strong></a><br>
+An editable NURBS control lattice bends a pipe in two planes. Its final mesh has 14 400 hexes.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="example/studio/airfoil.fcad"><img src="docs/images/airfoil.gif" alt="Successive rings form the domain around one airfoil, followed by coarse, medium and fine quadrilateral meshes." width="480" height="300"><br><strong>Airfoil</strong></a><br>
+A structured grid wraps around a cambered airfoil and expands to a rounded outer boundary.<br>Quads &nbsp; 1 498 → 5 992 → 13 482
+</td>
+<td width="50%" valign="top">
+<a href="example/studio/nozzle.fcad"><img src="docs/images/nozzle.gif" alt="The passage forms around three swept guide vanes and a lobed centerbody, followed by three hex meshes." width="480" height="300"><br><strong>Nozzle</strong></a><br>
+Three swept guide vanes turn the passage around a shaped centerbody toward a six-lobed outlet.<br>Hexes &nbsp; 3 456 → 27 648 → 93 312
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="example/studio/joint.fcad"><img src="docs/images/joint.gif" alt="Rolled steel beams meet a stiffened column. The hex mesh follows the flange cutbacks, round root fillets and six end-plate holes." width="480" height="300"><br><strong>Joint</strong></a><br>
+Three IPE 300 beams meet an HE 300 B column. The mesh follows the root fillets, flange cutbacks and six end-plate holes.<br>Hexes &nbsp; 3 778 → 7 243 → 19 418
+</td>
+<td width="50%" valign="top">
+<a href="example/studio/frame.fcad"><img src="docs/images/frame.gif" alt="A two-storey steel frame is assembled from base plates, columns, girders, joists and diagonal braces before three hex meshes appear." width="480" height="300"><br><strong>Frame</strong></a><br>
+Girders, joists and diagonal braces connect nine columns across four bays and two storeys.<br>Hexes &nbsp; 3 597 → 28 776 → 97 119
+</td>
+</tr>
+</table>
 
 ## Start ForCAD Studio
 
@@ -26,7 +78,7 @@ cd forcad
 
 From the ForCAD folder, run the launch command for a compiler supported on your platform.
 
-| Pixi compiler | Linux x86-64 | macOS Intel / Apple silicon | Windows x64 | Launch ForCAD Studio |
+| Compiler | Linux x86-64 | macOS Intel / Apple silicon | Windows x64 | Launch ForCAD Studio |
 | --- | :---: | :---: | :---: | --- |
 | GNU Fortran | ✓ | ✓ | — | `pixi run -e gnu fpm run --profile release` |
 | Intel ifx | ✓ | — | ✓ | `pixi run -e intel fpm run --profile release` |
@@ -65,7 +117,7 @@ Place the function inside a program or module. For a runnable program with examp
 
 ## Precision configuration
 
-ForCAD's geometry routines use the public kind `rk`. The default is double precision (`selected_real_kind(15)`). Declare coordinates and weights as `real(rk)` and use literals such as `0.5_rk`.
+Use `real(rk)` for geometry. Choose at most one flag supported by your compiler. Studio requires the default double precision.
 
 | Preprocessor flag | Fortran kind | Precision |
 | --- | --- | --- |
@@ -74,20 +126,19 @@ ForCAD's geometry routines use the public kind `rk`. The default is double preci
 | `REALXDP` | `selected_real_kind(18)` | Extended |
 | `REAL128` | `selected_real_kind(33)` | Quadruple |
 
-For a single-precision library, add `preprocess.cpp.macros = ["REAL32"]` inside the braces of the fpm dependency above, or pass `-DREAL32` when compiling the core directly. Choose at most one flag. The compiler must provide the requested precision. Build ForCAD Studio with the default double precision.
-
 ## Explore the features
 
 | Task | What you can do |
 | --- | --- |
-| [Construct and fit geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Build Bézier, B-spline, and NURBS patches from control points or fit them to data. Extrude, revolve, sweep, loft, and transform profiles. |
-| [Edit and inspect patches](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Change weights, controls, knots, and degree. Refine, split, or extract patches. Probe basis functions, find closest points, and measure geometry. |
-| [Assemble and mesh](https://gha3mi.github.io/forcad/page/how-to/mesh-a-multipatch.html) | Join patches, check continuity, and generate line, quadrilateral, or hexahedral cells. Share nodes across joined volume faces. |
-| [Analyze geometry and fields](https://gha3mi.github.io/forcad/page/iga/index.html) | Evaluate derivatives and sensitivities. Assemble isogeometric systems with shared degrees of freedom across patches. |
-| [Exchange models](https://gha3mi.github.io/forcad/page/reference/file-formats.html) | Save an editable FCAD project, exchange IGES curves and surfaces, export VTK cells, or generate Fortran source. |
-
-The optional [AI Assistant](https://gha3mi.github.io/forcad/page/assistant/index.html) can generate geometry from dimensions or reference images, edit the open model, and request a mesh. Choose a tool-capable agent and enable **Ask for approval** to review its edits.
-
-To read the handbook locally, run `pixi run docs` and open `docs/ford/index.html`.
+| [Build geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Start with primitives, define Bézier, B-spline or NURBS patches from control points, or fit splines to measured data in Fortran. Extrude, revolve, sweep and loft profiles. |
+| [Edit and refine patches](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Move control points, adjust weights, insert or remove knots, and raise or lower the degree. Split a patch or extract a face, section or parameter range. |
+| [Transform and deform](https://gha3mi.github.io/forcad/page/how-to/free-form-deformation.html) | Move, rotate or scale geometry. Bend a patch or a whole assembly with an editable NURBS control lattice. |
+| [Connect patches](https://gha3mi.github.io/forcad/page/explanation/multipatch.html) | Join curve ends, surface edges or volume faces. Check interface continuity and preserve tangent continuity when editing shared controls. |
+| [Generate structured meshes](https://gha3mi.github.io/forcad/page/how-to/mesh-a-multipatch.html) | Generate line, quadrilateral and hexahedral cells by count or target size. Match nodes across joined volume faces and inspect interior cells in Studio. |
+| [Inspect and measure](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Explore parameter domains and basis plots, find closest points, and measure curve length, surface area or solid volume. |
+| [Isogeometric analysis](https://gha3mi.github.io/forcad/page/iga/index.html) | Use basis values, physical gradients and quadrature weights to assemble systems in Fortran with shared degrees of freedom across patches. |
+| [Shape sensitivity](https://gha3mi.github.io/forcad/page/fortran/shared-face-volume-sensitivity.html) | Compute how lengths, areas and volumes respond to changes in control positions or weights, including controls shared by adjacent patches. |
+| [Save and exchange models](https://gha3mi.github.io/forcad/page/reference/file-formats.html) | Work in FCAD project tabs with Undo and Redo. Exchange IGES curves and surfaces, export VTK geometry or meshes, or rebuild a project from generated Fortran code. |
+| [AI Assistant](https://gha3mi.github.io/forcad/page/assistant/index.html) | Ask an agent to build geometry from dimensions or reference images, edit the model, or generate a mesh. Review proposed edits or coordinate a team of agents. |
 
 [Report an issue](https://github.com/gha3mi/forcad/issues) · [Cite ForCAD](https://doi.org/10.5281/zenodo.10904447) · [BSD 3-Clause License](LICENSE)

@@ -15,10 +15,24 @@ title: Studio controls
 | Add to selection | Shift+click |
 | Toggle an item in the selection | Ctrl+click |
 | Clear the selection or cancel area selection | Esc |
+| Recall the last curve, surface, or volume | Ctrl+1, Ctrl+2, or Ctrl+3 |
 
 [Select objects and features](../how-to/select-objects.html) shows where to switch between clicking, box selection and lasso selection, and how to pick faces or whole assemblies.
 
 In the viewport's **Snap** menu, **Snap to closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
+
+## Work in Parameter Space
+
+Open **Patch → Parameter panels** with a curve, surface, or volume selected.
+
+| Action | Input |
+| --- | --- |
+| Zoom or pan the parameter view | Scroll to zoom, middle-drag to pan |
+| Orbit a volume’s parameter cube | Right-drag or Shift+middle-drag |
+| Move a knot group | Choose **Knots**, then drag its handle |
+| Change an exact knot value or its multiplicity | Use the [Patch ribbon commands](../how-to/edit-a-patch.html#refine-or-reparameterize) |
+
+The [Chess tutorial](../tutorials/explore-studio.html#inspect-a-volume-patch) shows how the probe corresponds to a point on the geometry.
 
 ## Display the model
 
@@ -39,6 +53,7 @@ To change a patch’s color, select it in Scene and choose **View → Color**. *
 
 | Action | Shortcut |
 | --- | --- |
+| Open the interaction guide | F1 |
 | Find a command | Ctrl+K |
 | Find objects in Scene | Ctrl+F |
 | Toggle Parameter panels | Shift+F11 |
@@ -49,6 +64,8 @@ To change a patch’s color, select it in Scene and choose **View → Color**. *
 
 The status bar at the bottom of the workspace gives selection details, command guidance, and feedback after edits.
 
+Choose **About ForCAD Studio** at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.
+
 ## Projects and edits
 
 | Action | Shortcut |
@@ -56,6 +73,8 @@ The status bar at the bottom of the workspace gives selection details, command g
 | Open a project | Ctrl+O |
 | Save | Ctrl+S |
 | Save as | Ctrl+Shift+S |
+| Capture a workspace image | Ctrl+Alt+S |
+| Delete selected objects | Delete while the viewport or Scene has focus |
 | Copy or paste objects between project tabs | Ctrl+C, Ctrl+V |
 | Undo | Ctrl+Z |
 | Redo | Ctrl+Shift+Z or Ctrl+Y |

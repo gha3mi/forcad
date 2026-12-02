@@ -1,10 +1,12 @@
 module studio_project_widgets
     use studio_status_hints, only: set_status_hint
     use studio_theme, only: studio_style_primary
-    use qt, only: QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFormLayout, QPushButton, QIcon, QDialog, QComboBox, &
+    use qt, only: QAbstractButton, QToolButton, QGridLayout, Qt_ToolButtonTextUnderIcon, Qt_StrongFocus, &
+        QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFormLayout, QPushButton, QIcon, QDialog, QComboBox, &
         QDialogButtonBox, QDialogButtonBox_Cancel, QDialogButtonBox_AcceptRole, QDialog_Accepted, Qt_AlignHCenter
     use studio_state, only: studio_t
     use studio_icons, only: line_icon
+    use studio_storage_paths, only: studio_sample_path
     use studio_command_presentation, only: command_visual
     use studio_commands, only: new_project_command, open_project_command, resume_project_command, &
         studio_samples
@@ -16,9 +18,9 @@ module studio_project_widgets
 
     abstract interface
         subroutine project_button_connector(button,s,command)
-            import :: QPushButton, studio_t
+            import :: QAbstractButton, studio_t
             implicit none(type, external)
-            type(QPushButton), intent(inout) :: button
+            class(QAbstractButton), intent(inout) :: button
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: command
         end subroutine project_button_connector
@@ -29,99 +31,72 @@ contains
     subroutine build_project_home(s,connect_button)
         type(studio_t),intent(inout),target::s
         procedure(project_button_connector) :: connect_button
-        type(QVBoxLayout)::outer,body,actions_layout,samples_layout
-        type(QHBoxLayout)::columns
-        type(QWidget)::content,card
+        type(QVBoxLayout)::outer,body
+        type(QHBoxLayout)::header
+        type(QGridLayout)::gallery
+        type(QWidget)::content
         type(QLabel)::label
-
+        type(QPushButton)::button
+        type(QToolButton)::tile
+        type(QIcon)::photo
+        integer,parameter :: columns=5
         integer :: i
 
         s%home_page=QWidget()
         call s%home_page%setObjectName('studioHome')
         outer=QVBoxLayout(s%home_page)
-        call outer%setContentsMargins(40,32,40,36)
+        call outer%setContentsMargins(24,16,24,20)
         call outer%addStretch(1)
         content=QWidget(s%home_page)
-        call content%setMaximumWidth(1080)
         body=QVBoxLayout(content)
         call body%setContentsMargins(0,0,0,0)
         call body%setSpacing(12)
+        header=QHBoxLayout()
+        call header%setSpacing(8)
         label=QLabel(studio_product_name)
         call label%setObjectName('studioHomeTitle')
-        call body%addWidget(label)
-        label=QLabel('Parametric geometry workspace')
-        call label%setObjectName('studioHomeSubtitle')
-        call body%addWidget(label)
-        call body%addSpacing(18)
-        columns=QHBoxLayout()
-        call columns%setSpacing(20)
-        call home_card(card,actions_layout,'Start')
-        call home_button(actions_layout,s,connect_button,'New project',new_project_command,81,'Start with an empty viewport',.true.)
-        call home_button(actions_layout,s,connect_button,'Open project…',open_project_command,82,'Open a ForCAD Studio project file')
-        s%widgets%resume_button=home_button_widget(actions_layout,s,connect_button,'Resume project',resume_project_command,86, &
+        call header%addWidget(label)
+        call header%addStretch()
+        button=home_action(header,s,connect_button,'New project',new_project_command,81,'Start with an empty viewport')
+        call button%setProperty('primary',.true.)
+        button=home_action(header,s,connect_button,'Open project…',open_project_command,82,'Open a ForCAD Studio project file')
+        s%widgets%resume_button=home_action(header,s,connect_button,'Resume project',resume_project_command,86, &
             'Return to the current workspace')
-        call actions_layout%addStretch()
-        call columns%addWidget(card,2)
-        call home_card(card,samples_layout,'Samples')
+        call body%addLayout(header)
+        call body%addSpacing(12)
+        label=QLabel('Samples')
+        call label%setObjectName('studioHomeSection')
+        call body%addWidget(label)
+        gallery=QGridLayout()
+        call gallery%setContentsMargins(0,0,0,0)
+        call gallery%setSpacing(9)
         do i=1,size(studio_samples)
             associate(sample=>studio_samples(i))
-                call home_sample_button(samples_layout,s,connect_button,trim(sample%title),sample%command,sample%icon, &
-                    trim(sample%description))
+                tile=QToolButton()
+                call tile%setObjectName('studioSample_'//trim(sample%key))
+                call tile%setProperty('sampleTile',.true.)
+                call tile%setText(trim(sample%title))
+                call tile%setAccessibleName(trim(sample%title))
+                call tile%setAccessibleDescription(trim(sample%description))
+                call set_status_hint(tile,trim(sample%description))
+                call tile%setToolButtonStyle(Qt_ToolButtonTextUnderIcon)
+                photo=QIcon(studio_sample_path('previews/'//trim(sample%key)//'.png'))
+                call tile%setIcon(photo)
+                call photo%delete()
+                call tile%setIconSize(176,110)
+                call tile%setFocusPolicy(Qt_StrongFocus)
+                call connect_button(tile,s,sample%command)
+                call gallery%addWidget(tile,(i-1)/columns,mod(i-1,columns))
             end associate
         end do
-        call samples_layout%addStretch()
-        call columns%addWidget(card,3)
-        call body%addLayout(columns)
+        call body%addLayout(gallery)
         call outer%addWidget(content,alignment=Qt_AlignHCenter)
         call outer%addStretch(2)
         call s%pages%addWidget(s%home_page)
     end subroutine build_project_home
 
-    subroutine home_card(card,layout,caption)
-        type(QWidget),intent(out)::card
-        type(QVBoxLayout),intent(out)::layout
-        character(*),intent(in)::caption
-        type(QLabel)::label
-
-        card=QWidget()
-        call card%setObjectName('studioHomeCard')
-        layout=QVBoxLayout(card)
-        call layout%setContentsMargins(20,17,20,20)
-        call layout%setSpacing(9)
-        label=QLabel(caption)
-        call label%setObjectName('studioHomeSection')
-        call layout%addWidget(label)
-        call layout%addSpacing(4)
-    end subroutine home_card
-
-    subroutine home_button(layout,s,connect_button,title,command,glyph,detail,primary)
-        type(QVBoxLayout),intent(inout)::layout
-        type(studio_t),intent(inout),target::s
-        procedure(project_button_connector) :: connect_button
-        character(*),intent(in)::title,detail
-        integer,intent(in)::command,glyph
-        logical,intent(in),optional::primary
-        type(QPushButton)::button
-
-        button=home_button_widget(layout,s,connect_button,title,command,glyph,detail)
-        if(present(primary))call button%setProperty('primary',primary)
-    end subroutine home_button
-
-    subroutine home_sample_button(layout,s,connect_button,title,command,glyph,detail)
-        type(QVBoxLayout),intent(inout)::layout
-        type(studio_t),intent(inout),target::s
-        procedure(project_button_connector) :: connect_button
-        character(*),intent(in)::title,detail
-        integer,intent(in)::command,glyph
-        type(QPushButton)::button
-
-        button=home_button_widget(layout,s,connect_button,title,command,glyph,detail)
-        call button%setMinimumHeight(90)
-        call button%setIconSize(46,46)
-    end subroutine home_sample_button
-
-    function home_button_widget(layout,s,connect_button,title,command,glyph,detail) result(button)
-        type(QVBoxLayout),intent(inout)::layout
+    function home_action(layout,s,connect_button,title,command,glyph,detail) result(button)
+        type(QHBoxLayout),intent(inout)::layout
         type(studio_t),intent(inout),target::s
         procedure(project_button_connector) :: connect_button
         character(*),intent(in)::title,detail
@@ -130,7 +105,7 @@ contains
         type(QIcon)::icon
 
         associate(visual=>command_visual(command,title,glyph))
-            button=QPushButton(trim(visual%caption)//new_line('a')//detail)
+            button=QPushButton(trim(visual%caption))
             call button%setAccessibleName(trim(visual%caption))
             icon=line_icon(visual%glyph)
         end associate
@@ -139,11 +114,10 @@ contains
         call set_status_hint(button,detail)
         call button%setIcon(icon)
         call icon%delete()
-        call button%setIconSize(22,22)
-        call button%setMinimumHeight(60)
+        call button%setIconSize(20,20)
         call connect_button(button,s,command)
         call layout%addWidget(button)
-    end function home_button_widget
+    end function home_action
 
     logical function edit_project_units(parent,model_unit,display_unit) result(accepted)
         class(QWidget), intent(in) :: parent

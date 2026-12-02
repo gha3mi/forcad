@@ -37,7 +37,7 @@ end program
 
 The join is perpendicular to U. Synchronization takes the larger count in each corresponding face direction, so both sides have 5 × 4 face points while keeping their own U counts. The sampled points and cell indices belong to each member. A mesh consumer that needs shared node IDs must also merge matching interface nodes, as [Studio’s conforming mesh generator](../how-to/mesh-a-multipatch.html) does.
 
-### Use a target edge size
+## Use a target edge size
 
 To size the same blocks in physical units, replace the `call pair%create(...)` line with:
 

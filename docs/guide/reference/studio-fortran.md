@@ -21,6 +21,7 @@ Find a Studio command and a worked example using the public ForCAD API. A [curve
 | [**Create → Revolve**](../how-to/revolve-a-profile.html) | [`revolve`](../../interface/revolve.html) revolves a profile about an axis. [Build a quarter-cylinder wall](../fortran/revolve-a-profile.html). |
 | [**Create → Sweep**](../how-to/sweep-a-profile.html) | [`sweep`](../../interface/sweep.html) translates a profile along a path. [Sweep a tilted line along a circle](../fortran/sweep-a-profile.html). |
 | [**Create → Loft**](../how-to/loft-sections.html) | [`loft`](../../interface/loft.html) builds geometry through ordered sections. [Loft between two circles](../fortran/loft-sections.html). |
+| [**Model → Deform**](../how-to/free-form-deformation.html) | [Fit and edit a NURBS control lattice](../fortran/free-form-deformation.html) with `nurbs_control_lattice%fit` and `%evaluate`, then update the patch with `modify_Xc`. |
 | [**Model → Move, Rotate, Scale**](../how-to/transform-a-patch.html) | [Apply a matrix and translation with `transform`](../fortran/transform-a-patch.html). |
 
 ## Edit a patch
@@ -47,7 +48,8 @@ Find a Studio command and a worked example using the public ForCAD API. A [curve
 | --- | --- |
 | [**Multipatch → New multipatch**](../how-to/join-volume-patches.html) | For a volume assembly, use [`nurbs_multipatch_volume`](../../type/nurbs_multipatch_volume.html). [Register two members and connect their U faces](../fortran/join-volume-patches.html). |
 | **Multipatch → Check interfaces** | The assembly's `is_valid` checks the registered connections. |
-| **Mesh → Generate mesh** · [one volume](../how-to/mesh-a-volume.html) | `create` samples the patch. `get_Xg` returns nodes and `get_elem_Xg_vis` returns cell connectivity. [Generate 24 hex cells in Fortran](../fortran/sample-volume-mesh.html). |
+| [**Multipatch → Insert knot** or **Elevate degree**](../how-to/refine-a-multipatch.html) | Studio follows the mapped interface directions and applies [`insert_knots`](../fortran/insert-a-knot.html) or [`elevate_degree`](../fortran/elevate-degree.html) to the affected members. |
+| **Mesh → Generate mesh** · [one patch](../how-to/mesh-a-volume.html) | `create` samples the patch. `get_Xg` returns nodes and `get_elem_Xg_vis` returns cell connectivity. [Generate 24 hex cells in Fortran](../fortran/sample-volume-mesh.html). |
 | **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | [Sample the assembly with `create`](../fortran/sample-a-multipatch.html) using per-patch counts or a target size. Joined directions can share their sampling. Studio then assigns common node IDs on shared faces. [Export the complete reconstruction](../how-to/export-fortran.html). |
 
 ## Exchange and project operations

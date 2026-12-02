@@ -1,10 +1,68 @@
 module studio_help_dialog
     use qt, only: QWidget, QDialog, QVBoxLayout, QFormLayout, QLabel, QFontMetrics, QTabWidget, QDialogButtonBox, QDialogButtonBox_Close
+    use qt, only: QHBoxLayout, QIcon, QTextBrowser, QFrame_NoFrame
+    use studio_icons, only: line_icon
+    use studio_presentation_text, only: studio_product_name, studio_version
     implicit none(type, external)
     private
-    public :: show_interaction_guide
+    public :: show_interaction_guide, show_about_dialog
 
 contains
+
+    subroutine show_about_dialog(parent)
+        class(QWidget), intent(in) :: parent
+        type(QDialog), target :: dialog
+        type(QVBoxLayout) :: layout
+        type(QHBoxLayout) :: header
+        type(QLabel) :: mark, name, version
+        type(QIcon) :: icon
+        type(QTextBrowser) :: info
+        type(QDialogButtonBox) :: buttons
+        integer :: result
+
+        dialog=QDialog(parent)
+        call dialog%setObjectName('studioAboutDialog')
+        call dialog%setWindowTitle('About '//studio_product_name)
+        call dialog%resize(474,285)
+        layout=QVBoxLayout(dialog)
+        call layout%setContentsMargins(18,16,18,14)
+        call layout%setSpacing(10)
+        header=QHBoxLayout()
+        call header%setSpacing(10)
+        mark=QLabel('',dialog)
+        call mark%setFixedSize(32,32)
+        call mark%setScaledContents(.true.)
+        icon=line_icon(17,mark)
+        call icon%delete()
+        call header%addWidget(mark)
+        name=QLabel(studio_product_name,dialog)
+        call name%setObjectName('studioAboutName')
+        call header%addWidget(name)
+        call header%addStretch()
+        version=QLabel('Version '//studio_version,dialog)
+        call version%setObjectName('studioAboutVersion')
+        call header%addWidget(version)
+        call layout%addLayout(header)
+
+        info=QTextBrowser(dialog)
+        call info%setObjectName('studioAboutInfo')
+        call info%setAccessibleName('Application details and project links')
+        call info%setFrameShape(QFrame_NoFrame)
+        call info%setOpenExternalLinks(.true.)
+        call info%setHtml('<style>a { color:#8eddec; } td { padding:2px 12px 2px 0; }</style>'// &
+            '<p>Model NURBS curves, surfaces and volumes, connect patches, and generate structured meshes.</p>'// &
+            '<table cellspacing="0"><tr><td>Author</td><td>Seyed Ali Ghasemi</td></tr>'// &
+            '<tr><td>License</td><td>BSD 3-Clause</td></tr>'// &
+            '<tr><td>Built with</td><td>ForCAD, Qt 6 and qt-fortran</td></tr></table>'// &
+            '<p><a href="https://github.com/gha3mi/forcad">GitHub repository</a> &nbsp;&nbsp; '// &
+            '<a href="https://gha3mi.github.io/forcad/">User handbook</a></p>')
+        call layout%addWidget(info,1)
+        buttons=QDialogButtonBox(QDialogButtonBox_Close,dialog)
+        call buttons%rejected%connect(close_dialog,dialog)
+        call layout%addWidget(buttons)
+        result=dialog%exec()
+        call dialog%delete()
+    end subroutine show_about_dialog
 
     subroutine show_interaction_guide(parent)
         class(QWidget), intent(in) :: parent
@@ -59,7 +117,7 @@ contains
                 'Ctrl+Alt+S or Project → Capture saves a workspace image.'])
         call layout%addWidget(tabs,1)
         buttons=QDialogButtonBox(QDialogButtonBox_Close,dialog)
-        call buttons%rejected%connect(close_interaction_guide,dialog)
+        call buttons%rejected%connect(close_dialog,dialog)
         call layout%addWidget(buttons)
         result=dialog%exec()
         call dialog%delete()
@@ -91,12 +149,12 @@ contains
         call tabs%addTab(page,title)
     end subroutine add_guide_topic
 
-    subroutine close_interaction_guide(data)
+    subroutine close_dialog(data)
         class(*), intent(inout), optional :: data
         select type(dialog=>data)
         type is(QDialog)
             call dialog%reject()
         end select
-    end subroutine close_interaction_guide
+    end subroutine close_dialog
 
 end module studio_help_dialog

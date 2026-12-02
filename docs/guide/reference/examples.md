@@ -2,7 +2,15 @@ title: Bundled examples
 
 ## Studio projects
 
-Open **Chess** or **Head** under **Samples** on Studio Home. Both project files are in `example/studio/`. To select a chess piece and inspect its parameter space, follow [Explore a project in Studio](../tutorials/explore-studio.html).
+Choose a screenshot under **Home → Samples** to open an editable project. The files are in `example/studio/`. To select a chess piece and inspect its parameter space, follow [Explore a project in Studio](../tutorials/explore-studio.html).
+
+| Examples | What to explore |
+| --- | --- |
+| Chess, Head | Multipatch volumes and freeform surfaces |
+| Plate, Airfoil | Structured quadrilateral meshes on surfaces |
+| Bracket, Gear, Nozzle | Structured hexahedral meshes in solids and passages |
+| Pipe | Free-form deformation with an editable control lattice |
+| Joint, Frame | Rolled steel connections and braced framing |
 
 <div class="doc-gallery" markdown="1">
 

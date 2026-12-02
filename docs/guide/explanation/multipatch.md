@@ -6,6 +6,8 @@ Each member of a multipatch model retains its control points, weights, and knot 
 
 With positional continuity (\(C^0\)), corresponding points on the two boundaries coincide. A \(G^1\) join also relates first derivatives through a change of parameters across the interface. For two regular surface patches, this gives a common tangent plane along the seam. Moving a control or changing its weight can therefore require changes to neighboring controls. Studio previews those dependencies in the [shared control editor](../how-to/edit-shared-control.html).
 
+A knot inserted along a joined face can change the basis on both members. Studio can [preview the affected patch directions](../how-to/refine-a-multipatch.html) before applying the refinement.
+
 ## What the mesh shares
 
 For a conforming hexahedral mesh, the sampled nodes on joined faces must match after applying the interface mapping. If the first face’s U direction maps to the second face’s V direction, eight cells along U on the first face require eight along V on the second.

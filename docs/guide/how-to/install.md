@@ -3,21 +3,15 @@ category: Getting started
 
 <span id="launch-studio"></span>
 
-[Prepare the ForCAD checkout](../reference/build.html#prepare-a-checkout), then open a terminal in its root folder.
+[Prepare the ForCAD checkout](../reference/build.html#prepare-a-checkout) and open a terminal in its root folder. Run the command for your compiler.
 
-On Linux or macOS, launch Studio with GNU.
+| Compiler | Platform | Launch command |
+| --- | --- | --- |
+| GNU Fortran | Linux, macOS | `pixi run -e gnu fpm run --profile release` |
+| Intel ifx | Linux, Windows | `pixi run -e intel fpm run --profile release` |
+| LLVM Flang | Linux, Windows | `pixi run -e flang fpm run --profile release` |
 
-```sh
-pixi run -e gnu fpm run --profile release
-```
-
-On Windows, launch Studio with Flang. Pixi prepares the Qt bindings automatically. Replace `flang` with `intel` to use Intel.
-
-```sh
-pixi run -e flang fpm run --profile release
-```
-
-The first run installs dependencies and builds the application. On Home, choose **New project** to [create your first box](create-a-box.html), or open **Chess** to [inspect an existing model](../tutorials/explore-studio.html).
+The first run installs the dependencies and builds the application. On Home, choose **New project** to [create a box](create-a-box.html), or choose a thumbnail under **Samples** to [explore a bundled model](../reference/examples.html#studio-projects).
 
 <span id="build-and-test-the-fortran-library"></span><span id="run-the-bundled-curve-example"></span>
 For library development, see [Build the Fortran library](../fortran/build-library.html) or [Run the bundled curve example](../fortran/run-curve-example.html).

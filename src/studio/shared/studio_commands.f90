@@ -192,11 +192,19 @@ module studio_commands
     integer, parameter, public :: deform_command = 362
     type, public :: studio_sample
         character(16) :: key, title
-        integer :: command, icon
+        integer :: command
         character(64) :: description
     end type studio_sample
 
     type(studio_sample), parameter, public :: studio_samples(*)=[ &
-        studio_sample('chess','Chess',sample_project_command,85,'Multipatch board and pieces with saved meshes'), &
-        studio_sample('head','Head',head_sample_command,24,'Portrait modeled with surface patches') ]
+        studio_sample('chess','Chess',sample_project_command,'Board and pieces assembled from NURBS volumes'), &
+        studio_sample('head','Head',head_sample_command,'Face, cap and glasses modeled with freeform surfaces'), &
+        studio_sample('plate','Plate',363,'Formed plate with bends, holes and slots'), &
+        studio_sample('bracket','Bracket',364,'Chamfered bore, freeform opening and inclined passage'), &
+        studio_sample('gear','Gear',365,'Hypoid ring gear with 24 spiral teeth'), &
+        studio_sample('pipe','Pipe',366,'Hollow pipe bent with a NURBS control lattice'), &
+        studio_sample('airfoil','Airfoil',367,'Structured quadrilateral grid around a cambered airfoil'), &
+        studio_sample('nozzle','Nozzle',368,'Three swept vanes and a six-lobed outlet'), &
+        studio_sample('joint','Joint',369,'Rolled steel beams and a stiffened column'), &
+        studio_sample('frame','Frame',370,'Two-storey steel frame with diagonal bracing') ]
 end module studio_commands

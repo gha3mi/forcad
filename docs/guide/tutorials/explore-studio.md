@@ -12,9 +12,9 @@ cube to its position on a chess piece. This exercise leaves the model intact.
 
 <figure class="doc-figure" markdown="1">
 
-![ForCAD Studio Home screen with New project, Open project, Chess, and Head](../../media/studio-home.webp)
+![ForCAD Studio Home screen with project actions and screenshot previews of the ten samples](../../media/studio-home.webp)
 
-<figcaption>Home offers a blank project, a file picker, and the Chess and Head samples.</figcaption>
+<figcaption>Choose the Chess preview to open the board and pieces.</figcaption>
 </figure>
 
 ## Inspect a volume patch

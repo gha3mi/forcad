@@ -25,6 +25,7 @@ ordered_subpage: set-domain.md
 ordered_subpage: edit-a-patch.md
 ordered_subpage: measure-geometry.md
 ordered_subpage: join-volume-patches.md
+ordered_subpage: refine-a-multipatch.md
 ordered_subpage: mesh-a-volume.md
 ordered_subpage: mesh-a-multipatch.md
 ordered_subpage: inspect-mesh-interior.md
@@ -38,31 +39,44 @@ ordered_subpage: export-mesh-vtk.md
 ordered_subpage: export-fortran.md
 ordered_subpage: exchange-files.md
 
-New to the workspace? [Launch ForCAD Studio](install.html), then [build your first conforming mesh](../tutorials/first-mesh.html) or [explore the Chess sample](../tutorials/explore-studio.html). For a specific operation, find the task below.
+[Launch ForCAD Studio](install.html) to open the workspace. For a guided introduction, [generate a conforming mesh](../tutorials/first-mesh.html) or [inspect the Chess sample](../tutorials/explore-studio.html).
 
-## Model and inspect
+## Construct and inspect geometry
 
-| Goal | Guides |
+| Task | Guides |
 | --- | --- |
-| Start a model | [Create a box](create-a-box.html) · [Set model and display units](choose-units.html) |
-| Select and position geometry | [Select objects and features](select-objects.html) · [Move a patch by an exact distance](transform-a-patch.html) |
-| Construct from profiles | [Extrude](extrude-a-profile.html) · [Revolve](revolve-a-profile.html) · [Sweep along a curve](sweep-a-profile.html) · [Loft between sections](loft-sections.html) |
-| Change the shape | [Apply free-form deformation](free-form-deformation.html) · [Move a control point](change-control-point.html) · [Edit a weight](change-weight.html) · [Edit a shared multipatch control](edit-shared-control.html) |
-| Work in parameter space | [Probe a patch and read its basis plot](../tutorials/explore-studio.html#inspect-a-volume-patch) · [Set the domain](set-domain.html) |
-| Edit knots and degree | [Insert](insert-knot.html) or [remove a knot](remove-knot.html) · [Elevate](elevate-degree.html) or [reduce degree](reduce-degree.html) · [Refine spans](refine-patch.html) |
-| Divide or extract | [Split a patch](split-a-patch.html) · [Extract a range](extract-range.html) · [Extract a section](extract-section.html) · [Extract a volume face](extract-face.html) |
-| Take a measurement | [Measure length, area or volume](measure-geometry.html) |
+| Start a model | [Create a box](create-a-box.html) · [Set units](choose-units.html) |
+| Select and position | [Select objects and features](select-objects.html) · [Move a patch by an exact distance](transform-a-patch.html) |
+| Build from profiles | [Extrude](extrude-a-profile.html) · [Revolve](revolve-a-profile.html) · [Sweep along a curve](sweep-a-profile.html) · [Loft between sections](loft-sections.html) |
+| Change the shape | [Deform using a control lattice](free-form-deformation.html) · [Move a control point](change-control-point.html) · [Change a weight](change-weight.html) |
+| Inspect geometry | [Measure length, area, or volume](measure-geometry.html) · [Probe a patch and read its basis plot](../tutorials/explore-studio.html#inspect-a-volume-patch) |
 
-## Assemble and mesh
+## Edit a patch
 
-1. [Join volume patches](join-volume-patches.html) and verify the interface directions.
-2. Generate a mesh on [one volume](mesh-a-volume.html) or a [multipatch assembly](mesh-a-multipatch.html).
-3. [Inspect an interior layer](inspect-mesh-interior.html) or [export the mesh](export-mesh-vtk.html).
+Use the [Patch ribbon](edit-a-patch.html) to work on one curve, surface, or volume.
 
-## Save and exchange
+| Task | Guides |
+| --- | --- |
+| Change the spline basis | [Insert a knot](insert-knot.html) · [Remove a knot](remove-knot.html) · [Elevate degree](elevate-degree.html) · [Reduce degree](reduce-degree.html) · [Subdivide knot spans](refine-patch.html) |
+| Change parameter bounds | [Set the domain](set-domain.html) |
+| Divide or extract geometry | [Split a patch](split-a-patch.html) · [Extract a range](extract-range.html) · [Extract a section](extract-section.html) · [Extract a face](extract-face.html) |
 
-- [Save a project](save-project.html) or [copy objects between tabs](copy-between-projects.html).
-- Bring [another FCAD project](import-fcad.html) or [IGES geometry](import-iges.html) into a model.
-- [Choose an export](exchange-files.html#choose-an-export) for geometry, a generated mesh, or a standalone Fortran program.
+## Work with connected patches
 
-For keyboard shortcuts, see [Studio controls](../reference/studio.html). For code, see [Studio and Fortran equivalents](../reference/studio-fortran.html). The [Assistant guides](../assistant/index.html) cover agent setup, approvals and saved conversations.
+[Join volume patches](join-volume-patches.html), [edit a shared control point or weight](edit-shared-control.html), or [insert a knot across a join](refine-a-multipatch.html).
+
+## Generate and inspect meshes
+
+- [Mesh a curve, surface, or volume](mesh-a-volume.html) using cell counts.
+- [Mesh a multipatch volume](mesh-a-multipatch.html) using shared counts, per-patch counts, or a target size.
+- [Inspect an interior layer](inspect-mesh-interior.html) or [export mesh cells as VTK](export-mesh-vtk.html).
+
+## Save, import, and export
+
+| Task | Guides |
+| --- | --- |
+| Manage projects | [Save a project](save-project.html) · [Copy between project tabs](copy-between-projects.html) |
+| Import | [FCAD project](import-fcad.html) · [IGES geometry](import-iges.html) |
+| Export | [IGES geometry](export-iges.html) · [Sampled geometry as VTK](export-geometry-vtk.html) · [Generated mesh as VTK](export-mesh-vtk.html) · [Standalone Fortran program](export-fortran.html) |
+
+See [file formats](../reference/file-formats.html) for a comparison of what each format stores.

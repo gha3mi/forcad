@@ -18,6 +18,6 @@ Use **Refine patch** to divide every span along a direction by the same amount.
   <figcaption>These settings raise the U degree by one, then halve each U span. V keeps its original spans.</figcaption>
 </figure>
 
-For a single new knot at a specific parameter, see [Insert a knot](insert-knot.html).
+To add one knot at a specific parameter, [insert a knot on one patch](insert-knot.html) or [propagate it across a multipatch join](refine-a-multipatch.html).
 
 **Fortran equivalent.** [Subdivide the knot spans of a patch](../fortran/refine-a-patch.html).

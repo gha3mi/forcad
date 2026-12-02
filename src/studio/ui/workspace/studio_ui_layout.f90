@@ -1,7 +1,7 @@
 submodule(studio_ui) studio_ui_layout
     use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
-    use qt, only: QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
+    use qt, only: QAbstractButton, QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
         QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
     use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint
     use studio_viewport_camera, only: sync_viewport_orientation
@@ -1922,7 +1922,7 @@ contains
     end subroutine register_action
 
     subroutine connect_button(button,s,command)
-        type(QPushButton),intent(inout)::button
+        class(QAbstractButton),intent(inout)::button
         type(studio_t),intent(inout),target::s
         integer,intent(in)::command
         call register_action(s,command)

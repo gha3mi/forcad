@@ -4,7 +4,7 @@ Solve Poisson’s equation on the unit cube with zero values on all six faces. T
 
 ## Run the bundled solver
 
-From the checkout root, run the solver in a [compiler shell](../reference/build.html).
+From the checkout root, run the solver in a [compiler shell](../reference/build.html#build-and-run).
 
 ```sh
 fpm run --example poisson_iga_solver_3d --profile release

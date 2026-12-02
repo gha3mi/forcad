@@ -11,7 +11,7 @@ Declare the result as `real(rk)` and call the binding for the rank of your initi
 
 Check the patch's `err%ok` before using the result. If your coordinates are in millimeters, length is in mm, area in mm², and volume in mm³.
 
-Run the volume example in a [compiler shell](../reference/build.html) from the ForCAD checkout.
+Run the volume example in a [compiler shell](../reference/build.html#build-and-run) from the ForCAD checkout.
 
 ```sh
 fpm run --example cmp_volume --profile release

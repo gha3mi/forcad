@@ -1,11 +1,19 @@
-title: Mesh a single volume
+title: Mesh a curve, surface, or volume
 category: Meshing
 
-Generate a structured grid of 24 hexahedra on one volume. To reproduce the example, create a unit cube with **Create → Box**.
+Use cell counts to control the number of segments, quadrilaterals, or hexahedra on a single patch.
 
-1. Select the volume under **Scene → Geometry → Volumes** and choose **Mesh → Generate mesh…**.
-2. Choose **Cell counts**. Set **U cells** to **4**, **V cells** to **3** and **W cells** to **2**, then choose **Generate**.
-3. Select the new row under **Scene → Meshes**. The status bar reports **24 cells** and **60 nodes**. To change the counts later, choose **Mesh → Remesh…**. Remeshing replaces that mesh.
+1. Select a curve, surface, or volume under **Scene → Geometry**. Choose **Mesh → Generate mesh…**.
+2. Choose **Cell counts**. Enter a count for each available direction, then choose **Generate**.
+3. Select the new entry under **Scene → Meshes** and check the cell and node counts in the status bar. To change the resolution, choose **Mesh → Remesh…** with the mesh selected.
+
+| Example patch | Cell counts | Generated cells | Nodes |
+| --- | --- | ---: | ---: |
+| Line | U = 4 | 4 segments | 5 |
+| Rectangle | U = 4, V = 3 | 12 quadrilaterals | 20 |
+| Box | U = 4, V = 3, W = 2 | 24 hexahedra | 60 |
+
+The screenshots show the box. Start with **Create → Box** to try the same counts.
 
 <div class="doc-gallery">
   <figure class="doc-figure">

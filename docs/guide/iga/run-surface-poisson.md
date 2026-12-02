@@ -11,7 +11,7 @@ u_{\mathrm{exact}}(x,y) &= \frac{\sin(2\pi x)\sin(2\pi y)}{8\pi^2}.
 
 ## Run the example
 
-From the checkout root, run the solver in a [compiler shell](../reference/build.html).
+From the checkout root, run the solver in a [compiler shell](../reference/build.html#build-and-run).
 
 ```sh
 fpm run --example poisson_iga_solver_2d --profile release

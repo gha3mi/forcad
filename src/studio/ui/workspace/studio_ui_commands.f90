@@ -1,32 +1,16 @@
 submodule(studio_ui) studio_ui_commands
     use, intrinsic :: iso_c_binding, only: c_int,c_null_char
-    use qt, only: QCoreApplication_applicationFilePath,QTemporaryDir
-    use studio_platform_files, only: resolved_file_path,last_path_separator,open_directory,current_directory, &
+    use qt, only: QTemporaryDir
+    use studio_platform_files, only: last_path_separator,open_directory,current_directory, &
         publish_file,close_file
-    use studio_storage_paths, only: studio_project_directory
+    use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t
     use studio_document, only: set_document_project_directory
-    use studio_commands, only: about_command, head_sample_command, studio_samples
+    use studio_commands, only: about_command, studio_samples
     use studio_commands, only: deform_command
-    use studio_help_dialog, only: show_interaction_guide
-    use studio_presentation_text, only: studio_version
+    use studio_help_dialog, only: show_interaction_guide, show_about_dialog
     implicit none(type, external)
 contains
-    function sample_path(filename) result(path)
-        character(*),intent(in) :: filename
-        character(:),allocatable :: path,executable,sample_file
-        integer :: separator
-
-        sample_file='example/studio/'//filename
-        path=''
-        executable=QCoreApplication_applicationFilePath()
-        separator=last_path_separator(executable)
-        if(separator>0)then
-            path=resolved_file_path(executable(:separator)//'../share/forcad-studio/'//filename)
-            if(len(path)==0)path=resolved_file_path(executable(:separator)//'../../../'//sample_file)
-        end if
-        if(len(path)==0)path=resolved_file_path(sample_file)
-    end function sample_path
 
     module procedure open_studio_sample
         character(:),allocatable :: path
@@ -38,7 +22,7 @@ contains
             return
         end if
         associate(sample=>studio_samples(i))
-            path=sample_path(trim(sample%key)//'.fcad')
+            path=studio_sample_path(trim(sample%key)//'.fcad')
             if(len(path)==0)then
                 error=trim(sample%title)//' sample is unavailable.'
                 return
@@ -98,6 +82,11 @@ contains
         type(selection_target_t) :: focused
         type(selection_set_t) :: saved_selection
         logical::visible,changed,was_updating
+        if(any(studio_samples%command==command))then
+            call open_studio_sample(s,command,text)
+            if(len(text)>0)call s%status%showMessage(text,6500,warning=.true.)
+            return
+        end if
         if(allocated(s%selection%items))then
             if(s%selection%count()/=1)then
                 select case(command)
@@ -223,10 +212,6 @@ contains
         case(units_command)
             call choose_units(s)
 
-            return
-        case(sample_project_command,head_sample_command)
-            call open_studio_sample(s,command,text)
-            if(len(text)>0)call s%status%showMessage(text,6500,warning=.true.)
             return
         case(import_iges_command)
             call run_geometry_import(s)
@@ -625,10 +610,7 @@ contains
             call run_refinement(s)
             return
         case(about_command)
-            result=QMessageBox_information('About '//studio_product_name, &
-                studio_product_name//' '//studio_version//new_line('a')// &
-                'Parametric geometry and structured meshing'//new_line('a')//new_line('a')// &
-                'Powered by ForCAD and Qt for Fortran.',parent=s%window)
+            call show_about_dialog(s%window)
         case(interaction_guide_command)
             call show_interaction_guide(s%window)
         case(show_knots_command,domain_probe_command,domain_details_command)

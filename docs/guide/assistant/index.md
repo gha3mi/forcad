@@ -10,22 +10,19 @@ ordered_subpage: reopen-chat.md
 ordered_subpage: delete-chat.md
 ordered_subpage: project-data.md
 
-Use an agent to inspect the open model, build geometry from dimensions or a reference drawing, or edit and mesh an existing design. The agent needs a model that supports tool calls to work on the live project.
+Use the Assistant to generate geometry from dimensions or a drawing, inspect a selection, or edit and mesh an open project. To change the model, enable **Tools: Live** and choose a model that supports tool calls.
 
-## Try it on a model
+## Start a modeling session
 
-1. [Connect an agent](connect-agent.html), choose **Tools: Live**, and select **Ask for approval**.
-2. [Approve your first edit](first-edit.html) on the bundled Head project. You can check the rotation in the viewport and undo it.
-3. For a construction task, start an empty project, set the units to millimeters, and ask “Create a 40 × 20 × 10 mm box named Block. Measure its volume.” The expected result is 8,000 mm³.
+1. [Connect an agent](connect-agent.html) and choose a model.
+2. Open a project and ask for a specific result. For example, with model units set to millimeters, ask “Create a 40 × 20 × 10 mm box named Block and measure its volume.” The expected result is 8,000 mm³.
+3. [Review the requested edit](review-edits.html). For a guided example with an existing model, [rotate the Head sample and undo the change](first-edit.html).
 
-## Give the agent context
-
-[Attach files, a selection, or a viewport image](attach-context.html). A dimensioned drawing gives the agent a reference for scale. Choose a vision-capable model for an image and specify which dimensions it may infer. [Where Assistant data goes](project-data.html) explains what is saved in the project folder and what is sent to the provider.
-
-## Control edits and conversations
+## Work with the Assistant
 
 | Task | Guide |
 | --- | --- |
-| Inspect a change before it runs, stop work, or undo an edit | [Review a tool request](review-edits.html) |
-| Use several agents to plan and review one modeling task | [Configure a team](configure-team.html) · [Agent roles and skills](roles-and-skills.html) |
-| Return to previous work | [Save a chat](save-chat.html) · [Reopen a chat](reopen-chat.html) · [Delete a saved chat](delete-chat.html) |
+| Use a dimensioned drawing, file, selection, or viewport image | [Attach context](attach-context.html) |
+| Find out what stays in the project folder and what the provider receives | [Assistant project data](project-data.html) |
+| Coordinate planning and review across agents | [Configure a team](configure-team.html) · [Agent roles and skills](roles-and-skills.html) |
+| Manage a conversation | [Save a chat](save-chat.html) · [Reopen a chat](reopen-chat.html) · [Delete a saved chat](delete-chat.html) |
