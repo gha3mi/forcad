@@ -29,6 +29,8 @@ program check
     use, intrinsic :: iso_c_binding, only: c_null_char
     use studio_assistant_system, only: set_process_environment
     use studio_history_storage, only: finish_history_storage
+    use studio_platform_files, only: resolved_file_path
+    use studio_storage_paths, only: studio_application_directory
     use forunittest, only: unit_tests
     use qt_core_classes, only: QTemporaryDir, QDir_currentPath, QDir_exists
 
@@ -37,7 +39,7 @@ program check
     integer, parameter :: ntests = 1915
 
     type(QTemporaryDir) :: directory
-    character(:), allocatable :: export_directory
+    character(:), allocatable :: export_directory, config_directory, storage_directory
     type(unit_tests) :: ut
     integer :: ti
 
@@ -63,8 +65,13 @@ program check
     call run_nurbs_volume_tests(ut, ti, export_directory)
     call run_utils_tests(ut, ti, export_directory)
 
-    if (set_process_environment('FORCAD_STUDIO_CONFIG_DIR'//c_null_char, directory%path()//c_null_char) /= 0) then
+    config_directory = export_directory//'studio-config'
+    if (set_process_environment('FORCAD_STUDIO_CONFIG_DIR'//c_null_char, config_directory//c_null_char) /= 0) then
         error stop 'Could not isolate Studio storage for the tests'
+    end if
+    storage_directory = studio_application_directory()
+    if (len(storage_directory) == 0 .or. storage_directory /= resolved_file_path(config_directory)) then
+        error stop 'Studio could not open its private test storage directory'
     end if
     call run_studio_selection_tests(ut, ti)
     call run_studio_measurements_tests(ut, ti)
