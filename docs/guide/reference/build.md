@@ -12,11 +12,12 @@ Install [Pixi](https://pixi.sh/) on all platforms.
 
 ## Prepare a checkout
 
-Clone ForCAD v1.0.0 with Git.
+Clone ForCAD and check out the `v1.0.0` tag.
 
 ```sh
-git clone --branch v1.0.0 https://github.com/gha3mi/forcad.git
+git clone https://github.com/gha3mi/forcad.git
 cd forcad
+git switch --detach v1.0.0
 ```
 
 Run the Pixi commands below from this folder. The first build fetches the dependencies.

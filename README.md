@@ -104,8 +104,9 @@ Girders, joists and diagonal braces connect nine columns across four bays and tw
 Install [Pixi](https://pixi.sh/). On macOS and Windows, complete the [platform setup](https://gha3mi.github.io/forcad/page/reference/build.html#platform-prerequisites).
 
 ```sh
-git clone --branch v1.0.0 https://github.com/gha3mi/forcad.git
+git clone https://github.com/gha3mi/forcad.git
 cd forcad
+git switch --detach v1.0.0
 ```
 
 From the ForCAD folder, run the launch command for a compiler supported on your platform.
