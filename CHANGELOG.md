@@ -1,4 +1,4 @@
-## [v1.0.0](https://github.com/gha3mi/forcad/pull/91)
+## [v1.0.0](https://github.com/gha3mi/forcad/compare/v0.16.1...v1.0.0)
 
 ### ForCAD Studio
 
