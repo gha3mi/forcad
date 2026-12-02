@@ -1,6 +1,7 @@
 module forcad_test_studio_sampling
     use forunittest, only: unit_tests
     use, intrinsic :: iso_c_binding, only: dp => c_double
+    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
     use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts
     implicit none
     private
@@ -14,7 +15,7 @@ contains
 
         integer, parameter :: n = 17
         real(dp) :: points(3, n), error(3), u, saddle(3, 4)
-        integer :: i, base(3), near(3), far(3)
+        integer :: i, base(3), near(3), far(3), levels(3,4)
 
         base = [n, 1, 1]
         do i = 1, n
@@ -50,6 +51,22 @@ contains
         near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=64)
         call ut%test(ti)%check(name="Zoom respects the requested display budget", group="studio_sampling", &
             res=near(1) > n .and. near(1) <= 64, expected=.true.)
+        ti = ti + 1
+        do i = quality_fast, quality_presentation
+            levels(:,i) = display_sample_counts(base, 1, error, 0.6_dp/error(1), quality=i)
+        end do
+        call ut%test(ti)%check(name="Fast uses the original curve samples", group="studio_sampling", &
+            res=levels(:,quality_fast), expected=base)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Each quality level adds visible curve detail", group="studio_sampling", &
+            res=all(levels(1,2:)>levels(1,:3)), expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Balanced preserves the default display tolerance", group="studio_sampling", &
+            res=levels(:,quality_balanced), expected=display_sample_counts(base, 1, error, 0.6_dp/error(1)))
+        ti = ti + 1
+        near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=64, quality=quality_presentation)
+        call ut%test(ti)%check(name="Presentation respects the display budget", group="studio_sampling", &
+            res=near(1)<=64, expected=.true.)
         ti = ti + 1
         base = [2, 2, 1]
         saddle = reshape([0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 1.0_dp, 1.0_dp, 1.0_dp], [3, 4])

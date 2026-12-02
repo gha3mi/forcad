@@ -1,6 +1,7 @@
 module studio_display_sampling_policy
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
     implicit none(type,external)
     private
     public :: display_sampling_error,display_sample_counts
@@ -105,16 +106,28 @@ contains
         if(ieee_is_finite(length).and.length>tiny(1.0_dp))direction=vector/length
     end function unit_vector
 
-    pure function display_sample_counts(base,rank,error,scale,previous,max_points) result(counts)
+    pure function display_sample_counts(base,rank,error,scale,previous,max_points,quality) result(counts)
         integer,intent(in) :: base(3),rank
         real(dp),intent(in) :: error(3),scale
-        integer,intent(in),optional :: previous(3),max_points
-        integer :: counts(3),limit,axis,candidate(3),best(3)
-        real(dp) :: budget,pixels(3),threshold,worst,deviation
+        integer,intent(in),optional :: previous(3),max_points,quality
+        integer :: counts(3),limit,axis,candidate(3),best(3),level
+        real(dp) :: budget,pixels(3),threshold,worst,deviation,tolerance_factor
 
         counts=base
         if(rank<1.or.rank>3.or.any(base<1))return
         if(.not.ieee_is_finite(scale).or.scale<=0.0_dp)return
+        level=quality_balanced
+        if(present(quality))level=quality
+        select case(level)
+        case(quality_fast)
+            return
+        case(quality_fine)
+            tolerance_factor=0.25_dp
+        case(quality_presentation)
+            tolerance_factor=0.0625_dp
+        case default
+            tolerance_factor=1.0_dp
+        end select
         limit=merge(curve_limit,face_limit,rank==1)
         budget=real(display_budget,dp)
         if(present(max_points))budget=real(max(1,max_points),dp)
@@ -129,7 +142,7 @@ contains
             do axis=1,rank
                 candidate=counts
                 do while(candidate(axis)<limit.and.candidate(axis)<previous(axis))
-                    if(estimated_error(pixels(axis),base(axis),candidate(axis))<coarsen_error)exit
+                    if(estimated_error(pixels(axis),base(axis),candidate(axis))<coarsen_error*tolerance_factor)exit
                     candidate(axis)=min(limit,2*candidate(axis)-1)
                 end do
                 if(display_point_count(candidate,rank)<=budget)counts=candidate
@@ -138,6 +151,7 @@ contains
 
         threshold=target_error
         if(present(previous))threshold=refine_error
+        threshold=threshold*tolerance_factor
         do
             best=counts
             worst=threshold

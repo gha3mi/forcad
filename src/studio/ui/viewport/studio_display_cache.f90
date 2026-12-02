@@ -35,7 +35,7 @@ module studio_display_cache
 
     type :: display_view
         integer(int64) :: revisions(3)=-1_int64
-        integer :: mesh_options(3)=0,visible_count=-1
+        integer :: mesh_options(3)=0,visible_count=-1,quality=0
         real(c_double) :: projection(10)=0.0_c_double, clip(4)=0.0_c_double
         type(selection_set_t) :: isolation=selection_set_t()
     end type display_view
@@ -43,10 +43,12 @@ module studio_display_cache
     type :: viewport_display_cache
         integer(int64) :: document=-1_int64
         integer :: next_rank=1,next_variant=1
+        integer(int64) :: last_preview_redraw=0_int64
         logical :: dirty=.false.
         type(display_view) :: view
         type(display_cache_rank) :: ranks(3)
-        type(QTimer) :: timer
+        logical :: redraw_requested=.false.
+        type(QTimer) :: timer,panel_scroll_timer
         type(QThread) :: worker
         type(display_sample_job),pointer :: job=>null()
     end type viewport_display_cache

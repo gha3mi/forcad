@@ -22,15 +22,15 @@ module studio_command_presentation
         remove_multipatch_command, open_mesh_dialog_command, mesh_edges_command, mesh_pick_command, &
         mesh_only_command, mesh_shaded_command, export_mesh_command, physical_knots_command, &
         world_grid_command, clean_display_command, control_structure_command, interactive_quality_command, &
-        shaded_display_command, shaded_edges_display_command, wireframe_display_command, &
+        shaded_display_command, geometry_edges_command, wireframe_display_command, &
         fast_shaded_display_command, viewport_layer_base, parameter_lines_layer, toggle_panel_command_base, &
-        viewport_style_names, viewport_shaded, viewport_edges, viewport_wireframe, viewport_fast_shaded
+        viewport_style_names, viewport_shaded, viewport_wireframe
     use studio_icons, only: &
         icon_free_form_deformation, icon_bounding_vertex, icon_box_selection, icon_close, icon_copy, icon_degree_elevate, &
         icon_degree_reduce, icon_export, icon_extract_face, icon_extract_section, icon_face_grid, &
         icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, &
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
-        icon_restore, icon_scene_reference, icon_screenshot, icon_settings, viewport_style_icons
+        icon_bounding_edge, icon_restore, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
     implicit none(type,external)
     private
     public :: command_visual
@@ -221,7 +221,7 @@ contains
         case(control_structure_command)
             visual=command_presentation_t('Control structure',22)
         case(interactive_quality_command)
-            visual=command_presentation_t('Interactive Quality',icon_settings)
+            visual=command_presentation_t('Fast navigation',icon_settings)
         case(viewport_layer_base)
             visual=command_presentation_t('Fill selected faces',8)
         case(viewport_layer_base+1)
@@ -240,12 +240,12 @@ contains
             visual=command_presentation_t('Basis Plot',23)
         case(shaded_display_command)
             visual=command_presentation_t(trim(viewport_style_names(viewport_shaded)),viewport_style_icons(viewport_shaded))
-        case(shaded_edges_display_command)
-            visual=command_presentation_t(trim(viewport_style_names(viewport_edges)),viewport_style_icons(viewport_edges))
+        case(geometry_edges_command)
+            visual=command_presentation_t('Edges',icon_bounding_edge)
         case(wireframe_display_command)
             visual=command_presentation_t(trim(viewport_style_names(viewport_wireframe)),viewport_style_icons(viewport_wireframe))
         case(fast_shaded_display_command)
-            visual=command_presentation_t(trim(viewport_style_names(viewport_fast_shaded)),viewport_style_icons(viewport_fast_shaded))
+            visual=command_presentation_t('Fast Shaded',icon_fast_shaded)
         case default
             visual=command_presentation_t(fallback_label,fallback_icon)
         end select

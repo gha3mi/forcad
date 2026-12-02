@@ -1,7 +1,9 @@
 module studio_display_refinement
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QTimer,QThread_create,QThread_isInterruptionRequested
-    use studio_state, only: studio_t,dp,scene_patch_drawn,viewport_fast_shaded,viewport_wireframe
+    use qt, only: QTimer,QAbstractScrollArea,QScrollArea,QScrollBar,QWidget,QtfEventFilter,QThread_create,QThread_isInterruptionRequested
+    use studio_state, only: studio_t,dp,scene_patch_drawn,viewport_wireframe
+    use studio_signals, only: connect_notification
+    use studio_commands, only: quality_fast,quality_balanced,quality_presentation
     use studio_display_cache, only: display_cache_entry,display_sample_job,display_view
     use studio_edit_history, only: document_undo_stamp
     use studio_scene, only: studio_scene_count
@@ -15,9 +17,9 @@ module studio_display_refinement
     private
 
     public :: connect_display_refinement,request_display_refinement,finish_display_refinement
-    public :: display_refinement_pending,display_grid_current
+    public :: display_refinement_pending,display_grid_current,watch_panel_scroll,refined_frame_ready
 
-    integer,parameter :: settle_ms=90,worker_poll_ms=24,assessment_yield_ms=4
+    integer,parameter :: settle_ms=90,worker_poll_ms=24,assessment_yield_ms=4,panel_scroll_idle_ms=160
     real(dp),parameter :: minimum_adaptive_zoom=1.05_dp
 
 contains
@@ -25,11 +27,83 @@ contains
     subroutine connect_display_refinement(s)
         type(studio_t),intent(inout),target :: s
 
+        type(QScrollArea) :: scroll
+        type(QWidget) :: page
+        integer :: index
+
         if(.not.s%display_cache%timer%isNull())return
         s%display_cache%timer=QTimer(s%surface)
         call s%display_cache%timer%setSingleShot(.true.)
         call s%display_cache%timer%timeout%connect(refine_display,s)
+        s%display_cache%panel_scroll_timer=QTimer(s%surface)
+        call s%display_cache%panel_scroll_timer%setSingleShot(.true.)
+        call s%display_cache%panel_scroll_timer%timeout%connect(on_panel_scroll_idle,s)
+        call watch_panel_scroll(s,s%widgets%project_browser%tree)
+        call watch_panel_scroll(s,s%knot_table)
+        call s%window%findChild('studioInspectorScroll',scroll)
+        call watch_panel_scroll(s,scroll)
+        do index=0,s%widgets%ribbon_tabs%count()-1
+            page=s%widgets%ribbon_tabs%widget(index)
+            call scroll%attach(page%ptr)
+            call watch_panel_scroll(s,scroll)
+        end do
     end subroutine connect_display_refinement
+
+    subroutine watch_panel_scroll(s,panel)
+        type(studio_t),intent(inout),target :: s
+        class(QAbstractScrollArea),intent(in) :: panel
+        type(QScrollBar) :: bar
+        type(QtfEventFilter) :: events
+
+        if(panel%isNull())return
+        events=QtfEventFilter(panel%viewport())
+        call connect_notification(events%wheelEvent,on_panel_scroll,s)
+        bar=panel%verticalScrollBar()
+        call connect_notification(bar%valueChanged,on_panel_scroll,s)
+        bar=panel%horizontalScrollBar()
+        call connect_notification(bar%valueChanged,on_panel_scroll,s)
+    end subroutine watch_panel_scroll
+
+    subroutine on_panel_scroll(data)
+        class(*),intent(inout),optional :: data
+
+        select type(s=>data)
+        type is(studio_t)
+            if(s%viewport_quality/=quality_presentation.or.s%display_cache%panel_scroll_timer%isNull())return
+            call s%display_cache%panel_scroll_timer%start(panel_scroll_idle_ms)
+        end select
+    end subroutine on_panel_scroll
+
+    subroutine on_panel_scroll_idle(data)
+        class(*),intent(inout),optional :: data
+
+        select type(s=>data)
+        type is(studio_t)
+            if(s%display_cache%redraw_requested)call s%surface%QWidget%update()
+        end select
+    end subroutine on_panel_scroll_idle
+
+    logical function panel_scrolling(s) result(active)
+        type(studio_t),intent(in) :: s
+
+        active=.false.
+        if(s%viewport_quality/=quality_presentation.or.s%display_cache%panel_scroll_timer%isNull())return
+        active=s%display_cache%panel_scroll_timer%isActive()
+    end function panel_scrolling
+
+    logical function refined_frame_ready(s) result(ready)
+        type(studio_t),intent(in) :: s
+
+        ready=s%display_cache%redraw_requested.and..not.panel_scrolling(s)
+    end function refined_frame_ready
+
+    subroutine queue_refined_frame(s)
+        type(studio_t),intent(inout) :: s
+
+        s%display_cache%redraw_requested=.true.
+        s%display_cache%dirty=.false.
+        if(.not.panel_scrolling(s))call s%surface%QWidget%update()
+    end subroutine queue_refined_frame
 
     subroutine request_display_refinement(s)
         type(studio_t),intent(inout) :: s
@@ -50,8 +124,8 @@ contains
     logical function refinement_available(s) result(available)
         type(studio_t),intent(in) :: s
 
-        available=.not.(s%home_active.or.s%mesh_only.or.s%zoom<=minimum_adaptive_zoom.or. &
-            any(s%viewport_style==[viewport_fast_shaded,viewport_wireframe]))
+        available=.not.(s%home_active.or.s%mesh_only.or.s%viewport_quality==quality_fast)
+        if(s%viewport_quality==quality_balanced)available=available.and.s%zoom>minimum_adaptive_zoom.and.s%viewport_style/=viewport_wireframe
     end function refinement_available
 
     logical function prepare_refinement_view(s,camera) result(ready)
@@ -80,10 +154,11 @@ contains
             camera%yaw_sin,camera%yaw_cos,camera%pitch_sin,camera%pitch_cos]
         incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
         incoming%mesh_options=[s%mesh_view,s%mesh_section_axis,merge(1,0,s%mesh_shaded)]
+        incoming%quality=s%viewport_quality
         incoming%visible_count=studio_scene_count(s%document%scene)
 
         associate(cache=>s%display_cache,view=>s%display_cache%view)
-            changed=any(view%revisions/=incoming%revisions).or.any(view%projection/=incoming%projection).or. &
+            changed=view%quality/=incoming%quality.or.any(view%revisions/=incoming%revisions).or.any(view%projection/=incoming%projection).or. &
                 any(view%clip/=incoming%clip).or.any(view%mesh_options/=incoming%mesh_options).or. &
                 view%visible_count/=incoming%visible_count.or.view%isolation%count()/=s%isolation%count()
             if(.not.changed)then
@@ -111,7 +186,7 @@ contains
     logical function display_refinement_pending(s) result(pending)
         type(studio_t),intent(in) :: s
 
-        pending=associated(s%display_cache%job)
+        pending=associated(s%display_cache%job).or.s%display_cache%redraw_requested
         if(.not.s%display_cache%timer%isNull())pending=pending.or.s%display_cache%timer%isActive()
     end function display_refinement_pending
 
@@ -136,10 +211,15 @@ contains
         class(*),intent(inout),optional :: data
         type(viewport_camera) :: camera
         integer :: kind,variant,counts(3)
+        integer(int64) :: now,rate
         logical :: changed,deferred
 
         select type(s=>data)
         type is(studio_t)
+            if(panel_scrolling(s))then
+                call s%display_cache%timer%start(panel_scroll_idle_ms)
+                return
+            end if
             if(refinement_paused(s))then
                 call s%display_cache%timer%start(worker_poll_ms)
                 return
@@ -150,7 +230,16 @@ contains
                     return
                 end if
                 call collect_samples(s,changed)
-                if(changed)s%display_cache%dirty=.true.
+                if(changed)then
+                    s%display_cache%dirty=.true.
+                    if(s%viewport_quality>quality_balanced)then
+                        call system_clock(now,rate)
+                        if(now-s%display_cache%last_preview_redraw>=max(0.25_dp,0.004_dp*s%canvas_gesture%frame_time_ms)*rate)then
+                            call queue_refined_frame(s)
+                            s%display_cache%last_preview_redraw=now
+                        end if
+                    end if
+                end if
             end if
             if(.not.prepare_refinement_view(s,camera))return
             if(update_display_view(s,camera))then
@@ -163,8 +252,7 @@ contains
             else if(kind>0)then
                 call start_samples(s,kind,variant,counts)
             else if(s%display_cache%dirty)then
-                s%display_cache%dirty=.false.
-                call s%surface%update()
+                call queue_refined_frame(s)
             end if
         end select
     end subroutine refine_display
@@ -174,15 +262,15 @@ contains
         type(viewport_camera),intent(in) :: camera
         integer,intent(out) :: kind,variant,counts(3)
         logical,intent(out) :: deferred
-        logical :: assessment_done
         integer :: rank,id,count,grid,first
-        integer(int64) :: revision
+        integer(int64) :: revision,started,now,rate
         type(display_cache_entry),allocatable :: resized(:)
         logical,allocatable :: covered(:,:)
 
         kind=0; variant=0; counts=1
-        assessment_done=.false.; deferred=.false.
+        deferred=.false.
         call mesh_covered_patches(s,covered)
+        call system_clock(started,rate)
         associate(cache=>s%display_cache)
             if(cache%document/=s%document%document_revision)then
                 do rank=1,3
@@ -223,11 +311,11 @@ contains
                             cache%next_variant=id
                             revision=single_patch_revision(rank,id,catalog=s%document%patches)
                             if(entry%revision/=revision.or.any(entry%base/=patch%sample_counts))then
-                                if(assessment_done)then
+                                call system_clock(now)
+                                if(id/=first.and.rate>0.and.1000.0_dp*(now-started)>=assessment_yield_ms*real(rate,dp))then
                                     deferred=.true.
                                     return
                                 end if
-                                assessment_done=.true.
                                 entry=display_cache_entry()
                                 entry%revision=revision
                                 entry%base=patch%sample_counts
@@ -240,7 +328,7 @@ contains
                                 kind=rank; variant=id
                                 return
                             end if
-                            counts=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts)
+                            counts=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts,quality=s%viewport_quality)
                             if(all(counts==entry%base))then
                                 if(allocated(entry%grids(1)%points))then
                                     do grid=1,6
@@ -293,7 +381,7 @@ contains
             else
                 call cache%worker%start()
             end if
-            call cache%timer%start(worker_poll_ms)
+            call cache%timer%start(1)
         end associate
     end subroutine start_samples
 
@@ -366,7 +454,7 @@ contains
                         if(job%pilot)then
                             if(job%valid)entry%error=max(entry%error,job%error)
                         else if(refinement_available(s).and.prepare_camera(s,camera))then
-                            wanted=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts)
+                            wanted=display_sample_counts(entry%base,rank,entry%error,camera%scale,entry%counts,quality=s%viewport_quality)
                             if(all(wanted==job%counts))then
                                 if(job%valid)then
                                     do side=1,merge(6,1,rank==3)
@@ -396,6 +484,8 @@ contains
                 call cache%timer%stop()
                 call cache%timer%delete()
             end if
+            if(.not.cache%panel_scroll_timer%isNull())call cache%panel_scroll_timer%delete()
+            cache%redraw_requested=.false.
             if(.not.associated(cache%job))return
             if(.not.cache%worker%isNull())then
                 call cache%worker%requestInterruption()

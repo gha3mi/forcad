@@ -19,7 +19,7 @@ module studio_assistant_actions
         knots_w_command, show_knots_command, show_basis_command, show_inspector_command, &
         toggle_patch_inspection_command, select_curve_command, select_surface_command, select_volume_command, &
         clean_display_command, control_structure_command, wireframe_display_command, fast_shaded_display_command, &
-        shaded_edges_display_command, shaded_display_command, rotate_geometry_command, &
+        shaded_edges_display_command, geometry_edges_command, shaded_display_command, rotate_geometry_command, &
         scale_geometry_command, extrude_command, revolve_command, sweep_command, &
         loft_command, fit_around_panels_command, box_selection_command, lasso_selection_command, pick_controls_command, pick_multipatch_command, &
         clear_selection_command, scene_select_mesh_source_command, domain_reset_command, domain_probe_command, &
@@ -93,6 +93,7 @@ module studio_assistant_actions
         assistant_action('display.clean','Use clean preview',clean_display_command,dialog_free=.true.), &
         assistant_action('display.structure','Show the control structure',control_structure_command,1,dialog_free=.true.), &
         assistant_action('display.shaded-faces','Show filled faces',shaded_display_command,dialog_free=.true.), &
+        assistant_action('display.edges','Toggle boundary edges on shaded geometry',geometry_edges_command,dialog_free=.true.), &
         assistant_action('display.shaded-edges','Show filled faces and geometry edges',shaded_edges_display_command,dialog_free=.true.), &
         assistant_action('display.fast-shaded','Use Fast Shaded mode',fast_shaded_display_command,dialog_free=.true.), &
         assistant_action('display.wireframe','Show geometry and mesh edges without fills',wireframe_display_command,dialog_free=.true.), &
@@ -102,7 +103,7 @@ module studio_assistant_actions
         assistant_action('display.control-points','Toggle control point visibility',viewport_layer_base+3,dialog_free=.true.), &
         assistant_action('display.parameter-lines','Toggle parameter guides on the geometry',viewport_layer_base+parameter_lines_layer-1,dialog_free=.true.), &
         assistant_action('display.ground-grid','Toggle the 3D ground grid',world_grid_command,dialog_free=.true.), &
-        assistant_action('display.interactive','Toggle Interactive Quality during zoom',interactive_quality_command,dialog_free=.true.), &
+        assistant_action('display.interactive','Toggle reduced detail during orbit, pan and zoom',interactive_quality_command,dialog_free=.true.), &
         assistant_action('display.color','Open the object color picker',color_command), &
         assistant_action('display.translucency','Toggle object translucency',translucent_command,dialog_free=.true.), &
         assistant_action('display.toggle-visibility','Show or hide the selection',toggle_patch_visibility_command,dialog_free=.true.), &

@@ -36,7 +36,7 @@ program check
 
     implicit none
 
-    integer, parameter :: ntests = 1919
+    integer, parameter :: ntests = 1930
 
     type(QTemporaryDir) :: directory
     character(:), allocatable :: export_directory, config_directory, storage_directory
@@ -87,7 +87,7 @@ program check
     call run_studio_edit_history_tests(ut, ti, export_directory)
     call run_studio_attachments_tests(ut, ti, export_directory)
     call run_studio_diagnostics_tests(ut, ti)
-    call run_studio_widgets_tests(ut, ti)
+    call run_studio_widgets_tests(ut, ti, export_directory)
 
     call finish_history_storage()
     call directory%delete()

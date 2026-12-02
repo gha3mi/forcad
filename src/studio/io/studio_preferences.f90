@@ -3,7 +3,7 @@ module studio_preferences
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,create_private_file, &
         current_directory,close_file,restrict_file
     use studio_commands, only: viewport_layer_count, parameter_lines_layer, default_viewport_layers, workspace_panels, &
-        viewport_shaded,viewport_edges,viewport_style_count
+        viewport_shaded,viewport_wireframe,quality_fast,quality_balanced,quality_presentation
     use, intrinsic :: iso_fortran_env, only: error_unit
     use qt_core_classes, only: QSettings, QSettings_NoError
     use studio_storage_paths, only: studio_application_directory
@@ -16,9 +16,9 @@ module studio_preferences
     character(*), parameter :: settings_group='workspace-v1'
 
     type :: workspace_preferences_t
-        integer :: entity_kind=2, knot_axis=1, surface_tool=1, viewport_style=viewport_edges
+        integer :: entity_kind=2, knot_axis=1, surface_tool=1, viewport_style=viewport_shaded, viewport_quality=quality_balanced
         integer :: sample_ids(3)=0
-        logical :: save_sample(3)=.false.
+        logical :: save_sample(3)=.false., geometry_edges=.true.
         logical :: basis_derivative=.false., basis_legend=.true., basis_probe_guide=.true., world_grid=.true., interactive_quality=.true.
         logical :: layers(viewport_layer_count)=default_viewport_layers
         logical :: domain_layers(5)=[.true.,.true.,.true.,.false.,.false.], visible_panels(size(workspace_panels))=.true.
@@ -76,7 +76,7 @@ contains
         logical, intent(out) :: restored
         character(*), optional, intent(in) :: file_name
         type(QSettings) :: settings
-        integer :: i,legacy_basis
+        integer :: i,legacy_basis,saved_style
 
         settings=open_settings(file_name)
         restored=settings%intValue('version',0)==1
@@ -101,8 +101,12 @@ contains
             values%basis_legend=settings%boolValue('basis-legend',values%basis_legend)
             values%basis_probe_guide=settings%boolValue('basis-probe-guide',values%basis_probe_guide)
             values%world_grid=settings%boolValue('world-grid',values%world_grid)
-            values%viewport_style=settings%intValue('viewport-style',viewport_edges)
-            if(values%viewport_style<viewport_shaded.or.values%viewport_style>viewport_style_count)values%viewport_style=viewport_edges
+            saved_style=settings%intValue('viewport-style',2)
+            values%viewport_style=merge(viewport_wireframe,viewport_shaded,saved_style==3)
+            values%geometry_edges=settings%boolValue('geometry-edges',saved_style/=1.and.saved_style/=4)
+            if(saved_style==4)values%viewport_quality=quality_fast
+            values%viewport_quality=settings%intValue('viewport-quality',values%viewport_quality)
+            if(values%viewport_quality<quality_fast.or.values%viewport_quality>quality_presentation)values%viewport_quality=quality_balanced
             values%interactive_quality=settings%boolValue('interactive-quality',values%interactive_quality)
             do i=1,size(workspace_panels)
                 values%visible_panels(i)=settings%boolValue(item_key('panels',workspace_panels(i)),.true.)
@@ -131,7 +135,7 @@ contains
         type(workspace_preferences_t), intent(in) :: values
         character(*), optional, intent(in) :: file_name
         type(QSettings) :: settings
-        integer :: i
+        integer :: i,saved_style
 
         settings=open_settings(file_name)
         call settings%setValue('version',1)
@@ -154,7 +158,11 @@ contains
         call settings%setValue('basis-legend',values%basis_legend)
         call settings%setValue('basis-probe-guide',values%basis_probe_guide)
         call settings%setValue('world-grid',values%world_grid)
-        call settings%setValue('viewport-style',values%viewport_style)
+        saved_style=merge(2,1,values%geometry_edges)
+        if(values%viewport_style==viewport_wireframe)saved_style=3
+        call settings%setValue('viewport-style',saved_style)
+        call settings%setValue('geometry-edges',values%geometry_edges)
+        call settings%setValue('viewport-quality',values%viewport_quality)
         call settings%setValue('interactive-quality',values%interactive_quality)
         do i=1,size(workspace_panels)
             call settings%setValue(item_key('panels',workspace_panels(i)),values%visible_panels(i))

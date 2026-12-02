@@ -5,7 +5,7 @@ module studio_state
     use studio_document_tabs, only: studio_document_tabs_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
-        viewport_shaded,viewport_edges,viewport_wireframe,viewport_fast_shaded
+        viewport_shaded,viewport_wireframe,quality_balanced
     use qt, only: QAction, QDoubleSpinBox, QImage, QLabel, QMainWindow, QPushButton, QSplitter, &
         QStackedWidget, QTableWidget, QTimer, QToolButton, QWidget, Qt_NoButton, QtfWidget, qt_string
     use, intrinsic :: iso_c_binding, only: c_double
@@ -36,7 +36,7 @@ module studio_state
     integer, parameter :: mesh_exterior=0,mesh_lattice=1,mesh_layer=2
     character(12),parameter, public :: mesh_presentation_names(mesh_exterior:mesh_layer)=[character(12):: &
         'Exterior','Full lattice','Cell layer']
-    public :: viewport_shaded, viewport_edges, viewport_wireframe, viewport_fast_shaded
+    public :: viewport_shaded, viewport_wireframe
     integer, parameter :: area_click=0,area_box=1,area_lasso=2
     integer, parameter :: axis_rgb(3,3)=reshape([94,221,219, 135,181,247, 234,155,214],[3,3])
     real(dp), parameter :: viewport_world_axes(3,3)=reshape([1.0_dp,0.0_dp,0.0_dp,0.0_dp,1.0_dp,0.0_dp,0.0_dp,0.0_dp,1.0_dp],[3,3])
@@ -123,6 +123,7 @@ module studio_state
         type(QWidget) :: home_page
         type(studio_canvas_t) :: surface
         type(QtfWidget) :: domain, basis, workspace
+        logical :: viewport_frame_is_preview=.false.
         type(QImage) :: viewport_frame
         real(dp) :: viewport_frame_scale=0.0_dp, viewport_frame_camera(3)=0.0_dp
         type(studio_status_t) :: status
@@ -168,7 +169,8 @@ module studio_state
         integer :: normal_columns(3) = [264,1041,342], normal_center(2) = [488,293]
         logical :: remember_workspace = .false.
         logical :: home_active=.false., resume_assistant=.false.
-        integer :: viewport_style=viewport_edges
+        logical :: geometry_edges=.true.
+        integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
         logical :: layers(viewport_layer_count) = default_viewport_layers
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
@@ -359,7 +361,9 @@ contains
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
         s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp
-        s%viewport_style=viewport_edges
+        s%viewport_style=viewport_shaded
+        s%geometry_edges=.true.
+        s%viewport_quality=quality_balanced
         s%physical_knots=.false.
         s%layers=default_viewport_layers
         s%domain_layers=[.true.,.true.,.true.,.false.,.false.]

@@ -34,6 +34,8 @@ contains
         workspace%basis_probe_guide=values%basis_probe_guide
         workspace%world_grid=values%world_grid
         workspace%viewport_style=values%viewport_style
+        workspace%geometry_edges=values%geometry_edges
+        workspace%viewport_quality=values%viewport_quality
         call set_interactive_quality(workspace,values%interactive_quality)
         left_visible=.false.
         basis_visible=.false.
@@ -99,6 +101,8 @@ contains
         values%basis_probe_guide=workspace%basis_probe_guide
         values%world_grid=workspace%world_grid
         values%viewport_style=workspace%viewport_style
+        values%geometry_edges=workspace%geometry_edges
+        values%viewport_quality=workspace%viewport_quality
         values%interactive_quality=workspace%interactive_quality
     end function workspace_settings
 end module studio_workspace_preferences

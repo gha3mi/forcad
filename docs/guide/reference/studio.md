@@ -41,10 +41,10 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 | To see | Control |
 | --- | --- |
 | Continuous shaded faces | **View → Shaded** |
-| Shaded faces with their boundaries | **View → Shaded + edges** |
+| Show or hide patch boundaries | Toggle **View → Edges** in **Shaded** mode. **Wireframe** always draws the outlines and remembers your shaded edge setting. |
 | Geometry outlines | **View → Wireframe** |
-| A lighter shaded rendering | **View → Fast Shaded** |
-| A lighter preview while scrolling | **View → Interactive Quality** restores full quality when zooming stops |
+| Adjust viewport detail | **View → Viewport quality**. Choose **Fast** for large scenes, **Balanced** for everyday work, **Fine** for smoother curves or **Presentation** for close-ups. |
+| Keep navigation responsive | Enable **Fast navigation** for a lighter preview during orbit, pan and zoom. The viewport restores the selected quality when movement stops. |
 | Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
 
 To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.

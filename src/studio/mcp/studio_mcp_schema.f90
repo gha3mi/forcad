@@ -97,12 +97,13 @@ module studio_mcp_schema
         '"pick_mode":{"type":"string","enum":["automatic","face","edge","vertex","control","multipatch"]},'// &
         '"snap":{"type":"string","enum":["off","vertex","closest"]},'// &
         '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot"]},'// &
+        '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation"]},'// &
         '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe","fast_shaded"]},"panels":{"type":"object",'// &
         '"properties":{"scene":{"type":"boolean"},"inspector":{"type":"boolean"},"parameter_space":{"type":"boolean'// &
         '"},"basis_plot":{"type":"boolean"},"assistant":{"type":"boolean"}},"required":[],'// &
         '"additionalProperties":false},"inspector":{"type":"object","properties":{"selection_probe":{"type":"boolea'// &
         'n"},"diagnostics":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &
-        '"display":{"type":"object","properties":{"shaded":{"type":"boolean"},"wireframe":{"type":"boolean"},'// &
+        '"display":{"type":"object","properties":{"edges":{"type":"boolean","description":"Boundary overlay in Shaded mode"},"shaded":{"type":"boolean"},"wireframe":{"type":"boolean"},'// &
         '"control_net":{"type":"boolean"},"control_points":{"type":"boolean"},"parameter_lines":{"type":"boolean"},'// &
         '"knot_boundaries":{"type":"boolean"},"ground_grid":{"type":"boolean"},"interactive":{"type":"boolean"},'// &
         '"mesh_shading":{"type":"boolean"},"mesh_only":{"type":"boolean"},"mesh_picking":{"type":"boolean"}},"required":[],'// &

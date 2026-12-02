@@ -1,5 +1,6 @@
 module studio_viewport_scene
     use studio_display_cache, only: display_grid
+    use studio_commands, only: quality_balanced,quality_fine,quality_presentation
     use studio_display_refinement, only: display_grid_current
     use studio_commands, only: parameter_lines_layer
     use studio_forcad, only: closest_point_on_patch
@@ -78,8 +79,11 @@ contains
         if(present(display))rendering=display
         mark_selection=.true.
         if(present(highlights))mark_selection=highlights
-        light=rendering.and.(s%viewport_style==viewport_wireframe.or.viewport_preview_raster(s))
-        spacing=merge(13.0_dp,6.0_dp,light)
+        light=rendering.and.(viewport_preview_raster(s).or.(s%viewport_style==viewport_wireframe.and.s%viewport_quality<=quality_balanced))
+        spacing=6.0_dp
+        if(s%viewport_quality==quality_fine)spacing=3.0_dp
+        if(s%viewport_quality==quality_presentation)spacing=1.5_dp
+        if(light)spacing=13.0_dp
         if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
         if(present(source_selected))source_selected=selection%patch.or.selection%member
         allocate(targets(2,scene_drawn_patch_count(s)))
@@ -148,7 +152,7 @@ contains
                     object%feature_number=s%viewport_feature(4)
                 end if
                 moving=preview_active.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member))
-                refined=.not.light.and.display_grid_current(s,kind,variant)
+                refined=rendering.and..not.light.and.display_grid_current(s,kind,variant)
                 if(refined.and.kind<3)then
                     object%counts=display%entries(variant)%counts
                     object%points=project_points(s,camera,display%entries(variant)%grids(1)%points,moving)
@@ -1491,11 +1495,6 @@ contains
             if (.not.has_slice(s,counts)) return
             if (.not.show_volume_slice(s)) return
             projected=project_points(s,camera,s%live_slice)
-        else if(display_grid_current(s,dimension,s%live_scene%variant))then
-            associate(entry=>s%display_cache%ranks(dimension)%entries(s%live_scene%variant))
-                counts=entry%counts
-                projected=project_points(s,camera,entry%grids(1)%points)
-            end associate
         else
             projected=project_points(s,camera,s%live_scene%points)
         end if
