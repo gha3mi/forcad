@@ -25,6 +25,7 @@ module studio_viewport_depth
         procedure :: triangle
         procedure :: flat_quad
         procedure :: line
+        procedure :: polyline
         procedure :: grid_edges
         procedure :: paint
         procedure :: depth_at
@@ -283,6 +284,26 @@ contains
         call raster_line(self,first,last,alpha,fragment_color(rgb,alpha),stroke_radius(self,width),depth_offset, &
             alpha==255.and..not.present(bias),rows)
     end subroutine line
+
+    subroutine polyline(self,points,rgb,opacity,width,bias,rows)
+        class(viewport_depth_t),intent(inout) :: self
+        real(dp),intent(in) :: points(:,:),rgb(3),width,bias
+        integer,intent(in) :: opacity
+        integer,optional,intent(in) :: rows(2)
+        integer(c_int32_t) :: fragment
+        integer :: alpha,node
+        real(dp) :: radius
+
+        alpha=min(opacity,255)
+        if(.not.self%ready().or.alpha<=0.or.width<=0.0_dp.or.size(points,2)==0)return
+        if(.not.ieee_is_finite(width).or..not.ieee_is_finite(bias).or..not.all(ieee_is_finite(rgb)))return
+        fragment=fragment_color(rgb,alpha)
+        radius=stroke_radius(self,width)
+        if(size(points,2)==1)call raster_line(self,points(:,1),points(:,1),alpha,fragment,radius,bias,.false.,rows)
+        do node=1,size(points,2)-1
+            call raster_line(self,points(:,node),points(:,node+1),alpha,fragment,radius,bias,.false.,rows)
+        end do
+    end subroutine polyline
 
     subroutine grid_edges(self,points,edges,strides,rgb,opacities,width,bias,rows)
         integer,optional,intent(in) :: rows(2)

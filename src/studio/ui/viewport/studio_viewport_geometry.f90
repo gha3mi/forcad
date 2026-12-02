@@ -54,10 +54,10 @@ contains
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         integer,allocatable :: mesh_batch(:)
-        integer :: batch_count,raster_height,first_mesh_quad
-        integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step,suppressed_edges
+        integer :: batch_count,raster_height,first_mesh_quad,group
+        integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: transparent_index, threads, bands, band, band_height
-        real(dp) :: bias,mesh_spacing
+        real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
         logical,allocatable :: selected_mesh(:)
         logical,allocatable,target :: coverage(:,:)
@@ -86,7 +86,7 @@ contains
             do object=1,size(objects)
                 associate(patch=>objects(object))
                     if(s%mesh_section_axis>0.and.patch%kind==3.and..not.cad_fill(object))cycle
-                    call draw_patch_lines(painter,s,patch,0.0_dp,camera%scale,0)
+                    call draw_patch_lines(s,patch,0.0_dp,camera%scale,0,painter=painter)
                 end associate
             end do
             do part=1,size(parts)
@@ -100,7 +100,7 @@ contains
             return
         end if
         call index_mesh_cell_selection(s,parts,selection)
-        call viewport_geometry_bounds(objects,parts,[width,height],lower,upper)
+        call viewport_geometry_bounds(objects,parts,[width,height],lower,upper,patch_y)
         if(any(lower>=upper))return
         light=viewport_preview_raster(s)
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
@@ -147,6 +147,13 @@ contains
                 end if
             end associate
         end do
+        threads=viewport_thread_count()
+        !$omp parallel do if(threads>1.and.capacity>=parallel_face_count.and..not.light) num_threads(threads) &
+        !$omp schedule(guided) default(none) shared(batch_count)
+        do group=1,batch_count
+            call shade_batch(group)
+        end do
+        !$omp end parallel do
         if(s%mesh_shaded)then
             allocate(selected_mesh(studio_mesh_count(s)))
             allocate(mesh_batch(size(parts)),source=0)
@@ -178,7 +185,6 @@ contains
         if(.not.buffer%ready())return
         bias=0.85_dp/camera%scale
         translucent_faces=any(objects%opacity<255).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
-        threads=viewport_thread_count()
         bands=0
         if(threads>1.and.used>=parallel_face_count.and. &
             product(real(upper-lower,dp))>=parallel_pixel_count)then
@@ -197,7 +203,7 @@ contains
         if(s%mesh_shaded)call draw_sections(.false.)
         do object=1,size(objects)
             if(cad_fill(object).and.objects(object)%kind==1)then
-                call draw_patch_lines(painter,s,objects(object),0.0_dp,camera%scale,0,buffer)
+                call draw_patch_lines(s,objects(object),0.0_dp,camera%scale,0,buffer)
             end if
         end do
         if(translucent_faces)then
@@ -227,12 +233,15 @@ contains
             end if
         end if
         call draw_sections(.true.)
-        do object=1,size(objects)
-            if(.not.cad_fill(object).or.objects(object)%kind==1)cycle
-            suppressed_edges=0
-            if(objects(object)%kind==2.and.allocated(smooth_edges))suppressed_edges=smooth_edges(objects(object)%variant)
-            call draw_patch_lines(painter,s,objects(object),bias,camera%scale,suppressed_edges,buffer)
-        end do
+        if(bands>1.and..not.light)then
+            !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height)
+            do band=1,bands
+                call paint_patch_edges([(band-1)*band_height+1,band*band_height])
+            end do
+            !$omp end parallel do
+        else
+            call paint_patch_edges()
+        end if
         call buffer%paint(painter)
     contains
 
@@ -269,6 +278,26 @@ contains
             outside=group%ymax+margin<lower(2)+(rows(1)-1)*real(pixel_step,dp).or. &
                     group%ymin-margin>lower(2)+rows(2)*real(pixel_step,dp)
         end function outside_band
+
+        subroutine paint_patch_edges(rows)
+            integer,optional,intent(in) :: rows(2)
+            integer :: index,suppressed
+            real(dp) :: ymin,ymax
+
+            if(present(rows))then
+                ymin=lower(2)+(rows(1)-1)*real(pixel_step,dp)-5.0_dp
+                ymax=lower(2)+rows(2)*real(pixel_step,dp)+5.0_dp
+            end if
+            do index=1,size(objects)
+                if(.not.cad_fill(index).or.objects(index)%kind==1)cycle
+                if(present(rows))then
+                    if(patch_y(2,index)<ymin.or.patch_y(1,index)>ymax)cycle
+                end if
+                suppressed=0
+                if(objects(index)%kind==2.and.allocated(smooth_edges))suppressed=smooth_edges(objects(index)%variant)
+                call draw_patch_lines(s,objects(index),bias,camera%scale,suppressed,buffer,rows)
+            end do
+        end subroutine paint_patch_edges
 
         subroutine paint_mesh_edge_band(rows)
             integer,optional,intent(in) :: rows(2)
@@ -347,11 +376,26 @@ contains
             call projected_face_axes(patch,face,axes,face_counts)
             before=used
             call append_face(quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
-            if(used>before)then
-                call add_batch(before+1,points)
-                shading(face,object_index)%rgb=shade_face(s,patch,points,face_counts,face,camera%scale)
-            end if
+            if(used>before)call add_batch(before+1,points)
         end subroutine stage_face
+
+        subroutine shade_batch(index)
+            integer,intent(in) :: index
+            integer :: patch_id,face,axes(2),face_counts(2)
+
+            associate(quad=>quads(batches(index)%first))
+                patch_id=quad%object
+                face=quad%face
+            end associate
+            associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
+                call projected_face_axes(patch,face,axes,face_counts)
+                if(patch%kind==3)then
+                    colors%rgb=shade_face(s,patch,patch%boundary(face)%points,face_counts,face,camera%scale)
+                else
+                    colors%rgb=shade_face(s,patch,patch%points,face_counts,face,camera%scale)
+                end if
+            end associate
+        end subroutine shade_batch
 
         integer function quad_opacity(quad) result(opacity)
             type(screen_quad),intent(in) :: quad
@@ -552,12 +596,13 @@ contains
         end subroutine mark_cell
     end subroutine index_mesh_cell_selection
 
-    subroutine viewport_geometry_bounds(objects,parts,canvas,lower,upper)
+    subroutine viewport_geometry_bounds(objects,parts,canvas,lower,upper,patch_y)
         type(projected_patch),intent(in) :: objects(:)
         type(projected_mesh_part),intent(in) :: parts(:)
         integer,intent(in) :: canvas(2)
         integer,intent(out) :: lower(2),upper(2)
-        real(dp) :: lo(2),hi(2)
+        real(dp),intent(out) :: patch_y(2,size(objects))
+        real(dp) :: lo(2),hi(2),patch_lo(2),patch_hi(2)
         integer :: i,side
 
         lo=real(canvas,dp)
@@ -565,14 +610,19 @@ contains
         do i=1,size(objects)
             associate(patch=>objects(i))
                 if(patch%kind==3)then
+                    patch_lo=huge(1.0_dp)
+                    patch_hi=-huge(1.0_dp)
                     do side=1,6
-                        lo=min(lo,minval(patch%boundary(side)%points(:2,:),dim=2))
-                        hi=max(hi,maxval(patch%boundary(side)%points(:2,:),dim=2))
+                        patch_lo=min(patch_lo,minval(patch%boundary(side)%points(:2,:),dim=2))
+                        patch_hi=max(patch_hi,maxval(patch%boundary(side)%points(:2,:),dim=2))
                     end do
                 else
-                    lo=min(lo,minval(patch%points(:2,:),dim=2))
-                    hi=max(hi,maxval(patch%points(:2,:),dim=2))
+                    patch_lo=minval(patch%points(:2,:),dim=2)
+                    patch_hi=maxval(patch%points(:2,:),dim=2)
                 end if
+                lo=min(lo,patch_lo)
+                hi=max(hi,patch_hi)
+                patch_y(:,i)=[patch_lo(2),patch_hi(2)]
             end associate
         end do
         do i=1,size(parts)
@@ -656,8 +706,9 @@ contains
         end do
     end function shade_face
 
-    subroutine draw_patch_lines(painter,s,patch,bias,scale,suppressed_edges,buffer)
-        type(QPainter),intent(inout) :: painter
+    subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)
+        type(QPainter),optional,intent(inout) :: painter
+        integer,optional,intent(in) :: rows(2)
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: patch
         real(dp),intent(in) :: bias,scale
@@ -737,18 +788,12 @@ contains
             real(dp),intent(in) :: points(:,:),rgb(3),thickness
             integer,intent(in) :: opacity
             type(QColor) :: color
-            integer :: i,n
+            integer :: n
 
             n=size(points,2)
             if(n==0)return
             if(present(buffer))then
-                if(n==1)then
-                    call buffer%line(points(:,1),points(:,1),rgb,opacity,thickness,bias)
-                else
-                    do i=1,n-1
-                        call buffer%line(points(:,i),points(:,i+1),rgb,opacity,thickness,bias)
-                    end do
-                end if
+                call buffer%polyline(points,rgb,opacity,thickness,bias,rows)
             else
                 color=QColor(nint(rgb(1)),nint(rgb(2)),nint(rgb(3)),opacity)
                 if(n==1)then

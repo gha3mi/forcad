@@ -248,7 +248,7 @@ contains
         real(c_double) :: points(3,4)
         real(c_double), parameter :: ink(3)=[65,145,217]
         integer(int8), parameter :: edges(2,4)=reshape([1,1,0,1,1,0,0,0],[2,4])
-        integer :: step,pass,y,x,height
+        integer :: step,pass,y,x,height,node
         logical :: equal, painted
 
         points(1,:)=[3,19,4,18]
@@ -262,9 +262,15 @@ contains
                 call buffer%cover_full_frame()
                 if(pass==1)then
                     call buffer%grid_edges(points,edges,[1,2],ink,[180],1.4_c_double,0.0_c_double)
+                    call buffer%line(points(:,1),points(:,1),ink,160,1.8_c_double,0.0_c_double)
+                    do node=1,size(points,2)-1
+                        call buffer%line(points(:,node),points(:,node+1),ink,160,1.8_c_double,0.0_c_double)
+                    end do
                 else
                     do y=1,height,3
                         call buffer%grid_edges(points,edges,[1,2],ink,[180],1.4_c_double,0.0_c_double,[y,y+2])
+                        call buffer%polyline(points(:,:1),ink,160,1.8_c_double,0.0_c_double,[y,y+2])
+                        call buffer%polyline(points,ink,160,1.8_c_double,0.0_c_double,[y,y+2])
                     end do
                 end if
                 images(pass)=QImage(20,20)
@@ -286,7 +292,7 @@ contains
             call images(1)%delete()
             call images(2)%delete()
         end do
-        call ut%test(ti)%check(name="Mesh strokes match across raster bands at full and navigation detail", &
+        call ut%test(ti)%check(name="Mesh and patch strokes match across raster bands at full and navigation detail", &
             group="studio_widgets",res=equal,expected=.true.)
         ti=ti+1
     end subroutine check_edge_bands

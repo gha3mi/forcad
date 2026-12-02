@@ -15,7 +15,7 @@ module studio_viewport_scene
     use studio_single_patch, only: copy_single_patch_geometry,single_patch_scene
     use studio_scene, only: get_studio_material
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, &
-        in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster
+        in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_thread_count
     use studio_viewport_mesh, only: mesh_replaces_patch_fill,mesh_covered_patches,pick_mesh_cell
     use studio_viewport_primitives, only: project_points, nearest_curve_parameter, screen_triangle, &
         screen_triangle_nearest, pick_sample_grid
@@ -69,7 +69,7 @@ contains
         integer,allocatable :: targets(:,:)
         real(dp),allocatable :: screen_spans(:)
         type(patch_display_selection),allocatable :: selection(:,:)
-        integer :: kind,variant,n,side,i
+        integer :: kind,variant,n,side,i,threads
         real(dp) :: bounds(4),span,spacing
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
@@ -126,6 +126,11 @@ contains
         allocate(objects(n))
         if(n==0)return
         if((mark_selection.or.preview_active).and..not.allocated(selection))call build_patch_selection(s,selection)
+        threads=1
+        if(rendering.and..not.light.and.n>=64)threads=viewport_thread_count()
+        !$omp parallel do if(threads>1) num_threads(threads) schedule(guided) &
+        !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,rendering,preview_active,spacing) &
+        !$omp private(kind,variant,side,moving,refined)
         do i=1,n
             kind=targets(1,i)
             variant=targets(2,i)
@@ -174,6 +179,7 @@ contains
                 end do
             end associate
         end do
+        !$omp end parallel do
     end subroutine project_scene
 
     subroutine build_patch_selection(s,selection)

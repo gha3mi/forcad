@@ -3,7 +3,7 @@ module studio_display_refinement
     use qt, only: QTimer,QAbstractScrollArea,QScrollArea,QScrollBar,QWidget,QtfEventFilter,QThread_create,QThread_isInterruptionRequested
     use studio_state, only: studio_t,dp,scene_patch_drawn,viewport_wireframe
     use studio_signals, only: connect_notification
-    use studio_commands, only: quality_fast,quality_balanced,quality_presentation
+    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
     use studio_display_cache, only: display_cache_entry,display_sample_job,display_view
     use studio_edit_history, only: document_undo_stamp
     use studio_scene, only: studio_scene_count
@@ -232,7 +232,7 @@ contains
                 call collect_samples(s,changed)
                 if(changed)then
                     s%display_cache%dirty=.true.
-                    if(s%viewport_quality>quality_balanced)then
+                    if(s%viewport_quality==quality_fine)then
                         call system_clock(now,rate)
                         if(now-s%display_cache%last_preview_redraw>=max(0.25_dp,0.004_dp*s%canvas_gesture%frame_time_ms)*rate)then
                             call queue_refined_frame(s)
@@ -351,7 +351,7 @@ contains
     end subroutine find_refinement
 
     subroutine start_samples(s,kind,variant,counts)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
         integer,intent(in) :: kind,variant,counts(3)
 
         associate(cache=>s%display_cache,entry=>s%display_cache%ranks(kind)%entries(variant))
@@ -378,12 +378,23 @@ contains
             cache%worker=QThread_create(sample_display,cache%job)
             if(cache%worker%isNull())then
                 deallocate(cache%job)
+                call cache%timer%start(worker_poll_ms)
             else
+                call cache%worker%finished%connect(on_samples_finished,s)
                 call cache%worker%start()
             end if
-            call cache%timer%start(1)
         end associate
     end subroutine start_samples
+
+    subroutine on_samples_finished(data)
+        class(*),intent(inout),optional :: data
+
+        select type(s=>data)
+        type is(studio_t)
+            if(s%display_cache%timer%isNull())return
+            if(.not.s%display_cache%timer%isActive())call s%display_cache%timer%start(0)
+        end select
+    end subroutine on_samples_finished
 
     subroutine sample_display(data)
         class(*),intent(inout),optional :: data
