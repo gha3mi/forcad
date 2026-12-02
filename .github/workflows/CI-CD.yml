@@ -1,4 +1,4 @@
-name: ForCAD CI
+name: CI
 
 on:
   push:
