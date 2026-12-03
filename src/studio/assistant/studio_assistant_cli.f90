@@ -386,7 +386,7 @@ contains
         logical,intent(out) :: complete
         type(QJsonObject) :: params,empty,client,reply,server,capabilities
         type(QJsonArray) :: servers,args,environment,content
-        character(:),allocatable :: id,chosen,requested_effort,effort_id,stop
+        character(:),allocatable :: id,requested_effort,effort_id,stop
         integer :: request_id,permission_index
         logical :: supports_load
 
@@ -452,11 +452,9 @@ contains
         end if
 
         request_id=3
-        chosen=model
-        if(len(chosen)==0)chosen=environment_value('FORCAD_OPENCODE_MODEL')
-        if(len(chosen)>0)then
+        if(len(model)>0)then
             call reply%delete()
-            call acp_configure(process,request_id,id,'model',chosen,worker,events,permission_index,reply,error)
+            call acp_configure(process,request_id,id,'model',model,worker,events,permission_index,reply,error)
             request_id=request_id+1
             if(len(error)>0)then
                 call reply%delete()
@@ -1080,21 +1078,6 @@ contains
         end if
         call process%delete()
     end subroutine close_provider
-
-    function environment_value(name) result(value)
-        character(*),intent(in) :: name
-        character(:),allocatable :: value
-        integer :: length,status
-
-        call get_environment_variable(name,length=length,status=status)
-        if(status/=0.or.length<=0)then
-            value=''
-            return
-        end if
-        allocate(character(length)::value)
-        call get_environment_variable(name,value,status=status)
-        if(status/=0)value=''
-    end function environment_value
 
     function image_media_type(image) result(media)
         character(*),intent(in) :: image

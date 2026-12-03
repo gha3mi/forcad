@@ -1,8 +1,8 @@
 title: Connect an agent
 
 1. Open a project. Use **Project → Folder** to check or set its working folder.
-2. Open **Assistant** in the title bar. In **Agent**, choose an installed provider. ForCAD Studio can discover Codex CLI, OpenCode CLI, Claude Code CLI, and models served locally by Ollama.
-3. Choose a **Model**. Where the provider exposes **Effort**, choose the reasoning effort for your request. If an agent or model is missing, check its installation, sign-in, or local service, then click the circular **Refresh available agents and models** button.
+2. Open **Assistant** in the title bar. In **Agent**, choose an installed provider. ForCAD Studio can discover Codex CLI, OpenCode CLI, Claude Code CLI, and Ollama. To use Ollama, start its local service and choose an installed model. Studio connects automatically.
+3. Choose a **Model**. In OpenCode, **Provider default** leaves the choice to OpenCode. Where the provider exposes **Effort**, choose the reasoning effort for your request. If an agent or model is missing, check its installation, sign-in, or local service, then click the circular **Refresh available agents and models** button.
 4. Set tool access to **Tools: Live**. Choose **Ask for approval** to review proposed project changes.
 5. Ask “What geometry is in my open project?” and press **Enter**. An inspection in the activity stream confirms that the agent read the design. **Shift+Enter** inserts a line break.
 
