@@ -6,10 +6,10 @@ module studio_assistant_local_http
     use studio_assistant_process, only: worker_stop_requested
     implicit none(type,external)
     private
-    public :: assistant_environment,local_http_request,local_assistant_models,local_model_info,local_model_efforts
+    public :: local_http_request,local_assistant_models,local_model_info,local_model_efforts
     public :: valid_local_model_name,local_model_metadata,has_json_string,parse_json_object,assistant_effort_label
 
-    character(*),parameter :: loopback='http://127.0.0.1:'
+    character(*),parameter :: ollama_api='http://127.0.0.1:11434/api/'
     integer,parameter :: body_limit=1048576
 
     abstract interface
@@ -22,45 +22,6 @@ module studio_assistant_local_http
 
 contains
 
-    function assistant_environment(name) result(value)
-        character(*),intent(in) :: name
-        character(:),allocatable :: value
-        integer :: length,status
-
-        call get_environment_variable(name,length=length,status=status)
-        value=''
-        if(status/=0.or.length<=0)return
-        value=repeat(' ',length)
-        call get_environment_variable(name,value,status=status)
-        if(status/=0)value=''
-    end function assistant_environment
-
-    function local_endpoint() result(endpoint)
-        character(:),allocatable :: endpoint,port_text
-        integer :: port,status
-
-        endpoint=assistant_environment('FORCAD_OLLAMA_URL')
-        if(len(endpoint)==0)then
-            endpoint=loopback//'11434'
-            return
-        end if
-        if(index(endpoint,loopback)/=1.or.len(endpoint)<=len(loopback))then
-            endpoint=''
-            return
-        end if
-        port_text=endpoint(len(loopback)+1:)
-        if(len(port_text)>5.or.verify(port_text,'0123456789')/=0)then
-            endpoint=''
-            return
-        end if
-        read(port_text,*,iostat=status)port
-        if(status/=0)then
-            endpoint=''
-        else if(port<1.or.port>65535)then
-            endpoint=''
-        end if
-    end function local_endpoint
-
     subroutine local_http_request(path,payload,timeout_ms,body,error,consume,state)
         character(*),intent(in) :: path,payload
         integer,intent(in) :: timeout_ms
@@ -70,24 +31,19 @@ contains
         type(QNetworkAccessManager) :: manager
         type(QNetworkRequest) :: request
         type(QNetworkReply) :: reply
-        character(:),allocatable :: endpoint,chunk
+        character(:),allocatable :: chunk
         integer(int64) :: started,now,rate
         integer :: total,http_status
         logical :: finished
 
         body=''
         error=''
-        endpoint=local_endpoint()
-        if(len(endpoint)==0)then
-            error='The local provider endpoint must use HTTP on 127.0.0.1 and a valid port.'
-            return
-        end if
         if(worker_stop_requested())then
             error='The local provider request was stopped.'
             return
         end if
         manager=QNetworkAccessManager()
-        request=QNetworkRequest(endpoint//path)
+        request=QNetworkRequest(ollama_api//path)
         call request%setFollowRedirects(.false.)
         call request%setTransferTimeout(timeout_ms)
         if(len(payload)==0)then
@@ -132,7 +88,7 @@ contains
         if(len(error)==0)then
             http_status=reply%statusCode()
             if(reply%error()/=QNetworkReply_NoError.or.http_status<200.or.http_status>=300) then
-              error='The local provider could not complete the HTTP request.'
+              error='The local Ollama service could not complete the request. Check that it is running.'
             end if
         end if
         if(.not.reply%isFinished())call reply%abort()
@@ -241,7 +197,7 @@ contains
         logical :: valid
 
         models=QJsonArray()
-        call local_http_request('/api/tags','',5000,body,error)
+        call local_http_request('tags','',5000,body,error)
         if(len(error)>0)return
         response=parse_json_object(body,valid)
         valid=valid.and.response%valueType('models')==QJsonValue_Array
@@ -289,7 +245,7 @@ contains
 
         payload=QJsonObject()
         call payload%insert('model',model)
-        call local_http_request('/api/show',payload%toJson(.true.),timeout_ms,body,error)
+        call local_http_request('show',payload%toJson(.true.),timeout_ms,body,error)
         call payload%delete()
         info=parse_json_object(body,valid)
         if(len(error)==0.and..not.valid)error='The local provider returned invalid model metadata.'

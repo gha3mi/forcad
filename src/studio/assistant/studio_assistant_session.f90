@@ -139,21 +139,23 @@ contains
         type(QJsonObject) :: catalog,entry
         type(QJsonArray) :: models
         character(:), allocatable :: json,id,label
-        integer :: i
+        integer :: i,first_model
 
         json='{}'
         if(allocated(session%agent_catalog))json=session%agent_catalog
         document=QJsonDocument_fromJson(json)
         catalog=document%object()
         models=catalog%arrayValue(provider)
-        allocate(entries(0:max(1,models%size())-1))
-        if(models%size()==0)then
+        first_model=0
+        if(provider=='OpenCode CLI'.or.models%isEmpty())first_model=1
+        allocate(entries(0:first_model+models%size()-1))
+        if(first_model==1)then
             entries(0)%id=''
             entries(0)%label='Provider default'
             allocate(entries(0)%efforts(0))
         end if
-        do i=0,models%size()-1
-            entry=models%objectAt(i)
+        do i=first_model,ubound(entries,1)
+            entry=models%objectAt(i-first_model)
             id=entry%stringValue('id')
             label=entry%stringValue('label')
             if(len_trim(label)==0)then

@@ -3,7 +3,7 @@ module studio_assistant_catalog
     use qt, only: qt_string,QJsonValue,QJsonValue_Object,QProcess,QProcess_NotRunning,QProcess_NormalExit, &
         QProcessEnvironment,QProcessEnvironment_systemEnvironment, &
         QJsonObject,QJsonArray,QJsonValue_Array,QJsonValue_Bool,QJsonValue_String
-    use studio_assistant_local_http, only: assistant_environment,local_assistant_models,local_model_info, &
+    use studio_assistant_local_http, only: local_assistant_models,local_model_info, &
         local_model_efforts,local_model_metadata,has_json_string,parse_json_object,assistant_effort_label
     use studio_assistant_process, only: start_provider_process,worker_stop_requested
     use studio_presentation_text, only: studio_version
@@ -337,9 +337,9 @@ contains
         type(QProcess),intent(inout) :: process
         character(*),intent(in) :: workspace
         integer,intent(in) :: timeout_ms
-        type(QJsonArray) :: models,data,rows,modalities,details,efforts
+        type(QJsonArray) :: models,data,modalities,details,efforts
         type(QJsonObject) :: response,item,new_row,capabilities,effort
-        character(:),allocatable :: output,model,provider,text,preferred
+        character(:),allocatable :: output,model,provider,text
         integer :: i,j
         logical :: accepted
 
@@ -360,8 +360,6 @@ contains
             if(.not.models%isEmpty())call read_opencode_efforts(models,workspace)
             return
         end if
-        rows=QJsonArray()
-        preferred=assistant_environment('FORCAD_OPENCODE_MODEL')
         do i=0,data%size()-1
             item=data%objectAt(i)
             model=item%stringValue('id')
@@ -383,23 +381,12 @@ contains
                 call new_row%insert('vision',has_json_string(modalities,'image'))
                 call modalities%delete()
                 call capabilities%delete()
-                call rows%append(new_row)
-                if(provider//'/'//model==preferred.and.models%isEmpty())then
-                    call new_row%insert('id','')
-                    call new_row%insert('label','')
-                    call models%append(new_row)
-                end if
+                call models%append(new_row)
                 call new_row%delete()
             end if
             call item%delete()
         end do
         call data%delete()
-        do i=0,rows%size()-1
-            item=rows%objectAt(i)
-            call models%append(item)
-            call item%delete()
-        end do
-        call rows%delete()
     end function read_opencode_catalog
 
     function opencode_variants(item) result(entries)
@@ -620,9 +607,9 @@ contains
     end subroutine add_opencode_effort_options
 
     function read_local_catalog() result(rows)
-        type(QJsonArray) :: rows,models,unpreferred
+        type(QJsonArray) :: rows,models
         type(QJsonObject) :: row
-        character(:),allocatable :: error,preferred,model
+        character(:),allocatable :: error,model
         integer :: i
         logical :: valid
 
@@ -632,28 +619,14 @@ contains
             call models%delete()
             return
         end if
-        preferred=assistant_environment('FORCAD_OLLAMA_MODEL')
-        unpreferred=QJsonArray()
         do i=0,models%size()-1
             if(worker_stop_requested())exit
             model=models%stringAt(i)
             row=local_catalog_row(model,valid)
-            if(valid)then
-                if(model==preferred.or.model==preferred//':latest')then
-                    call rows%append(row)
-                else
-                    call unpreferred%append(row)
-                end if
-            end if
+            if(valid)call rows%append(row)
             call row%delete()
         end do
         call models%delete()
-        do i=0,unpreferred%size()-1
-            row=unpreferred%objectAt(i)
-            call rows%append(row)
-            call row%delete()
-        end do
-        call unpreferred%delete()
     end function read_local_catalog
 
     function local_catalog_row(model,valid) result(row)
@@ -665,11 +638,12 @@ contains
         integer :: i
 
         call local_model_info(model,1500,info,error)
-        if(len(error)>0)then
+        valid=len(error)==0.and.info%valueType('details')==QJsonValue_Object.and.local_model_metadata(info)
+        if(.not.valid)then
+            row=QJsonObject()
             call info%delete()
-            info=QJsonObject()
+            return
         end if
-        valid=local_model_metadata(info)
         options=local_model_efforts(info)
         efforts=QJsonArray()
         do i=0,options%size()-1

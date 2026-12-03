@@ -4,8 +4,8 @@ module studio_viewport_camera
     use studio_icons, only: line_icon,icon_camera_front,icon_camera_back,icon_camera_left,icon_camera_right, &
         icon_camera_top,icon_camera_bottom
     use studio_status_hints, only: set_status_hint
-    use studio_state, only: studio_t, dp, studio_mesh_count, mesh_layer, mesh_lattice, scene_patch_drawn, scene_mesh_drawn, &
-        viewport_fast_shaded
+    use studio_state, only: studio_t, dp, studio_mesh_count, mesh_layer, mesh_lattice, scene_patch_drawn, scene_mesh_drawn
+    use studio_commands, only: quality_fast
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_workspace_selection, only: selection_mesh_records
     use studio_scene, only: scene_yaw, scene_pitch, frame_studio_scene, studio_scene_control_position
@@ -20,6 +20,7 @@ module studio_viewport_camera
     public :: fit_viewport_bounds
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
+    public :: settle_camera_frame,camera_drag_active
     public :: viewport_thread_count
     public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
 
@@ -542,9 +543,19 @@ contains
 
         select type(s=>data)
         type is(studio_t)
-            if(s%interactive_quality)call s%surface%update()
+            call settle_camera_frame(s)
         end select
     end subroutine on_zoom_settled
+
+    subroutine settle_camera_frame(s)
+        type(studio_t),intent(inout) :: s
+
+        if(s%viewport_frame_is_preview.and..not.viewport_navigation_active(s))then
+            call s%surface%update()
+        else
+            call s%surface%QWidget%update()
+        end if
+    end subroutine settle_camera_frame
 
     subroutine set_interactive_quality(s,enabled)
         type(studio_t),intent(inout) :: s
@@ -564,9 +575,8 @@ contains
     logical function viewport_multisampling(s) result(enabled)
         type(studio_t),intent(in) :: s
 
-        enabled=.not.(s%viewport_style==viewport_fast_shaded.or.s%control_dragging.or. &
-            (s%dragging.and.s%canvas_gesture%area_count==0))
-        if(enabled.and.s%interactive_quality)enabled=.not.viewport_zoom_active(s)
+        enabled=s%viewport_quality/=quality_fast.and..not.viewport_navigation_active(s)
+        if(s%interactive_quality.and.s%control_dragging)enabled=.false.
     end function viewport_multisampling
 
     integer function viewport_thread_count() result(threads)
@@ -594,23 +604,25 @@ contains
     logical function viewport_preview_raster(s) result(preview)
         type(studio_t),intent(in) :: s
 
-        preview=s%viewport_style==viewport_fast_shaded.or.viewport_navigation_active(s)
+        preview=s%viewport_quality==quality_fast.or.viewport_navigation_active(s)
     end function viewport_preview_raster
 
     logical function viewport_navigation_active(s) result(active)
         type(studio_t),intent(in) :: s
-        integer :: pointer_button
-
-        active=s%interactive_quality.and.viewport_zoom_active(s)
-        if(s%dragging.and.s%canvas_gesture%pointer_displaced)then
-            pointer_button=s%canvas_gesture%pointer_button
-            active=active.or.any(pointer_button==[Qt_RightButton,Qt_MiddleButton])
-            if(pointer_button==Qt_LeftButton)then
-                active=active.or.(s%surface_tool==2.and.s%transform_mode==0.and..not.s%mesh_pick.and. &
-                    s%canvas_gesture%area_count==0.and..not.s%canvas_gesture%probe_dragging.and..not.s%control_dragging)
-            end if
-        end if
+        active=s%interactive_quality.and.(viewport_zoom_active(s).or.camera_drag_active(s))
     end function viewport_navigation_active
+
+    logical function camera_drag_active(s) result(active)
+        type(studio_t),intent(in) :: s
+
+        active=.false.
+        if(.not.s%dragging.or..not.s%canvas_gesture%pointer_displaced)return
+        active=any(s%canvas_gesture%pointer_button==[Qt_RightButton,Qt_MiddleButton])
+        if(s%canvas_gesture%pointer_button==Qt_LeftButton)then
+            active=s%surface_tool==2.and.s%transform_mode==0.and..not.s%mesh_pick.and. &
+                s%canvas_gesture%area_count==0.and..not.s%canvas_gesture%probe_dragging.and..not.s%control_dragging
+        end if
+    end function camera_drag_active
 
     subroutine zoom_live_viewport(s,steps,x,y)
         type(studio_t),intent(inout) :: s

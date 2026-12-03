@@ -61,12 +61,15 @@ module studio_commands
     integer, parameter, public :: fast_shaded_display_command = 183
     integer, parameter, public :: shaded_edges_display_command = 184
     integer, parameter, public :: shaded_display_command = 185
-    integer, parameter, public :: viewport_shaded=1, viewport_edges=2, viewport_wireframe=3, viewport_fast_shaded=4
-    integer, parameter, public :: viewport_style_count=viewport_fast_shaded
+    integer, parameter, public :: geometry_edges_command = 186
+    integer, parameter, public :: viewport_shaded=1, viewport_wireframe=2
+    integer, parameter, public :: viewport_style_count=viewport_wireframe
     integer, parameter, public :: viewport_style_commands(viewport_style_count)=[ &
-        shaded_display_command,shaded_edges_display_command,wireframe_display_command,fast_shaded_display_command]
+        shaded_display_command,wireframe_display_command]
     character(len=18), parameter, public :: viewport_style_names(viewport_style_count)=[character(len=18):: &
-        'Shaded','Shaded + edges','Wireframe','Fast Shaded']
+        'Shaded','Wireframe']
+    integer, parameter, public :: quality_fast=1, quality_balanced=2, quality_fine=3, quality_presentation=4
+    character(12), parameter, public :: viewport_quality_names(4)=[character(12)::'Fast','Balanced','Fine','Presentation']
     integer, parameter, public :: find_command = 190
     integer, parameter, public :: show_assistant_command = 191
     integer, parameter, public :: edit_controls_command = 192

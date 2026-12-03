@@ -2,7 +2,7 @@
 module studio_live_viewport
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_shaded,viewport_wireframe
+    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe
     use studio_commands, only: parameter_lines_layer
     use studio_selection, only: patch_edge_boundaries,selection_control
     use studio_workspace_selection, only: control_in_selection
@@ -627,9 +627,8 @@ contains
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         type(projected_patch), intent(in) :: object
-        real(dp), allocatable :: points(:,:)
         logical :: front(0:6),wireframe,guides
-        integer :: side,limit,axes(2),counts(2),edge,sides(2)
+        integer :: side,limit,axes(2),counts(2)
 
         guides=(object%selection_marked.or.object%group_member).and.s%layers(parameter_lines_layer)
         if(object%kind==1)then
@@ -654,13 +653,6 @@ contains
                 call paint_face_isocurves(painter,object%boundary(side)%points,counts,limit)
             end do
         end if
-        if(s%viewport_style/=viewport_shaded)return
-        do edge=1,edge_total(object%kind)
-            sides=patch_edge_boundaries(object%kind,edge)
-            if(.not.any(front(sides)))cycle
-            points=projected_edge(object,edge,sides)
-            call painter%drawPolyline(points(1,:),points(2,:))
-        end do
     end subroutine paint_scene_lines
 
     subroutine paint_face_isocurves(painter,points,counts,limit)

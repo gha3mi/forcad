@@ -1,5 +1,6 @@
 module studio_viewport_scene
     use studio_display_cache, only: display_grid
+    use studio_commands, only: quality_balanced,quality_fine,quality_presentation
     use studio_display_refinement, only: display_grid_current
     use studio_commands, only: parameter_lines_layer
     use studio_forcad, only: closest_point_on_patch
@@ -14,7 +15,7 @@ module studio_viewport_scene
     use studio_single_patch, only: copy_single_patch_geometry,single_patch_scene
     use studio_scene, only: get_studio_material
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, &
-        in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster
+        in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_thread_count
     use studio_viewport_mesh, only: mesh_replaces_patch_fill,mesh_covered_patches,pick_mesh_cell
     use studio_viewport_primitives, only: project_points, nearest_curve_parameter, screen_triangle, &
         screen_triangle_nearest, pick_sample_grid
@@ -68,7 +69,7 @@ contains
         integer,allocatable :: targets(:,:)
         real(dp),allocatable :: screen_spans(:)
         type(patch_display_selection),allocatable :: selection(:,:)
-        integer :: kind,variant,n,side,i
+        integer :: kind,variant,n,side,i,threads
         real(dp) :: bounds(4),span,spacing
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
@@ -78,8 +79,11 @@ contains
         if(present(display))rendering=display
         mark_selection=.true.
         if(present(highlights))mark_selection=highlights
-        light=rendering.and.(s%viewport_style==viewport_wireframe.or.viewport_preview_raster(s))
-        spacing=merge(13.0_dp,6.0_dp,light)
+        light=rendering.and.(viewport_preview_raster(s).or.(s%viewport_style==viewport_wireframe.and.s%viewport_quality<=quality_balanced))
+        spacing=6.0_dp
+        if(s%viewport_quality==quality_fine)spacing=3.0_dp
+        if(s%viewport_quality==quality_presentation)spacing=1.5_dp
+        if(light)spacing=13.0_dp
         if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
         if(present(source_selected))source_selected=selection%patch.or.selection%member
         allocate(targets(2,scene_drawn_patch_count(s)))
@@ -122,6 +126,11 @@ contains
         allocate(objects(n))
         if(n==0)return
         if((mark_selection.or.preview_active).and..not.allocated(selection))call build_patch_selection(s,selection)
+        threads=1
+        if(rendering.and..not.light.and.n>=64)threads=viewport_thread_count()
+        !$omp parallel do if(threads>1) num_threads(threads) schedule(guided) &
+        !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,rendering,preview_active,spacing) &
+        !$omp private(kind,variant,side,moving,refined)
         do i=1,n
             kind=targets(1,i)
             variant=targets(2,i)
@@ -148,7 +157,7 @@ contains
                     object%feature_number=s%viewport_feature(4)
                 end if
                 moving=preview_active.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member))
-                refined=.not.light.and.display_grid_current(s,kind,variant)
+                refined=rendering.and..not.light.and.display_grid_current(s,kind,variant)
                 if(refined.and.kind<3)then
                     object%counts=display%entries(variant)%counts
                     object%points=project_points(s,camera,display%entries(variant)%grids(1)%points,moving)
@@ -170,6 +179,7 @@ contains
                 end do
             end associate
         end do
+        !$omp end parallel do
     end subroutine project_scene
 
     subroutine build_patch_selection(s,selection)
@@ -1491,11 +1501,6 @@ contains
             if (.not.has_slice(s,counts)) return
             if (.not.show_volume_slice(s)) return
             projected=project_points(s,camera,s%live_slice)
-        else if(display_grid_current(s,dimension,s%live_scene%variant))then
-            associate(entry=>s%display_cache%ranks(dimension)%entries(s%live_scene%variant))
-                counts=entry%counts
-                projected=project_points(s,camera,entry%grids(1)%points)
-            end associate
         else
             projected=project_points(s,camera,s%live_scene%points)
         end if

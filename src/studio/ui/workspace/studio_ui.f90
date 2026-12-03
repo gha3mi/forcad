@@ -5,7 +5,7 @@ module studio_ui
     use studio_project_widgets, only: build_project_home, edit_project_units
     use studio_theme, only: studio_style_sheet, studio_tooltip, studio_command_tooltip
     use studio_status_hints, only: set_status_hint,watch_status_hint
-    use studio_ribbon, only: build_ribbon, &
+    use studio_ribbon, only: build_ribbon, set_viewport_quality, sync_quality_controls, &
         parameter_directions,camera_commands,camera_names
     use, intrinsic :: iso_c_binding, only: c_associated
     use, intrinsic :: iso_fortran_env, only: int64
@@ -61,8 +61,8 @@ module studio_ui
     use studio_command_finder, only: find_studio_command
     use studio_measure_dialog, only: show_geometry_measure
     use studio_commands, only: measure_geometry_command, extract_section_command, extract_face_command, &
-        viewport_edges,viewport_wireframe,viewport_style_commands,viewport_style_names, &
-        shaded_display_command,shaded_edges_display_command,fast_shaded_display_command,control_structure_command
+        geometry_edges_command,viewport_wireframe,viewport_style_names, &
+        shaded_display_command,shaded_edges_display_command,fast_shaded_display_command,quality_fast,viewport_shaded,control_structure_command
     use studio_state, only: mesh_presentation_names
     use studio_commands, only: parameter_lines_layer, viewport_layer_count, default_viewport_layers, display_layer_presets
     use studio_commands, only: close_panel_command_base, toggle_panel_command_base, workspace_panels, shaded_layer_command, wireframe_layer_command, control_net_layer_command, &

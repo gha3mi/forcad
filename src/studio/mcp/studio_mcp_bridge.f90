@@ -447,7 +447,7 @@ contains
                  'camera.left','camera.right','camera.top','camera.bottom','camera.zoom-in','camera.zoom-out', &
                  'layout.toggle-focus','layout.canvas','layout.restore','layout.scene','layout.domain','layout.basis','layout.inspector', &
                  'patch.inspect','scene.reveal','scene.expand','scene.collapse','scene.exit-isolation','selection.clear', &
-                 'display.shaded-faces','display.shaded-edges','display.fast-shaded','display.wireframe', &
+                 'display.edges','display.shaded-faces','display.shaded-edges','display.fast-shaded','display.wireframe', &
                  'display.clean','display.structure','display.shaded','display.wire-layer','display.control-net', &
                  'display.control-points','display.parameter-lines','display.ground-grid','display.isolate','display.physical-knots','display.interactive', &
                  'view.select','view.box','view.lasso','view.orbit','view.move-gizmo','view.rotate-gizmo','view.scale-gizmo', &

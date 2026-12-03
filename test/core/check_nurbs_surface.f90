@@ -23024,6 +23024,62 @@ contains
     end subroutine forcad_nurbs_surface_0292
 
 
+    subroutine forcad_nurbs_surface_0293(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_surface) :: surface, unset
+        real(rk), parameter :: knots(9)=[0.0_rk,0.0_rk,0.0_rk,0.5_rk,0.5_rk,0.5_rk,1.0_rk,1.0_rk,1.0_rk]
+        real(rk), parameter :: u(6)=[1.0_rk,0.5_rk,0.0_rk,0.5_rk,1.25_rk,0.125_rk], v(3)=[0.75_rk,0.0_rk,1.0_rk]
+        real(rk) :: controls(12,3), weights(12), nan
+        real(rk), allocatable :: parameters(:,:), expected(:,:), actual(:,:)
+        integer :: i, model, trace
+        logical :: correct
+
+        do i=1,12
+            controls(i,:)=[real(i,rk),real(mod(i,3),rk),real(i*i,rk)]
+            weights(i)=0.5_rk+real(mod(i,4),rk)
+        end do
+        call ndgrid(u,v,parameters)
+        do model=1,2
+            call surface%set(knot1=knots,knot2=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=[2,1],Xc=controls, &
+                wrap_parameters=[.true.,.false.])
+            if (model==2) call surface%modify_Wc(weights)
+            correct=surface%err%ok .and. (surface%is_rational().eqv.(model==2))
+            do trace=-1,1
+                expected=surface%cmp_Xg(parameters,side=[trace,0])
+                actual=surface%cmp_Xg(Xt1=u,Xt2=v,side=[trace,0])
+                if (any(shape(actual)/=[size(u)*size(v),3]) .or. any(shape(actual)/=shape(expected))) then
+                    correct=.false.
+                else
+                    correct=correct .and. all(abs(actual-expected)<=epsilon(1.0_rk)*max(1.0_rk,abs(expected)))
+                end if
+            end do
+            if (model==1) then
+                call ut%test(ti)%check(name="polynomial surface grid matches paired evaluation and knot traces", &
+                    res=correct,expected=.true.,group="forcad_nurbs_surface")
+            else
+                call ut%test(ti)%check(name="rational surface grid matches paired evaluation and knot traces", &
+                    res=correct,expected=.true.,group="forcad_nurbs_surface")
+            end if
+            ti=ti+1
+        end do
+        nan=ieee_value(0.0_rk,ieee_quiet_nan)
+        actual=surface%cmp_Xg(u(:0),v)
+        correct=all(shape(actual)==[0,3])
+        actual=surface%cmp_Xg(u,v(:0))
+        correct=correct .and. all(shape(actual)==[0,3])
+        actual=surface%cmp_Xg(u,[nan])
+        correct=correct .and. all(shape(actual)==0)
+        actual=surface%cmp_Xg(u,v,side=[2,0])
+        correct=correct .and. all(shape(actual)==0)
+        actual=unset%cmp_Xg(u,v)
+        correct=correct .and. all(shape(actual)==0)
+        call ut%test(ti)%check(name="surface grid preserves empty dimensions and rejects invalid input", &
+            res=correct,expected=.true.,group="forcad_nurbs_surface")
+        ti=ti+1
+    end subroutine forcad_nurbs_surface_0293
+
+
     subroutine run_nurbs_surface_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -23315,6 +23371,7 @@ contains
         call forcad_nurbs_surface_0290(ut, ti)
         call forcad_nurbs_surface_0291(ut, ti)
         call forcad_nurbs_surface_0292(ut, ti)
+        call forcad_nurbs_surface_0293(ut, ti)
 
 
 

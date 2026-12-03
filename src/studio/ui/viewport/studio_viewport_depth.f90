@@ -25,6 +25,7 @@ module studio_viewport_depth
         procedure :: triangle
         procedure :: flat_quad
         procedure :: line
+        procedure :: polyline
         procedure :: grid_edges
         procedure :: paint
         procedure :: depth_at
@@ -265,7 +266,8 @@ contains
         end do
     end subroutine triangle_scanline
 
-    subroutine line(self,first,last,rgb,opacity,width,bias)
+    subroutine line(self,first,last,rgb,opacity,width,bias,rows)
+        integer,optional,intent(in) :: rows(2)
         class(viewport_depth_t),intent(inout) :: self
         real(dp),intent(in) :: first(3),last(3),rgb(3),width
         integer,intent(in) :: opacity
@@ -280,10 +282,31 @@ contains
         if(present(bias))depth_offset=bias
         if(.not.ieee_is_finite(depth_offset))return
         call raster_line(self,first,last,alpha,fragment_color(rgb,alpha),stroke_radius(self,width),depth_offset, &
-            alpha==255.and..not.present(bias))
+            alpha==255.and..not.present(bias),rows)
     end subroutine line
 
-    subroutine grid_edges(self,points,edges,strides,rgb,opacities,width,bias)
+    subroutine polyline(self,points,rgb,opacity,width,bias,rows)
+        class(viewport_depth_t),intent(inout) :: self
+        real(dp),intent(in) :: points(:,:),rgb(3),width,bias
+        integer,intent(in) :: opacity
+        integer,optional,intent(in) :: rows(2)
+        integer(c_int32_t) :: fragment
+        integer :: alpha,node
+        real(dp) :: radius
+
+        alpha=min(opacity,255)
+        if(.not.self%ready().or.alpha<=0.or.width<=0.0_dp.or.size(points,2)==0)return
+        if(.not.ieee_is_finite(width).or..not.ieee_is_finite(bias).or..not.all(ieee_is_finite(rgb)))return
+        fragment=fragment_color(rgb,alpha)
+        radius=stroke_radius(self,width)
+        if(size(points,2)==1)call raster_line(self,points(:,1),points(:,1),alpha,fragment,radius,bias,.false.,rows)
+        do node=1,size(points,2)-1
+            call raster_line(self,points(:,node),points(:,node+1),alpha,fragment,radius,bias,.false.,rows)
+        end do
+    end subroutine polyline
+
+    subroutine grid_edges(self,points,edges,strides,rgb,opacities,width,bias,rows)
+        integer,optional,intent(in) :: rows(2)
         class(viewport_depth_t),intent(inout) :: self
         real(dp),contiguous,intent(in) :: points(:,:)
         real(dp),intent(in) :: rgb(3),width,bias
@@ -304,7 +327,7 @@ contains
                 weight=int(edges(axis,node))
                 if(weight==0)cycle
                 call raster_line(self,points(:,node),points(:,node+strides(axis)), &
-                    opacities(weight),fragments(weight),radius,bias,.false.)
+                    opacities(weight),fragments(weight),radius,bias,.false.,rows)
             end do
         end do
     end subroutine grid_edges
@@ -317,7 +340,8 @@ contains
         if(self%pixel_step>1)radius=max(0.5_dp,radius/self%pixel_step)
     end function stroke_radius
 
-    subroutine raster_line(self,first,last,alpha,fragment,radius,depth_offset,store_depth)
+    subroutine raster_line(self,first,last,alpha,fragment,radius,depth_offset,store_depth,rows)
+        integer,optional,intent(in) :: rows(2)
         class(viewport_depth_t),intent(inout) :: self
         real(dp),intent(in) :: first(3),last(3),radius,depth_offset
         integer,intent(in) :: alpha
@@ -347,6 +371,11 @@ contains
         call line_sample_span(min(start(2),finish(2))-radius,max(start(2),finish(2))+radius, &
             first_sample,last_sample,self%extent(2),margin(2),full_detail,lo,hi)
 
+        if(present(rows))then
+            lo=max(lo,rows(1))
+            hi=min(hi,rows(2))
+        end if
+        if(lo>hi)return
         short_segment=full_detail.and.maxval(abs(delta))<=2.0_dp
         if(short_segment)then
             call line_sample_span(min(start(1),finish(1))-radius,max(start(1),finish(1))+radius, &
@@ -368,8 +397,10 @@ contains
                 call line_sample_span(lower_x,upper_x,first_sample,last_sample,self%extent(1),margin(1),full_detail,row_lo,row_hi)
             end if
             if(row_lo>row_hi)cycle
-            self%first=min(self%first,[row_lo,y])
-            self%last=max(self%last,[row_hi,y])
+            if(.not.present(rows))then
+                self%first=min(self%first,[row_lo,y])
+                self%last=max(self%last,[row_hi,y])
+            end if
             do x=row_lo,row_hi
                 do sample=1,self%samples
                     v=[real(x-1,dp),real(y-1,dp)]+self%offsets(:,sample)-start

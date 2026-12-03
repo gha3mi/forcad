@@ -8,7 +8,7 @@ module studio_canvas_input
     use studio_domain_projection, only: volume_domain_projection, parameter_track, domain_axis_track, live_volume_projection, &
         ruler_at, volume_probe_at, planar_probe_at, track_coordinates, cube_pitch, min_ruler_length, domain_ruler_gap
     use studio_viewport_camera, only: zoom_live_viewport,reset_live_viewport_zoom,orbit_live_viewport,viewport_zoom_active, &
-        frame_workspace_scene, workspace_view_hit, workspace_view_bounds, set_viewport_orientation
+        settle_camera_frame, camera_drag_active, frame_workspace_scene, workspace_view_hit, workspace_view_bounds, set_viewport_orientation
     use studio_viewport_scene, only: pick_live_viewport, begin_live_control_drag, update_live_control_drag, pick_scene_patch, &
         pick_automatic, pick_control_points, pick_selected_control, viewport_patch_target, multipatch_control_scope, &
         pick_shared_control, viewport_control_position
@@ -347,7 +347,7 @@ contains
         class(*), intent(inout), optional :: data
         integer :: point,kind,variant,element,number,mesh,part,cell,face,mode
         real(dp) :: position(3),linear(3,3),pivot(3),origin(3)
-        logical :: changed
+        logical :: changed,camera_drag
         type(selection_target_t) :: item
         select type(s=>data)
         type is(studio_t)
@@ -357,12 +357,17 @@ contains
                 return
             end if
             if(.not.s%dragging.or.event%button()/=s%canvas_gesture%pointer_button)return
+            camera_drag=camera_drag_active(s)
             s%canvas_gesture%pointer_button=Qt_NoButton
             s%canvas_gesture%middle_orbit=.false.
             s%dragging=.false.
             call s%status%setActivity('')
             if(s%canvas_gesture%area_count>0)then
                 if(finish_area_drag(s,event))return
+            end if
+            if(camera_drag)then
+                call settle_camera_frame(s)
+                return
             end if
             call s%surface%update()
             if(transform_dragging(s))then

@@ -47,8 +47,10 @@ contains
         end if
         call local_assistant_models(models,error)
         if(len(error)>0)then
-            error='Could not load Ollama models from the local service. Check that it is running.'
-        else if(len(model)==0)then
+            call models%delete()
+            return
+        end if
+        if(len(model)==0)then
             if(.not.models%isEmpty())local%model=models%stringAt(0)
         else if(has_json_string(models,model))then
             local%model=model
@@ -56,7 +58,6 @@ contains
             local%model=model//':latest'
         end if
         call models%delete()
-        if(len(error)>0)return
         if(len(local%model)==0)then
             error='The selected Ollama model is unavailable. Refresh the model list.'
             return
@@ -222,7 +223,7 @@ contains
             turn%done=.false.
             turn%incomplete=.false.
             turn%events=>events
-            call local_http_request('/api/chat',payload,180000,body,error,consume_turn_chunk,turn)
+            call local_http_request('chat',payload,180000,body,error,consume_turn_chunk,turn)
             if(len(error)==0.and.len_trim(turn%pending)>0)then
                 if(.not.consume_turn_frame(turn,turn%pending))turn%incomplete=.true.
             end if

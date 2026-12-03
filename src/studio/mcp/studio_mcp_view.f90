@@ -4,6 +4,8 @@ module studio_mcp_view
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
+    use studio_ribbon, only: set_viewport_quality
+    use studio_commands, only: fast_shaded_display_command,shaded_edges_display_command,geometry_edges_command
     use studio_assistant, only: studio_assistant_is_visible
     use studio_inspector, only: update_inspector_section
     use studio_canvas_input, only: min_domain_zoom,max_domain_zoom,domain_pitch_limit
@@ -43,8 +45,10 @@ module studio_mcp_view
     integer, parameter :: panel_ids(*)=[1,8,5,6]
     character(15), parameter :: inspector_names(*)=[character(15)::'selection_probe','diagnostics']
     character(15), parameter :: display_names(*)=[character(15)::'shaded','wireframe','control_net','control_points', &
-        'parameter_lines','knot_boundaries','ground_grid','interactive','mesh_shading','mesh_only','mesh_picking']
-    character(12), parameter :: display_styles(*)=[character(12)::'shaded','shaded_edges','wireframe','fast_shaded']
+        'parameter_lines','knot_boundaries','ground_grid','interactive','mesh_shading','mesh_only','mesh_picking','edges']
+    character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges','fast_shaded']
+    integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command,fast_shaded_display_command]
+    character(12), parameter :: quality_keys(*)=[character(12)::'fast','balanced','fine','presentation']
     character(4), parameter :: section_axes(0:3)=[character(4)::'off','X','Y','Z']
     character(6), parameter :: viewport_tools(*)=[character(6)::'select','orbit']
     character(5), parameter :: selection_tools(area_click:area_lasso)=[character(5)::'click','box','lasso']
@@ -56,7 +60,7 @@ module studio_mcp_view
     integer, parameter :: pick_commands(*)=[pick_mode_base,pick_mode_base+1,pick_mode_base+2,pick_mode_base+3, &
         pick_controls_command,pick_multipatch_command]
     integer, parameter :: snap_commands(*)=[snap_off_command,snap_vertex_command,snap_closest_command]
-    integer, parameter :: display_mesh_shading=9,display_mesh_only=10,display_mesh_picking=11
+    integer, parameter :: display_mesh_shading=9,display_mesh_only=10,display_mesh_picking=11,display_edges=12
     character(16), parameter :: domain_names(*)=[character(16)::'grid','knots','elements','basis_support','selected_element']
     character(10), parameter :: basis_names(*)=[character(10)::'derivative','legend','probe']
     character(12), parameter :: scene_filters(*)=[character(12)::'all','geometry','multipatches','meshes','hidden', &
@@ -443,23 +447,24 @@ contains
             basis(size(basis_names)), inspector(size(inspector_names))
         type(QTabWidget) :: tabs
         logical :: canvas, show_panels, mesh_only
-        integer :: i, tab, filter, axis, style, viewport, selection, pick, snap, parameter_tool
+        integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool
         character(:),allocatable :: option
 
         error='Open a ForCAD Studio project before changing its workspace.'
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
-            'display_style|viewport_tool|selection_tool|pick_mode|snap|domain_tool|').or.args%isEmpty())return
+            'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|domain_tool|').or.args%isEmpty())return
 
         style=workspace_choice(args,'display_style',display_styles)
+        quality=workspace_choice(args,'viewport_quality',quality_keys)
         viewport=workspace_choice(args,'viewport_tool',viewport_tools)
         selection=workspace_choice(args,'selection_tool',selection_tools)
         pick=workspace_choice(args,'pick_mode',pick_modes)
         snap=workspace_choice(args,'snap',snap_modes)
         parameter_tool=workspace_choice(args,'domain_tool',domain_tools)
         error='Choose display, viewport, selection, pick, snap and domain options from the values in the tool description.'
-        if(min(style,viewport,selection,pick,snap,parameter_tool)<0)return
+        if(min(style,quality,viewport,selection,pick,snap,parameter_tool)<0)return
         error='Use Select mode for box or lasso selection.'
         if(viewport==2.and.selection>1)return
 
@@ -551,7 +556,9 @@ contains
             end if
         end if
         if(axis>0.and.axis/=s%knot_axis)call invoke_command(s,knots_u_command+axis-1)
-        if(style>0.and.style/=s%viewport_style)call invoke_command(s,viewport_style_commands(style))
+        if(style>0.and.style/=s%viewport_style)call invoke_command(s,display_commands(style))
+        if(needs_toggle(display(display_edges),s%geometry_edges))call invoke_command(s,geometry_edges_command)
+        if(quality>0)call set_viewport_quality(s,quality)
         if(needs_toggle(display(display_mesh_only),s%mesh_only))call invoke_command(s,mesh_only_command)
         if(pick>0)then
             if(pick-1/=s%feature_pick_mode.or.s%mesh_pick.or.s%surface_tool/=1)call invoke_command(s,pick_commands(pick))
@@ -687,6 +694,7 @@ contains
             if(tab>0)call workspace%insert('tab',trim(tab_names(tab)))
         end if
         call workspace%insert('canvas_only',s%canvas_only)
+        call workspace%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
         call workspace%insert('display_style',trim(display_styles(s%viewport_style)))
         call workspace%insert('viewport_tool',trim(viewport_tools(s%surface_tool)))
         call workspace%insert('selection_tool',trim(selection_tools(s%area_selection_tool)))
@@ -706,7 +714,7 @@ contains
         call insert_workspace_toggles(workspace,'inspector',inspector_names, &
             [(s%inspector%headers(i)%isChecked(),i=1,size(inspector_names))])
         call insert_workspace_toggles(workspace,'display',display_names, &
-            [s%layers,s%physical_knots,s%world_grid,s%interactive_quality,s%mesh_shaded,s%mesh_only,s%mesh_pick])
+            [s%layers,s%physical_knots,s%world_grid,s%interactive_quality,s%mesh_shaded,s%mesh_only,s%mesh_pick,s%geometry_edges])
         call insert_workspace_toggles(workspace,'domain',domain_names,s%domain_layers)
         call insert_workspace_toggles(workspace,'basis',basis_names,[s%basis_derivative,s%basis_legend,s%basis_probe_guide])
         call result%insert('workspace',workspace)
@@ -739,7 +747,9 @@ contains
         call view%insert('yaw_degrees',modulo((live_yaw_offset+s%yaw)/radians_per_degree,360.0_dp))
         call view%insert('pitch_degrees',(live_pitch_offset+s%pitch)/radians_per_degree)
         call view%insert('zoom',s%zoom)
+        call view%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
         call view%insert('interactive_quality',s%interactive_quality)
+        call view%insert('geometry_edges',s%geometry_edges)
         call view%insert('display_style',trim(viewport_style_names(s%viewport_style)))
         call view%insert('pan_x',s%pan_x)
         call view%insert('pan_y',s%pan_y)

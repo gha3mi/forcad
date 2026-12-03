@@ -32,7 +32,7 @@ module studio_command_finder
         show_knots_command, show_basis_command, show_inspector_command, toggle_patch_inspection_command, &
         select_curve_command, select_surface_command, select_volume_command, clean_display_command, &
         control_structure_command, wireframe_display_command, fast_shaded_display_command, &
-        shaded_edges_display_command, shaded_display_command, rotate_geometry_command, scale_geometry_command, &
+        geometry_edges_command, shaded_display_command, rotate_geometry_command, scale_geometry_command, &
         revolve_command, sweep_command, loft_command, measure_geometry_command, project_folder_command, &
         open_mesh_dialog_command, fit_around_panels_command, domain_details_command, &
         scene_reveal_command, scene_exit_isolation_command, scene_select_mesh_source_command, &
@@ -156,11 +156,11 @@ module studio_command_finder
         command_entry(reset_probe_command,'Reset probe','parameter coordinates selection'), &
         command_entry(parameter_grid_command,'Toggle parameter grid','domain overlay'), &
         command_entry(basis_support_command,'Toggle basis support','domain overlay'), &
-        command_entry(interactive_quality_command,'Interactive Quality','viewport display antialiasing zoom performance'), &
+        command_entry(interactive_quality_command,'Fast navigation','viewport display antialiasing zoom performance'), &
         command_entry(clean_display_command,'Clean preview','display preset shaded'), &
         command_entry(control_structure_command,'Control structure','display preset net lattice polygon'), &
         command_entry(shaded_display_command,'Shaded','display geometry faces'), &
-        command_entry(shaded_edges_display_command,'Shaded with Edges','display geometry faces full quality'), &
+        command_entry(geometry_edges_command,'Edges','show hide boundary outlines on shaded geometry'), &
         command_entry(fast_shaded_display_command,'Fast Shaded','viewport display performance zoom'), &
         command_entry(wireframe_display_command,'Wireframe','display geometry mesh edges'), &
         command_entry(basis_u_command,'Basis in U','function chart plot'), &

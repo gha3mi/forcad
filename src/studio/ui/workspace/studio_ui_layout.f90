@@ -867,6 +867,7 @@ contains
             call styles%addAction(s%widgets%viewport_style_actions(i))
             call menu%addAction(s%widgets%viewport_style_actions(i))
         end do
+        call menu%addAction(s%widgets%geometry_edges_action)
         call sync_viewport_style(s)
         call viewer_menu_heading(menu,'Presets',separator=.true.)
         do i=1,size(s%viewport_presets)
@@ -888,6 +889,8 @@ contains
 
         if(s%viewport_display%isNull())return
         style=s%viewport_style
+        call s%widgets%geometry_edges_action%setChecked(s%geometry_edges.or.style==viewport_wireframe)
+        call s%widgets%geometry_edges_action%setEnabled(style==viewport_shaded)
         if(style==s%widgets%displayed_viewport_style)return
         s%widgets%displayed_viewport_style=style
         do i=1,size(s%widgets%viewport_style_actions)
@@ -1273,7 +1276,7 @@ contains
         integer, intent(in) :: lower,upper
 
         call slider%setObjectName(name)
-        call slider%setProperty('meshScrubber',.true.)
+        call slider%setProperty('viewportSlider',.true.)
         call slider%setAccessibleName(label)
         call set_status_hint(slider,label//' · Drag or use the arrow keys')
         call slider%setMinimumSize(48,24)
@@ -1841,7 +1844,7 @@ contains
         integer::i,preset
         was_updating=s%updating; s%updating=.true.
         preset=0
-        if(s%viewport_style==viewport_edges)preset=display_style(s%layers)
+        if(s%viewport_style==viewport_shaded.and.s%geometry_edges)preset=display_style(s%layers)
         call sync_viewport_style(s)
         call s%probe_u%setValue(s%u); call s%probe_v%setValue(s%v); call s%probe_w%setValue(s%w)
         do i=1,size(s%viewport_layers)
@@ -1861,7 +1864,7 @@ contains
         call s%basis_options(1)%setChecked(s%basis_legend)
         call s%basis_options(2)%setChecked(s%basis_probe_guide)
         call s%viewport_grid%setChecked(s%world_grid)
-        call s%widgets%ribbon%interactive_quality_action%setChecked(s%interactive_quality)
+        call sync_quality_controls(s)
         call sync_transform_controls(s)
         call s%toolbar_actions(11)%setChecked(s%layers(1))
         call s%toolbar_actions(12)%setChecked(s%layers(2))

@@ -27,6 +27,7 @@ module studio_assistant
     use studio_mcp_bridge, only: start_studio_mcp, stop_studio_mcp, pending_studio_mcp_approval, decide_studio_mcp_approval, &
         rebind_assistant_mcp_project
     use studio_assistant_draft_context, only: capture_assistant_selection
+    use studio_display_refinement, only: watch_panel_scroll
     use studio_live_viewport, only: save_viewport_image
     use studio_diagnostics, only: studio_diagnostic_summary
     use studio_assistant_actions, only: deformation_action_label
@@ -362,6 +363,8 @@ contains
         character(:),allocatable :: prefix
         integer :: i
         call build_assistant_panel(s%surface,s%assistant_overlay,assistant%panel,dock_host,content)
+        call watch_panel_scroll(s,assistant%panel%transcript)
+        call watch_panel_scroll(s,assistant%panel%prompt)
         call register_status_window(s%window,assistant%panel%dock)
         assistant%selected_model=''
         call assistant%conversation%clear()

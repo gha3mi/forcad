@@ -28,7 +28,7 @@ module studio_icons
     integer, parameter, public :: icon_fullscreen=138
     integer, parameter, public :: icon_face_grid=141, icon_isolate=142, icon_paste=143
     integer, parameter, public :: icon_free_form_deformation=144
-    integer, parameter, public :: viewport_style_icons(*)=[8,icon_bounding_edge,21,icon_fast_shaded]
+    integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
     character(*), parameter :: paper='#e1edf9', quiet='#9caec1', dark='#152232'

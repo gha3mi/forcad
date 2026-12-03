@@ -1,7 +1,7 @@
 module studio_ribbon
     use studio_status_hints, only: set_status_hint, set_tab_status_hint, watch_status_hint, register_status_menu
     use qt, only: QAction,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget, &
-        QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
+        QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,QSlider,QCheckBox,Qt_Horizontal,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
         QToolButton_InstantPopup,Qt_AlignCenter,Qt_AlignTop,Qt_AlignRight,Qt_AlignVCenter, &
         Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon, &
         Qt_ToolButtonTextUnderIcon
@@ -10,10 +10,10 @@ module studio_ribbon
     use studio_workspace_widgets, only: studio_ribbon_controls
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
         icon_measure,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
-        icon_free_form_deformation,icon_bounding_vertex,viewport_style_icons, &
+        icon_free_form_deformation,icon_bounding_vertex,icon_bounding_edge,viewport_style_icons, &
         icon_degree_elevate,icon_degree_reduce,icon_extract_section,icon_extract_face,icon_generate_mesh, &
         icon_camera_front,icon_camera_top,icon_refresh,icon_maximize
-    use studio_viewport_camera, only: camera_names,camera_icons
+    use studio_viewport_camera, only: camera_names,camera_icons,set_interactive_quality
     use studio_forcad, only: primitive_names,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,cylinder_shape,box_shape,tube_shape
     use studio_commands, only: measure_geometry_command, toggle_panel_command_base, new_project_command,undo_patch_command,redo_patch_command,edit_controls_command,translate_geometry_command, &
         transform_command,toggle_assistant_command,home_command,open_project_command,save_project_command,save_as_command, &
@@ -24,9 +24,9 @@ module studio_ribbon
         reduce_degree_command,open_mesh_dialog_command,mesh_edges_command, &
         mesh_pick_command,mesh_shaded_command,mesh_only_command,export_mesh_command,fit_scene_command,fit_selection_command, &
         fit_around_panels_command,color_command,translucent_command,toggle_patch_visibility_command,restore_layout_command,clean_display_command, &
-        viewport_layer_base,viewport_layer_count,parameter_lines_layer,world_grid_command,interactive_quality_command, &
-        viewport_style_count,viewport_style_commands,viewport_style_names,viewport_shaded,viewport_edges,viewport_wireframe, &
-        viewport_fast_shaded, &
+        viewport_layer_base,viewport_layer_count,parameter_lines_layer,world_grid_command, &
+        viewport_style_count,viewport_style_commands,viewport_style_names,viewport_shaded,geometry_edges_command,viewport_wireframe, &
+        viewport_quality_names,quality_fast,quality_presentation, &
         physical_knots_command,canvas_command,refine_command,split_patch_command,extract_patch_command,reverse_patch_command, &
         extract_section_command,extract_face_command, &
         new_multipatch_command,edit_multipatch_command,validate_multipatch_command,remove_multipatch_command, &
@@ -43,7 +43,7 @@ module studio_ribbon
     implicit none(type, external)
     private
 
-    public :: studio_ribbon_controls, build_ribbon
+    public :: studio_ribbon_controls, build_ribbon, set_viewport_quality, sync_quality_controls
     public :: parameter_directions, camera_commands, camera_names
 
     integer, parameter :: ribbon_tile_height=52, ribbon_stacked_height=24
@@ -454,7 +454,7 @@ contains
             type(QVBoxLayout)::column
             type(QWidget)::group,page
             type(QAction)::action
-            type(QToolButton)::shaded_button,guide_button
+            type(QToolButton)::guide_button
             integer::i,panel
             integer,parameter::panel_ids(4)=[1,8,5,6],panel_icons(4)=[2,40,63,23]
             character(len=20),parameter::panel_names(4)=[character(len=20)::'Scene','Inspector','Parameter Space','Basis Plot']
@@ -471,7 +471,7 @@ contains
                 'studioViewCleanPresetButton','studioViewStructurePresetButton']
             integer,parameter::preset_icons(*)=[8,22]
             character(len=28),parameter::style_action_names(viewport_style_count)=[character(len=28):: &
-                'studioViewportShaded','studioViewportShadedEdges','studioViewportWireframe','studioViewportFastShaded']
+                'studioViewportShaded','studioViewportWireframe']
 
             do i=1,size(s%viewport_layers)
                 call make_command(s%surface,trim(layer_labels(i)),'',s,viewport_layer_base+i-1,layer_icons(i),s%viewport_layers(i))
@@ -482,6 +482,32 @@ contains
             call groups%setSpacing(compact_group_spacing)
             page=tabs%widget(tabs%count()-1)
             call page%setProperty('compactCommandRibbon',.true.)
+            call ribbon_group(groups,'Display',group,row)
+            associate(styles=>s%widgets%viewport_style_actions)
+                do i=viewport_shaded,viewport_style_count
+                    call make_command(s%surface,trim(viewport_style_names(i)),'',s,viewport_style_commands(i),viewport_style_icons(i),styles(i))
+                    call styles(i)%setCheckable(.true.)
+                    call styles(i)%setObjectName(trim(style_action_names(i)))
+                end do
+                call ribbon_column(row,column)
+                call ribbon_action(row,group,styles(viewport_shaded),'studioShadedFacesButton',column=column)
+                call ribbon_action(row,group,styles(viewport_wireframe),'studioWireframeButton',column=column)
+                call ribbon_column(row,column)
+                call make_command(s%surface,'Edges','',s,geometry_edges_command,icon_bounding_edge,s%widgets%geometry_edges_action)
+                call s%widgets%geometry_edges_action%setCheckable(.true.)
+                call s%widgets%geometry_edges_action%setObjectName('studioViewportEdges')
+                call ribbon_action(row,group,s%widgets%geometry_edges_action,'studioEdgesButton',column=column)
+            end associate
+            call ribbon_column(row,column)
+            do i=1,size(presets)
+                call make_command(s%surface,trim(presets(i)),'',s,clean_display_command+i-1,preset_icons(i),s%viewport_presets(i))
+                call s%viewport_presets(i)%setCheckable(.true.)
+                call compact_icon_action(row,group,s%viewport_presets(i),trim(preset_buttons(i)),column)
+            end do
+
+            call ribbon_group(groups,'Viewport quality',group,row)
+            call build_quality_controls(s,group,row)
+
             call ribbon_group(groups,'Camera',group,row)
             call ribbon_column(row,column)
             call ribbon_action(row,group,s%toolbar_actions(7),'studioOrbitToolButton',column=column)
@@ -505,35 +531,6 @@ contains
                 call action%setCheckable(.true.)
                 s%widgets%camera_view_actions(i)=action
                 call compact_icon_action(row,group,action,trim(camera_buttons(i)),column)
-                if(i==1)then
-                    call make_command(s%surface,'Interactive Quality','',s,interactive_quality_command,33,controls%interactive_quality_action)
-                    call controls%interactive_quality_action%setCheckable(.true.)
-                    call controls%interactive_quality_action%setChecked(s%interactive_quality)
-                    call compact_icon_action(row,group,controls%interactive_quality_action,'studioInteractiveQualityButton',column)
-                end if
-            end do
-
-            call ribbon_group(groups,'Display',group,row)
-            associate(styles=>s%widgets%viewport_style_actions)
-                do i=viewport_shaded,viewport_fast_shaded
-                    call make_command(s%surface,trim(viewport_style_names(i)),'',s,viewport_style_commands(i),viewport_style_icons(i),styles(i))
-                    call styles(i)%setCheckable(.true.)
-                    call styles(i)%setObjectName(trim(style_action_names(i)))
-                end do
-                call ribbon_column(row,column)
-                call ribbon_action(row,group,styles(viewport_shaded),'studioShadedFacesButton',tile=shaded_button,column=column)
-                call shaded_button%setMinimumWidth(82)
-                call ribbon_action(row,group,styles(viewport_edges),'studioShadedButton',tile=shaded_button,column=column)
-                call shaded_button%setMinimumWidth(82)
-                call ribbon_column(row,column)
-                call ribbon_action(row,group,styles(viewport_fast_shaded),'studioFastShadedButton',column=column)
-                call ribbon_action(row,group,styles(viewport_wireframe),'studioWireframeButton',column=column)
-            end associate
-            call ribbon_column(row,column)
-            do i=1,size(presets)
-                call make_command(s%surface,trim(presets(i)),'',s,clean_display_command+i-1,preset_icons(i),s%viewport_presets(i))
-                call s%viewport_presets(i)%setCheckable(.true.)
-                call compact_icon_action(row,group,s%viewport_presets(i),trim(preset_buttons(i)),column)
             end do
 
             call ribbon_group(groups,'Guides',group,row)
@@ -631,6 +628,89 @@ contains
         end subroutine build_multipatch_ribbon
 
     end subroutine build_ribbon
+
+    subroutine build_quality_controls(s,group,row)
+        type(studio_t),intent(inout),target :: s
+        type(QWidget),intent(in) :: group
+        type(QHBoxLayout),intent(inout) :: row
+        type(QHBoxLayout) :: levels
+        type(QVBoxLayout) :: column
+
+        call ribbon_column(row,column)
+        call column%setSpacing(1)
+        levels=QHBoxLayout()
+        call levels%setSpacing(6)
+        call column%addLayout(levels)
+        associate(controls=>s%widgets%ribbon)
+            controls%quality_slider=QSlider(Qt_Horizontal,group)
+            call controls%quality_slider%setObjectName('studioViewportQuality')
+            call controls%quality_slider%setAccessibleName('Viewport quality')
+            call controls%quality_slider%setProperty('viewportSlider',.true.)
+            call controls%quality_slider%setRange(quality_fast,quality_presentation)
+            call controls%quality_slider%setPageStep(1)
+            call controls%quality_slider%setProperty('tracking',.false.)
+            call controls%quality_slider%setMinimumSize(86,24)
+            call set_status_hint(controls%quality_slider,'Viewport quality · Fast, Balanced, Fine or Presentation. Use the arrow keys to step.')
+            call levels%addWidget(controls%quality_slider)
+            controls%quality_label=QLabel('',group)
+            call controls%quality_label%setObjectName('studioViewportQualityLabel')
+            call controls%quality_label%setMinimumWidth(84)
+            call levels%addWidget(controls%quality_label)
+            controls%navigation_detail=QCheckBox('Fast navigation',group)
+            call controls%navigation_detail%setObjectName('studioNavigationDetail')
+            call set_status_hint(controls%navigation_detail,'Use a lighter preview during orbit, pan and zoom. Restore the chosen quality when movement stops.')
+            call column%addWidget(controls%navigation_detail)
+            call sync_quality_controls(s)
+            call controls%quality_slider%sliderMoved%connect(preview_quality_label,s)
+            call controls%quality_slider%valueChanged%connect(quality_changed,s)
+            call controls%navigation_detail%clicked%connect(navigation_detail_clicked,s)
+        end associate
+    end subroutine build_quality_controls
+
+    subroutine preview_quality_label(value,data)
+        integer,intent(in) :: value
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call s%widgets%ribbon%quality_label%setText(trim(viewport_quality_names(value)))
+        end select
+    end subroutine preview_quality_label
+
+    subroutine quality_changed(value,data)
+        integer,intent(in) :: value
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call set_viewport_quality(s,value)
+        end select
+    end subroutine quality_changed
+
+    subroutine navigation_detail_clicked(data)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call set_interactive_quality(s,s%widgets%ribbon%navigation_detail%isChecked())
+        end select
+    end subroutine navigation_detail_clicked
+
+    subroutine set_viewport_quality(s,quality)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: quality
+        if(quality<quality_fast.or.quality>quality_presentation.or.quality==s%viewport_quality)return
+        s%viewport_quality=quality
+        call sync_quality_controls(s)
+        call s%surface%update()
+    end subroutine set_viewport_quality
+
+    subroutine sync_quality_controls(s)
+        type(studio_t),intent(inout) :: s
+        associate(controls=>s%widgets%ribbon)
+            if(controls%quality_slider%isNull())return
+            call controls%quality_slider%setValue(s%viewport_quality)
+            call controls%quality_label%setText(trim(viewport_quality_names(s%viewport_quality)))
+            call controls%navigation_detail%setChecked(s%interactive_quality)
+        end associate
+    end subroutine sync_quality_controls
 
     subroutine ribbon_page(tabs,caption,glyph,groups)
         type(QTabWidget),intent(inout)::tabs

@@ -2,7 +2,7 @@ module studio_workspace_widgets
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: QWidget, QToolButton, QRegularExpressionValidator, QLineEdit, QPushButton, QAction, QLabel, &
-        QComboBox, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon
+        QCheckBox, QComboBox, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon
     use studio_commands, only: viewport_style_count
     implicit none(type, external)
     private
@@ -21,7 +21,10 @@ module studio_workspace_widgets
         type(QAction) :: patch_tool_actions(5)
         type(QAction) :: refinement_action
         type(QAction) :: parameters_ribbon
-        type(QAction) :: profile_actions(4),measure_action,view_fit_action,view_visibility_action,interactive_quality_action
+        type(QAction) :: profile_actions(4),measure_action,view_fit_action,view_visibility_action
+        type(QSlider) :: quality_slider
+        type(QLabel) :: quality_label
+        type(QCheckBox) :: navigation_detail
     end type studio_ribbon_controls
 
     type, public :: project_tree_row
@@ -97,7 +100,7 @@ module studio_workspace_widgets
         type(QToolButton) :: viewport_snap,viewport_pick,viewport_fit,viewport_orientation,viewport_visibility
         type(QAction) :: viewport_snap_action,viewport_click_action,camera_view_actions(7),free_orbit_action
         type(QAction) :: viewport_hide_action,viewport_isolate_action,viewport_exit_isolation_action
-        type(QAction) :: viewport_style_actions(viewport_style_count)
+        type(QAction) :: viewport_style_actions(viewport_style_count),geometry_edges_action
         integer :: displayed_viewport_style=0,displayed_viewport_orientation=-1
         type(canvas_mesh_controls) :: canvas_mesh
         type(QAction) :: area_selection_actions(2)

@@ -6,7 +6,7 @@ module studio_display_cache
     implicit none(type,external)
     private
 
-    public :: display_grid,display_cache_entry,display_sample_job,display_view,viewport_display_cache
+    public :: display_grid,display_cache_entry,display_sample_job,display_sample_batch,display_view,viewport_display_cache
 
     type :: display_grid
         real(c_double),allocatable :: points(:,:)
@@ -33,9 +33,14 @@ module studio_display_cache
         type(display_grid) :: grids(6)=display_grid()
     end type display_sample_job
 
+    type :: display_sample_batch
+        type(display_sample_job) :: jobs(32)
+        integer :: count=0
+    end type display_sample_batch
+
     type :: display_view
         integer(int64) :: revisions(3)=-1_int64
-        integer :: mesh_options(3)=0,visible_count=-1
+        integer :: mesh_options(3)=0,visible_count=-1,quality=0
         real(c_double) :: projection(10)=0.0_c_double, clip(4)=0.0_c_double
         type(selection_set_t) :: isolation=selection_set_t()
     end type display_view
@@ -43,11 +48,13 @@ module studio_display_cache
     type :: viewport_display_cache
         integer(int64) :: document=-1_int64
         integer :: next_rank=1,next_variant=1
+        integer(int64) :: last_preview_redraw=0_int64
         logical :: dirty=.false.
         type(display_view) :: view
         type(display_cache_rank) :: ranks(3)
-        type(QTimer) :: timer
+        logical :: redraw_requested=.false.
+        type(QTimer) :: timer,panel_scroll_timer
         type(QThread) :: worker
-        type(display_sample_job),pointer :: job=>null()
+        type(display_sample_batch),pointer :: batch=>null()
     end type viewport_display_cache
 end module studio_display_cache

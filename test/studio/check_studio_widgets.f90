@@ -1,5 +1,9 @@
 module forcad_test_studio_widgets
     use forunittest, only: unit_tests
+    use, intrinsic :: iso_fortran_env, only: int8
+    use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer
+    use studio_viewport_camera, only: settle_camera_frame
+    use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
     use, intrinsic :: iso_c_binding, only: c_null_char, c_double
     use qt, only: QApplication, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
         QTimer_singleShot, QApplication_activeModalWidget
@@ -7,7 +11,9 @@ module forcad_test_studio_widgets
     use studio_signals, only: connect_notification
     use qt, only: qt_string
     use studio_state, only: studio_t
-    use studio_commands, only: studio_samples
+    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation
+    use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
+    use qt_core_classes, only: QSettings
     use studio_storage_paths, only: studio_sample_path
     use studio_project_widgets, only: build_project_home
     use studio_measure_dialog, only: show_geometry_measure
@@ -23,7 +29,8 @@ module forcad_test_studio_widgets
 
 contains
 
-    subroutine run_studio_widgets_tests(ut, ti)
+    subroutine run_studio_widgets_tests(ut, ti, output_dir)
+        character(*), intent(in) :: output_dir
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
@@ -98,10 +105,43 @@ contains
         call ut%test(ti)%check(name="Measurements displays the numeric volume and unit", group="studio_widgets", &
             res=dialog_text%s=='24 mm³', expected=.true.)
         ti = ti + 1
+        call check_edge_preferences(ut, ti, output_dir//'edge-settings.ini')
         call check_viewport_pixels(ut, ti)
+        call check_edge_bands(ut, ti)
+        call check_camera_settle(ut, ti, studio)
+        call check_panel_scroll(ut, ti)
+        call check_refinement_batches(ut, ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_edge_preferences(ut, ti, path)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        character(*), intent(in) :: path
+        type(workspace_preferences_t) :: prefs
+        type(QSettings) :: settings
+        logical :: restored
+
+        settings = QSettings(path)
+        call settings%beginGroup('workspace-v1')
+        call settings%setValue('version', 1)
+        call settings%setValue('viewport-style', 2)
+        call settings%delete()
+        call read_preferences(prefs, restored, path)
+        call ut%test(ti)%check(name="Saved shaded-with-edges mode opens as Shaded with Edges enabled", group="studio_widgets", &
+            res=restored .and. prefs%viewport_style==viewport_shaded .and. prefs%geometry_edges, expected=.true.)
+        ti = ti + 1
+
+        prefs%viewport_style = viewport_wireframe
+        prefs%geometry_edges = .false.
+        call write_preferences(prefs, path)
+        prefs = workspace_preferences_t()
+        call read_preferences(prefs, restored, path)
+        call ut%test(ti)%check(name="Wireframe retains the shaded edge preference when reopened", group="studio_widgets", &
+            res=restored .and. prefs%viewport_style==viewport_wireframe .and. .not.prefs%geometry_edges, expected=.true.)
+        ti = ti + 1
+    end subroutine check_edge_preferences
 
     subroutine check_viewport_pixels(ut, ti)
         type(unit_tests), intent(inout) :: ut
@@ -149,6 +189,183 @@ contains
             res=all(edge_alpha==[0,64]), expected=.true.)
         ti = ti + 1
     end subroutine check_viewport_pixels
+
+    subroutine check_camera_settle(ut, ti, studio)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(studio_t), intent(inout) :: studio
+
+        studio%surface%QtfWidget = QtfWidget()
+        call studio%surface%setProperty('studioSceneNeedsPaint', .false.)
+        call settle_camera_frame(studio)
+        call ut%test(ti)%check(name="Settling a full-quality camera frame reuses it", group="studio_widgets", &
+            res=studio%surface%boolProperty('studioSceneNeedsPaint'), expected=.false.)
+        ti = ti + 1
+        call studio%surface%update()
+        call settle_camera_frame(studio)
+        call ut%test(ti)%check(name="Settling keeps an unpainted camera change", group="studio_widgets", &
+            res=studio%surface%boolProperty('studioSceneNeedsPaint'), expected=.true.)
+        ti = ti + 1
+        call studio%surface%setProperty('studioSceneNeedsPaint', .false.)
+        studio%viewport_frame_is_preview = .true.
+        call settle_camera_frame(studio)
+        call ut%test(ti)%check(name="Settling a navigation preview requests full quality", group="studio_widgets", &
+            res=studio%surface%boolProperty('studioSceneNeedsPaint'), expected=.true.)
+        ti = ti + 1
+        call studio%surface%delete()
+    end subroutine check_camera_settle
+
+    subroutine check_panel_scroll(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(studio_t), target :: studio
+        type(QScrollArea) :: panel
+        type(QScrollBar) :: bar
+        logical :: deferred
+
+        panel = QScrollArea()
+        studio%viewport_quality = quality_presentation
+        studio%display_cache%panel_scroll_timer = QTimer(panel)
+        studio%display_cache%redraw_requested = .true.
+        call watch_panel_scroll(studio, panel)
+        bar = panel%verticalScrollBar()
+        call bar%setRange(0, 100)
+        call bar%setValue(12)
+        deferred = .not.refined_frame_ready(studio)
+        call studio%display_cache%panel_scroll_timer%stop()
+        call ut%test(ti)%check(name="Panel scrolling defers a pending Presentation frame until idle", &
+            group="studio_widgets", res=deferred.and.refined_frame_ready(studio), expected=.true.)
+        ti = ti + 1
+        call panel%delete()
+    end subroutine check_panel_scroll
+
+    subroutine check_refinement_batches(ut, ti)
+        use forcad, only: nurbs_curve, rk
+        use qt, only: QMainWindow, QTabWidget, QApplication_processEvents, QThread_msleep
+        use studio_display_refinement, only: connect_display_refinement, request_display_refinement, finish_display_refinement, display_grid_current
+        use studio_single_patch, only: studio_native_patch, publish_native_patches
+        use studio_scene, only: refresh_studio_scene
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        integer, parameter :: n = 41
+        type(studio_t), target :: studio
+        type(studio_native_patch) :: members(n)
+        type(nurbs_curve) :: curve
+        character(16) :: names(n)
+        character(:), allocatable :: error
+        integer :: i, kind, last, hidden, resolutions(3,n)
+        integer(int64) :: started, now, rate
+        logical :: complete, replaced
+
+        call curve%set(knot=[0,0,0,1,1,1]*1.0_rk, Xc=reshape([0,1,2,0,2,0]*1.0_rk,[3,2]), degree=2)
+        do i=1,n
+            write(names(i),'(a,i0)') 'Curve ',i
+            allocate(members(i)%geometry,source=curve)
+        end do
+        resolutions=1
+        resolutions(1,:)=2
+        call publish_native_patches(members,names,kind,last,error,record=.false.,resolutions=resolutions,catalog=studio%document%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(studio%document%scene,studio%document%patches)
+        studio%window=QMainWindow()
+        studio%widgets%ribbon_tabs=QTabWidget(studio%window)
+        studio%surface%QtfWidget=QtfWidget(studio%window)
+        call studio%surface%resize(640,480)
+        studio%viewport_quality=quality_presentation
+        call connect_display_refinement(studio)
+        call request_display_refinement(studio)
+        hidden=last-n+1
+        replaced=.false.
+        call system_clock(started,rate)
+        do
+            call QApplication_processEvents()
+            if(.not.replaced.and.associated(studio%display_cache%batch))then
+                studio%document%document_revision=studio%document%document_revision+1
+                studio%document%scene%catalog(kind)%entries(hidden)%visible=.false.
+                call request_display_refinement(studio)
+                replaced=.true.
+            end if
+            if(studio%display_cache%redraw_requested)exit
+            call system_clock(now)
+            if(now-started>=10*rate)exit
+            call QThread_msleep(1)
+        end do
+        complete=replaced.and.studio%display_cache%redraw_requested.and..not.display_grid_current(studio,kind,hidden)
+        do i=hidden+1,last
+            if(.not.display_grid_current(studio,kind,i))then
+                complete=.false.
+                exit
+            end if
+            associate(entry=>studio%display_cache%ranks(kind)%entries(i))
+                complete=complete.and.entry%base(1)==2.and.entry%counts(1)>2.and.entry%error(1)>0.0_c_double
+            end associate
+        end do
+        call ut%test(ti)%check(name="Presentation refines every visible coarse curve after replacing an in-flight batch", &
+            group="studio_widgets",res=complete,expected=.true.)
+        ti=ti+1
+        call finish_display_refinement(studio)
+        call studio%window%delete()
+    end subroutine check_refinement_batches
+
+    subroutine check_edge_bands(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(viewport_depth_t) :: buffer
+        type(QImage) :: images(2)
+        type(QPainter) :: painter
+        type(QColor) :: a,b
+        real(c_double) :: points(3,4)
+        real(c_double), parameter :: ink(3)=[65,145,217]
+        integer(int8), parameter :: edges(2,4)=reshape([1,1,0,1,1,0,0,0],[2,4])
+        integer :: step,pass,y,x,height,node
+        logical :: equal, painted
+
+        points(1,:)=[3,19,4,18]
+        points(2,:)=[2,18,19,3]
+        points(3,:)=[1,2,2,1]
+        equal=.true.
+        do step=1,3
+            height=(20+step-1)/step
+            do pass=1,2
+                call buffer%initialize(20,20,multisample=step==1,pixel_step=step)
+                call buffer%cover_full_frame()
+                if(pass==1)then
+                    call buffer%grid_edges(points,edges,[1,2],ink,[180],1.4_c_double,0.0_c_double)
+                    call buffer%line(points(:,1),points(:,1),ink,160,1.8_c_double,0.0_c_double)
+                    do node=1,size(points,2)-1
+                        call buffer%line(points(:,node),points(:,node+1),ink,160,1.8_c_double,0.0_c_double)
+                    end do
+                else
+                    do y=1,height,3
+                        call buffer%grid_edges(points,edges,[1,2],ink,[180],1.4_c_double,0.0_c_double,[y,y+2])
+                        call buffer%polyline(points(:,:1),ink,160,1.8_c_double,0.0_c_double,[y,y+2])
+                        call buffer%polyline(points,ink,160,1.8_c_double,0.0_c_double,[y,y+2])
+                    end do
+                end if
+                images(pass)=QImage(20,20)
+                call images(pass)%fill(QColor(0,0,0,0))
+                painter=QPainter(images(pass))
+                call buffer%paint(painter)
+                call painter%end()
+            end do
+            painted=.false.
+            do y=0,19
+                do x=0,19
+                    a=images(1)%pixelColor(x,y)
+                    b=images(2)%pixelColor(x,y)
+                    equal=equal.and.all([a%r,a%g,a%b,a%a]==[b%r,b%g,b%b,b%a])
+                    painted=painted.or.a%a>0
+                end do
+            end do
+            equal=equal.and.painted
+            call images(1)%delete()
+            call images(2)%delete()
+        end do
+        call ut%test(ti)%check(name="Mesh and patch strokes match across raster bands at full and navigation detail", &
+            group="studio_widgets",res=equal,expected=.true.)
+        ti=ti+1
+    end subroutine check_edge_bands
 
     subroutine check_connection(button, studio, command)
         class(QAbstractButton), intent(inout) :: button

@@ -20,7 +20,7 @@ module studio_theme
         project_show_all_command, scene_exit_isolation_command, clear_selection_command, measure_geometry_command, &
         undo_patch_command, redo_patch_command, toggle_assistant_command, toggle_inspector_command, reset_controls_command, reset_presentation_command, &
         viewport_layer_base, parameter_lines_layer, fast_shaded_display_command, wireframe_display_command, &
-        shaded_edges_display_command, shaded_display_command
+        geometry_edges_command, shaded_display_command
     use studio_forcad_primitives, only: point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
     use studio_commands, only: deform_command
     implicit none(type, external)
@@ -190,12 +190,12 @@ contains
             'QWidget#studioViewerDivider { background:'//studio_divider//'; }'// &
             'QWidget#studioCanvasMeshControls { border-top:1px solid '//studio_divider//'; }'// &
             'QLabel#studioCanvasMeshValue { color:#c5dbeb; font-weight:600; }'// &
-            'QSlider[meshScrubber="true"] { background:transparent; border:0; }'// &
-            'QSlider[meshScrubber="true"]::groove:horizontal { height:4px; background:#385061; }'// &
-            'QSlider[meshScrubber="true"]::add-page:horizontal { background:#385061; }'// &
-            'QSlider[meshScrubber="true"]::sub-page:horizontal { background:#629ca6; }'// &
-            'QSlider[meshScrubber="true"]::handle:horizontal { width:9px; margin:-5px 0; background:#a6e9ea; }'// &
-            'QSlider[meshScrubber="true"]::handle:horizontal:hover,QSlider[meshScrubber="true"]:focus::handle:horizontal {'// &
+            'QSlider[viewportSlider="true"] { background:transparent; border:0; }'// &
+            'QSlider[viewportSlider="true"]::groove:horizontal { height:4px; background:#385061; }'// &
+            'QSlider[viewportSlider="true"]::add-page:horizontal { background:#385061; }'// &
+            'QSlider[viewportSlider="true"]::sub-page:horizontal { background:#629ca6; }'// &
+            'QSlider[viewportSlider="true"]::handle:horizontal { width:9px; margin:-5px 0; background:#a6e9ea; }'// &
+            'QSlider[viewportSlider="true"]::handle:horizontal:hover,QSlider[viewportSlider="true"]::handle:horizontal:focus {'// &
             'background:#defcff; }'// &
             'QWidget#studioPlotControls { border-bottom:1px solid '//studio_divider//'; }'// &
             'QToolButton { border:1px solid transparent; padding:3px;'// &
@@ -474,13 +474,13 @@ contains
         case(mesh_only_command); description='Hide geometry temporarily and show only visible meshes.'
         case(mesh_shaded_command); description='Switch between filled mesh faces and wireframe.'
         case(mesh_edges_command); description='Show or hide meshes that belong to the selection.'
-        case(interactive_quality_command); description='Use a lighter preview while scrolling and restore full quality when zoom stops.'
+        case(interactive_quality_command); description='Use a lighter preview during orbit, pan and zoom, then restore the selected viewport quality.'
         case(clean_display_command); description='Show the shaded scene with CAD control guides turned off.'
         case(control_structure_command); description='Show the control net, control points, and parameter lines for the selection.'
         case(fast_shaded_display_command); description='Keep filled faces with lighter rendering, even when the camera stops.'
         case(wireframe_display_command); description='Draw geometry and mesh edges without filled faces.'
-        case(shaded_edges_display_command); description='Show filled faces and geometry edges at full quality when the camera stops.'
-        case(shaded_display_command); description='Show filled faces at full quality when the camera stops.'
+        case(geometry_edges_command); description='Show or hide boundary edges on shaded geometry. Wireframe always shows edges.'
+        case(shaded_display_command); description='Show filled geometry with the current edge and quality settings.'
         case(fit_scene_command); description='Frame all visible geometry and meshes in the viewport.'
         case(fit_selection_command); description='Frame the current selection without changing its geometry.'
         case(fit_around_panels_command); description='Frame the scene within the viewport area clear of panels.'

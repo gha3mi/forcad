@@ -177,12 +177,10 @@ contains
             boundary=geometry%slice(normal,bounds(endpoint,normal))
             if(.not.boundary%err%ok)return
             if(normal==2)then
-                call boundary%create(Xt1=second_values,Xt2=first_values)
+                rows=boundary%cmp_Xg(Xt1=second_values,Xt2=first_values)
             else
-                call boundary%create(Xt1=first_values,Xt2=second_values)
+                rows=boundary%cmp_Xg(Xt1=first_values,Xt2=second_values)
             end if
-            if(.not.boundary%err%ok)return
-            rows=boundary%get_Xg()
         end select
 
         if(.not.allocated(rows))return

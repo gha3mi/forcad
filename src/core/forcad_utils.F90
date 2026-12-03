@@ -6422,9 +6422,9 @@ contains
             !! Global rational weights, or one local weight per `elem` entry; absent for polynomial values.
         integer, intent(in), optional :: elem(:) !! Zero-order selection with matching local weights.
         logical, intent(in), optional :: checked !! Signal lost rational derivative workspace with nonfinite values.
-        integer :: p1, p2, p3, o1, o2, o3, weight_exponent, nlocal, pass, weight_index
+        integer :: p1, p2, p3, o1, o2, o3, weight_exponent, nlocal
         integer :: a1, a2, a3, b1, b2, b3, l1, l2, l3, local, global
-        real(rk) :: coefficient1, coefficient2, coefficient3, numerator, denominator_value, factors(4), term
+        real(rk) :: coefficient1, coefficient2, coefficient3, numerator, term
         logical :: strict
 
         values = 0.0_rk
@@ -6460,42 +6460,9 @@ contains
             if (size(Wc) < nc1*nc2*nc3) return
         end if
 
-        ! Scale nonzero weighted contributions before summing Q/W.
         if (o1+o2+o3 == 0) then
-            weight_exponent = -huge(0)
-            do pass = 1, 2
-                do local = 0, nlocal-1
-                    if (present(elem)) then
-                        global = elem(local+1)
-                        if (global<1 .or. global>nc1*nc2*nc3) cycle
-                        l1 = mod(global-1,nc1)+1-first1
-                        l2 = mod((global-1)/nc1,nc2)+1-first2
-                        l3 = (global-1)/(nc1*nc2)+1-first3
-                        if (l1<0 .or. l1>p1 .or. l2<0 .or. l2>p2 .or. l3<0 .or. l3>p3) cycle
-                        weight_index = local+1
-                    else
-                        l1 = mod(local,p1+1)
-                        l2 = mod(local/(p1+1),p2+1)
-                        l3 = local/((p1+1)*(p2+1))
-                        global = first1+l1+nc1*((first2+l2-1)+nc2*(first3+l3-1))
-                        weight_index = global
-                    end if
-                    factors = [Wc(weight_index),ders1(0,l1),ders2(0,l2),ders3(0,l3)]
-                    if (pass==1) then
-                        if (all(factors/=0.0_rk)) weight_exponent = max(weight_exponent, &
-                            sum(exponent(factors))+exponent(product(fraction(factors))))
-                    else
-                        values(local) = scale(product(fraction(factors)),sum(exponent(factors))-weight_exponent)
-                    end if
-                end do
-                if (weight_exponent==-huge(0)) return
-            end do
-            denominator_value = sum(values)
-            if (denominator_value > 0.0_rk .and. ieee_is_finite(denominator_value)) then
-                values = values/denominator_value
-            else
-                values = 0.0_rk
-            end if
+            call rational_basis_values(values,nlocal,[first1,first2,first3],[nc1,nc2,nc3], &
+                ders1(0,:),ders2(0,:),ders3(0,:),Wc,elem)
             return
         end if
 
@@ -6573,6 +6540,49 @@ contains
             end do
         end block
     end subroutine
+
+    pure subroutine rational_basis_values(values,nlocal,first,nc,basis1,basis2,basis3,weights,elem)
+        real(rk), intent(inout), contiguous :: values(0:)
+        integer, intent(in) :: nlocal, first(3), nc(3)
+        real(rk), intent(in) :: basis1(0:), basis2(0:), basis3(0:), weights(:)
+        integer, intent(in), optional :: elem(:)
+        integer :: powers(0:nlocal-1), local, global, weight_index, l1, l2, l3, common_power
+        real(rk) :: factors(4), denominator
+
+        common_power=-huge(0)
+        do local=0,nlocal-1
+            if (present(elem)) then
+                global=elem(local+1)
+                if (global<1 .or. global>product(nc)) cycle
+                l1=mod(global-1,nc(1))+1-first(1)
+                l2=mod((global-1)/nc(1),nc(2))+1-first(2)
+                l3=(global-1)/(nc(1)*nc(2))+1-first(3)
+                if (l1<0 .or. l1>=size(basis1) .or. l2<0 .or. l2>=size(basis2) .or. l3<0 .or. l3>=size(basis3)) cycle
+                weight_index=local+1
+            else
+                l1=mod(local,size(basis1))
+                l2=mod(local/size(basis1),size(basis2))
+                l3=local/(size(basis1)*size(basis2))
+                weight_index=first(1)+l1+nc(1)*(first(2)+l2-1+nc(2)*(first(3)+l3-1))
+            end if
+            factors=[weights(weight_index),basis1(l1),basis2(l2),basis3(l3)]
+            if (any(factors==0.0_rk)) cycle
+            values(local)=product(fraction(factors))
+            powers(local)=sum(exponent(factors))
+            common_power=max(common_power,powers(local)+exponent(values(local)))
+        end do
+        if (common_power==-huge(0)) return
+        do local=0,nlocal-1
+            if (values(local)/=0.0_rk) values(local)=scale(values(local),powers(local)-common_power)
+        end do
+        denominator=sum(values)
+        if (denominator>0.0_rk .and. ieee_is_finite(denominator)) then
+            values=values/denominator
+        else
+            values=0.0_rk
+        end if
+    end subroutine rational_basis_values
+
     !===============================================================================
 
 

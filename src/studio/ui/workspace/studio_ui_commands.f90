@@ -655,13 +655,24 @@ contains
         case(clean_display_command,control_structure_command)
             i=command-clean_display_command+1
             s%layers=display_layer_presets(:,i)
-            s%viewport_style=viewport_edges
+            s%viewport_style=viewport_shaded
+            s%geometry_edges=.true.
             call sync_controls(s)
             call s%status%showMessage('Display preset · '//s%viewport_presets(i)%text(),2500)
             call s%surface%update()
             return
+        case(geometry_edges_command)
+            s%geometry_edges=.not.s%geometry_edges
+            call sync_controls(s)
+            if(s%viewport_style==viewport_shaded)call s%surface%update()
+            return
         case(shaded_display_command,shaded_edges_display_command,wireframe_display_command,fast_shaded_display_command)
-            s%viewport_style=findloc(viewport_style_commands,command,dim=1)
+            s%viewport_style=merge(viewport_wireframe,viewport_shaded,command==wireframe_display_command)
+            if(command==shaded_edges_display_command)s%geometry_edges=.true.
+            if(command==fast_shaded_display_command)then
+                s%geometry_edges=.false.
+                call set_viewport_quality(s,quality_fast)
+            end if
             if(s%viewport_style/=viewport_wireframe)s%layers(1)=.true.
             call sync_controls(s)
             call s%status%showMessage('3D display · '//trim(viewport_style_names(s%viewport_style)),2500)
@@ -676,11 +687,11 @@ contains
             return
         case(interactive_quality_command)
             call set_interactive_quality(s,.not.s%interactive_quality)
-            call s%widgets%ribbon%interactive_quality_action%setChecked(s%interactive_quality)
+            call sync_quality_controls(s)
             if(s%interactive_quality)then
-                call s%status%showMessage('Interactive Quality on',2500)
+                call s%status%showMessage('Reduced navigation detail enabled',2500)
             else
-                call s%status%showMessage('Interactive Quality off',2500)
+                call s%status%showMessage('Using selected quality during navigation',2500)
             end if
             return
         case(world_grid_command)

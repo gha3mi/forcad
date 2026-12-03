@@ -2,9 +2,9 @@ module studio_render
     use studio_signals, only: connect_notification
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_viewport_deformation, only: paint_lattice
-    use studio_display_refinement, only: connect_display_refinement,request_display_refinement
+    use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready
     use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
-    use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_camera,prepare_camera
+    use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
     use studio_live_plots, only: paint_live_basis
     use studio_ai_cursor, only: paint_studio_ai_cursor
@@ -161,7 +161,9 @@ contains
         end if
 
         call request_display_refinement(s)
-        if(rebuild.or.s%surface%boolProperty('studioSceneNeedsPaint'))then
+        if(rebuild.or.s%surface%boolProperty('studioSceneNeedsPaint').or.refined_frame_ready(s))then
+            s%display_cache%redraw_requested=.false.
+            s%viewport_frame_is_preview=viewport_navigation_active(s)
             call system_clock(started,rate)
             if(.not.s%viewport_frame%isNull())frame_painter=QPainter(s%viewport_frame)
             if(frame_painter%isActive())then
