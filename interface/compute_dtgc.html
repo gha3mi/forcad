@@ -68,7 +68,7 @@
       <div class="col">
         <nav aria-label="breadcrumb">
           <ol class="breadcrumb justify-content-end mb-0">
-                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
+                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
             <li class="breadcrumb-item active" aria-current="page">compute_dTgc</li>
           </ol>
         </nav>
@@ -114,10 +114,10 @@
       </a>
       <div id="modprocs-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_nurbs_2d_vector">compute_dTgc_nurbs_2d_vector</a>
-            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_bspline_2d_vector">compute_dTgc_bspline_2d_vector</a>
-            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_nurbs_2d_scalar">compute_dTgc_nurbs_2d_scalar</a>
-            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_bspline_2d_scalar">compute_dTgc_bspline_2d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_nurbs_3d_vector">compute_dTgc_nurbs_3d_vector</a>
+            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_bspline_3d_vector">compute_dTgc_bspline_3d_vector</a>
+            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_nurbs_3d_scalar">compute_dTgc_nurbs_3d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_dtgc.html#proc-compute_dtgc_bspline_3d_scalar">compute_dTgc_bspline_3d_scalar</a>
         </div>
       </div>
     </div>
@@ -131,16 +131,14 @@
 
     <div class="col-md-9" id='text'>
       <h2>public interface compute_dTgc</h2>
-      <p>Evaluate dense first parametric derivatives of the surface basis.
-Derivative component 1 is with respect to the first parameter and
-component 2 to the second. Values and gradients share one local pass.
-Scalar <code>elem</code> selections support either full weights or local weights
-when size(Wc)==size(elem) differs from product(nc).
-For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p>
+      <p>Evaluate dense first parametric derivatives of the volume basis.
+The last derivative dimension follows parameter directions 1, 2, and 3.
+Optional <code>Tgc</code> is computed in the same pass.
+For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p>
 <p>
 <script type="math/tex; mode=display">
-R_{ij,\alpha}
-=\frac{w_{ij}(B_{ij,\alpha}W-B_{ij}W_{,\alpha})}{W^2}.
+R_{ijk,\alpha}
+=\frac{w_{ijk}(B_{ijk,\alpha}W-B_{ijk}W_{,\alpha})}{W^2}.
 </script>
 </p>
 <br>
@@ -148,10 +146,10 @@ R_{ij,\alpha}
 
         <h2>Module Procedures</h2>
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_2d_vector"></span> <h3>private pure subroutine compute_dTgc_nurbs_2d_vector(Xt, knot1, knot2, degree, nc, ng, Wc, dTgc, Tgc, wrap_parameters)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_3d_vector"></span> <h3>private pure subroutine compute_dTgc_nurbs_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, Wc, dTgc, Tgc, wrap_parameters)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Positional adapter for the exported rational gradient overload.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -166,7 +164,7 @@ R_{ij,\alpha}
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~24"></span>
+              <span class="anchor" id="variable-xt~29"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -181,7 +179,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~11"></span>
+              <span class="anchor" id="variable-knot1~16"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -196,7 +194,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~11"></span>
+              <span class="anchor" id="variable-knot2~16"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -211,7 +209,22 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~15"></span>
+              <span class="anchor" id="variable-knot3~16"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~20"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -219,14 +232,14 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>degree</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~14"></span>
+              <span class="anchor" id="variable-nc~18"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -234,14 +247,14 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>nc</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~5"></span>
+              <span class="anchor" id="variable-ng~10"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -249,14 +262,14 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>ng</strong>(2)</td>
+            <td><strong>ng</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~27"></span>
+              <span class="anchor" id="variable-wc~28"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -286,7 +299,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~13"></span>
+              <span class="anchor" id="variable-tgc~17"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -301,7 +314,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~9"></span>
+              <span class="anchor" id="variable-wrap_parameters~12"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -322,10 +335,10 @@ R_{ij,\alpha}
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_2d_vector"></span> <h3>private pure subroutine compute_dTgc_bspline_2d_vector(Xt, knot1, knot2, degree, nc, ng, dTgc, Tgc, wrap_parameters)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_3d_vector"></span> <h3>private pure subroutine compute_dTgc_bspline_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, dTgc, Tgc, wrap_parameters)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Positional adapter for the exported polynomial gradient overload.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -340,7 +353,7 @@ R_{ij,\alpha}
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~26"></span>
+              <span class="anchor" id="variable-xt~31"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -355,7 +368,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~13"></span>
+              <span class="anchor" id="variable-knot1~18"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -370,7 +383,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~13"></span>
+              <span class="anchor" id="variable-knot2~18"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -385,7 +398,22 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~17"></span>
+              <span class="anchor" id="variable-knot3~18"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~22"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -393,14 +421,14 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>degree</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~16"></span>
+              <span class="anchor" id="variable-nc~20"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -408,14 +436,14 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>nc</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~6"></span>
+              <span class="anchor" id="variable-ng~11"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -423,7 +451,7 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>ng</strong>(2)</td>
+            <td><strong>ng</strong>(3)</td>
             <td>
                 
             </td>
@@ -445,7 +473,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~15"></span>
+              <span class="anchor" id="variable-tgc~19"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -460,7 +488,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~11"></span>
+              <span class="anchor" id="variable-wrap_parameters~14"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -481,10 +509,11 @@ R_{ij,\alpha}
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_2d_scalar"></span> <h3>private pure subroutine compute_dTgc_nurbs_2d_scalar(Xt, knot1, knot2, degree, nc, Wc, dTgc, Tgc, elem, wrap_parameters)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_nurbs_3d_scalar"></span> <h3>private pure subroutine compute_dTgc_nurbs_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, Wc, dTgc, Tgc, elem, wrap_parameters)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Positional adapter for the exported rational gradient overload.
+Local weights normalize the supplied list; global weights normalize full support.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -499,7 +528,7 @@ R_{ij,\alpha}
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~25"></span>
+              <span class="anchor" id="variable-xt~30"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -514,7 +543,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~12"></span>
+              <span class="anchor" id="variable-knot1~17"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -529,7 +558,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~12"></span>
+              <span class="anchor" id="variable-knot2~17"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -544,7 +573,22 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~16"></span>
+              <span class="anchor" id="variable-knot3~17"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~21"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -552,14 +596,14 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>degree</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~15"></span>
+              <span class="anchor" id="variable-nc~19"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -567,14 +611,14 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>nc</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~28"></span>
+              <span class="anchor" id="variable-wc~29"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -604,7 +648,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~14"></span>
+              <span class="anchor" id="variable-tgc~18"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -619,7 +663,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~9"></span>
+              <span class="anchor" id="variable-elem~13"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -634,7 +678,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~10"></span>
+              <span class="anchor" id="variable-wrap_parameters~13"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -655,10 +699,10 @@ R_{ij,\alpha}
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_2d_scalar"></span> <h3>private pure subroutine compute_dTgc_bspline_2d_scalar(Xt, knot1, knot2, degree, nc, dTgc, Tgc, elem, wrap_parameters)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_dtgc_bspline_3d_scalar"></span> <h3>private pure subroutine compute_dTgc_bspline_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, dTgc, Tgc, elem, wrap_parameters)  
 </h3></div>
     <div class="card-body">
-        <p>Compatibility adapter to the shared local surface calculation.</p>
+        <p>Positional adapter for the exported polynomial gradient overload.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -673,7 +717,7 @@ R_{ij,\alpha}
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~27"></span>
+              <span class="anchor" id="variable-xt~32"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -688,7 +732,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~14"></span>
+              <span class="anchor" id="variable-knot1~19"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -703,7 +747,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~14"></span>
+              <span class="anchor" id="variable-knot2~19"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -718,22 +762,22 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~18"></span>
-              integer,
+              <span class="anchor" id="variable-knot3~19"></span>
+              real(kind=rk),
             </td>
-<td>intent(in)</td>
+<td>intent(in),</td>
               <td></td>            <td>
-              
+              contiguous
             </td>
             <td>::</td>
-            <td><strong>degree</strong>(2)</td>
+            <td><strong>knot3</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~17"></span>
+              <span class="anchor" id="variable-degree~23"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -741,7 +785,22 @@ R_{ij,\alpha}
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong>(2)</td>
+            <td><strong>degree</strong>(3)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-nc~21"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>nc</strong>(3)</td>
             <td>
                 
             </td>
@@ -763,7 +822,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~16"></span>
+              <span class="anchor" id="variable-tgc~20"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -778,7 +837,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~10"></span>
+              <span class="anchor" id="variable-elem~14"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -793,7 +852,7 @@ R_{ij,\alpha}
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~12"></span>
+              <span class="anchor" id="variable-wrap_parameters~15"></span>
               logical,
             </td>
 <td>intent(in),</td>

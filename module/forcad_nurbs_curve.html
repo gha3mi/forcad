@@ -104,8 +104,8 @@
       </a>
       <div id="inters-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../module/forcad_nurbs_curve.html#interface-compute_tgc~2">compute_Tgc</a>
-            <a class="list-group-item" href="../module/forcad_nurbs_curve.html#interface-compute_dtgc~2">compute_dTgc</a>
+            <a class="list-group-item" href="../module/forcad_nurbs_curve.html#interface-compute_tgc~3">compute_Tgc</a>
+            <a class="list-group-item" href="../module/forcad_nurbs_curve.html#interface-compute_dtgc~3">compute_dTgc</a>
         </div>
       </div>
     </div>
@@ -180,7 +180,7 @@ multiplicity, and positive-active-interval invariants is accepted. This
 includes uniform or nonuniform, clamped, one-sided clamped, unclamped, and
 periodic-form vectors. A complete cyclic knot extension together with
 repeated control points and weights is verified by
-<a href="../type/nurbs_curve.html#boundprocedure-get_parameter_topology~2">get_parameter_topology</a>; malformed periodic-form data remain
+<a href="../type/nurbs_curve.html#boundprocedure-get_parameter_topology~3">get_parameter_topology</a>; malformed periodic-form data remain
 valid bounded splines rather than being mislabeled as periodic. Parameter
 wrapping is an independent evaluation policy and does not impose topology.</p>
 <p>At an interior knot of multiplicity <script type="math/tex">s</script>, a degree-<script type="math/tex">p</script> spline space has
@@ -209,7 +209,7 @@ for periodic data and commits only complete periodic removals. For integration,<
 derivatives, IGA element data, geometry-preserving knot insertion and degree elevation,
 tolerance-controlled knot removal, quadrature, fitting, discrete and local
 continuous nearest-point searches, transformations, and VTK/IGES export.
-Recoverable failures are reported in <a href="../type/nurbs_curve.html#variable-err~36">err</a>. Unless a procedure
+Recoverable failures are reported in <a href="../type/nurbs_curve.html#variable-err~52">err</a>. Unless a procedure
 explicitly documents an output on failure, callers must inspect that
 diagnostic before using returned data.</p>
 <p><strong>Primary reference:</strong> L. Piegl and W. Tiller, <em>The NURBS Book</em>, 2nd ed.,
@@ -225,9 +225,9 @@ Arithmetic</em>, IEEE Std 754-2019, 2019.
             <li class="list-group-item">
               <ul class="list-inline">
                   <li class="list-inline-item">fordebug</li>
-                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
                   <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
+                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
               </ul>
             </li>
         </ul>
@@ -244,8 +244,8 @@ Arithmetic</em>, IEEE Std 754-2019, 2019.
           <h2>Interfaces</h2>
               <div class="card">
     <div class="card-header bg-light codesum">
-      <span class="anchor" id="interface-compute_tgc~2"></span>
-      <h3>public        interface <a href='../interface/compute_tgc~2.html'>compute_Tgc</a> 
+      <span class="anchor" id="interface-compute_tgc~3"></span>
+      <h3>public        interface <a href='../interface/compute_tgc~3.html'>compute_Tgc</a> 
       </h3>
     </div>
       <div class="card-body">
@@ -282,7 +282,7 @@ partition of unity when its positive-weight denominator is nonzero.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~67"></span>
+              <span class="anchor" id="variable-xt~121"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -297,7 +297,7 @@ partition of unity when its positive-weight denominator is nonzero.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~37"></span>
+              <span class="anchor" id="variable-knot~88"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -312,7 +312,7 @@ partition of unity when its positive-weight denominator is nonzero.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~52"></span>
+              <span class="anchor" id="variable-degree~125"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -327,7 +327,7 @@ partition of unity when its positive-weight denominator is nonzero.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~58"></span>
+              <span class="anchor" id="variable-nc~132"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -342,7 +342,7 @@ partition of unity when its positive-weight denominator is nonzero.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~15"></span>
+              <span class="anchor" id="variable-ng~26"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -357,7 +357,7 @@ partition of unity when its positive-weight denominator is nonzero.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~60"></span>
+              <span class="anchor" id="variable-wc~107"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -372,7 +372,7 @@ partition of unity when its positive-weight denominator is nonzero.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~30"></span>
+              <span class="anchor" id="variable-wrap_parameters~45"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -418,7 +418,7 @@ active interval before span selection.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~69"></span>
+              <span class="anchor" id="variable-xt~123"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -433,7 +433,7 @@ active interval before span selection.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~39"></span>
+              <span class="anchor" id="variable-knot~90"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -448,7 +448,7 @@ active interval before span selection.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~54"></span>
+              <span class="anchor" id="variable-degree~127"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -463,7 +463,7 @@ active interval before span selection.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~60"></span>
+              <span class="anchor" id="variable-nc~134"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -478,7 +478,7 @@ active interval before span selection.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~16"></span>
+              <span class="anchor" id="variable-ng~27"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -493,7 +493,7 @@ active interval before span selection.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~32"></span>
+              <span class="anchor" id="variable-wrap_parameters~47"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -539,7 +539,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~68"></span>
+              <span class="anchor" id="variable-xt~122"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -554,7 +554,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~38"></span>
+              <span class="anchor" id="variable-knot~89"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -569,7 +569,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~53"></span>
+              <span class="anchor" id="variable-degree~126"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -584,7 +584,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~59"></span>
+              <span class="anchor" id="variable-nc~133"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -599,7 +599,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~61"></span>
+              <span class="anchor" id="variable-wc~108"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -614,7 +614,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~26"></span>
+              <span class="anchor" id="variable-elem~44"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -629,7 +629,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~31"></span>
+              <span class="anchor" id="variable-wrap_parameters~46"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -675,7 +675,7 @@ invalid listed indices, retain zero values.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~70"></span>
+              <span class="anchor" id="variable-xt~124"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -690,7 +690,7 @@ invalid listed indices, retain zero values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~40"></span>
+              <span class="anchor" id="variable-knot~91"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -705,7 +705,7 @@ invalid listed indices, retain zero values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~55"></span>
+              <span class="anchor" id="variable-degree~128"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -720,7 +720,7 @@ invalid listed indices, retain zero values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~61"></span>
+              <span class="anchor" id="variable-nc~135"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -735,7 +735,7 @@ invalid listed indices, retain zero values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~27"></span>
+              <span class="anchor" id="variable-elem~45"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -750,7 +750,7 @@ invalid listed indices, retain zero values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~33"></span>
+              <span class="anchor" id="variable-wrap_parameters~48"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -778,8 +778,8 @@ invalid listed indices, retain zero values.</p>
 
               <div class="card">
     <div class="card-header bg-light codesum">
-      <span class="anchor" id="interface-compute_dtgc~2"></span>
-      <h3>public        interface <a href='../interface/compute_dtgc~2.html'>compute_dTgc</a> 
+      <span class="anchor" id="interface-compute_dtgc~3"></span>
+      <h3>public        interface <a href='../interface/compute_dtgc~3.html'>compute_dTgc</a> 
       </h3>
     </div>
       <div class="card-body">
@@ -818,7 +818,7 @@ parameter wrapping is applied independently to every row.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~63"></span>
+              <span class="anchor" id="variable-xt~117"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -833,7 +833,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~33"></span>
+              <span class="anchor" id="variable-knot~84"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -848,7 +848,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~48"></span>
+              <span class="anchor" id="variable-degree~121"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -863,7 +863,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~54"></span>
+              <span class="anchor" id="variable-nc~128"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -878,7 +878,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~13"></span>
+              <span class="anchor" id="variable-ng~24"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -893,7 +893,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~58"></span>
+              <span class="anchor" id="variable-wc~105"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -908,7 +908,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~21"></span>
+              <span class="anchor" id="variable-dtgc~33"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -923,7 +923,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~33"></span>
+              <span class="anchor" id="variable-tgc~53"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -938,7 +938,7 @@ parameter wrapping is applied independently to every row.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~26"></span>
+              <span class="anchor" id="variable-wrap_parameters~41"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -978,7 +978,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~65"></span>
+              <span class="anchor" id="variable-xt~119"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -993,7 +993,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~35"></span>
+              <span class="anchor" id="variable-knot~86"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1008,7 +1008,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~50"></span>
+              <span class="anchor" id="variable-degree~123"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1023,7 +1023,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~56"></span>
+              <span class="anchor" id="variable-nc~130"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1038,7 +1038,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~14"></span>
+              <span class="anchor" id="variable-ng~25"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1053,7 +1053,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~23"></span>
+              <span class="anchor" id="variable-dtgc~35"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1068,7 +1068,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~35"></span>
+              <span class="anchor" id="variable-tgc~55"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1083,7 +1083,7 @@ nonzero basis entries. <code>ng_</code> defaults to <code>size(Xt)</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~28"></span>
+              <span class="anchor" id="variable-wrap_parameters~43"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1125,7 +1125,7 @@ same length as <code>elem</code>.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~64"></span>
+              <span class="anchor" id="variable-xt~118"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -1140,7 +1140,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~34"></span>
+              <span class="anchor" id="variable-knot~85"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1155,7 +1155,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~49"></span>
+              <span class="anchor" id="variable-degree~122"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1170,7 +1170,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~55"></span>
+              <span class="anchor" id="variable-nc~129"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1185,7 +1185,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~59"></span>
+              <span class="anchor" id="variable-wc~106"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1200,7 +1200,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~22"></span>
+              <span class="anchor" id="variable-dtgc~34"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1215,7 +1215,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~34"></span>
+              <span class="anchor" id="variable-tgc~54"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1230,7 +1230,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~24"></span>
+              <span class="anchor" id="variable-elem~42"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1245,7 +1245,7 @@ same length as <code>elem</code>.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~27"></span>
+              <span class="anchor" id="variable-wrap_parameters~42"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1286,7 +1286,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~66"></span>
+              <span class="anchor" id="variable-xt~120"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -1301,7 +1301,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~36"></span>
+              <span class="anchor" id="variable-knot~87"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1316,7 +1316,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~51"></span>
+              <span class="anchor" id="variable-degree~124"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1331,7 +1331,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~57"></span>
+              <span class="anchor" id="variable-nc~131"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1346,7 +1346,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dtgc~24"></span>
+              <span class="anchor" id="variable-dtgc~36"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1361,7 +1361,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tgc~36"></span>
+              <span class="anchor" id="variable-tgc~56"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -1376,7 +1376,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~25"></span>
+              <span class="anchor" id="variable-elem~43"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -1391,7 +1391,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~29"></span>
+              <span class="anchor" id="variable-wrap_parameters~44"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1443,7 +1443,7 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~36"></span>
+              <span class="anchor" id="variable-err~52"></span>
               type(debug),
             </td>
               <td>public</td>
@@ -1469,38 +1469,38 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
           <tbody>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-ansatz~2'>ansatz</a></strong></td>
-                  <td><p>Evaluate element-local physical basis data and differential length.</p><a href="../type/nurbs_curve.html#boundprocedure-ansatz~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-ansatz~3'>ansatz</a></strong></td>
+                  <td><p>Evaluate element-local physical basis data and differential length.</p><a href="../type/nurbs_curve.html#boundprocedure-ansatz~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-ansatz_element~2'>ansatz_element</a></strong></td>
-                  <td><p>Evaluate all quadrature data for one analysis element.</p><a href="../type/nurbs_curve.html#boundprocedure-ansatz_element~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-ansatz_element~3'>ansatz_element</a></strong></td>
+                  <td><p>Evaluate all quadrature data for one analysis element.</p><a href="../type/nurbs_curve.html#boundprocedure-ansatz_element~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-basis~9'>basis</a></strong> => basis_vector, basis_scalar</td>
-                  <td><p>Evaluate the dense rational or polynomial basis.</p><a href="../type/nurbs_curve.html#boundprocedure-basis~9" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-basis~30'>basis</a></strong> => basis_vector, basis_scalar</td>
+                  <td><p>Evaluate the dense rational or polynomial basis.</p><a href="../type/nurbs_curve.html#boundprocedure-basis~30" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-bezier~2'>bezier</a></strong> => bezier_element, bezier_all</td>
-                  <td><p>Extract one exact Bezier element or decompose the patch.</p><a href="../type/nurbs_curve.html#boundprocedure-bezier~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-bezier~3'>bezier</a></strong> => bezier_element, bezier_all</td>
+                  <td><p>Extract one exact Bezier element or decompose the patch.</p><a href="../type/nurbs_curve.html#boundprocedure-bezier~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_xg~2'>cmp_Xg</a></strong> => cmp_Xg_scalar, cmp_Xg_vector</td>
-                  <td><p>Evaluate points without changing sampled geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_xg~3'>cmp_Xg</a></strong> => cmp_Xg_scalar, cmp_Xg_vector</td>
+                  <td><p>Evaluate points without changing sampled geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_xg~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_xth_in_xg~2'>cmp_Xth_in_Xg</a></strong></td>
-                  <td><p>Build the embedded active parameter line.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_xth_in_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_xth_in_xg~3'>cmp_Xth_in_Xg</a></strong></td>
+                  <td><p>Build the embedded active parameter line.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_xth_in_xg~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_degree~2'>cmp_degree</a></strong></td>
-                  <td><p>Infer the degree from knot and control-point counts.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_degree~3'>cmp_degree</a></strong></td>
+                  <td><p>Infer the degree from knot and control-point counts.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_degree~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1514,18 +1514,18 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_elem_xc_vis~2'>cmp_elem_Xc_vis</a></strong></td>
-                  <td><p>Build line connectivity for the control polygon.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_elem_xc_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_elem_xc_vis~3'>cmp_elem_Xc_vis</a></strong></td>
+                  <td><p>Build line connectivity for the control polygon.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_elem_xc_vis~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_elem_xg_vis~2'>cmp_elem_Xg_vis</a></strong></td>
-                  <td><p>Build line connectivity for cached curve samples.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_elem_xg_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_elem_xg_vis~3'>cmp_elem_Xg_vis</a></strong></td>
+                  <td><p>Build line connectivity for cached curve samples.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_elem_xg_vis~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_elem_xth~2'>cmp_elem_Xth</a></strong></td>
-                  <td><p>Build line connectivity for the sampled parameter curve.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_elem_xth~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_elem_xth~3'>cmp_elem_Xth</a></strong></td>
+                  <td><p>Build line connectivity for the sampled parameter curve.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_elem_xth~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1534,38 +1534,38 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_nc~2'>cmp_nc</a></strong></td>
-                  <td><p>Compute the control-point count implied by knots and degree.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_nc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-cmp_nc~3'>cmp_nc</a></strong></td>
+                  <td><p>Compute the control-point count implied by knots and degree.</p><a href="../type/nurbs_curve.html#boundprocedure-cmp_nc~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-create~5'>create</a></strong></td>
-                  <td><p>Sample the curve and cache parameters, points, and visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-create~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-create~4'>create</a></strong></td>
+                  <td><p>Sample the curve and cache parameters, points, and visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-create~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative~3'>derivative</a></strong> => derivative_vector, derivative_scalar</td>
-                  <td><p>Evaluate first parametric basis derivatives.</p><a href="../type/nurbs_curve.html#boundprocedure-derivative~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative~6'>derivative</a></strong> => derivative_vector, derivative_scalar</td>
+                  <td><p>Evaluate first parametric basis derivatives.</p><a href="../type/nurbs_curve.html#boundprocedure-derivative~6" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative2~2'>derivative2</a></strong> => derivative2_vector, derivative2_scalar</td>
-                  <td><p>Evaluate second parametric basis derivatives.</p><a href="../type/nurbs_curve.html#boundprocedure-derivative2~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative2~3'>derivative2</a></strong> => derivative2_vector, derivative2_scalar</td>
+                  <td><p>Evaluate second parametric basis derivatives.</p><a href="../type/nurbs_curve.html#boundprocedure-derivative2~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative_order~2'>derivative_order</a></strong> => derivative_order_vector, derivative_order_scalar</td>
-                  <td><p>Evaluate dense derivatives of any order.</p><a href="../type/nurbs_curve.html#boundprocedure-derivative_order~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative_order~3'>derivative_order</a></strong> => derivative_order_vector, derivative_order_scalar</td>
+                  <td><p>Evaluate dense derivatives of any order.</p><a href="../type/nurbs_curve.html#boundprocedure-derivative_order~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative_order_active~2'>derivative_order_active</a></strong> => derivative_order_active_vector, derivative_order_active_scalar</td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-derivative_order_active~3'>derivative_order_active</a></strong> => derivative_order_active_vector, derivative_order_active_scalar</td>
                   <td><p>Evaluate active derivatives of any order.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-elevate_degree~2'>elevate_degree</a></strong></td>
-                  <td><p>Elevate degree while preserving the active-domain geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-elevate_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-elevate_degree~3'>elevate_degree</a></strong></td>
+                  <td><p>Elevate degree while preserving the active-domain geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-elevate_degree~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1579,8 +1579,8 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-export_xth~2'>export_Xth</a></strong></td>
-                  <td><p>Export the sampled parameter curve in legacy VTK format.</p><a href="../type/nurbs_curve.html#boundprocedure-export_xth~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-export_xth~3'>export_Xth</a></strong></td>
+                  <td><p>Export the sampled parameter curve in legacy VTK format.</p><a href="../type/nurbs_curve.html#boundprocedure-export_xth~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1589,8 +1589,8 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-export_iges~2'>export_iges</a></strong></td>
-                  <td><p>Export the curve as IGES entity 126.</p><a href="../type/nurbs_curve.html#boundprocedure-export_iges~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-export_iges~3'>export_iges</a></strong></td>
+                  <td><p>Export the curve as IGES entity 126.</p><a href="../type/nurbs_curve.html#boundprocedure-export_iges~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1599,23 +1599,23 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_wc~2'>get_Wc</a></strong> => get_Wc_all, get_Wci</td>
-                  <td><p>Query control weights.</p><a href="../type/nurbs_curve.html#boundprocedure-get_wc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_wc~3'>get_Wc</a></strong> => get_Wc_all, get_Wci</td>
+                  <td><p>Query control weights.</p><a href="../type/nurbs_curve.html#boundprocedure-get_wc~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_xc~2'>get_Xc</a></strong> => get_Xc_all, get_Xci, get_Xcid</td>
-                  <td><p>Query control-point data.</p><a href="../type/nurbs_curve.html#boundprocedure-get_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_xc~3'>get_Xc</a></strong> => get_Xc_all, get_Xci, get_Xcid</td>
+                  <td><p>Query control-point data.</p><a href="../type/nurbs_curve.html#boundprocedure-get_xc~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_xg~2'>get_Xg</a></strong> => get_Xg_all, get_Xgi, get_Xgid</td>
-                  <td><p>Query cached geometry points.</p><a href="../type/nurbs_curve.html#boundprocedure-get_xg~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_xg~3'>get_Xg</a></strong> => get_Xg_all, get_Xgi, get_Xgid</td>
+                  <td><p>Query cached geometry points.</p><a href="../type/nurbs_curve.html#boundprocedure-get_xg~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_xt~2'>get_Xt</a></strong></td>
-                  <td><p>Return parameters associated with cached geometry points.</p><a href="../type/nurbs_curve.html#boundprocedure-get_xt~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_xt~3'>get_Xt</a></strong></td>
+                  <td><p>Return parameters associated with cached geometry points.</p><a href="../type/nurbs_curve.html#boundprocedure-get_xt~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1624,8 +1624,8 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_degree~2'>get_degree</a></strong> => get_degree_all, get_degree_dir</td>
-                  <td><p>Query the polynomial degree.</p><a href="../type/nurbs_curve.html#boundprocedure-get_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_degree~3'>get_degree</a></strong> => get_degree_all, get_degree_dir</td>
+                  <td><p>Query the polynomial degree.</p><a href="../type/nurbs_curve.html#boundprocedure-get_degree~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1634,48 +1634,48 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_elem_xc_vis~2'>get_elem_Xc_vis</a></strong></td>
-                  <td><p>Return control-polygon visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-get_elem_xc_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_elem_xc_vis~3'>get_elem_Xc_vis</a></strong></td>
+                  <td><p>Return control-polygon visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-get_elem_xc_vis~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_elem_xg_vis~2'>get_elem_Xg_vis</a></strong></td>
-                  <td><p>Return sampled-curve visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-get_elem_xg_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_elem_xg_vis~3'>get_elem_Xg_vis</a></strong></td>
+                  <td><p>Return sampled-curve visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-get_elem_xg_vis~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_knot~2'>get_knot</a></strong> => get_knoti, get_knot_all</td>
-                  <td><p>Query knot-vector data.</p><a href="../type/nurbs_curve.html#boundprocedure-get_knot~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_knot~3'>get_knot</a></strong> => get_knoti, get_knot_all</td>
+                  <td><p>Query knot-vector data.</p><a href="../type/nurbs_curve.html#boundprocedure-get_knot~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_multiplicity~2'>get_multiplicity</a></strong></td>
-                  <td><p>Return multiplicities of all distinct stored knots.</p><a href="../type/nurbs_curve.html#boundprocedure-get_multiplicity~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_multiplicity~3'>get_multiplicity</a></strong></td>
+                  <td><p>Return multiplicities of all distinct stored knots.</p><a href="../type/nurbs_curve.html#boundprocedure-get_multiplicity~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_nc~2'>get_nc</a></strong> => get_nc_all, get_nc_dir</td>
-                  <td><p>Query the control-point count.</p><a href="../type/nurbs_curve.html#boundprocedure-get_nc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_nc~3'>get_nc</a></strong> => get_nc_all, get_nc_dir</td>
+                  <td><p>Query the control-point count.</p><a href="../type/nurbs_curve.html#boundprocedure-get_nc~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_ng~2'>get_ng</a></strong></td>
-                  <td><p>Return the number of cached geometry points.</p><a href="../type/nurbs_curve.html#boundprocedure-get_ng~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_ng~3'>get_ng</a></strong></td>
+                  <td><p>Return the number of cached geometry points.</p><a href="../type/nurbs_curve.html#boundprocedure-get_ng~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_parameter_topology~2'>get_parameter_topology</a></strong></td>
-                  <td><p>Classify the stored parameter topology.</p><a href="../type/nurbs_curve.html#boundprocedure-get_parameter_topology~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_parameter_topology~3'>get_parameter_topology</a></strong></td>
+                  <td><p>Classify the stored parameter topology.</p><a href="../type/nurbs_curve.html#boundprocedure-get_parameter_topology~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_parameter_wrapping~2'>get_parameter_wrapping</a></strong></td>
-                  <td><p>Report whether modulo parameter mapping is enabled.</p><a href="../type/nurbs_curve.html#boundprocedure-get_parameter_wrapping~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-get_parameter_wrapping~3'>get_parameter_wrapping</a></strong></td>
+                  <td><p>Report whether modulo parameter mapping is enabled.</p><a href="../type/nurbs_curve.html#boundprocedure-get_parameter_wrapping~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-insert_knots~2'>insert_knots</a></strong></td>
-                  <td><p>Insert knots while preserving active-domain geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-insert_knots~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-insert_knots~3'>insert_knots</a></strong></td>
+                  <td><p>Insert knots while preserving active-domain geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-insert_knots~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1689,63 +1689,63 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-lsq_fit_bspline~2'>lsq_fit_bspline</a></strong></td>
-                  <td><p>Fit polynomial control points by structured least squares.</p><a href="../type/nurbs_curve.html#boundprocedure-lsq_fit_bspline~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-lsq_fit_bspline~3'>lsq_fit_bspline</a></strong></td>
+                  <td><p>Fit polynomial control points by structured least squares.</p><a href="../type/nurbs_curve.html#boundprocedure-lsq_fit_bspline~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-lsq_fit_nurbs~2'>lsq_fit_nurbs</a></strong></td>
-                  <td><p>Fit control points and positive weights by damped nonlinear least squares.</p><a href="../type/nurbs_curve.html#boundprocedure-lsq_fit_nurbs~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-lsq_fit_nurbs~3'>lsq_fit_nurbs</a></strong></td>
+                  <td><p>Fit control points and positive weights by damped nonlinear least squares.</p><a href="../type/nurbs_curve.html#boundprocedure-lsq_fit_nurbs~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-modify_wc~2'>modify_Wc</a></strong> => modify_Wc_scalar, modify_Wc_all</td>
-                  <td><p>Replace positive weights, retaining the sampling parameters.</p><a href="../type/nurbs_curve.html#boundprocedure-modify_wc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-modify_wc~3'>modify_Wc</a></strong> => modify_Wc_scalar, modify_Wc_all</td>
+                  <td><p>Replace positive weights, retaining the sampling parameters.</p><a href="../type/nurbs_curve.html#boundprocedure-modify_wc~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-modify_xc~2'>modify_Xc</a></strong> => modify_Xc_scalar, modify_Xc_all</td>
-                  <td><p>Replace finite controls, retaining the sampling parameters.</p><a href="../type/nurbs_curve.html#boundprocedure-modify_xc~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-modify_xc~3'>modify_Xc</a></strong> => modify_Xc_scalar, modify_Xc_all</td>
+                  <td><p>Replace finite controls, retaining the sampling parameters.</p><a href="../type/nurbs_curve.html#boundprocedure-modify_xc~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-nearest_point~2'>nearest_point</a></strong></td>
-                  <td><p>Select the nearest cached geometry sample.</p><a href="../type/nurbs_curve.html#boundprocedure-nearest_point~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-nearest_point~3'>nearest_point</a></strong></td>
+                  <td><p>Select the nearest cached geometry sample.</p><a href="../type/nurbs_curve.html#boundprocedure-nearest_point~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-nearest_point2~2'>nearest_point2</a></strong></td>
-                  <td><p>Compute a bounded continuous nearest-point candidate with optional warm start.</p><a href="../type/nurbs_curve.html#boundprocedure-nearest_point2~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-nearest_point2~3'>nearest_point2</a></strong></td>
+                  <td><p>Compute a bounded continuous nearest-point candidate with optional warm start.</p><a href="../type/nurbs_curve.html#boundprocedure-nearest_point2~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-put_to_nurbs~2'>put_to_nurbs</a></strong></td>
-                  <td><p>Map rows by their first coordinate to the parameter interval and cache the curve.</p><a href="../type/nurbs_curve.html#boundprocedure-put_to_nurbs~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-put_to_nurbs~3'>put_to_nurbs</a></strong></td>
+                  <td><p>Map rows by their first coordinate to the parameter interval and cache the curve.</p><a href="../type/nurbs_curve.html#boundprocedure-put_to_nurbs~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-reduce_degree~2'>reduce_degree</a></strong></td>
-                  <td><p>Reduce degree under one physical geometry-error budget.</p><a href="../type/nurbs_curve.html#boundprocedure-reduce_degree~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-reduce_degree~3'>reduce_degree</a></strong></td>
+                  <td><p>Reduce degree under one physical geometry-error budget.</p><a href="../type/nurbs_curve.html#boundprocedure-reduce_degree~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-remove_knots~2'>remove_knots</a></strong></td>
-                  <td><p>Remove knots that pass an internal roundoff-scaled geometry test.</p><a href="../type/nurbs_curve.html#boundprocedure-remove_knots~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-remove_knots~3'>remove_knots</a></strong></td>
+                  <td><p>Remove knots that pass an internal roundoff-scaled geometry test.</p><a href="../type/nurbs_curve.html#boundprocedure-remove_knots~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-reparameterize~2'>reparameterize</a></strong> => reparameterize_interval, reparameterize_axes</td>
-                  <td><p>Rescale or reorder parameter axes.</p><a href="../type/nurbs_curve.html#boundprocedure-reparameterize~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-reparameterize~3'>reparameterize</a></strong> => reparameterize_interval, reparameterize_axes</td>
+                  <td><p>Rescale or reorder parameter axes.</p><a href="../type/nurbs_curve.html#boundprocedure-reparameterize~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-restrict~2'>restrict</a></strong></td>
-                  <td><p>Extract a bounded parameter interval without reparameterization.</p><a href="../type/nurbs_curve.html#boundprocedure-restrict~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-restrict~3'>restrict</a></strong></td>
+                  <td><p>Extract a bounded parameter interval without reparameterization.</p><a href="../type/nurbs_curve.html#boundprocedure-restrict~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-reverse~10'>reverse</a></strong></td>
-                  <td><p>Reverse the parameter direction on the original domain.</p><a href="../type/nurbs_curve.html#boundprocedure-reverse~10" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-reverse~15'>reverse</a></strong></td>
+                  <td><p>Reverse the parameter direction on the original domain.</p><a href="../type/nurbs_curve.html#boundprocedure-reverse~15" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1764,8 +1764,8 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_c~2'>set_C</a></strong></td>
-                  <td><p>Construct the predefined planar C-shaped curve.</p><a href="../type/nurbs_curve.html#boundprocedure-set_c~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_c~3'>set_C</a></strong></td>
+                  <td><p>Construct the predefined planar C-shaped curve.</p><a href="../type/nurbs_curve.html#boundprocedure-set_c~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1774,18 +1774,18 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_elem~2'>set_elem</a></strong></td>
-                  <td><p>Replace IGA element connectivity after shape validation.</p><a href="../type/nurbs_curve.html#boundprocedure-set_elem~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_elem~3'>set_elem</a></strong></td>
+                  <td><p>Replace IGA element connectivity after shape validation.</p><a href="../type/nurbs_curve.html#boundprocedure-set_elem~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_elem_xc_vis~2'>set_elem_Xc_vis</a></strong></td>
-                  <td><p>Replace control-polygon visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-set_elem_xc_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_elem_xc_vis~3'>set_elem_Xc_vis</a></strong></td>
+                  <td><p>Replace control-polygon visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-set_elem_xc_vis~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_elem_xg_vis~2'>set_elem_Xg_vis</a></strong></td>
-                  <td><p>Replace sampled-curve visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-set_elem_xg_vis~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-set_elem_xg_vis~3'>set_elem_Xg_vis</a></strong></td>
+                  <td><p>Replace sampled-curve visualization connectivity.</p><a href="../type/nurbs_curve.html#boundprocedure-set_elem_xg_vis~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1794,13 +1794,13 @@ length <code>size(elem)</code>; inactive or invalid listed indices remain zero.<
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-split~8'>split</a></strong> => split_curve</td>
-                  <td><p>Split into two bounded curves at an interior parameter.</p><a href="../type/nurbs_curve.html#boundprocedure-split~8" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-split~3'>split</a></strong> => split_curve</td>
+                  <td><p>Split into two bounded curves at an interior parameter.</p><a href="../type/nurbs_curve.html#boundprocedure-split~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/nurbs_curve.html#boundprocedure-transform~4'>transform</a></strong></td>
-                  <td><p>Apply one affine map to control points and cached geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-transform~4" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/nurbs_curve.html#boundprocedure-transform~5'>transform</a></strong></td>
+                  <td><p>Apply one affine map to control points and cached geometry.</p><a href="../type/nurbs_curve.html#boundprocedure-transform~5" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
