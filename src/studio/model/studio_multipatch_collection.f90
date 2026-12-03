@@ -6,7 +6,7 @@ module studio_multipatch_collection
         studio_native_patch, publish_native_patches, single_patch_undo_stamp, undo_single_patch, studio_patch_catalog, &
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project
     use studio_presentation_text, only: integer_text
-    use studio_forcad, only: joined_cells_match
+    use studio_forcad, only: joined_cells_match,native_patch_kind
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_multipatch_stream, only: save_group_history,load_group_history
@@ -40,7 +40,11 @@ module studio_multipatch_collection
 
     public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch
     public :: multipatch_undo_stamp, undo_multipatch, multipatch_contains
-    public :: restore_multipatch_definitions, publish_multipatch_volume, move_multipatch_collection
+    public :: publish_multipatch_volume
+    interface publish_multipatch_volume
+        module procedure publish_constructed_assembly
+    end interface
+    public :: restore_multipatch_definitions, publish_constructed_assembly, move_multipatch_collection
     public :: redo_multipatch,release_multipatch_replay,clear_multipatch_history,multipatch_construction_stamp
     public :: append_multipatch_definitions,truncate_multipatches
     public :: erase_multipatch_definitions,insert_multipatch_definitions
@@ -218,7 +222,7 @@ contains
         call store_entry(collection,id,entry,edit,error,catalog,meshes)
     end subroutine save_multipatch
 
-    subroutine publish_multipatch_volume(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog)
+    subroutine publish_constructed_assembly(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog)
         type(multipatch_collection), intent(inout) :: collection
         character(*), intent(in) :: name,names(:)
         type(studio_native_patch), intent(in) :: patches(:)
@@ -243,7 +247,24 @@ contains
         end do
 
         ! Validate the complete native group before publishing any catalog rows.
-        entry%definition%kind=3
+        if(size(patches)<2.or.size(names)/=size(patches))then
+            error='An assembly requires at least two named patches.'
+            return
+        end if
+        if(any([(.not.allocated(patches(i)%geometry),i=1,size(patches))]))then
+            error='A construction patch is unavailable.'
+            return
+        end if
+        kind=native_patch_kind(patches(1)%geometry)
+        if(any([(native_patch_kind(patches(i)%geometry)/=kind,i=2,size(patches))]))then
+            error='Assembly members must have the same dimension.'
+            return
+        end if
+        if(present(mesh_samples).and.kind/=3)then
+            error='A stitched hex mesh requires volume patches.'
+            return
+        end if
+        entry%definition%kind=kind
         entry%definition%name=trim(name)
         entry%definition%members=[(i,i=1,size(patches))]
         entry%definition%joins=joins
@@ -279,7 +300,7 @@ contains
             mesh%parts%revision=[(single_patch_mesh_revision(kind,i,catalog=catalog),i=first,last)]
             mesh%construction_stamp=multipatch_undo_stamp(collection,catalog)
         end if
-    end subroutine publish_multipatch_volume
+    end subroutine publish_constructed_assembly
 
     subroutine store_entry(collection,id,entry,edit,error,catalog,meshes)
         type(multipatch_collection), intent(inout) :: collection

@@ -3,6 +3,8 @@ module studio_live_viewport
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe
+    use studio_construction_draft, only: draft_outline
+    use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
     use studio_selection, only: patch_edge_boundaries,selection_control
     use studio_workspace_selection, only: control_in_selection
@@ -196,6 +198,9 @@ contains
         bounds=workspace_view_bounds(s)
         call painter%save()
         if(prepare_camera(s,camera))then
+            if(allocated(s%construction))then
+                if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera)
+            end if
             call paint_triad(painter,camera,bounds)
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
         else
@@ -208,6 +213,61 @@ contains
         end if
         call painter%restore()
     end subroutine paint_viewport_hud
+
+    subroutine paint_construction(painter,s,camera)
+        use studio_interface_preview, only: ambiguous,missing,wrong_orientation,interface_status
+        use studio_forcad, only: multipatch_side_label
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp),allocatable :: p(:,:)
+        integer :: i,side,axis,stride(3),pos(3),j,k,n,d,tag,rank,mid
+        character(:),allocatable :: label
+        do i=1,size(s%construction%outlines)
+            associate(o=>s%construction%outlines(i))
+                p=project_points(s,camera,o%points)
+                rank=count(o%counts>1)
+                stride=[1,o%counts(1),product(o%counts(:2))]
+                call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
+                call paint_tensor_lines(painter,p,o%counts,o%counts>1,3,.true.)
+                mid=1+sum((o%counts/2)*stride)
+                call painter%drawText(p(1,mid),p(2,mid)-5,trim(s%construction%names(i)))
+                do side=1,2*rank
+                    tag=o%status(side)
+                    if(tag==0)cycle
+                    axis=(side+1)/2
+                    n=merge(1,o%counts(axis),mod(side,2)==1)
+                    select case(tag)
+                    case(ambiguous)
+                        call painter%setPen(QPen(QColor('#ffbf60'),2.3_dp,Qt_DashLine))
+                    case(missing,wrong_orientation)
+                        call painter%setPen(QPen(QColor('#ff8282'),2.3_dp,Qt_DashLine))
+                    case default
+                        call painter%setPen(QPen(QColor('#89e4a5'),2.0_dp))
+                    end select
+                    do j=1,size(p,2)
+                        pos=mod((j-1)/stride,o%counts)+1
+                        if(pos(axis)/=n)cycle
+                        do d=1,rank
+                            if(d==axis.or.pos(d)>=o%counts(d))cycle
+                            if(rank==3)then
+                                k=6-axis-d
+                                if(pos(k)/=1.and.pos(k)/=o%counts(k))cycle
+                            end if
+                            call painter%drawLine(p(1,j),p(2,j),p(1,j+stride(d)),p(2,j+stride(d)))
+                        end do
+                    end do
+                    pos=1+o%counts/2
+                    pos(axis)=n
+                    j=1+sum((pos-1)*stride)
+                    call draw_dot(painter,p(:2,j),3.0_dp)
+                    label=trim(s%construction%names(i))//' '//multipatch_side_label(rank,side)
+                    if(tag>=ambiguous)label=label//' · '//trim(interface_status(tag))
+                    call painter%drawText(p(1,j)+4,p(2,j)+merge(13,-6,mod(side,2)==0),label)
+                end do
+            end associate
+        end do
+    end subroutine
 
     subroutine paint_control_guides(painter,s,camera,clip,preview,mesh_coverage,focused)
         type(QPainter),intent(inout) :: painter

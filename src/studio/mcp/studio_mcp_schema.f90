@@ -22,7 +22,7 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_studio_skill = &
-        '{"name":"studio_skill","description":"Call with no arguments to discover packaged ForCAD Studio workflows. '// &
+        '{"name":"studio_skill","description":"Optional reference for unfamiliar operations or diagnostics. Omit the ID to list guides. '// &
         'Pass a listed id for its Markdown guidance on demand. The native tool schemas remain authoritative.",'// &
         '"inputSchema":{"type":"object","properties":{"id":{"type":"string","minLength":1}},'// &
         '"required":[],"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -165,19 +165,44 @@ module studio_mcp_schema
         '"enum":["mm","cm","m","in","ft"]}},"required":["op","axis","value"],"additionalProperties":false}}},'// &
         '"required":["steps"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
-    character(*), parameter :: tool_build_model = &
-        '{"name":"build_model","description":"Build an ordered sequence of ForCAD primitives and construction '// &
-        'operations. References are one-based indexes of earlier steps. Inspect the design for project units.",'// &
-        '"inputSchema":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"object",'// &
+    character(*), parameter :: construction_steps = &
+        '"steps":{"type":"array","description":"Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
+        'For line, values is the second endpoint. Rectangle uses [width,height,0], box [width,depth,height], circle [radius,0,0], '// &
+        'arc [radius,start_degrees,sweep_degrees], cylinder [radius,height,0], tube [inner_radius,outer_radius,height]. '// &
+        'Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
+        '"items":{"type":"object",'// &
         '"properties":{"op":{"type":"string","enum":["point","line","circle","arc","rectangle","box","cylinder",'// &
-        '"tube","extrude","revolve","sweep","loft"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
-        '"origin":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"values":{"type":"array",'// &
-        '"items":{"type":"number"},"minItems":3,"maxItems":3},"source":{"type":"integer","minimum":1,"maximum":12},'// &
-        '"spine":{"type":"integer","minimum":1,"maximum":12},"angle":{"type":"number","minimum":-360,'// &
-        '"maximum":360},"degree":{"type":"integer","minimum":0,"maximum":11},"sections":{"type":"array",'// &
-        '"items":{"type":"integer","minimum":1,"maximum":12},"minItems":2,"maxItems":12}},"required":["op","name"],'// &
-        '"additionalProperties":false},"minItems":1,"maxItems":12}},"required":["steps"],'// &
+        '"tube","extrude","revolve","sweep","loft","nurbs","boundary"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
+        '"degrees":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"integer","minimum":0}},'// &
+        '"knots":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"points":{"type":"array",'// &
+        '"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},'// &
+        '"weights":{"type":"array","items":{"type":"number","exclusiveMinimum":0}},"wrap":{"type":"array","items":{"type":"boolean"}},'// &
+        '"side":{"type":"integer","minimum":1,"maximum":6},"origin":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"values":{"type":"array",'// &
+        '"items":{"type":"number"},"minItems":3,"maxItems":3},"source":{"type":"integer","minimum":1},'// &
+        '"spine":{"type":"integer","minimum":1},"angle":{"type":"number","minimum":-360,'// &
+        '"maximum":360},"degree":{"type":"integer","minimum":0},"sections":{"type":"array",'// &
+        '"items":{"type":"integer","minimum":1},"minItems":2}},"required":["op","name"],'// &
+        '"additionalProperties":false},"minItems":1}'
+
+    character(*), parameter :: tool_preview_model = &
+        '{"name":"preview_model","description":"Show a temporary construction in the viewport. Revise by sending replacement steps. '// &
+        'For nurbs, pass degrees and full knots per axis, XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
+        'use one-based output positions and numbered sides. Without expected, propose all unique C0 matches. Review the '// &
+        'highlighted joins. Page the report with preview_revision, offset and limit. Use build_model with only preview_revision to apply. Cancel with cancel and preview_revision.",'// &
+        '"inputSchema":{"type":"object","properties":{'//construction_steps//',"outputs":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}},'// &
+        '"assembly":{"type":"string","minLength":1,"maxLength":96},"expected":{"type":"array","items":{"type":"object","properties":{'// &
+        '"patch_a":{"type":"integer"},"patch_b":{"type":"integer"},"side_a":{"type":"integer"},"side_b":{"type":"integer"},'// &
+        '"reverse":{"type":"boolean"},"swap":{"type":"boolean"},"flip":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"boolean"}}},'// &
+        '"required":["patch_a","patch_b","side_a","side_b"],"additionalProperties":false}},'// &
+        '"cancel":{"type":"boolean"},"preview_revision":{"type":"string"},"offset":{"type":"integer","minimum":0},'// &
+        '"limit":{"type":"integer","minimum":1,"maximum":128}},"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+
+    character(*), parameter :: tool_build_model = &
+        '{"name":"build_model","description":"Apply an exact staged construction using its preview_revision, or build ordered steps directly. '// &
+        'Native construction references are one-based indices of earlier steps. One Undo restores the previous model.",'// &
+        '"inputSchema":{"type":"object","properties":{'//construction_steps//',"preview_revision":{"type":"string","minLength":1}},'// &
+        '"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_build_curved_volume = &
         '{"name":"build_curved_volume","description":"Build an exact round NURBS multipatch solid from 2 to 12 '// &
@@ -319,7 +344,7 @@ module studio_mcp_schema
     character(*), parameter :: tool_mesh = &
         '{"name":"mesh","description":"Generate or replace a structured mesh for a patch, assembly or existing mesh. Use uniform '// &
         'cells, per-member patch_cells or physical target_size. Set synchronize to match tangential counts across interfaces. '// &
-        'Set conforming for a stitched volume mesh. After preview_mesh, pass the same sizing, target and preview_revision.",'// &
+        'Set conforming for a stitched volume mesh. Call directly for known sizing. Returns validity, conforming status, node and element counts. If sizing was previewed, pass its revision.",'// &
         '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"preview_revision":{"type":"string","minLength":1}},'// &
         mesh_sizing_choice//',"annotations":{"openWorldHint":false}}'
 
@@ -434,6 +459,14 @@ module studio_mcp_schema
         '"array","items":{"type":"number"},"minItems":1,"maxItems":3},"normalized":{"type":"boolean"}},'// &
         '"required":["parameters"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: tool_mesh_quality = &
+        '{"name":"inspect_mesh_quality","description":"Optional diagnostic for suspected or requested cell distortion or inversion. Sample cell corners and centre. Returns inverted and near-degenerate '// &
+        'cell counts for the inspected range and up to 16 findings with exact pick_mesh_cell IDs. Use next_offset for more cells and '// &
+        'next_finding_offset for additional findings. The threshold applies to scaled Jacobian and edge-length ratio (default 0.02).",'// &
+        '"inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":1},"offset":{"type":"integer","minimum":0},'// &
+        '"limit":{"type":"integer","minimum":1},"threshold":{"type":"number","minimum":0,"maximum":1}},'// &
+        '"required":["id"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}}'
+
     character(*), parameter :: tool_pick_mesh_cell = &
         '{"name":"pick_mesh_cell","description":"Highlight a cell of a current visible mesh by its one-based cell '// &
         'number. Returns the cell vertices in project units and native mesh order.","inputSchema":{"type":"object",'// &
@@ -529,6 +562,7 @@ contains
         call add_tool(tool_set_mesh_view)
         call add_tool(tool_measure)
         call add_tool(tool_transform_scene)
+        call add_tool(tool_preview_model)
         call add_tool(tool_build_model)
         call add_tool(tool_build_curved_volume)
         call add_tool(tool_edit_patch)
@@ -548,6 +582,7 @@ contains
         call add_tool(tool_copy_patch)
         call add_tool(tool_rename_patch)
         call add_tool(tool_set_probe)
+        call add_tool(tool_mesh_quality)
         call add_tool(tool_pick_mesh_cell)
         call add_tool(tool_import_file)
         call add_tool(tool_export_file)

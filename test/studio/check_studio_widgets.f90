@@ -24,6 +24,7 @@ module forcad_test_studio_widgets
     use studio_viewport_depth, only: viewport_depth_t
     implicit none
     private
+    integer :: finding_mesh=0,finding_cell=0
     logical :: wired(size(studio_samples))
     public :: run_studio_widgets_tests
 
@@ -105,6 +106,7 @@ contains
         call ut%test(ti)%check(name="Measurements displays the numeric volume and unit", group="studio_widgets", &
             res=dialog_text%s=='24 mm³', expected=.true.)
         ti = ti + 1
+        call check_quality_finding(ut,ti)
         call check_edge_preferences(ut, ti, output_dir//'edge-settings.ini')
         call check_viewport_pixels(ut, ti)
         call check_edge_bands(ut, ti)
@@ -114,6 +116,44 @@ contains
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_quality_finding(ut,ti)
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QPushButton
+        use studio_assistant_transcript, only: assistant_transcript_t
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(assistant_transcript_t),target :: chat
+        type(QScrollArea) :: view
+        type(QScrollBar) :: bar
+        type(QTimer) :: timer
+        type(QPushButton) :: button
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: result
+        view=QScrollArea()
+        bar=view%verticalScrollBar()
+        timer=QTimer(view)
+        call chat%attach(view,bar,timer)
+        call chat%append_tool('Mesh quality','One finding')
+        json=QJsonDocument_fromJson('{"mesh_id":7,"finding_revision":"test","findings":[{"cell":17,"patch_id":2,"issue":"inverted"}]}')
+        result=json%object()
+        call chat%add_cell_findings(result,record_finding)
+        call view%findChild('studioMeshFinding17',button)
+        if(.not.button%isNull())call button%click()
+        call ut%test(ti)%check(name="Click mesh finding in conversation",group="studio_widgets",res=[finding_mesh,finding_cell],expected=[7,17])
+        ti=ti+1
+        call chat%release()
+        call view%delete()
+        call result%delete()
+        call json%delete()
+    end subroutine
+
+    subroutine record_finding(mesh,cell,revision)
+        integer,intent(in) :: mesh,cell
+        character(*),intent(in) :: revision
+        if(revision/='test')return
+        finding_mesh=mesh
+        finding_cell=cell
+    end subroutine
 
     subroutine check_edge_preferences(ut, ti, path)
         type(unit_tests), intent(inout) :: ut

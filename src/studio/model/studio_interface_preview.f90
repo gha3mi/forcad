@@ -1,7 +1,7 @@
 module studio_interface_preview
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: boundary_index
-    use studio_forcad, only: rk,studio_native_patch,evaluate_patch,multipatch_join
+    use studio_forcad, only: rk,studio_native_patch,evaluate_patch,multipatch_join,describe_patch,native_knot_axis
     use studio_forcad_assembly, only: native_boundary_match
     use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry,patch_inspection,read_patch_inspection
     implicit none(type,external)
@@ -21,14 +21,18 @@ module studio_interface_preview
         integer :: count=0,totals(6)=0,ambiguous_sides=0
     end type
 contains
-    subroutine preview_patch_interfaces(catalog,kind,members,intended,check_orientation,report,error)
-        type(studio_patch_catalog),intent(in) :: catalog
+    subroutine preview_patch_interfaces(catalog,kind,members,intended,check_orientation,report,error,native)
+        type(studio_patch_catalog),optional,intent(in) :: catalog
+        type(studio_native_patch),optional,target,intent(in) :: native(:)
         integer,intent(in) :: kind,members(:)
         type(multipatch_join),intent(in) :: intended(:)
         logical,intent(in) :: check_orientation(:)
         type(interface_report),intent(out) :: report
         character(:),allocatable,intent(out) :: error
-        type(studio_native_patch),allocatable :: patches(:)
+        type(studio_native_patch),allocatable,target :: owned(:)
+        type(studio_native_patch),pointer :: patches(:)
+        type(native_knot_axis) :: knot_axes(3)
+        integer :: degree(3),counts(3)
         type(patch_inspection) :: metadata
         type(multipatch_join) :: spec
         real(rk),allocatable :: corners(:,:,:),keys(:,:),point(:)
@@ -44,7 +48,15 @@ contains
         n=sides*size(members)
         vertices=2**(kind-1)
         variants=orientation_count(kind)
-        allocate(indices(vertices,sides,0:variants-1),corners(3,2**kind,size(members)),keys(3,n),patches(size(members)))
+        allocate(indices(vertices,sides,0:variants-1),corners(3,2**kind,size(members)),keys(3,n))
+        if(present(native))then
+            if(size(native)/=size(members))return
+            patches=>native
+        else
+            if(.not.present(catalog))return
+            allocate(owned(size(members)))
+            patches=>owned
+        end if
         allocate(hits(n),head(n),source=0)
         allocate(expected_side(n),source=.false.)
         do s=1,sides
@@ -63,10 +75,15 @@ contains
         end do
         do m=1,size(members)
             if(any(members(:m-1)==members(m)))return
-            call read_patch_inspection(kind,members(m),catalog,metadata,0,0,0,0)
-            if(.not.metadata%valid)return
-            call copy_single_patch_geometry(kind,members(m),patches(m)%geometry,catalog)
-            if(.not.allocated(patches(m)%geometry))return
+            if(present(native))then
+                if(.not.allocated(patches(m)%geometry))return
+                if(.not.describe_patch(patches(m)%geometry,kind,degree,counts,knot_axes,metadata%bounds))return
+            else
+                call read_patch_inspection(kind,members(m),catalog,metadata,0,0,0,0)
+                if(.not.metadata%valid)return
+                call copy_single_patch_geometry(kind,members(m),patches(m)%geometry,catalog)
+                if(.not.allocated(patches(m)%geometry))return
+            end if
             do c=0,2**kind-1
                 parameter=0
                 do d=1,kind

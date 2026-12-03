@@ -9,7 +9,7 @@ module studio_mcp_bridge
     use studio_state, only: studio_t
     use studio_storage_paths, only: studio_work_directory
     use studio_mcp_refinement, only: refinement_approval_summary
-    use studio_mcp_mesh, only: mesh_approval_summary
+    use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
     use studio_edit_history, only: document_undo_stamp
@@ -23,6 +23,7 @@ module studio_mcp_bridge
     implicit none(type, external)
     private
     public :: bind_studio_mcp, start_studio_mcp, stop_studio_mcp, finish_studio_mcp
+    public :: highlight_mesh_finding
     public :: pending_studio_mcp_approval, decide_studio_mcp_approval, rebind_assistant_mcp_project
 
     integer,parameter :: calls_per_tick=2
@@ -85,6 +86,23 @@ module studio_mcp_bridge
     logical :: dispatching=.false.,assistant_requires_approval=.false.,assistant_switching_project=.false.
 
 contains
+
+    subroutine highlight_mesh_finding(mesh,cell,revision,error)
+        integer,intent(in) :: mesh,cell
+        character(*),intent(in) :: revision
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: args,result
+        error='This mesh has changed. Check its quality again.'
+        if(.not.associated(workspace).or..not.associated(execute))return
+        if(len(revision)==0.or.mesh_finding_revision(workspace,mesh)/=revision)return
+        args=QJsonObject()
+        call args%insert('id',mesh)
+        call args%insert('cell',cell)
+        call execute(workspace,'pick_mesh_cell',args,result)
+        error=result%stringValue('error')
+        call args%delete()
+        call result%delete()
+    end subroutine
 
     subroutine bind_studio_mcp(s,executor,observer,started)
         type(studio_t),intent(inout),target :: s
@@ -391,6 +409,20 @@ contains
                 call refinement_approval_summary(workspace,args,summary,rejection)
             end if
         end if
+        if(name=='build_model'.and.args%contains('preview_revision'))then
+            rejection='The construction preview changed. Preview the intended design again.'
+            if(allocated(workspace%construction))then
+                associate(d=>workspace%construction)
+                    if(d%ticket==args%stringValue('preview_revision').and.d%stamp==document_undo_stamp(workspace%document))then
+                        rejection=d%summary
+                        if(d%ready)then
+                            rejection=''
+                            summary='Apply construction? '//d%summary
+                        end if
+                    end if
+                end associate
+            end if
+        end if
         if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection)
         if(len(rejection)>0)then
             call args%delete()
@@ -438,7 +470,7 @@ contains
 
         required=.true.
         select case(name)
-        case('inspect','inspect_patch','inspect_assembly','inspect_view','preview_interfaces','preview_refinement','preview_controls','preview_mesh','measure', &
+        case('preview_model','inspect','inspect_patch','inspect_assembly','inspect_view','preview_interfaces','preview_refinement','preview_controls','preview_mesh','inspect_mesh_quality','measure', &
              'list_commands','list_project_tabs','studio_skill','inspect_lattice', &
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.

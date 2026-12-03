@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_mcp_construction, only: apply_preview_click,discard_preview_click
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
@@ -226,6 +227,10 @@ contains
         character(:),allocatable :: guidance
         integer :: mesh_id
 
+        if(allocated(s%construction))then
+            if(s%construction%stamp/=document_undo_stamp(s%document))deallocate(s%construction)
+        end if
+        if(.not.allocated(s%construction).and..not.s%construction_bar%isNull())call s%construction_bar%hide()
         if(.not.s%dragging)call s%status%setActivity('')
         if(s%home_active)then
             call s%status%setContext('','','Start a project or open a sample')
@@ -982,7 +987,8 @@ contains
         type(studio_t),intent(inout),target::s
         type(QWidget)::frame
         type(QVBoxLayout)::controls_layout,stack
-        type(QHBoxLayout)::tools_row
+        type(QHBoxLayout)::tools_row,actions
+        type(QPushButton) :: discard
 
         controls_layout=QVBoxLayout(s%viewport_aperture)
         call controls_layout%setContentsMargins(0,0,0,0)
@@ -1016,6 +1022,19 @@ contains
         call stack%addLayout(tools_row)
         call build_canvas_mesh_controls(stack,frame,s)
         call build_transform_strip(stack,frame,s)
+        s%construction_bar=QWidget(frame)
+        actions=QHBoxLayout(s%construction_bar)
+        call actions%setContentsMargins(0,0,0,0)
+        s%construction_apply=QPushButton('Apply preview')
+        discard=QPushButton('Discard')
+        call set_status_hint(s%construction_apply,'Create the previewed geometry in one Undo step')
+        call set_status_hint(discard,'Remove the proposed geometry from the viewport')
+        call s%construction_apply%clicked%connect(apply_preview_click,s)
+        call discard%clicked%connect(discard_preview_click,s)
+        call actions%addWidget(s%construction_apply)
+        call actions%addWidget(discard)
+        call stack%addWidget(s%construction_bar)
+        call s%construction_bar%hide()
         call controls_layout%addWidget(s%viewport_controls,alignment=Qt_AlignRight)
         call controls_layout%addStretch(1)
         call build_deformation_controls(s,controls_layout,finish_workspace_deformation,toggle_canvas)

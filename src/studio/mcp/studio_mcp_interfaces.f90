@@ -13,7 +13,7 @@ module studio_mcp_interfaces
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
-    public :: preview_interfaces,interface_preview_revision
+    public :: preview_interfaces,interface_preview_revision,read_expected,interface_item
 contains
     subroutine preview_interfaces(s,args,result,error)
         type(studio_t),intent(in) :: s

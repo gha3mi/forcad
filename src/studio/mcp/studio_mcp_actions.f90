@@ -12,10 +12,10 @@ module studio_mcp_actions
     use studio_mcp_controls, only: preview_mcp_controls
     use studio_mcp_inspection, only: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
-    use studio_mcp_construction, only: build_model, construct_existing, build_curved_volume
+    use studio_mcp_construction, only: preview_model,build_model, construct_existing, build_curved_volume
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
-    use studio_mcp_mesh, only: preview_mesh
+    use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality
     use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
@@ -76,6 +76,8 @@ contains
             call preview_mcp_controls(s,arguments,result,error)
         case('inspect_lattice')
             call handle_deformation_request(s,arguments,result,error,.true.)
+        case('inspect_mesh_quality')
+            call inspect_mesh_quality(s,arguments,result,error)
         case('preview_mesh')
             call preview_mesh(s,arguments,result,error)
         case('measure')
@@ -114,6 +116,8 @@ contains
                     call handle_deformation_request(s,arguments,result,error,.false.)
                 case('transform_selection')
                     call transform_selection(s,arguments,result,error)
+                case('preview_model')
+                    call preview_model(s,arguments,result,error)
                 case('build_model')
                     call build_model(s,arguments,result,error)
                 case('construct')

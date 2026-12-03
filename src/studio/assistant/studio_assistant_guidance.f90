@@ -12,12 +12,12 @@ module studio_assistant_guidance
     character(24),parameter :: skill_ids(*)=[character(24) :: 'scene-inspection','geometry-construction', &
         'patch-editing','multipatch','structured-meshing','project-exchange']
     character(*),parameter :: live_fallback= &
-        'Use ForCAD Studio tools for live CAD edits. Discover workflow guides with studio_skill and read the relevant guide by ID. '// &
+        'Use ForCAD Studio tools for live CAD edits. Start with the requested operation. Consult studio_skill by ID when you need a specific convention or explanation. '// &
         'Use inspect for object IDs and units, inspect_view for viewport state, and list_commands for context-dependent GUI actions. '// &
-        'Use inspect with scope assemblies to find an assembly ID. Build related steps with build_model and reuse returned IDs. '// &
-        'Select an assembly for transform_selection or pass its ID to preview_mesh and mesh. Review mesh conflicts and total_cells, then send the same sizing and preview_revision to mesh. Request controls only for local edits. '// &
+        'Use inspect with scope assemblies to find an assembly ID. For a new assembly set assembly and outputs in preview_model. Apply its revision with build_model and use the returned assembly ID directly for meshing. '// &
+        'Pass a known target and sizing directly to mesh and report its returned counts and conforming flag. Use preview_mesh for estimates or sizing conflicts. Only inspect cell quality when requested or indicated by a diagnostic. '// &
         'Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
-        'Use preview_interfaces before assemble to find C0 matches. Resolve missing or ambiguous intended joins before applying. '// &
+        'For existing patches use preview_interfaces before assemble to find C0 matches. Resolve missing or ambiguous intended joins before applying. '// &
         'Follow approvals and preserve Undo. Wait for each result before issuing a dependent edit. '// &
         'Do not change project files as a substitute for approved ForCAD Studio edits. Confirm changes from tool results.'
     integer,parameter :: max_guide_bytes=32768

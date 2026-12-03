@@ -113,12 +113,86 @@ program assembly_edits
     call generate_document_mesh(reopened,source,[3,3,3],.true.,1,.false.,publication,error)
     call check_error()
     if (.not.publication%remeshed.or.size(reopened%meshes)/=2) error stop 'Remesh must replace only the renamed assembly mesh'
+    call check_quality_report()
+    call check_construction_preview()
     call check_partial_join_edit()
     call check_deformation_ranks()
     call finish_history_storage()
     call folder%delete()
 
 contains
+
+    subroutine check_quality_report()
+        use studio_mcp_mesh, only: inspect_mesh_quality,mesh_finding_revision
+        use studio_state, only: studio_t
+        use qt, only: QJsonObject
+        type(studio_t) :: state
+        type(QJsonObject) :: args,result
+        type(mesh_source_t) :: target
+        type(mesh_publication_t) :: generated
+        character(:),allocatable :: ticket
+        integer :: prior_mesh
+        call open_project_document(state%document,path,error)
+        call check_error()
+        target=read_document_mesh_source(state%document,kind,0,first,0)
+        call generate_document_mesh(state%document,target,[3,3,3],.true.,0,.false.,generated,error)
+        call check_error()
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('id',generated%id)
+        call args%insert('offset',7)
+        call args%insert('limit',3)
+        call inspect_mesh_quality(state,args,result,error)
+        call check_error()
+        if(result%intValue('inspected_cells')/=3.or.result%intValue('next_offset')/=10)error stop 'Cell quality page'
+        if(result%intValue('inverted')/=0.or.result%intValue('near_degenerate')/=0)error stop 'Regular cells flagged'
+        ticket=result%stringValue('finding_revision')
+        if(len(ticket)==0.or.ticket/=mesh_finding_revision(state,generated%id))error stop 'Quality report revision'
+        prior_mesh=generated%id
+        call generate_document_mesh(state%document,target,[4,4,4],.true.,prior_mesh,.false.,generated,error)
+        call check_error()
+        if(ticket==mesh_finding_revision(state,generated%id))error stop 'Old quality finding retained after remesh'
+        call args%delete()
+        call result%delete()
+    end subroutine
+
+    subroutine check_construction_preview()
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_state, only: studio_t
+        use studio_mcp_construction, only: preview_model,build_model
+        use studio_edit_history, only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(studio_t) :: state
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result
+        integer(int64) :: before
+        character(:),allocatable :: revision
+        call reset_project_document(state%document,.false.)
+        before=document_undo_stamp(state%document)
+        json=QJsonDocument_fromJson('{"steps":[{"op":"box","name":"First","origin":[0,0,0],"values":[1,1,1]},'// &
+            '{"op":"box","name":"Second","origin":[1,0,0],"values":[1,1,1]}],"assembly":"Joined pair"}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        call check_error()
+        if(.not.result%boolValue('can_apply'))error stop 'Expected connected draft'
+        if(document_undo_stamp(state%document)/=before)error stop 'Preview changed history'
+        revision=result%stringValue('preview_revision')
+        call build_model(state,args,result,error)
+        if(index(error,'on screen')==0)error stop 'Direct mutation bypassed staged construction'
+        call args%delete()
+        call result%delete()
+        call json%delete()
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('cancel',.true.)
+        call args%insert('preview_revision',revision)
+        call preview_model(state,args,result,error)
+        call check_error()
+        if(allocated(state%construction).or.document_undo_stamp(state%document)/=before)error stop 'Discard changed project'
+        call result%delete()
+        call args%delete()
+    end subroutine
 
     subroutine check_assistant_assembly_inspection()
         use studio_mcp_interfaces, only: preview_interfaces,interface_preview_revision

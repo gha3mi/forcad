@@ -12,7 +12,7 @@ module forcad_test_utils
         active_span_count, active_knot_multiplicity, fill_uniform, boundary_index, boundary_layer_index, &
         infer_knot_shape, map_parameter, disjoint_set_union, disjoint_set_map, remove_knots_A_5_8, periodic_topology, &
         solve_least_squares_qr, tensor_basis_derivative_local, tensor_basis_derivatives2_local, scaled_product, &
-        jacobian_frame, map_basis_derivatives, active_span, refinement_operators, &
+        mesh_cell_quality, jacobian_frame, map_basis_derivatives, active_span, refinement_operators, &
         pack_refinement_controls, unpack_refinement_controls
     use forunittest, only: unit_tests
 
@@ -15940,7 +15940,32 @@ contains
         integer, intent(inout) :: ti
         character(*), intent(in) :: export_directory
 
+        real(rk) :: corners(3,8), folded(3,4),value,ratio
+        integer :: i,j
         output_dir = export_directory
+        do i=1,8
+            corners(:,i)=[(real(ibits(i-1,j,1),rk),j=0,2)]
+        end do
+        call mesh_cell_quality(corners,3,value,ratio)
+        call ut%test(ti)%check(name="Unit hex sampled quality",group="forcad_utils",res=[value,ratio],expected=[1.0_rk,1.0_rk])
+        ti=ti+1
+        corners(1,:)=-corners(1,:)
+        call mesh_cell_quality(corners,3,value,ratio)
+        call ut%test(ti)%check(name="Reversed hex orientation",group="forcad_utils",res=value,expected=-1.0_rk)
+        ti=ti+1
+        corners(2,:)=corners(2,:)*0.001_rk
+        call mesh_cell_quality(corners(:,:4),2,value,ratio)
+        call ut%test(ti)%check(name="Flat slender quad edge ratio",group="forcad_utils",res=ratio,expected=0.001_rk)
+        ti=ti+1
+        folded=corners(:,:4)
+        folded(:,4)=0.4_rk*(folded(:,2)+folded(:,3))
+        call mesh_cell_quality(folded,2,value,ratio)
+        call ut%test(ti)%check(name="Folded surface cell",group="forcad_utils",res=value<0,expected=.true.)
+        ti=ti+1
+        corners(:,2)=corners(:,1)
+        call mesh_cell_quality(corners(:,:2),1,value,ratio)
+        call ut%test(ti)%check(name="Collapsed segment",group="forcad_utils",res=[value,ratio],expected=[0.0_rk,0.0_rk])
+        ti=ti+1
 
         call forcad_utils_0001(ut, ti)
         call forcad_utils_0002(ut, ti)

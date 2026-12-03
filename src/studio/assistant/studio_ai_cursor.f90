@@ -280,7 +280,7 @@ contains
                 if(target%mesh==0)call read_member(result,'assembly',target)
             end if
             target%activity='New multipatch'
-        case('construct','build_model')
+        case('construct','build_model','preview_model')
             if(present(result))then
                 call read_member(result,'created',target)
                 if(.not.has_identity(target))call read_member(result,'selection',target)
@@ -306,6 +306,8 @@ contains
                 target%variant=result%intValue('selected_id')
             end if
             target%activity='Project file'
+        case('inspect_mesh_quality')
+            target%mesh=args%intValue('id')
         case('pick_mesh_cell')
             if(present(result))then
                 target%mesh=result%intValue('mesh_id')

@@ -125,7 +125,7 @@ module forcad_utils
 
     private
     public :: ndgrid, hexahedron_Xc, rotation, solve
-    public :: bernstein_span
+    public :: mesh_cell_quality, bernstein_span
     public :: geometry_jet, map_analysis_point, gradient_sensitivity, jacobian_log_sensitivity
     public :: axis_transfer, nested_edge_transfer, tensor_transfer
     public :: tensor_ansatz, tensor_ansatz_element, curve_frame, tensor_basis_jet, tensor_measure
@@ -3320,6 +3320,62 @@ contains
         factors(:2*n+1)=[weight,scales(:n),(r(d,d),d=1,n)]
         measure=scaled_measure(product(fraction(factors(:2*n+1))),power+sum(exponent(factors(:2*n+1))))
     end function
+
+    !> Sample a linear tensor cell at its centre and corners, with U varying fastest.
+    !! Surface orientation is relative to the centre normal. A negative volume value
+    !! denotes inversion. Both returned measures are dimensionless.
+    pure subroutine mesh_cell_quality(points,rank,min_jacobian,edge_ratio)
+        real(rk),intent(in) :: points(:,:)
+        integer,intent(in) :: rank
+        real(rk),intent(out) :: min_jacobian,edge_ratio
+        real(rk) :: axes(3,3),lengths(3),normal(3),reference(3),value
+        integer :: sample,axis,low,high,node,n
+
+        min_jacobian=0.0_rk
+        edge_ratio=0.0_rk
+        if(rank<1.or.rank>3.or.size(points,1)/=3)return
+        n=2**rank
+        if(size(points,2)/=n.or..not.all(ieee_is_finite(points)))return
+        min_jacobian=1.0_rk
+        edge_ratio=1.0_rk
+        reference=0.0_rk
+        do sample=-1,n-1
+            axes=0.0_rk
+            do axis=1,rank
+                if(sample<0)then
+                    do node=0,n-1
+                        if(btest(node,axis-1))cycle
+                        high=ibset(node,axis-1)
+                        axes(:,axis)=axes(:,axis)+(points(:,high+1)-points(:,node+1))/real(n/2,rk)
+                    end do
+                else
+                    low=ibclr(sample,axis-1)
+                    high=ibset(low,axis-1)
+                    axes(:,axis)=points(:,high+1)-points(:,low+1)
+                end if
+                lengths(axis)=scaled_norm(axes(:,axis))
+                if(lengths(axis)>0.0_rk)axes(:,axis)=axes(:,axis)/lengths(axis)
+            end do
+            if(any(lengths(:rank)<=0.0_rk).or..not.all(ieee_is_finite(lengths(:rank))))then
+                edge_ratio=0.0_rk
+                min_jacobian=min(min_jacobian,0.0_rk)
+                cycle
+            end if
+            edge_ratio=min(edge_ratio,minval(lengths(:rank))/maxval(lengths(:rank)))
+            value=1.0_rk
+            if(rank>1)then
+                normal=axes([2,3,1],1)*axes([3,1,2],2)-axes([3,1,2],1)*axes([2,3,1],2)
+                if(rank==3)then
+                    value=dot_product(normal,axes(:,3))
+                else
+                    if(sample<0)reference=normal
+                    value=scaled_norm(normal)
+                    if(dot_product(normal,reference)<0.0_rk)value=-value
+                end if
+            end if
+            min_jacobian=min(min_jacobian,value)
+        end do
+    end subroutine mesh_cell_quality
 
     !> Contravariant frame J*(J^T*J)^(-1), without forming the Gram matrix.
     !! Column-scaled, reorthogonalized QR for up to three parametric directions.

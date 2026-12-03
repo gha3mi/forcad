@@ -3,6 +3,9 @@ module studio_mcp_mesh
     use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Object
     use studio_state, only: studio_t,dp
     use studio_forcad, only: resolve_mesh_interfaces,mesh_axis_conflict
+    use forcad_utils, only: mesh_cell_quality
+    use studio_edit_history, only: document_undo_stamp
+    use studio_document, only: document_mesh_valid
     use studio_mesh, only: mesh_samples_fit
     use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source,estimate_document_mesh_samples, &
         mesh_target_fits_memory,mesh_source_revisions
@@ -14,7 +17,7 @@ module studio_mcp_mesh
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
-    public :: preview_mesh,mesh_plan,prepare_mesh,mesh_approval_summary
+    public :: mesh_finding_revision,inspect_mesh_quality,preview_mesh,mesh_plan,prepare_mesh,mesh_approval_summary
 
     character(*), parameter :: sizing_fields='|target|cells|patch_cells|target_size|synchronize|conforming|',axes='UVW'
 
@@ -28,6 +31,113 @@ module studio_mcp_mesh
     end type
 
 contains
+
+    function mesh_finding_revision(s,id) result(revision)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id
+        character(:),allocatable :: revision
+        revision=''
+        if(.not.document_mesh_valid(s%document,id))return
+        revision=revision_text(s%document%document_revision)//'/'//revision_text(document_undo_stamp(s%document))//'/'// &
+            revision_text(s%document%meshes(id)%content_revision)
+    end function
+
+    subroutine inspect_mesh_quality(s,args,result,error)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: row
+        type(QJsonArray) :: findings
+        integer :: id,offset,limit,total,last,base,part,cell,global,node,ndim,n,rank,inverted,near,omitted
+        real(dp) :: points(3,8),jacobian,ratio,threshold
+        character(:),allocatable :: issue
+
+        error='Choose a current mesh ID, optional cell offset and limit, and a threshold from zero to one.'
+        if(.not.only_fields(args,'|id|offset|limit|threshold|'))return
+        id=bounded_integer(args,'id',1,huge(1))
+        offset=bounded_integer(args,'offset',0,huge(1),fallback=0)
+        limit=bounded_integer(args,'limit',1,huge(1),fallback=8192)
+        if(id<=0.or.offset<0.or.limit<=0)return
+        threshold=0.02_dp
+        if(args%contains('threshold'))then
+            if(.not.number_arg(args,'threshold',threshold))return
+            if(threshold<0.or.threshold>1)return
+        end if
+        error='The mesh is missing or out of date. Regenerate it before checking cell quality.'
+        if(.not.document_mesh_valid(s%document,id))return
+        associate(mesh=>s%document%meshes(id))
+            total=mesh%elements
+            error='The offset exceeds the mesh cell count.'
+            if(offset>total)return
+            last=offset+min(total-offset,limit)
+            rank=mesh%kind
+            error='The mesh has unsupported cell geometry.'
+            if(rank<1.or.rank>3)return
+            n=2**rank
+            findings=QJsonArray()
+            inverted=0
+            near=0
+            omitted=-1
+            base=0
+            do part=1,size(mesh%parts)
+                if(base>=last)exit
+                associate(data=>mesh%parts(part))
+                    ndim=size(data%points,2)
+                    if(ndim<1.or.ndim>3.or.size(data%cells,2)/=n)then
+                        call findings%delete()
+                        return
+                    end if
+                    do cell=max(1,offset-base+1),min(size(data%cells,1),last-base)
+                        points=0.0_dp
+                        do node=1,n
+                            points(:ndim,node)=data%points(data%cells(cell,node),:)
+                        end do
+                        call mesh_cell_quality(points(:,:n),rank,jacobian,ratio)
+                        if(jacobian<0)then
+                            issue='inverted'
+                            inverted=inverted+1
+                        else if(min(jacobian,ratio)<=threshold)then
+                            issue='near_degenerate'
+                            near=near+1
+                        else
+                            cycle
+                        end if
+                        global=base+cell
+                        if(findings%size()>=16)then
+                            if(omitted<0)omitted=global-1
+                            cycle
+                        end if
+                        row=QJsonObject()
+                        call row%insert('cell',global)
+                        call row%insert('patch_id',data%variant)
+                        call row%insert('part_cell',cell)
+                        call row%insert('issue',issue)
+                        call row%insert('min_scaled_jacobian',jacobian)
+                        call row%insert('min_edge_ratio',ratio)
+                        call findings%append(row)
+                        call row%delete()
+                    end do
+                    base=base+size(data%cells,1)
+                end associate
+            end do
+            call result%insert('mesh_id',id)
+            call result%insert('mesh_revision',revision_text(mesh%content_revision))
+        end associate
+        call result%insert('finding_revision',mesh_finding_revision(s,id))
+        call result%insert('total_cells',total)
+        call result%insert('inspected_cells',last-offset)
+        call result%insert('next_offset',last)
+        call result%insert('has_more',last<total)
+        call result%insert('inverted',inverted)
+        call result%insert('near_degenerate',near)
+        if(omitted>=0)call result%insert('next_finding_offset',omitted)
+        call result%insert('findings',findings)
+        call findings%delete()
+        call result%insert('summary','Checked '//integer_text(last-offset)//' of '//integer_text(total)//' cells at corners and centre. '// &
+            integer_text(inverted)//' inverted, '//integer_text(near)//' near-degenerate.')
+        error=''
+    end subroutine
 
     subroutine prepare_mesh(s,args,plan,error,preview)
         type(studio_t), intent(inout) :: s

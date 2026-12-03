@@ -1,4 +1,6 @@
 module studio_assistant_transcript
+    use qt, only: QJsonArray,QJsonObject
+    use studio_presentation_text, only: integer_text
     use studio_signals, only: connect_notification
     use qt, only: QClipboard, QCoreApplication_sendEvent, QFontMetrics, QFrame_NoFrame, QGuiApplication_clipboard, QHBoxLayout, QLabel, &
         QIcon, QPushButton, QSize, &
@@ -22,10 +24,26 @@ module studio_assistant_transcript
     integer, parameter :: measurement_height=20, timeline_margin=3, bubble_padding=10
     integer, parameter :: max_tool_summary=320, max_event_detail=8000, visible_detail_size=700
 
+    abstract interface
+        subroutine finding_callback(mesh,cell,revision)
+            implicit none(type,external)
+            integer,intent(in) :: mesh,cell
+            character(*),intent(in) :: revision
+        end subroutine
+    end interface
+
+    type :: cell_finding
+        integer :: mesh,cell
+        character(:),allocatable :: revision
+        procedure(finding_callback),pointer,nopass :: pick=>null()
+    end type
+
     type :: timeline_entry
         character(:), allocatable :: role, body, agent
         character(timestamp_size) :: timestamp=''
         type(timeline_entry), pointer :: next=>null()
+        type(QVBoxLayout) :: inside
+        type(cell_finding),allocatable :: findings(:)
         type(QTextEdit) :: editor
         type(QPushButton) :: disclosure
         type(QWidget) :: card, scroll_viewport
@@ -61,7 +79,7 @@ module studio_assistant_transcript
         procedure :: append_activity
         procedure :: append_reasoning
         procedure :: append_plan
-        procedure :: append_tool
+        procedure :: append_tool,add_cell_findings
         procedure :: serialized
         procedure :: plain_text
         procedure :: restore
@@ -295,6 +313,47 @@ contains
         call append_entry(transcript,'Tool',body,local_timestamp(),agent_label(agent))
     end subroutine append_tool
 
+    subroutine add_cell_findings(transcript,result,pick)
+        class(assistant_transcript_t),intent(inout) :: transcript
+        type(QJsonObject),intent(in) :: result
+        procedure(finding_callback) :: pick
+        type(QJsonArray) :: rows
+        type(QJsonObject) :: row
+        type(QPushButton) :: button
+        character(:),allocatable :: label
+        integer :: i
+        if(.not.associated(transcript%last))return
+        if(transcript%last%inside%isNull())return
+        rows=result%arrayValue('findings')
+        allocate(transcript%last%findings(rows%size()))
+        do i=1,rows%size()
+            row=rows%objectAt(i-1)
+            associate(finding=>transcript%last%findings(i))
+                finding%mesh=result%intValue('mesh_id')
+                finding%cell=row%intValue('cell')
+                finding%revision=result%stringValue('finding_revision')
+                finding%pick=>pick
+                label='Inverted'
+                if(row%stringValue('issue')=='near_degenerate')label='Near-degenerate'
+                button=QPushButton(label//' · Patch '//integer_text(row%intValue('patch_id'))//' · Cell '//integer_text(finding%cell))
+                call button%setObjectName('studioMeshFinding'//integer_text(finding%cell))
+                call button%setAccessibleName('Highlight '//label//' cell '//integer_text(finding%cell))
+                call button%clicked%connect(pick_finding,finding)
+                call transcript%last%inside%addWidget(button)
+            end associate
+            call row%delete()
+        end do
+        call rows%delete()
+    end subroutine
+
+    subroutine pick_finding(data)
+        class(*),intent(inout),optional :: data
+        select type(finding=>data)
+        type is(cell_finding)
+            call finding%pick(finding%mesh,finding%cell,finding%revision)
+        end select
+    end subroutine
+
     function bounded_text(value,maximum) result(text)
         character(*), intent(in) :: value
         integer, intent(in) :: maximum
@@ -434,6 +493,7 @@ contains
         call row_layout%addWidget(entry%card)
         if(entry%role/='You')call row_layout%addStretch(1)
         inside=QVBoxLayout(entry%card)
+        entry%inside=inside
         call inside%setContentsMargins(bubble_padding,5,bubble_padding,7)
         call inside%setSpacing(2)
         metadata=QWidget(entry%card)

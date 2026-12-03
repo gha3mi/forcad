@@ -504,7 +504,7 @@ contains
         if(len(error)>0)return
         call generate_workspace_mesh(s,source_override=plan%source,prepared_sizing=plan%sizing,mesh_id=id,failure=error)
         if(len(error)>0)return
-        item=mesh_identity(s,id)
+        item=mesh_identity(s,id,summary=.true.)
         call result%insert('mesh',item)
         call item%delete()
     end subroutine

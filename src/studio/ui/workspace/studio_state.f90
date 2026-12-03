@@ -12,6 +12,7 @@ module studio_state
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_single_patch, only: single_patch_info, single_patch_scene, single_patch_plot, initialize_studio_patch_catalog
     use studio_scene, only: frame_studio_scene, studio_scene_count, studio_scene_is_visible
+    use studio_construction_draft, only: construction_draft
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch
@@ -105,6 +106,10 @@ module studio_state
     end type
 
     type :: studio_t
+        type(construction_draft),allocatable :: construction
+        type(QWidget) :: construction_bar
+        type(QPushButton) :: construction_apply
+        integer(int64) :: construction_serial=0
         type(viewport_deformation_editor) :: deformation
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation

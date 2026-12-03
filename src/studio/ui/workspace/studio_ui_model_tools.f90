@@ -2,7 +2,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_commands, only: mesh_ribbon_tab
     use studio_state, only: scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
     use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions
-    use studio_multipatch_collection, only: publish_multipatch_volume
+    use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']

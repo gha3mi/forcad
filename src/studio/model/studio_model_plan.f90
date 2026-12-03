@@ -2,13 +2,14 @@
 module studio_model_plan
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk, studio_native_patch, primitive_actions, primitive_names, stage_studio_primitive, &
-        construction_actions, construction_names, stage_studio_construction
+        construction_actions, construction_names, stage_studio_construction,native_patch_data,restore_native_patch_data, &
+        native_patch_kind,describe_patch,native_knot_axis,extract_native_slice,studio_native_problem
     use studio_presentation_text, only: integer_text, number_text
     implicit none(type, external)
     private
     public :: model_step, build_model_plan, model_plan_text, model_plan_max_steps
 
-    integer, parameter :: model_plan_max_steps=12
+    integer, parameter :: model_plan_max_steps=huge(1)
 
     type :: model_step
         character(12) :: op=''
@@ -16,6 +17,8 @@ module studio_model_plan
         real(rk) :: origin(3)=0.0_rk, values(3)=0.0_rk, angle=0.0_rk
         integer :: source=0, spine=0, degree=0
         integer, allocatable :: sections(:)
+        type(native_patch_data),allocatable :: spline
+        integer :: rank=0,side=0
     end type model_step
 
 contains
@@ -28,8 +31,8 @@ contains
         type(studio_native_patch), allocatable :: objects(:)
         integer :: i, primitive, construction
 
-        error='A modeling plan needs 1 to 12 operations.'
-        if(size(steps)==0.or.size(steps)>model_plan_max_steps)return
+        error='A modeling plan needs at least one operation.'
+        if(size(steps)==0)return
         allocate(objects(size(steps)))
         do i=1,size(steps)
             associate(step=>steps(i))
@@ -39,7 +42,19 @@ contains
                 if(.not.all(ieee_is_finite([step%origin,step%values,step%angle])))return
                 primitive=findloc(primitive_actions,step%op,dim=1)
                 construction=findloc(construction_actions,step%op,dim=1)
-                if(primitive>0)then
+                if(step%op=='nurbs')then
+                    error='A NURBS definition is required.'
+                    if(allocated(step%spline))then
+                        call restore_native_patch_data(step%rank,step%spline,objects(i)%geometry)
+                        error='ForCAD rejected the NURBS definition.'
+                        if(allocated(objects(i)%geometry))then
+                            if(.not.studio_native_problem(objects(i)%geometry))error=''
+                        end if
+                    end if
+                else if(step%op=='boundary')then
+                    error='Choose a face or edge of an earlier volume or surface.'
+                    if(step%source>0.and.step%source<i)call stage_boundary(step,objects(step%source),objects(i),error)
+                else if(primitive>0)then
                     call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error)
                 else if(construction>0)then
                     call stage_derived_step(step,construction,objects(:i-1),objects(i),error)
@@ -56,6 +71,22 @@ contains
         allocate(names(size(steps)))
         names=steps%name
     end subroutine build_model_plan
+
+    subroutine stage_boundary(step,source,result,error)
+        type(model_step),intent(in) :: step
+        type(studio_native_patch),intent(in) :: source
+        type(studio_native_patch),intent(out) :: result
+        character(:),allocatable,intent(out) :: error
+        type(native_knot_axis) :: axes(3)
+        integer :: rank,axis,degrees(3),counts(3)
+        real(rk) :: bounds(2,3)
+        error='Choose an available boundary on an earlier surface or volume.'
+        rank=native_patch_kind(source%geometry)
+        if(rank<2.or.step%side<1.or.step%side>2*rank)return
+        if(.not.describe_patch(source%geometry,rank,degrees,counts,axes,bounds))return
+        axis=(step%side+1)/2
+        call extract_native_slice(source%geometry,axis,bounds(2-mod(step%side,2),axis),result%geometry,error)
+    end subroutine
 
     subroutine stage_derived_step(step,construction,earlier,result,error)
         type(model_step), intent(in) :: step
@@ -110,6 +141,10 @@ contains
                 if(primitive>0)description=description//' · '//trim(primitive_names(primitive))
                 if(construction>0)description=description//' · '//trim(construction_names(construction))
                 select case(step%op)
+                case('nurbs')
+                    details='NURBS · '//integer_text(step%rank)//' parameter directions'
+                case('boundary')
+                    details='Boundary '//integer_text(step%side)//' of step '//integer_text(step%source)
                 case('point')
                     details='Position '//tuple(step%origin)
                 case('line')

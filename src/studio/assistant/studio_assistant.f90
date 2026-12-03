@@ -25,7 +25,7 @@ module studio_assistant
     use studio_assistant_session, only: assistant_session_t, agent_selection
     use studio_assistant_team_settings, only: edit_assistant_team
     use studio_mcp_bridge, only: start_studio_mcp, stop_studio_mcp, pending_studio_mcp_approval, decide_studio_mcp_approval, &
-        rebind_assistant_mcp_project
+        rebind_assistant_mcp_project,highlight_mesh_finding
     use studio_assistant_draft_context, only: capture_assistant_selection
     use studio_display_refinement, only: watch_panel_scroll
     use studio_live_viewport, only: save_viewport_image
@@ -1032,16 +1032,25 @@ contains
         end if
         if(committed)summary=summary//' · Scene changed'
         detail=''
-        if((name=='preview_refinement'.or.name=='preview_controls'.or.name=='preview_interfaces'.or.name=='preview_mesh').and.result%boolValue('ok',.false.))then
+        if((name=='preview_refinement'.or.name=='preview_controls'.or.name=='preview_interfaces'.or.name=='preview_mesh'.or.name=='preview_model'.or.name=='inspect_mesh_quality').and.result%boolValue('ok',.false.))then
             detail=result%stringValue('summary')
         end if
         if(len(detail)==0)detail=studio_tool_result(result)
         call assistant%transcript%append_tool(summary,detail,agent=main_agent(assistant))
+        if(name=='inspect_mesh_quality'.and.result%boolValue('ok'))call assistant%transcript%add_cell_findings(result,pick_quality_finding)
         if(.not.assistant%stop_requested)then
             call set_studio_ai_tool_cursor(assistant%workspace,name,args,result)
             call show_assistant_progress(assistant,'Working…')
         end if
     end subroutine append_studio_assistant_mcp_event
+
+    subroutine pick_quality_finding(mesh,cell,revision)
+        integer,intent(in) :: mesh,cell
+        character(*),intent(in) :: revision
+        character(:),allocatable :: error
+        call highlight_mesh_finding(mesh,cell,revision,error)
+        if(len(error)>0)call show_assistant_status(assistant,error,warning=.true.)
+    end subroutine
 
     function studio_tool_result(result) result(detail)
         type(QJsonObject),intent(in) :: result
