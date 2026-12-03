@@ -436,7 +436,7 @@ contains
 
         required=.true.
         select case(name)
-        case('inspect','inspect_patch','inspect_assembly','inspect_view','preview_refinement','preview_controls','preview_mesh','measure', &
+        case('inspect','inspect_patch','inspect_assembly','inspect_view','preview_interfaces','preview_refinement','preview_controls','preview_mesh','measure', &
              'list_commands','list_project_tabs','studio_skill','inspect_lattice', &
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.

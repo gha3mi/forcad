@@ -1,7 +1,7 @@
 submodule (studio_single_patch) studio_single_patch_evaluation
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: evaluate_patch, evaluate_patch_basis, sample_patch_basis, check_patch_jacobian, &
-        get_native_controls, sample_patch_geometry, sample_volume_slice
+        get_native_controls, read_native_control_page, sample_patch_geometry, sample_volume_slice
     implicit none(type, external)
 
 contains
@@ -28,6 +28,47 @@ contains
         parameters=mapped_parameters(patch,normalized)
         call inspect_patch(patch,parameters,axis,info)
     end procedure read_single_patch
+
+    module procedure read_patch_inspection
+        type(patch_entry) :: template
+
+        if(kind<1.or.kind>3.or.min(knot_offset,knot_limit,control_offset,control_limit)<0)return
+        if(.not.catalog%patch_available(kind,id))return
+        if(allocated(catalog%catalogs(kind)%entries))then
+            associate(entry=>catalog%catalogs(kind)%entries(id))
+                if(allocated(entry%geometry))then
+                    call read_entry(entry)
+                    return
+                end if
+            end associate
+        end if
+        if(read_catalog_patch(kind,id,template,catalog))call read_entry(template)
+    contains
+        subroutine read_entry(entry)
+            type(patch_entry), intent(in) :: entry
+            integer :: axis,count,first,last
+
+            data%degree=entry%degree
+            data%control_counts=entry%controls
+            data%bounds=real(entry%bounds,c_double)
+            do axis=1,kind
+                count=size(entry%axes(axis)%knots)
+                data%knot_counts(axis)=count
+                if(knot_limit==0)cycle
+                first=min(knot_offset,count)
+                last=first+min(knot_limit,count-first)
+                data%axes(axis)%knots=real(entry%axes(axis)%knots(first+1:last),c_double)
+            end do
+            data%control_count=product(int(entry%controls(:kind),int64))
+            if(control_limit>0)then
+                first=int(min(int(control_offset,int64),data%control_count))
+                count=int(min(int(control_limit,int64),data%control_count-first,int(huge(first)-first,int64)))
+                allocate(data%points(3,count),data%weights(count))
+                if(.not.read_native_control_page(entry%geometry,first,data%points,data%weights))return
+            end if
+            data%valid=.true.
+        end subroutine read_entry
+    end procedure read_patch_inspection
 
     module procedure read_single_patch_scene
         type(patch_entry) :: patch

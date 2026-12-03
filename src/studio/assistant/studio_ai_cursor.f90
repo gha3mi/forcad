@@ -183,6 +183,10 @@ contains
             else
                 call read_target(args,target)
             end if
+        case('preview_interfaces')
+            target%assembly=args%intValue('id')
+            if(target%assembly==0)call source_patch(args,'members',target)
+            target%activity='Interface preview'
         case('inspect_assembly')
             target%assembly=args%intValue('id')
         case('delete')

@@ -10,8 +10,8 @@ module studio_mcp_inspection
     use studio_measurements, only: measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning
     use studio_scene, only: project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
-    use studio_single_patch, only: single_patch_scene, single_patch_controls, single_patch_name, single_patch_revision, &
-        read_single_patch_scene, read_single_patch_controls
+    use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
+        read_patch_inspection
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, studio_mesh_source_group
     use studio_units, only: unit_symbol
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
@@ -20,7 +20,7 @@ module studio_mcp_inspection
     private
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe
-    public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind
+    public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
     integer, parameter :: inline_member_count=16
@@ -28,68 +28,75 @@ module studio_mcp_inspection
 
 contains
 
-    subroutine inspect_scene(s,result,offset,limit)
+    subroutine inspect_scene(s,result,offset,limit,scope)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(inout) :: result
-        integer,optional,intent(in) :: offset,limit
+        integer,intent(in) :: offset,limit
+        character(*),intent(in) :: scope
         type(QJsonObject) :: item
         type(QJsonArray) :: objects,assemblies,meshes
         integer,allocatable :: targets(:,:)
-        integer :: i,kind,id,first,page,object_count,assembly_count,mesh_count,total,last
+        integer :: i,kind,id,total,count,last
         character(:),allocatable :: diagnostic
 
-        first=0
-        page=default_scene_page
-        if(present(offset))first=offset
-        if(present(limit))page=limit
-        object_count=0
-        assembly_count=0
-        mesh_count=0
+        total=0
         call result%insert('project_open',.not.s%home_active)
         call result%insert('unit',unit_name(s%document%model_unit))
         call result%insert('document_revision',revision_text(s%document%document_revision))
-        objects=QJsonArray()
-        assemblies=QJsonArray()
-        meshes=QJsonArray()
-        if(.not.s%home_active)then
-            targets=project_geometry_targets(s%document%show_templates,patches=s%document%patches)
-            object_count=size(targets,2)
-            assembly_count=count_multipatches(s%document%multipatches)
-            mesh_count=studio_mesh_count(s)
-            do i=min(first,object_count)+1,page_end(first,page,object_count)
-                kind=targets(1,i)
-                id=targets(2,i)
-                item=patch_identity(s,kind,id)
-                call objects%append(item)
-                call item%delete()
-            end do
-            do id=min(first,assembly_count)+1,page_end(first,page,assembly_count)
+        if(scope=='all'.or.scope=='objects')then
+            objects=QJsonArray()
+            count=0
+            if(.not.s%home_active)then
+                targets=project_geometry_targets(s%document%show_templates,patches=s%document%patches)
+                count=size(targets,2)
+                do i=min(offset,count)+1,page_end(offset,limit,count)
+                    item=patch_identity(s,targets(1,i),targets(2,i))
+                    call objects%append(item)
+                    call item%delete()
+                end do
+            end if
+            call result%insert('objects',objects)
+            call objects%delete()
+            call result%insert('object_count',count)
+            total=count
+        end if
+        if(scope=='all'.or.scope=='assemblies')then
+            assemblies=QJsonArray()
+            count=0
+            if(.not.s%home_active)count=count_multipatches(s%document%multipatches)
+            do id=min(offset,count)+1,page_end(offset,limit,count)
                 item=assembly_identity(s,id,summary=.true.)
                 call assemblies%append(item)
                 call item%delete()
             end do
-            do id=min(first,mesh_count)+1,page_end(first,page,mesh_count)
+            call result%insert('assemblies',assemblies)
+            call assemblies%delete()
+            call result%insert('assembly_count',count)
+            total=max(total,count)
+        end if
+        if(scope=='all'.or.scope=='meshes')then
+            meshes=QJsonArray()
+            count=0
+            if(.not.s%home_active)count=studio_mesh_count(s)
+            do id=min(offset,count)+1,page_end(offset,limit,count)
                 item=mesh_identity(s,id,summary=.true.)
                 call meshes%append(item)
                 call item%delete()
             end do
+            call result%insert('meshes',meshes)
+            call meshes%delete()
+            call result%insert('mesh_count',count)
+            total=max(total,count)
         end if
-        call result%insert('objects',objects)
-        call result%insert('assemblies',assemblies)
-        call result%insert('meshes',meshes)
-        call objects%delete()
-        call assemblies%delete()
-        call meshes%delete()
-        call describe_selection(s,result,offset=first,limit=page)
-        total=max(object_count,assembly_count,mesh_count,result%intValue('selected_count'))
-        last=page_end(first,page,total)
-        call result%insert('object_count',object_count)
-        call result%insert('assembly_count',assembly_count)
-        call result%insert('mesh_count',mesh_count)
-        call result%insert('offset',first)
+        if(scope=='all')then
+            call describe_selection(s,result,offset=offset,limit=limit)
+            total=max(total,result%intValue('selected_count'))
+        end if
+        last=page_end(offset,limit,total)
+        call result%insert('offset',offset)
         call result%insert('next_offset',last)
         call result%insert('has_more',last<total)
-        if(.not.s%home_active)then
+        if(scope=='all'.and..not.s%home_active)then
             kind=active_rank(s)
             if(kind>0)call describe_probe(s,kind,result)
             call result%insert('undo_available',document_undo_stamp(s%document)>0_int64)
@@ -286,19 +293,43 @@ contains
         type(QJsonArray) :: joins,flip,derivatives
         integer :: id,offset,limit,total,last,i,control_offset,control_limit
 
-        error='Supply an assembly ID and optional join or control page offsets and limits.'
-        if(.not.only_fields(args,'|id|join_offset|join_limit|control_offset|control_limit|'))return
+        character(:),allocatable :: detail
+        logical :: list_members,list_joins,list_controls
+
+        error='Supply an assembly ID with summary, members, joins, controls or full detail.'
+        if(.not.only_fields(args,'|id|detail|join_offset|join_limit|control_offset|control_limit|'))return
         id=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches))
         offset=bounded_integer(args,'join_offset',0,huge(1),fallback=0)
         limit=bounded_integer(args,'join_limit',1,128,fallback=64)
         control_offset=bounded_integer(args,'control_offset',0,huge(1),fallback=0)
         control_limit=bounded_integer(args,'control_limit',1,128,fallback=64)
         if(id<1.or.min(offset,control_offset)<0.or.min(limit,control_limit)<1)return
+        detail='summary'
+        list_controls=args%contains('control_offset').or.args%contains('control_limit')
+        if(list_controls.or.args%contains('join_offset').or.args%contains('join_limit'))detail='paged'
+        if(args%contains('detail'))then
+            detail=args%stringValue('detail')
+            select case(detail)
+            case('summary','members','joins','controls','full')
+            case default
+                return
+            end select
+        end if
+        list_members=detail=='members'.or.detail=='full'.or.detail=='paged'
+        list_joins=detail=='joins'.or.detail=='full'.or.detail=='paged'
+        list_controls=detail=='controls'.or.detail=='full'.or.(detail=='paged'.and.list_controls)
+        item=assembly_identity(s,id,summary=.not.list_members)
+        call result%insert('assembly',item)
+        call item%delete()
+        total=0
+        if(allocated(s%document%multipatches%groups(id)%definition%joins))total=size(s%document%multipatches%groups(id)%definition%joins)
+        call result%insert('join_count',total)
+        error=''
+        if(list_controls)call describe_assembly_controls(s,id,control_offset,control_limit,result,error)
+        if(.not.list_joins.or.len(error)>0)return
         joins=QJsonArray()
         associate(definition=>s%document%multipatches%groups(id)%definition)
-            total=0
-            if(allocated(definition%joins))total=size(definition%joins)
-            last=min(offset,total)+min(limit,total-min(offset,total))
+            last=page_end(offset,limit,total)
             do i=min(offset,total)+1,last
                 associate(spec=>definition%joins(i))
                     join=QJsonObject()
@@ -326,18 +357,10 @@ contains
                 end associate
             end do
         end associate
-        item=assembly_identity(s,id)
-        call result%insert('assembly',item)
         call result%insert('joins',joins)
-        call result%insert('join_count',total)
         call result%insert('next_join_offset',last)
         call result%insert('joins_have_more',last<total)
-        call item%delete()
         call joins%delete()
-        error=''
-        if(args%contains('control_offset').or.args%contains('control_limit'))then
-            call describe_assembly_controls(s,id,control_offset,control_limit,result,error)
-        end if
     end subroutine inspect_assembly
 
     subroutine describe_assembly_controls(s,id,offset,limit,result,error)
@@ -532,12 +555,13 @@ contains
         character(:),allocatable,intent(out) :: error
         type(QJsonObject) :: item,control
         type(QJsonArray) :: axes,knots,points,coordinates,degree
-        type(single_patch_scene) :: scene
-        type(single_patch_controls) :: controls
+        type(patch_inspection) :: data
+        character(:),allocatable :: detail
+        logical :: list_knots,list_controls
         integer :: kind,id,offset,limit,i,upper,knot_offset,knot_limit,knot_count,lo,hi
 
-        error='Use a curve, surface or volume ID with optional control and knot page offsets and limits.'
-        if(.not.only_fields(args, '|kind|id|offset|limit|knot_offset|knot_limit|'))return
+        error='Use a curve, surface or volume ID with summary, knots, controls or full detail.'
+        if(.not.only_fields(args, '|kind|id|detail|offset|limit|knot_offset|knot_limit|'))return
         if(s%home_active)return
         kind=patch_kind(args%stringValue('kind'))
         id=bounded_integer(args,'id',1,huge(1))
@@ -546,67 +570,73 @@ contains
         knot_offset=bounded_integer(args,'knot_offset',0,huge(1),fallback=0)
         knot_limit=bounded_integer(args,'knot_limit',1,128,fallback=128)
         if(min(kind,id,limit,knot_limit)<1.or.min(offset,knot_offset)<0)return
+        detail='summary'
+        if(args%contains('offset').or.args%contains('limit').or.args%contains('knot_offset').or.args%contains('knot_limit'))detail='full'
+        if(args%contains('detail'))detail=args%stringValue('detail')
+        select case(detail)
+        case('summary','knots','controls','full')
+        case default
+            return
+        end select
+        list_knots=detail=='knots'.or.detail=='full'
+        list_controls=detail=='controls'.or.detail=='full'
         error='That patch is unavailable in this project.'
         if(.not.project_patch_exists(s%document%show_templates,kind,id,patches=s%document%patches))return
-        call read_single_patch_scene(kind,scene,variant=id,catalog=s%document%patches)
-        if(.not.scene%valid)then
-            if(allocated(scene%diagnostic))error=scene%diagnostic
-            return
-        end if
+        call read_patch_inspection(kind,id,s%document%patches,data,knot_offset,merge(knot_limit,0,list_knots),offset,merge(limit,0,list_controls))
+        if(.not.data%valid)return
         item=patch_identity(s,kind,id)
         call result%insert('patch',item)
         call item%delete()
         call result%insert('unit',unit_name(s%document%model_unit))
         degree=QJsonArray()
-        call degree%appendInts(scene%degree(:kind))
+        call degree%appendInts(data%degree(:kind))
         call result%insert('degree',degree)
         call degree%delete()
         axes=QJsonArray()
         do i=1,kind
             item=QJsonObject()
-            call item%insert('min',scene%bounds(1,i))
-            call item%insert('max',scene%bounds(2,i))
-            call item%insert('control_count',scene%control_counts(i))
-            knot_count=size(scene%axes(i)%knots)
-            lo=min(knot_offset,knot_count)
-            hi=lo+min(knot_limit,knot_count-lo)
+            call item%insert('min',data%bounds(1,i))
+            call item%insert('max',data%bounds(2,i))
+            call item%insert('control_count',data%control_counts(i))
+            knot_count=data%knot_counts(i)
             call item%insert('knot_count',knot_count)
-            call item%insert('knot_offset',lo)
-            call item%insert('next_knot_offset',hi)
-            call item%insert('knots_have_more',hi<knot_count)
-            knots=QJsonArray()
-            call knots%appendDoubles(scene%axes(i)%knots(lo+1:hi))
-            call item%insert('knots',knots)
-            call knots%delete()
+            if(list_knots)then
+                lo=min(knot_offset,knot_count)
+                hi=lo+min(knot_limit,knot_count-lo)
+                call item%insert('knot_offset',lo)
+                call item%insert('next_knot_offset',hi)
+                call item%insert('knots_have_more',hi<knot_count)
+                knots=QJsonArray()
+                call knots%appendDoubles(data%axes(i)%knots)
+                call item%insert('knots',knots)
+                call knots%delete()
+            end if
             call axes%append(item)
             call item%delete()
         end do
         call result%insert('axes',axes)
         call axes%delete()
-        ! Scene controls are in native tensor order. Read the weights for the same patch by ID.
-        call read_single_patch_controls(kind,controls,variant=id,catalog=s%document%patches)
-        if(.not.controls%valid)then
-            error='ForCAD could not read the patch controls.'
-            return
-        end if
+        call result%insert('control_count',real(data%control_count,dp))
+        error=''
+        if(.not.list_controls)return
         points=QJsonArray()
-        upper=min(offset,size(controls%weights))+min(limit,max(0,size(controls%weights)-offset))
-        do i=min(offset,size(controls%weights))+1,upper
+        lo=int(min(int(offset,int64),data%control_count))
+        upper=lo+size(data%weights)
+        do i=1,size(data%weights)
             control=QJsonObject()
             coordinates=QJsonArray()
-            call coordinates%appendDoubles(controls%points(:,i))
-            call control%insert('point',i)
+            call coordinates%appendDoubles(real(data%points(:,i),dp))
+            call control%insert('point',lo+i)
             call control%insert('position',coordinates)
-            call control%insert('weight',controls%weights(i))
+            call control%insert('weight',real(data%weights(i),dp))
             call points%append(control)
             call coordinates%delete()
             call control%delete()
         end do
         call result%insert('controls',points)
-        call result%insert('control_count',size(controls%weights))
         call result%insert('offset',offset)
         call result%insert('next_offset',upper)
-        call result%insert('has_more',upper<size(controls%weights))
+        call result%insert('has_more',upper<data%control_count)
         call points%delete()
         error=''
     end subroutine inspect_patch

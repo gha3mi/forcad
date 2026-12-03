@@ -25,6 +25,8 @@ In [Team mode](configure-team.html), the reviewer and planner work in parallel a
 | [`structured-meshing`](https://github.com/gha3mi/forcad/blob/v1.0.0/assistant/skills/structured-meshing/SKILL.md) | Preview cell counts, mesh by target size, or check that a hex mesh conforms across interfaces. |
 | [`project-exchange`](https://github.com/gha3mi/forcad/blob/v1.0.0/assistant/skills/project-exchange/SKILL.md) | Import geometry, work across project tabs, save or export a model, or capture the viewport. |
 
-For example, select a volume assembly, enable **Tools: Live**, and ask “Use the structured-meshing skill to preview cell counts for this assembly. Show me which interface directions must match before generating the mesh.”
+Before joining patches, ask “Preview the interfaces between these patches and show me any ambiguous or missing joins.” The Assistant checks complete edges or faces with ForCAD and reports their orientation. Tell it which boundaries should meet if you want to detect a gap. Unmatched exterior boundaries can remain open. Previewing leaves the project and Undo history untouched. Applying the intended joins uses the usual approval settings.
+
+In the Chess project, try “Preview a conforming hex mesh for the white rook at a target size of 2 model units.” The Assistant can find the rook by its assembly ID and preview sizing for all its patches together. Ask it to generate the mesh when the sizing looks right. With **Ask for approval**, you can approve or deny that change, and one Undo restores the previous mesh. For a local edit, the Assistant can request a particular knot or control point with its exact coordinates and weight.
 
 To see which skills your copy of Studio provides, ask the Assistant to list its skills. The read-only `studio_skill` tool lists available guides when called with `{}`. With `{"id":"structured-meshing"}` it returns that guide’s text. Reading a skill leaves the model untouched.

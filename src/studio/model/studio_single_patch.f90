@@ -24,6 +24,7 @@ module studio_single_patch
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
+    public :: read_patch_inspection
     public :: read_single_patch_bounds, stage_native_patch_refinement
 
     integer, parameter, public :: scene_rotate=1, scene_translate=2
@@ -50,6 +51,15 @@ module studio_single_patch
     type :: single_patch_axis
         real(c_double), allocatable :: knots(:)
     end type single_patch_axis
+
+    type, public :: patch_inspection
+        logical :: valid=.false.
+        integer :: degree(3)=0, control_counts(3)=1, knot_counts(3)=0
+        real(c_double) :: bounds(2,3)=0.0_c_double
+        type(single_patch_axis) :: axes(3)
+        integer(int64) :: control_count=0_int64
+        real(rk), allocatable :: points(:,:),weights(:)
+    end type patch_inspection
 
     type :: single_patch_scene
         logical :: valid=.false.
@@ -505,6 +515,13 @@ module studio_single_patch
             integer, intent(in), optional :: multipatch_id
             type(studio_patch_catalog), intent(inout), target, optional :: catalog
         end subroutine commit_patch_transform
+
+        module subroutine read_patch_inspection(kind,id,catalog,data,knot_offset,knot_limit,control_offset,control_limit)
+            implicit none(type, external)
+            integer, intent(in) :: kind,id,knot_offset,knot_limit,control_offset,control_limit
+            type(studio_patch_catalog), intent(in) :: catalog
+            type(patch_inspection), intent(out) :: data
+        end subroutine read_patch_inspection
 
         module logical function read_single_patch_bounds(kind,variant,catalog,bounds) result(valid)
             implicit none(type, external)

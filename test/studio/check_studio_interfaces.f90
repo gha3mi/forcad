@@ -1,0 +1,122 @@
+module forcad_test_studio_interfaces
+    use forunittest, only: unit_tests
+    use studio_forcad, only: rk,native_patch_data,restore_native_patch_data,studio_native_patch,multipatch_join
+    use studio_single_patch, only: studio_patch_catalog,publish_native_patches,commit_single_patch_knot
+    use studio_interface_preview, only: preview_patch_interfaces,interface_report,unjoined,matched,missing,wrong_orientation,open_boundary
+    implicit none
+    private
+    public :: run_studio_interface_tests
+contains
+    subroutine run_studio_interface_tests(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_patch_catalog) :: catalog
+        type(interface_report) :: report
+        type(multipatch_join) :: intent(1)
+        integer :: a,b,c,i,inserted,code
+        character(:),allocatable :: error
+
+        call add_patch(1,0,0,a)
+        call add_patch(1,1,0,b)
+        call discover(1,[a,b])
+        call check('Curve endpoints join with two exterior ends',report%totals(unjoined)==1.and.report%totals(open_boundary)==2)
+        call add_patch(2,0,0,a)
+        call add_patch(2,1,1,b)
+        intent(1)=multipatch_join(patch_a=a,side_a=2,patch_b=b,side_b=1)
+        call preview_patch_interfaces(catalog,2,[a,b],intent,[.true.],report,error)
+        if(len(error)>0)error stop error
+        call check('Wrong edge direction is flagged',report%totals(wrong_orientation)==1)
+        i=first_candidate()
+        call check('Verified reversed edge is returned',report%totals(unjoined)==1.and.report%rows(i)%orientation==1)
+        intent(1)%reverse=.true.
+        call commit_single_patch_knot(2,2,0.5_rk,1,.false.,inserted,error,catalog=catalog,patch_id=b)
+        if(len(error)>0.or.inserted/=1)error stop 'Setup nested interface'
+        call preview_patch_interfaces(catalog,2,[a,b],intent,[.true.],report,error)
+        if(len(error)>0)error stop error
+        call check('ForCAD accepts the nested curved edge in reverse',report%totals(matched)==1)
+        call add_patch(2,1,1,c,bow=0.5_rk)
+        intent(1)%patch_b=c
+        call preview_patch_interfaces(catalog,2,[a,c],intent,[.false.],report,error)
+        if(len(error)>0)error stop error
+        call check('Coincident endpoints on different curved edges fail the expected join',report%totals(missing)==1.and.report%totals(unjoined)==0)
+        call add_patch(2,1,1,c)
+        call discover(2,[a,b,c])
+        call check('Multiple distinct partners flag their shared edge',report%ambiguous_sides>=3)
+        call add_patch(3,0,0,a)
+        do code=0,7
+            call add_patch(3,1,code,b)
+            call discover(3,[a,b])
+            i=first_candidate()
+            call check('Face orientation and all ten exterior faces',report%rows(i)%orientation==code.and. &
+                report%totals(unjoined)==1.and.report%totals(open_boundary)==10)
+        end do
+        call add_patch(3,1,5,b)
+        intent(1)=multipatch_join(patch_a=b,side_a=1,patch_b=a,side_b=2,swap=.true.,flip=[.false.,.true.])
+        call preview_patch_interfaces(catalog,3,[a,b],intent,[.true.],report,error)
+        if(len(error)>0)error stop error
+        call check('Reversed declaration uses the inverse face orientation',report%totals(matched)==1.and.report%totals(wrong_orientation)==0)
+        call add_patch(3,4,0,c)
+        intent(1)=multipatch_join(patch_a=a,side_a=2,patch_b=c,side_b=1)
+        call preview_patch_interfaces(catalog,3,[a,c],intent,[.false.],report,error)
+        if(len(error)>0)error stop error
+        call check('Only the intended disconnected faces are missing',report%totals(missing)==1.and.report%totals(open_boundary)==10)
+    contains
+        subroutine check(name,condition)
+            character(*),intent(in) :: name
+            logical,intent(in) :: condition
+            call ut%test(ti)%check(name=name,group='studio_interfaces',res=condition,expected=.true.)
+            ti=ti+1
+        end subroutine
+        subroutine discover(rank,members)
+            integer,intent(in) :: rank,members(:)
+            call preview_patch_interfaces(catalog,rank,members,intent(:0),[logical::],report,error)
+            if(len(error)>0)error stop error
+        end subroutine
+        integer function first_candidate() result(index)
+            do index=1,report%count
+                if(report%rows(index)%status==unjoined)return
+            end do
+            error stop 'Preview did not find an expected candidate'
+        end function
+        subroutine add_patch(rank,x,orientation,id,bow)
+            integer,intent(in) :: rank,x,orientation
+            integer,intent(out) :: id
+            real(rk),optional,intent(in) :: bow
+            type(native_patch_data) :: data
+            type(studio_native_patch) :: patch(1)
+            real(rk) :: v,w,height
+            integer :: u,j,k,n,axis,kind
+            data%degree(:rank)=1
+            if(rank==2)data%degree(2)=2
+            data%counts=data%degree+1
+            do axis=1,rank
+                data%axes(axis)%knots=[spread(0.0_rk,1,data%counts(axis)),spread(1.0_rk,1,data%counts(axis))]
+            end do
+            allocate(data%points(product(data%counts),3))
+            allocate(data%weights(product(data%counts)),source=1.0_rk)
+            height=0.25_rk
+            if(present(bow))height=bow
+            n=0
+            do k=0,data%degree(3)
+                do j=0,data%degree(2)
+                    v=real(j,rk)/max(1,data%degree(2))
+                    w=real(k,rk)
+                    if(btest(orientation,0))v=1-v
+                    if(btest(orientation,1))w=1-w
+                    do u=0,1
+                        n=n+1
+                        data%points(n,:)=[real(x+u,rk),v,w]
+                        if(btest(orientation,2))data%points(n,2:3)=[w,v]
+                        if(rank==2.and.j==1)then
+                            data%points(n,3)=height
+                            data%weights(n)=0.8_rk
+                        end if
+                    end do
+                end do
+            end do
+            call restore_native_patch_data(rank,data,patch(1)%geometry)
+            call publish_native_patches(patch,['Interface fixture'],kind,id,error,record=.false.,catalog=catalog)
+            if(len(error)>0)error stop error
+        end subroutine
+    end subroutine
+end module forcad_test_studio_interfaces

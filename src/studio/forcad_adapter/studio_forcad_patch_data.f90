@@ -12,7 +12,7 @@ module studio_forcad_patch_data
     end type native_knot_axis
 
     public :: describe_patch, copy_native_patch, get_native_controls, sample_patch_geometry, sample_volume_slice
-    public :: sample_display_grid
+    public :: sample_display_grid, read_native_control_page
 
 contains
 
@@ -38,6 +38,41 @@ contains
         if (size(weights)==0) weights=spread(1.0_rk,1,count)
         valid=size(weights)==count.and.all(ieee_is_finite(weights)).and.all(weights>0.0_rk)
     end function get_native_controls
+
+    logical function read_native_control_page(geometry,offset,points,weights) result(valid)
+        class(*), intent(in) :: geometry
+        integer, intent(in) :: offset
+        real(rk), intent(out) :: points(:,:),weights(:)
+        integer :: i,d,indices(size(weights))
+
+        valid=.false.
+        if(size(points,1)/=3.or.size(points,2)/=size(weights))return
+        indices=[(offset+i,i=1,size(weights))]
+        select type(geometry)
+        type is(nurbs_curve)
+            if(.not.geometry%err%ok)return
+            do d=1,3
+                points(d,:)=geometry%get_Xc(indices,d)
+            end do
+            weights=geometry%get_Wc(indices)
+        type is(nurbs_surface)
+            if(.not.geometry%err%ok)return
+            do d=1,3
+                points(d,:)=geometry%get_Xc(indices,d)
+            end do
+            weights=geometry%get_Wc(indices)
+        type is(nurbs_volume)
+            if(.not.geometry%err%ok)return
+            do d=1,3
+                points(d,:)=geometry%get_Xc(indices,d)
+            end do
+            weights=geometry%get_Wc(indices)
+        class default
+            return
+        end select
+        if(all(weights==0.0_rk))weights=1.0_rk
+        valid=all(ieee_is_finite(points)).and.all(ieee_is_finite(weights)).and.all(weights>0.0_rk)
+    end function read_native_control_page
 
     logical function describe_patch(geometry,dimension,degrees,control_counts,axes,bounds) result(valid)
         class(*), intent(in) :: geometry

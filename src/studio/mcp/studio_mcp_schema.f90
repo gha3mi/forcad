@@ -10,8 +10,9 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
         'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
-        'Use inspect_assembly for large member lists and select for detailed mesh sizing.",'// &
-        '"inputSchema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        'Use scope assemblies to find a whole assembly by name. Its ID is sufficient to target assembly operations.",'// &
+        '"inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["all","objects","assemblies","meshes"]},'// &
+        '"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
@@ -61,19 +62,20 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_inspect_patch = &
-        '{"name":"inspect_patch","description":"Read native patch degrees, knot vectors and pages of exact control '// &
-        'coordinates and weights. Control and knot offsets are zero-based.","inputSchema":{"type":"object",'// &
-        '"properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
+        '{"name":"inspect_patch","description":"Default summary returns degrees, parameter ranges, control and knot counts. '// &
+        'For a local edit request knots or controls for the relevant page. Full returns both. Offsets are zero-based. '// &
+        'Explicit pagination without detail retains full detail.","inputSchema":{"type":"object",'// &
+        '"properties":{"detail":{"type":"string","enum":["summary","knots","controls","full"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
         '"minimum":1,"maximum":2147483647},"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128},"knot_offset":{"type":"integer","minimum":0,'// &
         '"maximum":2147483647},"knot_limit":{"type":"integer","minimum":1,"maximum":128}},"required":["kind","id"],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_inspect_assembly = &
-        '{"name":"inspect_assembly","description":"Read an assembly definition, member patch IDs and a page of '// &
-        'native interface joins. Pass control_offset or control_limit to read shared control IDs, exact XYZ,'// &
-        ' representative weights and copy counts. Offsets are zero-based.","inputSchema":{"type":"object",'// &
-        '"properties":{"id":{"type":"integer","minimum":1,"maximum":2147483647},"join_offset":{"type":"integer",'// &
+        '{"name":"inspect_assembly","description":"Default summary gives identity, validation, member and join counts. '// &
+        'For an interface or shared-control edit, request members, joins or controls as needed. Full includes all three. '// &
+        'Join and control offsets are zero-based. Explicit pagination without detail keeps the previous detailed response.",'// &
+        '"inputSchema":{"type":"object","properties":{"detail":{"type":"string","enum":["summary","members","joins","controls","full"]},"id":{"type":"integer","minimum":1,"maximum":2147483647},"join_offset":{"type":"integer",'// &
         '"minimum":0,"maximum":2147483647},"join_limit":{"type":"integer","minimum":1,"maximum":128},'// &
         '"control_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"control_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
@@ -239,14 +241,32 @@ module studio_mcp_schema
         '"lower":{"type":"number"},"upper":{"type":"number"},"face":{"type":"integer","minimum":1,"maximum":6}},'// &
         '"required":["op"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: tool_preview_interfaces = &
+        '{"name":"preview_interfaces","description":"Find complete C0-compatible endpoints, edges or faces with ForCAD before assemble. '// &
+        'Use id to audit saved joins, or kind and members for a draft. Supply additional expected boundary pairs in either mode to detect gaps. '// &
+        'Omit orientation to discover it or supply flags to check it. Results include oriented join candidates, ambiguity and gaps. '// &
+        'Open boundaries have no match or declared intent. Pass preview_revision to assemble. Interfaces excludes open rows. Issues includes missing, wrong_orientation and ambiguous. '// &
+        'Read-only. Existing higher continuity is outside this positional preview.","inputSchema":{"type":"object","properties":{'// &
+        '"id":{"type":"integer","minimum":1},"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"members":{"type":"array","minItems":2,"items":{"type":"integer","minimum":1}},'// &
+        '"expected":{"type":"array","items":{"type":"object","properties":{"patch_a":{"type":"integer","minimum":1},'// &
+        '"side_a":{"type":"integer","minimum":1,"maximum":6},"patch_b":{"type":"integer","minimum":1},'// &
+        '"side_b":{"type":"integer","minimum":1,"maximum":6},"reverse":{"type":"boolean"},"swap":{"type":"boolean"},'// &
+        '"flip":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"boolean"}}},'// &
+        '"required":["patch_a","side_a","patch_b","side_b"],"additionalProperties":false}},'// &
+        '"filter":{"type":"string","enum":["interfaces","issues","all","unjoined","matched","ambiguous","missing","wrong_orientation","open"]},'// &
+        '"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
+        '"oneOf":[{"required":["id"]},{"required":["kind","members"]}],"additionalProperties":false},'// &
+        '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+
     character(*), parameter :: tool_assemble = &
-        '{"name":"assemble","description":"Join native patches using member IDs and explicit interfaces. Supply an '// &
+        '{"name":"assemble","description":"Join native patches using member IDs and explicit interfaces. Use preview_interfaces to check sides and orientation first. Supply an '// &
         'existing assembly ID to replace its definition with one Undo. Pass an empty joins array to save an '// &
         'unjoined assembly, or use continuity -1 to record an unconstrained interface. For geometric continuity '// &
         'of order n greater than zero, set geometric to true and provide n finite normal transition derivatives in '// &
-        'reparameterization. Use inspect_assembly and inspect_patch to read existing definitions.",'// &
+        'reparameterization. For an existing definition request members and the relevant joins from inspect_assembly.",'// &
         '"inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
-        '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface",'// &
+        '"preview_revision":{"type":"string","minLength":1},"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface",'// &
         '"volume"]},"members":{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"minItems":2},"joins":{"type":"array","items":{"type":"object",'// &
         '"properties":{"patch_a":{"type":"integer","minimum":1,"maximum":2147483647},"side_a":{"type":"integer",'// &
@@ -512,6 +532,7 @@ contains
         call add_tool(tool_edit_patch)
         call add_tool(tool_preview_controls)
         call add_tool(tool_preview_refinement)
+        call add_tool(tool_preview_interfaces)
         call add_tool(tool_assemble)
         call add_tool(tool_preview_mesh)
         call add_tool(tool_mesh)

@@ -396,6 +396,7 @@ contains
     end subroutine delete_one_object
 
     subroutine assemble_patches(s,args,result,error)
+        use studio_mcp_interfaces, only: interface_preview_revision
         use studio_single_patch, only: single_patch_count
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -409,7 +410,13 @@ contains
         logical :: valid,valid_order
 
         error='Supply a name, one patch kind, member IDs, and explicit joins.'
-        if(.not.only_fields(args,'|id|name|kind|members|joins|'))return
+        if(.not.only_fields(args,'|id|name|kind|members|joins|preview_revision|'))return
+        if(args%contains('preview_revision'))then
+            if(args%stringValue('preview_revision')/=interface_preview_revision(s))then
+                error='The project changed after the interface preview. Run preview_interfaces again before applying.'
+                return
+            end if
+        end if
         draft%name=trim(args%stringValue('name'))
         if(len(draft%name)==0.or.index(draft%name,achar(0))/=0)return
         draft%kind=patch_kind(args%stringValue('kind'))

@@ -17,6 +17,7 @@ program check
     use forcad_test_studio_mesh, only: run_studio_mesh_tests
     use forcad_test_studio_mesh_section, only: run_studio_mesh_section_tests
     use forcad_test_studio_model_plan, only: run_studio_model_plan_tests
+    use forcad_test_studio_interfaces, only: run_studio_interface_tests
     use forcad_test_studio_patch, only: run_studio_patch_tests
     use forcad_test_studio_multipatch_refinement, only: run_studio_multipatch_refinement_tests
     use forcad_test_studio_project_file, only: run_studio_project_file_tests
@@ -36,7 +37,7 @@ program check
 
     implicit none
 
-    integer, parameter :: ntests = 1942
+    integer, parameter :: ntests = 1967
 
     type(QTemporaryDir) :: directory
     character(:), allocatable :: export_directory, config_directory, storage_directory
@@ -80,6 +81,7 @@ program check
     call run_studio_mesh_section_tests(ut, ti)
     call run_studio_model_plan_tests(ut, ti)
     call run_studio_patch_tests(ut, ti)
+    call run_studio_interface_tests(ut, ti)
     call run_studio_multipatch_refinement_tests(ut, ti)
     call run_studio_project_file_tests(ut, ti, export_directory)
     call run_studio_assistant_actions_tests(ut, ti)

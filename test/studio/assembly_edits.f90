@@ -55,6 +55,7 @@ program assembly_edits
     call save_project_document(document,path,error,remember_path=.true.)
     call check_error()
     if (document_has_changes(document)) error stop 'Clean project after save'
+    call check_assistant_assembly_inspection()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
     call delete_document_selection(document,selected,.false.,removed,error)
@@ -117,6 +118,68 @@ program assembly_edits
     call folder%delete()
 
 contains
+
+    subroutine check_assistant_assembly_inspection()
+        use studio_mcp_interfaces, only: preview_interfaces,interface_preview_revision
+        use studio_mcp_geometry_edits, only: assemble_patches
+        use qt, only: QJsonObject,QJsonArray
+        use studio_state, only: studio_t
+        use studio_mcp_inspection, only: inspect_scene,inspect_assembly
+        type(studio_t) :: studio
+        type(QJsonObject) :: args,result,row
+        type(QJsonArray) :: page
+        character(:),allocatable :: revision
+
+        studio%home_active=.false.
+        call open_project_document(studio%document,path,error)
+        call check_error()
+        result=QJsonObject()
+        call inspect_scene(studio,result,1,1,'assemblies')
+        page=result%arrayValue('assemblies')
+        row=page%objectAt(0)
+        if(result%contains('objects').or.result%contains('meshes').or.result%boolValue('has_more'))error stop 'Assembly-only page'
+        if(result%intValue('assembly_count')/=2.or.page%size()/=1.or.row%intValue('id')/=second)error stop 'Assembly page offset'
+        call row%delete()
+        call page%delete()
+        call result%delete()
+        args=QJsonObject()
+        call args%insert('id',first)
+        result=QJsonObject()
+        call inspect_assembly(studio,args,result,error)
+        call check_error()
+        if(result%intValue('join_count')/=1.or.result%contains('joins').or.result%contains('controls'))error stop 'Assembly summary'
+        call result%delete()
+        result=QJsonObject()
+        call args%insert('detail','joins')
+        call inspect_assembly(studio,args,result,error)
+        call check_error()
+        page=result%arrayValue('joins')
+        row=page%objectAt(0)
+        if(page%size()/=1.or.row%intValue('patch_a')/=left.or.row%intValue('patch_b')/=right)error stop 'Exact assembly join'
+        call row%delete()
+        call page%delete()
+        call result%delete()
+        call args%delete()
+        revision=interface_preview_revision(studio)
+        args=QJsonObject()
+        call args%insert('id',first)
+        result=QJsonObject()
+        call preview_interfaces(studio,args,result,error)
+        call check_error()
+        if(result%stringValue('preview_revision')/=revision.or.interface_preview_revision(studio)/=revision)error stop 'Preview changed the project'
+        page=result%arrayValue('items')
+        row=page%objectAt(0)
+        if(page%size()/=1.or.row%stringValue('status')/='matched'.or.row%intValue('saved_join_index')/=1)error stop 'Saved join preview'
+        call row%delete()
+        call page%delete()
+        call result%delete()
+        result=QJsonObject()
+        call args%insert('preview_revision','stale')
+        call assemble_patches(studio,args,result,error)
+        if(index(error,'changed after the interface preview')==0.or.interface_preview_revision(studio)/=revision)error stop 'Stale assembly preview'
+        call result%delete()
+        call args%delete()
+    end subroutine check_assistant_assembly_inspection
 
     subroutine check_assistant_lattice_schema()
         use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson

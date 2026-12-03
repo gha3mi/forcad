@@ -7,6 +7,7 @@ module studio_mcp_actions
     use studio_ui, only: invoke_command, available_assistant_tools, set_workspace_units, copy_project_selection, paste_project_selection
     use studio_units, only: unitless, valid_unit_id
     use studio_mcp_arguments, only: only_fields, bounded_integer
+    use studio_mcp_interfaces, only: preview_interfaces
     use studio_mcp_refinement, only: preview_refinement
     use studio_mcp_controls, only: preview_mcp_controls
     use studio_mcp_inspection, only: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
@@ -37,6 +38,7 @@ contains
         type(QJsonObject),intent(out) :: result
         type(QWidget) :: modal
         character(:),allocatable :: error
+        character(:),allocatable :: scope
         integer :: offset,limit
 
         result=QJsonObject()
@@ -45,13 +47,22 @@ contains
         case('inspect')
             offset=bounded_integer(arguments,'offset',0,huge(0),fallback=0)
             limit=bounded_integer(arguments,'limit',1,max_scene_page,fallback=default_scene_page)
-            if(only_fields(arguments,'|offset|limit|').and.offset>=0.and.limit>=1)then
-                call inspect_scene(s,result,offset,limit)
+            scope='all'
+            if(arguments%contains('scope'))scope=arguments%stringValue('scope')
+            if(.not.only_fields(arguments,'|offset|limit|scope|').or.offset<0.or.limit<1)then
+                error='Supply a nonnegative offset and a page limit from 1 to 128.'
             else
-                error='Supply a nonnegative offset and an optional page limit from 1 to 128.'
+                select case(scope)
+                case('all','objects','assemblies','meshes')
+                    call inspect_scene(s,result,offset,limit,scope)
+                case default
+                    error='Choose all, objects, assemblies or meshes for scope.'
+                end select
             end if
         case('inspect_patch')
             call inspect_patch(s,arguments,result,error)
+        case('preview_interfaces')
+            call preview_interfaces(s,arguments,result,error)
         case('inspect_assembly')
             call inspect_assembly(s,arguments,result,error)
         case('inspect_view')

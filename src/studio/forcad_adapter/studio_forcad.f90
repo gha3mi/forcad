@@ -12,7 +12,7 @@ module studio_forcad
         point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
     use studio_forcad_parameter_parts, only: parameter_parts, extract_native_slice
     use studio_forcad_patch_data, only: native_knot_axis, describe_patch, copy_native_patch, &
-        get_native_controls, sample_patch_geometry, sample_volume_slice, sample_display_grid
+        get_native_controls, read_native_control_page, sample_patch_geometry, sample_volume_slice, sample_display_grid
     use studio_forcad_patch_mutations, only: replace_native_controls, replace_native_knot_values, edit_native_knots, &
         insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch, translate_patch
     use studio_forcad_assembly, only: multipatch_join, multipatch_side_label, initialize_assembly, &
@@ -39,7 +39,7 @@ module studio_forcad
     public :: stage_studio_primitive, primitive_names, primitive_actions
     public :: point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
     public :: parameter_parts, extract_native_slice
-    public :: native_knot_axis, describe_patch, copy_native_patch, get_native_controls, sample_patch_geometry, sample_volume_slice, sample_display_grid
+    public :: native_knot_axis, describe_patch, copy_native_patch, get_native_controls, read_native_control_page, sample_patch_geometry, sample_volume_slice, sample_display_grid
     public :: replace_native_controls, replace_native_knot_values, edit_native_knots, insert_native_knots, edit_native_degree
     public :: reparameterize_patch, reverse_patch, translate_patch
     public :: multipatch_join, multipatch_side_label, initialize_assembly, append_assembly_patch, append_assembly_join, inspect_native_assembly
