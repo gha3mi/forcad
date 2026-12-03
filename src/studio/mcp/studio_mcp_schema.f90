@@ -293,23 +293,8 @@ module studio_mcp_schema
         '"required":["op","member","axis"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
-    character(*), parameter :: tool_preview_mesh = &
-        '{"name":"preview_mesh","description":"Estimate per-patch cell counts from a positive target size in model '// &
-        'units using the same sizing routine as mesh. Optionally synchronize interface counts. This does not '// &
-        'generate or change any mesh.","inputSchema":{"type":"object","properties":{"target":{"type":"object",'// &
-        '"properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
-        '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],'// &
-        '"additionalProperties":false},"target_size":{"type":"number","exclusiveMinimum":0},'// &
-        '"synchronize":{"type":"boolean"}},"required":["target_size"],"additionalProperties":false},'// &
-        '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
-
-    character(*), parameter :: tool_mesh = &
-        '{"name":"mesh","description":"Generate or replace a mesh. Use target with an exact patch, assembly, or '// &
-        'mesh kind and ID from inspect, or omit target to use the current selection. Use cells for uniform sizing '// &
-        'or supply patch_cells with one row per assembly member. Counts follow U, V, W order. Alternatively pass a '// &
-        'positive target_size in model units and optionally synchronize interface counts. Set conforming to stitch '// &
-        'a volume assembly into one hex mesh.","inputSchema":{"type":"object","properties":{"target":{"type":"objec'// &
-        't","properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
+    character(*), parameter :: mesh_properties = &
+        '"target":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],'// &
         '"additionalProperties":false},"cells":{"type":"array","items":{"type":"integer","minimum":1,'// &
         '"maximum":2147483646},"minItems":1,"maxItems":3},"patch_cells":{"type":"array","minItems":1,'// &
@@ -317,9 +302,26 @@ module studio_mcp_schema
         '"cells":{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483646},"minItems":1,'// &
         '"maxItems":3}},"required":["patch_id","cells"],"additionalProperties":false}},'// &
         '"target_size":{"type":"number","exclusiveMinimum":0},"synchronize":{"type":"boolean"},'// &
-        '"conforming":{"type":"boolean"}},"required":[],"additionalProperties":false,'// &
-        '"oneOf":[{"required":["cells"]},{"required":["patch_cells"]},{"required":["target_size"]}]},'// &
-        '"annotations":{"openWorldHint":false}}'
+        '"conforming":{"type":"boolean"}'
+
+    character(*), parameter :: mesh_sizing_choice = &
+        '"oneOf":[{"required":["cells"]},{"required":["patch_cells"]},{"required":["target_size"]}],"additionalProperties":false}'
+
+    character(*), parameter :: tool_preview_mesh = &
+        '{"name":"preview_mesh","description":"Preview mesh sizing without changing the model. Choose cells (uniform), patch_cells '// &
+        '(per member), or target_size. Synchronization defaults on for target size and off for exact counts. Reports mapped '// &
+        'interface conflicts, synchronized counts, final cells and apply eligibility. Use detail=changes or summary for large '// &
+        'assemblies. Page rows with next_offset. Pass preview_revision and the same sizing to mesh.",'// &
+        '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"detail":{"type":"string","enum":["all","changes","summary"]},'// &
+        '"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},'//mesh_sizing_choice//','// &
+        '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+
+    character(*), parameter :: tool_mesh = &
+        '{"name":"mesh","description":"Generate or replace a structured mesh for a patch, assembly or existing mesh. Use uniform '// &
+        'cells, per-member patch_cells or physical target_size. Set synchronize to match tangential counts across interfaces. '// &
+        'Set conforming for a stitched volume mesh. After preview_mesh, pass the same sizing, target and preview_revision.",'// &
+        '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"preview_revision":{"type":"string","minLength":1}},'// &
+        mesh_sizing_choice//',"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: lattice_axis='{"type":"string","enum":["u","v","w"]}', &
         lattice_xyz='{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'

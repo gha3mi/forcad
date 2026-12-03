@@ -15,7 +15,7 @@ module studio_assistant_guidance
         'Use ForCAD Studio tools for live CAD edits. Discover workflow guides with studio_skill and read the relevant guide by ID. '// &
         'Use inspect for object IDs and units, inspect_view for viewport state, and list_commands for context-dependent GUI actions. '// &
         'Use inspect with scope assemblies to find an assembly ID. Build related steps with build_model and reuse returned IDs. '// &
-        'Select an assembly for transform_selection or pass its ID to preview_mesh and mesh. Request exact controls or knots only for local edits. '// &
+        'Select an assembly for transform_selection or pass its ID to preview_mesh and mesh. Review mesh conflicts and total_cells, then send the same sizing and preview_revision to mesh. Request controls only for local edits. '// &
         'Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
         'Use preview_interfaces before assemble to find C0 matches. Resolve missing or ambiguous intended joins before applying. '// &
         'Follow approvals and preserve Undo. Wait for each result before issuing a dependent edit. '// &

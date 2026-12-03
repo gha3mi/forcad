@@ -14,7 +14,8 @@ module studio_mcp_actions
         default_scene_page, max_scene_page
     use studio_mcp_construction, only: build_model, construct_existing, build_curved_volume
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
-    use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection, preview_mesh
+    use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
+    use studio_mcp_mesh, only: preview_mesh
     use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab

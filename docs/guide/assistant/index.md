@@ -15,8 +15,8 @@ Use the Assistant to generate geometry from dimensions or a drawing, inspect a s
 ## Start a modeling session
 
 1. [Connect an agent](connect-agent.html) and choose a model.
-2. Open a project and ask for a specific result. For example, with model units set to millimeters, ask “Create a 40 × 20 × 10 mm box named Block and measure its volume.” The expected result is 8,000 mm³.
-3. [Review the requested edit](review-edits.html). For a guided example with an existing model, [rotate the Head sample and undo the change](first-edit.html).
+2. Open a project. Describe the geometry you want to build or select an existing object and describe the edit. Include dimensions, units and any interfaces that must stay connected.
+3. [Review the requested edit](review-edits.html). For a guided example with an existing model, [rotate a model and undo the change](first-edit.html).
 
 ## Work with the Assistant
 

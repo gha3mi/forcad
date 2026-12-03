@@ -1032,7 +1032,7 @@ contains
         end if
         if(committed)summary=summary//' · Scene changed'
         detail=''
-        if((name=='preview_refinement'.or.name=='preview_controls'.or.name=='preview_interfaces').and.result%boolValue('ok',.false.))then
+        if((name=='preview_refinement'.or.name=='preview_controls'.or.name=='preview_interfaces'.or.name=='preview_mesh').and.result%boolValue('ok',.false.))then
             detail=result%stringValue('summary')
         end if
         if(len(detail)==0)detail=studio_tool_result(result)

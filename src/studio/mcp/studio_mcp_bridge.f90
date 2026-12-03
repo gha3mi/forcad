@@ -9,6 +9,7 @@ module studio_mcp_bridge
     use studio_state, only: studio_t
     use studio_storage_paths, only: studio_work_directory
     use studio_mcp_refinement, only: refinement_approval_summary
+    use studio_mcp_mesh, only: mesh_approval_summary
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
     use studio_edit_history, only: document_undo_stamp
@@ -390,6 +391,7 @@ contains
                 call refinement_approval_summary(workspace,args,summary,rejection)
             end if
         end if
+        if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection)
         if(len(rejection)>0)then
             call args%delete()
             return

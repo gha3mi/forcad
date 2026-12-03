@@ -3,7 +3,8 @@ module studio_forcad_mesh
     use forcad, only: rk,nurbs_curve,nurbs_surface,nurbs_volume, &
         nurbs_multipatch_curve,nurbs_multipatch_surface,nurbs_multipatch_volume
     use forcad_utils, only: boundary_axes,boundary_index,disjoint_set_union,disjoint_set_map
-    use forcad_multipatch, only: interface_sampling
+    use fordebug, only: debug
+    use forcad_multipatch, only: interface_sampling, multipatch_connection, volume_interface_axes
     use studio_forcad_assembly, only: multipatch_join,initialize_assembly,append_assembly_patch
     implicit none(type, external)
     private
@@ -11,7 +12,11 @@ module studio_forcad_mesh
     public :: forcad_mesh_samples, sample_forcad_patch, sample_forcad_assembly
     public :: volume_assembly_size, check_forcad_mesh_joins, join_forcad_volume_mesh, estimate_forcad_mesh_samples
 
-    public :: joined_cells_match
+    public :: joined_cells_match, resolve_mesh_interfaces, mesh_axis_conflict
+
+    type :: mesh_axis_conflict
+        integer :: interface_id, member_a, side_a, axis_a, member_b, side_b, axis_b
+    end type
 
     type :: forcad_mesh_samples
         integer :: variant=0, samples(3)=1
@@ -178,6 +183,56 @@ contains
         samples(:kind,:)=resolved
         error=''
     end subroutine estimate_forcad_mesh_samples
+
+    subroutine resolve_mesh_interfaces(geometry,requested,resolved,conflicts,error)
+        class(*), intent(in) :: geometry
+        integer, intent(in) :: requested(:,:)
+        integer, allocatable, intent(out) :: resolved(:,:)
+        type(mesh_axis_conflict), allocatable, intent(out) :: conflicts(:)
+        character(:), allocatable, intent(out) :: error
+        type(multipatch_connection), allocatable :: joins(:)
+        type(mesh_axis_conflict), allocatable :: rows(:)
+        type(debug) :: diagnostic
+        integer :: rank,members,i,d,a,b,tangent_a(3),tangent_b(3),n
+
+        error='The assembly is unavailable for mesh sizing.'
+        select type(geometry)
+        type is(nurbs_multipatch_curve)
+            members=geometry%get_npatch()
+            rank=1
+            allocate(joins(0))
+        type is(nurbs_multipatch_surface)
+            members=geometry%get_npatch()
+            rank=2
+            joins=[(geometry%get_connection(i),i=1,geometry%get_nconnection())]
+        type is(nurbs_multipatch_volume)
+            members=geometry%get_npatch()
+            rank=3
+            joins=[(geometry%get_connection(i),i=1,geometry%get_nconnection())]
+        class default
+            return
+        end select
+        if(any(shape(requested)/=[rank,members]))return
+        call interface_sampling(rank,members,joins,size(joins),requested+1,.true.,resolved,diagnostic)
+        if(.not.diagnostic%ok)return
+        resolved=resolved-1
+        allocate(rows((rank-1)*size(joins)))
+        n=0
+        do i=1,size(joins)
+            associate(join=>joins(i))
+                a=join%get_patch_a()
+                b=join%get_patch_b()
+                call volume_interface_axes(join,tangent_a,tangent_b)
+                do d=1,rank-1
+                    if(requested(tangent_a(d),a)==requested(tangent_b(d),b))cycle
+                    n=n+1
+                    rows(n)=mesh_axis_conflict(i,a,join%get_side_a(),tangent_a(d),b,join%get_side_b(),tangent_b(d))
+                end do
+            end associate
+        end do
+        conflicts=rows(:n)
+        error=''
+    end subroutine
 
     logical function read_mesh_part(geometry,part) result(valid)
         class(*),intent(in) :: geometry

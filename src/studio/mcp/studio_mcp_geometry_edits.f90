@@ -9,15 +9,15 @@ module studio_mcp_geometry_edits
         commit_single_patch_reverse
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_refinement, only: commit_multipatch_refinement
+    use studio_mcp_mesh, only: mesh_plan,prepare_mesh
     use studio_mcp_refinement, only: read_mcp_refinement
     use studio_multipatch_collection, only: count_multipatches, save_multipatch
     use studio_mcp_controls, only: edit_mcp_controls
-    use studio_mesh_operations, only: mesh_source_t, read_document_mesh_source, estimate_document_mesh_samples
     use studio_edit_history, only: document_undo_stamp
     use studio_document, only: document_patch_in_assembly
     use studio_geometry_operations, only: commit_patch_range, commit_patch_section
-    use studio_ui, only: rename_project_patch, on_assistant_model_created, on_assistant_geometry_changed, &
-        generate_workspace_mesh, apply_patch_range, rebuild_project_tree, delete_project_patch, delete_project_assembly, &
+    use studio_ui, only: generate_workspace_mesh, rename_project_patch, on_assistant_model_created, on_assistant_geometry_changed, &
+        apply_patch_range, rebuild_project_tree, delete_project_patch, delete_project_assembly, &
         delete_project_mesh, delete_project_selection
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, real_array_arg, integer_array_arg, &
@@ -27,7 +27,7 @@ module studio_mcp_geometry_edits
     implicit none(type, external)
     private
 
-    public :: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection, preview_mesh
+    public :: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
 
 contains
 
@@ -491,160 +491,22 @@ contains
     end subroutine assemble_patches
 
     subroutine mesh_selection(s,args,result,error)
-        type(studio_t),intent(inout),target :: s
-        type(QJsonObject),intent(in) :: args
-        type(QJsonObject),intent(inout) :: result
-        character(:),allocatable,intent(out) :: error
+        type(studio_t), intent(inout), target :: s
+        type(QJsonObject), intent(in) :: args
+        type(QJsonObject), intent(inout) :: result
+        character(:), allocatable, intent(out) :: error
+        type(mesh_plan) :: plan
         type(QJsonObject) :: item
-        type(mesh_source_t) :: source
-        integer,allocatable :: cells(:),patch_cells(:,:)
         integer :: id
-        real(dp) :: target_size
-        logical :: conforming,synchronize
-
-        error='Supply cells, patch_cells, or a positive target_size in model units.'
-        if(.not.only_fields(args,'|target|cells|patch_cells|target_size|synchronize|conforming|'))return
-        if(.not.optional_boolean(args,'conforming').or..not.optional_boolean(args,'synchronize'))return
-        if(count([args%contains('cells'),args%contains('patch_cells'),args%contains('target_size')])/=1)return
-        if(args%contains('synchronize').and..not.args%contains('target_size'))return
-        if(.not.resolve_mesh_source(s,args,source,error))return
-        conforming=.false.
-        if(source%mesh_id>0)conforming=allocated(s%document%meshes(source%mesh_id)%connected_cells)
-        if(args%contains('conforming'))conforming=args%boolValue('conforming')
-        if(args%contains('target_size'))then
-            error='Enter a positive finite target size in model units.'
-            if(.not.number_arg(args,'target_size',target_size))return
-            if(target_size<=0.0_dp)return
-            synchronize=.true.
-            if(args%contains('synchronize'))synchronize=args%boolValue('synchronize')
-            call generate_workspace_mesh(s,conforming=conforming,mesh_id=id,failure=error,source_override=source, &
-                target_size=target_size,synchronize=synchronize)
-        else if(args%contains('cells'))then
-            error='Supply one positive cell count for each active parameter direction.'
-            if(.not.integer_array_arg(args,'cells',cells,1,3,huge(1)-1))return
-            call generate_workspace_mesh(s,requested_cells=cells,conforming=conforming, &
-                mesh_id=id,failure=error,source_override=source)
-        else
-            if(.not.read_member_cell_counts(source,args,patch_cells,error))return
-            call generate_workspace_mesh(s,patch_cells=patch_cells,conforming=conforming, &
-                mesh_id=id,failure=error,source_override=source)
-        end if
+        call prepare_mesh(s,args,plan,error,.false.)
+        if(len(error)>0)return
+        error=plan%blocked
+        if(len(error)>0)return
+        call generate_workspace_mesh(s,source_override=plan%source,prepared_sizing=plan%sizing,mesh_id=id,failure=error)
         if(len(error)>0)return
         item=mesh_identity(s,id)
         call result%insert('mesh',item)
         call item%delete()
-    end subroutine mesh_selection
-
-    subroutine preview_mesh(s,args,result,error)
-        type(studio_t),intent(in) :: s
-        type(QJsonObject),intent(in) :: args
-        type(QJsonObject),intent(inout) :: result
-        character(:),allocatable,intent(out) :: error
-        type(mesh_source_t) :: source
-        type(QJsonArray) :: parts,counts
-        type(QJsonObject) :: part
-        integer,allocatable :: cells(:,:)
-        integer :: member
-        real(dp) :: target_size
-        logical :: synchronize
-
-        error='Supply a positive target_size in model units and optionally synchronize.'
-        if(.not.only_fields(args,'|target|target_size|synchronize|'))return
-        if(.not.optional_boolean(args,'synchronize'))return
-        if(.not.number_arg(args,'target_size',target_size))return
-        if(target_size<=0.0_dp)return
-        if(.not.resolve_mesh_source(s,args,source,error))return
-        synchronize=.true.
-        if(args%contains('synchronize'))synchronize=args%boolValue('synchronize')
-        call estimate_document_mesh_samples(s%document,source,target_size,synchronize,cells,error)
-        if(len(error)>0)return
-
-        parts=QJsonArray()
-        do member=1,size(source%members)
-            part=QJsonObject()
-            counts=QJsonArray()
-            call counts%appendInts(cells(:,member))
-            call part%insert('patch_id',source%members(member))
-            call part%insert('cells',counts)
-            call parts%append(part)
-            if(source%assembly_id==0)call result%insert('cells',counts)
-            call counts%delete()
-            call part%delete()
-        end do
-        call result%insert('patch_cells',parts)
-        call parts%delete()
-        call result%insert('target_size',target_size)
-        call result%insert('synchronize',synchronize)
-    end subroutine preview_mesh
-
-    logical function resolve_mesh_source(s,args,source,error) result(valid)
-        type(studio_t),intent(in) :: s
-        type(QJsonObject),intent(in) :: args
-        type(mesh_source_t),intent(out) :: source
-        character(:),allocatable,intent(out) :: error
-        character(:),allocatable :: kind_name
-        integer :: id,kind,patch
-
-        valid=.false.
-        if(args%contains('target'))then
-            error='Supply an available patch, assembly, or mesh target with its kind and ID.'
-            if(.not.read_geometry_identity(args,kind_name,id))return
-            select case(kind_name)
-            case('assembly')
-                source=read_document_mesh_source(s%document,0,0,id,0)
-            case('mesh')
-                source=read_document_mesh_source(s%document,0,0,0,id)
-            case default
-                kind=patch_kind(kind_name)
-                if(kind==0)return
-                source=read_document_mesh_source(s%document,kind,id,0,0)
-            end select
-        else
-            error='Select a patch or assembly with an available mesh source.'
-            patch=0
-            if(s%live_scene%valid)patch=s%live_scene%variant
-            source=read_document_mesh_source(s%document,s%entity_kind,patch,s%selected_multipatch,s%selected_mesh)
-        end if
-        if(.not.allocated(source%members))return
-        valid=size(source%members)>0
-        if(valid)error=''
-    end function resolve_mesh_source
-
-    logical function read_member_cell_counts(source,args,counts,error) result(valid)
-        type(mesh_source_t),intent(in) :: source
-        type(QJsonObject),intent(in) :: args
-        integer,allocatable,intent(out) :: counts(:,:)
-        character(:),allocatable,intent(out) :: error
-        type(QJsonArray) :: rows
-        type(QJsonObject) :: row
-        integer,allocatable :: values(:)
-        integer :: i,id,column
-
-        valid=.false.
-        error='Select a multipatch or its mesh to set per-patch cell counts.'
-        if(source%assembly_id<1.or..not.allocated(source%members))return
-        if(size(source%members)==0.or.source%kind<1.or.source%kind>3)return
-        error='Supply one patch_cells row per member, with its patch_id and one positive count per active direction.'
-        if(args%valueType('patch_cells')/=QJsonValue_Array)return
-        rows=args%arrayValue('patch_cells')
-        if(rows%size()==size(source%members))then
-            allocate(counts(source%kind,size(source%members)),source=0)
-            do i=0,rows%size()-1
-                if(rows%typeAt(i)/=QJsonValue_Object)exit
-                row=rows%objectAt(i)
-                id=bounded_integer(row,'patch_id',1,huge(1))
-                column=findloc(source%members,id,dim=1)
-                valid=only_fields(row,'|patch_id|cells|').and.column>0
-                if(valid)valid=all(counts(:,column)==0)
-                if(valid)valid=integer_array_arg(row,'cells',values,source%kind,source%kind,huge(1)-1)
-                call row%delete()
-                if(.not.valid)exit
-                counts(:,column)=values
-            end do
-            valid=all(counts>0)
-        end if
-        call rows%delete()
-        if(valid)error=''
-    end function read_member_cell_counts
+    end subroutine
 
 end module studio_mcp_geometry_edits

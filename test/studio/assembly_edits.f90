@@ -56,6 +56,7 @@ program assembly_edits
     call check_error()
     if (document_has_changes(document)) error stop 'Clean project after save'
     call check_assistant_assembly_inspection()
+    call check_assistant_mesh_preview()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
     call delete_document_selection(document,selected,.false.,removed,error)
@@ -180,6 +181,56 @@ contains
         call result%delete()
         call args%delete()
     end subroutine check_assistant_assembly_inspection
+
+    subroutine check_assistant_mesh_preview()
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
+        use studio_state, only: studio_t
+        use studio_mcp_mesh, only: preview_mesh,mesh_approval_summary
+        use studio_mcp_interfaces, only: interface_preview_revision
+        use studio_presentation_text, only: integer_text
+        type(studio_t) :: studio
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result,row
+        type(QJsonArray) :: page
+        character(:),allocatable :: revision,ticket,summary
+        call open_project_document(studio%document,path,error)
+        call check_error()
+        revision=interface_preview_revision(studio)
+        json=QJsonDocument_fromJson('{"target":{"kind":"assembly","id":'//integer_text(first)//'},"conforming":true,'// &
+            '"patch_cells":[{"patch_id":'//integer_text(right)//',"cells":[2,5,3]},{"patch_id":'//integer_text(left)//',"cells":[2,2,3]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_mesh(studio,args,result,error)
+        call check_error()
+        if(result%boolValue('can_apply').or.result%intValue('total_cells')/=42)error stop 'Conflicting exact mesh preview'
+        page=result%arrayValue('conflicts')
+        row=page%objectAt(0)
+        if(page%size()/=1.or.row%intValue('patch_a')/=left.or.row%stringValue('axis_b')/='V'.or. &
+            row%intValue('synchronized')/=5)error stop 'Preview maps the interface counts'
+        call row%delete()
+        call page%delete()
+        ticket=result%stringValue('preview_revision')
+        call result%delete()
+        call args%insert('synchronize',.true.)
+        call args%insert('preview_revision',ticket)
+        call mesh_approval_summary(studio,args,summary,error)
+        if(index(error,'changed after the mesh preview')==0)error stop 'Changed sizing needs a fresh preview'
+        call args%delete()
+        args=json%object()
+        call args%insert('synchronize',.true.)
+        result=QJsonObject()
+        call preview_mesh(studio,args,result,error)
+        call check_error()
+        if(.not.result%boolValue('can_apply').or.result%intValue('total_cells')/=60.or. &
+            result%intValue('patches_to_synchronize')/=1)error stop 'Synchronized mesh preview'
+        call args%insert('preview_revision',result%stringValue('preview_revision'))
+        call mesh_approval_summary(studio,args,summary,error)
+        call check_error()
+        if(index(summary,'60 hexes')==0.or.interface_preview_revision(studio)/=revision)error stop 'Read-only mesh approval'
+        call result%delete()
+        call args%delete()
+        call json%delete()
+    end subroutine
 
     subroutine check_assistant_lattice_schema()
         use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
