@@ -4380,11 +4380,7 @@ contains
         !$omp simd private(subtotal,code) reduction(+:measure) reduction(max:largest,failure)
 #endif
         do e=1,product(ne)
-            if (rational) then
-                call integrate_element(e,subtotal,code,Wc)
-            else
-                call integrate_element(e,subtotal,code)
-            end if
+            call integrate_element(e,subtotal,code)
             measure=measure+subtotal
             largest=max(largest,subtotal)
             failure=max(failure,code)
@@ -4395,8 +4391,7 @@ contains
         end if
         if (failure/=0) call analysis_error(object_err,ndim,failure,trim(location),"Invalid quadrature contributions were omitted.",err)
     contains
-        pure subroutine integrate_element(element,total,errcode,rational_weights)
-            real(rk), intent(in), contiguous, optional :: rational_weights(:)
+        pure subroutine integrate_element(element,total,errcode)
             integer, intent(in) :: element
             real(rk), intent(out) :: total
             integer, intent(out) :: errcode
@@ -4424,8 +4419,13 @@ contains
                     errcode=max(errcode,107)
                     cycle
                 end if
-                call tensor_basis_jet(parameter,knot1,knot2,knot3,degree,nc,1,first=first,basis=basis,gradient=gradient, &
-                    ders1=ders1,ders2=ders2,ders3=ders3,Wc=rational_weights)
+                if (rational) then
+                    call tensor_basis_jet(parameter,knot1,knot2,knot3,degree,nc,1,first=first,basis=basis,gradient=gradient, &
+                        ders1=ders1,ders2=ders2,ders3=ders3,Wc=Wc)
+                else
+                    call tensor_basis_jet(parameter,knot1,knot2,knot3,degree,nc,1,first=first,basis=basis,gradient=gradient, &
+                        ders1=ders1,ders2=ders2,ders3=ders3)
+                end if
                 call geometry_jet(Xc,gradient,jac,ids)
                 call jacobian_frame(jac,frame,density,inverted,valid)
                 contribution=scaled_product([density,widths,weights(q)])
