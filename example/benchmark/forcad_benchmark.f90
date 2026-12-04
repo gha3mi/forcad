@@ -94,7 +94,7 @@ contains
         integer :: n
         call get_command_argument(i,length=n)
         allocate(character(n)::text)
-        call get_command_argument(i,text)
+        call get_command_argument(i,text(:))
     end function
 
     function quoted(text) result(field)

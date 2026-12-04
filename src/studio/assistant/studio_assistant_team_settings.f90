@@ -1,7 +1,7 @@
 module studio_assistant_team_settings
-    use qt, only: QWidget, QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox, QComboBox, QLabel, QDialogButtonBox, QPushButton, &
+    use qt, only: QWidget, QJsonObject, QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox, QComboBox, QLabel, QDialogButtonBox, QPushButton, &
         QDialogButtonBox_Cancel, QDialogButtonBox_AcceptRole, QDialog_Accepted, QSizePolicy_Ignored, QSizePolicy_Fixed, Qt_PlainText
-    use studio_assistant_session, only: assistant_session_t, agent_model_entry
+    use studio_assistant_session, only: assistant_session_t, agent_model_entry, read_catalog_models
     use studio_assistant_transport, only: assistant_worker_t, assistant_worker_count
     use studio_presentation_text, only: integer_text
     use studio_theme, only: studio_style_primary
@@ -13,7 +13,7 @@ module studio_assistant_team_settings
         type(QComboBox) :: provider, model, effort
         type(assistant_worker_t) :: saved
         type(agent_model_entry), allocatable :: models(:)
-        type(assistant_session_t), pointer :: session=>null()
+        type(QJsonObject) :: catalog
         integer :: provider_count=0, first_model=0
         logical :: updating=.false.
     end type worker_editor
@@ -22,10 +22,11 @@ contains
 
     logical function edit_assistant_team(parent,session,providers,lead,roles,workers) result(accepted)
         class(QWidget),intent(in) :: parent
-        type(assistant_session_t),intent(in),target :: session
+        type(assistant_session_t),intent(in) :: session
         type(QComboBox),intent(in) :: providers
         character(*),intent(in) :: lead,roles(assistant_worker_count)
         type(assistant_worker_t),intent(inout) :: workers(assistant_worker_count)
+        type(QJsonObject) :: catalog
         type(worker_editor),target :: editors(assistant_worker_count)
         type(QDialog),target :: dialog
         type(QVBoxLayout) :: layout
@@ -53,8 +54,9 @@ contains
 
         worker_row=QHBoxLayout()
         call worker_row%setSpacing(10)
+        catalog=session%model_catalog()
         do i=1,size(workers)
-            call build_worker_editor(worker_row,dialog,editors(i),session,providers,trim(roles(i)),i,workers(i))
+            call build_worker_editor(worker_row,dialog,editors(i),catalog,providers,trim(roles(i)),i,workers(i))
         end do
         call layout%addLayout(worker_row)
 
@@ -75,13 +77,14 @@ contains
             end do
         end if
         call dialog%delete()
+        call catalog%delete()
     end function edit_assistant_team
 
-    subroutine build_worker_editor(row,parent,editor,session,providers,role,number,worker)
+    subroutine build_worker_editor(row,parent,editor,catalog,providers,role,number,worker)
         type(QHBoxLayout),intent(inout) :: row
         type(QDialog),intent(in) :: parent
         type(worker_editor),intent(inout),target :: editor
-        type(assistant_session_t),intent(in),target :: session
+        type(QJsonObject),intent(in) :: catalog
         type(QComboBox),intent(in) :: providers
         character(*),intent(in) :: role
         integer,intent(in) :: number
@@ -97,7 +100,7 @@ contains
         call form%setSpacing(6)
         suffix=integer_text(number)
         editor%saved=worker
-        editor%session=>session
+        editor%catalog=catalog
         editor%provider_count=providers%count()
         editor%provider=QComboBox()
         editor%model=QComboBox()
@@ -143,7 +146,7 @@ contains
         type is(worker_editor)
             editor%updating=.true.
             provider=worker_provider(editor)
-            call editor%session%read_agent_models(provider,editor%models)
+            call read_catalog_models(editor%catalog,provider,editor%models)
             editor%first_model=0
             if(len(editor%models(0)%id)==0)editor%first_model=1
             call editor%model%clear()

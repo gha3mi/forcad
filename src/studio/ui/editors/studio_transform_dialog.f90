@@ -1,5 +1,7 @@
 ! Exact numeric controls for ForCAD's native affine transform.
 module studio_transform_dialog
+    use qt, only: QSpinBox
+    use studio_patterns, only: geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_names
     use studio_status_hints, only: set_status_hint, publish_window_status
     use qt, only: QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
         QDialogButtonBox_Cancel, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, &
@@ -11,7 +13,7 @@ module studio_transform_dialog
     use studio_theme, only: studio_style_primary
     implicit none(type, external)
     private
-    public :: edit_studio_transform
+    public :: edit_studio_transform,edit_geometry_pattern
 
     character(3), parameter :: axes='XYZ'
     character(16), parameter :: operation_names(0:3)=[character(16) :: 'Move', 'Rotate', 'Scale', 'Transform matrix']
@@ -166,6 +168,86 @@ contains
         end if
         call editor%dialog%delete()
     end function edit_studio_transform
+
+    logical function edit_geometry_pattern(parent,title,model_unit,display_unit,pattern) result(accepted)
+        class(QWidget),intent(in) :: parent
+        character(*),intent(in) :: title
+        integer,intent(in) :: model_unit,display_unit
+        type(geometry_pattern),intent(inout) :: pattern
+        type(transform_editor),target :: editor
+        type(QVBoxLayout) :: layout
+        type(QHBoxLayout) :: options
+        type(QWidget) :: row
+        type(QSpinBox) :: copies
+        type(QDoubleSpinBox) :: angle
+        type(QPushButton) :: apply
+        type(QDialogButtonBox) :: buttons
+        type(QLabel) :: label
+        character(:),allocatable :: caption
+        integer :: i
+        editor%dialog=QDialog(parent)
+        call editor%dialog%setWindowTitle(trim(pattern_names(pattern%mode)))
+        layout=QVBoxLayout(editor%dialog)
+        label=QLabel(title)
+        call label%setTextFormat(Qt_PlainText)
+        call label%setObjectName('studioDialogTitle')
+        call layout%addWidget(label)
+        select case(pattern%mode)
+        case(mirror_copy)
+            caption='Plane normal'
+        case(linear_pattern)
+            caption=length_caption('Spacing',display_unit)
+        case(circular_pattern)
+            caption='Axis direction'
+        case default
+            accepted=.false.
+            call editor%dialog%delete()
+            return
+        end select
+        row=vector_row(caption,'Direction',0.0_dp,editor%offset)
+        call editor%offset(1)%setValue(1.0_dp)
+        call layout%addWidget(row)
+        if(pattern%mode/=linear_pattern)then
+            row=vector_row(length_caption('Through point',display_unit),'Origin',0.0_dp,editor%pivot)
+            call layout%addWidget(row)
+        end if
+        if(pattern%mode/=mirror_copy)then
+            options=QHBoxLayout()
+            label=QLabel('Additional copies')
+            call options%addWidget(label)
+            copies=QSpinBox()
+            call copies%setAccessibleName('Additional copies')
+            call copies%setRange(1,huge(1)-1)
+            call copies%setValue(1)
+            call options%addWidget(copies)
+            if(pattern%mode==circular_pattern)then
+                label=QLabel('Step angle (°)')
+                call options%addWidget(label)
+                call set_input(angle,'StepAngle',45.0_dp)
+                call angle%setAccessibleName('Step angle in degrees')
+                call options%addWidget(angle)
+            end if
+            call layout%addLayout(options)
+        end if
+        buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
+        apply=buttons%addButton('Create copies',QDialogButtonBox_AcceptRole)
+        call studio_style_primary(apply)
+        call buttons%accepted%connect(accept_editor,editor)
+        call buttons%rejected%connect(cancel_editor,editor)
+        call layout%addWidget(buttons)
+        accepted=editor%dialog%exec()==QDialog_Accepted
+        if(accepted)then
+            pattern%direction=[(editor%offset(i)%value(),i=1,3)]
+            if(pattern%mode==linear_pattern)then
+                pattern%direction=model_length(pattern%direction,model_unit,display_unit)
+            else
+                pattern%origin=model_length([(editor%pivot(i)%value(),i=1,3)],model_unit,display_unit)
+            end if
+            if(pattern%mode/=mirror_copy)pattern%copies=copies%value()
+            if(pattern%mode==circular_pattern)pattern%angle=angle%value()
+        end if
+        call editor%dialog%delete()
+    end function
 
     subroutine add_vector(stack,title,key,initial,fields)
         type(QStackedWidget), intent(inout) :: stack

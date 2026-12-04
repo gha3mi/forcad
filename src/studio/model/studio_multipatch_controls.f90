@@ -125,12 +125,8 @@ contains
         type(multipatch_control_preview_t), intent(out) :: preview
         character(:), allocatable, intent(out) :: error
         logical, optional, intent(in) :: interactive
-        type(multipatch_controls_t), optional, target, intent(in) :: baseline
-        type(multipatch_controls_t), target :: fresh
-        type(multipatch_controls_t), pointer :: current
-        type(control_edit) :: edit
-        type(studio_native_patch), allocatable :: candidates(:)
-        integer, allocatable :: targets(:)
+        type(multipatch_controls_t), optional, intent(in) :: baseline
+        type(multipatch_controls_t) :: fresh
         logical :: live
 
         live=.false.
@@ -138,22 +134,32 @@ contains
         if(live.and.present(baseline))then
             error='The multipatch changed. Start a new control edit.'
             if(.not.snapshot_is_current(document,id,baseline))return
-            current=>baseline
+            call preview_controls(baseline)
         else
             call read_document_multipatch_controls(document,id,fresh)
-            current=>fresh
+            call preview_controls(fresh)
         end if
-        call prepare_control_edit(document,id,controls,current,edit,error)
-        if(len(error)>0)return
-        if(.not.live)then
-            call stage_control_candidates(document,controls,current,edit,targets,candidates,error)
+
+    contains
+
+        subroutine preview_controls(current)
+            type(multipatch_controls_t), intent(in) :: current
+            type(control_edit) :: edit
+            type(studio_native_patch), allocatable :: candidates(:)
+            integer, allocatable :: targets(:)
+
+            call prepare_control_edit(document,id,controls,current,edit,error)
             if(len(error)>0)return
-            if(allocated(targets))then
-                call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error)
+            if(.not.live)then
+                call stage_control_candidates(document,controls,current,edit,targets,candidates,error)
                 if(len(error)>0)return
+                if(allocated(targets))then
+                    call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error)
+                    if(len(error)>0)return
+                end if
             end if
-        end if
-        call describe_control_dependencies(current,edit,preview,error)
+            call describe_control_dependencies(current,edit,preview,error)
+        end subroutine preview_controls
     end subroutine preview_document_multipatch_controls
 
     subroutine commit_document_multipatch_controls(document,id,controls,changed,error)

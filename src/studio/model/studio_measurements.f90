@@ -2,10 +2,11 @@ module studio_measurements
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t, document_has_patch
-    use studio_forcad, only: rk, measure_native_patch, describe_patch, extract_native_slice
+    use studio_forcad, only: rk, measure_native_patch
     use studio_single_patch, only: copy_single_patch_geometry, single_patch_name
     use studio_selection, only: selection_target_t, selection_set_t, selection_patch, selection_add, &
         pick_face, pick_edge, pick_vertex, patch_edge_boundaries
+    use studio_forcad_parameter_parts, only: extract_native_boundaries
     use studio_units, only: display_length, unit_symbol, unitless
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
@@ -110,17 +111,13 @@ contains
     end subroutine measure_document_selection
 
     subroutine measure_patch(document,target,sides,value,orientation_ok,error)
-        use studio_forcad, only: native_knot_axis
         type(studio_document_t), intent(in) :: document
         type(selection_target_t), intent(in) :: target
         integer, intent(in) :: sides(2)
         real(rk), intent(out) :: value
         logical, intent(out) :: orientation_ok
         character(:), allocatable, intent(out) :: error
-        class(*), allocatable :: geometry,piece
-        type(native_knot_axis) :: axes(3)
-        integer :: degree(3),controls(3),axis,end_point,i,remaining(3)
-        real(rk) :: bounds(2,3)
+        class(*), allocatable :: geometry
         logical :: valid
 
         orientation_ok=.true.
@@ -128,19 +125,8 @@ contains
         if(.not.document_has_patch(document,target%rank,target%id))return
         call copy_single_patch_geometry(target%rank,target%id,geometry,catalog=document%patches)
         if(.not.allocated(geometry))return
-        remaining=[1,2,3]
-        do i=1,size(sides)
-            if(sides(i)==0)exit
-            axis=findloc(remaining,(sides(i)+1)/2,dim=1)
-            end_point=2-mod(sides(i),2)
-            error='ForCAD could not read the selected boundary.'
-            if(.not.describe_patch(geometry,target%rank-i+1,degree,controls,axes,bounds))return
-            call extract_native_slice(geometry,axis,bounds(end_point,axis),piece,error)
-            if(len(error)>0)return
-            call move_alloc(piece,geometry)
-            if(axis<3)remaining(axis:2)=remaining(axis+1:3)
-            remaining(3)=0
-        end do
+        call extract_native_boundaries(geometry,sides,error)
+        if(len(error)>0)return
         call measure_native_patch(geometry,value,valid,orientation_ok)
         if(.not.valid)then
             error='ForCAD could not measure '//single_patch_name(target%rank,target%id,catalog=document%patches)//'.'

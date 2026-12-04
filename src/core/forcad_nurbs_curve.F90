@@ -165,6 +165,7 @@ module forcad_nurbs_curve
         procedure, private :: set3                  !!> Construct a Bezier or rational Bezier curve.
         procedure, private :: set4                  !!> Construct an open uniform curve from degree and size.
         generic :: set => set1, set1a, set2, set3, set4 !!> Replace curve geometry or initialize a fitting space.
+        procedure :: line_axis             !!> Return the axis of a straight curve embedded in up to three dimensions.
         procedure :: create                !!> Sample the curve and cache parameters, points, and visualization connectivity.
         procedure, private :: cmp_Xg_scalar, cmp_Xg_vector
         generic :: cmp_Xg => cmp_Xg_scalar, cmp_Xg_vector !!> Evaluate points without changing sampled geometry.
@@ -326,6 +327,35 @@ contains
         ncoord = 0
         if (allocated(this%Xc)) ncoord = size(this%Xc,2)
     end function curve_ncoord
+
+    pure subroutine line_axis(this,origin,direction,valid)
+        class(nurbs_curve), intent(in) :: this
+        real(rk), intent(out) :: origin(3),direction(3)
+        logical, intent(out) :: valid
+        real(rk) :: chord(3),delta(3),length,scale
+        integer :: i,n
+
+        valid=.false.
+        origin=0.0_rk
+        direction=0.0_rk
+        if(.not.this%is_valid().or.this%degree<1)return
+        n=size(this%Xc,2)
+        if(n>3.or.this%get_parameter_wrapping())return
+        origin(:n)=this%cmp_Xg(this%get_knot(this%degree+1))
+        chord=0.0_rk
+        chord(:n)=this%cmp_Xg(this%get_knot(this%nc+1))-origin(:n)
+        length=norm2(chord)
+        if(.not.ieee_is_finite(length).or.length<=0.0_rk)return
+        direction=chord/length
+        delta=0.0_rk
+        do i=1,this%nc
+            delta(:n)=this%Xc(i,:)-origin(:n)
+            scale=max(length,norm2(delta))
+            if(norm2(delta-dot_product(delta,direction)*direction)>64.0_rk*epsilon(length)*scale)return
+        end do
+        valid=.true.
+    end subroutine line_axis
+
 
 
     !===============================================================================
@@ -543,24 +573,24 @@ contains
     !! [[nurbs_curve:ansatz]].
     pure subroutine ansatz_element(this, ie, Tgc, dTgc_dXg, dL, ngauss, Xg, d2Tgc_dXg2, strict, err, dXg_dXt, &
         dmeasure_dXc, dmeasure_dlogWc, dgradient_dXc, dgradient_dlogWc, djacobian_dXc, djacobian_dlogWc)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in) :: ie
             !! One-based active element index.
         real(rk), allocatable, intent(inout) :: Tgc(:,:), dTgc_dXg(:,:,:), dL(:)
             !! Basis `[nlocal,nq]`, physical gradients `[nlocal,ncoord,nq]`, weighted lengths `[nq]`.
         integer, intent(in), optional :: ngauss
             !! Positive quadrature count; default degree+1.
-        real(rk), allocatable, target, intent(inout), optional :: Xg(:,:), d2Tgc_dXg2(:,:)
+        real(rk), allocatable, intent(inout), optional :: Xg(:,:), d2Tgc_dXg2(:,:)
             !! Points `[ncoord,nq]` and second arc-length derivatives `[nlocal,nq]`.
         logical, intent(in), optional :: strict
             !! Reject singular tangents and reversed one-coordinate mappings.
-        type(debug), target, intent(out), optional :: err
+        type(debug), intent(out), optional :: err
             !! Caller-owned diagnostic; leaves the object diagnostic unchanged.
-        real(rk), allocatable, target, intent(inout), optional :: dXg_dXt(:,:,:)
+        real(rk), allocatable, intent(inout), optional :: dXg_dXt(:,:,:)
             !! Raw parametric Jacobians `[ncoord,1,nq]`, before tangent normalization.
-        real(rk), allocatable, target, intent(inout), optional :: dmeasure_dXc(:,:,:), dmeasure_dlogWc(:,:)
+        real(rk), allocatable, intent(inout), optional :: dmeasure_dXc(:,:,:), dmeasure_dlogWc(:,:)
             !! Derivatives of weighted length with respect to active Euclidean controls and log weights.
-        real(rk), allocatable, target, intent(inout), optional :: dgradient_dXc(:,:,:,:,:), dgradient_dlogWc(:,:,:,:)
+        real(rk), allocatable, intent(inout), optional :: dgradient_dXc(:,:,:,:,:), dgradient_dlogWc(:,:,:,:)
             !! Physical gradient derivatives indexed by basis, component, active control, and (for coordinates) design component.
         real(rk), allocatable, intent(inout), optional :: djacobian_dXc(:,:,:), djacobian_dlogWc(:,:,:,:)
             !! Raw Jacobian derivatives for controls (A,alpha,q) and log weights (i,alpha,A,q).
@@ -1616,8 +1646,8 @@ contains
         type(Gsection_t)  :: G
         type(Dentry_t)    :: D
         type(entity126_t) :: curve126
-        type(DElist_t)    :: Dlist
-        type(PElist_t)    :: Plist
+        type(DElist_t), target :: Dlist
+        type(PElist_t), target :: Plist
         character(80), allocatable :: Ssection(:), Gsection(:), Dsection(:), Psection(:), Ssec_out(:)
         integer :: i, K, M, N, prop3, dim_, dim_export
         real(wp), allocatable :: T(:), X(:), Y(:), Z(:), W(:)
@@ -2473,12 +2503,11 @@ contains
     end function curve_trace
 
     !> Evaluate one arbitrary-order curve basis derivative without global work arrays.
-    pure subroutine evaluate_basis_order(this,Xt,order,values,Wc,side,first_active,elem)
+    pure subroutine evaluate_basis_order(this,Xt,order,values,side,first_active,elem)
         class(nurbs_curve), intent(in) :: this
         real(rk), intent(in) :: Xt
         integer, intent(in) :: order
         real(rk), intent(out) :: values(:)
-        real(rk), contiguous, intent(in), optional :: Wc(:)
         integer, intent(in) :: side
         integer, intent(out), optional :: first_active
         integer, contiguous, intent(in), optional :: elem(:)
@@ -2486,11 +2515,11 @@ contains
 
         if (present(first_active)) then
             call tensor_basis_derivative_at([Xt],[this%nc],[this%degree],this%knot,[order],[this%wrap_parameters], &
-                values,first_active=first,Wc=Wc,side=[side])
+                values,first_active=first,Wc=this%Wc,side=[side],rational=this%rational)
             first_active=first(1)
         else
             call tensor_basis_derivative_at([Xt],[this%nc],[this%degree],this%knot,[order],[this%wrap_parameters], &
-                values,elem=elem,Wc=Wc,side=[side])
+                values,elem=elem,Wc=this%Wc,side=[side],rational=this%rational)
         end if
     end subroutine evaluate_basis_order
     !===============================================================================
@@ -2512,7 +2541,7 @@ contains
     !! parameter outside the active interval returns a zero column and
     !! `first_active=1`; that index does not denote a nonzero support there.
     pure subroutine derivative_order_active_vector(this, Xt, order, first_active, Dgc, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side !! Trace per direction: -1 left, 0 default, +1 right.
         real(rk), intent(in), contiguous :: Xt(:)
             !! Finite parameters `[npoint]`.
@@ -2526,7 +2555,6 @@ contains
 #if defined(__NVCOMPILER_STDPAR_GPU)
         integer :: point
 #endif
-        real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
         call check_derivative_state(this, "derivative_order_active_vector", valid, side)
@@ -2551,14 +2579,12 @@ contains
         allocate(Dgc(this%degree+1,size(Xt)), source=0.0_rk)
         allocate(first_active(size(Xt)), source=0)
         trace=curve_trace(side)
-        nullify(weights)
-        if (this%is_rational()) weights=>this%Wc
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(Xt)
 #else
         do concurrent (integer :: point = 1:size(Xt))
 #endif
-            call evaluate_basis_order(this,Xt(point),order,Dgc(:,point),weights,trace, &
+            call evaluate_basis_order(this,Xt(point),order,Dgc(:,point),trace, &
                 first_active=first_active(point))
         end do
     end subroutine
@@ -2573,7 +2599,7 @@ contains
     !! `first_active+a`, for `a=0:degree`. Wrapping and outside-domain behavior
     !! are identical to the vector overload.
     pure subroutine derivative_order_active_scalar(this, Xt, order, first_active, Dgc, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side !! Trace per direction: -1 left, 0 default, +1 right.
         real(rk), intent(in) :: Xt
             !! Finite parameter value.
@@ -2583,7 +2609,6 @@ contains
             !! First active control-point index.
         real(rk), allocatable, intent(out) :: Dgc(:)
             !! Local derivative values `[degree+1]`.
-        real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
         first_active = 0
@@ -2605,9 +2630,7 @@ contains
         end if
 
         allocate(Dgc(this%degree+1), source=0.0_rk)
-        nullify(weights)
-        if (this%is_rational()) weights=>this%Wc
-        call evaluate_basis_order(this,Xt,order,Dgc,weights,curve_trace(side), &
+        call evaluate_basis_order(this,Xt,order,Dgc,curve_trace(side), &
             first_active=first_active)
     end subroutine
     !===============================================================================
@@ -2623,7 +2646,7 @@ contains
     !! parameters are reused. Queries do not change sampled geometry or its
     !! matching parameters. Invalid inputs return an empty result and diagnostic.
     pure subroutine derivative_order_vector(this, order, Dgc, res, Xt, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side !! Trace per direction: -1 left, 0 default, +1 right.
         integer, intent(in) :: order
             !! Nonnegative derivative order; zero returns the dense basis.
@@ -2638,7 +2661,6 @@ contains
         integer :: point
 #endif
         real(rk), allocatable :: parameters(:)
-        real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
         call check_derivative_state(this, "derivative_order_vector", valid, side)
@@ -2666,14 +2688,12 @@ contains
 
         allocate(Dgc(size(parameters),this%nc), source=0.0_rk)
         trace=curve_trace(side)
-        nullify(weights)
-        if (this%is_rational()) weights=>this%Wc
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(parameters)
 #else
         do concurrent (integer :: point = 1:size(parameters))
 #endif
-            call evaluate_basis_order(this,parameters(point),order,Dgc(point,:),weights,trace)
+            call evaluate_basis_order(this,parameters(point),order,Dgc(point,:),trace)
         end do
     end subroutine
     !===============================================================================
@@ -2688,7 +2708,7 @@ contains
     !! indices outside `1:nc` return zero. Nonfinite parameters return an
     !! empty result and diagnostic.
     pure subroutine derivative_order_scalar(this, Xt, order, Dgc, elem, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side !! Trace per direction: -1 left, 0 default, +1 right.
         real(rk), intent(in) :: Xt
             !! Parameter value, mapped according to the wrapping policy.
@@ -2698,7 +2718,6 @@ contains
             !! Dense `[nc]` or selected `[size(elem)]` derivative vector.
         integer, intent(in), contiguous, optional :: elem(:)
             !! Optional ordered one-based control indices.
-        real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
         call check_query_parameter(this, "derivative_order_scalar", Xt, valid, side)
@@ -2723,9 +2742,7 @@ contains
         else
             allocate(Dgc(this%nc), source=0.0_rk)
         end if
-        nullify(weights)
-        if (this%is_rational()) weights=>this%Wc
-        call evaluate_basis_order(this,Xt,order,Dgc,weights,curve_trace(side),elem=elem)
+        call evaluate_basis_order(this,Xt,order,Dgc,curve_trace(side),elem=elem)
     end subroutine
     !===============================================================================
 
@@ -2742,7 +2759,7 @@ contains
     !! and its matching parameters remain unchanged. Inputs must be finite;
     !! invalid state or parameters return empty outputs and a diagnostic.
     pure subroutine derivative_vector(this, res, Xt, dTgc, Tgc, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side
         integer, intent(in), optional :: res
             !! Optional positive uniform-grid size.
@@ -2765,7 +2782,7 @@ contains
     !! Invalid spline state or a nonfinite parameter returns empty outputs
     !! and a recoverable diagnostic.
     pure subroutine derivative_scalar(this, Xt, dTgc, Tgc, elem, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side
         real(rk), intent(in) :: Xt
             !! Parameter value, mapped according to the wrapping policy.
@@ -2789,7 +2806,7 @@ contains
     !! validation are the same as for the vector [[nurbs_curve:derivative]]
     !! overload; sampled geometry and its matching parameters remain unchanged.
     pure subroutine derivative2_vector(this, res, Xt, d2Tgc, dTgc, Tgc, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side
         integer, intent(in), optional :: res
             !! Optional positive uniform-grid size.
@@ -2815,7 +2832,7 @@ contains
     !! zero entries. Invalid spline state or a nonfinite parameter returns empty outputs
     !! and a recoverable diagnostic.
     pure subroutine derivative2_scalar(this, Xt, d2Tgc, dTgc, Tgc, elem, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side
         real(rk), intent(in) :: Xt
             !! Parameter value, mapped according to the wrapping policy.
@@ -2843,7 +2860,7 @@ contains
     !! remain unchanged. Invalid state, nonfinite or empty parameters, and
     !! nonpositive resolution return an empty result and diagnostic.
     pure subroutine basis_vector(this, res, Xt, Tgc, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side
         integer, intent(in), optional :: res
             !! Optional positive uniform-grid size.
@@ -2856,14 +2873,13 @@ contains
 
     !> Evaluate the requested basis values, gradients, and Hessians on a grid.
     pure subroutine query_basis_grid(this, location, res, Xt, side, Tgc, dTgc, d2Tgc)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         character(*), intent(in) :: location
         integer, intent(in), optional :: res
         real(rk), intent(in), contiguous, optional :: Xt(:)
         integer, intent(in), optional :: side
         real(rk), allocatable, intent(out), optional :: Tgc(:,:), dTgc(:,:), d2Tgc(:,:)
         real(rk), allocatable :: parameters(:)
-        real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
         call query_parameters(this, location, parameters, valid, res, Xt,side=side)
@@ -2874,10 +2890,13 @@ contains
             return
         end if
 
-        nullify(weights)
-        if (this%is_rational()) weights=>this%Wc
-        call compute_basis_data(parameters, this%knot, this%degree, this%nc, Tgc=Tgc, dTgc=dTgc, d2Tgc=d2Tgc, &
-            wrap_parameters=this%wrap_parameters, Wc=weights,side=side)
+        if (this%is_rational()) then
+            call compute_basis_data(parameters, this%knot, this%degree, this%nc, Tgc=Tgc, dTgc=dTgc, d2Tgc=d2Tgc, &
+                wrap_parameters=this%wrap_parameters, Wc=this%Wc,side=side)
+        else
+            call compute_basis_data(parameters, this%knot, this%degree, this%nc, Tgc=Tgc, dTgc=dTgc, d2Tgc=d2Tgc, &
+                wrap_parameters=this%wrap_parameters, side=side)
+        end if
     end subroutine query_basis_grid
     !===============================================================================
 
@@ -2890,7 +2909,7 @@ contains
     !! Invalid spline state or a nonfinite parameter returns empty outputs
     !! and a recoverable diagnostic.
     pure subroutine basis_scalar(this, Xt, Tgc, elem, side)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in), optional :: side
         real(rk), intent(in) :: Xt
             !! Parameter value, mapped according to the wrapping policy.
@@ -2904,13 +2923,12 @@ contains
 
     !> Evaluate the requested basis values, gradients, and Hessians at one point.
     pure subroutine query_basis_point(this, location, Xt, elem, side, Tgc, dTgc, d2Tgc)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         character(*), intent(in) :: location
         real(rk), intent(in) :: Xt
         integer, intent(in), optional :: elem(:)
         integer, intent(in), optional :: side
         real(rk), allocatable, intent(out), optional :: Tgc(:), dTgc(:), d2Tgc(:)
-        real(rk), pointer, contiguous :: weights(:)
         logical :: valid
 
         call check_query_parameter(this, location, Xt, valid,side=side)
@@ -2921,10 +2939,13 @@ contains
             return
         end if
 
-        nullify(weights)
-        if (this%is_rational()) weights=>this%Wc
-        call compute_basis_data(Xt, this%knot, this%degree, this%nc, Tgc=Tgc, dTgc=dTgc, d2Tgc=d2Tgc, &
-            elem=elem, wrap_parameters=this%wrap_parameters, Wc=weights,side=side)
+        if (this%is_rational()) then
+            call compute_basis_data(Xt, this%knot, this%degree, this%nc, Tgc=Tgc, dTgc=dTgc, d2Tgc=d2Tgc, &
+                elem=elem, wrap_parameters=this%wrap_parameters, Wc=this%Wc,side=side)
+        else
+            call compute_basis_data(Xt, this%knot, this%degree, this%nc, Tgc=Tgc, dTgc=dTgc, d2Tgc=d2Tgc, &
+                elem=elem, wrap_parameters=this%wrap_parameters, side=side)
+        end if
     end subroutine query_basis_point
     !===============================================================================
 
@@ -3553,7 +3574,7 @@ contains
     !! [doi:10.1142/S0218202506001455](https://doi.org/10.1142/S0218202506001455).
     pure subroutine ansatz(this, ie, ig, Tgc, dTgc_dXg, dL, ngauss, d2Tgc_dXg2, strict, err, Xg, dXg_dXt, &
         dmeasure_dXc, dmeasure_dlogWc, dgradient_dXc, dgradient_dlogWc, djacobian_dXc, djacobian_dlogWc)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         integer, intent(in) :: ie, ig
             !! One-based active element and quadrature-point indices.
         real(rk), allocatable, intent(out) :: Tgc(:), dTgc_dXg(:,:)
@@ -3562,17 +3583,17 @@ contains
             !! Complete quadrature-weighted differential length.
         integer, intent(in), optional :: ngauss
             !! Positive quadrature count; default degree+1.
-        real(rk), allocatable, target, intent(out), optional :: d2Tgc_dXg2(:)
+        real(rk), allocatable, intent(out), optional :: d2Tgc_dXg2(:)
             !! Local second arc-length derivatives.
         logical, intent(in), optional :: strict
             !! Reject singular tangents and reversed one-coordinate mappings.
-        type(debug), target, intent(out), optional :: err
+        type(debug), intent(out), optional :: err
             !! Caller-owned diagnostic; leaves the object diagnostic unchanged.
-        real(rk), allocatable, target, intent(out), optional :: Xg(:), dXg_dXt(:,:)
+        real(rk), allocatable, intent(out), optional :: Xg(:), dXg_dXt(:,:)
             !! Physical point `[ncoord]` and raw parametric Jacobian `[ncoord,1]`.
-        real(rk), allocatable, target, intent(out), optional :: dmeasure_dXc(:,:), dmeasure_dlogWc(:)
+        real(rk), allocatable, intent(out), optional :: dmeasure_dXc(:,:), dmeasure_dlogWc(:)
             !! Derivatives of weighted length with respect to active Euclidean controls and log weights.
-        real(rk), allocatable, target, intent(out), optional :: dgradient_dXc(:,:,:,:), dgradient_dlogWc(:,:,:)
+        real(rk), allocatable, intent(out), optional :: dgradient_dXc(:,:,:,:), dgradient_dlogWc(:,:,:)
             !! Physical gradient derivatives indexed by basis, component, active control, and (for coordinates) design component.
         real(rk), allocatable, intent(out), optional :: djacobian_dXc(:,:), djacobian_dlogWc(:,:,:)
             !! Raw Jacobian derivatives for controls (A,alpha) and log weights (i,alpha,A).
@@ -3614,20 +3635,20 @@ contains
     !! err bypasses the sticky object diagnostic; valid quadrature contributions
     !! remain in length if a numerical or strict-mode check fails.
     pure subroutine cmp_length(this, length, ngauss, strict, err)
-        class(nurbs_curve), target, intent(inout) :: this
+        class(nurbs_curve), intent(inout) :: this
         real(rk), intent(out) :: length
             !! Sum of valid nonnegative quadrature contributions, including on failure.
         integer, intent(in), optional :: ngauss
             !! Positive quadrature count per span; default degree+1.
         logical, intent(in), optional :: strict
             !! Reject singular tangents and inverted one-coordinate mappings.
-        type(debug), target, intent(out), optional :: err
+        type(debug), intent(out), optional :: err
             !! Caller-owned diagnostic; resets and leaves the object diagnostic unchanged.
-        type(debug), pointer :: diagnostic
+        type(debug) :: diagnostic
         real(rk), allocatable :: Xksi(:), Wksi(:)
-        real(rk), pointer, contiguous :: weights(:)
         real(rk) :: basis(0:this%degree), gradient(0:this%degree,1), unused_hessian(0,1,1)
-        real(rk) :: tangent(curve_ncoord(this)), parameter, width, speed, contribution, partial, cell_sum
+        real(rk), target :: tangent(curve_ncoord(this))
+        real(rk) :: parameter, width, speed, contribution, partial, cell_sum
         integer :: point, first, nq, invalid_points
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         integer :: span
@@ -3636,12 +3657,10 @@ contains
 
         length = 0.0_rk
         if (present(err)) then
-            diagnostic => err
-            call diagnostic%reset()
-        else
-            diagnostic => this%err
+            call err%reset()
+        else if (.not.this%err%ok) then
+            return
         end if
-        if (.not. diagnostic%ok) return
         nq = this%degree+1
         if (present(ngauss)) nq = ngauss
         strict_ = .false.
@@ -3656,11 +3675,14 @@ contains
             call diagnostic%set(code=merge(100,103,ready),severity=1,category="forcad_nurbs_curve", &
                 message="Length integration requires valid geometry and a positive quadrature count.",location="cmp_length", &
                 suggestion="Set finite controls, valid knots and positive weights; use ngauss >= 1.")
+            if (present(err)) then
+                err=diagnostic
+            else
+                this%err=diagnostic
+            end if
             return
         end if
         call gauss_leg([0.0_rk,1.0_rk],nq-1,Xksi,Wksi)
-        nullify(weights)
-        if (this%rational .and. allocated(this%Wc)) weights => this%Wc
         partial = 0.0_rk
         invalid_points = 0
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
@@ -3680,7 +3702,11 @@ contains
                     invalid_points = max(invalid_points,107)
                     cycle
                 end if
-                call compute_basis_jet(parameter,this%knot,this%degree,this%nc,1,first,basis,gradient,unused_hessian,Wc=weights)
+                if (this%rational) then
+                    call compute_basis_jet(parameter,this%knot,this%degree,this%nc,1,first,basis,gradient,unused_hessian,Wc=this%Wc)
+                else
+                    call compute_basis_jet(parameter,this%knot,this%degree,this%nc,1,first,basis,gradient,unused_hessian)
+                end if
                 call curve_frame(this%Xc(first:first+this%degree,:),gradient,width,Wksi(point),strict_, &
                     tangent,speed,contribution,valid)
                 if (.not.valid) then
@@ -3700,9 +3726,15 @@ contains
             length = partial
             invalid_points = max(invalid_points,108)
         end if
-        if (invalid_points>0) call diagnostic%set(code=invalid_points,severity=1,category="forcad_nurbs_curve", &
+        if (invalid_points==0) return
+        call diagnostic%set(code=invalid_points,severity=1,category="forcad_nurbs_curve", &
             message="Some curve quadrature points have unrepresentable, singular or inverted mappings.",location="cmp_length", &
             suggestion="Use regular geometry and a scale that represents its derivatives and measure.")
+        if (present(err)) then
+            err=diagnostic
+        else
+            this%err=diagnostic
+        end if
     end subroutine cmp_length
     !===============================================================================
 
@@ -3921,13 +3953,15 @@ contains
         logical, intent(in), optional :: wrap_parameters
         real(rk), allocatable, intent(out) :: dTgc(:)
         real(rk), allocatable, intent(out) :: Tgc(:)
+        real(rk), allocatable, target :: local_gradient(:)
         logical :: local_weights
 
         local_weights = .false.
         if (present(elem)) local_weights = size(Wc)==size(elem) .and. size(Wc)/=nc
         if (local_weights) then
-            call compute_basis_data(Xt,knot,degree,nc,Tgc=Tgc, dTgc=dTgc,elem=elem,wrap_parameters=wrap_parameters)
-            call normalize_rational_basis(Tgc,Wc,dTgc)
+            call compute_basis_data(Xt,knot,degree,nc,Tgc=Tgc, dTgc=local_gradient,elem=elem,wrap_parameters=wrap_parameters)
+            call normalize_rational_basis(Tgc,Wc,local_gradient)
+            call move_alloc(local_gradient,dTgc)
         else
             call compute_basis_data(Xt,knot,degree,nc,Tgc=Tgc, dTgc=dTgc,elem=elem, &
                 wrap_parameters=wrap_parameters,Wc=Wc)

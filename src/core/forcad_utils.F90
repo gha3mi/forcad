@@ -125,6 +125,7 @@ module forcad_utils
 
     private
     public :: ndgrid, hexahedron_Xc, rotation, solve
+    public :: axis_rotation,plane_reflection
     public :: mesh_cell_quality, bernstein_span
     public :: geometry_jet, map_analysis_point, gradient_sensitivity, jacobian_log_sensitivity
     public :: axis_transfer, nested_edge_transfer, tensor_transfer
@@ -376,7 +377,216 @@ module forcad_utils
     !===============================================================================
 
 
+    type, public :: fill_axis
+        real(rk), allocatable :: knots(:)
+        integer :: degree=0
+    end type
+
+    type, public :: fill_side
+        type(fill_axis) :: basis(2)
+        real(rk), allocatable :: points(:,:),weights(:)
+    end type
+
+    public :: transfinite_controls
+
 contains
+
+    !> Boolean-sum transfinite interpolation in homogeneous spline control space.
+    !! Input sides are ordered min/max in each axis, with the remaining axes increasing.
+    pure subroutine transfinite_controls(sides,basis,points,weights,err)
+        type(fill_side), intent(in) :: sides(:)
+        type(fill_axis), intent(out) :: basis(:)
+        real(rk), allocatable, intent(out) :: points(:,:),weights(:)
+        type(debug), intent(out) :: err
+        real(rk), allocatable :: homogeneous(:,:),knots(:),origin(:),h(:),blend(:,:),accum(:)
+        integer :: nc(3),stride(3),idx(3),dims(3),rank,ndim,nctrl,t(2),n,d,i,j,k,l,m,side,axis,p,id,b,mask,pick,ref
+        integer, parameter :: visit(6)=[1,3,2,4,5,6]
+        real(rk) :: gauge,anchor_weight,lo,hi,rel,w,geometry_scale,factor,span
+        logical :: ready,polynomial
+
+        polynomial=.true.
+        rank=size(basis)
+        if ((rank/=2.and.rank/=3).or.size(sides)/=2*rank) then
+            call fill_error(err,'Supply four edges or six faces.')
+            return
+        end if
+        do side=1,2*rank
+            if (.not.allocated(sides(side)%points).or..not.allocated(sides(side)%weights)) then
+                call fill_error(err,'A boundary is missing control coordinates or weight data.')
+                return
+            end if
+            if (size(sides(side)%points,1)==0.or..not.all(ieee_is_finite(sides(side)%points)).or. &
+                    .not.all(ieee_is_finite(sides(side)%weights)).or.any(sides(side)%weights<=0.0_rk)) then
+                call fill_error(err,'Boundary coordinates must be finite and weights must be positive and finite.')
+                return
+            end if
+            if (nonuniform_weights(sides(side)%weights)) polynomial=.false.
+        end do
+        ndim=size(sides(1)%points,2)
+        nc=1
+        dims=[1,2,3]
+        do side=1,2*rank
+            axis=(side+1)/2
+            t=pack(dims,dims/=axis)
+            if (size(sides(side)%points,2)/=ndim.or.ndim<rank) then
+                call fill_error(err,'Boundary coordinate dimensions disagree or are too small.')
+                return
+            end if
+            do j=1,rank-1
+                d=t(j)
+                p=sides(side)%basis(j)%degree
+                if (.not.allocated(sides(side)%basis(j)%knots)) then
+                    call fill_error(err,'A boundary knot vector is missing.')
+                    return
+                end if
+                knots=sides(side)%basis(j)%knots
+                n=size(knots)-p-1
+                if (p<1.or.n<=p) then
+                    call fill_error(err,'The fill requires positive degrees and valid boundary bases.')
+                    return
+                end if
+                if (.not.valid_knot_vector(knots,n,p)) then
+                    call fill_error(err,'Invalid boundary knot vector.')
+                    return
+                end if
+                lo=knots(p+1)
+                hi=knots(n+1)
+                if (any(knots(:p+1)/=lo).or.any(knots(n+1:)/=hi).or.hi<=lo) then
+                    call fill_error(err,'The fill requires open clamped boundary parameters.')
+                    return
+                end if
+                knots=interval_ratio(lo,knots,lo,hi)
+                if (.not.allocated(basis(d)%knots)) then
+                    basis(d)%knots=knots
+                    basis(d)%degree=p
+                    nc(d)=n
+                else
+                    if (p/=basis(d)%degree.or.n/=nc(d)) then
+                        call fill_error(err,'Corresponding boundary degrees or control counts differ.')
+                        return
+                    end if
+                    span=minval(knots(2:)-knots(:size(knots)-1),mask=knots(2:)>knots(:size(knots)-1))
+                    if (maxval(abs(knots-basis(d)%knots))>32*epsilon(lo)*span) then
+                        call fill_error(err,'The knot vectors of corresponding boundary directions differ.')
+                        return
+                    end if
+                end if
+            end do
+        end do
+        stride=1
+        nctrl=1
+        do d=1,rank
+            if (nctrl>huge(nctrl)/nc(d)) then
+                call fill_error(err,'The requested control net exceeds the index range.')
+                return
+            end if
+            stride(d)=nctrl
+            nctrl=nctrl*nc(d)
+        end do
+        do side=1,2*rank
+            n=nctrl/nc((side+1)/2)
+            if (size(sides(side)%points,1)/=n.or.(size(sides(side)%weights)/=0.and.size(sides(side)%weights)/=n)) then
+                call fill_error(err,'Control and weight counts do not match the boundary basis.')
+                return
+            end if
+        end do
+        origin=sides(1)%points(1,:)
+        geometry_scale=0.0_rk
+        do side=1,2*rank
+            do j=1,ndim
+                geometry_scale=max(geometry_scale,maxval(abs(sides(side)%points(:,j)-origin(j))))
+            end do
+        end do
+        rel=256*epsilon(lo)
+        allocate(homogeneous(ndim+1,nctrl),h(ndim+1),accum(ndim+1),blend(maxval(nc),3))
+        homogeneous=0.0_rk
+        do m=1,2*rank
+            side=visit(m)
+            axis=(side+1)/2
+            t=pack(dims,dims/=axis)
+            k=merge(0,nc(axis)-1,mod(side,2)==1)*stride(axis)
+            gauge=1.0_rk
+            anchor_weight=1.0_rk
+            ready=m==1
+            if (ready.and.size(sides(side)%weights)>0) anchor_weight=sides(side)%weights(1)
+            do l=1,2
+                do j=1,size(sides(side)%points,1)
+                    id=1+k+mod(j-1,nc(t(1)))*stride(t(1))+(j-1)/nc(t(1))*stride(t(2))
+                    w=1.0_rk
+                    if (size(sides(side)%weights)>0) w=sides(side)%weights(j)
+                    if (l==1) then
+                        if (ready) exit
+                        if (homogeneous(ndim+1,id)>0.0_rk) then
+                            gauge=homogeneous(ndim+1,id)
+                            anchor_weight=w
+                            ready=.true.
+                            exit
+                        end if
+                    else
+                        h(ndim+1)=scale(fraction(w)*fraction(gauge)/fraction(anchor_weight), &
+                            exponent(w)+exponent(gauge)-exponent(anchor_weight))
+                        if (.not.ieee_is_finite(h(ndim+1)).or.h(ndim+1)<=0.0_rk) then
+                            call fill_error(err,'Boundary weights cannot be represented in a common positive gauge.')
+                            return
+                        end if
+                        h(:ndim)=(sides(side)%points(j,:)-origin)*h(ndim+1)
+                        if (homogeneous(ndim+1,id)>0.0_rk) then
+                            if (abs(h(ndim+1)-homogeneous(ndim+1,id))>rel*max(h(ndim+1),homogeneous(ndim+1,id)).or. &
+                                maxval(abs(sides(side)%points(j,:)-origin-homogeneous(:ndim,id)/homogeneous(ndim+1,id)))>rel*geometry_scale) then
+                                call fill_error(err,'Boundary controls or relative weights disagree on a shared edge or corner.')
+                                return
+                            end if
+                        else
+                            homogeneous(:,id)=h
+                        end if
+                    end if
+                end do
+            end do
+        end do
+        do d=1,rank
+            p=basis(d)%degree
+            do i=1,nc(d)
+                blend(i,d)=sum(basis(d)%knots(i+1:i+p))/p
+            end do
+        end do
+        do id=1,nctrl
+            if (homogeneous(ndim+1,id)>0.0_rk) cycle
+            idx=mod((id-1)/stride,nc)+1
+            accum=0.0_rk
+            do mask=1,2**rank-1
+                do pick=0,2**rank-1
+                    if (iand(pick,mask)/=pick) cycle
+                    ref=id
+                    factor=merge(1.0_rk,-1.0_rk,mod(popcnt(mask),2)==1)
+                    do d=1,rank
+                        if (.not.btest(mask,d-1)) cycle
+                        b=merge(nc(d),1,btest(pick,d-1))
+                        ref=ref+(b-idx(d))*stride(d)
+                        factor=factor*merge(blend(idx(d),d),1.0_rk-blend(idx(d),d),btest(pick,d-1))
+                    end do
+                    accum=accum+factor*homogeneous(:,ref)
+                end do
+            end do
+            if (polynomial) accum(ndim+1)=1.0_rk
+            homogeneous(:,id)=accum
+        end do
+        weights=homogeneous(ndim+1,:)
+        if (minval(weights)<=0.0_rk.or..not.all(ieee_is_finite(homogeneous))) then
+            call fill_error(err,'The transfinite blend produced nonpositive weights or unrepresentable controls.')
+            return
+        end if
+        allocate(points(nctrl,ndim))
+        do j=1,ndim
+            points(:,j)=origin(j)+homogeneous(j,:)/weights
+        end do
+    end subroutine transfinite_controls
+
+    pure subroutine fill_error(err,message)
+        type(debug), intent(out) :: err
+        character(*), intent(in) :: message
+        call err%set(code=108,severity=1,category="forcad",location="fill_boundary",message=message, &
+            suggestion="Use compatible, consistently oriented open boundaries in min/max order for each axis.")
+    end subroutine fill_error
 
     !> Stream finite metric rows and compare distances as fraction*radix**power.
     !! Each coordinate pair is scaled before subtraction, so a huge common
@@ -3731,41 +3941,36 @@ contains
 
     ! Internal quadrature implementation shared by single-patch curves, surfaces and volumes.
 
-    pure subroutine analysis_error(status,ndim,code,location,message)
+    pure subroutine analysis_error(status,ndim,code,location,message,err)
         type(debug), intent(inout) :: status
         integer, intent(in) :: ndim, code
         character(*), intent(in) :: location
         character(*), optional, intent(in) :: message
         character(*), parameter :: categories(3)=[character(20) :: &
             "forcad_nurbs_curve","forcad_nurbs_surface","forcad_nurbs_volume"]
+        type(debug), optional, intent(inout) :: err
+        type(debug) :: diagnostic
         character(128) :: detail
         detail="Cannot evaluate the requested quadrature data."
         if (present(message)) detail=message
-        call status%set(code=code,severity=1,category=trim(categories(ndim)), &
+        call diagnostic%set(code=code,severity=1,category=trim(categories(ndim)), &
             location=location,message=trim(detail), &
             suggestion="Check geometry initialization, element and Gauss indices, knot-span separation, rank and orientation.")
-    end subroutine
-
-    !> Caller-owned diagnostics start fresh; object diagnostics retain an earlier failure.
-    pure subroutine quadrature_status(object_err,err,status)
-        type(debug), target, intent(inout) :: object_err
-        type(debug), target, optional, intent(out) :: err
-        type(debug), pointer, intent(out) :: status
-        status=>object_err
-        if (.not.present(err)) return
-        call err%reset()
-        status=>err
+        if (present(err)) then
+            err=diagnostic
+        else
+            status=diagnostic
+        end if
     end subroutine
 
     !> Resolve the caller's diagnostic and map the selected Gauss points into their knot spans.
-    pure subroutine prepare_rule(Xc,degree,nc,knot1,knot2,knot3,object_err,err,status,ie,ngauss,rule,location,ig)
+    pure subroutine prepare_rule(Xc,degree,nc,knot1,knot2,knot3,object_err,err,ie,ngauss,rule,location,ig)
         real(rk), allocatable, intent(in) :: Xc(:,:), knot1(:)
-        real(rk), allocatable, intent(in), optional :: knot2(:), knot3(:)
+        real(rk), contiguous, optional, intent(in) :: knot2(:), knot3(:)
         integer, intent(in) :: degree(:), nc(:), ie
         integer, optional, intent(in) :: ngauss(:), ig
-        type(debug), target, intent(inout) :: object_err
-        type(debug), target, optional, intent(out) :: err
-        type(debug), pointer, intent(out) :: status
+        type(debug), intent(inout) :: object_err
+        type(debug), optional, intent(out) :: err
         type(element_rule), intent(out) :: rule
         character(*), intent(in) :: location
         real(rk), parameter :: unit(2)=[0.0_rk,1.0_rk]
@@ -3774,8 +3979,11 @@ contains
         integer :: span
         logical :: initialized
 
-        call quadrature_status(object_err,err,status)
-        if (.not.status%ok) return
+        if (present(err)) then
+            call err%reset()
+        else if (.not.object_err%ok) then
+            return
+        end if
         ndim=size(nc)
         counts=degree+1
         if (present(ngauss)) counts=ngauss
@@ -3784,8 +3992,8 @@ contains
         if (present(ig)) first=ig
         initialized=allocated(Xc) .and. allocated(knot1)
         if (initialized .and. ndim==1) initialized=size(Xc,2)>0
-        if (present(knot2)) initialized=initialized .and. allocated(knot2)
-        if (present(knot3)) initialized=initialized .and. allocated(knot3)
+        if (ndim>=2) initialized=initialized .and. present(knot2)
+        if (ndim==3) initialized=initialized .and. present(knot3)
         code=0
         if (.not.initialized) then
             code=103
@@ -3807,7 +4015,7 @@ contains
             end if
         end if
         if (code/=0) then
-            call analysis_error(status,ndim,code,location)
+            call analysis_error(object_err,ndim,code,location,err=err)
             return
         end if
         call gauss_leg(spread(unit,2,ndim),counts-1,rule%parameters,rule%weights,ig)
@@ -3816,7 +4024,7 @@ contains
         end do
         if (present(ig) .and. ndim==2) then
             if (.not.in_open_span(rule,1,ndim)) then
-                call analysis_error(status,ndim,107,location)
+                call analysis_error(object_err,ndim,107,location,err=err)
                 return
             end if
         end if
@@ -3836,93 +4044,87 @@ contains
         ngauss,strict,Xg,dXg_dXt,d2Tgc_dXg2,dmeasure_dXc,dmeasure_dlogWc,dgradient_dXc,dgradient_dlogWc,knot3,curve_second, &
         djacobian_dXc,djacobian_dlogWc)
         real(rk), allocatable, intent(in) :: Xc(:,:), knot1(:)
-        real(rk), allocatable, target, intent(inout) :: Wc(:)
-        real(rk), allocatable, optional, target, intent(inout) :: knot2(:), knot3(:)
+        real(rk), allocatable, intent(in) :: Wc(:)
+        real(rk), contiguous, optional, intent(in) :: knot2(:), knot3(:)
         integer, intent(in) :: degree(:), nc(:), ie, ig
         logical, intent(in) :: rational
         integer, optional, intent(in) :: ngauss(:)
         logical, optional, intent(in) :: strict
-        type(debug), target, intent(inout) :: object_err
-        type(debug), target, optional, intent(out) :: err
-        real(rk), allocatable, target, intent(out) :: basis(:), gradient(:,:)
-        real(rk), target, intent(out) :: measure
-        real(rk), allocatable, target, optional, intent(out) :: Xg(:),dXg_dXt(:,:),d2Tgc_dXg2(:,:,:)
-        real(rk), allocatable, target, optional, intent(out) :: dmeasure_dXc(:,:), dmeasure_dlogWc(:)
-        real(rk), allocatable, target, optional, intent(out) :: dgradient_dXc(:,:,:,:), dgradient_dlogWc(:,:,:)
-        real(rk), allocatable, target, optional, intent(out) :: djacobian_dXc(:,:), djacobian_dlogWc(:,:,:)
-        real(rk), pointer, contiguous :: dJ_P(:,:,:), dJ_eta(:,:,:,:)
-        real(rk), pointer, contiguous :: basis_q(:,:), grad_q(:,:,:), point(:,:), jac(:,:,:), hess(:,:,:,:)
-        real(rk), pointer, contiguous :: dm_P(:,:,:), dm_eta(:,:), dg_P(:,:,:,:,:), dg_eta(:,:,:,:)
-        real(rk), allocatable, target, optional, intent(out) :: curve_second(:)
-        type(debug), pointer :: status
+        type(debug), intent(inout) :: object_err
+        type(debug), optional, intent(out) :: err
+        real(rk), allocatable, intent(out) :: basis(:), gradient(:,:)
+        real(rk), intent(out) :: measure
+        real(rk), allocatable, optional, intent(out) :: Xg(:),dXg_dXt(:,:),d2Tgc_dXg2(:,:,:)
+        real(rk), allocatable, optional, intent(out) :: dmeasure_dXc(:,:), dmeasure_dlogWc(:)
+        real(rk), allocatable, optional, intent(out) :: dgradient_dXc(:,:,:,:), dgradient_dlogWc(:,:,:)
+        real(rk), allocatable, optional, intent(out) :: djacobian_dXc(:,:), djacobian_dlogWc(:,:,:)
+        real(rk), allocatable, optional, intent(out) :: curve_second(:)
+        real(rk), allocatable, target :: point(:), jac(:,:)
+        real(rk), allocatable, target :: hess(:,:,:), dm_P(:,:), dm_eta(:), dg_P(:,:,:,:)
+        real(rk), allocatable, target :: dg_eta(:,:,:), dJ_P(:,:), dJ_eta(:,:,:), second(:)
         type(element_rule) :: rule
         real(rk) :: measure_q(1)
         integer :: n,d,p,failure
 
-        call prepare_rule(Xc,degree,nc,knot1,knot2,knot3,object_err,err,status,ie,ngauss,rule,"ansatz",ig)
+        call prepare_rule(Xc,degree,nc,knot1,knot2,knot3,object_err,err,ie,ngauss,rule,"ansatz",ig)
         n=rule%nlocal
         d=rule%ncoord
         p=rule%ndim
         allocate(basis(n),gradient(n,d))
-        if (present(curve_second)) allocate(curve_second(n))
-        if (present(Xg)) allocate(Xg(d))
-        if (present(dXg_dXt)) allocate(dXg_dXt(d,p))
-        if (present(d2Tgc_dXg2)) allocate(d2Tgc_dXg2(n,d,d))
-        if (present(dmeasure_dXc)) allocate(dmeasure_dXc(n,d))
-        if (present(dmeasure_dlogWc)) allocate(dmeasure_dlogWc(n))
-        if (present(dgradient_dXc)) allocate(dgradient_dXc(n,d,n,d))
-        if (present(dgradient_dlogWc)) allocate(dgradient_dlogWc(n,d,n))
-        if (present(djacobian_dXc)) allocate(djacobian_dXc(n,p))
-        if (present(djacobian_dlogWc)) allocate(djacobian_dlogWc(d,p,n))
+        if (present(curve_second)) allocate(second(n))
+        if (present(Xg)) allocate(point(d))
+        if (present(dXg_dXt)) allocate(jac(d,p))
+        if (present(d2Tgc_dXg2)) allocate(hess(n,d,d))
+        if (present(dmeasure_dXc)) allocate(dm_P(n,d))
+        if (present(dmeasure_dlogWc)) allocate(dm_eta(n))
+        if (present(dgradient_dXc)) allocate(dg_P(n,d,n,d))
+        if (present(dgradient_dlogWc)) allocate(dg_eta(n,d,n))
+        if (present(djacobian_dXc)) allocate(dJ_P(n,p))
+        if (present(djacobian_dlogWc)) allocate(dJ_eta(d,p,n))
         measure=0.0_rk
-        if (rule%nq==0) return
-
-        ! One-column views evaluate just the selected Gauss point directly in caller storage.
-        basis_q(1:n,1:1)=>basis
-        grad_q(1:n,1:d,1:1)=>gradient
-        nullify(point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_P,dJ_eta)
-        if (present(curve_second)) hess(1:n,1:1,1:1,1:1)=>curve_second
-        if (present(Xg)) point(1:d,1:1)=>Xg
-        if (present(dXg_dXt)) jac(1:d,1:p,1:1)=>dXg_dXt
-        if (present(d2Tgc_dXg2)) hess(1:n,1:d,1:d,1:1)=>d2Tgc_dXg2
-        if (present(dmeasure_dXc)) dm_P(1:n,1:d,1:1)=>dmeasure_dXc
-        if (present(dmeasure_dlogWc)) dm_eta(1:n,1:1)=>dmeasure_dlogWc
-        if (present(dgradient_dXc)) dg_P(1:n,1:d,1:n,1:d,1:1)=>dgradient_dXc
-        if (present(dgradient_dlogWc)) dg_eta(1:n,1:d,1:n,1:1)=>dgradient_dlogWc
-        if (present(djacobian_dXc)) dJ_P(1:n,1:p,1:1)=>djacobian_dXc
-        if (present(djacobian_dlogWc)) dJ_eta(1:d,1:p,1:n,1:1)=>djacobian_dlogWc
-        call evaluate_rule(Xc,Wc,rational,degree,nc,knot1,knot2,knot3,rule,strict,basis_q,grad_q,measure_q, &
-            failure,point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_P,dJ_eta)
-        measure=measure_q(1)
-        if (failure/=0) call analysis_error(status,p,failure,"ansatz")
+        if (rule%nq>0) then
+            call evaluate_rule(Xc,Wc,rational,degree,nc,knot1,knot2,knot3,rule,strict,basis,gradient,measure_q, &
+                failure,point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_P,dJ_eta,second)
+            measure=measure_q(1)
+            if (failure/=0) call analysis_error(object_err,p,failure,"ansatz",err=err)
+        end if
+        if (present(Xg)) call move_alloc(point,Xg)
+        if (present(dXg_dXt)) call move_alloc(jac,dXg_dXt)
+        if (present(d2Tgc_dXg2)) call move_alloc(hess,d2Tgc_dXg2)
+        if (present(dmeasure_dXc)) call move_alloc(dm_P,dmeasure_dXc)
+        if (present(dmeasure_dlogWc)) call move_alloc(dm_eta,dmeasure_dlogWc)
+        if (present(dgradient_dXc)) call move_alloc(dg_P,dgradient_dXc)
+        if (present(dgradient_dlogWc)) call move_alloc(dg_eta,dgradient_dlogWc)
+        if (present(djacobian_dXc)) call move_alloc(dJ_P,djacobian_dXc)
+        if (present(djacobian_dlogWc)) call move_alloc(dJ_eta,djacobian_dlogWc)
+        if (present(curve_second)) call move_alloc(second,curve_second)
     end subroutine
 
     pure subroutine tensor_ansatz_element(Xc,Wc,rational,degree,nc,knot1,knot2,object_err,err,ie,basis,gradient,measure, &
         ngauss,strict,Xg,dXg_dXt,d2Tgc_dXg2,dmeasure_dXc,dmeasure_dlogWc,dgradient_dXc,dgradient_dlogWc,knot3,curve_second, &
         djacobian_dXc,djacobian_dlogWc)
         real(rk), allocatable, intent(in) :: Xc(:,:), knot1(:)
-        real(rk), allocatable, target, intent(inout) :: Wc(:)
-        real(rk), allocatable, optional, target, intent(inout) :: knot2(:), knot3(:)
+        real(rk), allocatable, intent(in) :: Wc(:)
+        real(rk), contiguous, optional, intent(in) :: knot2(:), knot3(:)
         integer, intent(in) :: degree(:), nc(:), ie
         logical, intent(in) :: rational
         integer, optional, intent(in) :: ngauss(:)
         logical, optional, intent(in) :: strict
-        type(debug), target, intent(inout) :: object_err
-        type(debug), target, optional, intent(out) :: err
+        type(debug), intent(inout) :: object_err
+        type(debug), optional, intent(out) :: err
         real(rk), allocatable, intent(inout) :: basis(:,:), gradient(:,:,:), measure(:)
-        real(rk), allocatable, target, optional, intent(inout) :: Xg(:,:), dXg_dXt(:,:,:), d2Tgc_dXg2(:,:,:,:)
-        real(rk), allocatable, target, optional, intent(inout) :: dmeasure_dXc(:,:,:), dmeasure_dlogWc(:,:)
-        real(rk), allocatable, target, optional, intent(inout) :: dgradient_dXc(:,:,:,:,:), dgradient_dlogWc(:,:,:,:)
-        real(rk), allocatable, target, optional, intent(inout) :: djacobian_dXc(:,:,:), djacobian_dlogWc(:,:,:,:)
-        real(rk), pointer, contiguous :: dJ_P(:,:,:), dJ_eta(:,:,:,:)
-        real(rk), pointer, contiguous :: point(:,:), jac(:,:,:), hess(:,:,:,:), dm_P(:,:,:), dm_eta(:,:)
-        real(rk), pointer, contiguous :: dg_P(:,:,:,:,:), dg_eta(:,:,:,:)
-        real(rk), allocatable, target, optional, intent(inout) :: curve_second(:,:)
-        type(debug), pointer :: status
+        real(rk), allocatable, optional, intent(inout) :: Xg(:,:), dXg_dXt(:,:,:), d2Tgc_dXg2(:,:,:,:)
+        real(rk), allocatable, optional, intent(inout) :: dmeasure_dXc(:,:,:), dmeasure_dlogWc(:,:)
+        real(rk), allocatable, optional, intent(inout) :: dgradient_dXc(:,:,:,:,:), dgradient_dlogWc(:,:,:,:)
+        real(rk), allocatable, optional, intent(inout) :: djacobian_dXc(:,:,:), djacobian_dlogWc(:,:,:,:)
+        real(rk), allocatable, optional, intent(inout) :: curve_second(:,:)
+        real(rk), allocatable, target :: point(:,:), jac(:,:,:), hess(:,:,:,:), dm_P(:,:,:)
+        real(rk), allocatable, target :: dm_eta(:,:), dg_P(:,:,:,:,:), dg_eta(:,:,:,:), dJ_P(:,:,:)
+        real(rk), allocatable, target :: dJ_eta(:,:,:,:), second(:,:)
         type(element_rule) :: rule
         integer :: n,d,p,q,failure
 
-        call prepare_rule(Xc,degree,nc,knot1,knot2,knot3,object_err,err,status,ie,ngauss,rule,"ansatz_element")
+        call prepare_rule(Xc,degree,nc,knot1,knot2,knot3,object_err,err,ie,ngauss,rule,"ansatz_element")
         n=rule%nlocal
         d=rule%ncoord
         p=rule%ndim
@@ -3941,39 +4143,55 @@ contains
         if (present(djacobian_dXc)) call resize_buffer(djacobian_dXc,[n,p,q])
         if (present(djacobian_dlogWc)) call resize_buffer(djacobian_dlogWc,[d,p,n,q])
         if (q==0) return
-        nullify(point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_P,dJ_eta)
-        if (present(curve_second)) hess(1:n,1:1,1:1,1:q)=>curve_second
-        if (present(Xg)) point=>Xg
-        if (present(dXg_dXt)) jac=>dXg_dXt
-        if (present(d2Tgc_dXg2)) hess=>d2Tgc_dXg2
-        if (present(dmeasure_dXc)) dm_P=>dmeasure_dXc
-        if (present(dmeasure_dlogWc)) dm_eta=>dmeasure_dlogWc
-        if (present(dgradient_dXc)) dg_P=>dgradient_dXc
-        if (present(dgradient_dlogWc)) dg_eta=>dgradient_dlogWc
-        if (present(djacobian_dXc)) dJ_P=>djacobian_dXc
-        if (present(djacobian_dlogWc)) dJ_eta=>djacobian_dlogWc
+        if (present(Xg)) call move_alloc(Xg,point)
+        if (present(dXg_dXt)) call move_alloc(dXg_dXt,jac)
+        if (present(d2Tgc_dXg2)) call move_alloc(d2Tgc_dXg2,hess)
+        if (present(dmeasure_dXc)) call move_alloc(dmeasure_dXc,dm_P)
+        if (present(dmeasure_dlogWc)) call move_alloc(dmeasure_dlogWc,dm_eta)
+        if (present(dgradient_dXc)) call move_alloc(dgradient_dXc,dg_P)
+        if (present(dgradient_dlogWc)) call move_alloc(dgradient_dlogWc,dg_eta)
+        if (present(djacobian_dXc)) call move_alloc(djacobian_dXc,dJ_P)
+        if (present(djacobian_dlogWc)) call move_alloc(djacobian_dlogWc,dJ_eta)
+        if (present(curve_second)) call move_alloc(curve_second,second)
         call evaluate_rule(Xc,Wc,rational,degree,nc,knot1,knot2,knot3,rule,strict,basis,gradient,measure, &
-            failure,point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_P,dJ_eta)
-        if (failure/=0) call analysis_error(status,p,failure,"ansatz_element")
+            failure,point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_P,dJ_eta,second)
+        if (present(Xg)) call move_alloc(point,Xg)
+        if (present(dXg_dXt)) call move_alloc(jac,dXg_dXt)
+        if (present(d2Tgc_dXg2)) call move_alloc(hess,d2Tgc_dXg2)
+        if (present(dmeasure_dXc)) call move_alloc(dm_P,dmeasure_dXc)
+        if (present(dmeasure_dlogWc)) call move_alloc(dm_eta,dmeasure_dlogWc)
+        if (present(dgradient_dXc)) call move_alloc(dg_P,dgradient_dXc)
+        if (present(dgradient_dlogWc)) call move_alloc(dg_eta,dgradient_dlogWc)
+        if (present(djacobian_dXc)) call move_alloc(dJ_P,djacobian_dXc)
+        if (present(djacobian_dlogWc)) call move_alloc(dJ_eta,djacobian_dlogWc)
+        if (present(curve_second)) call move_alloc(second,curve_second)
+        if (failure/=0) call analysis_error(object_err,p,failure,"ansatz_element",err=err)
     end subroutine
 
     !> Reuse the same local tensor-jet storage at every requested Gauss point.
     pure subroutine evaluate_rule(Xc,Wc,rational,degree,nc,knot1,knot2,knot3,rule,strict,basis,gradient,measure, &
-        failure,Xg,dXg_dXt,d2Tgc_dXg2,dmeasure_dXc,dmeasure_dlogWc,dgradient_dXc,dgradient_dlogWc,djacobian_dXc,djacobian_dlogWc)
+        failure,Xg,dXg_dXt,d2Tgc_dXg2,dmeasure_dXc,dmeasure_dlogWc,dgradient_dXc,dgradient_dlogWc, &
+        djacobian_dXc,djacobian_dlogWc,curve_second)
         real(rk), intent(in) :: Xc(:,:)
-        real(rk), allocatable, target, intent(inout) :: Wc(:)
+        real(rk), allocatable, intent(in) :: Wc(:)
         real(rk), contiguous, intent(in) :: knot1(:)
-        real(rk), allocatable, optional, target, intent(inout) :: knot2(:), knot3(:)
+        real(rk), contiguous, optional, intent(in) :: knot2(:), knot3(:)
         integer, intent(in) :: degree(:),nc(:)
         logical, intent(in) :: rational
         type(element_rule), intent(in) :: rule
         logical, optional, intent(in) :: strict
-        real(rk), contiguous, intent(out) :: basis(:,:),gradient(:,:,:),measure(:)
+        real(rk), intent(out) :: basis(rule%nlocal,rule%nq), gradient(rule%nlocal,rule%ncoord,rule%nq), measure(rule%nq)
         integer, intent(out) :: failure
-        real(rk), contiguous, target, optional, intent(out) :: Xg(:,:),dXg_dXt(:,:,:),d2Tgc_dXg2(:,:,:,:)
-        real(rk), contiguous, target, optional, intent(out) :: dmeasure_dXc(:,:,:),dmeasure_dlogWc(:,:)
-        real(rk), contiguous, target, optional, intent(out) :: dgradient_dXc(:,:,:,:,:),dgradient_dlogWc(:,:,:,:)
-        real(rk), contiguous, target, optional, intent(out) :: djacobian_dXc(:,:,:), djacobian_dlogWc(:,:,:,:)
+        real(rk), target, optional, intent(out) :: Xg(rule%ncoord,rule%nq)
+        real(rk), target, optional, intent(out) :: dXg_dXt(rule%ncoord,rule%ndim,rule%nq)
+        real(rk), target, optional, intent(out) :: d2Tgc_dXg2(rule%nlocal,rule%ncoord,rule%ncoord,rule%nq)
+        real(rk), target, optional, intent(out) :: dmeasure_dXc(rule%nlocal,rule%ncoord,rule%nq)
+        real(rk), target, optional, intent(out) :: dmeasure_dlogWc(rule%nlocal,rule%nq)
+        real(rk), target, optional, intent(out) :: dgradient_dXc(rule%nlocal,rule%ncoord,rule%nlocal,rule%ncoord,rule%nq)
+        real(rk), target, optional, intent(out) :: dgradient_dlogWc(rule%nlocal,rule%ncoord,rule%nlocal,rule%nq)
+        real(rk), target, optional, intent(out) :: djacobian_dXc(rule%nlocal,rule%ndim,rule%nq)
+        real(rk), target, optional, intent(out) :: djacobian_dlogWc(rule%ncoord,rule%ndim,rule%nlocal,rule%nq)
+        real(rk), target, optional, intent(out) :: curve_second(rule%nlocal,rule%nq)
         real(rk), pointer, contiguous :: param_gradient(:,:), dJ_eta(:,:,:)
         real(rk), pointer, contiguous :: point(:),jac(:,:),hess(:,:,:),dm_P(:,:),dm_eta(:),dg_P(:,:,:,:),dg_eta(:,:,:)
         real(rk), allocatable :: param_hessian(:,:,:)
@@ -3982,24 +4200,19 @@ contains
         real(rk) :: ders1(0:2,0:degree(1)),ders2(0:2,0:merge(degree(min(2,size(nc))),0,size(nc)>=2))
         real(rk) :: ders3(0:2,0:merge(degree(size(nc)),0,size(nc)==3))
         integer :: first(size(nc)), q, order
-        real(rk), contiguous, pointer :: active_weights(:), axis2(:), axis3(:)
         logical :: strict_,valid
 
         failure=0
         strict_=.false.
         if (present(strict)) strict_=strict
         widths=rule%bounds(2,:rule%ndim)-rule%bounds(1,:rule%ndim)
-        order=merge(2,1,present(d2Tgc_dXg2))
-        if (present(d2Tgc_dXg2)) allocate(param_hessian(rule%nlocal,rule%ndim,rule%ndim))
+        order=merge(2,1,present(d2Tgc_dXg2).or.present(curve_second))
+        if (order==2) allocate(param_hessian(rule%nlocal,rule%ndim,rule%ndim))
         nullify(point,jac,hess,dm_P,dm_eta,dg_P,dg_eta,dJ_eta)
         if (.not.present(djacobian_dXc)) then
             allocate(work_gradient(rule%nlocal,rule%ndim))
             param_gradient=>work_gradient
         end if
-        nullify(active_weights,axis2,axis3)
-        if (present(knot2)) axis2=>knot2
-        if (present(knot3)) axis3=>knot3
-        if (rational .and. allocated(Wc)) active_weights=>Wc
         do q=1,size(measure)
             if (.not.in_open_span(rule,q,rule%ndim)) then
                 failure=107
@@ -4007,6 +4220,7 @@ contains
             end if
             if (present(Xg)) point=>Xg(:,q)
             if (present(dXg_dXt)) jac=>dXg_dXt(:,:,q)
+            if (present(curve_second)) hess(1:rule%nlocal,1:1,1:1)=>curve_second(:,q)
             if (present(d2Tgc_dXg2)) hess=>d2Tgc_dXg2(:,:,:,q)
             if (present(dmeasure_dXc)) dm_P=>dmeasure_dXc(:,:,q)
             if (present(dmeasure_dlogWc)) dm_eta=>dmeasure_dlogWc(:,q)
@@ -4014,9 +4228,15 @@ contains
             if (present(dgradient_dlogWc)) dg_eta=>dgradient_dlogWc(:,:,:,q)
             if (present(djacobian_dXc)) param_gradient=>djacobian_dXc(:,:,q)
             if (present(djacobian_dlogWc)) dJ_eta=>djacobian_dlogWc(:,:,:,q)
-            call tensor_basis_jet(rule%parameters(q,:),knot1,axis2,axis3,degree,nc,order,first=first, &
-                basis=basis(:,q),gradient=param_gradient,hessian=param_hessian, &
-                ders1=ders1,ders2=ders2,ders3=ders3,Wc=active_weights)
+            if (rational) then
+                call tensor_basis_jet(rule%parameters(q,:),knot1,knot2,knot3,degree,nc,order,first=first, &
+                    basis=basis(:,q),gradient=param_gradient,hessian=param_hessian, &
+                    ders1=ders1,ders2=ders2,ders3=ders3,Wc=Wc)
+            else
+                call tensor_basis_jet(rule%parameters(q,:),knot1,knot2,knot3,degree,nc,order,first=first, &
+                    basis=basis(:,q),gradient=param_gradient,hessian=param_hessian, &
+                    ders1=ders1,ders2=ders2,ders3=ders3)
+            end if
             if (rule%ndim==1) then
                 call curve_analysis_point(Xc(first(1):first(1)+degree(1),:),basis(:,q),param_gradient,widths(1), &
                     rule%weights(q),strict_,gradient(:,:,q),measure(q),valid,point,jac,param_hessian,hess, &
@@ -4037,6 +4257,7 @@ contains
         if (present(Xg)) Xg=0.0_rk
         if (present(dXg_dXt)) dXg_dXt=0.0_rk
         if (present(d2Tgc_dXg2)) d2Tgc_dXg2=0.0_rk
+        if (present(curve_second)) curve_second=0.0_rk
         if (present(dmeasure_dXc)) dmeasure_dXc=0.0_rk
         if (present(dmeasure_dlogWc)) dmeasure_dlogWc=0.0_rk
         if (present(dgradient_dXc)) dgradient_dXc=0.0_rk
@@ -4091,8 +4312,8 @@ contains
         first=start(:size(nc))
         select case(order)
         case(0)
-            call tensor_basis_derivative_local(start(1),counts(1),ders1(0:0,:),start(2),counts(2),ders2(0:0,:), &
-                start(3),counts(3),ders3(0:0,:),basis,Wc,elem)
+            call tensor_basis_derivative_local(start(1),counts(1),ders1,start(2),counts(2),ders2, &
+                start(3),counts(3),ders3,basis,Wc,elem,values_only=.true.)
         case(1)
             call tensor_basis_derivatives2_local(start(1),counts(1),ders1,start(2),counts(2),ders2, &
                 start(3),counts(3),ders3,basis,gradient,Wc=Wc)
@@ -4107,16 +4328,14 @@ contains
     pure subroutine tensor_measure(Xc,degree,nc,knot1,knot2,Wc,rational,measure,object_err,err,ngauss,strict,knot3)
         real(rk), allocatable, intent(in) :: Xc(:,:), knot1(:), knot2(:)
         real(rk), contiguous, optional, intent(in) :: knot3(:)
-        real(rk), allocatable, target, intent(inout) :: Wc(:)
+        real(rk), allocatable, intent(in) :: Wc(:)
         integer, intent(in) :: degree(:), nc(:)
         logical, intent(in) :: rational
-        type(debug), target, intent(inout) :: object_err
-        type(debug), target, optional, intent(out) :: err
+        type(debug), intent(inout) :: object_err
+        type(debug), optional, intent(out) :: err
         integer, optional, intent(in) :: ngauss(:)
         logical, optional, intent(in) :: strict
         real(rk), intent(out) :: measure
-        type(debug), pointer :: status
-        real(rk), pointer, contiguous :: rational_weights(:)
         integer, allocatable :: plan(:,:)
         real(rk), allocatable :: points(:,:), weights(:)
         real(rk) :: subtotal, largest
@@ -4125,8 +4344,11 @@ contains
         character(10) :: location
 
         measure=0.0_rk
-        call quadrature_status(object_err,err,status)
-        if (.not.status%ok) return
+        if (present(err)) then
+            call err%reset()
+        else if (.not.object_err%ok) then
+            return
+        end if
         ndim=size(nc)
         location=merge("cmp_area  ","cmp_volume",ndim==2)
         ready=allocated(Xc) .and. allocated(knot1) .and. allocated(knot2) .and. (ndim==2 .or. present(knot3))
@@ -4137,17 +4359,15 @@ contains
         counts=degree+1
         if (present(ngauss)) counts=ngauss
         if (.not.ready .or. (rational .and. .not.allocated(Wc))) then
-            call analysis_error(status,ndim,103,trim(location),"Set consistent control points, knots, and weights before integration.")
+            call analysis_error(object_err,ndim,103,trim(location),"Set consistent control points, knots, and weights before integration.",err)
             return
         else if (ndim==3 .and. size(Xc,2)/=3) then
-            call analysis_error(status,ndim,108,trim(location),"Volume integration requires three physical coordinates.")
+            call analysis_error(object_err,ndim,108,trim(location),"Volume integration requires three physical coordinates.",err)
             return
         else if (any(counts<1)) then
-            call analysis_error(status,ndim,100,trim(location),"Every quadrature count must be positive.")
+            call analysis_error(object_err,ndim,100,trim(location),"Every quadrature count must be positive.",err)
             return
         end if
-        nullify(rational_weights)
-        if (rational) rational_weights=>Wc
 
         plan=spline_span_plan(nc,degree,knot1,knot2,knot3)
         ne=count(plan>0,dim=1)
@@ -4160,7 +4380,11 @@ contains
         !$omp simd private(subtotal,code) reduction(+:measure) reduction(max:largest,failure)
 #endif
         do e=1,product(ne)
-            call integrate_element(e,subtotal,code)
+            if (rational) then
+                call integrate_element(e,subtotal,code,Wc)
+            else
+                call integrate_element(e,subtotal,code)
+            end if
             measure=measure+subtotal
             largest=max(largest,subtotal)
             failure=max(failure,code)
@@ -4169,9 +4393,10 @@ contains
             measure=largest
             failure=max(failure,108)
         end if
-        if (failure/=0) call analysis_error(status,ndim,failure,trim(location),"Invalid quadrature contributions were omitted.")
+        if (failure/=0) call analysis_error(object_err,ndim,failure,trim(location),"Invalid quadrature contributions were omitted.",err)
     contains
-        pure subroutine integrate_element(element,total,errcode)
+        pure subroutine integrate_element(element,total,errcode,rational_weights)
+            real(rk), intent(in), contiguous, optional :: rational_weights(:)
             integer, intent(in) :: element
             real(rk), intent(out) :: total
             integer, intent(out) :: errcode
@@ -4257,7 +4482,7 @@ contains
         real(rk), optional, intent(in) :: hessian(:,:,:)
         real(rk), optional, intent(out) :: point(:), jacobian(:,:), second(:,:,:), dmeasure_dXc(:,:), dmeasure_dlogWc(:)
         real(rk), optional, intent(out) :: dgradient_dXc(:,:,:,:), dgradient_dlogWc(:,:,:), djacobian_dlogWc(:,:,:)
-        real(rk) :: tangent(size(physical,2),1), curvature_vector(size(physical,2))
+        real(rk), target :: tangent(size(physical,2),1), curvature_vector(size(physical,2))
         real(rk) :: speed, curvature
         integer :: d
 
@@ -6469,7 +6694,7 @@ contains
         nc3,&
         ders3,&
         values,&
-        Wc, elem, checked)
+        Wc, elem, checked, values_only)
         integer, intent(in) :: first1, nc1, first2, nc2, first3, nc3
         real(rk), intent(in), contiguous :: ders1(0:,0:), ders2(0:,0:), ders3(0:,0:)
         real(rk), intent(out), contiguous :: values(0:)
@@ -6478,6 +6703,7 @@ contains
             !! Global rational weights, or one local weight per `elem` entry; absent for polynomial values.
         integer, intent(in), optional :: elem(:) !! Zero-order selection with matching local weights.
         logical, intent(in), optional :: checked !! Signal lost rational derivative workspace with nonfinite values.
+        logical, intent(in), optional :: values_only !! Evaluate row zero of each table, including higher-order workspaces.
         integer :: p1, p2, p3, o1, o2, o3, weight_exponent, nlocal
         integer :: a1, a2, a3, b1, b2, b3, l1, l2, l3, local, global
         real(rk) :: coefficient1, coefficient2, coefficient3, numerator, term
@@ -6492,6 +6718,13 @@ contains
         o1 = ubound(ders1,1)
         o2 = ubound(ders2,1)
         o3 = ubound(ders3,1)
+        if (present(values_only)) then
+            if (values_only) then
+                o1=0
+                o2=0
+                o3=0
+            end if
+        end if
         if (nc1 < 1 .or. nc2 < 1 .or. nc3 < 1) return
         if (first1 < 1 .or. first2 < 1 .or. first3 < 1) return
         if (first1 + p1 > nc1 .or. first2 + p2 > nc2 .or. first3 + p3 > nc3) return
@@ -8385,6 +8618,44 @@ contains
     !===============================================================================
     ! author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
+    pure subroutine plane_reflection(normal,matrix,ok)
+        real(rk),intent(in) :: normal(3)
+        real(rk),intent(out) :: matrix(3,3)
+        logical,intent(out) :: ok
+        real(rk) :: unit(3)
+        integer :: i
+        matrix=0
+        ok=all(ieee_is_finite(normal)).and.any(normal/=0)
+        if(.not.ok)return
+        unit=normal/maxval(abs(normal))
+        unit=unit/norm2(unit)
+        do i=1,3
+            matrix(:,i)=-2*unit(i)*unit
+            matrix(i,i)=matrix(i,i)+1
+        end do
+    end subroutine
+
+    pure subroutine axis_rotation(axis,angle,matrix,ok)
+        real(rk),intent(in) :: axis(3),angle
+        real(rk),intent(out) :: matrix(3,3)
+        logical,intent(out) :: ok
+        real(rk) :: unit(3),c,s,skew(3,3)
+        integer :: i
+        matrix=0
+        ok=all(ieee_is_finite(axis)).and.any(axis/=0).and.ieee_is_finite(angle)
+        if(.not.ok)return
+        unit=axis/maxval(abs(axis))
+        unit=unit/norm2(unit)
+        c=cosd(modulo(angle,360.0_rk))
+        s=sind(modulo(angle,360.0_rk))
+        skew=reshape([0.0_rk,unit(3),-unit(2),-unit(3),0.0_rk,unit(1),unit(2),-unit(1),0.0_rk],[3,3])
+        do i=1,3
+            matrix(:,i)=(1-c)*unit(i)*unit+s*skew(:,i)
+            matrix(i,i)=matrix(i,i)+c
+        end do
+    end subroutine
+
+
     !> Return an active right-handed Euler rotation matrix.
     !!
     !! Angles are in degrees and
@@ -9793,12 +10064,14 @@ contains
     !! Source knots/counts/degrees and parameter/order/wrapping lengths must agree.
     !! Constructor padding avoids an ifx 2026.2 Release RESHAPE optimizer failure.
     !! Directional scratch occupies one local buffer; no global basis is allocated.
-    pure subroutine tensor_basis_derivative_at(Xt,nc,degree,knot1,order,wrap,values,first_active,elem,Wc,knot2,knot3,side)
+    pure subroutine tensor_basis_derivative_at(Xt,nc,degree,knot1,order,wrap,values,first_active,elem,Wc,knot2,knot3,side,rational)
         real(rk), intent(in) :: Xt(:)
         integer, intent(in) :: nc(:), degree(:), order(:)
         real(rk), intent(in), contiguous :: knot1(:)
         real(rk), intent(in), contiguous, optional :: knot2(:), knot3(:), Wc(:)
         logical, intent(in) :: wrap(:)
+        logical, intent(in), optional :: rational
+        logical :: use_weights
         real(rk), intent(out) :: values(:)
         integer, intent(out), optional :: first_active(:)
         integer, intent(in), optional :: elem(:),side(:)
@@ -9829,8 +10102,15 @@ contains
         call basis_bspline_der_all_active(Xt(1),knot1,nc(1),p(1),order(1),first(1),axis(1)%data,trace(1),wrap(1))
         if (nd>1) call basis_bspline_der_all_active(Xt(2),knot2,nc(2),p(2),order(2),first(2),axis(2)%data,trace(2),wrap(2))
         if (nd>2) call basis_bspline_der_all_active(Xt(3),knot3,nc(3),p(3),order(3),first(3),axis(3)%data,trace(3),wrap(3))
-        call tensor_basis_derivative_local(first(1),counts(1),axis(1)%data,first(2),counts(2),axis(2)%data, &
-            first(3),counts(3),axis(3)%data,local_values,Wc)
+        use_weights=present(Wc)
+        if (present(rational)) use_weights=use_weights.and.rational
+        if (use_weights) then
+            call tensor_basis_derivative_local(first(1),counts(1),axis(1)%data,first(2),counts(2),axis(2)%data, &
+                first(3),counts(3),axis(3)%data,local_values,Wc)
+        else
+            call tensor_basis_derivative_local(first(1),counts(1),axis(1)%data,first(2),counts(2),axis(2)%data, &
+                first(3),counts(3),axis(3)%data,local_values)
+        end if
         if (present(first_active)) then
             if (size(first_active)>=nd) first_active(:nd)=first(:nd)
             n=min(size(values),size(local_values))

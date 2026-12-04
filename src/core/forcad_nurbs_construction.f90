@@ -70,6 +70,7 @@
 module forcad_nurbs_construction
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use fordebug, only: debug
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -79,7 +80,15 @@ module forcad_nurbs_construction
     implicit none
 
     private
-    public extrude, revolve, sweep, loft
+    public extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+
+    interface loft_matched
+        module procedure loft_matched_curves, loft_matched_surfaces
+    end interface
+
+    interface sweep_follow
+        module procedure sweep_follow_curve, sweep_follow_surface
+    end interface
 
     real(rk), parameter :: linear_knot(4) = [0.0_rk,0.0_rk,1.0_rk,1.0_rk]
 
@@ -163,7 +172,7 @@ contains
 
         Xc = curve%get_Xc()
         if (size(vector) < size(Xc,2) .or. size(vector) > 3 .or. &
-            .not. all(ieee_is_finite(vector)) .or. all(vector == 0.0_rk)) then
+            .not. all(ieee_is_finite(vector)) .or. all(abs(vector) <= 0.0_rk)) then
             call surface%err%set(&
                 code       = 100,&
                 severity   = 1,&
@@ -241,7 +250,7 @@ contains
 
         Xc = surface%get_Xc()
         if (size(vector) < size(Xc,2) .or. size(vector) > 3 .or. &
-            .not. all(ieee_is_finite(vector)) .or. all(vector == 0.0_rk)) then
+            .not. all(ieee_is_finite(vector)) .or. all(abs(vector) <= 0.0_rk)) then
             call volume%err%set(&
                 code       = 100,&
                 severity   = 1,&
@@ -460,7 +469,7 @@ contains
         if (.not. all(ieee_is_finite(axis_point)) .or. &
             .not. all(ieee_is_finite(axis_direction)) .or. .not. ieee_is_finite(angle)) return
 
-        ok = maxval(abs(axis_direction)) > 0.0_rk .and. angle /= 0.0_rk
+        ok = maxval(abs(axis_direction)) > 0.0_rk .and. abs(angle) > 0.0_rk
     end function
     !===============================================================================
 
@@ -759,7 +768,7 @@ contains
             return
         end if
         do section = 1, nsection
-            if (.not. sections(section)%err%ok) then
+            if (.not. sections(section)%is_valid().or..not.sections(section)%err%ok) then
                 call surface%err%set(&
                     code       = 102,&
                     severity   = 1,&
@@ -836,7 +845,7 @@ contains
             if (any(shape(section_Xc) /= shape(Xc)) .or. &
                 sections(section)%get_degree() /= section_degree .or. &
                 .not. same_knot_vector(section_knot,knot) .or. &
-                sections(section)%get_parameter_wrapping() .neqv. sections(1)%get_parameter_wrapping()) then
+                (sections(section)%get_parameter_wrapping() .neqv. sections(1)%get_parameter_wrapping())) then
                 call surface%err%set(&
                     code       = 101,&
                     severity   = 1,&
@@ -951,7 +960,7 @@ contains
             return
         end if
         do section = 1, nsection
-            if (.not. sections(section)%err%ok) then
+            if (.not. sections(section)%is_valid().or..not.sections(section)%err%ok) then
                 call volume%err%set(&
                     code       = 102,&
                     severity   = 1,&
@@ -1033,8 +1042,8 @@ contains
                 any(sections(section)%get_nc() /= section_nc) .or. &
                 .not. same_knot_vector(section_knot1,knot1) .or. &
                 .not. same_knot_vector(section_knot2,knot2) .or. &
-                sections(section)%get_parameter_wrapping(1) .neqv. sections(1)%get_parameter_wrapping(1) .or. &
-                sections(section)%get_parameter_wrapping(2) .neqv. sections(1)%get_parameter_wrapping(2)) then
+                (sections(section)%get_parameter_wrapping(1) .neqv. sections(1)%get_parameter_wrapping(1)) .or. &
+                (sections(section)%get_parameter_wrapping(2) .neqv. sections(1)%get_parameter_wrapping(2))) then
                 call volume%err%set(&
                     code       = 101,&
                     severity   = 1,&
@@ -1188,6 +1197,12 @@ contains
             return
         end if
 
+        if(degree==1)then
+            knot=[parameters(1),parameters,parameters(nsection)]
+            control=data
+            ok=all(ieee_is_finite(data))
+            return
+        end if
         allocate(knot(nsection+degree+1))
         knot(1:degree+1) = parameters(1)
         do j = 1, nsection - degree - 1
@@ -1214,4 +1229,609 @@ contains
         ok = residual <= 4096.0_rk*epsilon(1.0_rk)*real(nsection,rk)*data_scale
     end subroutine
     !===============================================================================
+
+    !> Loft through section copies after aligning their axes and matching their spline spaces.
+    !! Signed axes explicitly define correspondence. The first oriented section sets the domains.
+    !! Compatible exterior knots are preserved; automatic degree/knot matching accepts clamped sections.
+    pure function loft_matched_curves(sections,parameters,degree,axes) result(result)
+        type(nurbs_curve), intent(in) :: sections(:)
+        real(rk), optional, contiguous, intent(in) :: parameters(:)
+        integer, optional, intent(in) :: degree, axes(:)
+        type(nurbs_surface) :: result
+        type(nurbs_curve), allocatable :: work(:)
+        real(rk), allocatable :: knot(:), common(:), inserted(:)
+        integer, allocatable :: copies(:)
+        real(rk) :: a,b
+        integer :: i, p, n, target
+
+        if(size(sections)<2)then
+            call construction_error(result%err,'loft_matched','Supply at least two valid sections.')
+            return
+        end if
+        if(present(axes))then
+            if(size(axes)/=size(sections))then
+                call construction_error(result%err,'loft_matched','Supply one signed axis map per section.')
+                return
+            end if
+        end if
+        allocate(work(size(sections)))
+        do i=1,size(work)
+            if(.not.sections(i)%err%ok.or..not.sections(i)%is_valid())then
+                call construction_error(result%err,'loft_matched','One of the input sections is invalid.')
+                return
+            end if
+            if(present(axes))then
+                work(i)=sections(i)%reparameterize([axes(i)])
+            else
+                work(i)=sections(i)%reparameterize([1])
+            end if
+            if(.not.work(i)%err%ok)then
+                result%err=work(i)%err
+                return
+            end if
+        end do
+        p=work(1)%get_degree()
+        n=work(1)%get_nc()
+        knot=work(1)%get_knot()
+        a=knot(p+1)
+        b=knot(n+1)
+        target=maxval(work%get_degree())
+        do i=1,size(work)
+            p=work(i)%get_degree()
+            n=work(i)%get_nc()
+            knot=work(i)%get_knot()
+            if(max(abs(knot(p+1)-a),abs(knot(n+1)-b))>0.0_rk)then
+                work(i)=work(i)%reparameterize(a,b)
+                if(.not.work(i)%err%ok)then
+                    result%err=work(i)%err
+                    return
+                end if
+            end if
+            if(target>p)then
+                call work(i)%elevate_degree(target-p)
+                if(.not.work(i)%err%ok)then
+                    result%err=work(i)%err
+                    return
+                end if
+            end if
+        end do
+        common=work(1)%get_knot()
+        do i=2,size(work)
+            knot=work(i)%get_knot()
+            call merge_knot_spaces(common,knot)
+        end do
+        do i=1,size(work)
+            knot=work(i)%get_knot()
+            call missing_knots(knot,common,inserted,copies)
+            if(size(inserted)==0)cycle
+            if(any(inserted<=a).or.any(inserted>=b))then
+                call construction_error(result%err,'loft_matched','Incompatible exterior knots or end multiplicities.')
+                return
+            end if
+            call work(i)%insert_knots(inserted,copies)
+            if(.not.work(i)%err%ok)then
+                result%err=work(i)%err
+                return
+            end if
+        end do
+        result=loft(work,parameters,degree)
+    end function loft_matched_curves
+
+
+    !> Loft through section copies after aligning their axes and matching their spline spaces.
+    !! Signed axes explicitly define correspondence. The first oriented section sets the domains.
+    !! Compatible exterior knots are preserved; automatic degree/knot matching accepts clamped sections.
+    pure function loft_matched_surfaces(sections,parameters,degree,axes) result(result)
+        type(nurbs_surface), intent(in) :: sections(:)
+        real(rk), optional, contiguous, intent(in) :: parameters(:)
+        integer, optional, intent(in) :: degree, axes(:,:)
+        type(nurbs_volume) :: result
+        type(nurbs_surface), allocatable, target :: work(:)
+        real(rk), allocatable :: knot(:), common(:), inserted(:)
+        integer, allocatable :: copies(:)
+        real(rk) :: a,b
+        integer :: i, p, n, target, axis
+
+        if(size(sections)<2)then
+            call construction_error(result%err,'loft_matched','Supply at least two valid sections.')
+            return
+        end if
+        if(present(axes))then
+            if(any(shape(axes)/=[2,size(sections)]))then
+                call construction_error(result%err,'loft_matched','Supply one signed axis map per section.')
+                return
+            end if
+        end if
+        allocate(work(size(sections)))
+        do i=1,size(work)
+            if(.not.sections(i)%err%ok.or..not.sections(i)%is_valid())then
+                call construction_error(result%err,'loft_matched','One of the input sections is invalid.')
+                return
+            end if
+            if(present(axes))then
+                work(i)=sections(i)%reparameterize(axes(:,i))
+            else
+                work(i)=sections(i)%reparameterize([1,2])
+            end if
+            if(.not.work(i)%err%ok)then
+                result%err=work(i)%err
+                return
+            end if
+        end do
+        do axis=1,2
+            p=work(1)%get_degree(axis)
+            n=work(1)%get_nc(axis)
+            knot=work(1)%get_knot(axis)
+            a=knot(p+1)
+            b=knot(n+1)
+            target=maxval(work%get_degree(axis))
+            do i=1,size(work)
+                p=work(i)%get_degree(axis)
+                n=work(i)%get_nc(axis)
+                knot=work(i)%get_knot(axis)
+                if(max(abs(knot(p+1)-a),abs(knot(n+1)-b))>0.0_rk)then
+                    work(i)=work(i)%reparameterize(axis,a,b)
+                    if(.not.work(i)%err%ok)then
+                        result%err=work(i)%err
+                        return
+                    end if
+                end if
+                if(target>p)then
+                    call work(i)%elevate_degree(axis,target-p)
+                    if(.not.work(i)%err%ok)then
+                        result%err=work(i)%err
+                        return
+                    end if
+                end if
+            end do
+            common=work(1)%get_knot(axis)
+            do i=2,size(work)
+                knot=work(i)%get_knot(axis)
+                call merge_knot_spaces(common,knot)
+            end do
+            do i=1,size(work)
+                knot=work(i)%get_knot(axis)
+                call missing_knots(knot,common,inserted,copies)
+                if(size(inserted)==0)cycle
+                if(any(inserted<=a).or.any(inserted>=b))then
+                    call construction_error(result%err,'loft_matched','Incompatible exterior knots or end multiplicities.')
+                    return
+                end if
+                call work(i)%insert_knots(axis,inserted,copies)
+                if(.not.work(i)%err%ok)then
+                    result%err=work(i)%err
+                    return
+                end if
+            end do
+        end do
+        result=loft(work,parameters,degree)
+    end function loft_matched_surfaces
+
+
+    pure subroutine construction_error(err,location,message)
+        type(debug),intent(inout) :: err
+        character(*),intent(in) :: location,message
+        call err%set(code=101,severity=1,category='forcad_nurbs_construction',location=location,message=message, &
+            suggestion='Check the operation inputs and try again.')
+    end subroutine
+
+    pure subroutine merge_knot_spaces(common,knots)
+        real(rk),allocatable,intent(inout) :: common(:)
+        real(rk),intent(in) :: knots(:)
+        real(rk),allocatable :: merged(:)
+        integer :: i,j,n
+        allocate(merged(size(common)+size(knots)))
+        i=1
+        j=1
+        n=0
+        do while(i<=size(common).and.j<=size(knots))
+            n=n+1
+            if(common(i)<knots(j))then
+                merged(n)=common(i)
+                i=i+1
+            else if(knots(j)<common(i))then
+                merged(n)=knots(j)
+                j=j+1
+            else
+                merged(n)=common(i)
+                i=i+1
+                j=j+1
+            end if
+        end do
+        if(i<=size(common))then
+            merged(n+1:n+size(common)-i+1)=common(i:)
+            n=n+size(common)-i+1
+        end if
+        if(j<=size(knots))then
+            merged(n+1:n+size(knots)-j+1)=knots(j:)
+            n=n+size(knots)-j+1
+        end if
+        common=merged(:n)
+    end subroutine
+
+    pure subroutine missing_knots(knots,common,values,copies)
+        real(rk),intent(in) :: knots(:),common(:)
+        real(rk),allocatable,intent(out) :: values(:)
+        integer,allocatable,intent(out) :: copies(:)
+        real(rk),allocatable :: missing(:)
+        integer,allocatable :: counts(:)
+        integer :: i,j,n
+        allocate(missing(size(common)-size(knots)),counts(size(common)-size(knots)))
+        i=1
+        n=0
+        do j=1,size(common)
+            if(i<=size(knots))then
+                if(knots(i)<=common(j))then
+                    i=i+1
+                    cycle
+                end if
+            end if
+            if(n>0)then
+                if(missing(n)>=common(j))then
+                    counts(n)=counts(n)+1
+                    cycle
+                end if
+            end if
+            n=n+1
+            missing(n)=common(j)
+            counts(n)=1
+        end do
+        values=missing(:n)
+        copies=counts(:n)
+    end subroutine
+
+    !> Carry a section along a smooth spine using its tangent and a fixed reference direction.
+    !! The initial section orientation is retained. The optional origin is the point of the
+    !! profile attached to the initial spine point. It defaults to that spine point.
+    !! A positive absolute tolerance bounds the tested section displacements at three
+    !! interior parameters of each accepted interval. This is a sampled approximation.
+    pure function sweep_follow_curve(profile,spine,tolerance,origin,reference) result(surface)
+        type(nurbs_curve),intent(in) :: profile,spine
+        real(rk),intent(in) :: tolerance
+        real(rk),optional,intent(in) :: origin(:),reference(:)
+        type(nurbs_surface) :: surface
+        real(rk),allocatable :: controls(:,:),weights(:),knots(:)
+        if(.not.profile%err%ok.or..not.profile%is_valid())then
+            call construction_error(surface%err,'sweep_follow','Choose a valid curve profile.')
+            return
+        end if
+        call follow_net(profile%get_Xc(),profile%get_Wc(),spine,tolerance,origin,reference,controls,weights,knots,surface%err)
+        if(surface%err%ok)call surface%set(profile%get_knot(),knots,controls,weights,[profile%get_degree(),1], &
+            wrap_parameters=[profile%get_parameter_wrapping(),spine%get_parameter_wrapping()])
+    end function
+
+    !> Carry a surface section along a smooth spine with the same frame and error metric as sweep_follow_curve.
+    pure function sweep_follow_surface(profile,spine,tolerance,origin,reference) result(volume)
+        type(nurbs_surface),intent(in) :: profile
+        type(nurbs_curve),intent(in) :: spine
+        real(rk),intent(in) :: tolerance
+        real(rk),optional,intent(in) :: origin(:),reference(:)
+        type(nurbs_volume) :: volume
+        real(rk),allocatable :: controls(:,:),weights(:),knots(:)
+        if(.not.profile%err%ok.or..not.profile%is_valid())then
+            call construction_error(volume%err,'sweep_follow','Choose a valid surface profile.')
+            return
+        end if
+        call follow_net(profile%get_Xc(),profile%get_Wc(),spine,tolerance,origin,reference,controls,weights,knots,volume%err)
+        if(volume%err%ok)call volume%set(profile%get_knot(1),profile%get_knot(2),knots,controls,weights,[profile%get_degree(),1], &
+            wrap_parameters=[profile%get_parameter_wrapping(1),profile%get_parameter_wrapping(2),spine%get_parameter_wrapping()])
+    end function
+
+    pure function vector_cross(a,b) result(c)
+        real(rk),intent(in) :: a(3),b(3)
+        real(rk) :: c(3)
+        c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
+    end function
+
+    pure subroutine follow_frame(spine,t,side,up,frame,err)
+        type(nurbs_curve),intent(in) :: spine
+        real(rk),intent(in) :: t,up(3)
+        integer,intent(in) :: side
+        real(rk),intent(out) :: frame(3,4)
+        type(debug),intent(inout) :: err
+        real(rk),allocatable :: x(:),dx(:)
+        real(rk) :: length
+        x=spine%cmp_Xg(t,side=side)
+        dx=spine%cmp_Xg(t,order=1,side=side)
+        frame=0.0_rk
+        frame(:size(x),4)=x
+        frame(:size(dx),3)=dx
+        length=norm2(frame(:,3))
+        if(.not.ieee_is_finite(length).or.length<=0.0_rk)then
+            call construction_error(err,'sweep_follow','The path has an undefined tangent.')
+            return
+        end if
+        frame(:,3)=frame(:,3)/length
+        frame(:,1)=vector_cross(up,frame(:,3))
+        length=norm2(frame(:,1))
+        if(length<=sqrt(epsilon(t)))then
+            call construction_error(err,'sweep_follow','The reference direction is parallel to a path tangent.')
+            return
+        end if
+        frame(:,1)=frame(:,1)/length
+        frame(:,2)=vector_cross(frame(:,3),frame(:,1))
+    end subroutine
+
+    pure subroutine follow_net(profile,weight,spine,tolerance,origin,reference,controls,weights,knots,err)
+        real(rk),intent(in) :: profile(:,:),weight(:),tolerance
+        type(nurbs_curve),intent(in) :: spine
+        real(rk),optional,intent(in) :: origin(:),reference(:)
+        real(rk),allocatable,intent(out) :: controls(:,:),weights(:),knots(:)
+        type(debug),intent(inout) :: err
+        real(rk),allocatable :: values(:),local(:,:),ts(:),frames(:,:,:),dx(:)
+        real(rk) :: up(3),anchor(3),radius,left(3,4),right(3,4),last(3,4),length,tangent(3),score(3),t
+        integer :: i,j,k,p,nc,n,np,dim,first
+        if(.not.spine%err%ok.or..not.spine%is_valid().or..not.ieee_is_finite(tolerance).or.tolerance<=0.0_rk)then
+            call construction_error(err,'sweep_follow','Supply a valid path and positive finite absolute tolerance.')
+            return
+        end if
+        dx=spine%get_Xc(1)
+        dim=size(dx)
+        if(dim>3.or.size(profile,2)>3)then
+            call construction_error(err,'sweep_follow','Path and profile must have at most three coordinates.')
+            return
+        end if
+        p=spine%get_degree()
+        nc=spine%get_nc()
+        values=spine%get_knot()
+        if(p<1)then
+            call construction_error(err,'sweep_follow','Supply a path with a defined tangent.')
+            return
+        end if
+        if(present(reference))then
+            if(size(reference)/=3.or..not.all(ieee_is_finite(reference)).or.norm2(reference)<=0.0_rk)then
+                call construction_error(err,'sweep_follow','Supply a finite nonzero reference direction in three dimensions.')
+                return
+            end if
+            up=reference/norm2(reference)
+        else
+            score=0.0_rk
+            do i=p+1,nc
+                if(values(i+1)<=values(i))cycle
+                do j=0,4
+                    t=values(i)+(values(i+1)-values(i))*real(j,rk)/4.0_rk
+                    dx=spine%cmp_Xg(t,order=1,side=merge(-1,1,j==4))
+                    length=norm2(dx)
+                    if(length<=0.0_rk)cycle
+                    tangent=0.0_rk
+                    tangent(:dim)=dx/length
+                    score=max(score,abs(tangent))
+                end do
+            end do
+            up=0.0_rk
+            up(minloc(score,dim=1))=1.0_rk
+        end if
+        call follow_frame(spine,values(p+1),1,up,left,err)
+        if(.not.err%ok)return
+        anchor=left(:,4)
+        if(present(origin))then
+            if(size(origin)/=3.or..not.all(ieee_is_finite(origin)))then
+                call construction_error(err,'sweep_follow','Supply a three-dimensional finite attachment point.')
+                return
+            end if
+            anchor=origin
+        end if
+        np=size(profile,1)
+        allocate(local(np,3),source=0.0_rk)
+        local(:,:size(profile,2))=profile
+        do j=1,3
+            local(:,j)=local(:,j)-anchor(j)
+        end do
+        radius=maxval(norm2(local,dim=2))
+        local=matmul(local,left(:,:3))
+        allocate(ts(16),frames(3,4,16))
+        n=1
+        ts(n)=values(p+1)
+        frames(:,:,n)=left
+        do i=p+1,nc
+            if(values(i+1)<=values(i))cycle
+            if(n>1)then
+                last=frames(:,:,n)
+                call follow_frame(spine,values(i),1,up,left,err)
+                if(.not.err%ok)return
+                if(norm2(left(:,3)-last(:,3))>sqrt(epsilon(t)).or. &
+                    norm2(left(:,4)-last(:,4))>64.0_rk*epsilon(t)*max(tiny(t),norm2(left(:,4)),radius))then
+                    call construction_error(err,'sweep_follow','Split the path at its discontinuous tangent or position.')
+                    return
+                end if
+            end if
+            call follow_frame(spine,values(i+1),-1,up,right,err)
+            if(.not.err%ok)return
+            call follow_interval(spine,up,radius,tolerance,values(i),values(i+1),left,right,ts,frames,n,err)
+            if(.not.err%ok)return
+        end do
+        if(spine%get_parameter_wrapping())then
+            if(norm2(frames(:,3,n)-frames(:,3,1))>sqrt(epsilon(t)).or. &
+                norm2(frames(:,4,n)-frames(:,4,1))>64.0_rk*epsilon(t)*max(tiny(t),norm2(frames(:,4,1)),radius))then
+                call construction_error(err,'sweep_follow','The wrapped path has a discontinuous seam.')
+                return
+            end if
+        end if
+        if(n>huge(n)/np.or.n>huge(n)-2)then
+            call construction_error(err,'sweep_follow','The requested tolerance exceeds the representable control count.')
+            return
+        end if
+        allocate(controls(np*n,3),knots(n+2))
+        if(size(weight)>0)then
+            allocate(weights(np*n))
+        else
+            allocate(weights(np*n),source=1.0_rk)
+        end if
+        do i=1,n
+            first=(i-1)*np+1
+            controls(first:first+np-1,:)=matmul(local,transpose(frames(:,:3,i)))
+            do k=1,3
+                controls(first:first+np-1,k)=controls(first:first+np-1,k)+frames(k,4,i)
+            end do
+            if(size(weight)>0)weights(first:first+np-1)=weight
+        end do
+        knots=[ts(1),ts(:n),ts(n)]
+    end subroutine
+
+    recursive pure subroutine follow_interval(spine,up,radius,tolerance,a,b,left,right,ts,frames,n,err,midpoint)
+        type(nurbs_curve),intent(in) :: spine
+        real(rk),intent(in) :: up(3),radius,tolerance,a,b,left(3,4),right(3,4)
+        real(rk),allocatable,intent(inout) :: ts(:),frames(:,:,:)
+        integer,intent(inout) :: n
+        type(debug),intent(inout) :: err
+        real(rk),optional,intent(in) :: midpoint(3,4)
+        real(rk) :: samples(3,4,3),diff(3,4),f,error,mid,parameters(3)
+        real(rk),allocatable :: next_ts(:),next_frames(:,:,:)
+        integer :: j,capacity
+        mid=a+(b-a)*0.5_rk
+        parameters=[a+(mid-a)*0.5_rk,mid,mid+(b-mid)*0.5_rk]
+        error=0.0_rk
+        do j=1,3
+            f=real(j,rk)*0.25_rk
+            if(j==2.and.present(midpoint))then
+                samples(:,:,j)=midpoint
+            else
+                call follow_frame(spine,parameters(j),0,up,samples(:,:,j),err)
+                if(.not.err%ok)return
+            end if
+            diff=(samples(:,:,j)-left)-f*(right-left)
+            error=max(error,norm2(diff(:,4))+radius*norm2(diff(:,:3)))
+        end do
+        if(error>tolerance)then
+            if(mid<=a.or.mid>=b)then
+                call construction_error(err,'sweep_follow','The requested tolerance is below the available precision.')
+                return
+            end if
+            call follow_interval(spine,up,radius,tolerance,a,mid,left,samples(:,:,2),ts,frames,n,err,samples(:,:,1))
+            if(err%ok)call follow_interval(spine,up,radius,tolerance,mid,b,samples(:,:,2),right,ts,frames,n,err,samples(:,:,3))
+            return
+        end if
+        if(n==size(ts))then
+            if(n>=huge(n)-n)then
+                call construction_error(err,'sweep_follow','The requested tolerance exceeds the representable section count.')
+                return
+            end if
+            capacity=2*n
+            allocate(next_ts(capacity),next_frames(3,4,capacity))
+            next_ts(:n)=ts
+            next_frames(:,:,:n)=frames
+            call move_alloc(next_ts,ts)
+            call move_alloc(next_frames,frames)
+        end if
+        n=n+1
+        ts(n)=b
+        frames(:,:,n)=right
+    end subroutine
+
+    !> Replace one interior vertex of a continuous clamped planar polyline by an exact tangent arc.
+    !! Corner is a one-based control index. The adjacent segments must both exceed the trim length.
+    !! The returned composite quadratic has one parameter span per segment, on [0,1].
+    pure function fillet_corner(profile,corner,radius) result(curve)
+        type(nurbs_curve),intent(in) :: profile
+        integer,intent(in) :: corner
+        real(rk),intent(in) :: radius
+        type(nurbs_curve) :: curve
+        call modify_corner(profile,corner,radius,.true.,curve)
+    end function
+
+    !> Replace one interior vertex of a planar polyline by an equal-distance straight chamfer.
+    pure function chamfer_corner(profile,corner,distance) result(curve)
+        type(nurbs_curve),intent(in) :: profile
+        integer,intent(in) :: corner
+        real(rk),intent(in) :: distance
+        type(nurbs_curve) :: curve
+        call modify_corner(profile,corner,distance,.false.,curve)
+    end function
+
+    pure subroutine modify_corner(profile,corner,value,round_corner,curve)
+        type(nurbs_curve),intent(in) :: profile
+        integer,intent(in) :: corner
+        real(rk),intent(in) :: value
+        logical,intent(in) :: round_corner
+        type(nurbs_curve),intent(out) :: curve
+        real(rk),allocatable :: points(:,:),source_knots(:),vertices(:,:),controls(:,:),weights(:),knots(:)
+        real(rk) :: a(3),b(3),normal(3),angle,length(2),distance,arc_weight,d(3)
+        integer :: n,dim,i,p,first,k
+        if(.not.profile%err%ok.or..not.profile%is_valid().or..not.ieee_is_finite(value).or.value<=0.0_rk)then
+            call construction_error(curve%err,'modify_corner','Supply a valid polyline and a finite positive corner size.')
+            return
+        end if
+        points=profile%get_Xc()
+        n=size(points,1)
+        dim=size(points,2)
+        if(profile%get_degree()/=1.or.profile%get_parameter_wrapping().or.dim<2.or.dim>3.or.corner<=1.or.corner>=n)then
+            call construction_error(curve%err,'modify_corner','Select an interior control of a planar degree-one polyline.')
+            return
+        end if
+        source_knots=profile%get_knot()
+        if(source_knots(1)<source_knots(2).or.source_knots(n+1)<source_knots(n+2).or. &
+            any(source_knots(3:n+1)<=source_knots(2:n)))then
+            call construction_error(curve%err,'modify_corner','The polyline must have clamped ends and continuous segments.')
+            return
+        end if
+        a=0.0_rk
+        b=0.0_rk
+        a(:dim)=points(corner-1,:)-points(corner,:)
+        b(:dim)=points(corner+1,:)-points(corner,:)
+        length=[norm2(a),norm2(b)]
+        if(any(length<=0.0_rk))then
+            call construction_error(curve%err,'modify_corner','A neighboring edge has zero length.')
+            return
+        end if
+        a=a/length(1)
+        b=b/length(2)
+        normal=vector_cross(a,b)
+        if(norm2(normal)<=sqrt(epsilon(value)))then
+            call construction_error(curve%err,'modify_corner','The selected edges are collinear.')
+            return
+        end if
+        normal=normal/norm2(normal)
+        if(dim==3)then
+            do i=1,n
+                d=points(i,:)-points(corner,:)
+                if(abs(dot_product(d,normal))>64.0_rk*epsilon(value)*max(norm2(d),maxval(length)))then
+                    call construction_error(curve%err,'modify_corner','The profile is not planar.')
+                    return
+                end if
+            end do
+        end if
+        angle=atan2(norm2(vector_cross(a,b)),dot_product(a,b))
+        arc_weight=sin(angle/2.0_rk)
+        distance=value
+        if(round_corner)distance=value/tan(angle/2.0_rk)
+        if(distance>=minval(length))then
+            call construction_error(curve%err,'modify_corner','The corner size consumes an entire neighboring edge.')
+            return
+        end if
+        allocate(vertices(n+1,dim))
+        vertices(:corner-1,:)=points(:corner-1,:)
+        vertices(corner,:)=points(corner,:)+distance*a(:dim)
+        vertices(corner+1,:)=points(corner,:)+distance*b(:dim)
+        vertices(corner+2:,:)=points(corner+1:,:)
+        p=merge(2,1,round_corner)
+        if(n>(huge(n)-p-2)/p)then
+            call construction_error(curve%err,'modify_corner','The resulting control count is too large to represent.')
+            return
+        end if
+        k=p*n+1
+        allocate(controls(k,dim),weights(k),knots(k+p+1))
+        weights=1.0_rk
+        knots(:p+1)=0.0_rk
+        do i=1,n
+            first=p*(i-1)+1
+            controls(first,:)=vertices(i,:)
+            if(round_corner)then
+                if(i==corner)then
+                    controls(first+1,:)=points(corner,:)
+                    weights(first+1)=arc_weight
+                else
+                    controls(first+1,:)=0.5_rk*(vertices(i,:)+vertices(i+1,:))
+                end if
+            end if
+            knots(first+p+1:first+2*p)=real(i,rk)/real(n,rk)
+        end do
+        controls(k,:)=vertices(n+1,:)
+        knots(k+p+1)=1.0_rk
+        if(round_corner)then
+            call curve%set(knots,controls,weights,p)
+        else
+            call curve%set(knots,controls,degree=p)
+        end if
+    end subroutine
+
 end module forcad_nurbs_construction

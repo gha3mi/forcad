@@ -56,7 +56,7 @@ program forcad_studio
     end if
     call workspace%window%resize(options%width,options%height)
     workspace%remember_workspace=options%remember_workspace
-    call workspace%window%closeEvent%connect(on_studio_close,workspace)
+    call workspace%window%closeEvent%connect(on_studio_close,workspace%callback)
     call show_home(workspace)
     call workspace%window%show()
     error=''

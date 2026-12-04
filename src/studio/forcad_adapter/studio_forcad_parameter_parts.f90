@@ -4,7 +4,7 @@ module studio_forcad_parameter_parts
     implicit none(type, external)
     private
 
-    public :: parameter_parts, extract_native_slice
+    public :: parameter_parts, extract_native_slice, extract_native_boundaries, extract_native_side
 
 contains
 
@@ -45,6 +45,55 @@ contains
             allocate(right,source=upper_volume)
         end select
     end subroutine parameter_parts
+
+    subroutine extract_native_side(geometry,side,piece,error)
+        class(*),intent(in) :: geometry
+        integer,intent(in) :: side
+        class(*),allocatable,intent(out) :: piece
+        character(:),allocatable,intent(out) :: error
+        integer :: axis
+        real(rk) :: parameter
+
+        error='Choose a boundary of the selected surface or volume.'
+        axis=(side+1)/2
+        select type(g=>geometry)
+        type is(nurbs_surface)
+            if(side<1.or.side>4)return
+            parameter=g%get_knot(axis,merge(g%get_nc(axis)+1,g%get_degree(axis)+1,mod(side,2)==0))
+        type is(nurbs_volume)
+            if(side<1.or.side>6)return
+            parameter=g%get_knot(axis,merge(g%get_nc(axis)+1,g%get_degree(axis)+1,mod(side,2)==0))
+        class default
+            return
+        end select
+        call extract_native_slice(geometry,axis,parameter,piece,error)
+    end subroutine extract_native_side
+
+    subroutine extract_native_boundaries(geometry,sides,error)
+        class(*), allocatable, intent(inout) :: geometry
+        integer, intent(in) :: sides(:)
+        character(:), allocatable, intent(out) :: error
+        class(*), allocatable :: piece
+        integer :: i,axis,remaining(3)
+
+        remaining=[1,2,3]
+        error='The selected geometry is unavailable.'
+        if(.not.allocated(geometry))return
+        do i=1,size(sides)
+            if(sides(i)==0)exit
+            axis=findloc(remaining,(sides(i)+1)/2,dim=1)
+            if(axis==0)then
+                error='Select a boundary once per parameter direction.'
+                return
+            end if
+            call extract_native_side(geometry,2*axis-mod(sides(i),2),piece,error)
+            if(len(error)>0)return
+            call move_alloc(piece,geometry)
+            remaining(axis:2)=remaining(axis+1:3)
+            remaining(3)=0
+        end do
+        error=''
+    end subroutine extract_native_boundaries
 
     subroutine extract_native_slice(geometry,axis,parameter,piece,error)
         class(*), intent(in) :: geometry

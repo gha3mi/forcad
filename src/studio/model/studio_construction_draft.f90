@@ -8,7 +8,7 @@ module studio_construction_draft
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
-    public :: construction_draft,draft_outline,prepare_draft
+    public :: construction_draft,draft_outline,prepare_draft,prepare_single_draft
 
     type :: draft_outline
         real(rk),allocatable :: points(:,:)
@@ -24,11 +24,38 @@ module studio_construction_draft
         character(:),allocatable :: assembly,ticket,summary
         real(rk) :: lower(3),upper(3)
         integer(int64) :: stamp=0
-        integer :: kind=0
+        integer :: kind=0, extension_group=0
+        type(multipatch_join) :: extension_join
         logical :: ready=.false.
     end type
 
 contains
+    subroutine prepare_single_draft(d,patch,name,group,join,error)
+        type(construction_draft),allocatable,intent(out) :: d
+        type(studio_native_patch),intent(inout) :: patch
+        character(*),intent(in) :: name
+        integer,intent(in) :: group
+        type(multipatch_join),intent(in) :: join
+        character(:),allocatable,intent(out) :: error
+        allocate(d)
+        allocate(d%patches(1))
+        call move_alloc(patch%geometry,d%patches(1)%geometry)
+        d%names=[name]
+        d%assembly=''
+        d%extension_group=group
+        d%extension_join=join
+        call prepare_draft(d,[multipatch_join::],[logical::],error)
+        if(len(error)>0)then
+            deallocate(d)
+            return
+        end if
+        d%summary=trim(name)
+        if(group>0)then
+            d%outlines(1)%status(join%side_b)=matched
+            d%summary=d%summary//' · join to patch '//integer_text(join%patch_a)//', face '//integer_text(join%side_a)
+        end if
+    end subroutine
+
     subroutine prepare_draft(d,expected,oriented,error)
         type(construction_draft),intent(inout) :: d
         type(multipatch_join),intent(in) :: expected(:)

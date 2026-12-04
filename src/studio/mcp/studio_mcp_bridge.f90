@@ -1,12 +1,12 @@
 ! Dispatch local MCP mailbox requests on ForCAD Studio's Qt event thread.
 module studio_mcp_bridge
     use, intrinsic :: iso_fortran_env, only: int64
-    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_size_t,c_loc,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_size_t
     use qt, only: QApplication_activeModalWidget, QDir_Dirs, QDir_entryList, QDir_NoDotAndDotDot, &
         QJsonDocument, QJsonDocument_fromJson, QJsonObject, QJsonValue_Object, QJsonValue_String, qt_string, &
         QDir_removeRecursively, QTimer, QWidget
     use studio_ai_cursor, only: set_studio_ai_tool_cursor, hide_studio_ai_cursor
-    use studio_state, only: studio_t
+    use studio_state, only: studio_t,studio_callback_t
     use studio_storage_paths, only: studio_work_directory
     use studio_mcp_refinement, only: refinement_approval_summary
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
@@ -111,12 +111,13 @@ contains
         procedure(tool_start_observer),optional :: started
 
         workspace=>s
+        s%callback%workspace=>s
         execute=>executor
         observe=>observer
         nullify(observe_start)
         if(present(started))observe_start=>started
         timer=QTimer(s%window)
-        call timer%timeout%connect(poll_mailbox,s)
+        call timer%timeout%connect(poll_mailbox,s%callback)
     end subroutine bind_studio_mcp
 
     function start_studio_mcp(for_assistant,require_approval) result(path)
@@ -165,7 +166,7 @@ contains
         path=temporary_private_directory(studio_work_directory(project),'mcp.')
         if(len(path)==0)return
         session%path=path
-        session%root_fd=open_directory(current_directory,path//c_null_char)
+        session%root_fd=open_directory(current_directory,path)
         status=inspect_file(session%root_fd,metadata)
         if(status/=0)then
             call close_session(session)
@@ -251,10 +252,10 @@ contains
     end subroutine finish_studio_mcp
 
     logical function rebind_assistant_mcp_project(s) result(rebound)
-        type(studio_t),intent(in),target :: s
+        type(studio_t),intent(in) :: s
 
         rebound=.false.
-        if(.not.assistant_switching_project.or..not.associated(workspace,s).or.assistant_session%root_fd<0)return
+        if(.not.assistant_switching_project.or..not.associated(workspace,s%callback%workspace).or.assistant_session%root_fd<0)return
         if(.not.allocated(s%document%project_directory).or..not.allocated(assistant_session%project_directory))return
         if(s%document%project_directory/=assistant_session%project_directory)return
         assistant_session%document_revision=s%document%document_revision
@@ -303,10 +304,11 @@ contains
         if(assistant_session%root_fd>=0)then
             if(.not.assistant_session_current())call stop_studio_mcp(.true.)
         end if
-        select type (s=>data)
-        type is (studio_t)
-            if(s%updating.or.s%dragging.or.s%control_dragging.or.s%deformation%drag.or. &
-                knot_edit_in_progress(s).or.transform_dragging(s))return
+        select type (context=>data)
+        type is (studio_callback_t)
+            if(.not.associated(context%workspace,workspace))return
+            if(workspace%updating.or.workspace%dragging.or.workspace%control_dragging.or.workspace%deformation%drag.or. &
+                knot_edit_in_progress(workspace).or.transform_dragging(workspace))return
         class default
             return
         end select
@@ -334,7 +336,7 @@ contains
         do i=1,size(entries)
             name=entries(i)%s
             if(.not.mailbox_name(name))cycle
-            fd=open_directory(session%root_fd,name//c_null_char)
+            fd=open_directory(session%root_fd,name)
             if(fd<0)cycle
             status=inspect_file(fd,metadata)
             if(status==0)then
@@ -346,7 +348,7 @@ contains
                     payload=read_request(fd,request_file)
                     if(queue_approval(fd,payload,rejection))return
                 end if
-                status=rename_child(fd,request_file//c_null_char,fd,running_file//c_null_char,0_c_int)
+                status=rename_child(fd,request_file,fd,running_file,0_c_int)
                 if(status==0)then
                     if(require_approval)then
                         call deliver_request(fd,from_assistant,payload,rejection)
@@ -459,7 +461,7 @@ contains
             pending%selection=workspace%selection
         end if
         call args%delete()
-        marker=create_private_file(directory,approval_file//c_null_char)
+        marker=create_private_file(directory,approval_file)
         if(marker>=0)status=close_file(marker)
         queued=.true.
     end function queue_approval
@@ -474,6 +476,13 @@ contains
              'list_commands','list_project_tabs','studio_skill','inspect_lattice', &
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.
+        case('construct')
+            select case(args%stringValue('op'))
+            case('extrude','revolve','sweep','loft')
+                required=.not.args%boolValue('preview',.false.)
+            case default
+                return
+            end select
         case('execute')
             select case(args%stringValue('command'))
             case('workspace.curve','workspace.surface','workspace.volume','workspace.reset', &
@@ -508,7 +517,7 @@ contains
 
         dependent=.false.
         select case(name)
-        case('transform_selection','set_material','deform_selection','inspect_lattice')
+        case('pattern_selection','transform_selection','set_material','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
             dependent=args%boolValue('selection')
@@ -554,7 +563,7 @@ contains
 
         directory=pending%directory
         if(directory<0)return
-        status=inspect_entry(directory,request_file//c_null_char,metadata)
+        status=inspect_entry(directory,request_file,metadata)
         if(status/=0)then
             call clear_pending_approval()
             return
@@ -577,7 +586,7 @@ contains
         else if(pending%selection_dependent)then
             if(.not.selection_current())rejection='The selection changed while waiting for approval. Inspect the selection and ask again.'
         end if
-        status=rename_child(directory,request_file//c_null_char,directory,running_file//c_null_char,0_c_int)
+        status=rename_child(directory,request_file,directory,running_file,0_c_int)
         if(status==0)call deliver_request(directory,.true.,pending%payload,rejection)
         call clear_pending_approval()
     end subroutine process_pending_approval
@@ -586,7 +595,7 @@ contains
         integer(c_int) :: status
 
         if(pending%directory>=0)then
-            status=remove_child(pending%directory,approval_file//c_null_char,0_c_int)
+            status=remove_child(pending%directory,approval_file,0_c_int)
             status=close_file(pending%directory)
         end if
         pending=studio_approval()
@@ -664,14 +673,14 @@ contains
     function read_request(directory,file) result(payload)
         integer(c_int),intent(in) :: directory
         character(*),intent(in) :: file
-        character(kind=c_char,len=:),allocatable,target :: payload
+        character(kind=c_char,len=:),allocatable :: payload
         type(file_metadata) :: metadata
         integer(c_int) :: fd,status
         integer(c_int64_t) :: count
         integer :: offset
 
         payload=''
-        fd=open_regular(directory,file//c_null_char)
+        fd=open_regular(directory,file)
         if(fd<0)return
         status=inspect_file(fd,metadata)
         if(status==0)then
@@ -681,7 +690,7 @@ contains
                 payload=repeat(' ',int(metadata%bytes))
                 offset=0
                 do while(offset<len(payload))
-                    count=read_file(fd,c_loc(payload(offset+1:offset+1)),int(len(payload)-offset,c_size_t))
+                    count=read_file(fd,payload(offset+1:),int(len(payload)-offset,c_size_t))
                     if(count<=0)exit
                     offset=offset+int(count)
                 end do
@@ -693,19 +702,19 @@ contains
 
     subroutine publish_response(directory,text)
         integer(c_int),intent(in) :: directory
-        character(kind=c_char,len=*),intent(in),target :: text
+        character(kind=c_char,len=*),intent(in) :: text
         integer(c_int) :: fd,status
         integer(c_int64_t) :: count
 
-        fd=create_private_file(directory,temporary_file//c_null_char)
+        fd=create_private_file(directory,temporary_file)
         if(fd<0)return
-        count=write_file(fd,c_loc(text(1:1)),len(text,kind=c_size_t))
+        count=write_file(fd,text,len(text,kind=c_size_t))
         status=close_file(fd)
         if(status==0.and.count==len(text,kind=c_size_t))then
-            status=rename_child(directory,temporary_file//c_null_char,directory,response_file//c_null_char,0_c_int)
+            status=rename_child(directory,temporary_file,directory,response_file,0_c_int)
             if(status==0)return
         end if
-        status=remove_child(directory,temporary_file//c_null_char,0_c_int)
+        status=remove_child(directory,temporary_file,0_c_int)
     end subroutine publish_response
 
     function failed(message) result(result)

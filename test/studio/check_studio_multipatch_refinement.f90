@@ -1,6 +1,7 @@
 module forcad_test_studio_multipatch_refinement
     use forunittest, only: unit_tests
     use forcad, only: rk, nurbs_surface
+    use studio_geometry_operations, only: commit_patch_range
     use studio_document, only: studio_document_t
     use studio_edit_history, only: document_undo_stamp, undo_document_edit, redo_document_edit, document_undo_result_t
     use studio_multipatch, only: multipatch_draft, multipatch_join
@@ -25,7 +26,7 @@ contains
         type(multipatch_refinement_plan_t) :: plan
         type(document_undo_result_t) :: undone
         type(single_patch_info) :: patch
-        integer :: id, last, count_rows
+        integer :: id, last, count_rows, child
         integer(int64) :: stamp
         character(:), allocatable :: error
         logical :: changed, redone
@@ -80,6 +81,23 @@ contains
         call ut%test(ti)%check(name="Redo restores the propagated knot", group="studio_multipatch_refinement", &
             res=knot_count(patch, 3.0_rk), expected=1)
         ti = ti + 1
+        stamp=document_undo_stamp(doc)
+        call commit_patch_range(doc,2,last-1,2,3.0_rk,3.0_rk,.true.,child,error)
+        if(len(error)>0)error stop error
+        call ut%test(ti)%check(name="An assembly split creates the propagated children and joins",group="studio_multipatch_refinement", &
+            res=child==last+1.and.doc%patches%patch_count(2)==last+2.and.size(doc%multipatches%groups(id)%definition%joins)==4 &
+                .and.doc%multipatches%groups(id)%validation%valid,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undone)
+        call ut%test(ti)%check(name="One Undo restores both unsplit surfaces and topology",group="studio_multipatch_refinement", &
+            res=undone%changed.and.document_undo_stamp(doc)==stamp.and.doc%patches%patch_count(2)==last.and. &
+                size(doc%multipatches%groups(id)%definition%joins)==1.and.doc%multipatches%groups(id)%validation%valid,expected=.true.)
+        ti=ti+1
+        redone=redo_document_edit(doc,error)
+        call ut%test(ti)%check(name="One Redo restores the complete split assembly",group="studio_multipatch_refinement", &
+            res=redone.and.doc%patches%patch_count(2)==last+2.and.size(doc%multipatches%groups(id)%definition%members)==4.and. &
+                doc%multipatches%groups(id)%validation%valid,expected=.true.)
+        ti=ti+1
     end subroutine run_studio_multipatch_refinement_tests
 
     integer function knot_count(patch, knot)

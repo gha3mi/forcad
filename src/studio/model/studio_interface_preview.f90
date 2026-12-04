@@ -23,17 +23,54 @@ module studio_interface_preview
 contains
     subroutine preview_patch_interfaces(catalog,kind,members,intended,check_orientation,report,error,native)
         type(studio_patch_catalog),optional,intent(in) :: catalog
-        type(studio_native_patch),optional,target,intent(in) :: native(:)
+        type(studio_native_patch),optional,intent(in) :: native(:)
         integer,intent(in) :: kind,members(:)
         type(multipatch_join),intent(in) :: intended(:)
         logical,intent(in) :: check_orientation(:)
         type(interface_report),intent(out) :: report
         character(:),allocatable,intent(out) :: error
-        type(studio_native_patch),allocatable,target :: owned(:)
-        type(studio_native_patch),pointer :: patches(:)
+        type(studio_native_patch),allocatable :: owned(:)
         type(native_knot_axis) :: knot_axes(3)
-        integer :: degree(3),counts(3)
+        integer :: degree(3),counts(3),m
         type(patch_inspection) :: metadata
+        real(rk),allocatable :: bounds(:,:,:)
+
+        error='Choose distinct, available members of one patch kind.'
+        if(kind<1.or.kind>3.or.size(members)<1.or.size(check_orientation)/=size(intended))return
+        if(size(members)>huge(m)/(2*kind))return
+        do m=1,size(members)
+            if(any(members(:m-1)==members(m)))return
+        end do
+        allocate(bounds(2,3,size(members)),source=0.0_rk)
+        if(present(native))then
+            if(size(native)/=size(members))return
+            do m=1,size(members)
+                if(.not.allocated(native(m)%geometry))return
+                if(.not.describe_patch(native(m)%geometry,kind,degree,counts,knot_axes,bounds(:,:,m)))return
+            end do
+            call compare_boundaries(native,bounds,kind,members,intended,check_orientation,report,error)
+        else
+            if(.not.present(catalog))return
+            allocate(owned(size(members)))
+            do m=1,size(members)
+                call read_patch_inspection(kind,members(m),catalog,metadata,0,0,0,0)
+                if(.not.metadata%valid)return
+                call copy_single_patch_geometry(kind,members(m),owned(m)%geometry,catalog)
+                if(.not.allocated(owned(m)%geometry))return
+                bounds(:,:,m)=metadata%bounds
+            end do
+            call compare_boundaries(owned,bounds,kind,members,intended,check_orientation,report,error)
+        end if
+    end subroutine preview_patch_interfaces
+
+    subroutine compare_boundaries(patches,bounds,kind,members,intended,check_orientation,report,error)
+        type(studio_native_patch),intent(in) :: patches(:)
+        real(rk),intent(in) :: bounds(:,:,:)
+        integer,intent(in) :: kind,members(:)
+        type(multipatch_join),intent(in) :: intended(:)
+        logical,intent(in) :: check_orientation(:)
+        type(interface_report),intent(out) :: report
+        character(:),allocatable,intent(inout) :: error
         type(multipatch_join) :: spec
         real(rk),allocatable :: corners(:,:,:),keys(:,:),point(:)
         real(rk) :: parameter(3),tolerance
@@ -41,22 +78,11 @@ contains
         logical,allocatable :: expected_side(:)
         integer :: sides,n,vertices,m,s,c,d,i,j,a,b,pa,pb,sa,sb,axis,orientation,variants,found,confirmed,nmatches
 
-        error='Choose distinct, available members of one patch kind.'
-        if(kind<1.or.kind>3.or.size(members)<1.or.size(check_orientation)/=size(intended))return
         sides=2*kind
-        if(size(members)>huge(n)/sides)return
         n=sides*size(members)
         vertices=2**(kind-1)
         variants=orientation_count(kind)
         allocate(indices(vertices,sides,0:variants-1),corners(3,2**kind,size(members)),keys(3,n))
-        if(present(native))then
-            if(size(native)/=size(members))return
-            patches=>native
-        else
-            if(.not.present(catalog))return
-            allocate(owned(size(members)))
-            patches=>owned
-        end if
         allocate(hits(n),head(n),source=0)
         allocate(expected_side(n),source=.false.)
         do s=1,sides
@@ -74,20 +100,10 @@ contains
             end do
         end do
         do m=1,size(members)
-            if(any(members(:m-1)==members(m)))return
-            if(present(native))then
-                if(.not.allocated(patches(m)%geometry))return
-                if(.not.describe_patch(patches(m)%geometry,kind,degree,counts,knot_axes,metadata%bounds))return
-            else
-                call read_patch_inspection(kind,members(m),catalog,metadata,0,0,0,0)
-                if(.not.metadata%valid)return
-                call copy_single_patch_geometry(kind,members(m),patches(m)%geometry,catalog)
-                if(.not.allocated(patches(m)%geometry))return
-            end if
             do c=0,2**kind-1
                 parameter=0
                 do d=1,kind
-                    parameter(d)=metadata%bounds(merge(2,1,btest(c,d-1)),d)
+                    parameter(d)=bounds(merge(2,1,btest(c,d-1)),d,m)
                 end do
                 point=evaluate_patch(patches(m)%geometry,parameter,[0,0,0])
                 if(size(point)/=3)return

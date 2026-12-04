@@ -9,6 +9,8 @@ Sweep a tilted line around a circular path to make the side of an oblique cylind
 
 The upper end stays one unit farther along X and one unit higher along Z than the lower end throughout the turn. A surface profile swept along a curve produces a volume.
 
+Pick an edge or a face before opening **Sweep** to use it as a profile. A picked edge can also serve as the path. **Set attachment point** specifies the point on the profile to place at the path start. With **Follow path orientation**, the section rotates with the tangent. The tolerance controls the sampled frame approximation in model length units. Choose **Set frame reference** to set a fixed direction for the frame. Use a direction that stays away from every path tangent.
+
 <figure class="doc-figure" markdown="1">
 
 [![Oblique cylindrical surface with its lower circular rail and tilted line profile highlighted](../../media/sweep-circular-rail.webp)](../../media/sweep-circular-rail.webp)

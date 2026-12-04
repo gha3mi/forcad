@@ -17,7 +17,7 @@ module studio_mcp_selection
     use studio_viewport_selection, only: collect_viewport_region
     implicit none(type, external)
     private
-    public :: set_selection, select_region
+    public :: set_selection, select_region, read_target
 
 contains
 

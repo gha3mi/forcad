@@ -1,5 +1,5 @@
 module studio_assistant_events
-    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_size_t,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_size_t
     use studio_assistant_system, only: append_agent_frame
     use qt, only: QJsonObject,QJsonArray,QJsonValue_String,QJsonValue_Array,QJsonValue_Double
     implicit none(type,external)
@@ -66,7 +66,7 @@ contains
         integer(c_int) :: status
 
         status=0
-        if(len(frame)>0)status=append_agent_frame(path//c_null_char,frame,len(frame,c_size_t))
+        if(len(frame)>0)status=append_agent_frame(path,frame,len(frame,c_size_t))
         if(present(written))written=status==0
     end subroutine append_frame
 

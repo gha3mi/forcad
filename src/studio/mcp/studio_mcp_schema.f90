@@ -165,14 +165,23 @@ module studio_mcp_schema
         '"enum":["mm","cm","m","in","ft"]}},"required":["op","axis","value"],"additionalProperties":false}}},'// &
         '"required":["steps"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: construction_target = '{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"id":{"type":"integer","minimum":1},"feature":{"type":"string","enum":["face","edge","vertex"]},"index":{"type":"integer","minimum":1}},'// &
+        '"required":["kind","id"],"additionalProperties":false}'
+    character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*), parameter :: loft_axes_schema = '"orientations":{"type":"array","minItems":2,"items":{"type":"array","minItems":1,"maxItems":2,'// &
+        '"items":{"type":"integer","minimum":-2,"maximum":2}}}'
     character(*), parameter :: construction_steps = &
         '"steps":{"type":"array","description":"Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
         'For line, values is the second endpoint. Rectangle uses [width,height,0], box [width,depth,height], circle [radius,0,0], '// &
         'arc [radius,start_degrees,sweep_degrees], cylinder [radius,height,0], tube [inner_radius,outer_radius,height]. '// &
-        'Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
+        'Fill takes ordered sections; fillet/chamfer takes source, corner and size. Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
         '"items":{"type":"object",'// &
         '"properties":{"op":{"type":"string","enum":["point","line","circle","arc","rectangle","box","cylinder",'// &
-        '"tube","extrude","revolve","sweep","loft","nurbs","boundary"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
+        '"tube","extrude","revolve","sweep","loft","existing","nurbs","boundary","fill_surface","fill_volume","fillet","chamfer"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
+        '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
+        '"target":'//construction_target//',"attachment":'//construct_xyz//',"reference":'//construct_xyz//','// &
+        loft_axes_schema//',"match_sections":{"type":"boolean"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"degrees":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"integer","minimum":0}},'// &
         '"knots":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"points":{"type":"array",'// &
         '"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},'// &
@@ -378,6 +387,13 @@ module studio_mcp_schema
         lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: tool_pattern_selection = &
+        '{"name":"pattern_selection","description":"Copy the selected patch or whole assembly, preserving joins. Mirror uses a plane normal; '// &
+        'linear uses an XYZ displacement per copy in model units; circular uses an axis and step angle in degrees. Origin defaults to zero. '// &
+        'Copies is the number of additional instances. One Undo removes the copies.","inputSchema":{"type":"object","properties":{'// &
+        '"op":{"type":"string","enum":["mirror","linear","circular"]},"direction":'//lattice_xyz//',"origin":'//lattice_xyz//','// &
+        '"copies":{"type":"integer","minimum":1},"angle":{"type":"number"}},"required":["op","direction"],"additionalProperties":false}}'
+
     character(*), parameter :: tool_transform_selection = &
         '{"name":"transform_selection","description":"Apply an exact Move, Rotate, Scale or Affine transform to '// &
         'the selected patch or validated multipatch assembly. One Undo restores the selection. For move supply '// &
@@ -394,18 +410,19 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_construct = &
-        '{"name":"construct","description":"Extrude, revolve, sweep or loft existing ForCAD Studio geometry. Use native '// &
-        'patch IDs from inspect. Extrude and revolve take one profile and a vector. Revolve also takes axis_point '// &
-        'and angle_degrees. Sweep takes one curve or surface profile and a spine curve ID. Loft uses two or more '// &
-        'profiles of the given kind. Omit degree or set it to zero for automatic loft degree. One Undo removes the result.",'// &
-        '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["extrude","revolve","sweep",'// &
-        '"loft"]},"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve",'// &
-        '"surface"]},"profiles":{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483647},'// &
-        '"minItems":1},"vector":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
-        '"axis_point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
-        '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"spine":{"type":"integer","minimum":1,'// &
-        '"maximum":2147483647},"degree":{"type":"integer","minimum":0,"maximum":2147483647}},"required":["op","name",'// &
-        '"kind","profiles"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
+        'Preview extrude, revolve, sweep or loft with preview:true, then apply its revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
+        'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
+        'for a moving frame. Loft accepts optional degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces as profiles or targets ordered U min/max, V min/max, then W min/max. Fillet/chamfer takes a polyline profile ID, corner index and size (radius/setback). One Undo removes the edit.",'// &
+        '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
+        '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface"]},'// &
+        '"profiles":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1},"targets":{"type":"array","items":'//construction_target//',"minItems":1},'// &
+        '"axis_targets":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":2},"vector":'//construct_xyz//',"axis_point":'//construct_xyz//','// &
+        '"attachment":'//construct_xyz//',"reference":'//construct_xyz//',"path":'//construction_target//',"assembly":{"type":"integer","minimum":1},'// &
+        '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
+        '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
+        '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//loft_axes_schema//'},'// &
+        '"required":["op","name"],"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: deletion_target_properties = &
         '"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
@@ -574,6 +591,7 @@ contains
         call add_tool(tool_mesh)
         call add_tool(tool_inspect_lattice)
         call add_tool(tool_deform_selection)
+        call add_tool(tool_pattern_selection)
         call add_tool(tool_transform_selection)
         call add_tool(tool_construct)
         call add_tool(tool_delete)

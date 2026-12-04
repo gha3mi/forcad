@@ -27,7 +27,6 @@ program check
     use forcad_test_studio_edit_history, only: run_studio_edit_history_tests
     use forcad_test_studio_attachments, only: run_studio_attachments_tests
     use forcad_test_studio_diagnostics, only: run_studio_diagnostics_tests
-    use, intrinsic :: iso_c_binding, only: c_null_char
     use studio_assistant_system, only: set_process_environment
     use studio_history_storage, only: finish_history_storage
     use studio_platform_files, only: resolved_file_path
@@ -37,7 +36,7 @@ program check
 
     implicit none
 
-    integer, parameter :: ntests = 1975
+    integer, parameter :: ntests = 1999
 
     type(QTemporaryDir) :: directory
     character(:), allocatable :: export_directory, config_directory, storage_directory
@@ -67,7 +66,7 @@ program check
     call run_utils_tests(ut, ti, export_directory)
 
     config_directory = export_directory//'studio-config'
-    if (set_process_environment('FORCAD_STUDIO_CONFIG_DIR'//c_null_char, config_directory//c_null_char) /= 0) then
+    if (set_process_environment('FORCAD_STUDIO_CONFIG_DIR', config_directory) /= 0) then
         error stop 'Could not isolate Studio storage for the tests'
     end if
     storage_directory = studio_application_directory()

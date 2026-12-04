@@ -6,7 +6,7 @@ module studio_project_file
     use studio_single_patch, only: studio_patch_catalog,allocate_studio_patch_catalog,stage_studio_patch, &
         install_studio_patch_catalog,studio_patch_is_staged,studio_patch_resolution,single_patch_count, &
         single_patch_available,active_patch_id,single_patch_name,copy_single_patch_geometry,single_patch_revision
-    use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene
+    use studio_scene, only: studio_scene_t,frame_studio_scene,clear_material_history,move_studio_scene,scene_patch_appearance
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: write_group,read_group
     use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
@@ -127,7 +127,7 @@ contains
         staging=temporary_private_directory(parent,'.fcad-save.')
         if(len(staging)==0)return
         temporary=staging//'/project.fcad'
-        file=create_private_file(current_directory,temporary//c_null_char)
+        file=create_private_file(current_directory,temporary)
         status=1
         if(file>=0)status=close_file(file)
         if(status==0)then
@@ -141,7 +141,7 @@ contains
             close(unit,iostat=closed)
             if(status==0.and.closed==0)then
                 error='Could not replace the destination project file.'
-                if(replace_file(temporary//c_null_char,path//c_null_char)==0)error=''
+                if(replace_file(temporary,path)==0)error=''
             end if
         end if
         removed=QDir_removeRecursively(staging)
@@ -174,14 +174,7 @@ contains
                 status=1
                 if(.not.allocated(geometry))return
                 name=single_patch_name(kind,variant,catalog=catalog)
-                material=[0,-1,-1,-1,255]
-                if(allocated(scene%catalog(kind)%entries))then
-                    if(variant<=size(scene%catalog(kind)%entries))then
-                        associate(entry=>scene%catalog(kind)%entries(variant))
-                            material=[merge(1,0,entry%visible),entry%rgb,entry%opacity]
-                        end associate
-                    end if
-                end if
+                material=scene_patch_appearance(scene,kind,variant)
                 call write_text(unit,name,status)
                 if(status/=0)return
                 write(unit,iostat=status)material,studio_patch_resolution(kind,variant,catalog=catalog)

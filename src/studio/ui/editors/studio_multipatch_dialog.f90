@@ -77,7 +77,7 @@ contains
         type(multipatch_draft), intent(inout) :: draft
         character(*), intent(in), optional :: reserved_names(:)
         integer,intent(in),optional::first_variant,initial_members(:)
-        type(studio_patch_catalog), intent(in), target :: catalog
+        type(studio_patch_catalog), pointer, intent(in) :: catalog
         type(multipatch_editor), target :: editor
         type(QVBoxLayout) :: layout, member_layout, interface_layout
         type(QHBoxLayout) :: row, details, footer
@@ -705,7 +705,7 @@ contains
         integer, intent(in) :: kind,members(:)
         type(multipatch_join), intent(inout) :: draft
         logical, intent(in) :: editing
-        type(studio_patch_catalog), intent(in), target :: catalog
+        type(studio_patch_catalog), pointer, intent(in) :: catalog
         type(interface_editor), target :: editor
         type(QVBoxLayout) :: layout
         type(QGridLayout) :: form

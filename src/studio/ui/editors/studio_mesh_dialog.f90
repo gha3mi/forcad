@@ -47,7 +47,7 @@ contains
         logical, intent(in) :: allow_per_patch,can_join,start_with_target
         logical, intent(inout) :: per_patch,conforming,synchronize
         character(*), optional, intent(in) :: operation
-        type(studio_document_t), intent(in), target :: document
+        type(studio_document_t), pointer, intent(in) :: document
         type(mesh_source_t), intent(in) :: source
         real(c_double), intent(inout) :: target_size
         type(QDialog), target :: dialog

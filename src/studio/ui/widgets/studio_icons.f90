@@ -27,6 +27,7 @@ module studio_icons
     integer, parameter, public :: icon_scene_filter=135, icon_chevron_up=136, icon_fast_shaded=137
     integer, parameter, public :: icon_fullscreen=138
     integer, parameter, public :: icon_face_grid=141, icon_isolate=142, icon_paste=143
+    integer,parameter,public :: icon_mirror=145,icon_linear_pattern=146,icon_circular_pattern=147,icon_fillet=148,icon_chamfer=149
     integer, parameter, public :: icon_free_form_deformation=144
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter :: face_top=1, face_left=2, face_right=3
@@ -698,6 +699,45 @@ contains
             call p%drawPolyline([14,14,13],[12,18,26])
             call solid(p,amber)
             call p%drawRect(20,5,6,6)
+        case(icon_mirror)
+            call ink(p,quiet)
+            call p%drawLine(16,3,16,29)
+            call ink(p,aqua)
+            call p%drawPolygon([4,12,12],[23,9,23])
+            call ink(p,blue)
+            call p%drawPolygon([28,20,20],[23,9,23])
+        case(icon_linear_pattern)
+            call ink(p,aqua)
+            call p%drawRect(3,10,6,9)
+            call ink(p,blue)
+            call p%drawRect(13,10,6,9)
+            call p%drawRect(23,10,6,9)
+            call p%drawLine(5,24,26,24)
+            call p%drawPolyline([23,26,23],[21,24,27])
+        case(icon_circular_pattern)
+            call ink(p,quiet)
+            call p%drawEllipse(6,6,20,20)
+            call solid(p,aqua)
+            call p%drawRect(3,13,6,6)
+            call solid(p,blue)
+            call p%drawRect(13,3,6,6)
+            call p%drawRect(23,13,6,6)
+            call p%drawRect(13,23,6,6)
+        case(icon_fillet,icon_chamfer)
+            call ink(p,quiet)
+            call p%drawPolyline([6,6,26],[25,6,6])
+            call ink(p,aqua,2.4_dp)
+            path=QPainterPath()
+            call path%moveTo(6,26)
+            call path%lineTo(6,18)
+            if(kind==icon_fillet)then
+                call path%quadTo(6,6,18,6)
+            else
+                call path%lineTo(18,6)
+            end if
+            call path%lineTo(27,6)
+            call p%drawPath(path)
+            call path%delete()
         case(icon_face_grid)
             call p%drawPolyline([5,24,28,9,5],[11,7,21,25,11])
             call p%drawLine(11,10,15,24)

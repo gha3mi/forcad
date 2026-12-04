@@ -46,6 +46,7 @@ contains
         type(QPushButton) :: button
         integer :: i
         character(*),parameter :: xyz='XYZ',uvw='UVW'
+        s%callback%workspace=>s
         switch_canvas=>change_layout
         associate(e=>s%deformation)
             call build_opaque_panel(e%panel,frame,studio_viewport_controls_fill,'studioViewportControlsFrame',s%viewport_aperture)
@@ -154,7 +155,7 @@ contains
             e%apply=QPushButton('Apply')
             call e%apply%setObjectName('studioApplyDeformation')
             call studio_style_primary(e%apply)
-            call e%apply%clicked%connect(apply,s)
+            call e%apply%clicked%connect(apply,s%callback)
             call actions%addWidget(button)
             call actions%addWidget(e%apply)
             call body%addLayout(actions)
@@ -250,7 +251,7 @@ contains
             call e%panel%hide()
             if(e%restore_canvas.and.s%canvas_only)then
                 e%restore_canvas=.false.
-                call switch_canvas(s)
+                call switch_canvas(s%callback%workspace)
                 s%yaw=e%previous_view(1)
                 s%pitch=e%previous_view(2)
                 s%zoom=e%previous_view(3)

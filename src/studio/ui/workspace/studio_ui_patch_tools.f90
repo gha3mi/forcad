@@ -132,11 +132,11 @@ contains
     end subroutine refresh_edited_multipatch
 
     module procedure on_interval_apply
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            call invoke_command(s,apply_interval_command)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call invoke_command(s,apply_interval_command)
     end procedure on_interval_apply
 
     module procedure run_knot_editor
@@ -185,8 +185,8 @@ contains
         if(.not.s%live_scene%valid.or.s%selected_multipatch>0)return
         kind=s%entity_kind
         source=s%live_scene%variant
-        if(command/=extract_patch_command.and.document_patch_in_assembly(s%document,kind,source))then
-            call s%status%showMessage('Detach this patch from its multipatch before splitting or reversing it.',5000)
+        if(command==reverse_patch_command.and.document_patch_in_assembly(s%document,kind,source))then
+            call s%status%showMessage('Detach this patch from its multipatch before reversing it.',5000)
             return
         end if
         axis=s%knot_axis

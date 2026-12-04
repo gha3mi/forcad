@@ -1,43 +1,67 @@
 ! Native Qt editors for the four ForCAD construction operations.
 module studio_construction_dialog
+    use studio_construction_draft, only: construction_draft,prepare_single_draft
+    use studio_forcad, only: studio_native_patch,multipatch_join
+    use qt, only: QDialogButtonBox_ActionRole
     use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
-    use qt, only: QButtonGroup, QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
+    use qt, only: QButtonGroup, QCheckBox, QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
         QDialogButtonBox_Cancel, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, &
         QRegularExpressionValidator, QSizePolicy_Fixed, QSizePolicy_Ignored, QSpinBox, QVBoxLayout, QWidget
     use studio_icons, only: line_icon
     use studio_theme, only: studio_frame_edge, studio_selected_fill, studio_style_primary
     use studio_forcad, only: rk, extrude_operation, revolve_operation, sweep_operation, loft_operation
     use studio_single_patch, only: studio_patch_catalog, single_patch_available, single_patch_count, single_patch_name
+    use studio_single_patch, only: read_patch_inspection,patch_inspection
     use studio_parameter_editor, only: parse_parameter_number,parameter_number_pattern
-    use studio_construction, only: construction_names,publish_construction
+    use studio_construction, only: construction_names,publish_selected_construction,profile_dimension,construction_axis,construction_normal
+    use studio_selection, only: selection_target_t,selection_set_t,selection_patch,pick_edge,pick_face,pick_vertex
+    use studio_document, only: studio_document_t
+    use studio_multipatch_collection, only: count_multipatches,multipatch_contains,extend_assembly_face
+    use studio_presentation_text, only: integer_text
     use studio_units, only: unitless,model_length,length_caption
     implicit none(type, external)
     private
-    public :: create_studio_construction
+    public :: create_studio_construction,construction_choices,construction_target_label
 
     character(len=3),parameter :: axes='XYZ'
+    integer,parameter :: axis_maps(2,8)=reshape([1,2,-1,2,1,-2,-1,-2,2,1,-2,1,2,-1,-2,-1],[2,8])
+    character(10),parameter :: map_labels(8)=[character(10)::'U, V','−U, V','U, −V','−U, −V','V, U','−V, U','V, −U','−V, −U']
 
     type :: construction_editor
         type(QDialog) :: dialog
-        type(QComboBox) :: source,spine
+        type(QComboBox) :: source,spine,axis_mode,assembly
+        type(QComboBox) :: orientation
+        integer,allocatable :: orientation_by_source(:)
+        type(QCheckBox) :: matched,follow,custom_attachment,custom_reference
+        type(QLineEdit) :: tolerance,attachment(3),reference(3),distance
+        type(studio_document_t),pointer :: document=>null()
+        type(selection_set_t) :: selection
+        type(selection_target_t),allocatable :: sources(:),paths(:),axis_refs(:)
+        integer,allocatable :: assembly_ids(:)
         type(QListWidget) :: sections
         type(QSpinBox) :: degree
         type(QLineEdit) :: name,vector(3),axis_point(3),angle
         type(QLabel) :: result_label
+        type(construction_draft),allocatable :: draft
+        logical :: previewing=.false.
+        type(QPushButton) :: preview
         type(QPushButton) :: kinds(2),apply,add_section,remove_section,up,down
         type(QRegularExpressionValidator) :: decimal
         type(studio_patch_catalog), pointer :: catalog=>null()
         integer,allocatable :: source_ids(:),spine_ids(:),section_ids(:)
         integer :: operation=0,profile_kind=0,created_kind=0,first_variant=1,model_unit=unitless,display_unit=unitless
-        logical :: updating=.false.
+        logical :: updating=.false.,has_point_pair=.false.
     end type construction_editor
 contains
-    integer function create_studio_construction(parent,operation,active_kind,active_variant,model_unit,display_unit,first_variant,catalog) result(kind)
+    integer function create_studio_construction(parent,operation,active_kind,active_variant,model_unit,display_unit,first_variant,catalog,selection,document,preview) result(kind)
         class(QWidget),intent(in) :: parent
         integer,intent(in) :: operation,active_kind,active_variant
         integer,intent(in),optional :: model_unit,display_unit,first_variant
         type(studio_patch_catalog), intent(inout), target, optional :: catalog
+        type(selection_set_t),intent(in),optional :: selection
+        type(studio_document_t),intent(inout),target,optional :: document
+        type(construction_draft),allocatable,intent(out),optional :: preview
         type(construction_editor),target :: editor
         type(QVBoxLayout) :: body
         type(QHBoxLayout) :: header,types
@@ -46,19 +70,33 @@ contains
         type(QLabel) :: heading
         type(QDialogButtonBox) :: buttons
         character(:),allocatable :: title,instructions
-        integer :: start_kind,i
+        integer :: start_kind,i,preferred_source,id
         character(7),parameter :: profile_types(2)=[character(7)::'Curve','Surface']
 
         kind=0
         if(operation<1.or.operation>size(construction_names))return
         editor%operation=operation
         if(present(catalog))editor%catalog=>catalog
+        if(present(document))then
+            editor%document=>document
+            editor%catalog=>document%patches
+        end if
+        if(present(selection))editor%selection=selection
         if(present(first_variant))editor%first_variant=first_variant
         if(present(model_unit))editor%model_unit=model_unit
         if(present(display_unit))editor%display_unit=display_unit
         title=trim(construction_names(operation))
         start_kind=1
         if(active_kind==2)start_kind=2
+        preferred_source=0
+        do i=1,editor%selection%count()
+            id=profile_dimension(editor%selection%items(i))
+            if(id<1.or.id>2)cycle
+            if(is_axis_point(editor,editor%selection%items(i)))cycle
+            start_kind=id
+            preferred_source=i
+            exit
+        end do
         allocate(editor%section_ids(0))
         editor%dialog=QDialog(parent)
         call editor%dialog%setObjectName('studioConstructionDialog')
@@ -129,6 +167,15 @@ contains
         case(extrude_operation)
             call add_vector(editor%dialog,form,3,length_caption('Displacement',display_unit), &
                 'Vector',editor%vector,['0','0','1'])
+            call add_axis_choices(editor,form,4)
+            editor%distance=QLineEdit(parent=editor%dialog)
+            call editor%distance%setText('1')
+            call form%addWidget(QLabel(length_caption('Signed distance',display_unit)),5,0)
+            call form%addWidget(editor%distance,5,1)
+            editor%assembly=QComboBox(editor%dialog)
+            call editor%assembly%setAccessibleName('Add to assembly')
+            call form%addWidget(QLabel('Result'),6,0)
+            call form%addWidget(editor%assembly,6,1)
         case(revolve_operation)
             call add_vector(editor%dialog,form,3,length_caption('Axis point',display_unit), &
                 'Axis',editor%axis_point,['0','0','0'])
@@ -140,22 +187,55 @@ contains
             call editor%angle%setText('90')
             call form%addWidget(QLabel('Angle (°)',editor%dialog),5,0)
             call form%addWidget(editor%angle,5,1)
+            call add_axis_choices(editor,form,6)
         case(sweep_operation)
             editor%spine=QComboBox(editor%dialog)
             call editor%spine%setObjectName('studioConstructionSpine')
             call editor%spine%setProperty('accessibleName','Sweep path curve')
             call editor%spine%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-            call fill_patch_picker(editor%spine,1,0,editor%spine_ids,editor%first_variant,editor%catalog)
+            call fill_patch_picker(editor,editor%spine,1,0,editor%spine_ids,editor%paths)
             if(active_kind==1.and.size(editor%spine_ids)>1)then
-                if(editor%spine_ids(1)==active_variant)call editor%spine%setCurrentIndex(1)
+                if(editor%paths(1)%id==active_variant)call editor%spine%setCurrentIndex(1)
             end if
+            do i=1,editor%selection%count()
+                if(i==preferred_source)cycle
+                if(is_axis_point(editor,editor%selection%items(i)))cycle
+                id=find_source(editor%paths,editor%selection%items(i))
+                if(id==0)cycle
+                call editor%spine%setCurrentIndex(id-1)
+                exit
+            end do
             call form%addWidget(QLabel('Path',editor%dialog),3,0)
             call form%addWidget(editor%spine,3,1)
+            editor%custom_attachment=QCheckBox(length_caption('Set attachment point',display_unit),editor%dialog)
+            call add_vector(editor%dialog,form,4,length_caption('Attachment',display_unit),'Attach',editor%attachment,['0','0','0'],editor%custom_attachment)
+            editor%follow=QCheckBox('Follow path orientation',editor%dialog)
+            call form%addWidget(editor%follow,5,1)
+            editor%tolerance=QLineEdit(parent=editor%dialog)
+            call editor%tolerance%setText('0.01')
+            call form%addWidget(QLabel(length_caption('Tolerance',display_unit)),6,0)
+            call form%addWidget(editor%tolerance,6,1)
+            editor%custom_reference=QCheckBox('Set frame reference',editor%dialog)
+            call add_vector(editor%dialog,form,7,'Frame reference','Frame',editor%reference,['0','0','1'],editor%custom_reference)
+        case(loft_operation)
+            editor%matched=QCheckBox('Match section degrees and knots',editor%dialog)
+            call editor%matched%setChecked(.true.)
+            call form%addWidget(editor%matched,5,1)
+            editor%orientation=QComboBox(editor%dialog)
+            call editor%orientation%setObjectName('studioConstructionOrientation')
+            call form%addWidget(QLabel('Section axes'),6,0)
+            call form%addWidget(editor%orientation,6,1)
         case default
             continue
         end select
         call body%addLayout(form)
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
+        if(present(preview))then
+            editor%preview=buttons%addButton('Preview',QDialogButtonBox_ActionRole)
+            call editor%preview%setObjectName('studioConstructionPreview')
+            call set_status_hint(editor%preview,'Preview this construction in the viewport before applying it')
+            call editor%preview%clicked%connect(on_preview,editor)
+        end if
         editor%apply=buttons%addButton(title,QDialogButtonBox_AcceptRole)
         call editor%apply%setIcon(line_icon(76+operation))
         call editor%apply%setIconSize(17,17)
@@ -165,16 +245,36 @@ contains
         call body%addWidget(buttons)
 
         call load_profile_kind(editor,start_kind,merge(active_variant,0,active_kind==start_kind))
-        if(operation==loft_operation.and.active_kind==start_kind)then
-            if(single_patch_available(start_kind,active_variant,editor%catalog))then
-                editor%section_ids=[active_variant]
-                call refresh_sections(editor,0)
+        do i=1,editor%selection%count()
+            id=find_source(editor%sources,editor%selection%items(i))
+            if(id<1)cycle
+            if(i==preferred_source)call editor%source%setCurrentIndex(id-1)
+            if(operation==loft_operation)then
+                if(.not.any(editor%section_ids==id))editor%section_ids=[editor%section_ids,id]
             end if
+        end do
+        if(operation==loft_operation)then
+            if(size(editor%section_ids)==0.and.active_kind==start_kind)then
+                id=find_source(editor%sources,selection_target_t(selection_patch,active_variant,active_kind))
+                if(id>0)editor%section_ids=[id]
+            end if
+            call refresh_sections(editor,0)
         end if
+        if(operation==extrude_operation.or.operation==revolve_operation)then
+            call connect_notification(editor%axis_mode%currentIndexChanged,update_fields,editor)
+            call connect_notification(editor%source%currentIndexChanged,update_fields,editor)
+        else if(operation==sweep_operation)then
+            call connect_notification(editor%follow%toggled,update_fields,editor)
+            call connect_notification(editor%custom_attachment%toggled,update_fields,editor)
+            call connect_notification(editor%custom_reference%toggled,update_fields,editor)
+        end if
+        call update_fields(editor)
         call group%idClicked%connect(on_kind_changed,editor)
         if(operation==loft_operation)then
             call connect_notification(editor%source%currentIndexChanged,on_picker_changed,editor)
             call connect_notification(editor%sections%currentRowChanged,on_picker_changed,editor)
+            call connect_notification(editor%matched%toggled,on_picker_changed,editor)
+            call editor%orientation%currentIndexChanged%connect(on_orientation_changed,editor)
             call editor%add_section%clicked%connect(on_add_section,editor)
             call editor%remove_section%clicked%connect(on_remove_section,editor)
             call editor%up%clicked%connect(on_move_up,editor)
@@ -194,16 +294,23 @@ contains
         end if
         call buttons%accepted%connect(on_create,editor)
         call buttons%rejected%connect(on_cancel,editor)
-        if(editor%dialog%exec()==QDialog_Accepted)kind=editor%created_kind
+        if(editor%dialog%exec()==QDialog_Accepted)then
+            if(allocated(editor%draft).and.present(preview))then
+                call move_alloc(editor%draft,preview)
+            else
+                kind=editor%created_kind
+            end if
+        end if
         call editor%dialog%delete()
     end function create_studio_construction
 
-    subroutine add_vector(parent,form,row,caption,prefix,fields,defaults)
+    subroutine add_vector(parent,form,row,caption,prefix,fields,defaults,toggle)
         class(QWidget),intent(in) :: parent
         type(QGridLayout),intent(inout) :: form
         integer,intent(in) :: row
         character(*),intent(in) :: caption,prefix,defaults(3)
         type(QLineEdit),intent(out) :: fields(3)
+        type(QCheckBox),intent(in),optional :: toggle
         type(QHBoxLayout) :: values
         type(QLabel) :: axis_label
         integer :: i
@@ -222,7 +329,11 @@ contains
             call fields(i)%setText(defaults(i))
             call values%addWidget(fields(i),1)
         end do
-        call form%addWidget(QLabel(caption,parent),row,0)
+        if(present(toggle))then
+            call form%addWidget(toggle,row,0)
+        else
+            call form%addWidget(QLabel(caption,parent),row,0)
+        end if
         call form%addLayout(values,row,1)
     end subroutine add_vector
 
@@ -285,21 +396,201 @@ contains
         call form%addLayout(degree_row,4,1)
     end subroutine add_loft_fields
 
-    subroutine fill_patch_picker(picker,kind,preferred,ids,first_variant,catalog)
-        type(QComboBox),intent(inout) :: picker
-        integer,intent(in) :: kind,preferred,first_variant
-        integer,allocatable,intent(out) :: ids(:)
-        type(studio_patch_catalog), intent(in), optional :: catalog
-        integer :: i,n
-
-        n=single_patch_count(kind,catalog)
-        ids=pack([(i,i=first_variant,n)],[(single_patch_available(kind,i,catalog),i=first_variant,n)])
-        call picker%clear()
-        do i=1,size(ids)
-            call picker%addItem(single_patch_name(kind,ids(i),catalog))
+    integer function find_source(options,target) result(id)
+        type(selection_target_t),intent(in) :: options(:),target
+        integer :: i
+        id=0
+        do i=1,size(options)
+            associate(t=>options(i))
+                if(t%rank/=target%rank.or.t%id/=target%id.or.t%feature/=target%feature.or.t%item/=target%item)cycle
+            end associate
+            id=i
+            return
         end do
-        if(size(ids)>0)call picker%setCurrentIndex(max(0,findloc(ids,preferred,dim=1)-1))
-    end subroutine fill_patch_picker
+    end function
+
+    function construction_target_label(catalog,target) result(text)
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(selection_target_t),intent(in) :: target
+        character(:),allocatable :: text
+        text=single_patch_name(target%rank,target%id,catalog)
+        select case(target%feature)
+        case(pick_face)
+            text=text//' · Face '//integer_text(target%item)
+        case(pick_edge)
+            text=text//' · Edge '//integer_text(target%item)
+        case(pick_vertex)
+            text=text//' · Vertex '//integer_text(target%item)
+        case default
+            return
+        end select
+    end function
+
+    function construction_choices(catalog,selection,first,rank) result(options)
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(selection_set_t),intent(in) :: selection
+        integer,intent(in) :: first,rank
+        type(selection_target_t),allocatable :: options(:)
+        logical,allocatable :: listed(:)
+        integer :: i,n,used
+        n=single_patch_count(rank,catalog)
+        allocate(listed(n),source=.false.)
+        allocate(options(n+selection%count()))
+        used=0
+        do i=1,selection%count()
+            associate(t=>selection%items(i))
+                if(profile_dimension(t)/=rank.or.t%id<first)cycle
+                if(.not.single_patch_available(t%rank,t%id,catalog))cycle
+                if(t%feature==0)listed(t%id)=.true.
+                used=used+1
+                options(used)=t
+            end associate
+        end do
+        do i=first,n
+            if(listed(i).or..not.single_patch_available(rank,i,catalog))cycle
+            used=used+1
+            options(used)=selection_target_t(selection_patch,i,rank)
+        end do
+        options=options(:used)
+    end function
+
+    subroutine fill_patch_picker(editor,picker,kind,preferred,ids,options)
+        type(construction_editor),intent(in) :: editor
+        type(QComboBox),intent(inout) :: picker
+        integer,intent(in) :: kind,preferred
+        integer,allocatable,intent(out) :: ids(:)
+        type(selection_target_t),allocatable,intent(out) :: options(:)
+        integer :: i
+        options=construction_choices(editor%catalog,editor%selection,editor%first_variant,kind)
+        ids=[(i,i=1,size(options))]
+        call picker%clear()
+        do i=1,size(options)
+            call picker%addItem(construction_target_label(editor%catalog,options(i)))
+        end do
+        i=find_source(options,selection_target_t(selection_patch,preferred,kind))
+        if(size(options)>0)call picker%setCurrentIndex(max(0,i-1))
+    end subroutine
+
+    logical function is_axis_point(editor,target) result(point)
+        type(construction_editor),intent(in) :: editor
+        type(selection_target_t),intent(in) :: target
+        type(patch_inspection) :: data
+
+        point=target%category==selection_patch.and.target%feature==pick_vertex
+        if(point.or.target%category/=selection_patch.or.target%rank/=1.or.target%feature/=0)return
+        if(.not.associated(editor%catalog))return
+        call read_patch_inspection(1,target%id,editor%catalog,data,0,0,0,0)
+        point=data%valid.and.data%control_count==1
+    end function is_axis_point
+
+    subroutine add_axis_choices(editor,form,row)
+        type(construction_editor),intent(inout) :: editor
+        type(QGridLayout),intent(inout) :: form
+        integer,intent(in) :: row
+        integer :: i,n,used
+        logical,allocatable :: points(:)
+        editor%axis_mode=QComboBox(editor%dialog)
+        call editor%axis_mode%setObjectName('studioConstructionAxisMode')
+        call editor%axis_mode%addItem('XYZ vector')
+        if(editor%operation==extrude_operation)call editor%axis_mode%addItem('Planar face normal')
+        n=editor%selection%count()
+        allocate(editor%axis_refs(n),points(n))
+        do i=1,n
+            points(i)=is_axis_point(editor,editor%selection%items(i))
+        end do
+        used=0
+        editor%has_point_pair=count(points)==2
+        if(editor%has_point_pair)then
+            editor%axis_refs(:2)=pack(editor%selection%items,points)
+            call editor%axis_mode%addItem('Two points · '//construction_target_label(editor%catalog,editor%axis_refs(1))//' → '//construction_target_label(editor%catalog,editor%axis_refs(2)))
+            used=2
+        end if
+        do i=1,n
+            associate(t=>editor%selection%items(i))
+                if(points(i).or.profile_dimension(t)/=1)cycle
+                used=used+1
+                editor%axis_refs(used)=t
+                call editor%axis_mode%addItem(construction_target_label(editor%catalog,t))
+            end associate
+        end do
+        editor%axis_refs=editor%axis_refs(:used)
+        call form%addWidget(QLabel('Direction',editor%dialog),row,0)
+        call form%addWidget(editor%axis_mode,row,1)
+    end subroutine
+
+    subroutine update_fields(data)
+        class(*),intent(inout),optional :: data
+        integer :: i,id,previous,group
+        select type(editor=>data)
+        type is(construction_editor)
+            if(editor%updating)return
+            select case(editor%operation)
+            case(sweep_operation)
+                call editor%custom_reference%setEnabled(editor%follow%isChecked())
+                do i=1,3
+                    call editor%reference(i)%setEnabled(editor%follow%isChecked().and.editor%custom_reference%isChecked())
+                    call editor%attachment(i)%setEnabled(editor%custom_attachment%isChecked())
+                end do
+                call editor%tolerance%setEnabled(editor%follow%isChecked())
+            case(extrude_operation,revolve_operation)
+                do i=1,3
+                    call editor%vector(i)%setEnabled(editor%axis_mode%currentIndex()==0)
+                    if(editor%operation==revolve_operation)call editor%axis_point(i)%setEnabled(editor%axis_mode%currentIndex()==0)
+                end do
+                if(editor%operation/=extrude_operation)return
+                call editor%distance%setEnabled(editor%axis_mode%currentIndex()>0)
+                previous=0
+                i=editor%assembly%currentIndex()+1
+                if(allocated(editor%assembly_ids))then
+                    if(i>=1.and.i<=size(editor%assembly_ids))previous=editor%assembly_ids(i)
+                end if
+                call editor%assembly%clear()
+                call editor%assembly%addItem('New volume or surface')
+                editor%assembly_ids=[0]
+                id=picked_id(editor%source,editor%source_ids)
+                if(associated(editor%document).and.id>0)then
+                    associate(t=>editor%sources(id))
+                        if(t%rank==3.and.t%feature==pick_face)then
+                            do group=1,count_multipatches(editor%document%multipatches)
+                                if(.not.multipatch_contains(editor%document%multipatches,group,3,t%id))cycle
+                                call editor%assembly%addItem('Extend '//editor%document%multipatches%groups(group)%definition%name)
+                                editor%assembly_ids=[editor%assembly_ids,group]
+                            end do
+                        end if
+                    end associate
+                end if
+                call editor%assembly%setCurrentIndex(max(0,findloc(editor%assembly_ids,previous,dim=1)-1))
+                call editor%assembly%setEnabled(size(editor%assembly_ids)>1)
+            case default
+                return
+            end select
+        end select
+    end subroutine update_fields
+
+    subroutine selected_axis(editor,profile,origin,direction,error)
+        type(construction_editor),intent(in) :: editor
+        integer,intent(in) :: profile
+        real(rk),intent(out) :: origin(3),direction(3)
+        character(:),allocatable,intent(out) :: error
+        integer :: index
+        index=editor%axis_mode%currentIndex()
+        origin=0.0_rk
+        if(editor%operation==extrude_operation)then
+            if(index==1)then
+                call construction_normal(editor%sources(profile),direction,error,editor%catalog)
+                return
+            end if
+            index=index-1
+        end if
+        if(editor%has_point_pair)then
+            if(index==1)then
+                call construction_axis(editor%axis_refs(:2),origin,direction,error,editor%catalog)
+                return
+            end if
+            index=index+1
+        end if
+        call construction_axis(editor%axis_refs(index:index),origin,direction,error,editor%catalog)
+    end subroutine selected_axis
 
     integer function picked_id(picker,ids) result(id)
         type(QComboBox),intent(in) :: picker
@@ -314,13 +605,14 @@ contains
     subroutine load_profile_kind(editor,kind,preferred)
         type(construction_editor),intent(inout) :: editor
         integer,intent(in) :: kind,preferred
+        integer :: i
         logical :: has_profile,has_path
 
         if(kind==editor%profile_kind)return
         editor%profile_kind=kind
         editor%updating=.true.
         call editor%kinds(kind)%setChecked(.true.)
-        call fill_patch_picker(editor%source,kind,preferred,editor%source_ids,editor%first_variant,editor%catalog)
+        call fill_patch_picker(editor,editor%source,kind,preferred,editor%source_ids,editor%sources)
         call publish_window_status(editor%dialog,'',blocking=.true.)
         if(kind==1)then
             call editor%result_label%setText('Surface result')
@@ -329,12 +621,23 @@ contains
         end if
         select case(editor%operation)
         case(loft_operation)
+            editor%orientation_by_source=editor%source_ids*0
+            call editor%orientation%clear()
+            if(kind==1)then
+                call editor%orientation%addItem('Forward')
+                call editor%orientation%addItem('Reverse')
+            else
+                do i=1,size(map_labels)
+                    call editor%orientation%addItem(trim(map_labels(i)))
+                end do
+            end if
             editor%section_ids=[integer::]
             call refresh_sections(editor,-1)
         case(sweep_operation)
             has_profile=size(editor%source_ids)>0
             has_path=size(editor%spine_ids)>0
             call editor%apply%setEnabled(has_profile.and.has_path)
+            if(.not.editor%preview%isNull())call editor%preview%setEnabled(has_profile.and.has_path)
             if(.not.has_profile.and..not.has_path)then
                 call show_error(editor,'Add a profile and a curve to use as the sweep path.')
             else if(.not.has_path)then
@@ -344,22 +647,23 @@ contains
             end if
         case default
             call editor%apply%setEnabled(size(editor%source_ids)>0)
+            if(.not.editor%preview%isNull())call editor%preview%setEnabled(size(editor%source_ids)>0)
             if(size(editor%source_ids)==0)call show_error(editor,'Add a profile of the selected type or choose another input type.')
         end select
         editor%updating=.false.
+        call update_fields(editor)
     end subroutine load_profile_kind
 
     subroutine refresh_sections(editor,row)
         type(construction_editor),intent(inout) :: editor
         integer,intent(in) :: row
-        integer :: i,kind
+        integer :: i
         character(len=12) :: number
 
-        kind=editor%profile_kind
         call editor%sections%clear()
         do i=1,size(editor%section_ids)
             write(number,'(i0)')i
-            call editor%sections%addItem(trim(number)//'  '//single_patch_name(kind,editor%section_ids(i),editor%catalog))
+            call editor%sections%addItem(trim(number)//'  '//construction_target_label(editor%catalog,editor%sources(editor%section_ids(i))))
         end do
         call editor%sections%setCurrentRow(row)
         call editor%degree%setRange(0,max(0,size(editor%section_ids)-1))
@@ -378,6 +682,9 @@ contains
         call editor%up%setEnabled(row>0.and.row<n)
         call editor%down%setEnabled(row>=0.and.row<n-1)
         call editor%apply%setEnabled(n>=2)
+        if(.not.editor%preview%isNull())call editor%preview%setEnabled(n>=2)
+        call editor%orientation%setEnabled(row>=0.and.row<n.and.editor%matched%isChecked())
+        if(row>=0.and.row<n)call editor%orientation%setCurrentIndex(editor%orientation_by_source(editor%section_ids(row+1)))
     end subroutine update_section_tools
 
     function next_name(prefix,catalog) result(name)
@@ -420,6 +727,18 @@ contains
             if(.not.editor%updating)call update_section_tools(editor)
         end select
     end subroutine on_picker_changed
+
+    subroutine on_orientation_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        integer :: row
+        select type(editor=>data)
+        type is(construction_editor)
+            if(editor%updating.or.index<0)return
+            row=editor%sections%currentRow()+1
+            if(row>0.and.row<=size(editor%section_ids))editor%orientation_by_source(editor%section_ids(row))=index
+        end select
+    end subroutine
 
     subroutine on_add_section(data)
         class(*),intent(inout),optional :: data
@@ -512,58 +831,132 @@ contains
         end select
     end subroutine input_changed
 
+    subroutine on_preview(data)
+        class(*),intent(inout),optional :: data
+        select type(editor=>data)
+        type is(construction_editor)
+            if(.not.editor%apply%isEnabled())return
+            editor%previewing=.true.
+            call on_create(editor)
+            editor%previewing=.false.
+        end select
+    end subroutine
+
     subroutine on_create(data)
         class(*),intent(inout),optional :: data
+        type(studio_native_patch),allocatable :: candidate
+        type(multipatch_join) :: new_join
         character(:),allocatable :: error,name
-        integer :: kind,profile,spine,degree
-        real(rk) :: vector(3),point(3),angle
+        integer :: profile,spine,degree,group,created
+        real(rk) :: vector(3),point(3),angle,length
+        real(rk),allocatable :: attachment(:),reference(:),tolerance
+        integer,allocatable :: loft_degree,orientations(:,:)
+        integer :: section
 
         select type(editor=>data)
         type is(construction_editor)
             call publish_window_status(editor%dialog,'',blocking=.true.)
+            group=0
+            if(editor%previewing)allocate(candidate)
             name=editor%name%text()
-            kind=editor%profile_kind
             profile=picked_id(editor%source,editor%source_ids)
+            error=''
             select case(editor%operation)
-            case(extrude_operation)
-                if(.not.read_vector(editor%decimal,editor%vector,'displacement',vector,error))then
-                    call show_error(editor,error)
-                    return
+            case(extrude_operation,revolve_operation)
+                point=0.0_rk
+                angle=0.0_rk
+                if(editor%axis_mode%currentIndex()==0)then
+                    if(.not.read_vector(editor%decimal,editor%vector,'vector',vector,error))then
+                        call show_error(editor,error)
+                        return
+                    end if
+                    if(editor%operation==revolve_operation)then
+                        if(.not.read_vector(editor%decimal,editor%axis_point,'axis point',point,error))then
+                            call show_error(editor,error)
+                            return
+                        end if
+                        point=model_length(point,editor%model_unit,editor%display_unit)
+                    else
+                        vector=model_length(vector,editor%model_unit,editor%display_unit)
+                    end if
+                else
+                    call selected_axis(editor,profile,point,vector,error)
+                    if(len(error)>0)then
+                        call show_error(editor,error)
+                        return
+                    end if
+                    if(editor%operation==extrude_operation)then
+                        if(.not.parse_parameter_number(editor%decimal,editor%distance%text(),length))then
+                            call show_error(editor,'Enter a finite signed distance.')
+                            return
+                        end if
+                        vector=vector*model_length(length,editor%model_unit,editor%display_unit)
+                    end if
                 end if
-                vector=model_length(vector,editor%model_unit,editor%display_unit)
-                call publish_construction(editor%operation,kind,[profile],name,editor%created_kind,error,vector=vector,catalog=editor%catalog)
-            case(revolve_operation)
-                if(.not.read_vector(editor%decimal,editor%axis_point,'axis point',point,error))then
-                    call show_error(editor,error)
-                    return
-                end if
-                if(.not.read_vector(editor%decimal,editor%vector,'axis direction',vector,error))then
-                    call show_error(editor,error)
-                    return
-                end if
-                if(.not.parse_parameter_number(editor%decimal,editor%angle%text(),angle))then
+                group=0
+                if(editor%operation==extrude_operation)then
+                    group=editor%assembly_ids(editor%assembly%currentIndex()+1)
+                else if(.not.parse_parameter_number(editor%decimal,editor%angle%text(),angle))then
                     call show_error(editor,'Enter a finite revolution angle in degrees.')
-                    call editor%angle%setFocus()
                     return
                 end if
-                point=model_length(point,editor%model_unit,editor%display_unit)
-                call publish_construction(editor%operation,kind,[profile],name,editor%created_kind,error, &
-                    vector=vector,axis_point=point,angle_degrees=angle,catalog=editor%catalog)
+                if(group>0)then
+                    associate(t=>editor%sources(profile),d=>editor%document)
+                        call extend_assembly_face(d%multipatches,group,t%id,t%item,vector,name,created,error,d%patches,d%meshes,candidate,new_join)
+                    end associate
+                    if(created>0)editor%created_kind=3
+                else
+                    call publish_selected_construction(editor%operation,editor%sources(profile:profile),name,editor%created_kind,error, &
+                        vector=vector,axis_point=point,angle_degrees=angle,catalog=editor%catalog,candidate=candidate)
+                end if
             case(sweep_operation)
                 spine=picked_id(editor%spine,editor%spine_ids)
-                call publish_construction(editor%operation,kind,[profile],name,editor%created_kind,error,spine=spine,catalog=editor%catalog)
+                if(editor%custom_attachment%isChecked())then
+                    if(.not.read_vector(editor%decimal,editor%attachment,'attachment',point,error))then
+                        call show_error(editor,error)
+                        return
+                    end if
+                    attachment=model_length(point,editor%model_unit,editor%display_unit)
+                end if
+                if(editor%follow%isChecked())then
+                    if(.not.parse_parameter_number(editor%decimal,editor%tolerance%text(),length))then
+                        call show_error(editor,'Enter a positive follow-path tolerance.')
+                        return
+                    end if
+                    tolerance=model_length(length,editor%model_unit,editor%display_unit)
+                    if(editor%custom_reference%isChecked())then
+                        if(.not.read_vector(editor%decimal,editor%reference,'frame reference',vector,error))then
+                            call show_error(editor,error)
+                            return
+                        end if
+                        reference=vector
+                    end if
+                end if
+                call publish_selected_construction(editor%operation,editor%sources(profile:profile),name,editor%created_kind,error, &
+                    spine=editor%paths(spine),catalog=editor%catalog,attachment=attachment,follow_tolerance=tolerance,reference=reference,candidate=candidate)
             case(loft_operation)
                 degree=editor%degree%value()
-                if(degree>0)then
-                    call publish_construction(editor%operation,kind,editor%section_ids,name,editor%created_kind,error,degree=degree,catalog=editor%catalog)
-                else
-                    call publish_construction(editor%operation,kind,editor%section_ids,name,editor%created_kind,error,catalog=editor%catalog)
+                if(degree>0)loft_degree=degree
+                if(editor%matched%isChecked().and.any(editor%orientation_by_source(editor%section_ids)/=0))then
+                    allocate(orientations(editor%profile_kind,size(editor%section_ids)))
+                    do section=1,size(editor%section_ids)
+                        orientations(:,section)=axis_maps(:editor%profile_kind,1+editor%orientation_by_source(editor%section_ids(section)))
+                    end do
                 end if
+                call publish_selected_construction(editor%operation,editor%sources(editor%section_ids),name,editor%created_kind,error, &
+                    degree=loft_degree,catalog=editor%catalog,match_sections=editor%matched%isChecked(),orientations=orientations,candidate=candidate)
             case default
                 call show_error(editor,'Unknown construction operation.')
                 return
             end select
-            if(editor%created_kind>0)then
+            if(allocated(candidate).and.len(error)==0)then
+                call prepare_single_draft(editor%draft,candidate,name,group,new_join,error)
+                if(allocated(editor%draft))then
+                    call editor%dialog%accept()
+                    return
+                end if
+            end if
+            if(editor%created_kind>0.and.len(error)==0)then
                 call editor%dialog%accept()
             else
                 call show_error(editor,error)

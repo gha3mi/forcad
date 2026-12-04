@@ -34,19 +34,19 @@ source-dir = "app"
 main = "main.f90"
 
 [features.debug]
-gfortran.linux.flags = "-O0 -g -fcheck=bounds -fbacktrace -ffree-line-length-none"
-gfortran.macos.flags = "-O0 -g -fcheck=bounds -fbacktrace -ffree-line-length-none"
-gfortran.windows.flags = "-O0 -g -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.linux.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.macos.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.windows.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
 
-ifx.linux.flags = "-O0 -g -check bounds -traceback -fp-model precise"
+ifx.linux.flags = "-O0 -g -warn all -check bounds -traceback -fp-model precise"
 ifx.macos.flags = ""
-ifx.windows.flags = "/Od /debug:full /check:bounds /traceback /fp:precise"
+ifx.windows.flags = "/Od /debug:full /warn:all /check:bounds /traceback /fp:precise"
 
-flang.linux.flags = "-O0 -g"
-flang.macos.flags = "-O0 -g"
-flang.windows.flags = "-O0 -g"
+flang.linux.flags = "-O0 -g -pedantic"
+flang.macos.flags = "-O0 -g -pedantic"
+flang.windows.flags = "-O0 -g -pedantic"
 
-nvfortran.linux.flags = "-O0 -g -Kieee"
+nvfortran.linux.flags = "-O0 -g -Minform=warn -Kieee"
 
 windows.build.link = ["advapi32", "bcrypt"]
 

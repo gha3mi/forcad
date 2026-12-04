@@ -74,8 +74,8 @@ contains
             if(kind==0)return
             id=active_patch_id(kind,catalog=s%document%patches)
         end if
-        if(op=='split'.or.op=='reverse')then
-            error='Detach this patch from its multipatch before splitting or reversing it.'
+        if(op=='reverse')then
+            error='Detach this patch from its multipatch before reversing it.'
             if(document_patch_in_assembly(s%document,kind,id))return
         end if
         direction=args%stringValue('axis')

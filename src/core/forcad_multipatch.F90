@@ -128,7 +128,8 @@ module forcad_multipatch
     implicit none
 
     private
-    public multipatch_connection
+    public plan_member_split, rebuild_split_interfaces
+    public multipatch_connection, opposite_side
     public check_constraint_residuals, store_constraint_points, finish_constraint_block, finish_constraint_matrix
     public valid_multipatch, record_connection, resolve_patch_interface, interface_sampling
     public check_new_patch, check_patch_transform, require_patches, sampling_bounds, sample_count
@@ -223,6 +224,168 @@ module forcad_multipatch
     !===============================================================================
 
 contains
+
+    !> Switch between the minimum and maximum of one parametric axis, or return zero for an invalid side.
+    elemental integer function opposite_side(side) result(opposite)
+        integer,intent(in) :: side
+        opposite=0
+        if(side>=1.and.side<=6)opposite=side+merge(1,-1,mod(side,2)==1)
+    end function opposite_side
+
+    !> Propagate a single parametric cut using normalized, oriented face coordinates.
+    pure subroutine plan_member_split(patches,npatch,connections,njoin,rank,member,axis,parameter,dirs,values,upper,err)
+        class(*), optional, intent(in) :: patches(:)
+        type(multipatch_connection), allocatable, intent(in) :: connections(:)
+        integer, intent(in) :: npatch,njoin,rank,member,axis
+        real(rk), intent(in) :: parameter
+        integer, allocatable, intent(out) :: dirs(:),upper(:)
+        real(rk), allocatable, intent(out) :: values(:)
+        type(debug), intent(inout) :: err
+        integer, allocatable :: ptr(:),next(:),links(:),queue(:)
+        real(rk), allocatable :: fraction(:),knot(:)
+        real(rk) :: lo,hi,f
+        integer :: i,j,k,m,d,pa,pb,src,dst,first,last,pos,idx,new_axis,n
+        integer :: mapped(3,2),degrees(3),counts(3)
+        logical :: flipped(2)
+
+        if (.not.err%ok) return
+        if (.not.present(patches).or.member<1.or.member>npatch.or.axis<1.or.axis>rank) then
+            call err%set(code=201,severity=1,category=patch_category(rank),location="split_member", &
+                message="The selected member or split axis does not exist.",suggestion="Select a member and one of its axes.")
+            return
+        end if
+        call patch_basis(patches(member),counts,degrees)
+        knot=patch_axis_knots(patches(member),axis)
+        lo=knot(degrees(axis)+1)
+        hi=knot(counts(axis)+1)
+        if (.not.(parameter>lo.and.parameter<hi)) then
+            call err%set(code=202,severity=1,category=patch_category(rank),location="split_member", &
+                message="The split parameter must be inside the member's active interval.",suggestion="Choose an interior parameter.")
+            return
+        end if
+        allocate(ptr(npatch+1),next(npatch),links(2*njoin),queue(npatch),dirs(npatch),fraction(npatch),values(npatch),upper(npatch))
+        ptr=0
+        do i=1,njoin
+            ptr(connections(i)%patch_a+1)=ptr(connections(i)%patch_a+1)+1
+            ptr(connections(i)%patch_b+1)=ptr(connections(i)%patch_b+1)+1
+        end do
+        ptr(1)=1
+        do i=1,npatch
+            ptr(i+1)=ptr(i)+ptr(i+1)
+        end do
+        next=ptr(:npatch)
+        do i=1,njoin
+            pa=connections(i)%patch_a
+            pb=connections(i)%patch_b
+            links(next(pa))=i
+            next(pa)=next(pa)+1
+            links(next(pb))=-i
+            next(pb)=next(pb)+1
+        end do
+        dirs=0
+        dirs(member)=axis
+        fraction(member)=interval_ratio(lo,parameter,lo,hi)
+        queue(1)=member
+        first=1
+        last=1
+        do while(first<=last)
+            m=queue(first)
+            first=first+1
+            do pos=ptr(m),ptr(m+1)-1
+                idx=links(pos)
+                associate(c=>connections(abs(idx)))
+                    src=merge(1,2,idx>0)
+                    dst=3-src
+                    n=merge(c%patch_b,c%patch_a,idx>0)
+                    call volume_interface_axes(c,mapped(:,1),mapped(:,2),flipped)
+                    do d=1,rank-1
+                        if (mapped(d,src)/=dirs(m)) cycle
+                        new_axis=mapped(d,dst)
+                        f=fraction(m)
+                        if (flipped(d)) f=1.0_rk-f
+                        if (dirs(n)==0) then
+                            dirs(n)=new_axis
+                            fraction(n)=f
+                            last=last+1
+                            queue(last)=n
+                        else if (dirs(n)/=new_axis.or.abs(fraction(n)-f)>16*epsilon(f)) then
+                            call err%set(code=204,severity=1,category=patch_category(rank),location="split_member", &
+                                message="A connection cycle would require several distinct cuts on the same patch.", &
+                                suggestion="Split the assembly into simpler connected regions first.")
+                            return
+                        end if
+                    end do
+                end associate
+            end do
+        end do
+        upper=0
+        values=0.0_rk
+        k=npatch
+        do m=1,npatch
+            j=dirs(m)
+            if (j==0) cycle
+            call patch_basis(patches(m),counts,degrees)
+            knot=patch_axis_knots(patches(m),j)
+            lo=knot(degrees(j)+1)
+            hi=knot(counts(j)+1)
+            values(m)=(1.0_rk-fraction(m))*lo+fraction(m)*hi
+            if (m==member) values(m)=parameter
+            k=k+1
+            upper(m)=k
+        end do
+    end subroutine plan_member_split
+
+    pure subroutine rebuild_split_interfaces(patches,rank,old,nold,dirs,upper,result,nresult,err)
+        class(*), intent(in) :: patches(:)
+        integer, intent(in) :: rank,nold,dirs(:),upper(:)
+        type(multipatch_connection), allocatable, intent(in) :: old(:)
+        type(multipatch_connection), allocatable, intent(out) :: result(:)
+        integer, intent(out) :: nresult
+        type(debug), intent(inout) :: err
+        type(multipatch_connection) :: c
+        integer :: i,d,a,b,map_a(3),map_b(3),npatch
+        logical :: flip(2),halved,flipped
+
+        nresult=0
+        npatch=size(patches)
+        do i=1,nold
+            c=old(i)
+            a=c%patch_a
+            b=c%patch_b
+            call volume_interface_axes(c,map_a,map_b,flip)
+            halved=.false.
+            flipped=.false.
+            do d=1,rank-1
+                if (dirs(a)==map_a(d)) then
+                    halved=.true.
+                    flipped=flip(d)
+                end if
+            end do
+            if (halved.and.(c%has_transition_jet().or.c%has_projective_jet())) then
+                call err%set(code=204,severity=1,category=patch_category(rank),location="split_member", &
+                    message="Splitting an interface with a full Bernstein transition or projective jet requires jet restriction.", &
+                    suggestion="Choose a direction which leaves this interface intact.")
+                return
+            end if
+            if (dirs(a)==map_a(3).and.mod(c%side_a,2)==0) c%patch_a=upper(a)
+            if (dirs(b)==map_b(3).and.mod(c%side_b,2)==0) c%patch_b=upper(b)
+            if (halved.and.flipped) c%patch_b=upper(b)
+            call record_connection(patches,npatch,rank,result,nresult,c,err)
+            if (.not.err%ok) return
+            if (halved) then
+                c%patch_a=upper(a)
+                c%patch_b=merge(b,upper(b),flipped)
+                call record_connection(patches,npatch,rank,result,nresult,c,err)
+                if (.not.err%ok) return
+            end if
+        end do
+        do i=1,size(dirs)
+            if (dirs(i)==0) cycle
+            call c%set(i,2*dirs(i),upper(i),2*dirs(i)-1,0)
+            call record_connection(patches,npatch,rank,result,nresult,c,err)
+            if (.not.err%ok) return
+        end do
+    end subroutine rebuild_split_interfaces
 
     !> Polynomial degree sufficient for the order-r residual along one tangential axis.
     pure elemental integer function jet_row_degree(conn,p_a,p_b,order,axis) result(p)

@@ -164,10 +164,10 @@ Use `real(rk)` for geometry. Choose at most one flag supported by your compiler.
 
 | Task | What you can do |
 | --- | --- |
-| [Build geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Start with primitives, define Bézier, B-spline or NURBS patches from control points, or fit splines to measured data in Fortran. Extrude, revolve, sweep and loft profiles. |
+| [Build geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Start with primitives, define Bézier, B-spline or NURBS patches from control points, or fit splines to measured data in Fortran. Extrude, revolve, sweep or loft sections. Fill a surface from four curves or a volume from six faces. |
 | [Edit and refine patches](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Move control points, adjust weights, insert or remove knots, and raise or lower the degree. Split a patch or extract a face, section or parameter range. |
-| [Transform and deform](https://gha3mi.github.io/forcad/page/how-to/free-form-deformation.html) | Move, rotate or scale geometry. Bend a patch or a whole assembly with an editable NURBS control lattice. |
-| [Connect patches](https://gha3mi.github.io/forcad/page/explanation/multipatch.html) | Join curve ends, surface edges or volume faces. Check interface continuity and preserve tangent continuity when editing shared controls. |
+| [Transform and deform](https://gha3mi.github.io/forcad/page/how-to/free-form-deformation.html) | Move, rotate, scale or mirror geometry. Repeat patches and assemblies in linear or circular patterns. Bend a patch or a whole assembly with an editable NURBS control lattice. |
+| [Connect patches](https://gha3mi.github.io/forcad/page/explanation/multipatch.html) | Join curve ends, surface edges or volume faces. Propagate splits across connected patches, extend a free volume face and preserve tangent continuity when editing shared controls. |
 | [Generate structured meshes](https://gha3mi.github.io/forcad/page/how-to/mesh-a-multipatch.html) | Generate line, quadrilateral and hexahedral cells by count or target size. Match nodes across joined volume faces and inspect interior cells in Studio. |
 | [Inspect and measure](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Explore parameter domains and basis plots, find closest points, and measure curve length, surface area or solid volume. |
 | [Isogeometric analysis](https://gha3mi.github.io/forcad/page/iga/index.html) | Use basis values, physical gradients and quadrature weights to assemble systems in Fortran with shared degrees of freedom across patches. |

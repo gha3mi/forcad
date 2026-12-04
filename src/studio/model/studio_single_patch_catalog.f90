@@ -67,23 +67,33 @@ contains
     end procedure studio_patch_is_staged
 
     module procedure install_studio_patch_catalog
-        type(studio_patch_catalog), pointer :: owner
         integer :: kind,variant
 
-        owner=>edit_catalog(catalog)
-        ! A pending edit must not match a template in a different document.
-        owner%template_revision=next_patch_revision()
-        do kind=1,3
-            call move_alloc(staged%catalogs(kind)%entries,owner%catalogs(kind)%entries)
-            if(.not.allocated(owner%catalogs(kind)%entries))cycle
-            do variant=1,size(owner%catalogs(kind)%entries)
-                if(owner%catalogs(kind)%entries(variant)%removed)cycle
-                call advance_patch_revision(owner%catalogs(kind)%entries(variant))
+        if(present(catalog))then
+            call install(catalog)
+        else
+            call install(default_catalog)
+        end if
+
+    contains
+
+        subroutine install(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            ! A pending edit must not match a template in a different document.
+            owner%template_revision=next_patch_revision()
+            do kind=1,3
+                call move_alloc(staged%catalogs(kind)%entries,owner%catalogs(kind)%entries)
+                if(.not.allocated(owner%catalogs(kind)%entries))cycle
+                do variant=1,size(owner%catalogs(kind)%entries)
+                    if(owner%catalogs(kind)%entries(variant)%removed)cycle
+                    call advance_patch_revision(owner%catalogs(kind)%entries(variant))
+                end do
             end do
-        end do
-        owner%selection=staged%selection
-        call clear_patch_history(owner)
-        owner%undo_floor=revision_clock
+            owner%selection=staged%selection
+            call clear_patch_history(owner)
+            owner%undo_floor=revision_clock
+        end subroutine install
     end procedure install_studio_patch_catalog
 
     module procedure studio_patch_resolution
@@ -106,11 +116,12 @@ contains
     end function catalog_patch_resolution
 
     module procedure set_active_patch
-        type(studio_patch_catalog), pointer :: owner
 
-        owner=>edit_catalog(catalog)
-        if (.not.owner%patch_available(kind,patch_id)) return
-        owner%selection(kind)=patch_id
+        if(present(catalog))then
+            if (catalog%patch_available(kind,patch_id)) catalog%selection(kind)=patch_id
+        else
+            if (default_catalog%patch_available(kind,patch_id)) default_catalog%selection(kind)=patch_id
+        end if
     end procedure set_active_patch
 
     module procedure active_patch_id
@@ -216,7 +227,6 @@ contains
     end procedure catalog_patch_name
 
     module procedure rename_single_patch
-        type(studio_patch_catalog), pointer :: owner
         character(:), allocatable :: proposed
         type(patch_entry) :: previous
         integer :: rank,index
@@ -225,42 +235,63 @@ contains
         error='Enter a patch name.'
         if(len(proposed)==0)return
         error='The patch is no longer available.'
-        owner=>edit_catalog(catalog)
-        if(.not.read_catalog_patch(kind,variant,previous,owner))return
-        if(proposed==previous%name)then
-            error=''
-            return
+        if(present(catalog))then
+            call rename(catalog)
+        else
+            call rename(default_catalog)
         end if
-        do rank=1,size(owner%catalogs)
-            do index=1,owner%patch_count(rank)
-                if(rank==kind.and.index==variant)cycle
-                if(owner%patch_name(rank,index)/=proposed)cycle
-                error='A patch already uses this name.'
+
+    contains
+
+        subroutine rename(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            if(.not.read_catalog_patch(kind,variant,previous,owner))return
+            if(proposed==previous%name)then
+                error=''
                 return
+            end if
+            do rank=1,size(owner%catalogs)
+                do index=1,owner%patch_count(rank)
+                    if(rank==kind.and.index==variant)cycle
+                    if(owner%patch_name(rank,index)/=proposed)cycle
+                    error='A patch already uses this name.'
+                    return
+                end do
             end do
-        end do
-        call store_patch_template(previous,owner)
-        call record_undo(patch_edit(kind=kind,operation='rename'),owner,error,previous)
-        if(len(error)>0)return
-        owner%catalogs(kind)%entries(variant)%name=proposed
-        error=''
+            call store_patch_template(previous,owner)
+            call record_undo(patch_edit(kind=kind,operation='rename'),owner,error,previous)
+            if(len(error)>0)return
+            owner%catalogs(kind)%entries(variant)%name=proposed
+            error=''
+        end subroutine rename
     end procedure rename_single_patch
 
     module procedure remove_single_patch
-        type(studio_patch_catalog), pointer :: owner
         type(patch_entry) :: previous
 
         error='Built-in templates remain in the project.'
         if(variant<=builtin_samples)return
         error='The patch is no longer available.'
-        owner=>edit_catalog(catalog)
-        if(.not.read_catalog_patch(kind,variant,previous,owner))return
-        call record_undo(patch_edit(kind=kind,operation='patch removal'),owner,error,previous)
-        if(len(error)>0)return
-        ! Keep patch IDs stable for scene entries, multipatches and earlier edits.
-        owner%catalogs(kind)%entries(variant)=patch_entry(patch_id=variant,removed=.true.)
-        if(owner%selection(kind)==variant)owner%selection(kind)=builtin_samples
-        error=''
+        if(present(catalog))then
+            call remove(catalog)
+        else
+            call remove(default_catalog)
+        end if
+
+    contains
+
+        subroutine remove(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            if(.not.read_catalog_patch(kind,variant,previous,owner))return
+            call record_undo(patch_edit(kind=kind,operation='patch removal'),owner,error,previous)
+            if(len(error)>0)return
+            ! Keep patch IDs stable for scene entries, multipatches and earlier edits.
+            owner%catalogs(kind)%entries(variant)=patch_entry(patch_id=variant,removed=.true.)
+            if(owner%selection(kind)==variant)owner%selection(kind)=builtin_samples
+            error=''
+        end subroutine remove
     end procedure remove_single_patch
 
     module procedure remove_single_patches
@@ -292,7 +323,6 @@ contains
     end procedure remove_single_patches
 
     module procedure add_single_patch
-        type(studio_patch_catalog), pointer :: owner
         type(patch_entry) :: candidate
         character(:), allocatable :: patch_name
         integer :: rank,index,new_variant
@@ -302,107 +332,152 @@ contains
         patch_name=trim(adjustl(name))
         error='Enter a patch name.'
         if (len(patch_name)==0) return
-        owner=>edit_catalog(catalog)
-        error='Choose a valid source patch.'
-        if (.not.owner%patch_available(kind,source_variant)) return
-        do rank=1,size(owner%catalogs)
-            do index=1,owner%patch_count(rank)
-                if (owner%patch_name(rank,index)/=patch_name) cycle
-                error='A patch already uses this name.'
-                return
-            end do
-        end do
-        error='ForCAD could not load the source patch.'
-        if (.not.read_catalog_patch(kind,source_variant,candidate,owner)) return
-        if(present(offset))then
-            error='Enter finite lengths for the X, Y and Z placement offsets.'
-            if(.not.all(ieee_is_finite(offset)))return
-            translation=real(offset,rk)
-            if(.not.all(ieee_is_finite(translation)))return
-            if(any(translation/=0.0_rk))then
-                call translate_patch(candidate%geometry,translation)
-            end if
+        if(present(catalog))then
+            call add(catalog)
+        else
+            call add(default_catalog)
         end if
-        new_variant=owner%patch_count(kind)+1
-        candidate%patch_id=new_variant
-        candidate%name=patch_name
-        error='ForCAD could not sample the new patch.'
-        if (.not.can_sample_patch(candidate)) return
 
-        call record_undo(patch_edit(kind=kind,created_patch_id=new_variant, &
-            previous_selection=owner%selection(kind),operation='patch creation'),owner,error)
-        if(len(error)>0)return
-        call advance_patch_revision(candidate)
-        call grow_patch_catalog(owner%catalogs(kind),new_variant)
-        call move_patch_entry(candidate,owner%catalogs(kind)%entries(new_variant))
-        owner%selection(kind)=new_variant
-        variant=new_variant
-        error=''
+    contains
+
+        subroutine add(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            error='Choose a valid source patch.'
+            if (.not.owner%patch_available(kind,source_variant)) return
+            do rank=1,size(owner%catalogs)
+                do index=1,owner%patch_count(rank)
+                    if (owner%patch_name(rank,index)/=patch_name) cycle
+                    error='A patch already uses this name.'
+                    return
+                end do
+            end do
+            error='ForCAD could not load the source patch.'
+            if (.not.read_catalog_patch(kind,source_variant,candidate,owner)) return
+            if(present(offset))then
+                error='Enter finite lengths for the X, Y and Z placement offsets.'
+                if(.not.all(ieee_is_finite(offset)))return
+                translation=real(offset,rk)
+                if(.not.all(ieee_is_finite(translation)))return
+                if(any(translation/=0.0_rk))then
+                    call translate_patch(candidate%geometry,translation)
+                end if
+            end if
+            new_variant=owner%patch_count(kind)+1
+            candidate%patch_id=new_variant
+            candidate%name=patch_name
+            error='ForCAD could not sample the new patch.'
+            if (.not.can_sample_patch(candidate)) return
+
+            call record_undo(patch_edit(kind=kind,created_patch_id=new_variant, &
+                previous_selection=owner%selection(kind),operation='patch creation'),owner,error)
+            if(len(error)>0)return
+            call advance_patch_revision(candidate)
+            call grow_patch_catalog(owner%catalogs(kind),new_variant)
+            call move_patch_entry(candidate,owner%catalogs(kind)%entries(new_variant))
+            owner%selection(kind)=new_variant
+            variant=new_variant
+            error=''
+        end subroutine add
     end procedure add_single_patch
 
     module procedure publish_native_patches
         type(patch_entry), allocatable :: batch(:)
-        type(studio_patch_catalog), pointer :: owner
-        type(patch_edit) :: edit
+        type(patch_edit) :: edit,stored
+        integer,allocatable :: targets(:,:)
+        integer :: affected,id
         integer :: i,j,rank,counts(3),selection(3)
         logical :: store_undo
 
         kind=0; variant=0
         error='No native patches were supplied.'
         if(size(geometries)==0.or.size(geometries)/=size(names))return
+        if(present(replace_ids))then
+            error='Replacement targets must match the supplied patches.'
+            if(size(replace_ids)/=size(geometries).or.any(replace_ids<0))return
+            allocate(targets(2,count(replace_ids>0)))
+        end if
+        affected=0
         if(present(resolutions))then
             error='The display sample counts do not match the imported geometry.'
             if(size(resolutions,1)/=3.or.size(resolutions,2)/=size(geometries))return
         end if
-        owner=>edit_catalog(catalog)
-        counts=[(owner%patch_count(i),i=1,3)]
-        selection=owner%selection
-        edit%batch_counts=counts
-        edit%batch_selection=selection
-        allocate(batch(size(geometries)))
-        do i=1,size(geometries)
-            error='Missing native geometry for '//trim(names(i))//'.'
-            if(.not.allocated(geometries(i)%geometry))return
-            rank=native_patch_kind(geometries(i)%geometry)
-            if(rank==0)return
-            counts(rank)=counts(rank)+1
-            selection(rank)=counts(rank)
-            batch(i)%dimension=rank
-            batch(i)%patch_id=counts(rank)
-            batch(i)%name=available_patch_name(trim(names(i)),batch(:i-1),owner)
-            if(present(resolutions))batch(i)%resolution(:rank)=resolutions(:rank,i)
-            call copy_native_patch(geometries(i)%geometry,batch(i)%geometry)
-            error='ForCAD could not validate '//batch(i)%name//'.'
-            if(.not.refresh_patch_metadata(batch(i)))return
-            if(.not.can_sample_patch(batch(i)))return
-        end do
-
-        store_undo=.true.
-        if(present(record))store_undo=record
-        kind=batch(size(batch))%dimension
-        variant=batch(size(batch))%patch_id
-        if(store_undo)then
-            edit%kind=kind
-            edit%operation='geometry import'
-            if(present(operation))edit%operation=operation
-            call record_undo(edit,owner,error)
-            if(len(error)>0)then
-                kind=0
-                variant=0
-                return
-            end if
+        if(present(catalog))then
+            call publish(catalog)
+        else
+            call publish(default_catalog)
         end if
-        do rank=1,3
-            if(counts(rank)==edit%batch_counts(rank))cycle
-            call grow_patch_catalog(owner%catalogs(rank),counts(rank))
-            do j=1,size(batch)
-                if(batch(j)%dimension/=rank)cycle
-                call advance_patch_revision(batch(j))
-                call move_patch_entry(batch(j),owner%catalogs(rank)%entries(batch(j)%patch_id))
+
+    contains
+
+        subroutine publish(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            counts=[(owner%patch_count(i),i=1,3)]
+            selection=owner%selection
+            edit%batch_counts=counts
+            edit%batch_selection=selection
+            allocate(batch(size(geometries)))
+            do i=1,size(geometries)
+                error='Missing native geometry for '//trim(names(i))//'.'
+                if(.not.allocated(geometries(i)%geometry))return
+                rank=native_patch_kind(geometries(i)%geometry)
+                if(rank==0)return
+                id=0
+                if(present(replace_ids))id=replace_ids(i)
+                batch(i)%dimension=rank
+                if(id>0)then
+                    error='Select each existing replacement patch only once.'
+                    if(id>edit%batch_counts(rank))return
+                    if(any(targets(1,:affected)==rank.and.targets(2,:affected)==id))return
+                    affected=affected+1
+                    targets(:,affected)=[rank,id]
+                    batch(i)%name=single_patch_name(rank,id,owner)
+                else
+                    counts(rank)=counts(rank)+1
+                    id=counts(rank)
+                    batch(i)%name=available_patch_name(trim(names(i)),batch(:i-1),owner)
+                end if
+                selection(rank)=id
+                batch(i)%patch_id=id
+                if(present(resolutions))batch(i)%resolution(:rank)=resolutions(:rank,i)
+                call copy_native_patch(geometries(i)%geometry,batch(i)%geometry)
+                error='ForCAD could not validate '//batch(i)%name//'.'
+                if(.not.refresh_patch_metadata(batch(i)))return
+                if(.not.can_sample_patch(batch(i)))return
             end do
-        end do
-        owner%selection=selection
-        error=''
+
+            store_undo=.true.
+            if(present(record))store_undo=record
+            kind=batch(size(batch))%dimension
+            variant=batch(size(batch))%patch_id
+            if(store_undo)then
+                edit%kind=kind
+                edit%operation='geometry import'
+                if(present(operation))edit%operation=operation
+                if(affected>0)then
+                    call prepare_patch_set_undo(edit,owner,targets,stored,error)
+                    if(len(error)==0)call append_patch_undo(owner,stored)
+                else
+                    call record_undo(edit,owner,error)
+                end if
+                if(len(error)>0)then
+                    kind=0
+                    variant=0
+                    return
+                end if
+            end if
+            do rank=1,3
+                if(counts(rank)>edit%batch_counts(rank))call grow_patch_catalog(owner%catalogs(rank),counts(rank))
+                do j=1,size(batch)
+                    if(batch(j)%dimension/=rank)cycle
+                    call advance_patch_revision(batch(j))
+                    call move_patch_entry(batch(j),owner%catalogs(rank)%entries(batch(j)%patch_id))
+                end do
+            end do
+            owner%selection=selection
+            error=''
+        end subroutine publish
     end procedure publish_native_patches
 
     subroutine grow_patch_catalog(group,count)

@@ -26,4 +26,15 @@ end program
 
 Halfway around the path, the upper end is at `(-1, 0, 1)`.
 
+## Follow the tangent
+
+Import `sweep_follow` from `forcad` to carry the starting orientation around a bend. In the example above, a radial section stays radial as it travels around the circle.
+
+```fortran
+wall = sweep_follow(edge, rail, tolerance=0.001_rk, origin=ends(1,:), &
+                    reference=[0.0_rk, 0.0_rk, 1.0_rk])
+```
+
+The reference direction stabilizes the orientation and must stay away from the path tangent. Omit it to select a Cartesian reference based on the path. Split a path with a sharp corner into smooth pieces before sweeping. A closed path needs matching position and tangent at the seam. A cusp or a reference parallel to the tangent leaves the frame undefined. The section itself retains its NURBS geometry at each station. Between stations, the sweep interpolates linearly and checks the absolute displacement tolerance in model units at three points per interval. The tolerance applies to these samples. For critical clearance, check independent points along the path and reduce the tolerance as needed. Use `sweep` when a fixed orientation and exact NURBS translation are desired.
+
 **Studio equivalent.** [Sweep a profile along a curve](../how-to/sweep-a-profile.html).

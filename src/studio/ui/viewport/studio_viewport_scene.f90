@@ -321,11 +321,10 @@ contains
         real(dp),intent(in) :: clip(4)
         type(projected_control_patch),allocatable,intent(out) :: patches(:)
         logical,intent(in),optional :: preview
-        logical,target,intent(in),optional :: mesh_coverage(:,:)
+        logical,intent(in),optional :: mesh_coverage(:,:)
         type(patch_display_selection),allocatable :: selection(:,:)
         integer,allocatable :: targets(:,:)
-        logical,allocatable,target :: coverage(:,:)
-        logical,pointer :: covered(:,:)
+        logical,allocatable :: coverage(:,:)
         logical,allocatable :: moved(:)
         integer,allocatable :: dependency_rows(:)
         integer :: kind,id,n,i,member,first,last,j
@@ -341,15 +340,7 @@ contains
         shared=multipatch_control_scope(s).and.s%shared_controls%valid
         if(shared.and.present(preview))call shared_control_preview(s,moved,displacement)
         if(present(preview))call control_dependency_rows(s,dependency_rows)
-        nullify(covered)
-        if(s%mesh_section_axis>0)then
-            if(present(mesh_coverage))then
-                covered=>mesh_coverage
-            else
-                call mesh_covered_patches(s,coverage)
-                covered=>coverage
-            end if
-        end if
+        if(s%mesh_section_axis>0.and..not.present(mesh_coverage))call mesh_covered_patches(s,coverage)
         call build_patch_selection(s,selection)
         allocate(targets(2,count(selection%patch.or.selection%member)))
         n=0
@@ -359,8 +350,12 @@ contains
                 associate(mark=>selection(id,kind),patch=>s%document%scene%catalog(kind)%entries(id)%patch)
                     if(.not.(mark%patch.or.mark%member))cycle
                     if(.not.scene_patch_drawn(s,kind,id).or..not.valid_controls(patch))cycle
-                    if(kind==3.and.associated(covered))then
-                        if(covered(id,kind))cycle
+                    if(kind==3.and.s%mesh_section_axis>0)then
+                        if(present(mesh_coverage))then
+                            if(mesh_coverage(id,kind))cycle
+                        else
+                            if(coverage(id,kind))cycle
+                        end if
                     end if
                     if(.not.(with_preview.or.s%control_dragging))then
                         if(.not.viewport_clip_intersects(project_viewport_box(camera, &

@@ -195,7 +195,7 @@ contains
             else
                 call read_target(args,target)
             end if
-        case('transform_selection','set_material','deform_selection','inspect_lattice')
+        case('pattern_selection','transform_selection','set_material','deform_selection','inspect_lattice')
             if(present(result))call read_selected_target(result,'selected_items',target)
             if(.not.has_identity(target))call active_target(s,target)
             if(name=='deform_selection'.and.present(result))then

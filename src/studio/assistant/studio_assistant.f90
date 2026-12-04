@@ -1,7 +1,6 @@
 ! Local chat with an in-canvas dock and a native detached window.
 module studio_assistant
     use studio_signals, only: connect_notification
-    use, intrinsic :: iso_c_binding, only: c_null_char
     use qt, only: QClipboard, QDir_exists, QGuiApplication_clipboard, QJsonObject, QKeyEvent, QMainWindow, &
         QJsonDocument, QJsonDocument_fromJson, &
         QFileDialog_getSaveFileName, QDir_removeRecursively, QSettings, &
@@ -52,7 +51,7 @@ module studio_assistant
         subroutine dock_layout_listener(s)
             import studio_t
             implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
+            type(studio_t), intent(inout) :: s
         end subroutine dock_layout_listener
     end interface
 
@@ -264,6 +263,7 @@ contains
         procedure(dock_layout_listener) :: layout_changed
         logical :: reopening
 
+        s%callback%workspace=>s
         if(.not.assistant%panel%dock%isNull())then
             if(.not.assistant_owns_workspace(s))then
                 call s%status%showMessage('The Assistant belongs to another workspace.',4500)
@@ -282,14 +282,14 @@ contains
     end subroutine show_studio_assistant
 
     subroutine hide_studio_assistant(s)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         if(.not.assistant_owns_workspace(s))return
         if (.not.assistant%panel%dock%isNull()) call assistant%panel%dock%hide()
     end subroutine hide_studio_assistant
 
     logical function studio_assistant_is_docked(s) result(docked)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         docked=.false.
         if(.not.assistant_owns_workspace(s))return
@@ -299,7 +299,7 @@ contains
     end function studio_assistant_is_docked
 
     logical function studio_assistant_is_visible(s) result(visible)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         visible=.false.
         if(.not.assistant_owns_workspace(s))return
@@ -307,14 +307,14 @@ contains
     end function studio_assistant_is_visible
 
     logical function assistant_owns_workspace(s) result(owned)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         owned=.true.
-        if(present(s))owned=associated(assistant%workspace,s)
+        if(present(s))owned=associated(assistant%workspace,s%callback%workspace)
     end function assistant_owns_workspace
 
     subroutine stop_assistant_for_document_change(s)
-        type(studio_t),intent(inout),target :: s
+        type(studio_t),intent(inout) :: s
 
         if(.not.assistant_owns_workspace(s).or.assistant%panel%dock%isNull())return
         call on_stop(assistant)
@@ -329,7 +329,7 @@ contains
     end subroutine stop_assistant_for_document_change
 
     subroutine sync_studio_assistant(s)
-        type(studio_t), intent(in), target :: s
+        type(studio_t), intent(in) :: s
 
         if (.not.assistant_owns_workspace(s).or.assistant%panel%dock%isNull()) return
         if(assistant%busy.and..not.assistant%stop_requested)then
@@ -355,7 +355,7 @@ contains
     end subroutine sync_studio_assistant
 
     subroutine build_assistant(s)
-        type(studio_t), intent(inout) :: s
+        type(studio_t), intent(inout), target :: s
         type(QtfEventFilter) :: prompt_events
         type(QMainWindow) :: dock_host
         type(QSettings) :: settings
@@ -539,7 +539,7 @@ contains
         staging=temporary_private_directory(folder,'.forcad-chat-export.')
         if(len(staging)==0)return
         temporary=staging//'/conversation.txt'
-        if(write_text(temporary,text))saved=replace_file(temporary//c_null_char,path//c_null_char)==0
+        if(write_text(temporary,text))saved=replace_file(temporary,path)==0
         removed=QDir_removeRecursively(staging)
     end function save_chat_export
 
@@ -1367,7 +1367,7 @@ contains
     end subroutine on_cursor_expired
 
     subroutine ask_studio_diagnostic(s)
-        type(studio_t),target,intent(inout) :: s
+        type(studio_t),intent(inout) :: s
         character(:),allocatable :: issue,draft
 
         if(.not.assistant_owns_workspace(s))return

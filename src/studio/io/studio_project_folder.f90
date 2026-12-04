@@ -1,6 +1,6 @@
 ! The assistant only reads references from an explicitly assigned project folder.
 module studio_project_folder
-    use, intrinsic :: iso_c_binding, only: c_null_char,c_int
+    use, intrinsic :: iso_c_binding, only: c_int
     use, intrinsic :: iso_fortran_env, only: error_unit
     use qt_core_classes, only: QDir_exists
     use studio_platform_files, only: resolved_file_path,remove_child,current_directory
@@ -73,7 +73,7 @@ contains
         if(io==0)flush(unit,iostat=io)
         close(unit,iostat=closed)
         if(io/=0.or.closed/=0)then
-            if(remove_child(current_directory,filename//c_null_char,0_c_int)/=0)then
+            if(remove_child(current_directory,filename,0_c_int)/=0)then
                 write(error_unit,'(a)')'Could not remove incomplete plan: '//filename
             end if
             filename=''

@@ -9,6 +9,8 @@ Make a quarter-cylinder wall by revolving a vertical line about the Z axis. The 
 
 The new surface spans a quarter turn from +X toward +Y. Its upper edge ends at `(0, 2, 3)`. The original line remains in **Scene**.
 
+To use existing geometry as the axis, select a straight edge or two vertices in the viewport before opening **Revolve**. Choose the profile and then the edge or vertex pair under **Direction**. The direction runs from the first vertex to the second; the signed angle follows the right-hand rule.
+
 <figure class="doc-figure" markdown="1">
 
 [![The selected quarter-cylinder wall with two straight vertical sides and curved upper and lower edges](../../media/revolve-quarter-wall.webp)](../../media/revolve-quarter-wall.webp)

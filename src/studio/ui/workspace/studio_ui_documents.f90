@@ -21,8 +21,8 @@ contains
             call tabs%previous_shortcut%setEnabled(.false.)
             call tabs%next_shortcut%setAutoRepeat(.false.)
             call tabs%previous_shortcut%setAutoRepeat(.false.)
-            call tabs%next_shortcut%activated%connect(on_next_document_tab,s)
-            call tabs%previous_shortcut%activated%connect(on_previous_document_tab,s)
+            call tabs%next_shortcut%activated%connect(on_next_document_tab,s%callback)
+            call tabs%previous_shortcut%activated%connect(on_previous_document_tab,s%callback)
         end associate
         associate(bar=>s%project_tabs%bar)
             bar=QTabBar()
@@ -42,9 +42,9 @@ contains
             call bar%setUsesScrollButtons(.true.)
             call bar%setTabsClosable(.true.)
             call bar%setFixedHeight(30)
-            call bar%currentChanged%connect(on_document_tab_changed,s)
-            call bar%tabBarClicked%connect(on_document_tab_clicked,s)
-            call bar%tabCloseRequested%connect(on_document_tab_closed,s)
+            call bar%currentChanged%connect(on_document_tab_changed,s%callback)
+            call bar%tabBarClicked%connect(on_document_tab_clicked,s%callback)
+            call bar%tabCloseRequested%connect(on_document_tab_closed,s%callback)
             call set_status_hint(bar,'Ctrl+Tab switches projects · Ctrl+Shift+Tab goes back · Ctrl+W closes the active tab')
             call row%addWidget(bar,1)
             call bar%hide()
@@ -369,20 +369,20 @@ contains
 
     subroutine on_next_document_tab(data)
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            call cycle_project_tab(s,1)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call cycle_project_tab(s,1)
     end subroutine on_next_document_tab
 
     subroutine on_previous_document_tab(data)
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            call cycle_project_tab(s,-1)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call cycle_project_tab(s,-1)
     end subroutine on_previous_document_tab
 
     subroutine cycle_project_tab(s,offset)
@@ -401,32 +401,32 @@ contains
     subroutine on_document_tab_changed(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(s%project_tabs%changing)return
-            call activate_project_tab(s,index+1)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%project_tabs%changing)return
+        call activate_project_tab(s,index+1)
     end subroutine on_document_tab_changed
 
     subroutine on_document_tab_clicked(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(s%home_active.and.index>=0)call activate_project_tab(s,index+1)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%home_active.and.index>=0)call activate_project_tab(s,index+1)
     end subroutine on_document_tab_clicked
 
     subroutine on_document_tab_closed(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            call close_project_tab(s,index+1)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call close_project_tab(s,index+1)
     end subroutine on_document_tab_closed
 
     module procedure close_active_project_tab
@@ -597,6 +597,10 @@ contains
             current=clipboard%project_directory==s%document%project_directory
         end associate
     end procedure project_clipboard_in_scope
+
+    module procedure show_workspace_copies
+        call show_appended_objects(s,added,'Created geometry copies')
+    end procedure
 
     subroutine show_appended_objects(s,added,message)
         type(studio_t),intent(inout),target :: s

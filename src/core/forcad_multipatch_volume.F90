@@ -37,11 +37,14 @@ module forcad_multipatch_volume
     use forcad_kinds, only: rk
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
     use forcad_multipatch, only: constraint_rows, valid_multipatch, interface_sampling, sampling_bounds, sample_count
+    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
     use forcad_multipatch, only: multipatch_dof_map, multipatch_dof_offsets, assemble_design_gradient, interface_quadrature
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
+    use forcad_nurbs_construction, only: extrude
+    use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume
-    use forcad_utils, only: active_span_count, export_vtk_legacy
+    use forcad_utils, only: active_span_count, export_vtk_legacy,boundary_axes
     use fordebug, only: debug
 
     implicit none
@@ -78,6 +81,8 @@ module forcad_multipatch_volume
 
         type(debug) :: err !! Recoverable diagnostic state for the most recent failed operation.
     contains
+        procedure :: extend_face,prepare_face_extension
+        procedure :: split_member,split_member_copy
         procedure :: add_patch => add_patch_volume !!> Append a validated patch copy and optionally return its identifier.
         procedure :: connect => connect_volume !!> Validate metadata and trace-space shape, then record a face interface.
         procedure, private :: create_common => create_volume
@@ -114,6 +119,179 @@ module forcad_multipatch_volume
     !===============================================================================
 
 contains
+
+    !> Split one member and propagate its cut across tangentially connected interfaces.
+    !! Lower children retain their parent IDs; upper_ids is zero for unaffected members.
+    pure subroutine split_member(this,member,axis,parameter,upper_ids)
+        class(nurbs_multipatch_volume), intent(inout) :: this
+        integer, intent(in) :: member,axis
+        real(rk), intent(in) :: parameter
+        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        type(nurbs_multipatch_volume) :: result
+        call this%split_member_copy(member,axis,parameter,result,upper_ids)
+        this%err=result%err
+        if (.not.this%err%ok) return
+        this%npatch=result%npatch
+        this%nconnection=result%nconnection
+        call move_alloc(result%patches,this%patches)
+        call move_alloc(result%connections,this%connections)
+    end subroutine split_member
+
+    !> Prepare the complete split as a separate assembly without copying the input before subdivision.
+    pure subroutine split_member_copy(this,member,axis,parameter,result,upper_ids)
+        class(nurbs_multipatch_volume), intent(in) :: this
+        type(nurbs_multipatch_volume), intent(out) :: result
+        integer, intent(in) :: member,axis
+        real(rk), intent(in) :: parameter
+        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        type(nurbs_volume), allocatable :: parts(:)
+        type(multipatch_connection), allocatable :: joins(:)
+        integer, allocatable :: dirs(:),upper(:)
+        real(rk), allocatable :: values(:)
+        integer :: i,njoin
+
+        result%err=this%err
+        call plan_member_split(this%patches,this%npatch,this%connections,this%nconnection,3,member,axis,parameter, &
+            dirs,values,upper,result%err)
+        if (.not.result%err%ok) return
+        allocate(parts(this%npatch+count(dirs/=0)))
+        do i=1,this%npatch
+            if (dirs(i)==0) cycle
+            if (this%patches(i)%get_parameter_wrapping(dirs(i))) then
+                call result%err%set(code=204,severity=1,category="forcad_multipatch_volume",location="split_member", &
+                    message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
+                return
+            end if
+            call this%patches(i)%split(dirs(i),values(i),parts(i),parts(upper(i)))
+            result%err=parts(i)%err
+            if (.not.result%err%ok) return
+        end do
+        do i=1,this%npatch
+            if (dirs(i)==0) parts(i)=this%patches(i)
+        end do
+        call rebuild_split_interfaces(parts,3,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
+        if (.not.result%err%ok) return
+        if (.not.valid_multipatch(parts,size(parts),joins,njoin,3)) then
+            call result%err%set(code=204,severity=1,category="forcad_multipatch_volume",location="split_member", &
+                message="The split would violate an existing interface or continuity condition.", &
+                suggestion="Inspect continuity and the cut location before splitting.")
+            return
+        end if
+        result%npatch=size(parts)
+        result%nconnection=njoin
+        call move_alloc(parts,result%patches)
+        call move_alloc(joins,result%connections)
+        if (present(upper_ids)) call move_alloc(upper,upper_ids)
+    end subroutine split_member_copy
+
+    !> Extend an unoccupied face by a displacement directed out of the parent at its centre.
+    !! Preserves the parent's handedness and records a C0 connection to the new W-min face.
+    pure subroutine extend_face(this,member,side,vector,id)
+        class(nurbs_multipatch_volume), intent(inout) :: this
+        integer, intent(in) :: member,side
+        real(rk), contiguous, intent(in) :: vector(:)
+        integer, optional, intent(out) :: id
+        type(nurbs_volume) :: solid
+        type(multipatch_connection) :: join
+        type(debug) :: status
+        integer :: new_id
+
+        if (present(id)) id=0
+        call this%prepare_face_extension(member,side,vector,solid,join,status)
+        this%err=status
+        if (.not.this%err%ok) return
+        call this%add_patch(solid,new_id)
+        if (.not.this%err%ok) return
+        call record_connection(this%patches,this%npatch,3,this%connections,this%nconnection,join,this%err)
+        if (.not.this%err%ok) then
+            call this%patches(new_id)%finalize()
+            this%npatch=this%npatch-1
+            return
+        end if
+        if (present(id)) id=new_id
+    end subroutine extend_face
+
+    !> Prepare only the extrusion and join without copying the complete assembly.
+    pure subroutine prepare_face_extension(this,member,side,vector,solid,join,err)
+        class(nurbs_multipatch_volume), intent(in) :: this
+        integer, intent(in) :: member,side
+        real(rk), contiguous, intent(in) :: vector(:)
+        type(debug), intent(out) :: err
+        type(nurbs_surface) :: face,oriented
+        type(nurbs_volume), intent(out) :: solid
+        type(multipatch_connection), intent(out) :: join
+        real(rk), allocatable :: knot(:),derivative(:)
+        real(rk) :: t(3),tangent(3,3),normal(3),offset,along,outward
+        integer :: i,j,d,axis,axes(3),order(3)
+        logical :: flip_first
+
+        err=this%err
+        if (.not.err%ok) return
+        if (member<1.or.member>this%npatch.or.side<1.or.side>6.or.size(vector)/=3) then
+            call err%set(code=201,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+                message="Invalid source face or extrusion vector.",suggestion="Select a volume face and a three-dimensional displacement.")
+            return
+        end if
+        axis=(side+1)/2
+        if (this%patches(member)%get_parameter_wrapping(axis)) then
+            call err%set(code=202,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+                message="A wrapped parameter seam is not an exterior face.",suggestion="Select an open exterior face.")
+            return
+        end if
+        do i=1,this%nconnection
+            associate(c=>this%connections(i))
+                if ((c%get_patch_a()==member.and.c%get_side_a()==side).or.(c%get_patch_b()==member.and.c%get_side_b()==side)) then
+                    call err%set(code=202,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+                        message="The selected face already has a connection.",suggestion="Choose an unconnected exterior face.")
+                    return
+                end if
+            end associate
+        end do
+        axes=boundary_axes(side)
+        associate(patch=>this%patches(member))
+            do d=1,3
+                knot=patch%get_knot(d)
+                i=patch%get_degree(d)+1
+                j=patch%get_nc(d)+1
+                t(d)=0.5_rk*knot(i)+0.5_rk*knot(j)
+                if (d==axis) t(d)=knot(merge(i,j,mod(side,2)==1))
+            end do
+            do d=1,3
+                order=0
+                order(axes(d))=1
+                derivative=patch%cmp_Xg(t,order)
+                if (size(derivative)/=3) then
+                    call err%set(code=205,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+                        message="The volume requires three physical coordinates.",suggestion="Select a three-dimensional volume.")
+                    return
+                end if
+                tangent(:,d)=derivative
+                if (maxval(abs(derivative))>0.0_rk) tangent(:,d)=derivative/maxval(abs(derivative))
+            end do
+            normal=tangent([2,3,1],1)*tangent([3,1,2],2)-tangent([3,1,2],1)*tangent([2,3,1],2)
+            along=dot_product(normal,tangent(:,3))
+            offset=0.0_rk
+            if(maxval(abs(vector))>0.0_rk)offset=dot_product(normal,vector/maxval(abs(vector)))
+            outward=merge(-1.0_rk,1.0_rk,mod(side,2)==1)
+            if (.not.(abs(along)>0.0_rk.and.offset*sign(1.0_rk,along)*outward>0.0_rk)) then
+                call err%set(code=207,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+                    message="The displacement must point outside the volume at the face centre.", &
+                    suggestion="Choose an outward, non-tangent extrusion direction on a regular face.")
+                return
+            end if
+            face=patch%slice(axis,t(axis))
+        end associate
+        flip_first=any(side==[1,4,5])
+        if (flip_first) then
+            oriented=face%reverse(1)
+            solid=extrude(oriented,vector)
+        else
+            solid=extrude(face,vector)
+        end if
+        err=solid%err
+        if (.not.err%ok) return
+        call join%set(member,side,this%npatch+1,5,0,flip=[flip_first,.false.])
+    end subroutine prepare_face_extension
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi

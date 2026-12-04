@@ -473,9 +473,8 @@ contains
         integer,intent(out) :: created
         character(:),allocatable,intent(out) :: error
         logical,intent(in) :: split
-        type(studio_patch_catalog), intent(inout), target, optional :: catalog
+        type(studio_patch_catalog), intent(inout), optional :: catalog
         integer, intent(in), optional :: patch_id
-        type(studio_patch_catalog), pointer :: owner
         type(patch_entry) :: source,left,right
         type(patch_entry),allocatable :: resized(:)
         type(patch_edit) :: edit
@@ -488,63 +487,74 @@ contains
         error='Choose a parameter direction of the current patch.'
         if(kind<1.or.kind>3.or.axis<1.or.axis>kind)return
         error='ForCAD could not load the patch.'
-        owner=>edit_catalog(catalog)
-        if(.not.resolve_patch_snapshot(kind,source,patch_id,owner))return
-        lo=real(lower,rk); hi=real(upper,rk)
-        start=source%bounds(1,axis); finish=source%bounds(2,axis)
-        if(split)then
-            error='Enter a finite split parameter strictly inside the active interval.'
-            if(.not.ieee_is_finite(lo).or.lo<=start.or.lo>=finish)return
-            suffix=' · Upper '//directions(axis:axis)
-            edit%operation='split'
-            error='ForCAD could not split the patch at this parameter.'
+        if(present(catalog))then
+            call publish(catalog)
         else
-            error='Enter finite increasing bounds inside the active interval.'
-            if(.not.all(ieee_is_finite([lo,hi])).or.lo<start.or.hi>finish.or.lo>=hi)return
-            suffix=' · '//directions(axis:axis)//' extract'
-            edit%operation='parameter extraction'
-            error='ForCAD could not extract geometry in this range.'
-        end if
-        call parameter_parts(source%geometry,axis,lo,hi,split,left%geometry,right%geometry)
-        right%dimension=kind
-        right%resolution=source%resolution
-        if(.not.refresh_patch_metadata(right))return
-        if(.not.can_sample_patch(right))return
-        if(split)then
-            left%dimension=kind
-            left%patch_id=source%patch_id
-            left%name=source%name
-            left%resolution=source%resolution
-            if(.not.refresh_patch_metadata(left))return
-            if(.not.can_sample_patch(left))return
+            call publish(default_catalog)
         end if
 
-        ! Stage sampled results before changing the catalog. Both split outputs
-        ! share one history record, and the lower piece keeps the source identity.
-        count=owner%patch_count(kind)
-        variant=count+1
-        allocate(resized(variant))
-        if(allocated(owner%catalogs(kind)%entries))resized(:count)=owner%catalogs(kind)%entries
-        right%patch_id=variant
-        right%name=available_patch_name(source%name//suffix,resized(:0),owner)
-        call advance_patch_revision(right)
-        resized(variant)=right
-        edit%kind=kind
-        edit%axis=axis
-        edit%created_patch_id=variant
-        edit%previous_selection=owner%selection(kind)
-        if(split)then
-            call advance_patch_revision(left)
-            resized(source%patch_id)=left
-            call record_undo(edit,owner,error,source)
-        else
-            call record_undo(edit,owner,error)
-        end if
-        if(len(error)>0)return
-        call move_alloc(resized,owner%catalogs(kind)%entries)
-        owner%selection(kind)=variant
-        created=variant
-        error=''
+    contains
+
+        subroutine publish(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            if(.not.resolve_patch_snapshot(kind,source,patch_id,owner))return
+            lo=real(lower,rk); hi=real(upper,rk)
+            start=source%bounds(1,axis); finish=source%bounds(2,axis)
+            if(split)then
+                error='Enter a finite split parameter strictly inside the active interval.'
+                if(.not.ieee_is_finite(lo).or.lo<=start.or.lo>=finish)return
+                suffix=' · Upper '//directions(axis:axis)
+                edit%operation='split'
+                error='ForCAD could not split the patch at this parameter.'
+            else
+                error='Enter finite increasing bounds inside the active interval.'
+                if(.not.all(ieee_is_finite([lo,hi])).or.lo<start.or.hi>finish.or.lo>=hi)return
+                suffix=' · '//directions(axis:axis)//' extract'
+                edit%operation='parameter extraction'
+                error='ForCAD could not extract geometry in this range.'
+            end if
+            call parameter_parts(source%geometry,axis,lo,hi,split,left%geometry,right%geometry)
+            right%dimension=kind
+            right%resolution=source%resolution
+            if(.not.refresh_patch_metadata(right))return
+            if(.not.can_sample_patch(right))return
+            if(split)then
+                left%dimension=kind
+                left%patch_id=source%patch_id
+                left%name=source%name
+                left%resolution=source%resolution
+                if(.not.refresh_patch_metadata(left))return
+                if(.not.can_sample_patch(left))return
+            end if
+
+            ! Stage sampled results before changing the catalog. Both split outputs
+            ! share one history record, and the lower piece keeps the source identity.
+            count=owner%patch_count(kind)
+            variant=count+1
+            allocate(resized(variant))
+            if(allocated(owner%catalogs(kind)%entries))resized(:count)=owner%catalogs(kind)%entries
+            right%patch_id=variant
+            right%name=available_patch_name(source%name//suffix,resized(:0),owner)
+            call advance_patch_revision(right)
+            resized(variant)=right
+            edit%kind=kind
+            edit%axis=axis
+            edit%created_patch_id=variant
+            edit%previous_selection=owner%selection(kind)
+            if(split)then
+                call advance_patch_revision(left)
+                resized(source%patch_id)=left
+                call record_undo(edit,owner,error,source)
+            else
+                call record_undo(edit,owner,error)
+            end if
+            if(len(error)>0)return
+            call move_alloc(resized,owner%catalogs(kind)%entries)
+            owner%selection(kind)=variant
+            created=variant
+            error=''
+        end subroutine publish
     end subroutine publish_parameter_parts
 
     module procedure commit_single_patch_reverse
@@ -566,9 +576,8 @@ contains
         type(patch_entry), intent(in) :: candidate
         character(*), intent(in) :: operation
         integer, intent(in) :: axis
-        type(studio_patch_catalog), intent(inout), target, optional :: catalog
+        type(studio_patch_catalog), intent(inout), optional :: catalog
         character(:), allocatable, intent(inout) :: error
-        type(studio_patch_catalog), pointer :: owner
         type(patch_entry) :: previous
         integer :: kind,variant
 
@@ -577,15 +586,26 @@ contains
 
         kind=candidate%dimension
         variant=candidate%patch_id
-        owner=>edit_catalog(catalog)
-        published=read_catalog_patch(kind,variant,previous,owner)
-        if (.not.published) return
-        call store_patch_template(previous,owner)
-        call record_undo(patch_edit(kind=kind,axis=axis,operation=operation),owner,error,previous)
-        published=len(error)==0
-        if(.not.published)return
-        owner%catalogs(kind)%entries(variant)=candidate
-        call advance_patch_revision(owner%catalogs(kind)%entries(variant))
+        if(present(catalog))then
+            call publish(catalog)
+        else
+            call publish(default_catalog)
+        end if
+
+    contains
+
+        subroutine publish(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            published=read_catalog_patch(kind,variant,previous,owner)
+            if (.not.published) return
+            call store_patch_template(previous,owner)
+            call record_undo(patch_edit(kind=kind,axis=axis,operation=operation),owner,error,previous)
+            published=len(error)==0
+            if(.not.published)return
+            owner%catalogs(kind)%entries(variant)=candidate
+            call advance_patch_revision(owner%catalogs(kind)%entries(variant))
+        end subroutine publish
     end function publish_edit
 
 end submodule studio_single_patch_edits

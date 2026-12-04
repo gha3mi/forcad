@@ -1,11 +1,19 @@
 submodule(studio_ui) studio_ui_commands
-    use, intrinsic :: iso_c_binding, only: c_int,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_int
     use qt, only: QTemporaryDir
     use studio_platform_files, only: last_path_separator,open_directory,current_directory, &
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t
     use studio_document, only: set_document_project_directory
+    use studio_commands, only: fill_surface_command,chamfer_command
+    use studio_mcp_construction, only: display_construction_draft
+    use studio_construction_draft, only: construction_draft
+    use studio_boundary_dialog, only: edit_boundary_feature
+    use studio_boundary_operations, only: boundary_input_rank
+    use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
+    use studio_patterns, only: geometry_pattern,pattern_geometry
+    use studio_transform_dialog, only: edit_geometry_pattern
     use studio_commands, only: about_command, studio_samples
     use studio_commands, only: deform_command
     use studio_help_dialog, only: show_interaction_guide, show_about_dialog
@@ -52,7 +60,7 @@ contains
             call s%status%showMessage('Could not open the project screenshot folder',6500,warning=.true.)
             return
         end if
-        parent=open_directory(current_directory,folder//c_null_char)
+        parent=open_directory(current_directory,folder)
         if(parent<0)then
             call s%status%showMessage('Could not open the project screenshot folder',6500,warning=.true.,detail=folder)
             return
@@ -64,7 +72,7 @@ contains
             staging_path=staging%path()
             call date_and_time(date,time)
             leaf='Screenshot-'//date//'-'//time(:6)//'-'//staging_path(last_path_separator(staging_path)+len(staging_prefix)+1:)//'.png'
-            if(capture_workspace(s,path))saved=publish_file(path//c_null_char,parent,leaf//c_null_char,0_c_int)==0
+            if(capture_workspace(s,path))saved=publish_file(path,parent,leaf,0_c_int)==0
         end if
         call staging%delete()
         closed=close_file(parent)
@@ -78,6 +86,9 @@ contains
     module procedure invoke_command
         character(len=:),allocatable::text
         integer::i,result,axis
+        type(construction_draft),allocatable :: preview
+        type(geometry_pattern) :: pattern
+        type(selection_target_t),allocatable :: copies(:)
         integer(int64) :: selected_multipatch_stamp
         type(selection_target_t) :: focused
         type(selection_set_t) :: saved_selection
@@ -519,11 +530,48 @@ contains
             axis=0
             if(s%selected_multipatch==0.and.s%live_scene%valid)axis=s%entity_kind
             i=create_studio_construction(s%window,command-construction_command+1,axis,active_patch_id(axis,catalog=s%document%patches), &
-                s%document%model_unit,active_length_unit(s),merge(1,3,s%document%show_templates),catalog=s%document%patches)
+                s%document%model_unit,active_length_unit(s),merge(1,3,s%document%show_templates), &
+                selection=s%selection,document=s%document,preview=preview)
+            if(allocated(preview))call display_construction_draft(s,preview)
             if(i>0)call show_created_patch(s,i)
             return
         case(toggle_patch_visibility_command)
             call toggle_scene_selection_visibility(s)
+            return
+        case(fill_surface_command:chamfer_command)
+            focused=primary_workspace_target(s)
+            call edit_boundary_feature(s%window,s%document%patches,command-fill_surface_command+1, &
+                merge(1,3,s%document%show_templates), &
+                merge(focused%id,0,focused%rank==boundary_input_rank(command-fill_surface_command+1).and. &
+                    (focused%category==selection_patch.or.focused%category==selection_control)), &
+                merge(focused%item,0,focused%category==selection_control.and.focused%rank==1), &
+                s%document%model_unit,active_length_unit(s),i,text,s%selection)
+            if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
+            if(i>0)call show_created_patch(s,i)
+            return
+        case(mirror_command: circular_pattern_command)
+            if(s%selection%count()>1)then
+                call s%status%showMessage('Select one patch or multipatch to copy',4000)
+                return
+            end if
+            focused=primary_workspace_target(s)
+            if(focused%category/=selection_patch.and.focused%category/=selection_assembly)then
+                call s%status%showMessage('Select a patch or multipatch to copy',4000)
+                return
+            end if
+            pattern%mode=command-mirror_command+1
+            if(focused%category==selection_assembly)then
+                text=s%document%multipatches%groups(focused%id)%definition%name
+            else
+                text=s%document%patches%patch_name(focused%rank,focused%id)
+            end if
+            if(.not.edit_geometry_pattern(s%window,text,s%document%model_unit,active_length_unit(s),pattern))return
+            call pattern_geometry(s%document,focused,pattern,copies,text)
+            if(len(text)>0)then
+                call s%status%showMessage(text,5000,warning=.true.)
+            else
+                call show_workspace_copies(s,copies)
+            end if
             return
         case(project_duplicate_command,project_rename_command)
             call run_project_edit(s,command)

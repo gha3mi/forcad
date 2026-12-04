@@ -87,6 +87,21 @@ contains
         call build_model_plan(many,patches,names,error)
         call ut%test(ti)%check(name="Ordered plan with thirteen operations",group="studio_model_plan",res=len(error),expected=0)
         ti=ti+1
+        many(1)=model_step('box','Source volume',values=[2.0_rk,3.0_rk,4.0_rk])
+        do i=1,6
+            write(label,'(i0)')i
+            many(i+1)=model_step('boundary','Face '//trim(label),source=1,side=i)
+        end do
+        many(8)=model_step('fill_volume','Filled block',sections=[2,3,4,5,6,7])
+        call build_model_plan(many(:8),patches,names,error)
+        call ut%test(ti)%check(name='Volume fill accepts ordered native faces',group='studio_model_plan',res=len(error),expected=0)
+        ti=ti+1
+        many(8)%sections=[2,3,4,5,6,6]
+        call build_model_plan(many(:8),patches,names,error)
+        call ut%test(ti)%check(name='Inconsistent faces discard the candidate',group='studio_model_plan', &
+            res=len(error)>0.and..not.allocated(patches),expected=.true.)
+        ti=ti+1
+
     end subroutine run_studio_model_plan_tests
 
 end module forcad_test_studio_model_plan

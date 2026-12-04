@@ -136,7 +136,7 @@ contains
         call refresh_inspector_context(s,parameter_summary)
         call refresh_multipatch_card(s)
         call refresh_shared_controls(s)
-        call on_control_selection(s)
+        call update_control_inspector(s)
         call sync_project_meshes(s)
         call sync_patch_visibility_button(s)
         call refresh_edit_actions(s)
@@ -287,6 +287,11 @@ contains
     end procedure refresh_shared_controls
 
     module procedure on_control_selection
+        call update_control_inspector(s)
+    end procedure on_control_selection
+
+    subroutine update_control_inspector(s)
+        type(studio_t), intent(inout) :: s
         type(single_patch_controls)::controls
         integer::point
         character(:),allocatable::name
@@ -328,9 +333,10 @@ contains
             end if
         end if
         call s%inspector%selected_control_row%hide()
-    end procedure on_control_selection
+    end subroutine update_control_inspector
 
     module procedure refresh_edit_actions
+        type(selection_target_t) :: target
         integer::i,kind,variant,rgb(3),opacity
         logical::can_undo,can_redo,can_remove,can_edit,has_group,has_shape,one_selected,can_measure,has_guides,can_edit_group
         type(assistant_action_context) :: context
@@ -361,7 +367,7 @@ contains
         call s%widgets%domain_values_button%setEnabled(can_remove)
         call s%widgets%domain_refine_button%setEnabled(can_edit)
         call s%widgets%ribbon%refinement_action%setEnabled(can_edit)
-        call s%widgets%ribbon%patch_tool_actions(1)%setEnabled(can_edit.and.can_restructure_patch(s))
+        call s%widgets%ribbon%patch_tool_actions(1)%setEnabled(can_edit.and.s%selected_multipatch==0)
         call s%widgets%ribbon%patch_tool_actions(2)%setEnabled(can_edit)
         call s%widgets%ribbon%patch_tool_actions(3)%setEnabled(can_edit.and.can_restructure_patch(s))
         call s%widgets%ribbon%patch_tool_actions(4)%setEnabled(can_edit.and.s%entity_kind>=2)
@@ -403,6 +409,11 @@ contains
         call s%widgets%ribbon%deform%setEnabled(has_shape.or.s%selection%count()>1)
         do i=1,size(s%widgets%ribbon%transform_tools)
             call s%widgets%ribbon%transform_tools(i)%setEnabled(has_shape)
+        end do
+        target=primary_workspace_target(s)
+        do i=1,size(s%widgets%ribbon%pattern_tools)
+            call s%widgets%ribbon%pattern_tools(i)%setEnabled(has_shape.and. &
+                (target%category==selection_patch.or.target%category==selection_assembly))
         end do
         call s%widgets%export_iges_action%setEnabled(can_edit.and.kind<3)
         call s%widgets%export_vtk_action%setEnabled(has_shape)
@@ -751,17 +762,17 @@ contains
 
     module procedure on_knot_double_click
         real(dp)::value
+        type(studio_t),pointer :: s
 
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
         if(column/=1)return
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.allocated(s%live_knot_groups))return
-            if(row<0.or.row>=size(s%live_knot_groups))return
-            value=s%live_knot_groups(row+1)
-            associate(bounds=>s%live_scene%bounds(:,s%knot_axis))
-                if(value>bounds(1).and.value<bounds(2))call run_knot_values_editor(s)
-            end associate
-        end select
+        if(.not.allocated(s%live_knot_groups))return
+        if(row<0.or.row>=size(s%live_knot_groups))return
+        value=s%live_knot_groups(row+1)
+        associate(bounds=>s%live_scene%bounds(:,s%knot_axis))
+            if(value>bounds(1).and.value<bounds(2))call run_knot_values_editor(s)
+        end associate
     end procedure on_knot_double_click
 
     module procedure on_knot_table_selection

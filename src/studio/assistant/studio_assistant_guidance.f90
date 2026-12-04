@@ -100,7 +100,7 @@ contains
         call get_environment_variable('PIXI_PROJECT_ROOT',length=root_length,status=status)
         if(status/=0.or.root_length<=0)return
         allocate(character(root_length)::project_root)
-        call get_environment_variable('PIXI_PROJECT_ROOT',value=project_root,status=status)
+        call get_environment_variable('PIXI_PROJECT_ROOT',value=project_root(:),status=status)
         if(status/=0.or.len_trim(project_root)==0)return
         project_root=canonical_project_folder(project_root)
         if(len(project_root)==0)return

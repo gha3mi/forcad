@@ -17,7 +17,7 @@ module studio_workspace_widgets
         type(QComboBox) :: volume_mesh_axis
         type(QSpinBox) :: volume_mesh_layer
         type(QWidget) :: volume_mesh_controls,volume_mesh_layer_controls
-        type(QAction) :: transform_tools(4),deform
+        type(QAction) :: transform_tools(4),pattern_tools(3),deform
         type(QAction) :: patch_tool_actions(5)
         type(QAction) :: refinement_action
         type(QAction) :: parameters_ribbon

@@ -1,7 +1,7 @@
 module studio_display_refinement
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QTimer,QAbstractScrollArea,QScrollArea,QScrollBar,QWidget,QtfEventFilter,QThread_create,QThread_isInterruptionRequested
-    use studio_state, only: studio_t,dp,scene_patch_drawn,viewport_wireframe
+    use studio_state, only: callback_workspace,studio_t,dp,scene_patch_drawn,viewport_wireframe
     use studio_signals, only: connect_notification
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
     use studio_display_cache, only: display_cache_entry,display_sample_job,display_sample_batch,display_view
@@ -33,9 +33,10 @@ contains
         integer :: index
 
         if(.not.s%display_cache%timer%isNull())return
+        s%callback%workspace=>s
         s%display_cache%timer=QTimer(s%surface)
         call s%display_cache%timer%setSingleShot(.true.)
-        call s%display_cache%timer%timeout%connect(refine_display,s)
+        call s%display_cache%timer%timeout%connect(refine_display,s%callback)
         s%display_cache%panel_scroll_timer=QTimer(s%surface)
         call s%display_cache%panel_scroll_timer%setSingleShot(.true.)
         call s%display_cache%panel_scroll_timer%timeout%connect(on_panel_scroll_idle,s)
@@ -210,50 +211,50 @@ contains
 
     subroutine refine_display(data)
         class(*),intent(inout),optional :: data
+        type(studio_t), pointer :: s
         type(viewport_camera) :: camera
         integer(int64) :: now,rate
         logical :: changed,deferred
 
-        select type(s=>data)
-        type is(studio_t)
-            if(panel_scrolling(s))then
-                call s%display_cache%timer%start(panel_scroll_idle_ms)
-                return
-            end if
-            if(refinement_paused(s))then
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(panel_scrolling(s))then
+            call s%display_cache%timer%start(panel_scroll_idle_ms)
+            return
+        end if
+        if(refinement_paused(s))then
+            call s%display_cache%timer%start(worker_poll_ms)
+            return
+        end if
+        if(associated(s%display_cache%batch))then
+            if(s%display_cache%worker%isRunning())then
                 call s%display_cache%timer%start(worker_poll_ms)
                 return
             end if
-            if(associated(s%display_cache%batch))then
-                if(s%display_cache%worker%isRunning())then
-                    call s%display_cache%timer%start(worker_poll_ms)
-                    return
-                end if
-                call collect_samples(s,changed)
-                if(changed)then
-                    s%display_cache%dirty=.true.
-                    if(s%viewport_quality==quality_fine)then
-                        call system_clock(now,rate)
-                        if(now-s%display_cache%last_preview_redraw>=max(0.25_dp,0.004_dp*s%canvas_gesture%frame_time_ms)*rate)then
-                            call queue_refined_frame(s)
-                            s%display_cache%last_preview_redraw=now
-                        end if
+            call collect_samples(s,changed)
+            if(changed)then
+                s%display_cache%dirty=.true.
+                if(s%viewport_quality==quality_fine)then
+                    call system_clock(now,rate)
+                    if(now-s%display_cache%last_preview_redraw>=max(0.25_dp,0.004_dp*s%canvas_gesture%frame_time_ms)*rate)then
+                        call queue_refined_frame(s)
+                        s%display_cache%last_preview_redraw=now
                     end if
                 end if
             end if
-            if(.not.prepare_refinement_view(s,camera))return
-            if(update_display_view(s,camera))then
-                call s%display_cache%timer%start(settle_ms)
-                return
-            end if
-            call schedule_samples(s,camera,deferred)
-            if(associated(s%display_cache%batch))return
-            if(deferred)then
-                call s%display_cache%timer%start(assessment_yield_ms)
-            else if(s%display_cache%dirty)then
-                call queue_refined_frame(s)
-            end if
-        end select
+        end if
+        if(.not.prepare_refinement_view(s,camera))return
+        if(update_display_view(s,camera))then
+            call s%display_cache%timer%start(settle_ms)
+            return
+        end if
+        call schedule_samples(s,camera,deferred)
+        if(associated(s%display_cache%batch))return
+        if(deferred)then
+            call s%display_cache%timer%start(assessment_yield_ms)
+        else if(s%display_cache%dirty)then
+            call queue_refined_frame(s)
+        end if
     end subroutine refine_display
 
     subroutine schedule_samples(s,camera,deferred)

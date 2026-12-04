@@ -2,21 +2,24 @@ module studio_mcp_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: valid_knot_vector
     use qt, only: QJsonValue_Double,QJsonValue_Bool, QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object
-    use studio_construction_draft, only: construction_draft,prepare_draft
+    use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft
     use studio_mcp_interfaces, only: read_expected,interface_item
+    use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature
     use studio_edit_history, only: document_undo_stamp
     use studio_viewport_camera, only: fit_viewport_bounds
     use studio_mcp_inspection, only: revision_text,default_scene_page,max_scene_page
-    use studio_state, only: repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
+    use studio_state, only: callback_workspace, repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: studio_native_patch, single_patch_count, active_patch_id, publish_native_patches
     use studio_model_plan, only: model_step, build_model_plan, model_plan_max_steps
-    use studio_construction, only: construction_actions, publish_construction
+    use studio_construction, only: construction_actions, publish_selected_construction,construction_axis,profile_dimension,construction_normal
+    use studio_selection, only: selection_target_t, selection_patch,pick_face
+    use studio_mcp_selection, only: read_target
     use studio_curved_volume_plan, only: curved_volume_level, build_curved_volume_plan, &
         curved_volume_max_levels, curved_volume_sectors
     use studio_forcad, only: native_patch_kind,primitive_actions
     use studio_multipatch, only: multipatch_join
-    use studio_multipatch_collection, only: publish_constructed_assembly
+    use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face,publish_assembly_extension
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -25,7 +28,7 @@ module studio_mcp_construction
     implicit none(type, external)
     private
 
-    public :: apply_preview_click,discard_preview_click
+    public :: apply_preview_click,discard_preview_click,display_construction_draft
     public :: preview_model,build_model, construct_existing, build_curved_volume
 
 contains
@@ -51,7 +54,7 @@ contains
         end if
         error='Supply modeling steps or a preview revision.'
         if(.not.only_fields(args,'|steps|'))return
-        call parse_construction(args,patches,names,error)
+        call parse_construction(s,args,patches,names,error)
         if(len(error)>0)return
         before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
         call publish_native_patches(patches,names,kind,id,error,operation='construction',catalog=s%document%patches)
@@ -70,7 +73,8 @@ contains
         call describe_selection(s,result)
     end subroutine build_model
 
-    subroutine parse_construction(args,patches,names,error)
+    subroutine parse_construction(s,args,patches,names,error)
+        type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         type(studio_native_patch),allocatable,intent(out) :: patches(:)
         character(96),allocatable,intent(out) :: names(:)
@@ -78,7 +82,10 @@ contains
         type(QJsonArray) :: list
         type(QJsonObject) :: item
         type(model_step),allocatable :: steps(:)
-        integer :: i
+        type(studio_native_patch),allocatable :: candidates(:)
+        character(96),allocatable :: labels(:)
+        integer,allocatable :: outputs(:)
+        integer :: i,n
         logical :: valid
         error='Supply one or more ordered modeling steps.'
         if(args%valueType('steps')/=QJsonValue_Array)return
@@ -93,7 +100,7 @@ contains
             if(.not.valid)error='Supply an object for step '//integer_text(i)//'.'
             if(valid)then
                 item=list%objectAt(i-1)
-                valid=parse_model_step(item,steps(i))
+                valid=parse_model_step(s,item,steps(i))
                 if(.not.valid)then
                     error='Invalid arguments for step '//integer_text(i)//' ('//item%stringValue('op')//'). '
                     select case(item%stringValue('op'))
@@ -116,26 +123,43 @@ contains
             return
         end do
         call list%delete()
-        call build_model_plan(steps,patches,names,error)
+        n=size(steps)
+        error='Choose distinct generated outputs from the plan.'
+        if(args%contains('outputs'))then
+            if(.not.integer_array_arg(args,'outputs',outputs,1,n,n))return
+        else
+            outputs=pack([(i,i=1,n)],steps%op/='existing')
+        end if
+        if(size(outputs)==0)return
+        do i=1,size(outputs)
+            if(steps(outputs(i))%op=='existing'.or.any(outputs(:i-1)==outputs(i)))return
+        end do
+        call build_model_plan(steps,candidates,labels,error,s%document%patches)
         if(len(error)>0)return
+        allocate(patches(size(outputs)))
+        names=labels(outputs)
+        do i=1,size(outputs)
+            call move_alloc(candidates(outputs(i))%geometry,patches(i)%geometry)
+        end do
     end subroutine
 
     subroutine apply_preview_click(data)
         class(*),intent(inout),optional :: data
         type(QJsonObject) :: args,result
         character(:),allocatable :: error
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.allocated(s%construction))return
-            if(s%dragging.or.s%control_dragging.or.s%updating.or.allocated(s%deformation%draft))return
-            args=QJsonObject()
-            result=QJsonObject()
-            call args%insert('preview_revision',s%construction%ticket)
-            call apply_construction(s,args,result,error)
-            if(len(error)>0)call s%status%showMessage(error,5000)
-            call args%delete()
-            call result%delete()
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.allocated(s%construction))return
+        if(s%dragging.or.s%control_dragging.or.s%updating.or.allocated(s%deformation%draft))return
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('preview_revision',s%construction%ticket)
+        call apply_construction(s,args,result,error)
+        if(len(error)>0)call s%status%showMessage(error,5000)
+        call args%delete()
+        call result%delete()
     end subroutine
 
     subroutine discard_preview_click(data)
@@ -163,9 +187,7 @@ contains
         character(96),allocatable :: names(:)
         type(multipatch_join),allocatable :: expected(:)
         logical,allocatable :: oriented(:)
-        integer,allocatable :: outputs(:)
-        integer :: i,n,rank,offset,limit
-        logical :: first
+        integer :: rank,offset,limit
         if(args%contains('cancel'))then
             error='Supply the current preview revision to cancel.'
             if(.not.only_fields(args,'|cancel|preview_revision|').or..not.args%boolValue('cancel'))return
@@ -194,31 +216,26 @@ contains
         draft%assembly=trim(args%stringValue('assembly'))
         if(args%contains('assembly').and.len(draft%assembly)==0)return
         if(args%contains('expected').and.len(draft%assembly)==0)return
-        call parse_construction(args,patches,names,error)
+        call parse_construction(s,args,patches,names,error)
         if(len(error)>0)return
-        n=size(patches)
-        if(args%contains('outputs'))then
-            error='Choose distinct output step numbers from the plan.'
-            if(.not.integer_array_arg(args,'outputs',outputs,1,n,n))return
-        else
-            outputs=[(i,i=1,n)]
-        end if
-        n=size(outputs)
-        allocate(draft%patches(n))
-        draft%names=names(outputs)
-        do i=1,n
-            if(any(outputs(:i-1)==outputs(i)))return
-            call move_alloc(patches(outputs(i))%geometry,draft%patches(i)%geometry)
-        end do
+        call move_alloc(patches,draft%patches)
+        call move_alloc(names,draft%names)
         rank=native_patch_kind(draft%patches(1)%geometry)
         error='Expected joins must identify distinct output boundaries.'
         if(.not.read_expected(args,rank,expected,oriented))return
         call prepare_draft(draft,expected,oriented,error)
         if(len(error)>0)return
+        call display_construction_draft(s,draft)
+        call describe_draft(s%construction,offset,limit,result)
+    end subroutine
+
+    subroutine display_construction_draft(s,draft)
+        type(studio_t),intent(inout) :: s
+        type(construction_draft),allocatable,intent(inout) :: draft
+        logical :: first
         s%construction_serial=s%construction_serial+1
         draft%stamp=document_undo_stamp(s%document)
         draft%ticket=revision_text(s%document%document_revision)//'/'//revision_text(s%construction_serial)
-        call describe_draft(draft,offset,limit,result)
         first=.not.allocated(s%construction)
         call move_alloc(draft,s%construction)
         if(first.and..not.s%document%scene%framed.and..not.s%surface%isNull())then
@@ -278,7 +295,16 @@ contains
             if(.not.d%ready)return
             group=0
             before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
-            if(len(d%assembly)>0)then
+            if(d%extension_group>0)then
+                group=d%extension_group
+                call publish_assembly_extension(s%document%multipatches,group,d%patches,d%names,d%extension_join,id,error, &
+                    s%document%patches,s%document%meshes)
+                if(len(error)>0)return
+                kind=3
+                item=assembly_identity(s,group)
+                call result%insert('assembly',item)
+                call item%delete()
+            else if(len(d%assembly)>0)then
                 call publish_constructed_assembly(s%document%multipatches,d%assembly,d%patches,d%names,d%joins,group,error,catalog=s%document%patches)
                 if(len(error)>0)return
                 kind=d%kind
@@ -305,74 +331,232 @@ contains
         call list%delete()
     end subroutine
 
+    subroutine build_existing_boundary(s,args,mode,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        integer,intent(in) :: mode
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: item
+        integer,allocatable :: ids(:)
+        type(selection_target_t),allocatable :: targets(:)
+        integer :: i,n,rank,kind,id,corner
+        real(dp) :: distance
+        error='Supply source profiles or picked boundaries in parameter-side order and a result name.'
+        n=boundary_input_count(mode)
+        rank=boundary_input_rank(mode)
+        if(args%contains('targets'))then
+            if(mode>=3.or.args%contains('profiles').or.args%contains('kind'))return
+            if(.not.construction_targets(s,args,'targets',targets))return
+            if(size(targets)/=n)return
+        else
+            if(patch_kind(args%stringValue('kind'))/=rank)return
+            if(.not.integer_array_arg(args,'profiles',ids,n,n,single_patch_count(rank,catalog=s%document%patches)))return
+            if(any([(.not.project_patch_exists(s%document%show_templates,rank,ids(i),patches=s%document%patches),i=1,n)]))return
+            targets=[(selection_target_t(selection_patch,ids(i),rank),i=1,n)]
+        end if
+        corner=0
+        distance=0
+        if(mode>=3)then
+            if(.not.only_fields(args,'|op|name|kind|profiles|corner|size|'))return
+            error='Supply the interior vertex index and a positive radius or setback in model units.'
+            corner=bounded_integer(args,'corner',2,huge(1)-1)
+            if(corner<2.or..not.number_arg(args,'size',distance))return
+        else
+            if(.not.only_fields(args,'|op|name|kind|profiles|targets|'))return
+        end if
+        call publish_boundary_feature(s%document%patches,mode,targets,corner,distance,args%stringValue('name'),kind,id,error)
+        if(len(error)>0)return
+        call on_assistant_model_created(s,0,kind,id,0)
+        item=patch_identity(s,kind,id)
+        call result%insert('created',item)
+        call item%delete()
+    end subroutine
+
     subroutine construct_existing(s,args,result,error)
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        type(studio_native_patch),allocatable :: candidate
+        type(construction_draft),allocatable :: draft
+        type(multipatch_join) :: new_join
         type(QJsonObject) :: item
         integer,allocatable :: profile_ids(:)
-        integer :: operation,kind,i,created_kind,created_id,spine,degree,available
-        real(dp) :: vector(3),center(3),angle
+        type(selection_target_t),allocatable :: profiles(:),axes(:)
+        type(selection_target_t) :: path
+        integer :: operation,kind,i,created_kind,created_id,spine,degree,available,group
+        real(dp) :: vector(3),center(3),angle,length
+        real(dp),allocatable :: attachment(:),reference(:),tolerance
+        integer,allocatable :: loft_degree,orientations(:,:)
+        logical :: matched
         character(:),allocatable :: name
 
+        operation=findloc(boundary_action,args%stringValue('op'),dim=1)
+        if(operation>0)then
+            call build_existing_boundary(s,args,operation,result,error)
+            return
+        end if
         operation=findloc(construction_actions,args%stringValue('op'),dim=1)
         error='Choose extrude, revolve, sweep or loft.'
         if(operation==0)return
         name=trim(adjustl(args%stringValue('name')))
         error='Enter a name for the result.'
         if(len(name)==0.or.index(name,achar(0))/=0)return
-        kind=patch_kind(args%stringValue('kind'))
-        error='Choose existing curve or surface profiles by ID.'
-        if(kind<1.or.kind>2)return
-        available=single_patch_count(kind,catalog=s%document%patches)
-        if(operation==4)then
-            if(.not.integer_array_arg(args,'profiles',profile_ids,2,available,available))return
+        if(args%contains('targets'))then
+            error='Use targets or the kind and profiles fields.'
+            if(args%contains('kind').or.args%contains('profiles'))return
+            if(.not.construction_targets(s,args,'targets',profiles))return
         else
-            if(.not.integer_array_arg(args,'profiles',profile_ids,1,1,available))return
+            kind=patch_kind(args%stringValue('kind'))
+            error='Choose existing curve or surface profiles by ID.'
+            if(kind<1.or.kind>2)return
+            available=single_patch_count(kind,catalog=s%document%patches)
+            if(.not.integer_array_arg(args,'profiles',profile_ids,1,available,available))return
+            if(.not.all([(project_patch_exists(s%document%show_templates,kind,profile_ids(i),patches=s%document%patches),i=1,size(profile_ids))]))return
+            profiles=[(selection_target_t(selection_patch,profile_ids(i),kind),i=1,size(profile_ids))]
         end if
-        if(.not.all([(project_patch_exists(s%document%show_templates,kind,profile_ids(i),patches=s%document%patches),i=1,size(profile_ids))]))return
 
         error='Supply the fields required for this construction.'
+        vector=0.0_dp
+        center=0.0_dp
+        angle=0.0_dp
+        matched=.false.
         select case(operation)
-        case(1)
-            if(.not.only_fields(args,'|op|kind|profiles|name|vector|'))return
-            if(.not.vector_arg(args,'vector',vector))return
-            call publish_construction(operation,kind,profile_ids,name,created_kind,error,vector=vector,catalog=s%document%patches)
-        case(2)
-            if(.not.only_fields(args,'|op|kind|profiles|name|vector|axis_point|angle_degrees|'))return
-            if(.not.vector_arg(args,'vector',vector))return
-            if(.not.vector_arg(args,'axis_point',center))return
-            if(.not.number_arg(args,'angle_degrees',angle))return
-            call publish_construction(operation,kind,profile_ids,name,created_kind,error, &
-                vector=vector,axis_point=center,angle_degrees=angle,catalog=s%document%patches)
+        case(1,2)
+            if(operation==1)then
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|'))return
+            else
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|'))return
+                if(.not.number_arg(args,'angle_degrees',angle))return
+            end if
+            if(args%contains('axis_targets'))then
+                error='Choose one straight edge or two vertices for the axis.'
+                if(args%contains('vector').or.args%contains('axis_point'))return
+                if(.not.construction_targets(s,args,'axis_targets',axes))return
+                call construction_axis(axes,center,vector,error,s%document%patches)
+                if(len(error)>0)return
+                if(operation==1)then
+                    error='Enter a finite signed extrusion distance.'
+                    if(.not.number_arg(args,'distance',length))return
+                    vector=vector*length
+                end if
+            else if(operation==1.and.args%contains('distance'))then
+                if(size(profiles)/=1.or.args%contains('vector'))return
+                if(.not.number_arg(args,'distance',length))return
+                call construction_normal(profiles(1),vector,error,s%document%patches)
+                if(len(error)>0)return
+                vector=vector*length
+            else
+                if(.not.vector_arg(args,'vector',vector))return
+                if(operation==2)then
+                    if(.not.vector_arg(args,'axis_point',center))return
+                end if
+            end if
         case(3)
-            if(.not.only_fields(args,'|op|kind|profiles|name|spine|'))return
-            spine=bounded_integer(args,'spine',1,single_patch_count(1,catalog=s%document%patches))
-            error='Choose an existing curve ID for the sweep path.'
-            if(.not.project_patch_exists(s%document%show_templates,1,spine,patches=s%document%patches))return
-            call publish_construction(operation,kind,profile_ids,name,created_kind,error,spine=spine,catalog=s%document%patches)
+            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|spine|path|attachment|follow_tolerance|reference|'))return
+            if(args%contains('path'))then
+                if(args%contains('spine'))return
+                item=args%objectValue('path')
+                if(.not.read_target(s,item,path))then
+                    call item%delete()
+                    return
+                end if
+                call item%delete()
+                if(profile_dimension(path)/=1)return
+            else
+                spine=bounded_integer(args,'spine',1,single_patch_count(1,catalog=s%document%patches))
+                error='Choose an existing curve or edge as the sweep path.'
+                if(.not.project_patch_exists(s%document%show_templates,1,spine,patches=s%document%patches))return
+                path=selection_target_t(selection_patch,spine,1)
+            end if
+            if(args%contains('attachment'))then
+                if(.not.real_array_arg(args,'attachment',attachment,3))return
+            end if
+            if(args%contains('follow_tolerance'))then
+                allocate(tolerance)
+                if(.not.number_arg(args,'follow_tolerance',tolerance))return
+                if(tolerance<=0.0_dp)return
+            end if
+            if(args%contains('reference'))then
+                if(.not.allocated(tolerance))return
+                if(.not.real_array_arg(args,'reference',reference,3))return
+            end if
         case(4)
-            if(.not.only_fields(args,'|op|kind|profiles|name|degree|'))return
-            degree=bounded_integer(args,'degree',0,size(profile_ids)-1,fallback=0)
+            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|degree|match_sections|orientations|'))return
+            degree=bounded_integer(args,'degree',0,size(profiles)-1,fallback=0)
             error='Choose zero for automatic degree or a positive loft degree lower than the section count.'
             if(degree<0)return
-            if(degree>0)then
-                call publish_construction(operation,kind,profile_ids,name,created_kind,error,degree=degree,catalog=s%document%patches)
-            else
-                call publish_construction(operation,kind,profile_ids,name,created_kind,error,catalog=s%document%patches)
+            if(degree>0)loft_degree=degree
+            matched=args%boolValue('match_sections',args%contains('orientations'))
+            if(args%contains('orientations'))then
+                error='Supply one signed axis map per matched section.'
+                if(.not.matched.or..not.read_loft_axes(args,orientations))return
             end if
         case default
             return
         end select
-        if(len(error)>0)return
-        created_id=active_patch_id(created_kind,catalog=s%document%patches)
-        call on_assistant_model_created(s,0,created_kind,created_id,0)
+        group=0
+        if(args%boolValue('preview',.false.))allocate(candidate)
+        if(args%contains('assembly'))then
+            error='An assembly extension requires one exterior volume face and its assembly ID.'
+            group=bounded_integer(args,'assembly',1,huge(1))
+            if(group<1.or.size(profiles)/=1)return
+            if(profiles(1)%rank/=3.or.profiles(1)%feature/=pick_face)return
+            call extend_assembly_face(s%document%multipatches,group,profiles(1)%id,profiles(1)%item,vector,name,created_id, &
+                error,s%document%patches,s%document%meshes,candidate,new_join)
+            if(len(error)>0)return
+            created_kind=3
+        else
+            call publish_selected_construction(operation,profiles,name,created_kind,error,vector,center,angle,path,loft_degree, &
+                s%document%patches,attachment,tolerance,matched,reference,orientations,candidate)
+            if(len(error)>0)return
+            created_id=active_patch_id(created_kind,catalog=s%document%patches)
+        end if
+        if(allocated(candidate))then
+            call prepare_single_draft(draft,candidate,name,group,new_join,error)
+            if(len(error)>0)return
+            call display_construction_draft(s,draft)
+            call describe_draft(s%construction,0,default_scene_page,result)
+            return
+        end if
+        call on_assistant_model_created(s,group,created_kind,created_id,0)
+        if(group>0)then
+            item=assembly_identity(s,group)
+            call result%insert('assembly',item)
+            call item%delete()
+        end if
         item=patch_identity(s,created_kind,created_id)
         call result%insert('created',item)
         call item%delete()
         call describe_selection(s,result)
     end subroutine construct_existing
+
+    logical function construction_targets(s,args,field,targets) result(valid)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        character(*),intent(in) :: field
+        type(selection_target_t),allocatable,intent(out) :: targets(:)
+        type(QJsonArray) :: array
+        type(QJsonObject) :: item
+        integer :: i
+        valid=.false.
+        if(args%valueType(field)/=QJsonValue_Array)return
+        array=args%arrayValue(field)
+        allocate(targets(array%size()))
+        valid=size(targets)>0
+        do i=1,size(targets)
+            if(array%typeAt(i-1)/=QJsonValue_Object)then
+                valid=.false.
+                exit
+            end if
+            item=array%objectAt(i-1)
+            valid=read_target(s,item,targets(i))
+            call item%delete()
+            if(.not.valid)exit
+        end do
+        call array%delete()
+    end function construction_targets
 
     subroutine build_curved_volume(s,args,result,error)
         type(studio_t),intent(inout),target :: s
@@ -446,7 +630,9 @@ contains
         call describe_selection(s,result)
     end subroutine build_curved_volume
 
-    logical function parse_model_step(args,step) result(valid)
+    logical function parse_model_step(s,args,step) result(valid)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject) :: target
         type(QJsonObject),intent(in) :: args
         type(model_step),intent(out) :: step
         character(:),allocatable :: name,op
@@ -467,6 +653,26 @@ contains
             end if
         else
             select case(op)
+            case('fill_surface','fill_volume','fillet','chamfer')
+                if(op=='fillet'.or.op=='chamfer')then
+                    if(.not.only_fields(args,'|op|name|source|corner|size|'))return
+                    step%source=bounded_integer(args,'source',1,huge(1))
+                    step%corner=bounded_integer(args,'corner',2,huge(1)-1)
+                    if(step%source<1.or.step%corner<2.or..not.number_arg(args,'size',step%corner_size))return
+                    step%sections=[step%source]
+                else
+                    if(.not.only_fields(args,'|op|name|sections|'))return
+                    if(.not.integer_array_arg(args,'sections',step%sections,merge(4,6,op=='fill_surface'), &
+                        merge(4,6,op=='fill_surface'),huge(1)))return
+                end if
+            case('existing')
+                if(.not.only_fields(args,'|op|name|target|').or.args%valueType('target')/=QJsonValue_Object)return
+                target=args%objectValue('target')
+                valid=read_target(s,target,step%target)
+                call target%delete()
+                if(.not.valid)return
+                valid=.false.
+                if(profile_dimension(step%target)<1)return
             case('nurbs')
                 if(.not.read_spline(args,step))return
             case('boundary')
@@ -489,12 +695,28 @@ contains
                 if(.not.number_arg(args,'angle',angle))return
                 step%angle=angle
             case('sweep')
-                if(.not.only_fields(args,'|op|name|source|spine|'))return
+                if(.not.only_fields(args,'|op|name|source|spine|attachment|follow_tolerance|reference|'))return
+                if(args%contains('attachment'))then
+                    if(.not.real_array_arg(args,'attachment',step%attachment,3))return
+                end if
+                if(args%contains('follow_tolerance'))then
+                    allocate(step%follow_tolerance)
+                    if(.not.number_arg(args,'follow_tolerance',step%follow_tolerance))return
+                    if(step%follow_tolerance<=0.0_dp)return
+                end if
+                if(args%contains('reference'))then
+                    if(.not.allocated(step%follow_tolerance))return
+                    if(.not.real_array_arg(args,'reference',step%reference,3))return
+                end if
                 step%source=bounded_integer(args,'source',1,model_plan_max_steps)
                 step%spine=bounded_integer(args,'spine',1,model_plan_max_steps)
                 if(min(step%source,step%spine)<1)return
             case('loft')
-                if(.not.only_fields(args,'|op|name|sections|degree|'))return
+                if(.not.only_fields(args,'|op|name|sections|degree|match_sections|orientations|'))return
+                step%match_sections=args%boolValue('match_sections',args%contains('orientations'))
+                if(args%contains('orientations'))then
+                    if(.not.step%match_sections.or..not.read_loft_axes(args,step%orientations))return
+                end if
                 step%degree=bounded_integer(args,'degree',0,model_plan_max_steps,fallback=0)
                 if(step%degree<0)return
                 if(.not.integer_array_arg(args,'sections',step%sections,2,model_plan_max_steps,model_plan_max_steps))return
@@ -505,6 +727,34 @@ contains
         step%op=op
         valid=.true.
     end function parse_model_step
+
+    logical function read_loft_axes(args,orientations) result(valid)
+        type(QJsonObject),intent(in) :: args
+        integer,allocatable,intent(out) :: orientations(:,:)
+        type(QJsonArray) :: maps,row
+        real(dp),allocatable :: values(:)
+        integer :: i,j,n
+        valid=.false.
+        if(args%valueType('orientations')/=QJsonValue_Array)return
+        maps=args%arrayValue('orientations')
+        n=maps%size()
+        do i=1,n
+            valid=.false.
+            if(maps%typeAt(i-1)/=QJsonValue_Array)exit
+            row=maps%arrayAt(i-1)
+            if(i==1.and.row%size()>=1.and.row%size()<=2)allocate(orientations(row%size(),n))
+            if(allocated(orientations))then
+                if(row%size()==size(orientations,1).and.all([(row%typeAt(j-1)==QJsonValue_Double,j=1,row%size())]))then
+                    values=row%toDoubles()
+                    valid=all(abs(values)==1.0_dp.or.abs(values)==2.0_dp)
+                    if(valid)orientations(:,i)=int(values)
+                end if
+            end if
+            call row%delete()
+            if(.not.valid)exit
+        end do
+        call maps%delete()
+    end function
 
     logical function read_spline(args,step) result(valid)
         type(QJsonObject),intent(in) :: args

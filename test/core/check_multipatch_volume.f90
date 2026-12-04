@@ -3105,6 +3105,122 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_boundary_operations(ut,ti)
+        use forcad_multipatch, only: opposite_side
+        use forcad_nurbs_curve, only: nurbs_curve
+        use forcad_nurbs_surface, only: nurbs_surface
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_volume) :: box,filled,second
+        type(nurbs_surface) :: face(6),surface,original
+        type(nurbs_curve) :: edge(4)
+        type(nurbs_multipatch_volume) :: mp,split,failed
+        real(rk),parameter :: xyz(3)=[0.2_rk,0.3_rk,0.6_rk]
+        real(rk) :: sign_,vector(3),weights(27),uv(2),tiny_gauge
+        integer :: i,j,axis,id,a
+        integer,allocatable :: upper(:),dofs(:)
+        real(rk),allocatable :: edge_weights(:)
+        logical :: ok
+        call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[4,4,4])
+        do i=1,6
+            face(i)=box%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        call filled%fill_boundary(face)
+        ok=filled%is_valid().and..not.filled%is_rational()
+        if (ok) ok=norm2(filled%cmp_Xg(xyz)-box%cmp_Xg(xyz))<1.0e-10_rk
+        call ut%test(ti)%check(name="Fill six faces reproduces a trilinear box",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        weights=[(1.0_rk+0.03_rk*i,i=1,27)]
+        call box%finalize()
+        call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[3,3,3],weights)
+        original=box%slice(3,0.0_rk)
+        do i=1,4
+            edge(i)=original%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        tiny_gauge=scale(1.0_rk,minexponent(1.0_rk)-5)
+        if (tiny_gauge>0.0_rk) call edge(1)%modify_Wc(Wc=tiny_gauge*edge(1)%get_Wc())
+        edge_weights=edge(3)%get_Wc()
+        call edge(3)%modify_Wc(Wc=7.0_rk*edge_weights)
+        call surface%fill_boundary(edge)
+        ok=surface%is_valid()
+        do i=1,4
+            axis=(i+1)/2
+            uv=0.37_rk
+            uv(axis)=real(mod(i+1,2),rk)
+            if (ok) ok=norm2(surface%cmp_Xg(uv)-original%cmp_Xg(uv))<1.0e-10_rk
+        end do
+        call ut%test(ti)%check(name="Rational fill reproduces every oriented input edge",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        edge(1)=edge(1)%reverse()
+        call surface%fill_boundary(edge)
+        ok=.not.surface%err%ok
+        edge(1)=original%slice(1,0.0_rk)
+        call edge(3)%modify_Wc(W=14.0_rk*edge_weights(1),num=1)
+        call surface%fill_boundary(edge)
+        ok=ok.and..not.surface%err%ok
+        call edge(3)%modify_Wc(Wc=edge_weights)
+        call edge(1)%insert_knots(Xth=[0.35_rk],r=[1])
+        call surface%fill_boundary(edge)
+        call ut%test(ti)%check(name="Boundary fill rejects inconsistent corners, weights and bases", &
+            res=ok.and..not.surface%err%ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        call box%finalize()
+        call box%set_hexahedron([1.0_rk,1.0_rk,1.0_rk],[2,2,2])
+        ok=all(opposite_side([0,1,2,3,4,5,6,7])==[0,2,1,4,3,6,5,0])
+        do i=1,6
+            call mp%finalize()
+            call mp%add_patch(box)
+            vector=0.0_rk
+            sign_=merge(-1.0_rk,1.0_rk,mod(i,2)==1)
+            axis=(i+1)/2
+            vector(axis)=sign_
+            call mp%extend_face(1,i,vector,id)
+            ok=ok.and.id==2.and.mp%is_valid()
+            if (ok) then
+                dofs=mp%cmp_dof_map()
+                ok=maxval(dofs)==12
+            end if
+        end do
+        call ut%test(ti)%check(name="All six exterior extrusions connect their oriented control faces",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        failed=mp
+        call failed%extend_face(1,6,[0.0_rk,0.0_rk,1.0_rk],id)
+        ok=id==0.and.failed%get_npatch()==2.and.failed%get_nconnection()==1
+        call ut%test(ti)%check(name="Occupied face extension is atomic",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        second=box%reparameterize([1,-3,2])
+        call second%translate_Xc([1.0_rk,0.0_rk,0.0_rk])
+        call split%add_patch(box)
+        call split%add_patch(second)
+        call split%connect(1,'u_max',2,'u_min',0,swap=.true.,flip=[.true.,.false.])
+        ok=split%is_valid()
+        call split%split_member(1,3,0.25_rk,upper)
+        ok=ok.and.split%is_valid().and.split%get_npatch()==4.and.split%get_nconnection()==4
+        if(allocated(upper))then
+            ok=ok.and.all(upper==[3,4])
+        else
+            ok=.false.
+        end if
+        call ut%test(ti)%check(name="Split follows swapped reversed tangential axes",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        call mp%finalize()
+        call mp%add_patch(box)
+        call mp%extend_face(1,6,[0.0_rk,0.0_rk,1.0_rk],id)
+        call mp%split_member(1,3,0.4_rk,upper)
+        ok=mp%is_valid().and.mp%get_npatch()==3.and.mp%get_nconnection()==2
+        if (ok) then
+            a=0
+            do j=1,mp%get_nconnection()
+                associate(conn=>mp%get_connection(j))
+                    if (conn%get_patch_a()==3.and.conn%get_patch_b()==2) a=a+1
+                end associate
+            end do
+            ok=a==1
+        end if
+        call ut%test(ti)%check(name="Normal split transfers the parent's far connection",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+    end subroutine check_boundary_operations
+
     subroutine run_multipatch_volume_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -3173,6 +3289,7 @@ contains
         call forcad_multipatch_volume_0061(ut, ti)
         call forcad_multipatch_volume_0062(ut, ti)
         call check_face_bernstein_shear(ut, ti)
+        call check_boundary_operations(ut,ti)
 
     end subroutine run_multipatch_volume_tests
 

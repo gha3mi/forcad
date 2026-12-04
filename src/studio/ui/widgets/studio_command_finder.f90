@@ -1,5 +1,7 @@
 ! Native command finder for presentation actions already provided by ForCAD Studio.
 module studio_command_finder
+    use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command, &
+        fill_surface_command,fill_volume_command,fillet_command,chamfer_command
     use studio_command_presentation, only: command_visual
     use studio_theme, only: studio_frame_edge, studio_active_edge, studio_selected_fill, studio_style_primary
     use qt, only: QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
@@ -97,6 +99,13 @@ module studio_command_finder
         command_entry(revolve_command,'Revolve','construction profile axis angle surface volume'), &
         command_entry(sweep_command,'Sweep','construction profile path spine translation'), &
         command_entry(loft_command,'Loft','construction interpolate ordered sections surface volume'), &
+        command_entry(mirror_command,'Mirror across a plane…','reflect copy symmetry'), &
+        command_entry(linear_pattern_command,'Linear pattern…','array translate copy repeat'), &
+        command_entry(circular_pattern_command,'Circular pattern…','radial rotate polar array copy'), &
+        command_entry(fill_surface_command,'Fill surface from four curves…','boundary transfinite Coons'), &
+        command_entry(fill_volume_command,'Fill volume from six faces…','boundary transfinite block'), &
+        command_entry(fillet_command,'Fillet profile corner…','round radius polyline'), &
+        command_entry(chamfer_command,'Chamfer profile corner…','bevel setback polyline'), &
         command_entry(project_duplicate_command,'Duplicate selected patch','copy object project'), &
         command_entry(project_rename_command,'Rename selected patch','name label object project'), &
         command_entry(project_isolate_command,'Isolate selection','hide other objects visibility scene'), &
@@ -336,7 +345,9 @@ contains
                     if(.not.state%can_edit)cycle
                 case(insert_knot_command,elevate_degree_command,edit_interval_command,254,290,291)
                     if(.not.state%can_edit.or.state%has_multipatch)cycle
-                case(split_patch_command,reverse_patch_command)
+                case(split_patch_command)
+                    if(.not.state%can_edit.or.state%has_multipatch)cycle
+                case(reverse_patch_command)
                     if(.not.state%can_restructure_patch)cycle
                 case(extract_patch_command,extract_section_command,extract_face_command)
                     if(.not.state%can_edit.or.state%has_multipatch)cycle

@@ -333,16 +333,16 @@ contains
     end procedure load_project_workspace
 
     module procedure on_studio_close
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(confirm_all_project_tabs(s))then
-                call finish_display_refinement(s)
-                if(s%remember_workspace.and..not.s%home_active)call save_preferences(s)
-            else
-                call event%ignore()
-            end if
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(confirm_all_project_tabs(s))then
+            call finish_display_refinement(s)
+            if(s%remember_workspace.and..not.s%home_active)call save_preferences(s)
+        else
+            call event%ignore()
+        end if
     end procedure on_studio_close
 
     module procedure choose_units
@@ -615,62 +615,59 @@ contains
     module procedure on_tree_selection
         integer::kind,variant,group,branch_kind,mesh
         logical::was_updating
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(s%updating)return
-            mesh=mesh_project_id(s%widgets%project_browser,item)
-            if(mesh>0)then
-                call select_project_mesh(s,mesh)
-                return
-            end if
-            call project_item_identity(s%widgets%project_browser,s,item,kind,variant,group,branch_kind)
-            if(group>0)then
-                call select_multipatch_group(s,group,reveal=.false.)
-            else if(kind>0)then
-                call select_patch(s,kind,variant,reveal=.false.)
-                ! Preserve the actual browser row, including a member alias.
-                was_updating=s%updating
-                s%updating=.true.
-                call s%widgets%project_browser%tree%setCurrentItem(item)
-                s%updating=was_updating
-            else if(branch_kind/=0)then
-                call clear_workspace_selection(s)
-                return
-            end if
-            call sync_project_delete_controls(s)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%updating)return
+        mesh=mesh_project_id(s%widgets%project_browser,item)
+        if(mesh>0)then
+            call select_project_mesh(s,mesh)
+            return
+        end if
+        call project_item_identity(s%widgets%project_browser,s,item,kind,variant,group,branch_kind)
+        if(group>0)then
+            call select_multipatch_group(s,group,reveal=.false.)
+        else if(kind>0)then
+            call select_patch(s,kind,variant,reveal=.false.)
+            ! Preserve the actual browser row, including a member alias.
+            was_updating=s%updating
+            s%updating=.true.
+            call s%widgets%project_browser%tree%setCurrentItem(item)
+            s%updating=was_updating
+        else if(branch_kind/=0)then
+            call clear_workspace_selection(s)
+            return
+        end if
+        call sync_project_delete_controls(s)
     end procedure on_tree_selection
 
     module procedure on_tree_click
         type(selection_target_t) :: target
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(s%updating.or.column==scene_visibility_column)return
-            target=tree_selection_target(s,item)
-            if(target%category>0)call apply_workspace_selection(s,target,selection_replace)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%updating.or.column==scene_visibility_column)return
+        target=tree_selection_target(s,item)
+        if(target%category>0)call apply_workspace_selection(s,target,selection_replace)
     end procedure on_tree_click
 
     module procedure on_project_key
         integer :: command
+        type(studio_t),pointer :: s
 
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
         if(event%key()==Qt_Key_Escape)then
-            select type(s=>data)
-            type is(studio_t)
-                call clear_workspace_selection(s)
-                call event%accept()
-            end select
+            call clear_workspace_selection(s)
+            call event%accept()
             return
         end if
         if(event%key()==Qt_Key_A.and.event%modifiers()==Qt_ControlModifier)then
-            select type(s=>data)
-            type is(studio_t)
-                if(s%updating)return
-                call select_displayed_scene_rows(s)
-                call event%accept()
-            end select
+            if(s%updating)return
+            call select_displayed_scene_rows(s)
+            call event%accept()
             return
         end if
         if(event%modifiers()/=Qt_NoModifier)return
@@ -684,14 +681,11 @@ contains
         end select
         call event%accept()
         if(event%isAutoRepeat())return
-        select type(s=>data)
-        type is(studio_t)
-            if(s%updating)return
-            if(command==project_rename_command)then
-                if(.not.s%widgets%project_rename_action%isEnabled())return
-            end if
-            call invoke_command(s,command)
-        end select
+        if(s%updating)return
+        if(command==project_rename_command)then
+            if(.not.s%widgets%project_rename_action%isEnabled())return
+        end if
+        call invoke_command(s,command)
     end procedure on_project_key
 
     subroutine select_displayed_scene_rows(s)
@@ -741,42 +735,42 @@ contains
         type(QHeaderView) :: header
         type(selection_target_t) :: target
         integer :: mode,visibility,kind,variant,group,branch
+        type(studio_t),pointer :: s
 
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
         if(event%button()==Qt_RightButton)then
             call event%accept()
             return
         end if
         if(event%button()/=Qt_LeftButton)return
-        select type(s=>data)
-        type is(studio_t)
-            if(s%updating)return
-            mode=pointer_selection_mode(event%modifiers())
-            item=s%widgets%project_browser%tree%itemAt(int(event%x()),int(event%y()))
-            if(item%isNull())then
-                if(mode==selection_replace)call clear_workspace_selection(s)
-                return
-            end if
-            header=s%widgets%project_browser%tree%header()
-            if(header%logicalIndexAt(int(event%x()))==scene_visibility_column)then
-                call event%accept()
-                visibility=project_row_visibility(s%widgets%project_browser,item)
-                if(visibility<0)return
-                target=tree_selection_target(s,item)
-                if(target%category>0)then
-                    call set_scene_target_visibility(s,target,visibility/=1)
-                    call sync_scene_visibility(s)
-                else
-                    call project_item_identity(s%widgets%project_browser,s,item,kind,variant,group,branch)
-                    call set_project_branch_visibility(s,branch,visibility/=1)
-                end if
-                return
-            end if
-            if(mode==selection_replace)return
-            target=tree_selection_target(s,item)
-            if(target%category==0)return
-            call apply_workspace_selection(s,target,mode)
+        if(s%updating)return
+        mode=pointer_selection_mode(event%modifiers())
+        item=s%widgets%project_browser%tree%itemAt(int(event%x()),int(event%y()))
+        if(item%isNull())then
+            if(mode==selection_replace)call clear_workspace_selection(s)
+            return
+        end if
+        header=s%widgets%project_browser%tree%header()
+        if(header%logicalIndexAt(int(event%x()))==scene_visibility_column)then
             call event%accept()
-        end select
+            visibility=project_row_visibility(s%widgets%project_browser,item)
+            if(visibility<0)return
+            target=tree_selection_target(s,item)
+            if(target%category>0)then
+                call set_scene_target_visibility(s,target,visibility/=1)
+                call sync_scene_visibility(s)
+            else
+                call project_item_identity(s%widgets%project_browser,s,item,kind,variant,group,branch)
+                call set_project_branch_visibility(s,branch,visibility/=1)
+            end if
+            return
+        end if
+        if(mode==selection_replace)return
+        target=tree_selection_target(s,item)
+        if(target%category==0)return
+        call apply_workspace_selection(s,target,mode)
+        call event%accept()
     end procedure on_project_mouse_press
 
     module procedure on_project_context
@@ -784,41 +778,41 @@ contains
         type(QRect)::bounds
         type(QTreeWidgetItem)::item
         type(selection_target_t)::target,focused
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(s%updating)return
-            at=event%globalPos()
-            if(event%reason()==QContextMenuEvent_Keyboard)then
-                item=s%widgets%project_browser%tree%currentItem()
-                if(.not.item%isNull())then
-                    bounds=s%widgets%project_browser%tree%visualItemRect(item)
-                    if(.not.bounds%isEmpty())at=s%widgets%project_browser%viewport%mapToGlobal(bounds%center())
-                end if
-            else
-                item=s%widgets%project_browser%tree%itemAt(s%widgets%project_browser%viewport%mapFromGlobal(at))
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%updating)return
+        at=event%globalPos()
+        if(event%reason()==QContextMenuEvent_Keyboard)then
+            item=s%widgets%project_browser%tree%currentItem()
+            if(.not.item%isNull())then
+                bounds=s%widgets%project_browser%tree%visualItemRect(item)
+                if(.not.bounds%isEmpty())at=s%widgets%project_browser%viewport%mapToGlobal(bounds%center())
             end if
-            target=tree_selection_target(s,item)
-            if(s%selection%count()==1)then
-                focused=s%selection%items(1)
-            else if(.not.allocated(s%selection%items))then
-                focused=primary_workspace_target(s)
+        else
+            item=s%widgets%project_browser%tree%itemAt(s%widgets%project_browser%viewport%mapFromGlobal(at))
+        end if
+        target=tree_selection_target(s,item)
+        if(s%selection%count()==1)then
+            focused=s%selection%items(1)
+        else if(.not.allocated(s%selection%items))then
+            focused=primary_workspace_target(s)
+        end if
+        select case(target%category)
+        case(selection_patch)
+            if((focused%category==selection_control.or.focused%category==selection_patch).and. &
+                focused%item>0.and.focused%rank==target%rank.and.focused%id==target%id)target=focused
+        case(selection_mesh)
+            if(focused%category==selection_mesh.and.focused%id==target%id.and.focused%item>0.and. &
+                scene_mesh_drawn(s,target%id).and.s%selected_mesh==target%id)then
+                if(all(s%mesh_cell(:2)==[focused%part,focused%item]))target=focused
             end if
-            select case(target%category)
-            case(selection_patch)
-                if((focused%category==selection_control.or.focused%category==selection_patch).and. &
-                    focused%item>0.and.focused%rank==target%rank.and.focused%id==target%id)target=focused
-            case(selection_mesh)
-                if(focused%category==selection_mesh.and.focused%id==target%id.and.focused%item>0.and. &
-                    scene_mesh_drawn(s,target%id).and.s%selected_mesh==target%id)then
-                    if(all(s%mesh_cell(:2)==[focused%part,focused%item]))target=focused
-                end if
-            case default
-                continue
-            end select
-            call event%accept()
-            call show_scene_context(s,target,at,item)
+        case default
+            continue
         end select
+        call event%accept()
+        call show_scene_context(s,target,at,item)
     end procedure on_project_context
 
     module procedure show_scene_context
@@ -1922,7 +1916,7 @@ contains
     end subroutine set_scene_visibility
 
     subroutine sync_scene_visibility(s)
-        type(studio_t), intent(inout), target :: s
+        type(studio_t), intent(inout) :: s
 
         if(.not.has_visible_meshes(s))then
             s%mesh_only=.false.
@@ -1959,7 +1953,7 @@ contains
     end procedure hide_scene_selection
 
     subroutine isolate_scene_targets(s,only)
-        type(studio_t), intent(inout), target :: s
+        type(studio_t), intent(inout) :: s
         type(selection_target_t), intent(in), optional :: only
         type(selection_set_t) :: targets
         integer :: id,i,n
@@ -2051,19 +2045,20 @@ contains
 
     module procedure on_tree_open
         integer::kind,variant,group,branch_kind,mesh
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
         if(item%isNull().or.column/=0)return
-        select type(s=>data)
-        type is(studio_t)
-            mesh=mesh_project_id(s%widgets%project_browser,item)
-            call project_item_identity(s%widgets%project_browser,s,item,kind,variant,group,branch_kind)
-            if(mesh>0)then
-                call select_project_mesh(s,mesh)
-            else if(group>0)then
-                call invoke_command(s,edit_multipatch_command)
-            else if(kind>0.and.s%focused_surface)then
-                call invoke_command(s,inspect_patch_command)
-            end if
-        end select
+        mesh=mesh_project_id(s%widgets%project_browser,item)
+        call project_item_identity(s%widgets%project_browser,s,item,kind,variant,group,branch_kind)
+        if(mesh>0)then
+            call select_project_mesh(s,mesh)
+        else if(group>0)then
+            call invoke_command(s,edit_multipatch_command)
+        else if(kind>0.and.s%focused_surface)then
+            call invoke_command(s,inspect_patch_command)
+        end if
     end procedure on_tree_open
 
     module procedure open_studio_scene

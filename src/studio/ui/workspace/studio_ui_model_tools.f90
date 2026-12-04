@@ -843,29 +843,30 @@ contains
         character(:),allocatable :: error
         integer :: assembly,kind,id
         logical :: changed
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.allocated(s%deformation%draft))return
-            associate(edit=>s%deformation%draft)
-                assembly=edit%assembly
-                kind=edit%kind
-                id=edit%ids(1)
-                call apply_deformation_edit(s%document,edit,changed,error)
-            end associate
-            if(len(error)>0)then
-                call s%status%showMessage(error,6000,warning=.true.)
-                return
-            end if
-            call close_deformation_controls(s)
-            if(.not.changed)return
-            s%live_scene%valid=.false.
-            if(assembly>0)then
-                call select_multipatch_group(s,assembly,reveal=.false.)
-            else
-                call select_patch(s,kind,id,reveal=.false.)
-            end if
-            call s%status%showMessage('Applied free-form deformation',3500)
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.allocated(s%deformation%draft))return
+        associate(edit=>s%deformation%draft)
+            assembly=edit%assembly
+            kind=edit%kind
+            id=edit%ids(1)
+            call apply_deformation_edit(s%document,edit,changed,error)
+        end associate
+        if(len(error)>0)then
+            call s%status%showMessage(error,6000,warning=.true.)
+            return
+        end if
+        call close_deformation_controls(s)
+        if(.not.changed)return
+        s%live_scene%valid=.false.
+        if(assembly>0)then
+            call select_multipatch_group(s,assembly,reveal=.false.)
+        else
+            call select_patch(s,kind,id,reveal=.false.)
+        end if
+        call s%status%showMessage('Applied free-form deformation',3500)
     end procedure
 
     module procedure run_geometry_transform

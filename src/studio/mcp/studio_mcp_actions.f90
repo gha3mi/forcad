@@ -13,6 +13,7 @@ module studio_mcp_actions
     use studio_mcp_inspection, only: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
     use studio_mcp_construction, only: preview_model,build_model, construct_existing, build_curved_volume
+    use studio_mcp_transforms, only: pattern_selected
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
     use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality
@@ -114,6 +115,8 @@ contains
                     call transform_scene(s,arguments,result,error)
                 case('deform_selection')
                     call handle_deformation_request(s,arguments,result,error,.false.)
+                case('pattern_selection')
+                    call pattern_selected(s,arguments,result,error)
                 case('transform_selection')
                     call transform_selection(s,arguments,result,error)
                 case('preview_model')

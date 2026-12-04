@@ -212,14 +212,14 @@ contains
         if(len_trim(path)==0.or.index(path,c_null_char)>0)return
         exists=inspect_path(path,metadata)
         if(exists)then
-            fd=open_regular(current_directory,path//c_null_char)
+            fd=open_regular(current_directory,path)
             if(fd<0)return
             inspected=inspect_file(fd,metadata)
             closed=close_file(fd)
             if(inspected/=0.or.closed/=0)return
             if(metadata%owned/=1.or.metadata%links/=1)return
             if(metadata%is_private/=1)then
-                if(restrict_file(path//c_null_char)/=0)return
+                if(restrict_file(path)/=0)return
             end if
         end if
         error=''
@@ -238,7 +238,7 @@ contains
             ok=.true.
             return
         end if
-        fd=create_private_file(current_directory,path//c_null_char)
+        fd=create_private_file(current_directory,path)
         if(fd<0)return
         ok=close_file(fd)==0
     end function secure_file

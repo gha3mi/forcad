@@ -9,6 +9,9 @@ ordered_subpage: extrude-a-profile.md
 ordered_subpage: revolve-a-profile.md
 ordered_subpage: sweep-a-profile.md
 ordered_subpage: loft-sections.md
+ordered_subpage: fill-boundaries.md
+ordered_subpage: round-profile-corner.md
+ordered_subpage: pattern-geometry.md
 ordered_subpage: change-control-point.md
 ordered_subpage: change-weight.md
 ordered_subpage: edit-shared-control.md
@@ -45,6 +48,7 @@ ordered_subpage: exchange-files.md
 
 | Task | Guides |
 | --- | --- |
+| Reuse geometry | [Mirror and patterns](pattern-geometry.html) · [Fill from boundaries](fill-boundaries.html) · [Fillet or chamfer a profile](round-profile-corner.html) |
 | Start a model | [Create a box](create-a-box.html) · [Set units](choose-units.html) |
 | Select and position | [Select objects and features](select-objects.html) · [Move a patch by an exact distance](transform-a-patch.html) |
 | Build from profiles | [Extrude](extrude-a-profile.html) · [Revolve](revolve-a-profile.html) · [Sweep along a curve](sweep-a-profile.html) · [Loft between sections](loft-sections.html) |

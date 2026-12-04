@@ -196,6 +196,8 @@ module studio_commands
     integer, parameter, public :: export_fortran_command = 360
     integer, parameter, public :: head_sample_command = 361
     integer, parameter, public :: deform_command = 362
+    integer,parameter,public :: mirror_command=371,linear_pattern_command=372,circular_pattern_command=373
+    integer,parameter,public :: fill_surface_command=374,fill_volume_command=375,fillet_command=376,chamfer_command=377
     type, public :: studio_sample
         character(16) :: key, title
         integer :: command

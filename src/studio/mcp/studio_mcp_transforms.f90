@@ -18,9 +18,60 @@ module studio_mcp_transforms
     implicit none(type, external)
     private
 
+    public :: pattern_selected
     public :: transform_scene, transform_selection, handle_deformation_request
 
 contains
+
+    subroutine pattern_selected(s,args,result,error)
+        use studio_patterns, only: geometry_pattern,pattern_geometry,mirror_copy,linear_pattern,circular_pattern
+        use studio_selection, only: selection_target_t,selection_assembly
+        use studio_workspace_selection, only: primary_workspace_target
+        use studio_ui, only: show_workspace_copies
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(geometry_pattern) :: pattern
+        type(selection_target_t) :: target
+        type(selection_target_t),allocatable :: added(:)
+        type(QJsonArray) :: ids
+        integer :: i
+        error='Choose mirror, linear or circular, and supply the direction in world coordinates.'
+        select case(args%stringValue('op'))
+        case('mirror')
+            pattern%mode=mirror_copy
+            if(.not.only_fields(args,'|op|direction|origin|'))return
+        case('linear')
+            pattern%mode=linear_pattern
+            if(.not.only_fields(args,'|op|direction|copies|'))return
+        case('circular')
+            pattern%mode=circular_pattern
+            if(.not.only_fields(args,'|op|direction|origin|copies|angle|'))return
+            if(.not.number_arg(args,'angle',pattern%angle))return
+        case default
+            return
+        end select
+        if(.not.vector_arg(args,'direction',pattern%direction))return
+        if(args%contains('origin'))then
+            if(.not.vector_arg(args,'origin',pattern%origin))return
+        end if
+        if(pattern%mode/=mirror_copy)pattern%copies=bounded_integer(args,'copies',1,huge(1)-1)
+        error='Select one patch or assembly before creating copies.'
+        if(s%selection%count()>1)return
+        target=primary_workspace_target(s)
+        call pattern_geometry(s%document,target,pattern,added,error)
+        if(len(error)>0)return
+        call show_workspace_copies(s,added)
+        ids=QJsonArray()
+        do i=1,size(added)
+            call ids%append(added(i)%id)
+        end do
+        call result%insert('created_ids',ids)
+        call ids%delete()
+        call result%insert('assemblies',target%category==selection_assembly)
+        call result%insert('copies',size(added))
+    end subroutine
 
     subroutine handle_deformation_request(s,args,result,error,inspect)
         use studio_ui, only: prepare_workspace_deformation,active_length_unit
