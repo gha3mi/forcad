@@ -20,6 +20,6 @@ The starting lattice has three controls and degree two on each axis. Open the pr
 
 Insertion and elevation preserve the current deformation and give you more handles to work with. Moving a knot, changing a weight or dragging a handle can change the shape. Only the resulting geometry is saved. The original patch degrees, knots and weights are preserved. A two-control line therefore stays straight. [Refine the patch](refine-patch.html) first if you need more freedom to bend it. Regenerate its mesh after applying a deformation.
 
-The Assistant can work on the same viewport preview. For example, ask it to “Preview moving the middle U row up by 2 model units and keep the bottom geometry controls pinned.” You can inspect the preview, adjust it yourself, or ask the Assistant to apply or cancel it. Applying the deformation records one Undo.
+The Assistant can work on the same viewport preview. For example, ask it to “Preview moving the middle U row up by 2 model units and keep the bottom geometry controls pinned.” You can inspect the preview, adjust it yourself, or ask the Assistant to apply or cancel it. For a large lattice, ask for a range of handle IDs and their coordinates or weights. Geometry controls and pins can be inspected separately. Applying the deformation records one Undo.
 
 See also [Deform a patch control net with the Fortran API](../fortran/free-form-deformation.html).

@@ -39,7 +39,7 @@ module studio_scene
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
     public :: set_studio_material,get_studio_material
     public :: commit_studio_material,studio_material_undo_stamp,undo_studio_material,redo_studio_material,clear_material_history
-    public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene
+    public :: snapshot_scene_properties,restore_scene_properties,move_studio_scene,scene_patch_appearance,scene_has_entry
 
 contains
 
@@ -100,20 +100,35 @@ contains
         end associate
     end subroutine set_studio_material
 
+    pure logical function scene_has_entry(scene,kind,id) result(found)
+        type(studio_scene_t), intent(in) :: scene
+        integer,intent(in) :: kind,id
+        found=.false.
+        if(kind<1.or.kind>size(scene%catalog).or.id<1)return
+        if(allocated(scene%catalog(kind)%entries))found=id<=size(scene%catalog(kind)%entries)
+    end function scene_has_entry
+
+    pure function scene_patch_appearance(scene,kind,id) result(material)
+        type(studio_scene_t), intent(in) :: scene
+        integer,intent(in) :: kind,id
+        integer :: material(5)
+        material=[merge(1,0,id>=2),-1,-1,-1,255]
+        if(.not.scene_has_entry(scene,kind,id))return
+        associate(entry=>scene%catalog(kind)%entries(id))
+            material=[merge(1,0,entry%visible),entry%rgb,entry%opacity]
+        end associate
+    end function scene_patch_appearance
+
     subroutine get_studio_material(scene,kind,variant,rgb,opacity)
         type(studio_scene_t), intent(in) :: scene
         integer, intent(in) :: kind,variant
         integer, intent(out) :: rgb(3),opacity
         integer, parameter :: defaults(3,3)=reshape([242,192,114,77,165,196,119,108,166],[3,3])
-        rgb=defaults(:,max(1,min(3,kind)))
-        opacity=255
-        if(kind<1.or.kind>size(scene%catalog))return
-        if(.not.allocated(scene%catalog(kind)%entries))return
-        if(variant<1.or.variant>size(scene%catalog(kind)%entries))return
-        associate(entry=>scene%catalog(kind)%entries(variant))
-            if(all(entry%rgb>=0))rgb=entry%rgb
-            opacity=entry%opacity
-        end associate
+        integer :: material(5)
+        material=scene_patch_appearance(scene,kind,variant)
+        rgb=material(2:4)
+        if(any(rgb<0))rgb=defaults(:,max(1,min(3,kind)))
+        opacity=material(5)
     end subroutine get_studio_material
 
     logical function commit_studio_material(scene,kind,variants,rgb,opacity,catalog,saved) result(changed)
@@ -231,12 +246,7 @@ contains
         do i=1,size(targets,2)
             kind=targets(1,i)
             id=targets(2,i)
-            values(:,i)=[kind,id,merge(1,0,id>=2),-1,-1,-1,255]
-            if(.not.allocated(scene%catalog(kind)%entries))cycle
-            if(id>size(scene%catalog(kind)%entries))cycle
-            associate(entry=>scene%catalog(kind)%entries(id))
-                values(3:,i)=[merge(1,0,entry%visible),entry%rgb,entry%opacity]
-            end associate
+            values(:,i)=[kind,id,scene_patch_appearance(scene,kind,id)]
         end do
     end function snapshot_scene_properties
 
@@ -346,12 +356,12 @@ contains
         integer, intent(in) :: kind,variant
         type(studio_patch_catalog), intent(in), optional :: catalog
 
+        integer :: material(5)
+
         visible=.false.
-        if(kind<1.or.kind>size(scene%catalog))return
-        if(.not.allocated(scene%catalog(kind)%entries))return
-        if(variant<1.or.variant>size(scene%catalog(kind)%entries))return
         if(.not.single_patch_available(kind,variant,catalog))return
-        visible=scene%catalog(kind)%entries(variant)%visible
+        material=scene_patch_appearance(scene,kind,variant)
+        visible=material(1)==1
     end function studio_scene_is_visible
 
     subroutine studio_scene_set_visible(scene,kind,variant,visible,catalog)
@@ -406,6 +416,7 @@ contains
 
         available=.false.
         position=0.0_dp
+        if(.not.scene_has_entry(scene,kind,variant))return
         if(.not.studio_scene_is_visible(scene,kind,variant,catalog))return
         associate(patch=>scene%catalog(kind)%entries(variant)%patch)
             if(.not.patch%valid.or..not.allocated(patch%controls))return

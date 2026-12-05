@@ -46,10 +46,12 @@ contains
     end procedure usable_undo_stamp
 
     module procedure discard_undo_through
-        type(studio_patch_catalog), pointer :: owner
 
-        owner=>edit_catalog(catalog)
-        owner%undo_floor=max(owner%undo_floor,stamp)
+        if(present(catalog))then
+            catalog%undo_floor=max(catalog%undo_floor,stamp)
+        else
+            default_catalog%undo_floor=max(default_catalog%undo_floor,stamp)
+        end if
     end procedure discard_undo_through
 
     module procedure clear_patch_history
@@ -113,7 +115,6 @@ contains
     end function undo_counts
 
     module procedure undo_single_patch
-        type(studio_patch_catalog), pointer :: owner
         type(patch_entry), allocatable :: entries(:)
         integer, allocatable :: targets(:,:)
         integer :: latest,counts(3),selection(3),rank,status
@@ -124,79 +125,98 @@ contains
         if(present(operation))operation=''
         if(present(axis))axis=0
         if(present(multipatch_id))multipatch_id=0
-        owner=>edit_catalog(catalog)
-        if(.not.single_patch_can_undo(owner))return
-        latest=owner%undo_count
-        associate(edit=>owner%undo_history(latest))
-            names_only=edit%operation=='rename'
-            error='Could not read geometry Undo data.'
-            call read_history_state(edit%before,edit%targets,names_only,entries,status)
-            if(status/=0)return
-            counts=[(owner%patch_count(rank),rank=1,3)]
-            if(present(replay))then
-                call get_patch_undo_targets(owner,targets)
-                error='Could not write geometry Redo data.'
-                call write_current_state(owner,targets,names_only,replay%after,status)
+        if(present(catalog))then
+            call undo(catalog)
+        else
+            call undo(default_catalog)
+        end if
+
+    contains
+
+        subroutine undo(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            if(.not.single_patch_can_undo(owner))return
+            latest=owner%undo_count
+            associate(edit=>owner%undo_history(latest))
+                names_only=edit%operation=='rename'
+                error='Could not read geometry Undo data.'
+                call read_history_state(edit%before,edit%targets,names_only,entries,status)
                 if(status/=0)return
-                replay%counts=counts
-                replay%selection=owner%selection
-                call move_alloc(targets,replay%targets)
-                replay%edit=edit
-            end if
+                counts=[(owner%patch_count(rank),rank=1,3)]
+                if(present(replay))then
+                    call get_patch_undo_targets(owner,targets)
+                    error='Could not write geometry Redo data.'
+                    call write_current_state(owner,targets,names_only,replay%after,status)
+                    if(status/=0)return
+                    replay%counts=counts
+                    replay%selection=owner%selection
+                    call move_alloc(targets,replay%targets)
+                    replay%edit=edit
+                end if
 
-            selection=owner%selection
-            if(all(edit%batch_counts>=0))then
-                selection=edit%batch_selection
-            else if(edit%previous_selection>0)then
-                selection(edit%kind)=edit%previous_selection
-            else if(edit%select_restored)then
-                selection(edit%kind)=edit%targets(2,1)
-            end if
+                selection=owner%selection
+                if(all(edit%batch_counts>=0))then
+                    selection=edit%batch_selection
+                else if(edit%previous_selection>0)then
+                    selection(edit%kind)=edit%previous_selection
+                else if(edit%select_restored)then
+                    selection(edit%kind)=edit%targets(2,1)
+                end if
 
-            call apply_history_state(owner,undo_counts(edit,counts),selection,entries,names_only)
-            kind=edit%kind
-            if(present(operation))operation=edit%operation
-            if(present(axis))axis=edit%axis
-            if(present(multipatch_id))multipatch_id=edit%multipatch_id
-            if(.not.present(replay))call release_history_blob(edit%before)
-            edit=patch_edit()
-        end associate
-        owner%undo_count=latest-1
-        error=''
+                call apply_history_state(owner,undo_counts(edit,counts),selection,entries,names_only)
+                kind=edit%kind
+                if(present(operation))operation=edit%operation
+                if(present(axis))axis=edit%axis
+                if(present(multipatch_id))multipatch_id=edit%multipatch_id
+                if(.not.present(replay))call release_history_blob(edit%before)
+                edit=patch_edit()
+            end associate
+            owner%undo_count=latest-1
+            error=''
+        end subroutine undo
     end procedure undo_single_patch
 
     module procedure redo_single_patch
-        type(studio_patch_catalog), pointer :: owner
         type(patch_entry), allocatable :: entries(:)
         logical :: names_only
         integer :: status
 
         error='There is no geometry Redo entry.'
         if(replay%edit%stamp==0_int64)return
-        owner=>edit_catalog(catalog)
-        names_only=replay%edit%operation=='rename'
-        error='Could not read geometry Redo data.'
-        call read_history_state(replay%after,replay%targets,names_only,entries,status)
-        if(status/=0)return
-        call apply_history_state(owner,replay%counts,replay%selection,entries,names_only)
-        call append_patch_undo(owner,replay%edit)
-        call release_patch_replay(replay)
-        error=''
+        if(present(catalog))then
+            call redo(catalog)
+        else
+            call redo(default_catalog)
+        end if
+
+    contains
+
+        subroutine redo(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            names_only=replay%edit%operation=='rename'
+            error='Could not read geometry Redo data.'
+            call read_history_state(replay%after,replay%targets,names_only,entries,status)
+            if(status/=0)return
+            call apply_history_state(owner,replay%counts,replay%selection,entries,names_only)
+            call append_patch_undo(owner,replay%edit)
+            call release_patch_replay(replay)
+            error=''
+        end subroutine redo
     end procedure redo_single_patch
 
     module procedure record_undo
-        type(studio_patch_catalog), pointer :: owner
         type(patch_edit) :: stored
         integer :: unit,status,closed
 
-        owner=>edit_catalog(catalog)
         call copy_patch_edit_metadata(edit,stored)
         if(present(previous))then
             error='Could not save geometry Undo data.'
             stored%select_restored=edit%created_patch_id==0
             allocate(stored%targets(2,1))
             stored%targets(:,1)=[previous%dimension,previous%patch_id]
-            call create_history_blob(stored%before,unit,status,patch_history_project(owner))
+            call create_history_blob(stored%before,unit,status,patch_history_project(catalog))
             if(status/=0)return
             call write_history_patch(unit,previous,edit%operation=='rename',status)
             close(unit,iostat=closed)
@@ -207,7 +227,7 @@ contains
         else
             allocate(stored%targets(2,0))
         end if
-        call append_patch_undo(owner,stored)
+        call append_patch_undo(catalog,stored)
         error=''
     end procedure record_undo
 

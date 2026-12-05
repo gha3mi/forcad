@@ -23,4 +23,14 @@ end program
 
 The program prints `(1.500, 0.000, 1.500)`, a point on the middle circle.
 
+## Sections with different degrees or knots
+
+Import `loft_matched` from `forcad` when the sections describe corresponding profiles with different domains, degrees, or interior knots. It prepares copies using affine reparameterization, degree elevation and knot insertion. The input sections keep their original geometry and parameterization.
+
+```fortran
+wall = loft_matched(sections, degree=1)
+```
+
+By default, the first point of each section corresponds to the first point of the next. If the second curve runs backward, pass `axes=[1,-1]`. For surface sections, each column of `axes(2,n)` is a signed permutation of U and V, such as `[-2,1]`. Check the section seams on closed profiles. Corresponding endpoints and sides must describe the intended design.
+
 **Studio equivalent.** [Loft between two sections](../how-to/loft-sections.html).

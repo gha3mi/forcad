@@ -1,6 +1,7 @@
 module studio_forcad_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, extrude, revolve, sweep, loft
+    use forcad_nurbs_construction, only: loft_matched,sweep_follow
     use studio_forcad_transforms, only: studio_native_patch, native_patch_kind
     implicit none(type, external)
     private
@@ -13,7 +14,8 @@ module studio_forcad_construction
     integer, parameter :: extrude_operation=1,revolve_operation=2,sweep_operation=3,loft_operation=4
     real(rk), parameter :: radians_per_degree=acos(-1.0_rk)/180.0_rk
 contains
-    subroutine stage_studio_construction(operation,profiles,object,error,vector,axis_point,angle_degrees,spine,degree)
+    subroutine stage_studio_construction(operation,profiles,object,error,vector,axis_point,angle_degrees,spine,degree, &
+        attachment,follow_tolerance,match_sections,reference,orientations)
         integer, intent(in) :: operation
         type(studio_native_patch), intent(in) :: profiles(:)
         type(studio_native_patch), intent(out) :: object
@@ -21,6 +23,10 @@ contains
         real(rk), intent(in), optional :: vector(3),axis_point(3),angle_degrees
         type(studio_native_patch), intent(in), optional :: spine
         integer, intent(in), optional :: degree
+        real(rk),optional,intent(in) :: attachment(3),follow_tolerance,reference(3)
+        integer,intent(in),optional :: orientations(:,:)
+        logical,optional,intent(in) :: match_sections
+        logical :: matched
         type(nurbs_curve), allocatable :: curves(:)
         type(nurbs_surface), allocatable :: surfaces(:)
         type(nurbs_curve) :: path
@@ -30,6 +36,8 @@ contains
         real(rk), allocatable :: path_start(:,:)
         integer :: i,dimension,kind
 
+        matched=.false.
+        if(present(match_sections))matched=match_sections
         error='Choose Extrude, Revolve, Sweep, or Loft.'
         if(operation<extrude_operation.or.operation>loft_operation)return
         error='Choose a curve or surface profile.'
@@ -37,6 +45,10 @@ contains
         if(.not.allocated(profiles(1)%geometry))return
         kind=native_patch_kind(profiles(1)%geometry)
         if(kind<1.or.kind>2)return
+        if(present(orientations))then
+            error='Give one signed parameter-axis map per matched loft section.'
+            if(.not.matched.or.operation/=loft_operation.or.size(orientations,1)/=kind.or.size(orientations,2)/=size(profiles))return
+        end if
         if(operation==loft_operation)then
             error='Choose at least two sections for Loft.'
             if(size(profiles)<2)return
@@ -75,6 +87,11 @@ contains
             if(size(path_start,1)/=1.or.size(path_start,2)>3)return
             if(.not.all(ieee_is_finite(path_start)))return
             origin(:size(path_start,2))=path_start(1,:)
+            if(present(attachment))origin=attachment
+            error='Choose a positive follow-path tolerance in model units.'
+            if(present(follow_tolerance))then
+                if(.not.ieee_is_finite(follow_tolerance).or.follow_tolerance<=0.0_rk)return
+            end if
         case default
         end select
 
@@ -91,11 +108,23 @@ contains
             case(revolve_operation)
                 surface=revolve(curves(1),origin,direction,angle)
             case(sweep_operation)
-                dimension=max(size(curves(1)%get_Xc(),2),size(path_start,2))
+                dimension=max(size(curves(1)%get_Xc(1)),size(path_start,2))
                 if(dimension>3)return
-                surface=sweep(curves(1),path,origin=origin(:dimension))
+                if(present(follow_tolerance))then
+                    surface=sweep_follow(curves(1),path,follow_tolerance,origin=origin,reference=reference)
+                else
+                    surface=sweep(curves(1),path,origin=origin(:dimension))
+                end if
             case(loft_operation)
-                surface=loft(curves,degree=degree)
+                if(matched)then
+                    if(present(orientations))then
+                        surface=loft_matched(curves,degree=degree,axes=orientations(1,:))
+                    else
+                        surface=loft_matched(curves,degree=degree)
+                    end if
+                else
+                    surface=loft(curves,degree=degree)
+                end if
             case default
                 return
             end select
@@ -118,11 +147,19 @@ contains
             case(revolve_operation)
                 volume=revolve(surfaces(1),origin,direction,angle)
             case(sweep_operation)
-                dimension=max(size(surfaces(1)%get_Xc(),2),size(path_start,2))
+                dimension=max(size(surfaces(1)%get_Xc(1)),size(path_start,2))
                 if(dimension>3)return
-                volume=sweep(surfaces(1),path,origin=origin(:dimension))
+                if(present(follow_tolerance))then
+                    volume=sweep_follow(surfaces(1),path,follow_tolerance,origin=origin,reference=reference)
+                else
+                    volume=sweep(surfaces(1),path,origin=origin(:dimension))
+                end if
             case(loft_operation)
-                volume=loft(surfaces,degree=degree)
+                if(matched)then
+                    volume=loft_matched(surfaces,degree=degree,axes=orientations)
+                else
+                    volume=loft(surfaces,degree=degree)
+                end if
             case default
                 return
             end select

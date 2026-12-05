@@ -1,5 +1,5 @@
 module studio_process_mode
-    use, intrinsic :: iso_c_binding, only: c_int,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_int
     use, intrinsic :: iso_fortran_env, only: error_unit
     use qt, only: QApplication
     use studio_assistant_worker, only: run_studio_assistant_worker
@@ -23,7 +23,7 @@ contains
             return
         end if
         allocate(character(length)::value)
-        call get_command_argument(index,value,status=status)
+        call get_command_argument(index,value(:),status=status)
         if(status/=0)value=''
     end function studio_argument
 
@@ -40,14 +40,14 @@ contains
         call get_environment_variable('QT_QPA_PLATFORM',length=length,status=environment_status)
         if(environment_status==0)then
             allocate(character(length)::platform)
-            call get_environment_variable('QT_QPA_PLATFORM',platform)
+            call get_environment_variable('QT_QPA_PLATFORM',platform(:))
         end if
-        ignored=set_process_environment('QT_QPA_PLATFORM'//c_null_char,'offscreen'//c_null_char)
+        ignored=set_process_environment('QT_QPA_PLATFORM','offscreen')
         app=QApplication()
         if(allocated(platform))then
-            ignored=set_process_environment('QT_QPA_PLATFORM'//c_null_char,platform//c_null_char)
+            ignored=set_process_environment('QT_QPA_PLATFORM',platform)
         else
-            ignored=unset_process_environment('QT_QPA_PLATFORM'//c_null_char)
+            ignored=unset_process_environment('QT_QPA_PLATFORM')
         end if
 
         status=2
@@ -61,7 +61,7 @@ contains
                 if(environment_status==0)then
                     deallocate(session)
                     allocate(character(length)::session)
-                    call get_environment_variable('FORCAD_MCP_SESSION',session)
+                    call get_environment_variable('FORCAD_MCP_SESSION',session(:))
                 end if
                 status=run_studio_mcp_stdio(session)
             else
@@ -72,7 +72,7 @@ contains
                 role=studio_argument(3)
                 ! The embedded Assistant receives its project connection in the request.
                 ! An inherited session belongs to an external MCP client.
-                if(unset_process_environment('FORCAD_MCP_SESSION'//c_null_char)==0)then
+                if(unset_process_environment('FORCAD_MCP_SESSION')==0)then
                     status=run_studio_assistant_worker(studio_argument(2),role)
                 end if
             end if

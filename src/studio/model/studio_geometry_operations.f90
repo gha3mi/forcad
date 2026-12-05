@@ -1,12 +1,12 @@
 module studio_geometry_operations
     use, intrinsic :: iso_c_binding, only: c_double
     use studio_forcad, only: rk, affine_transform_t, extract_native_slice, studio_native_patch
-    use studio_document, only: studio_document_t, document_has_patch, document_patch_in_assembly, document_mesh_count, &
+    use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, &
         record_document_properties
     use studio_single_patch, only: commit_patch_transform, single_patch_name, &
         rename_single_patch, commit_single_patch_split, commit_single_patch_extract, &
-        copy_single_patch_geometry, publish_native_patches
-    use studio_multipatch_collection, only: count_multipatches, refresh_multipatch
+        copy_single_patch_geometry, publish_native_patches,set_active_patch
+    use studio_multipatch_collection, only: count_multipatches, refresh_multipatch, multipatch_contains,split_assembly_member
     use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, &
         get_studio_material, set_studio_material
     use studio_presentation_text, only: number_text
@@ -70,22 +70,38 @@ contains
         end if
     end subroutine commit_document_transform
 
-    subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error)
+    subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error,split_members)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: kind,source,axis
         real(c_double), intent(in) :: lower,upper
         logical, intent(in) :: splitting
         integer, intent(out) :: created
         character(:), allocatable, intent(out) :: error
-        integer :: rgb(3),opacity
+        integer, allocatable, optional, intent(out) :: split_members(:,:)
+        integer :: rgb(3),opacity,group,i
+        integer,allocatable :: children(:,:)
         logical :: source_visible
 
         created=0
         error='Select a patch and one of its parameter directions.'
         if(axis<1.or.axis>kind.or..not.document_has_patch(document,kind,source))return
         if(splitting)then
-            error='Detach this patch from its multipatch before splitting it.'
-            if(document_patch_in_assembly(document,kind,source))return
+            do group=1,count_multipatches(document%multipatches)
+                if(.not.multipatch_contains(document%multipatches,group,kind,source))cycle
+                call split_assembly_member(document%multipatches,group,source,axis,real(lower,rk),created,error, &
+                    document%patches,document%meshes,children)
+                if(len(error)>0)return
+                call refresh_studio_scene(document%scene,catalog=document%patches)
+                do i=1,size(children,2)
+                    call get_studio_material(document%scene,kind,children(1,i),rgb,opacity)
+                    source_visible=studio_scene_is_visible(document%scene,kind,children(1,i),catalog=document%patches)
+                    call set_studio_material(document%scene,kind,children(2,i),rgb,opacity)
+                    call studio_scene_set_visible(document%scene,kind,children(2,i),source_visible,catalog=document%patches)
+                end do
+                if(present(split_members))call move_alloc(children,split_members)
+                call set_active_patch(kind,created,catalog=document%patches)
+                return
+            end do
         end if
         source_visible=studio_scene_is_visible(document%scene,kind,source,catalog=document%patches)
         call get_studio_material(document%scene,kind,source,rgb,opacity)
@@ -97,7 +113,10 @@ contains
         if(len(error)>0.or.created==0)return
         call refresh_studio_scene(document%scene,catalog=document%patches)
         call set_studio_material(document%scene,kind,created,rgb,opacity)
-        if(splitting)call studio_scene_set_visible(document%scene,kind,created,source_visible,catalog=document%patches)
+        if(splitting)then
+            call studio_scene_set_visible(document%scene,kind,created,source_visible,catalog=document%patches)
+            if(present(split_members))split_members=reshape([source,created],[2,1])
+        end if
     end subroutine commit_patch_range
 
     subroutine commit_patch_section(document,kind,source,axis,parameter,created,error)

@@ -4,7 +4,7 @@ module studio_knot_interaction
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QAction, QContextMenuEvent, QContextMenuEvent_Keyboard, QKeyEvent, QMenu, QMouseEvent, &
         QPoint, Qt_Key_Delete, Qt_Key_Escape, Qt_LeftButton, Qt_ShiftModifier, Qt_StrongFocus
-    use studio_state, only: dp, studio_t, knot_select_tool, knot_insert_tool, knot_remove_tool
+    use studio_state, only: dp, studio_t, callback_workspace, knot_select_tool, knot_insert_tool, knot_remove_tool
     use studio_single_patch, only: commit_single_patch_knot, commit_single_patch_knot_values
     use studio_status_hints, only: register_status_menu,set_status_hint
     implicit none(type, external)
@@ -74,6 +74,7 @@ contains
         procedure(domain_anchor), optional :: anchor
 
         workspace=>s
+        s%callback%workspace=>s
         report=>callback
         nullify(map_domain,anchor_domain)
         if (present(mapper)) map_domain=>mapper
@@ -83,9 +84,9 @@ contains
         editing_pointer=.false.
         if (.not.associated(map_domain)) return
         call s%domain%setFocusPolicy(Qt_StrongFocus)
-        call s%domain%mouseDoubleClickEvent%connect(domain_double_click,s)
-        call s%domain%keyPressEvent%connect(domain_key_press,s)
-        call s%domain%contextMenuEvent%connect(domain_context_menu,s)
+        call s%domain%mouseDoubleClickEvent%connect(domain_double_click,s%callback)
+        call s%domain%keyPressEvent%connect(domain_key_press,s%callback)
+        call s%domain%contextMenuEvent%connect(domain_context_menu,s%callback)
     end subroutine connect_knot_interactions
 
     logical function domain_knot_anchor(s,axis,value,x,y) result(valid)
@@ -132,7 +133,7 @@ contains
     end function knot_selection
 
     logical function knot_drag_position(s,value) result(visible)
-        type(studio_t), intent(in), target :: s
+        type(studio_t), intent(in) :: s
         real(dp), intent(out) :: value
 
         value=0.0_dp
@@ -141,7 +142,7 @@ contains
     end function knot_drag_position
 
     logical function knot_edit_in_progress(s) result(active)
-        type(studio_t), intent(in), target :: s
+        type(studio_t), intent(in) :: s
         active=drag_matches(s)
     end function knot_edit_in_progress
 
@@ -211,10 +212,10 @@ contains
     end subroutine begin_drag
 
     logical function drag_matches(s) result(matches)
-        type(studio_t), intent(in), target :: s
+        type(studio_t), intent(in) :: s
 
         matches=.false.
-        if (.not.allocated(drag%original).or..not.associated(workspace,s)) return
+        if (.not.allocated(drag%original).or..not.associated(workspace,s%callback%workspace)) return
         if (.not.knots_loaded(s).or..not.s%domain%isVisible()) return
         if (drag%kind/=s%entity_kind.or.drag%axis/=s%knot_axis.or.drag%variant/=s%live_scene%variant) return
         if (drag%revision/=s%document%patches%patch_revision(drag%kind,drag%variant)) return
@@ -363,50 +364,51 @@ contains
     subroutine domain_double_click(event,data)
         type(QMouseEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
+        type(studio_t), pointer :: s
 
         if (event%button()/=Qt_LeftButton) return
-        select type(s=>data)
-        type is(studio_t)
-            if (.not.editing_knots(s,event%modifiers())) return
-            if(s%domain_knot_tool==knot_select_tool)call insert_at_pointer(s,event%x(),event%y())
-            call event%accept()
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if (.not.editing_knots(s,event%modifiers())) return
+        if(s%domain_knot_tool==knot_select_tool)call insert_at_pointer(s,event%x(),event%y())
+        call event%accept()
     end subroutine domain_double_click
 
     subroutine domain_key_press(event,data)
         type(QKeyEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
+        type(studio_t), pointer :: s
         real(dp) :: value
 
-        select type(s=>data)
-        type is(studio_t)
-            select case(event%key())
-            case(Qt_Key_Escape)
-                if (allocated(drag%original)) then
-                    call clear_drag(s)
-                else if (s%domain_knot_tool/=knot_select_tool) then
-                    s%domain_knot_tool=knot_select_tool
-                    call report(s,0.0_dp,'Select knot tool','',.false.)
-                else
-                    return
-                end if
-            case(Qt_Key_Delete)
-                if (.not.(s%domain_edit_knots.or.domain_selection)) return
-                if (event%isAutoRepeat()) return
-                if (.not.knot_selection(s,value)) return
-                if (.not.interior(s,value)) return
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        select case(event%key())
+        case(Qt_Key_Escape)
+            if (allocated(drag%original)) then
                 call clear_drag(s)
-                call change_knot_count(s,value,.true.)
-            case default
+            else if (s%domain_knot_tool/=knot_select_tool) then
+                s%domain_knot_tool=knot_select_tool
+                call report(s,0.0_dp,'Select knot tool','',.false.)
+            else
                 return
-            end select
-            call event%accept()
+            end if
+        case(Qt_Key_Delete)
+            if (.not.(s%domain_edit_knots.or.domain_selection)) return
+            if (event%isAutoRepeat()) return
+            if (.not.knot_selection(s,value)) return
+            if (.not.interior(s,value)) return
+            call clear_drag(s)
+            call change_knot_count(s,value,.true.)
+        case default
+            return
         end select
+        call event%accept()
     end subroutine domain_key_press
 
     subroutine domain_context_menu(event,data)
         type(QContextMenuEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
+        type(studio_t), pointer :: s
         type(QMenu) :: menu
         type(QAction) :: remove,chosen
         type(QPoint) :: at
@@ -415,38 +417,37 @@ contains
         integer :: kind,axis,variant
         integer(int64) :: revision
 
-        select type(s=>data)
-        type is(studio_t)
-            if (event%reason()==QContextMenuEvent_Keyboard) then
-                if (.not.(s%domain_edit_knots.or.domain_selection)) return
-                if (.not.knot_selection(s,value)) return
-                if (.not.domain_knot_anchor(s,s%knot_axis,value,x,y)) return
-                at=s%domain%mapToGlobal(QPoint(nint(x),nint(y)))
-            else
-                ! Right-drag belongs to the volume camera.
-                if (s%entity_kind==3.or..not.editing_knots(s,event%modifiers())) return
-                if (.not.pointer_location(s,real(event%x(),dp),real(event%y(),dp),location)) return
-                if (.not.nearest_knot(s,location,value)) return
-                at=event%globalPos()
-            end if
-            if (.not.interior(s,value)) return
-            call report(s,value,'Select knot','',.false.)
-            kind=s%entity_kind
-            axis=s%knot_axis
-            variant=s%live_scene%variant
-            revision=s%document%patches%patch_revision(kind,variant)
-            menu=QMenu('Knot',s%domain)
-            call register_status_menu(menu)
-            remove=QAction('Remove one copy',menu)
-            call set_status_hint(remove,'Remove one occurrence of the selected knot. Undo with Ctrl+Z.')
-            call menu%addAction(remove)
-            chosen=menu%exec(at%x,at%y)
-            if (.not.chosen%isNull().and.s%entity_kind==kind.and.s%knot_axis==axis.and.s%live_scene%variant==variant) then
-                if (s%document%patches%patch_revision(kind,variant)==revision) call change_knot_count(s,value,.true.)
-            end if
-            call menu%delete()
-            call event%accept()
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if (event%reason()==QContextMenuEvent_Keyboard) then
+            if (.not.(s%domain_edit_knots.or.domain_selection)) return
+            if (.not.knot_selection(s,value)) return
+            if (.not.domain_knot_anchor(s,s%knot_axis,value,x,y)) return
+            at=s%domain%mapToGlobal(QPoint(nint(x),nint(y)))
+        else
+            ! Right-drag belongs to the volume camera.
+            if (s%entity_kind==3.or..not.editing_knots(s,event%modifiers())) return
+            if (.not.pointer_location(s,real(event%x(),dp),real(event%y(),dp),location)) return
+            if (.not.nearest_knot(s,location,value)) return
+            at=event%globalPos()
+        end if
+        if (.not.interior(s,value)) return
+        call report(s,value,'Select knot','',.false.)
+        kind=s%entity_kind
+        axis=s%knot_axis
+        variant=s%live_scene%variant
+        revision=s%document%patches%patch_revision(kind,variant)
+        menu=QMenu('Knot',s%domain)
+        call register_status_menu(menu)
+        remove=QAction('Remove one copy',menu)
+        call set_status_hint(remove,'Remove one occurrence of the selected knot. Undo with Ctrl+Z.')
+        call menu%addAction(remove)
+        chosen=menu%exec(at%x,at%y)
+        if (.not.chosen%isNull().and.s%entity_kind==kind.and.s%knot_axis==axis.and.s%live_scene%variant==variant) then
+            if (s%document%patches%patch_revision(kind,variant)==revision) call change_knot_count(s,value,.true.)
+        end if
+        call menu%delete()
+        call event%accept()
     end subroutine domain_context_menu
 
 end module studio_knot_interaction

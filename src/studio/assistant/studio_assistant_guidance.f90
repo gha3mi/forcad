@@ -12,9 +12,13 @@ module studio_assistant_guidance
     character(24),parameter :: skill_ids(*)=[character(24) :: 'scene-inspection','geometry-construction', &
         'patch-editing','multipatch','structured-meshing','project-exchange']
     character(*),parameter :: live_fallback= &
-        'Use ForCAD Studio tools for live CAD edits. Discover workflow guides with studio_skill and read the relevant guide by ID. '// &
+        'Use ForCAD Studio tools for live CAD edits. Start with the requested operation. Consult studio_skill by ID when you need a specific convention or explanation. '// &
         'Use inspect for object IDs and units, inspect_view for viewport state, and list_commands for context-dependent GUI actions. '// &
-        'Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
+        'Use inspect with scope assemblies to find an assembly ID. For a new assembly set assembly and outputs in preview_model. Apply its revision with build_model and use the returned assembly ID directly for meshing. '// &
+        'For preview_model send ordered steps with op, name and the fields for each operation. On an argument error use the field path and expected form to correct and retry the complete plan. Preserve the requested dimensions, units and outputs. '// &
+        'Pass a known target and sizing directly to mesh and report its returned counts and conforming flag. Use preview_mesh for estimates or sizing conflicts. Only inspect cell quality when requested or indicated by a diagnostic. '// &
+        'If a tool rejects arguments, make the corrected tool call in the same turn using the requested values, target and units. Honor approval decisions. Inspect current state after an uncertain result. Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
+        'For existing patches use preview_interfaces before assemble to find matching boundaries and check requested continuity. Resolve reported interface issues before applying. '// &
         'Follow approvals and preserve Undo. Wait for each result before issuing a dependent edit. '// &
         'Do not change project files as a substitute for approved ForCAD Studio edits. Confirm changes from tool results.'
     integer,parameter :: max_guide_bytes=32768
@@ -97,7 +101,7 @@ contains
         call get_environment_variable('PIXI_PROJECT_ROOT',length=root_length,status=status)
         if(status/=0.or.root_length<=0)return
         allocate(character(root_length)::project_root)
-        call get_environment_variable('PIXI_PROJECT_ROOT',value=project_root,status=status)
+        call get_environment_variable('PIXI_PROJECT_ROOT',value=project_root(:),status=status)
         if(status/=0.or.len_trim(project_root)==0)return
         project_root=canonical_project_folder(project_root)
         if(len(project_root)==0)return

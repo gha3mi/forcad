@@ -6,7 +6,7 @@ module studio_assistant_session
     implicit none(type, external)
     private
 
-    public :: assistant_session_t, agent_selection, agent_model_entry
+    public :: assistant_session_t, agent_selection, agent_model_entry, read_catalog_models
 
     type :: agent_selection
         character(:), allocatable :: model, effort
@@ -43,6 +43,7 @@ module studio_assistant_session
         procedure, private :: release_worker
         procedure :: remember_model_catalog
         procedure :: select_agent_models
+        procedure :: model_catalog
         procedure :: read_agent_models
         procedure :: preferred_agent_selection
         procedure :: remember_agent_selection
@@ -131,20 +132,40 @@ contains
         call move_alloc(entries,session%agent_models)
     end subroutine select_agent_models
 
+    function model_catalog(session) result(catalog)
+        class(assistant_session_t), intent(in) :: session
+        type(QJsonObject) :: catalog
+        type(QJsonDocument) :: document
+
+        if(allocated(session%agent_catalog))then
+            document=QJsonDocument_fromJson(session%agent_catalog)
+            catalog=document%object()
+            call document%delete()
+        else
+            catalog=QJsonObject()
+        end if
+    end function model_catalog
+
     subroutine read_agent_models(session,provider,entries)
         class(assistant_session_t), intent(in) :: session
         character(*), intent(in) :: provider
         type(agent_model_entry), allocatable, intent(out) :: entries(:)
-        type(QJsonDocument) :: document
-        type(QJsonObject) :: catalog,entry
+        type(QJsonObject) :: catalog
+
+        catalog=session%model_catalog()
+        call read_catalog_models(catalog,provider,entries)
+        call catalog%delete()
+    end subroutine read_agent_models
+
+    subroutine read_catalog_models(catalog,provider,entries)
+        type(QJsonObject), intent(in) :: catalog
+        character(*), intent(in) :: provider
+        type(agent_model_entry), allocatable, intent(out) :: entries(:)
+        type(QJsonObject) :: entry
         type(QJsonArray) :: models
-        character(:), allocatable :: json,id,label
+        character(:), allocatable :: id,label
         integer :: i,first_model
 
-        json='{}'
-        if(allocated(session%agent_catalog))json=session%agent_catalog
-        document=QJsonDocument_fromJson(json)
-        catalog=document%object()
         models=catalog%arrayValue(provider)
         first_model=0
         if(provider=='OpenCode CLI'.or.models%isEmpty())first_model=1
@@ -170,9 +191,7 @@ contains
             call entry%delete()
         end do
         call models%delete()
-        call catalog%delete()
-        call document%delete()
-    end subroutine read_agent_models
+    end subroutine read_catalog_models
 
     function read_effort_options(entry) result(efforts)
         type(QJsonObject), intent(in) :: entry

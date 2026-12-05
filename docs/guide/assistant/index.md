@@ -3,6 +3,8 @@ ordered_subpage: connect-agent.md
 ordered_subpage: first-edit.md
 ordered_subpage: attach-context.md
 ordered_subpage: review-edits.md
+ordered_subpage: review-assembly-joins.md
+ordered_subpage: preview-mesh-sizing.md
 ordered_subpage: configure-team.md
 ordered_subpage: roles-and-skills.md
 ordered_subpage: save-chat.md
@@ -15,13 +17,15 @@ Use the Assistant to generate geometry from dimensions or a drawing, inspect a s
 ## Start a modeling session
 
 1. [Connect an agent](connect-agent.html) and choose a model.
-2. Open a project and ask for a specific result. For example, with model units set to millimeters, ask “Create a 40 × 20 × 10 mm box named Block and measure its volume.” The expected result is 8,000 mm³.
-3. [Review the requested edit](review-edits.html). For a guided example with an existing model, [rotate the Head sample and undo the change](first-edit.html).
+2. Open a project. Describe the geometry you want to build or select an existing object and describe the edit. Include dimensions, units and any interfaces that must stay connected.
+3. [Review the requested edit](review-edits.html). For a guided example with an existing model, [rotate a model and undo the change](first-edit.html).
 
 ## Work with the Assistant
 
 | Task | Guide |
 | --- | --- |
+| Check which patch boundaries will join and which will stay open | [Review assembly joins](review-assembly-joins.html) |
+| Estimate the cell count and resolve sizing conflicts before generating a mesh | [Preview mesh sizing](preview-mesh-sizing.html) |
 | Use a dimensioned drawing, file, selection, or viewport image | [Attach context](attach-context.html) |
 | Find out what stays in the project folder and what the provider receives | [Assistant project data](project-data.html) |
 | Coordinate planning and review across agents | [Configure a team](configure-team.html) · [Agent roles and skills](roles-and-skills.html) |

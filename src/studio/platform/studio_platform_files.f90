@@ -86,19 +86,19 @@ module studio_platform_files
         end function c_inspect_entry
 
         integer(c_int64_t) function read_file(descriptor,buffer,bytes) bind(C,name='studio_read_fd')
-            import c_int,c_int64_t,c_size_t,c_ptr
+            import c_int,c_int64_t,c_size_t,c_char
             implicit none(type, external)
             integer(c_int),value :: descriptor
-            type(c_ptr),value :: buffer
             integer(c_size_t),value :: bytes
+            character(kind=c_char),intent(inout) :: buffer(bytes)
         end function read_file
 
         integer(c_int64_t) function write_file(descriptor,buffer,bytes) bind(C,name='studio_write_fd')
-            import c_int,c_int64_t,c_size_t,c_ptr
+            import c_int,c_int64_t,c_size_t,c_char
             implicit none(type, external)
             integer(c_int),value :: descriptor
-            type(c_ptr),value :: buffer
             integer(c_size_t),value :: bytes
+            character(kind=c_char),intent(in) :: buffer(bytes)
         end function write_file
 
         integer(c_int) function c_rename_child(parent,old_name,target,new_name,replace) bind(C,name='studio_rename_child')
@@ -172,90 +172,122 @@ contains
 
     integer(c_int) function open_directory(parent,path) result(value)
         integer(c_int),intent(in) :: parent
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_open_directory(parent,c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_open_directory(parent,c_loc(c_path(1:1)))
     end function open_directory
 
     integer(c_int) function open_regular(parent,path) result(value)
         integer(c_int),intent(in) :: parent
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_open_regular(parent,c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_open_regular(parent,c_loc(c_path(1:1)))
     end function open_regular
 
     integer(c_int) function create_private_file(parent,path) result(value)
         integer(c_int),intent(in) :: parent
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_create_private_file(parent,c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_create_private_file(parent,c_loc(c_path(1:1)))
     end function create_private_file
 
     integer(c_int) function mkdir_private(parent,path) result(value)
         integer(c_int),intent(in) :: parent
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_mkdir_private(parent,c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_mkdir_private(parent,c_loc(c_path(1:1)))
     end function mkdir_private
 
     integer(c_int) function restrict_file(path) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_restrict_file(c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_restrict_file(c_loc(c_path(1:1)))
     end function restrict_file
 
     integer(c_int) function is_private_directory(path) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_is_private_directory(c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_is_private_directory(c_loc(c_path(1:1)))
     end function is_private_directory
 
     integer(c_int) function inspect_entry(parent,path,metadata) result(value)
         integer(c_int),intent(in) :: parent
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
         type(file_metadata),intent(out) :: metadata
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_inspect_entry(parent,c_loc(path(1:1)),metadata)
+        c_path=path//c_null_char
+        value=c_inspect_entry(parent,c_loc(c_path(1:1)),metadata)
     end function inspect_entry
 
     integer(c_int) function rename_child(parent,old_name,target,new_name,replace) result(value)
         integer(c_int),intent(in) :: parent,target,replace
-        character(kind=c_char,len=*),target,intent(in) :: old_name,new_name
+        character(kind=c_char,len=*),intent(in) :: old_name,new_name
+        character(kind=c_char,len=len(old_name)+1),target :: c_old_name
+        character(kind=c_char,len=len(new_name)+1),target :: c_new_name
 
-        value=c_rename_child(parent,c_loc(old_name(1:1)),target,c_loc(new_name(1:1)),replace)
+        c_old_name=old_name//c_null_char
+        c_new_name=new_name//c_null_char
+        value=c_rename_child(parent,c_loc(c_old_name(1:1)),target,c_loc(c_new_name(1:1)),replace)
     end function rename_child
 
     integer(c_int) function remove_child(parent,path,directory) result(value)
         integer(c_int),intent(in) :: parent,directory
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_remove_child(parent,c_loc(path(1:1)),directory)
+        c_path=path//c_null_char
+        value=c_remove_child(parent,c_loc(c_path(1:1)),directory)
     end function remove_child
 
     integer(c_int) function replace_file(old_path,new_path) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: old_path,new_path
+        character(kind=c_char,len=*),intent(in) :: old_path,new_path
+        character(kind=c_char,len=len(old_path)+1),target :: c_old_path
+        character(kind=c_char,len=len(new_path)+1),target :: c_new_path
 
-        value=c_replace_file(c_loc(old_path(1:1)),c_loc(new_path(1:1)))
+        c_old_path=old_path//c_null_char
+        c_new_path=new_path//c_null_char
+        value=c_replace_file(c_loc(c_old_path(1:1)),c_loc(c_new_path(1:1)))
     end function replace_file
 
     type(c_ptr) function native_realpath(path) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_native_realpath(c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_native_realpath(c_loc(c_path(1:1)))
     end function native_realpath
 
     integer(c_int) function copy_open_file(descriptor,path) result(value)
         integer(c_int),intent(in) :: descriptor
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_copy_open_file(descriptor,c_loc(path(1:1)))
+        c_path=path//c_null_char
+        value=c_copy_open_file(descriptor,c_loc(c_path(1:1)))
     end function copy_open_file
 
     integer(c_int) function publish_file(path,parent,leaf,replace) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: path,leaf
+        character(kind=c_char,len=*),intent(in) :: path,leaf
         integer(c_int),intent(in) :: parent,replace
+        character(kind=c_char,len=len(path)+1),target :: c_path
+        character(kind=c_char,len=len(leaf)+1),target :: c_leaf
 
-        value=c_publish_file(c_loc(path(1:1)),parent,c_loc(leaf(1:1)),replace)
+        c_path=path//c_null_char
+        c_leaf=leaf//c_null_char
+        value=c_publish_file(c_loc(c_path(1:1)),parent,c_loc(c_leaf(1:1)),replace)
     end function publish_file
 
     pure integer function last_path_separator(path) result(position)
@@ -268,7 +300,7 @@ contains
         character(*),intent(in) :: path
         type(file_metadata),intent(out) :: metadata
 
-        found=inspect_entry(current_directory,path//c_null_char,metadata)==0
+        found=inspect_entry(current_directory,path,metadata)==0
     end function inspect_path
 
     pure logical function is_regular_file(metadata) result(regular)
@@ -292,7 +324,7 @@ contains
 
         resolved=''
         if(len_trim(path)==0.or.index(path,c_null_char)>0)return
-        address=native_realpath(trim(path)//c_null_char)
+        address=native_realpath(trim(path))
         if(.not.c_associated(address))return
         n=int(string_length(address))
         call c_f_pointer(address,bytes,[n])
@@ -306,20 +338,20 @@ contains
     logical function private_directory(path) result(valid)
         character(*),intent(in) :: path
 
-        valid=is_private_directory(path//c_null_char)==1_c_int
+        valid=is_private_directory(path)==1_c_int
     end function private_directory
 
     logical function create_private_directory(path) result(created)
         character(*),intent(in) :: path
 
-        created=mkdir_private(current_directory,path//c_null_char)==0
+        created=mkdir_private(current_directory,path)==0
     end function create_private_directory
 
     logical function create_private_child(parent,name) result(created)
         integer(c_int),intent(in) :: parent
         character(*),intent(in) :: name
 
-        created=mkdir_private(parent,name//c_null_char)==0
+        created=mkdir_private(parent,name)==0
     end function create_private_child
 
     function make_private_child(parent,prefix) result(name)
@@ -333,11 +365,11 @@ contains
         name=''
         do attempt=1,8
             if(fill_suffix(suffix,len(suffix,kind=c_size_t))/=0)return
-            if(mkdir_private(parent,prefix//suffix//c_null_char)==0)then
+            if(mkdir_private(parent,prefix//suffix)==0)then
                 name=prefix//suffix
                 return
             end if
-            if(inspect_entry(parent,prefix//suffix//c_null_char,existing)/=0)return
+            if(inspect_entry(parent,prefix//suffix,existing)/=0)return
         end do
     end function make_private_child
 
@@ -349,7 +381,7 @@ contains
         path=''
         root=resolved_file_path(parent)
         if(len(root)==0)return
-        descriptor=open_directory(current_directory,root//c_null_char)
+        descriptor=open_directory(current_directory,root)
         if(descriptor<0)return
         leaf=make_private_child(descriptor,prefix)
         status=close_file(descriptor)

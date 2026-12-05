@@ -2,7 +2,7 @@
 ! reader runs in a child process because malformed input can terminate it.
 module studio_exchange
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use, intrinsic :: iso_c_binding, only: c_double,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_single_patch, only: studio_patch_catalog,publish_native_patches,copy_single_patch_geometry
     use studio_mesh, only: studio_mesh_t
@@ -217,12 +217,12 @@ contains
             call get_command_argument(2,length=length,status=status)
             if(status/=0)stop 1,quiet=.true.
             allocate(character(length)::source)
-            call get_command_argument(2,source,status=status)
+            call get_command_argument(2,source(:),status=status)
             if(status/=0)stop 1,quiet=.true.
             call get_command_argument(3,length=length,status=status)
             if(status/=0)stop 1,quiet=.true.
             allocate(character(length)::destination)
-            call get_command_argument(3,destination,status=status)
+            call get_command_argument(3,destination(:),status=status)
             if(status/=0)stop 1,quiet=.true.
             status=decode_studio_iges(source,destination)
         case(encode_switch)
@@ -389,7 +389,7 @@ contains
         inquire(file=output,size=bytes,iostat=io)
         if(valid.and.io==0.and.bytes>0)then
             error='Could not save the file at the selected destination.'
-            if(replace_file(output//c_null_char,path//c_null_char)==0)error=''
+            if(replace_file(output,path)==0)error=''
         end if
         call workspace%delete()
     end subroutine finish_export

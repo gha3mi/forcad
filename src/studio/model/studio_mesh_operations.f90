@@ -8,14 +8,14 @@ module studio_mesh_operations
     use studio_forcad, only: rk, check_forcad_mesh_joins, estimate_forcad_mesh_samples
     use studio_geometry_operations, only: read_geometry_target
     use studio_mesh, only: studio_mesh_t, build_studio_mesh, stitch_studio_volume_mesh, move_studio_mesh, mesh_samples_fit
-    use studio_single_patch, only: copy_single_patch_geometry,next_patch_revision
+    use studio_single_patch, only: copy_single_patch_geometry,next_patch_revision,single_patch_revision
     use studio_multipatch_collection, only: count_multipatches, refresh_multipatch
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
     private
 
     public :: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh, generate_document_mesh
-    public :: estimate_document_mesh_samples
+    public :: estimate_document_mesh_samples, mesh_target_fits_memory, mesh_source_revisions
     integer, parameter, public :: mesh_source_missing=1, mesh_build_failed=2
 
     type :: mesh_source_t
@@ -141,6 +141,28 @@ contains
         cells=samples(:kind,:)-1
         error=''
     end subroutine estimate_document_mesh_samples
+
+    function mesh_source_revisions(document,source) result(revisions)
+        type(studio_document_t), intent(in) :: document
+        type(mesh_source_t), intent(in) :: source
+        integer(int64), allocatable :: revisions(:)
+        integer :: i,offset
+
+        revisions=[(single_patch_revision(source%kind,source%members(i),catalog=document%patches),i=1,size(source%members))]
+        if(source%assembly_id==0)return
+        associate(assembly=>document%multipatches%groups(source%assembly_id)%definition)
+            if(.not.allocated(assembly%joins))return
+            offset=size(revisions)
+            revisions=[revisions,spread(0_int64,1,8*size(assembly%joins))]
+            do i=1,size(assembly%joins)
+                associate(join=>assembly%joins(i))
+                    revisions(offset+1:offset+8)=[int([join%patch_a,join%side_a,join%patch_b,join%side_b],int64), &
+                        merge(1_int64,0_int64,[join%reverse,join%swap,join%flip])]
+                    offset=offset+8
+                end associate
+            end do
+        end associate
+    end function mesh_source_revisions
 
     integer function mesh_sample_bytes(kind) result(bytes)
         integer, intent(in) :: kind

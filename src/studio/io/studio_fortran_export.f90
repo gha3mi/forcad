@@ -40,7 +40,7 @@ contains
         staging=temporary_private_directory(parent,'.forcad-source.')
         if(len(staging)==0)return
         temporary=staging//'/project.f90'
-        file=create_private_file(current_directory,temporary//c_null_char)
+        file=create_private_file(current_directory,temporary)
         if(file>=0)then
             if(close_file(file)==0)then
                 open(newunit=source%unit,file=temporary,form='formatted',status='old',action='write',iostat=io)
@@ -51,7 +51,7 @@ contains
                         error='Could not write the Fortran source.'
                         if(source%status==0.and.closed==0)then
                             error='Could not replace the destination Fortran file.'
-                            if(replace_file(temporary//c_null_char,path//c_null_char)==0)error=''
+                            if(replace_file(temporary,path)==0)error=''
                         end if
                     end if
                 end if

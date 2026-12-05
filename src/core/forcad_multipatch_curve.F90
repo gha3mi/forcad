@@ -44,6 +44,7 @@ module forcad_multipatch_curve
     use forcad_kinds, only: rk
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
     use forcad_multipatch, only: constraint_rows, valid_multipatch, sample_count
+    use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
     use forcad_multipatch, only: multipatch_dof_map, multipatch_dof_offsets, assemble_design_gradient
     use forcad_multipatch, only: multipatch_elements, element_layout, multipatch_element_ids, requested
@@ -84,6 +85,7 @@ module forcad_multipatch_curve
 
         type(debug) :: err !! Recoverable diagnostic state for the most recent failed operation.
     contains
+        procedure :: split_member,split_member_copy
         procedure :: add_patch => add_patch_curve !!> Append a validated patch copy and optionally return its identifier.
         procedure :: connect => connect_curve !!> Validate connection metadata and record an oriented endpoint interface.
         procedure, private :: create_common => create_curve
@@ -118,6 +120,70 @@ module forcad_multipatch_curve
     !===============================================================================
 
 contains
+
+    !> Split one member and propagate its cut across tangentially connected interfaces.
+    !! Lower children retain their parent IDs; upper_ids is zero for unaffected members.
+    pure subroutine split_member(this,member,axis,parameter,upper_ids)
+        class(nurbs_multipatch_curve), intent(inout) :: this
+        integer, intent(in) :: member,axis
+        real(rk), intent(in) :: parameter
+        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        type(nurbs_multipatch_curve) :: result
+        call this%split_member_copy(member,axis,parameter,result,upper_ids)
+        this%err=result%err
+        if (.not.this%err%ok) return
+        this%npatch=result%npatch
+        this%nconnection=result%nconnection
+        call move_alloc(result%patches,this%patches)
+        call move_alloc(result%connections,this%connections)
+    end subroutine split_member
+
+    !> Prepare the complete split as a separate assembly without copying the input before subdivision.
+    pure subroutine split_member_copy(this,member,axis,parameter,result,upper_ids)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        type(nurbs_multipatch_curve), intent(out) :: result
+        integer, intent(in) :: member,axis
+        real(rk), intent(in) :: parameter
+        integer, allocatable, optional, intent(out) :: upper_ids(:)
+        type(nurbs_curve), allocatable :: parts(:)
+        type(multipatch_connection), allocatable :: joins(:)
+        integer, allocatable :: dirs(:),upper(:)
+        real(rk), allocatable :: values(:)
+        integer :: i,njoin
+
+        result%err=this%err
+        call plan_member_split(this%patches,this%npatch,this%connections,this%nconnection,1,member,axis,parameter, &
+            dirs,values,upper,result%err)
+        if (.not.result%err%ok) return
+        allocate(parts(this%npatch+count(dirs/=0)))
+        do i=1,this%npatch
+            if (dirs(i)==0) cycle
+            if (this%patches(i)%get_parameter_wrapping()) then
+                call result%err%set(code=204,severity=1,category="forcad_multipatch_curve",location="split_member", &
+                    message="The cut would open a wrapped parameter seam.",suggestion="Use an open parameter direction.")
+                return
+            end if
+            call this%patches(i)%split(values(i),parts(i),parts(upper(i)))
+            result%err=parts(i)%err
+            if (.not.result%err%ok) return
+        end do
+        do i=1,this%npatch
+            if (dirs(i)==0) parts(i)=this%patches(i)
+        end do
+        call rebuild_split_interfaces(parts,1,this%connections,this%nconnection,dirs,upper,joins,njoin,result%err)
+        if (.not.result%err%ok) return
+        if (.not.valid_multipatch(parts,size(parts),joins,njoin,1)) then
+            call result%err%set(code=204,severity=1,category="forcad_multipatch_curve",location="split_member", &
+                message="The split would violate an existing interface or continuity condition.", &
+                suggestion="Inspect continuity and the cut location before splitting.")
+            return
+        end if
+        result%npatch=size(parts)
+        result%nconnection=njoin
+        call move_alloc(parts,result%patches)
+        call move_alloc(joins,result%connections)
+        if (present(upper_ids)) call move_alloc(upper,upper_ids)
+    end subroutine split_member_copy
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi

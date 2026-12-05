@@ -352,7 +352,9 @@ contains
             available=patch.and.state%can_remove_knot
         case(reduce_degree_command)
             available=patch.and.state%can_reduce_degree
-        case(split_patch_command,reverse_patch_command)
+        case(split_patch_command)
+            available=patch.and.state%can_extract_patch
+        case(reverse_patch_command)
             available=patch.and.state%can_restructure_patch
         case(extract_patch_command,extract_section_command,extract_face_command)
             available=patch.and.state%can_extract_patch

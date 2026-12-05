@@ -1,5 +1,5 @@
 module studio_storage_paths
-    use, intrinsic :: iso_c_binding, only: c_int,c_int64_t,c_size_t,c_char,c_loc,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_int,c_int64_t,c_size_t,c_char,c_null_char
     use qt, only: QCoreApplication_applicationFilePath,QDir_mkpath
     use studio_platform_files, only: resolved_file_path,last_path_separator,current_directory, &
         open_directory,close_file,inspect_file,inspect_entry,file_metadata,create_private_child,private_directory, &
@@ -36,7 +36,7 @@ contains
         call get_environment_variable('FORCAD_STUDIO_CONFIG_DIR',length=length,status=status)
         if(status==0.and.length>0)then
             allocate(character(length)::root)
-            call get_environment_variable('FORCAD_STUDIO_CONFIG_DIR',value=root,status=status)
+            call get_environment_variable('FORCAD_STUDIO_CONFIG_DIR',value=root(:),status=status)
             if(status/=0.or.len_trim(root)==0)return
             if(index(root,c_null_char)>0)return
             root=portable_override(trim(root))
@@ -46,7 +46,7 @@ contains
             if(status==0.and.length>0)then
                 deallocate(executable)
                 allocate(character(length)::executable)
-                call get_command_argument(0,value=executable,status=status)
+                call get_command_argument(0,value=executable(:),status=status)
                 if(status/=0)executable=''
             end if
             if(last_path_separator(executable)==0)executable=QCoreApplication_applicationFilePath()
@@ -126,12 +126,12 @@ contains
         if(scan(name,'/:'//achar(92)//c_null_char)>0)return
         root=resolved_file_path(parent)
         if(len(root)==0)return
-        parent_fd=open_directory(current_directory,root//c_null_char)
+        parent_fd=open_directory(current_directory,root)
         if(parent_fd<0)return
-        child_fd=open_directory(parent_fd,name//c_null_char)
+        child_fd=open_directory(parent_fd,name)
         if(child_fd<0)then
             created=create_private_child(parent_fd,name)
-            child_fd=open_directory(parent_fd,name//c_null_char)
+            child_fd=open_directory(parent_fd,name)
         end if
         closed=close_file(parent_fd)
         if(child_fd<0)return
@@ -146,8 +146,8 @@ contains
 
     subroutine ignore_private_storage(parent)
         integer(c_int),intent(in) :: parent
-        character(kind=c_char,len=2),target :: rule
-        character(*),parameter :: filename='.gitignore'//c_null_char
+        character(kind=c_char,len=2) :: rule
+        character(*),parameter :: filename='.gitignore'
         type(file_metadata) :: existing
         integer(c_int) :: file,status
         integer(c_int64_t) :: written
@@ -156,7 +156,7 @@ contains
         file=create_private_file(parent,filename)
         if(file<0)return
         rule='*'//achar(10)
-        written=write_file(file,c_loc(rule(1:1)),len(rule,kind=c_size_t))
+        written=write_file(file,rule,len(rule,kind=c_size_t))
         status=close_file(file)
         if(written/=len(rule).or.status/=0)status=remove_child(parent,filename,0_c_int)
     end subroutine ignore_private_storage

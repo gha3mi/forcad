@@ -1,6 +1,6 @@
 ! Transport for the optional local workspace assistant. Call the worker on a QThread.
 module studio_assistant_transport
-    use, intrinsic :: iso_c_binding, only: c_int,c_int64_t,c_size_t,c_loc,c_ptr,c_null_char,c_associated
+    use, intrinsic :: iso_c_binding, only: c_int,c_int64_t,c_size_t,c_ptr,c_associated
     use studio_assistant_system, only: start_agent_worker,poll_agent_worker,close_agent_worker,seek_agent_file
     use qt, only: QThread_isInterruptionRequested, QThread_msleep, QSaveFile, &
         QDir_removeRecursively, QCoreApplication_applicationFilePath, QDir_entryList, QDir_Dirs, qt_string
@@ -444,7 +444,7 @@ contains
         successful=.false.
         cancelled=QThread_isInterruptionRequested()
         if(cancelled)return
-        worker=start_agent_worker(program//c_null_char,directory//c_null_char)
+        worker=start_agent_worker(program,directory)
         if(.not.c_associated(worker))return
         do
             if(QThread_isInterruptionRequested())exit
@@ -471,23 +471,23 @@ contains
 
     logical function write_text(path,value) result(ok)
         character(*),intent(in) :: path
-        character(*),target,intent(in) :: value
+        character(*),intent(in) :: value
         integer(c_int) :: output,status
         integer(c_int64_t) :: written
         integer :: offset
 
         ok=.false.
-        output=create_private_file(current_directory,path//c_null_char)
+        output=create_private_file(current_directory,path)
         if(output<0)return
         offset=0
         do while(offset<len(value))
-            written=write_file(output,c_loc(value(offset+1:offset+1)),int(len(value)-offset,c_size_t))
+            written=write_file(output,value(offset+1:),int(len(value)-offset,c_size_t))
             if(written<=0)exit
             offset=offset+int(written)
         end do
         status=close_file(output)
         ok=status==0.and.offset==len(value)
-        if(.not.ok)status=remove_child(current_directory,path//c_null_char,0_c_int)
+        if(.not.ok)status=remove_child(current_directory,path,0_c_int)
     end function write_text
 
     function read_text(path,limit,after,readable) result(value)
@@ -495,7 +495,7 @@ contains
         integer,intent(in),optional :: limit,after
         logical,intent(out),optional :: readable
         character(:),allocatable :: value
-        character(:),allocatable,target :: buffer
+        character(:),allocatable :: buffer
         type(file_metadata) :: metadata
         integer(c_int) :: input,status
         integer(c_int64_t) :: offset,length,received,maximum
@@ -509,7 +509,7 @@ contains
         if(maximum<=0)return
         offset=0
         if(present(after))offset=max(0,after)
-        input=open_regular(current_directory,path//c_null_char)
+        input=open_regular(current_directory,path)
         if(input<0)return
         status=inspect_file(input,metadata)
         complete=.false.
@@ -524,7 +524,7 @@ contains
                     if(allocation==0)then
                         cursor=0
                         do while(cursor<len(buffer))
-                            received=read_file(input,c_loc(buffer(cursor+1:cursor+1)),int(len(buffer)-cursor,c_size_t))
+                            received=read_file(input,buffer(cursor+1:),int(len(buffer)-cursor,c_size_t))
                             if(received<=0)exit
                             cursor=cursor+int(received)
                         end do

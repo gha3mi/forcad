@@ -12,15 +12,66 @@ module studio_mcp_transforms
     use studio_edit_history, only: document_undo_stamp
     use studio_ui, only: apply_geometry_transform, refresh_rotated_scene
     use studio_mcp_arguments, only: only_fields, number_arg, vector_arg, axis_number,bounded_integer
-    use studio_mcp_inspection, only: describe_selection, active_rank
+    use studio_mcp_inspection, only: describe_selection, active_rank,default_scene_page,max_scene_page
     use studio_presentation_text, only: integer_text
     use studio_units, only: unitless, unit_ft, unit_symbol, model_length
     implicit none(type, external)
     private
 
+    public :: pattern_selected
     public :: transform_scene, transform_selection, handle_deformation_request
 
 contains
+
+    subroutine pattern_selected(s,args,result,error)
+        use studio_patterns, only: geometry_pattern,pattern_geometry,mirror_copy,linear_pattern,circular_pattern
+        use studio_selection, only: selection_target_t,selection_assembly
+        use studio_workspace_selection, only: primary_workspace_target
+        use studio_ui, only: show_workspace_copies
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(geometry_pattern) :: pattern
+        type(selection_target_t) :: target
+        type(selection_target_t),allocatable :: added(:)
+        type(QJsonArray) :: ids
+        integer :: i
+        error='Choose mirror, linear or circular, and supply the direction in world coordinates.'
+        select case(args%stringValue('op'))
+        case('mirror')
+            pattern%mode=mirror_copy
+            if(.not.only_fields(args,'|op|direction|origin|'))return
+        case('linear')
+            pattern%mode=linear_pattern
+            if(.not.only_fields(args,'|op|direction|copies|'))return
+        case('circular')
+            pattern%mode=circular_pattern
+            if(.not.only_fields(args,'|op|direction|origin|copies|angle|'))return
+            if(.not.number_arg(args,'angle',pattern%angle))return
+        case default
+            return
+        end select
+        if(.not.vector_arg(args,'direction',pattern%direction))return
+        if(args%contains('origin'))then
+            if(.not.vector_arg(args,'origin',pattern%origin))return
+        end if
+        if(pattern%mode/=mirror_copy)pattern%copies=bounded_integer(args,'copies',1,huge(1)-1)
+        error='Select one patch or assembly before creating copies.'
+        if(s%selection%count()>1)return
+        target=primary_workspace_target(s)
+        call pattern_geometry(s%document,target,pattern,added,error)
+        if(len(error)>0)return
+        call show_workspace_copies(s,added)
+        ids=QJsonArray()
+        do i=1,size(added)
+            call ids%append(added(i)%id)
+        end do
+        call result%insert('created_ids',ids)
+        call ids%delete()
+        call result%insert('assemblies',target%category==selection_assembly)
+        call result%insert('copies',size(added))
+    end subroutine
 
     subroutine handle_deformation_request(s,args,result,error,inspect)
         use studio_ui, only: prepare_workspace_deformation,active_length_unit
@@ -36,23 +87,31 @@ contains
         type(QJsonArray) :: focus
         real(dp),allocatable :: point(:)
         character(:),allocatable :: name,mode
-        integer :: i,offset
+        integer :: i,offset,control_limit,handle_offset,handle_limit
         logical :: changed,opened
 
         opened=allocated(s%deformation%draft)
         offset=-1
         mode='apply'
         if(inspect)then
-            error='Inspection accepts optional edits and a zero-based control_offset.'
-            if(.not.only_fields(args,'|edits|control_offset|'))return
-            if(args%contains('control_offset'))then
-                offset=bounded_integer(args,'control_offset',0,huge(1))
+            error='Use zero-based handle_offset and control_offset, with page limits from 1 to 128.'
+            if(.not.only_fields(args,'|edits|control_offset|control_limit|handle_offset|handle_limit|'))return
+            if(args%contains('control_offset').or.args%contains('control_limit'))then
+                offset=bounded_integer(args,'control_offset',0,huge(1),fallback=0)
                 if(offset<0)return
             end if
+            handle_offset=-1
+            if(offset<0.or.args%contains('handle_offset').or.args%contains('handle_limit'))then
+                handle_offset=bounded_integer(args,'handle_offset',0,huge(1),fallback=0)
+                if(handle_offset<0)return
+            end if
+            control_limit=bounded_integer(args,'control_limit',1,max_scene_page,fallback=max_scene_page)
+            handle_limit=bounded_integer(args,'handle_limit',1,max_scene_page,fallback=default_scene_page)
+            if(min(control_limit,handle_limit)<1)return
             if(opened.and..not.args%contains('edits'))then
                 call result%insert('target',s%deformation%target)
                 call result%insert('draft_open',.true.)
-                call describe_lattice(s%deformation%draft,result,offset)
+                call describe_lattice(s%deformation%draft,result,offset,control_limit,handle_offset,handle_limit)
                 error=''
                 return
             end if
@@ -62,7 +121,10 @@ contains
             if(args%contains('mode'))mode=args%stringValue('mode')
             select case(mode)
             case('cancel')
-                if(args%contains('edits'))return
+                if(args%contains('edits'))then
+                    error='Remove edits when cancelling a lattice preview.'
+                    return
+                end if
                 error='There is no open deformation preview to cancel.'
                 if(.not.opened)return
                 call result%insert('target',s%deformation%target)
@@ -118,7 +180,7 @@ contains
                     call item%delete()
                 end if
                 if(len(error)>0)then
-                    error='Edit '//integer_text(i)//' · '//error
+                    error='arguments.edits['//integer_text(i-1)//']: '//error
                     exit
                 end if
             end do
@@ -132,7 +194,7 @@ contains
                 if(len(error)>0)return
             end if
             if(inspect)then
-                call describe_lattice(edit,result,offset)
+                call describe_lattice(edit,result,offset,control_limit,handle_offset,handle_limit)
             else
                 call move_alloc(edit,s%deformation%draft)
                 if(opened)then
@@ -210,7 +272,10 @@ contains
         if(item%contains('offset').and.item%contains('position'))return
         if(.not.(item%contains('offset').or.item%contains('position').or.item%contains('weight')))return
         id=bounded_integer(item,'handle',1,product(edit%lattice%volume%get_nc()))
-        if(id<=0)return
+        if(id<=0)then
+            error='Choose a handle between 1 and '//integer_text(product(edit%lattice%volume%get_nc()))//'. Use inspect_lattice for current IDs.'
+            return
+        end if
         axis=0
         if(item%contains('row'))then
             axis=axis_number(item%stringValue('row'),'uvw')
@@ -233,38 +298,41 @@ contains
         end if
     end subroutine
 
-    subroutine describe_lattice(edit,result,offset)
+    subroutine describe_lattice(edit,result,offset,control_limit,handle_offset,handle_limit)
         type(deformation_edit),intent(in) :: edit
         type(QJsonObject),intent(inout) :: result
-        integer,intent(in) :: offset
+        integer,intent(in) :: offset,control_limit,handle_offset,handle_limit
         type(QJsonArray) :: handles,xyz,axes,values
         type(QJsonObject) :: item
-        real(dp),allocatable :: positions(:,:),weights(:),knots(:)
-        integer :: i,j
+        real(dp),allocatable :: knots(:)
+        real(dp) :: weight
+        integer :: i,j,first,last,n
         character(*),parameter :: uvw='uvw'
 
-        positions=edit%lattice%volume%get_Xc()
-        weights=edit%lattice%volume%get_Wc()
-        handles=QJsonArray()
-        do i=1,size(positions,1)
-            item=QJsonObject()
-            xyz=QJsonArray()
-            do j=1,3
-                call xyz%append(positions(i,j))
+        n=product(edit%lattice%volume%get_nc())
+        call result%insert('handle_count',n)
+        if(handle_offset>=0)then
+            first=min(handle_offset,n)
+            last=first+min(handle_limit,n-first)
+            handles=QJsonArray()
+            do i=first+1,last
+                item=QJsonObject()
+                xyz=QJsonArray()
+                do j=1,3
+                    call xyz%append(edit%lattice%volume%get_Xc(i,j))
+                end do
+                call item%insert('id',i)
+                call item%insert('position',xyz)
+                weight=edit%lattice%volume%get_Wc(i)
+                call item%insert('weight',merge(weight,1.0_dp,weight>0.0_dp))
+                call handles%append(item)
+                call xyz%delete()
+                call item%delete()
             end do
-            call item%insert('id',i)
-            call item%insert('position',xyz)
-            if(size(weights)>0)then
-                call item%insert('weight',weights(i))
-            else
-                call item%insert('weight',1.0_dp)
-            end if
-            call handles%append(item)
-            call xyz%delete()
-            call item%delete()
-        end do
-        call result%insert('handles',handles)
-        call handles%delete()
+            call result%insert('handles',handles)
+            call handles%delete()
+            if(last<n)call result%insert('next_handle_offset',last)
+        end if
         axes=QJsonArray()
         do i=1,3
             item=QJsonObject()
@@ -284,18 +352,18 @@ contains
         call result%insert('axes',axes)
         call axes%delete()
         call result%insert('control_count',size(edit%pinned))
-        if(offset>=0)call describe_geometry_controls(edit,offset,result)
+        if(offset>=0)call describe_geometry_controls(edit,offset,control_limit,result)
     end subroutine
 
-    subroutine describe_geometry_controls(edit,offset,result)
+    subroutine describe_geometry_controls(edit,offset,control_limit,result)
         type(deformation_edit),intent(in) :: edit
-        integer,intent(in) :: offset
+        integer,intent(in) :: offset,control_limit
         type(QJsonObject),intent(inout) :: result
         type(QJsonArray) :: controls,xyz
         type(QJsonObject) :: item
         integer :: i,j,m,first,last
         first=min(offset,size(edit%pinned))
-        last=first+min(128,size(edit%pinned)-first)
+        last=first+min(control_limit,size(edit%pinned)-first)
         controls=QJsonArray()
         do m=1,size(edit%ids)
             if(edit%members(m)%last<=first)cycle

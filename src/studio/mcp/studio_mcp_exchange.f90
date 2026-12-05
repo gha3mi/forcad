@@ -1,7 +1,7 @@
 ! Project-scoped file operations for the MCP tools. ForCAD Studio's usual ForCAD
 ! exchange routines read/write the geometry and track the import in Undo.
 module studio_mcp_exchange
-    use, intrinsic :: iso_c_binding, only: c_int,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_int
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QDir_exists,QDir_removeRecursively,QJsonObject,QJsonArray,QJsonValue_String
     use studio_state, only: studio_t,studio_mesh_valid
@@ -111,7 +111,7 @@ contains
         call open_project_parent(s,path,parent,leaf,error)
         if(len(error)>0)return
         destination=project_prefix(s%document%project_directory)//path
-        status=inspect_entry(parent,leaf//c_null_char,metadata)
+        status=inspect_entry(parent,leaf,metadata)
         if(status/=0)then
             call publish_staged_export(s,parent,leaf,'.fcad',source,error)
         else if(destination/=current)then
@@ -131,14 +131,11 @@ contains
     end subroutine save_mcp_project
 
     subroutine list_mcp_project_tabs(s,args,result,error)
-        type(studio_t),intent(in),target :: s
+        type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(QJsonArray) :: tabs
-        type(QJsonObject) :: entry
-        type(studio_document_t),pointer :: document
-        character(:),allocatable :: path,path_error
         integer :: i
 
         error='List project tabs takes an empty object.'
@@ -146,27 +143,38 @@ contains
         tabs=QJsonArray()
         if(allocated(s%project_tabs%items))then
             do i=1,size(s%project_tabs%items)
-                document=>scoped_project_tab(s,i)
-                if(.not.associated(document))cycle
-                entry=QJsonObject()
-                call entry%insert('tab',i)
-                call entry%insert('revision',project_tab_revision(document%document_revision))
-                call entry%insert('title',document_display_name(document))
-                call entry%insert('active',i==s%project_tabs%active)
-                call entry%insert('dirty',document_has_changes(document))
-                if(allocated(document%project_path))then
-                    path=current_project_relative_path(s,document%project_path,path_error)
-                    if(len(path_error)==0.and.index('/'//path//'/', '/../')==0.and.index('/'//path//'/', '/./')==0)then
-                        call entry%insert('path',path)
-                    end if
+                if(.not.scoped_project_tab(s,i))cycle
+                if(i==s%project_tabs%active)then
+                    call append_tab(s%document)
+                else
+                    call append_tab(s%project_tabs%items(i)%document)
                 end if
-                call tabs%append(entry)
-                call entry%delete()
             end do
         end if
         call result%insert('tabs',tabs)
         call tabs%delete()
         error=''
+    contains
+        subroutine append_tab(document)
+            type(studio_document_t),intent(in) :: document
+            type(QJsonObject) :: entry
+            character(:),allocatable :: path,path_error
+
+            entry=QJsonObject()
+            call entry%insert('tab',i)
+            call entry%insert('revision',project_tab_revision(document%document_revision))
+            call entry%insert('title',document_display_name(document))
+            call entry%insert('active',i==s%project_tabs%active)
+            call entry%insert('dirty',document_has_changes(document))
+            if(allocated(document%project_path))then
+                path=current_project_relative_path(s,document%project_path,path_error)
+                if(len(path_error)==0.and.index('/'//path//'/', '/../')==0.and.index('/'//path//'/', '/./')==0)then
+                    call entry%insert('path',path)
+                end if
+            end if
+            call tabs%append(entry)
+            call entry%delete()
+        end subroutine append_tab
     end subroutine list_mcp_project_tabs
 
     subroutine switch_mcp_project_tab(s,args,result,error)
@@ -174,12 +182,10 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        type(studio_document_t),pointer :: document
         integer :: tab
 
-        call require_project_tab(s,args,tab,document,error)
+        call require_project_tab(s,args,tab,error)
         if(len(error)>0)return
-        nullify(document)
         call activate_project_tab(s,tab,keep_assistant=.true.)
         error='Could not activate the project tab.'
         if(s%project_tabs%active/=tab)return
@@ -194,16 +200,14 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        type(studio_document_t),pointer :: document
         integer :: tab,count
 
-        call require_project_tab(s,args,tab,document,error)
+        call require_project_tab(s,args,tab,error)
         if(len(error)>0)return
         error='Switch to another project tab before closing this one.'
         if(tab==s%project_tabs%active)return
         error='Save this project before closing its tab.'
-        if(document_has_changes(document))return
-        nullify(document)
+        if(document_has_changes(s%project_tabs%items(tab)%document))return
         count=size(s%project_tabs%items)
         call close_project_tab(s,tab)
         error='Could not close the project tab.'
@@ -212,44 +216,44 @@ contains
         error=''
     end subroutine close_mcp_project_tab
 
-    subroutine require_project_tab(s,args,tab,document,error)
-        type(studio_t),intent(in),target :: s
+    subroutine require_project_tab(s,args,tab,error)
+        type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         integer,intent(out) :: tab
-        type(studio_document_t),pointer,intent(out) :: document
+        integer(int64) :: revision
         character(:),allocatable,intent(out) :: error
 
-        nullify(document)
         error='Supply a tab and revision from list_project_tabs.'
         if(.not.only_fields(args,'|tab|revision|').or.args%valueType('revision')/=QJsonValue_String)return
         tab=bounded_integer(args,'tab',1,huge(1))
         if(tab<1)return
-        document=>scoped_project_tab(s,tab)
         error='That project tab is outside the active project folder or unavailable.'
-        if(.not.associated(document))return
+        if(.not.scoped_project_tab(s,tab,revision))return
         error='The project tabs changed. List them again before proceeding.'
-        if(args%stringValue('revision')/=project_tab_revision(document%document_revision))return
+        if(args%stringValue('revision')/=project_tab_revision(revision))return
         error=''
     end subroutine require_project_tab
 
-    function scoped_project_tab(s,index) result(document)
-        type(studio_t),intent(in),target :: s
+    logical function scoped_project_tab(s,index,revision) result(available)
+        type(studio_t),intent(in) :: s
         integer,intent(in) :: index
-        type(studio_document_t),pointer :: document
+        integer(int64),optional,intent(out) :: revision
 
-        nullify(document)
+        available=.false.
         if(.not.allocated(s%document%project_directory).or..not.allocated(s%project_tabs%items))return
         if(len_trim(s%document%project_directory)==0)return
         if(index<1.or.index>size(s%project_tabs%items))return
         if(index==s%project_tabs%active)then
-            document=>s%document
-            return
+            if(present(revision))revision=s%document%document_revision
+        else
+            if(.not.allocated(s%project_tabs%items(index)%document))return
+            associate(other=>s%project_tabs%items(index)%document)
+                if(.not.allocated(other%project_directory))return
+                if(other%project_directory/=s%document%project_directory)return
+                if(present(revision))revision=other%document_revision
+            end associate
         end if
-        if(.not.allocated(s%project_tabs%items(index)%document))return
-        associate(other=>s%project_tabs%items(index)%document)
-            if(.not.allocated(other%project_directory))return
-            if(other%project_directory==s%document%project_directory)document=>s%project_tabs%items(index)%document
-        end associate
+        available=.true.
     end function scoped_project_tab
 
     function project_tab_revision(revision) result(text)
@@ -391,7 +395,7 @@ contains
         end if
         if(len(error)>0)return
 
-        status=inspect_entry(parent,leaf//c_null_char,metadata)
+        status=inspect_entry(parent,leaf,metadata)
         if(status==0)then
             ignored=close_file(parent)
             error='The export destination already exists. Choose a new filename.'
@@ -419,7 +423,7 @@ contains
 
         call open_project_parent(s,path,parent,leaf,error,managed_area)
         if(len(error)>0)return
-        handle=open_regular(parent,leaf//c_null_char)
+        handle=open_regular(parent,leaf)
         ignored=close_file(parent)
         error='Could not open a regular file inside the project folder.'
         if(handle<0)return
@@ -449,7 +453,7 @@ contains
 
         staging=temporary_private_directory(studio_project_directory(project,'work'),'read.')
         if(len(staging)==0)return
-        if(copy_open_file(handle,staging//'/'//leaf//c_null_char)==0)return
+        if(copy_open_file(handle,staging//'/'//leaf)==0)return
         removed=QDir_removeRecursively(staging)
         staging=''
     end function stage_open_file
@@ -472,7 +476,7 @@ contains
         if(len(error)==0)then
             replacement=0_c_int
             if(present(replace))replacement=merge(1_c_int,0_c_int,replace)
-            if(publish_file(output//c_null_char,parent,leaf//c_null_char,replacement)/=0)then
+            if(publish_file(output,parent,leaf,replacement)/=0)then
                 error='Could not publish the export. Check the filename and project folder permissions.'
             end if
         end if
@@ -567,7 +571,7 @@ contains
         error='Assign a project folder before importing or exporting files.'
         if(.not.allocated(s%document%project_directory))return
         if(len_trim(s%document%project_directory)==0)return
-        parent=open_directory(current_directory,trim(s%document%project_directory)//c_null_char)
+        parent=open_directory(current_directory,trim(s%document%project_directory))
         if(parent<0)return
 
         error='Choose an existing directory inside the project folder and use a path without links or traversal.'
@@ -584,7 +588,7 @@ contains
             end if
             component=path(first:first+next-2)
             if(len(component)==0.or.component=='.'.or.component=='..')exit
-            child=open_directory(parent,component//c_null_char)
+            child=open_directory(parent,component)
             if(child<0)exit
             if(private_exchange_directory(parent,child))then
                 if(.not.allowed_managed_area(path,first,managed_area))then
@@ -607,10 +611,10 @@ contains
 
         private=.true.
         if(inspect_file(child,directory)/=0)return
-        if(inspect_entry(parent,'.forcad'//c_null_char,entry)==0)then
+        if(inspect_entry(parent,'.forcad',entry)==0)then
             if(same_file(directory,entry))return
         end if
-        if(inspect_entry(parent,'.forcad-studio'//c_null_char,entry)==0)then
+        if(inspect_entry(parent,'.forcad-studio',entry)==0)then
             if(same_file(directory,entry))return
         end if
         private=.false.

@@ -1,5 +1,5 @@
 module studio_preferences
-    use, intrinsic :: iso_c_binding, only: c_int,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_int
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,create_private_file, &
         current_directory,close_file,restrict_file
     use studio_commands, only: viewport_layer_count, parameter_lines_layer, default_viewport_layers, workspace_panels, &
@@ -37,13 +37,13 @@ contains
         if(len(folder)==0)return
         path=folder//'/studio.ini'
         if(.not.inspect_path(path,metadata))then
-            file=create_private_file(current_directory,path//c_null_char)
+            file=create_private_file(current_directory,path)
             if(file>=0)closed=close_file(file)
             if(.not.inspect_path(path,metadata))return
         end if
         if(.not.is_regular_file(metadata).or.metadata%owned/=1.or.metadata%links/=1)return
         if(metadata%is_private/=1)then
-            if(restrict_file(path//c_null_char)/=0)return
+            if(restrict_file(path)/=0)return
         end if
         call settings%delete()
         settings=QSettings(path)

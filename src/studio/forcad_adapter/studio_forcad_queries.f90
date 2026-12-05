@@ -3,6 +3,7 @@ module studio_forcad_queries
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume
+    use fordebug, only: debug
     use forcad_utils, only: active_span_count
     implicit none(type, external)
     private
@@ -20,50 +21,82 @@ module studio_forcad_queries
 
 contains
 
-    logical function closest_point_on_patch(geometry,face,bounds,normalized,query,point) result(found)
+    logical function closest_point_on_patch(geometry,face,bounds,normalized,query,point,native_parameters) result(found)
         class(*), intent(inout) :: geometry
         integer, intent(in) :: face
-        real(c_double), intent(in) :: bounds(2,3),normalized(3),query(3)
+        real(c_double), intent(in) :: bounds(2,3),query(3)
+        real(c_double), optional, intent(in) :: normalized(3)
+        real(c_double), optional, intent(out) :: native_parameters(3)
         real(c_double), intent(out) :: point(3)
         type(nurbs_surface) :: boundary
-        real(rk) :: seed(3),parameters(3),native_point(3),target(3)
-        real(rk), parameter :: tolerance=max(1.0e-10_rk,epsilon(1.0_rk)*16.0_rk)
-        integer, parameter :: iterations=32
-        integer :: axis,end_point,retained(2),ncoord
+        real(rk) :: parameters(3),native_point(3),target(3)
+        integer :: axis,end_point
 
         found=.false.
         native_point=0.0_rk
+        parameters=0.0_rk
         target=real(query,rk)
-        seed=real(bounds(1,:)*(1.0_c_double-normalized)+bounds(2,:)*normalized,rk)
-        seed=max(real(bounds(1,:),rk),min(real(bounds(2,:),rk),seed))
         select type(geometry)
         type is(nurbs_curve)
-            ncoord=size(geometry%get_Xc(1))
-            if(ncoord<1.or.ncoord>size(native_point))return
-            call geometry%nearest_point2(target,tolerance,iterations,parameters(1),native_point(:ncoord),seed(1))
-            if(.not.geometry%err%ok)return
+            call project(geometry,[1])
         type is(nurbs_surface)
-            ncoord=size(geometry%get_Xc(1))
-            if(ncoord<1.or.ncoord>size(native_point))return
-            call geometry%nearest_point2(target,tolerance,iterations,parameters(:2),native_point(:ncoord),seed(:2))
-            if(.not.geometry%err%ok)return
+            call project(geometry,[1,2])
         type is(nurbs_volume)
-            ! Snap to the visible exterior. Projecting onto the volume interior may leave the cursor in free space.
             if(face<1.or.face>6)return
             axis=(face+1)/2
             end_point=2-mod(face,2)
-            retained=pack([1,2,3],[1,2,3]/=axis)
-            boundary=geometry%slice(axis,real(bounds(end_point,axis),rk))
+            parameters(axis)=real(bounds(end_point,axis),rk)
+            boundary=geometry%slice(axis,parameters(axis))
             if(.not.boundary%err%ok)return
-            ncoord=size(boundary%get_Xc(1))
-            if(ncoord<1.or.ncoord>size(native_point))return
-            call boundary%nearest_point2(target,tolerance,iterations,parameters(:2),native_point(:ncoord),seed(retained))
-            if(.not.boundary%err%ok)return
-        class default
-            return
+            call project(boundary,pack([1,2,3],[1,2,3]/=axis))
         end select
+        if(.not.found)return
         point=real(native_point,c_double)
-        found=all(ieee_is_finite(point))
+        if(present(native_parameters))native_parameters=real(parameters,c_double)
+    contains
+        subroutine project(patch,axes)
+            class(*),intent(inout) :: patch
+            integer,intent(in) :: axes(:)
+            integer,parameter :: iterations=32
+            real(rk),parameter :: relative_tolerance=sqrt(epsilon(1.0_rk))
+            type(debug) :: status
+            real(rk) :: uv(size(axes)),lower(size(axes)),upper(size(axes)),tolerance,roundoff_tolerance
+            real(rk),allocatable :: curve_seed,surface_seed(:)
+            integer :: attempt,ncoord
+
+            lower=real(bounds(1,axes),rk)
+            upper=real(bounds(2,axes),rk)
+            roundoff_tolerance=minval(relative_tolerance*upper-relative_tolerance*lower)
+            tolerance=min(1.0e-10_rk,roundoff_tolerance)
+            if(present(normalized))then
+                uv=lower*(1.0_rk-real(normalized(axes),rk))+upper*real(normalized(axes),rk)
+                uv=max(lower,min(upper,uv))
+            end if
+            do attempt=1,2
+                select type(patch)
+                type is(nurbs_curve)
+                    ncoord=size(patch%get_Xc(1))
+                    if(ncoord<1.or.ncoord>3)return
+                    if(present(normalized).or.attempt==2)curve_seed=uv(1)
+                    call patch%nearest_point2(target,tolerance,iterations,uv(1),native_point(:ncoord),curve_seed,status)
+                type is(nurbs_surface)
+                    ncoord=size(patch%get_Xc(1))
+                    if(ncoord<1.or.ncoord>3)return
+                    if(present(normalized).or.attempt==2)surface_seed=uv
+                    call patch%nearest_point2(target,tolerance,iterations,uv,native_point(:ncoord),surface_seed,status)
+                class default
+                    return
+                end select
+                if(.not.all(ieee_is_finite(uv)).or..not.all(ieee_is_finite(native_point)))return
+                if(status%ok)then
+                    parameters(axes)=uv
+                    found=.true.
+                    return
+                end if
+                if(tolerance>=roundoff_tolerance.or.any(uv<lower).or.any(uv>upper))return
+                tolerance=roundoff_tolerance
+            end do
+        end subroutine project
     end function closest_point_on_patch
 
     subroutine sample_physical_knots(native,grid)

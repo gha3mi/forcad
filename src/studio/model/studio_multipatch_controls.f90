@@ -5,7 +5,7 @@ module studio_multipatch_controls
     use studio_document, only: studio_document_t
     use studio_forcad, only: rk, studio_native_patch, native_assembly_control_map, native_assembly_control_correction, &
         get_native_controls, replace_native_controls
-    use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch
+    use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch,same_join
     use studio_multipatch_collection, only: count_multipatches, commit_multipatch_patch_edits, validate_multipatch_patch_edits
     use studio_single_patch, only: single_patch_controls, read_single_patch_controls, single_patch_revision, &
         copy_single_patch_geometry
@@ -125,12 +125,8 @@ contains
         type(multipatch_control_preview_t), intent(out) :: preview
         character(:), allocatable, intent(out) :: error
         logical, optional, intent(in) :: interactive
-        type(multipatch_controls_t), optional, target, intent(in) :: baseline
-        type(multipatch_controls_t), target :: fresh
-        type(multipatch_controls_t), pointer :: current
-        type(control_edit) :: edit
-        type(studio_native_patch), allocatable :: candidates(:)
-        integer, allocatable :: targets(:)
+        type(multipatch_controls_t), optional, intent(in) :: baseline
+        type(multipatch_controls_t) :: fresh
         logical :: live
 
         live=.false.
@@ -138,22 +134,32 @@ contains
         if(live.and.present(baseline))then
             error='The multipatch changed. Start a new control edit.'
             if(.not.snapshot_is_current(document,id,baseline))return
-            current=>baseline
+            call preview_controls(baseline)
         else
             call read_document_multipatch_controls(document,id,fresh)
-            current=>fresh
+            call preview_controls(fresh)
         end if
-        call prepare_control_edit(document,id,controls,current,edit,error)
-        if(len(error)>0)return
-        if(.not.live)then
-            call stage_control_candidates(document,controls,current,edit,targets,candidates,error)
+
+    contains
+
+        subroutine preview_controls(current)
+            type(multipatch_controls_t), intent(in) :: current
+            type(control_edit) :: edit
+            type(studio_native_patch), allocatable :: candidates(:)
+            integer, allocatable :: targets(:)
+
+            call prepare_control_edit(document,id,controls,current,edit,error)
             if(len(error)>0)return
-            if(allocated(targets))then
-                call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error)
+            if(.not.live)then
+                call stage_control_candidates(document,controls,current,edit,targets,candidates,error)
                 if(len(error)>0)return
+                if(allocated(targets))then
+                    call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error)
+                    if(len(error)>0)return
+                end if
             end if
-        end if
-        call describe_control_dependencies(current,edit,preview,error)
+            call describe_control_dependencies(current,edit,preview,error)
+        end subroutine preview_controls
     end subroutine preview_document_multipatch_controls
 
     subroutine commit_document_multipatch_controls(document,id,controls,changed,error)
@@ -420,21 +426,6 @@ contains
         end if
         same=.true.
     end function same_control_definition
-
-    logical function same_join(a,b) result(same)
-        type(multipatch_join), intent(in) :: a,b
-
-        same=.false.
-        if(any([a%patch_a,a%side_a,a%patch_b,a%side_b,a%continuity]/= &
-            [b%patch_a,b%side_a,b%patch_b,b%side_b,b%continuity]))return
-        if(any([a%reverse,a%swap,a%flip,a%geometric].neqv.[b%reverse,b%swap,b%flip,b%geometric]))return
-        if(allocated(a%reparameterization).neqv.allocated(b%reparameterization))return
-        if(allocated(a%reparameterization))then
-            if(size(a%reparameterization)/=size(b%reparameterization))return
-            if(any(a%reparameterization/=b%reparameterization))return
-        end if
-        same=.true.
-    end function same_join
 
     pure real(rk) function scale_control_weight(local,representative,updated) result(weight)
         real(rk), intent(in) :: local,representative,updated

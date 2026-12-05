@@ -1,5 +1,5 @@
 module studio_assistant_system
-    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_ptr,c_size_t,c_loc
+    use, intrinsic :: iso_c_binding, only: c_char,c_int,c_int64_t,c_ptr,c_size_t,c_loc,c_null_char
     use studio_platform_files, only: assistant_platform=>studio_platform,platform_macos,platform_windows
     implicit none(type,external)
     private
@@ -64,29 +64,41 @@ module studio_assistant_system
 contains
 
     type(c_ptr) function start_agent_worker(program,directory) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: program,directory
+        character(kind=c_char,len=*),intent(in) :: program,directory
+        character(kind=c_char,len=len(program)+1),target :: c_program
+        character(kind=c_char,len=len(directory)+1),target :: c_directory
 
-        value=c_start_agent_worker(c_loc(program(1:1)),c_loc(directory(1:1)))
+        c_program=program//c_null_char
+        c_directory=directory//c_null_char
+        value=c_start_agent_worker(c_loc(c_program(1:1)),c_loc(c_directory(1:1)))
     end function start_agent_worker
 
     integer(c_int) function append_agent_frame(path,data,length) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: path
+        character(kind=c_char,len=*),intent(in) :: path
         integer(c_size_t),intent(in) :: length
         character(kind=c_char),intent(in) :: data(length)
+        character(kind=c_char,len=len(path)+1),target :: c_path
 
-        value=c_append_agent_frame(c_loc(path(1:1)),data,length)
+        c_path=path//c_null_char
+        value=c_append_agent_frame(c_loc(c_path(1:1)),data,length)
     end function append_agent_frame
 
     integer(c_int) function set_process_environment(name,value) result(status)
-        character(kind=c_char,len=*),target,intent(in) :: name,value
+        character(kind=c_char,len=*),intent(in) :: name,value
+        character(kind=c_char,len=len(name)+1),target :: c_name
+        character(kind=c_char,len=len(value)+1),target :: c_value
 
-        status=c_set_process_environment(c_loc(name(1:1)),c_loc(value(1:1)))
+        c_name=name//c_null_char
+        c_value=value//c_null_char
+        status=c_set_process_environment(c_loc(c_name(1:1)),c_loc(c_value(1:1)))
     end function set_process_environment
 
     integer(c_int) function unset_process_environment(name) result(value)
-        character(kind=c_char,len=*),target,intent(in) :: name
+        character(kind=c_char,len=*),intent(in) :: name
+        character(kind=c_char,len=len(name)+1),target :: c_name
 
-        value=c_unset_process_environment(c_loc(name(1:1)))
+        c_name=name//c_null_char
+        value=c_unset_process_environment(c_loc(c_name(1:1)))
     end function unset_process_environment
 
 end module studio_assistant_system

@@ -55,6 +55,12 @@ program assembly_edits
     call save_project_document(document,path,error,remember_path=.true.)
     call check_error()
     if (document_has_changes(document)) error stop 'Clean project after save'
+    call check_geometry_patterns()
+    if(document_has_changes(document))error stop 'Undo pattern must preserve saved visibility before the first display refresh'
+    call check_assistant_assembly_inspection()
+    call check_assistant_mesh_preview()
+    call check_connected_extension()
+    call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
     call delete_document_selection(document,selected,.false.,removed,error)
@@ -76,6 +82,7 @@ program assembly_edits
     call mesh_group(first)
     call mesh_group(second)
     call check_assistant_lattice_schema()
+    call check_preview_arguments()
     call check_deformation_edit()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
@@ -111,12 +118,638 @@ program assembly_edits
     call generate_document_mesh(reopened,source,[3,3,3],.true.,1,.false.,publication,error)
     call check_error()
     if (.not.publication%remeshed.or.size(reopened%meshes)/=2) error stop 'Remesh must replace only the renamed assembly mesh'
+    call check_quality_report()
+    call check_picked_fill()
+    call check_construction_preview()
     call check_partial_join_edit()
     call check_deformation_ranks()
     call finish_history_storage()
     call folder%delete()
 
 contains
+
+    subroutine check_quality_report()
+        use studio_mcp_mesh, only: inspect_mesh_quality,mesh_finding_revision
+        use studio_state, only: studio_t
+        use qt, only: QJsonObject
+        type(studio_t) :: state
+        type(QJsonObject) :: args,result
+        type(mesh_source_t) :: target
+        type(mesh_publication_t) :: generated
+        character(:),allocatable :: ticket
+        integer :: prior_mesh
+        call open_project_document(state%document,path,error)
+        call check_error()
+        target=read_document_mesh_source(state%document,kind,0,first,0)
+        call generate_document_mesh(state%document,target,[3,3,3],.true.,0,.false.,generated,error)
+        call check_error()
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('id',generated%id)
+        call args%insert('offset',7)
+        call args%insert('limit',3)
+        call inspect_mesh_quality(state,args,result,error)
+        call check_error()
+        if(result%intValue('inspected_cells')/=3.or.result%intValue('next_offset')/=10)error stop 'Cell quality page'
+        if(result%intValue('inverted')/=0.or.result%intValue('near_degenerate')/=0)error stop 'Regular cells flagged'
+        ticket=result%stringValue('finding_revision')
+        if(len(ticket)==0.or.ticket/=mesh_finding_revision(state,generated%id))error stop 'Quality report revision'
+        prior_mesh=generated%id
+        call generate_document_mesh(state%document,target,[4,4,4],.true.,prior_mesh,.false.,generated,error)
+        call check_error()
+        if(ticket==mesh_finding_revision(state,generated%id))error stop 'Old quality finding retained after remesh'
+        call args%delete()
+        call result%delete()
+    end subroutine
+
+    subroutine check_mesh_split()
+        use studio_document,only: document_mesh_count
+        use studio_edit_history,only: document_undo_stamp
+        use studio_geometry_operations,only: commit_patch_range
+        use studio_single_patch,only: active_patch_id
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_document_t),target :: project
+        type(multipatch_draft) :: group
+        type(mesh_source_t) :: source_
+        type(mesh_publication_t) :: mesh
+        logical :: redone
+        integer(int64) :: before
+        integer :: geometry_kind,a,b,group_id,child,mesh_id
+        integer,allocatable :: split_members(:,:)
+
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,folder%path())
+        call construct_studio_primitive(box_shape,'A',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk],geometry_kind,a,error,catalog=project%patches)
+        call check_error()
+        call construct_studio_primitive(box_shape,'B',[1.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk],geometry_kind,b,error,catalog=project%patches)
+        call check_error()
+        group_id=0
+        group%kind=geometry_kind
+        group%name='Conforming pair'
+        group%members=[a,b]
+        group%joins=[multipatch_join(patch_a=a,side_a=2,patch_b=b,side_b=1)]
+        call save_multipatch(project%multipatches,group_id,group,error,catalog=project%patches)
+        call check_error()
+        source_=read_document_mesh_source(project,3,0,group_id,0)
+        call generate_document_mesh(project,source_,[2,2,2],.true.,0,.false.,mesh,error)
+        call check_error()
+        mesh_id=mesh%id
+        if(.not.document_mesh_valid(project,mesh_id).or.mesh%cells/=16)error stop 'Expected a conforming two-volume mesh'
+        before=document_undo_stamp(project)
+        call commit_patch_range(project,3,a,2,0.5_rk,0.5_rk,.true.,child,error,split_members)
+        call check_error()
+        if(.not.allocated(split_members))error stop 'Missing split members'
+        if(any(shape(split_members)/=[2,2]))error stop 'A split across the join must report both patches'
+        if(any(split_members(1,:)/=[a,b]).or.any(split_members(2,:)/=[child,child+1]))error stop 'Incorrect split member IDs'
+        if(document_mesh_valid(project,mesh_id))error stop 'Split left superseded mesh current'
+        if(child/=b+1.or.active_patch_id(3,project%patches)/=child)error stop 'The requested upper child must be selected'
+        call undo_document_edit(project,undone)
+        if(.not.undone%changed.or.document_undo_stamp(project)/=before.or..not.document_mesh_valid(project,mesh_id))then
+            error stop 'Undo split must restore the mesh source revisions and joins'
+        end if
+        redone=redo_document_edit(project)
+        if(.not.redone.or.document_mesh_valid(project,mesh_id))error stop 'Redo split must invalidate the previous mesh'
+        source_=read_document_mesh_source(project,3,0,0,mesh_id)
+        if(size(source_%members)/=4)error stop 'Remeshing should resolve all propagated children'
+        call generate_document_mesh(project,source_,[2,2,2],.true.,0,.false.,mesh,error)
+        call check_error()
+        if(mesh%id/=mesh_id.or.document_mesh_count(project)/=1.or.mesh%cells/=32.or..not.document_mesh_valid(project,mesh_id))then
+            error stop 'A four-volume split must replace its linked mesh in place'
+        end if
+        if(.not.allocated(project%meshes(mesh_id)%connected_cells))error stop 'Split remesh lost conforming connectivity'
+    end subroutine check_mesh_split
+
+    subroutine check_connected_extension()
+        use studio_state,only: studio_t
+        use studio_edit_history,only: document_undo_stamp
+        use studio_multipatch_collection,only: extend_assembly_face
+        use studio_mcp_construction,only: preview_model
+        use studio_construction,only: construction_normal,construction_axis,resolve_construction_profile
+        use studio_selection,only: selection_patch,pick_face,pick_vertex,pick_edge
+        use studio_single_patch,only: single_patch_count,studio_native_patch
+        use forcad,only: nurbs_curve
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_presentation_text,only: integer_text
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),target :: state
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result
+        type(selection_target_t) :: face,edge,vertices(2)
+        type(studio_native_patch) :: boundary
+        type(mesh_source_t) :: target
+        type(mesh_publication_t) :: generated
+        integer :: added,count
+        integer(int64) :: before
+        real(rk) :: normal(3),point(3),direction(3)
+        real(rk),allocatable :: xyz(:)
+
+        call open_project_document(state%document,path,error)
+        call check_error()
+        count=single_patch_count(3,catalog=state%document%patches)
+        before=document_undo_stamp(state%document)
+        face=selection_target_t(selection_patch,right,3,item=2,feature=pick_face)
+        call construction_normal(face,normal,error,state%document%patches)
+        call check_error()
+        if(maxval(abs(normal-[1.0_rk,0.0_rk,0.0_rk]))>1.0e-12_rk)error stop 'Outward planar face normal'
+        edge=selection_target_t(selection_patch,right,3,item=9,feature=pick_edge)
+        call construction_axis([edge],point,direction,error,state%document%patches)
+        call check_error()
+        if(maxval(abs(direction-[0.0_rk,0.0_rk,1.0_rk]))>1.0e-12_rk)error stop 'Volume edge axis'
+        vertices=[selection_target_t(selection_patch,right,3,item=1,feature=pick_vertex), &
+            selection_target_t(selection_patch,right,3,item=5,feature=pick_vertex)]
+        call construction_axis(vertices,point,direction,error,state%document%patches)
+        call check_error()
+        call resolve_construction_profile(edge,boundary,error,state%document%patches)
+        call check_error()
+        select type(curve=>boundary%geometry)
+        type is(nurbs_curve)
+            xyz=curve%cmp_Xg(curve%get_knot(curve%get_degree()+1))
+            if(maxval(abs(point-xyz))>1.0e-12_rk)error stop 'Selected axis endpoints'
+        class default
+            error stop 'Volume edge resolution'
+        end select
+        json=QJsonDocument_fromJson('{"steps":[{"op":"existing","name":"Side","target":{"kind":"volume","id":'// &
+             integer_text(right)//',"feature":"face","index":2}},{"op":"extrude","name":"Extension","source":1,"values":[1,0,0]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        call check_error()
+        if(result%intValue('output_count')/=1.or.document_undo_stamp(state%document)/=before)error stop 'Read-only existing reference'
+        call result%delete()
+        call args%delete()
+        call json%delete()
+        call extend_assembly_face(state%document%multipatches,first,left,2,normal,'Occupied',added,error,state%document%patches)
+        if(len(error)==0.or.added/=0.or.document_undo_stamp(state%document)/=before)error stop 'Occupied face changed history'
+        call extend_assembly_face(state%document%multipatches,first,right,2,normal,'Extension',added,error,state%document%patches)
+        call check_error()
+        if(added/=count+1.or.size(state%document%multipatches%groups(first)%definition%members)/=3)error stop 'Extension not connected'
+        target=read_document_mesh_source(state%document,3,0,first,0)
+        call generate_document_mesh(state%document,target,[2,2,2],.true.,0,.false.,generated,error)
+        call check_error()
+        associate(mesh=>state%document%meshes(generated%id))
+            if(.not.allocated(mesh%connected_points).or.size(mesh%parts)/=3)error stop 'Conforming extension mesh'
+            if(mesh%nodes>=sum([(size(mesh%parts(added)%points,1),added=1,3)]))error stop 'Unmerged interface nodes'
+        end associate
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed)error stop 'Undo extension mesh'
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Extension was not one Undo'
+        if(single_patch_count(3,state%document%patches)/=count)error stop 'Undo left a new patch'
+        if(size(state%document%multipatches%groups(first)%definition%members)/=2)error stop 'Undo left a new join'
+        if(.not.redo_document_edit(state%document))error stop 'Redo extension'
+        if(size(state%document%multipatches%groups(first)%definition%members)/=3)error stop 'Redo left disconnected patch'
+    end subroutine
+
+    subroutine check_picked_fill()
+        use studio_boundary_operations,only: publish_boundary_feature
+        use studio_selection,only: selection_patch,pick_face,pick_edge
+        use studio_forcad,only: rectangle_shape
+        use studio_single_patch,only: single_patch_count
+        type(studio_document_t),target :: project
+        type(selection_target_t) :: faces(6),edges(4)
+        integer :: i,rank,box,rectangle,new_id,ncurve,nsurface,nvolume
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,folder%path())
+        call construct_studio_primitive(box_shape,'Box',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,3.0_rk,4.0_rk], &
+            rank,box,error,project%patches)
+        call check_error()
+        call construct_studio_primitive(rectangle_shape,'Face',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,3.0_rk,0.0_rk], &
+            rank,rectangle,error,project%patches)
+        call check_error()
+        ncurve=single_patch_count(1,project%patches)
+        nsurface=single_patch_count(2,project%patches)
+        nvolume=single_patch_count(3,project%patches)
+        faces=[(selection_target_t(selection_patch,box,3,item=i,feature=pick_face),i=1,6)]
+        call publish_boundary_feature(project%patches,2,faces,0,0.0_rk,'Filled box',rank,new_id,error)
+        call check_error()
+        if(rank/=3.or.new_id/=nvolume+1.or.single_patch_count(2,project%patches)/=nsurface)error stop 'Fill published intermediate faces'
+        call undo_document_edit(project,undone)
+        if(.not.undone%changed.or.project%patches%patch_available(3,new_id))error stop 'Picked face fill Undo'
+        edges=[(selection_target_t(selection_patch,rectangle,2,item=i,feature=pick_edge),i=1,4)]
+        call publish_boundary_feature(project%patches,1,edges,0,0.0_rk,'Filled face',rank,new_id,error)
+        call check_error()
+        if(rank/=2.or.new_id/=nsurface+1.or.single_patch_count(1,project%patches)/=ncurve)error stop 'Fill published intermediate edges'
+        call undo_document_edit(project,undone)
+        if(.not.undone%changed.or.project%patches%patch_available(2,new_id))error stop 'Picked edge fill Undo'
+    end subroutine
+
+    subroutine check_construction_preview()
+        use studio_presentation_text,only: integer_text
+        use studio_multipatch_collection,only: extend_assembly_face
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_state, only: studio_t
+        use studio_mcp_construction, only: preview_model,build_model,construct_existing
+        use studio_edit_history, only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(studio_t),target :: state
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result
+        integer :: extra
+        integer(int64) :: before
+        character(:),allocatable :: revision
+        call reset_project_document(state%document,.false.)
+        before=document_undo_stamp(state%document)
+        json=QJsonDocument_fromJson('{"steps":[{"op":"box","name":"First","origin":[0,0,0],"values":[1,1,1]},'// &
+            '{"op":"box","name":"Second","origin":[1,0,0],"values":[1,1,1]}],"assembly":"Joined pair"}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        call check_error()
+        if(.not.result%boolValue('can_apply'))error stop 'Expected connected draft'
+        if(document_undo_stamp(state%document)/=before)error stop 'Preview changed history'
+        revision=result%stringValue('preview_revision')
+        call build_model(state,args,result,error)
+        if(index(error,'on screen')==0)error stop 'Direct mutation bypassed staged construction'
+        call args%delete()
+        call result%delete()
+        call json%delete()
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('cancel',.true.)
+        call args%insert('preview_revision',revision)
+        call preview_model(state,args,result,error)
+        call check_error()
+        if(allocated(state%construction).or.document_undo_stamp(state%document)/=before)error stop 'Discard changed project'
+        call result%delete()
+        call args%delete()
+
+        call open_project_document(state%document,path,error)
+        call check_error()
+        before=document_undo_stamp(state%document)
+        json=QJsonDocument_fromJson('{"op":"extrude","name":"Extension","preview":true,"assembly":'//integer_text(first)// &
+            ',"targets":[{"kind":"volume","id":'//integer_text(right)//',"feature":"face","index":2}],"distance":1}')
+        args=json%object()
+        result=QJsonObject()
+        call construct_existing(state,args,result,error)
+        call check_error()
+        if(.not.result%boolValue('can_apply'))error stop 'Assembly extension preview unavailable'
+        if(document_undo_stamp(state%document)/=before)error stop 'Connected preview published an edit'
+        if(state%construction%extension_join%patch_a/=right.or.state%construction%extension_group/=first)error stop 'Incorrect preview join'
+        revision=result%stringValue('preview_revision')
+        if(size(state%document%multipatches%groups(first)%definition%members)/=2)error stop 'Preview added assembly member'
+        call args%delete()
+        call result%delete()
+        call json%delete()
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('preview_revision',revision)
+        call extend_assembly_face(state%document%multipatches,first,right,2,[1.0_rk,0.0_rk,0.0_rk],'Another edit', &
+            extra,error,state%document%patches,state%document%meshes)
+        call check_error()
+        call build_model(state,args,result,error)
+        if(index(error,'preview changed')==0)error stop 'Stale assembly extension was applied'
+        if(size(state%document%multipatches%groups(first)%definition%members)/=3)error stop 'Stale preview changed assembly'
+        call args%delete()
+        call result%delete()
+    end subroutine
+
+    subroutine check_geometry_patterns()
+        use studio_patterns, only: pattern_geometry,geometry_pattern,mirror_copy,linear_pattern,circular_pattern
+        use studio_single_patch, only: copy_single_patch_geometry
+        use studio_selection, only: selection_patch
+        use studio_edit_history, only: document_undo_stamp
+        use forcad, only: nurbs_volume
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(geometry_pattern) :: request
+        type(selection_target_t),allocatable :: added(:)
+        type(selection_target_t) :: target
+        class(*),allocatable :: shape,original
+        real(rk) :: xyz(3),expected(3),uv(3),lo(3),hi(3),a(3),b(3),c(3),det
+        integer(int64) :: before
+        integer :: i,d,mode,id,ngroups,npatch
+        before=document_undo_stamp(document)
+        ngroups=count_multipatches(document%multipatches)
+        npatch=document%patches%patch_count(kind)
+        do mode=mirror_copy,circular_pattern
+            request=geometry_pattern(mode=mode)
+            request%direction=[1.0_rk,0.0_rk,0.0_rk]
+            request%origin=[0.25_rk,0.0_rk,0.0_rk]
+            if(mode/=mirror_copy)request%copies=2
+            if(mode==circular_pattern)then
+                request%direction=[0.0_rk,0.0_rk,1.0_rk]
+                request%angle=90.0_rk
+            end if
+            target=selection_target_t(selection_assembly,first)
+            call pattern_geometry(document,target,request,added,error)
+            call check_error()
+            if(size(added)/=request%copies)error stop 'Pattern copy count'
+            do i=1,size(added)
+                associate(entry=>document%multipatches%groups(added(i)%id))
+                    if(.not.entry%validation%valid.or.entry%validation%connections/=1)error stop 'Pattern lost native join'
+                    id=entry%definition%members(1)
+                end associate
+                call copy_single_patch_geometry(kind,left,original,catalog=document%patches)
+                call copy_single_patch_geometry(kind,id,shape,catalog=document%patches)
+                select type(volume=>shape)
+                type is(nurbs_volume)
+                    do d=1,3
+                        lo(d)=volume%get_knot(d,volume%get_degree(d)+1)
+                        hi(d)=volume%get_knot(d,volume%get_nc(d)+1)
+                    end do
+                    uv=lo+(hi-lo)*[0.25_rk,0.35_rk,0.15_rk]
+                    xyz=volume%cmp_Xg(uv)
+                    select type(source_volume=>original)
+                    type is(nurbs_volume)
+                        if(mode==mirror_copy)then
+                            expected=source_volume%cmp_Xg(hi+lo-uv)
+                        else
+                            expected=source_volume%cmp_Xg(uv)
+                        end if
+                    end select
+                    select case(mode)
+                    case(mirror_copy)
+                        expected(1)=0.5_rk-expected(1)
+                        a=volume%cmp_Xg(uv,order=[1,0,0])
+                        b=volume%cmp_Xg(uv,order=[0,1,0])
+                        c=volume%cmp_Xg(uv,order=[0,0,1])
+                        det=a(1)*(b(2)*c(3)-b(3)*c(2))-a(2)*(b(1)*c(3)-b(3)*c(1))+a(3)*(b(1)*c(2)-b(2)*c(1))
+                        if(det<=0)error stop 'Reflection inverted volume'
+                    case(linear_pattern)
+                        expected(1)=expected(1)+i
+                    case(circular_pattern)
+                        if(i==1)then
+                            expected(1:2)=[0.25_rk-expected(2),expected(1)-0.25_rk]
+                        else
+                            expected(1:2)=[0.5_rk-expected(1),-expected(2)]
+                        end if
+                    case default
+                        error stop 'Unexpected pattern mode'
+                    end select
+                    if(norm2(xyz-expected)>1.0e-9_rk)error stop 'Pattern placed a copy incorrectly'
+                class default
+                    error stop 'Pattern lost volume geometry'
+                end select
+            end do
+            call undo_document_edit(document,undone)
+            if(.not.undone%changed.or.document%patches%patch_count(kind)/=npatch.or. &
+                count_multipatches(document%multipatches)/=ngroups.or.document_undo_stamp(document)/=before)error stop 'Pattern must undo once'
+            if(.not.redo_document_edit(document))error stop 'Pattern redo'
+            if(count_multipatches(document%multipatches)/=ngroups+request%copies)error stop 'Pattern redo lost joins'
+            call undo_document_edit(document,undone)
+        end do
+        request=geometry_pattern(mode=mirror_copy,direction=[0.0_rk,0.0_rk,0.0_rk])
+        call pattern_geometry(document,selection_target_t(selection_patch,left,kind),request,added,error)
+        if(len(error)==0.or.document_undo_stamp(document)/=before)error stop 'Invalid mirror edited the document'
+    end subroutine
+
+    subroutine check_assistant_assembly_inspection()
+        use studio_mcp_interfaces, only: preview_interfaces,interface_preview_revision,reviewed_assembly
+        use studio_mcp_geometry_edits, only: assemble_patches
+        use qt, only: QJsonObject,QJsonArray
+        use studio_state, only: studio_t
+        use studio_mcp_inspection, only: inspect_scene,inspect_assembly
+        type(studio_t),target :: studio
+        type(QJsonObject) :: args,result,row
+        type(QJsonArray) :: page
+        character(:),allocatable :: revision,ticket
+        type(multipatch_draft) :: reviewed
+        integer :: reviewed_id
+
+        studio%home_active=.false.
+        call open_project_document(studio%document,path,error)
+        call check_error()
+        result=QJsonObject()
+        call inspect_scene(studio,result,1,1,'assemblies')
+        page=result%arrayValue('assemblies')
+        row=page%objectAt(0)
+        if(result%contains('objects').or.result%contains('meshes').or.result%boolValue('has_more'))error stop 'Assembly-only page'
+        if(result%intValue('assembly_count')/=2.or.page%size()/=1.or.row%intValue('id')/=second)error stop 'Assembly page offset'
+        call row%delete()
+        call page%delete()
+        call result%delete()
+        args=QJsonObject()
+        call args%insert('id',first)
+        result=QJsonObject()
+        call inspect_assembly(studio,args,result,error)
+        call check_error()
+        if(result%intValue('join_count')/=1.or.result%contains('joins').or.result%contains('controls'))error stop 'Assembly summary'
+        call result%delete()
+        result=QJsonObject()
+        call args%insert('detail','joins')
+        call inspect_assembly(studio,args,result,error)
+        call check_error()
+        page=result%arrayValue('joins')
+        row=page%objectAt(0)
+        if(page%size()/=1.or.row%intValue('patch_a')/=left.or.row%intValue('patch_b')/=right)error stop 'Exact assembly join'
+        call row%delete()
+        call page%delete()
+        call result%delete()
+        call args%delete()
+        revision=interface_preview_revision(studio)
+        args=QJsonObject()
+        call args%insert('id',first)
+        result=QJsonObject()
+        call preview_interfaces(studio,args,result,error)
+        call check_error()
+        ticket=result%stringValue('preview_revision')
+        if(len(ticket)==0.or.ticket==revision.or.interface_preview_revision(studio)/=revision)error stop 'Interface plan revision'
+        if(.not.result%boolValue('can_apply').or.result%intValue('proposed_join_count')/=1)error stop 'Reviewed join count'
+        page=result%arrayValue('items')
+        row=page%objectAt(0)
+        if(page%size()/=1.or.row%stringValue('status')/='matched'.or.row%intValue('saved_join_index')/=1)error stop 'Saved join preview'
+        call row%delete()
+        call page%delete()
+        call result%delete()
+        result=QJsonObject()
+        call args%insert('filter','issues')
+        call preview_interfaces(studio,args,result,error)
+        call check_error()
+        if(result%intValue('total')/=0.or.result%stringValue('preview_revision')/=ticket)error stop 'Filtered cached interface report'
+        call result%delete()
+        result=QJsonObject()
+        call args%delete()
+        args=QJsonObject()
+        call args%insert('preview_revision',ticket)
+        call args%insert('name','Reviewed')
+        call reviewed_assembly(studio,args,reviewed_id,reviewed,error)
+        call check_error()
+        if(reviewed_id/=first.or.size(reviewed%joins)/=1)error stop 'Complete reviewed definition'
+        page=QJsonArray()
+        call args%insert('joins',page)
+        call page%delete()
+        call assemble_patches(studio,args,result,error)
+        if(index(error,'differ from the reviewed plan')==0.or.interface_preview_revision(studio)/=revision)error stop 'Partial plan accepted'
+        call args%insert('preview_revision','stale')
+        call assemble_patches(studio,args,result,error)
+        if(index(error,'changed after the interface preview')==0.or.interface_preview_revision(studio)/=revision)error stop 'Stale assembly preview'
+        call result%delete()
+        call args%delete()
+    end subroutine check_assistant_assembly_inspection
+
+    subroutine check_assistant_mesh_preview()
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
+        use studio_state, only: studio_t
+        use studio_mcp_mesh, only: preview_mesh,mesh_approval_summary
+        use studio_mcp_interfaces, only: interface_preview_revision
+        use studio_presentation_text, only: integer_text
+        type(studio_t) :: studio
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result,row
+        type(QJsonArray) :: page
+        character(:),allocatable :: revision,ticket,summary
+        call open_project_document(studio%document,path,error)
+        call check_error()
+        revision=interface_preview_revision(studio)
+        json=QJsonDocument_fromJson('{"target":{"kind":"assembly","id":'//integer_text(first)//'},"conforming":true,'// &
+            '"patch_cells":[{"patch_id":'//integer_text(right)//',"cells":[2,5,3]},{"patch_id":'//integer_text(left)//',"cells":[2,2,3]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_mesh(studio,args,result,error)
+        call check_error()
+        if(result%boolValue('can_apply').or.result%intValue('total_cells')/=42)error stop 'Conflicting exact mesh preview'
+        page=result%arrayValue('conflicts')
+        row=page%objectAt(0)
+        if(page%size()/=1.or.row%intValue('patch_a')/=left.or.row%stringValue('axis_b')/='V'.or. &
+            row%intValue('synchronized')/=5)error stop 'Preview maps the interface counts'
+        call row%delete()
+        call page%delete()
+        ticket=result%stringValue('preview_revision')
+        call result%delete()
+        call args%insert('synchronize',.true.)
+        call args%insert('preview_revision',ticket)
+        call mesh_approval_summary(studio,args,summary,error)
+        if(index(error,'changed after the mesh preview')==0)error stop 'Changed sizing needs a fresh preview'
+        call args%delete()
+        args=json%object()
+        call args%insert('synchronize',.true.)
+        result=QJsonObject()
+        call preview_mesh(studio,args,result,error)
+        call check_error()
+        if(.not.result%boolValue('can_apply').or.result%intValue('total_cells')/=60.or. &
+            result%intValue('patches_to_synchronize')/=1)error stop 'Synchronized mesh preview'
+        call args%insert('preview_revision',result%stringValue('preview_revision'))
+        call mesh_approval_summary(studio,args,summary,error)
+        call check_error()
+        if(index(summary,'60 hexes')==0.or.interface_preview_revision(studio)/=revision)error stop 'Read-only mesh approval'
+        call result%delete()
+        call args%delete()
+        call json%delete()
+    end subroutine
+
+    subroutine check_preview_arguments()
+        use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
+        use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments
+        type(QJsonArray) :: catalog
+        type(QJsonObject) :: schema,object
+        type(QJsonDocument) :: json
+        type(QJsonValue) :: arguments
+        character(:),allocatable :: problem
+        integer :: i
+        character(*),parameter :: point='{"op":"point","name":"Start","origin":[0,0,0]}'
+        character(*),parameter :: requests(*)=[character(240) :: &
+            '{"steps":[{"op":"line","name":"Line","origin":[0,0,0],"values":[4,0]}]}', &
+            '{"steps":['//point//',{"op":"sweep","name":"Sweep","source":1}]}', &
+            '{"steps":[{"op":"loft","name":"Loft","sections":[1,2],"values":[0,1,0]}]}', &
+            '{"steps":[{"op":"nurbs","name":"Spline","degrees":[1],"knots":[[0,0,1,1]],"points":[[0,0,0],[1,null,0]]}]}', &
+            '{"steps":['//point//'],"preview_revision":"old"}', &
+            '{"steps":[{"op":"point","origin":[0,0,0]}]}', &
+            '{"steps":[{"op":"unsupported","name":"Shape"}]}', &
+            '{"steps":['//point//',{"op":"extrude","name":"Edge","source":"Start","values":[0,3,0]}]}', &
+            '{"steps":[{"op":"line","name":"Profile","origin":[0,0,0],"values":[4,0,0]},'// &
+            '{"op":"extrude","name":"Surface","source":1,"values":[0,3,0]}],"outputs":[2]}', &
+            '{"steps":[{"op":"nurbs","name":"Spline","degrees":[1],"knots":[[0,0,1,1]],"points":[[0,0,0],[1,1,0]],"weights":[1,2]}]}']
+        character(*),parameter :: expected(*)=[character(100) :: &
+            'arguments.steps[0].values: expected exactly 3 items, got 2', 'arguments.steps[1].spine: required', &
+            'arguments.steps[0].values: unrecognized', 'arguments.steps[0].points[1][1]: expected JSON type number', &
+            'arguments: supply exactly one', 'arguments.steps[0].name: required', 'arguments.steps[0].op: choose one of', &
+            'arguments.steps[1].source: expected JSON type integer', '', '']
+        logical :: valid
+
+        catalog=studio_mcp_catalog()
+        schema=studio_mcp_tool_schema(catalog,'preview_model')
+        do i=1,size(requests)
+            json=QJsonDocument_fromJson(trim(requests(i)))
+            object=json%object()
+            arguments=QJsonValue(object)
+            valid=studio_mcp_valid_arguments(arguments,schema,problem)
+            if(valid.neqv.(len_trim(expected(i))==0))error stop 'Unexpected preview argument validation result'
+            if(.not.valid.and.index(problem,trim(expected(i)))/=1)error stop 'Missing preview argument diagnostic'
+            if(index(requests(i),'"source":"Start"')>0.and.index(problem,'{"source":1}')==0)error stop 'Missing exact step reference correction'
+            if(valid.and.len(problem)/=0)error stop 'Valid preview has an error'
+            call arguments%delete()
+            call object%delete()
+            call json%delete()
+        end do
+        call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5}','arguments.to')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5,"to":0.7}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"reverse","axis":"all"}','arguments.axis')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"refine","axis":"all","divisions":2}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"refine","degree_steps":1}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"elevate_degree","axis":"V","member":2}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"reduce_degree","axis":"V","member":2}','arguments.member')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"position":[0,0,1],"weight":2}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","controls":[{"point":3}]}','arguments.controls[0]')
+        call check_tool_arguments(catalog,'preview_controls','{"point":1,"controls":[{"point":2,"weight":3}]}','exactly one')
+        call check_tool_arguments(catalog,'preview_controls','{"controls":[{"point":1,"position":[1,1,1],"weight":2}]}')
+        call check_tool_arguments(catalog,'preview_refinement','{"op":"insert_knot","member":3,"axis":"V"}','arguments.value')
+        call check_tool_arguments(catalog,'preview_refinement','{"op":"elevate_degree","member":3,"axis":"V","offset":10}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"scale","offset":[2,1,1]}','Remove the unsupported field .offset')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"rotate"}','arguments.angles')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"rotate","angles":[90,0,0],"pivot":[1,2,3],"unit":"mm"}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"move","offset":[1,0,0],"pivot":[0,0,0]}','arguments.pivot')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"affine","matrix":[[1,0,0],[1,1],[0,0,1]]}','arguments.matrix[1]')
+        call check_tool_arguments(catalog,'transform_scene','{"steps":[{"op":"rotate","axis":"X","value":90,"unit":"m"}]}','arguments.steps[0].unit')
+        call check_tool_arguments(catalog,'transform_scene', &
+            '{"steps":[{"op":"rotate","axis":"X","value":90},{"op":"move","axis":"Z","value":10,"unit":"cm"}]}')
+        call check_tool_arguments(catalog,'pattern_selection','{"op":"circular","direction":[0,0,1],"copies":2}','arguments.angle')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"extrude","vector":[0,0,1],"distance":2}','exactly one')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"extrude","axis_targets":[{"kind":"curve","id":1,"feature":"edge","index":1}]}','arguments.distance')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"extrude","distance":2}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"revolve","axis_point":[0,0,0],"angle_degrees":90}','arguments.vector')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"revolve","axis_point":[0,0,0],"angle_degrees":90,"vector":[1,0,0]}')
+        call check_tool_arguments(catalog,'construct','{"name":"Result","kind":"curve","profiles":[1],"op":"sweep"}','spine')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"sweep","spine":2,"reference":[0,0,1]}','arguments.follow_tolerance')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"sweep","spine":2,"reference":[0,0,1],"follow_tolerance":0.1}')
+        call check_tool_arguments(catalog,'construct','{"name":"Result","kind":"curve","profiles":[1],"op":"loft"}','arguments.profiles')
+        call check_tool_arguments(catalog,'construct','{"name":"Result","kind":"curve","profiles":[1,2],"op":"loft"}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1,2,3,4],"op":"fill_surface"}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"surface","profiles":[1,2,3],"op":"fill_volume"}','arguments.profiles')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"fillet","corner":2,"size":0.25,"preview":true}','arguments.preview')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"chamfer","corner":3,"size":0.5}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Side","op":"extrude","targets":[{"kind":"volume","id":1,"feature":"face","index":4}],"assembly":1,"distance":2,"preview":true}')
+        call schema%delete()
+        call catalog%delete()
+    end subroutine check_preview_arguments
+
+    subroutine check_tool_arguments(catalog,tool,request,expected)
+        use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
+        use studio_mcp_schema, only: studio_mcp_tool_schema,studio_mcp_valid_arguments
+        type(QJsonArray),intent(in) :: catalog
+        character(*),intent(in) :: tool,request
+        character(*),intent(in),optional :: expected
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: schema,object
+        type(QJsonValue) :: arguments
+        character(:),allocatable :: problem
+        logical :: valid
+
+        json=QJsonDocument_fromJson(request)
+        object=json%object()
+        arguments=QJsonValue(object)
+        schema=studio_mcp_tool_schema(catalog,tool)
+        valid=studio_mcp_valid_arguments(arguments,schema,problem)
+        if(present(expected))then
+            if(valid.or.index(problem,expected)==0)error stop tool//' needs a specific diagnostic for '//request//' Received: '//problem
+        else
+            if(.not.valid)error stop tool//' rejected valid arguments: '//problem
+        end if
+        call schema%delete()
+        call arguments%delete()
+        call object%delete()
+        call json%delete()
+    end subroutine check_tool_arguments
 
     subroutine check_assistant_lattice_schema()
         use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
@@ -147,6 +780,15 @@ contains
             call json%delete()
             call schema%delete()
         end do
+        call check_tool_arguments(catalog,'deform_selection','{"mode":"cancel","edits":[{"handle":1,"weight":1}]}','arguments.edits')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":3,"axis":"u"}]}','arguments.edits[0].op')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"move","axis":"v","value":0.5}]}','arguments.edits[0].to')
+        call check_tool_arguments(catalog,'deform_selection','{"edits":[{"op":"elevate","axis":"u","value":2}]}','arguments.edits[0].value')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"pin","patch_id":2}]}','arguments.edits[0].control')
+        call check_tool_arguments(catalog,'deform_selection','{"edits":[{"handle":2,"offset":[0,1,0],"position":[1,1,1]}]}','cannot be combined')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"handle":2}]}','arguments.edits[0]')
+        call check_tool_arguments(catalog,'deform_selection','{"edits":[{"handle":2,"weight":1.5},{"op":"domain","axis":"w","value":0}]}','arguments.edits[1].to')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"domain","axis":"w","value":0,"to":2}]}')
         call catalog%delete()
     end subroutine
 
@@ -168,6 +810,7 @@ contains
         call apply_deformation_edit(document,edit,changed,error)
         call check_error()
         if(changed.or.stamp/=document_undo_stamp(document))error stop 'Unchanged lattice made an Undo entry'
+        call check_lattice_pages(edit)
         net=edit%lattice%volume%get_Xc()
         net(:,3)=net(:,3)+0.25_rk*net(:,1)
         call edit%lattice%volume%modify_Xc(net)
@@ -195,6 +838,46 @@ contains
         call edit%lattice%volume%modify_Xc(net)
         call apply_deformation_edit(document,edit,changed,error)
         if(changed.or.len(error)==0.or.stamp/=document_undo_stamp(document))error stop 'Lattice opened a connected seam'
+    end subroutine
+
+    subroutine check_lattice_pages(edit)
+        use qt, only: QJsonObject,QJsonArray
+        use studio_state, only: studio_t
+        use studio_deformation_edit, only: deformation_edit
+        use studio_mcp_transforms, only: handle_deformation_request
+        type(deformation_edit),intent(in) :: edit
+        type(studio_t) :: studio
+        type(QJsonObject) :: args,result,item
+        type(QJsonArray) :: page,xyz
+        integer :: axis
+
+        allocate(studio%deformation%draft,source=edit)
+        studio%deformation%target='Test assembly'
+        args=QJsonObject()
+        call args%insert('control_limit',1)
+        result=QJsonObject()
+        call handle_deformation_request(studio,args,result,error,.true.)
+        call check_error()
+        if(result%contains('handles').or.result%intValue('next_control_offset')/=1)error stop 'Independent control page'
+        call result%delete()
+        result=QJsonObject()
+        call args%insert('handle_offset',2)
+        call args%insert('handle_limit',1)
+        call handle_deformation_request(studio,args,result,error,.true.)
+        call check_error()
+        page=result%arrayValue('handles')
+        item=page%objectAt(0)
+        xyz=item%arrayValue('position')
+        if(page%size()/=1.or.item%intValue('id')/=3.or.result%intValue('next_handle_offset')/=3)error stop 'Independent handle page'
+        do axis=1,3
+            if(xyz%doubleAt(axis-1)/=edit%lattice%volume%get_Xc(3,axis))error stop 'Paged handle coordinates'
+        end do
+        if(item%doubleValue('weight')/=1.0_rk)error stop 'Paged handle weight'
+        call xyz%delete()
+        call item%delete()
+        call page%delete()
+        call result%delete()
+        call args%delete()
     end subroutine
 
     subroutine check_deformation_ranks()

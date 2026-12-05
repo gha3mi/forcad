@@ -1,5 +1,5 @@
 module studio_assistant_worker
-    use, intrinsic :: iso_c_binding, only: c_int,c_null_char
+    use, intrinsic :: iso_c_binding, only: c_int
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QCoreApplication_applicationFilePath,QTemporaryDir,QProcess,QProcess_NotRunning, &
         QProcess_NormalExit,QThread_msleep,QApplication_processEvents,QJsonArray,QJsonObject,QJsonValue
@@ -50,7 +50,7 @@ contains
         type(QTemporaryDir) :: scratch
         type(worker_input_t) :: request
         type(file_metadata) :: marker
-        type(assistant_events_t) :: events
+        type(assistant_events_t),target :: events
         type(local_assistant_t) :: local
         type(QJsonArray) :: history
         character(:),allocatable :: error,models,catalog,executable,report,prompt,instruction_role
@@ -539,9 +539,9 @@ contains
         integer(c_int) :: input,status
 
         ok=.false.
-        input=open_regular(current_directory,source//c_null_char)
+        input=open_regular(current_directory,source)
         if(input<0)return
-        status=copy_open_file(input,target//c_null_char)
+        status=copy_open_file(input,target)
         ok=status==0
         if(close_file(input)/=0)ok=.false.
     end function copy_reference

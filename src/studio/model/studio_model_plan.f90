@@ -2,25 +2,39 @@
 module studio_model_plan
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk, studio_native_patch, primitive_actions, primitive_names, stage_studio_primitive, &
-        construction_actions, construction_names, stage_studio_construction
+        construction_actions, construction_names, stage_studio_construction,native_patch_data,restore_native_patch_data, &
+        native_patch_kind,studio_native_problem
+    use studio_forcad_parameter_parts, only: extract_native_side
+    use studio_boundary_operations, only: boundary_action,stage_boundary_feature
+    use studio_selection,only: selection_target_t
+    use studio_single_patch,only: studio_patch_catalog
+    use studio_construction,only: resolve_construction_profile
     use studio_presentation_text, only: integer_text, number_text
     implicit none(type, external)
     private
     public :: model_step, build_model_plan, model_plan_text, model_plan_max_steps
 
-    integer, parameter :: model_plan_max_steps=12
+    integer, parameter :: model_plan_max_steps=huge(1)
 
     type :: model_step
         character(12) :: op=''
         character(64) :: name=''
         real(rk) :: origin(3)=0.0_rk, values(3)=0.0_rk, angle=0.0_rk
+        type(selection_target_t) :: target=selection_target_t()
+        real(rk),allocatable :: attachment(:),follow_tolerance,reference(:)
+        integer,allocatable :: orientations(:,:)
+        logical :: match_sections=.false.
         integer :: source=0, spine=0, degree=0
         integer, allocatable :: sections(:)
+        type(native_patch_data),allocatable :: spline
+        integer :: rank=0,side=0,corner=0
+        real(rk) :: corner_size=0
     end type model_step
 
 contains
 
-    subroutine build_model_plan(steps,patches,names,error)
+    subroutine build_model_plan(steps,patches,names,error,catalog)
+        type(studio_patch_catalog),intent(in),optional :: catalog
         type(model_step), intent(in) :: steps(:)
         type(studio_native_patch), allocatable, intent(out) :: patches(:)
         character(96), allocatable, intent(out) :: names(:)
@@ -28,8 +42,8 @@ contains
         type(studio_native_patch), allocatable :: objects(:)
         integer :: i, primitive, construction
 
-        error='A modeling plan needs 1 to 12 operations.'
-        if(size(steps)==0.or.size(steps)>model_plan_max_steps)return
+        error='A modeling plan needs at least one operation.'
+        if(size(steps)==0)return
         allocate(objects(size(steps)))
         do i=1,size(steps)
             associate(step=>steps(i))
@@ -39,7 +53,25 @@ contains
                 if(.not.all(ieee_is_finite([step%origin,step%values,step%angle])))return
                 primitive=findloc(primitive_actions,step%op,dim=1)
                 construction=findloc(construction_actions,step%op,dim=1)
-                if(primitive>0)then
+                if(step%op=='existing')then
+                    call resolve_construction_profile(step%target,objects(i),error,catalog)
+                else if(step%op=='nurbs')then
+                    error='A NURBS definition is required.'
+                    if(allocated(step%spline))then
+                        call restore_native_patch_data(step%rank,step%spline,objects(i)%geometry)
+                        error='ForCAD rejected the NURBS definition.'
+                        if(allocated(objects(i)%geometry))then
+                            if(.not.studio_native_problem(objects(i)%geometry))error=''
+                        end if
+                    end if
+                else if(step%op=='boundary')then
+                    error='Choose a face or edge of an earlier volume or surface.'
+                    if(step%source>0.and.step%source<i)call stage_boundary(step,objects(step%source),objects(i),error)
+                else if(any(boundary_action==step%op))then
+                    error='Supply boundary sections or a corner profile.'
+                    if(allocated(step%sections))call stage_boundary_feature(findloc(boundary_action,step%op,dim=1), &
+                        objects(:i-1),step%sections,step%corner,step%corner_size,objects(i),error)
+                else if(primitive>0)then
                     call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error)
                 else if(construction>0)then
                     call stage_derived_step(step,construction,objects(:i-1),objects(i),error)
@@ -56,6 +88,19 @@ contains
         allocate(names(size(steps)))
         names=steps%name
     end subroutine build_model_plan
+
+    subroutine stage_boundary(step,source,result,error)
+        type(model_step),intent(in) :: step
+        type(studio_native_patch),intent(in) :: source
+        type(studio_native_patch),intent(out) :: result
+        character(:),allocatable,intent(out) :: error
+        integer :: rank
+        error='Choose an available boundary on an earlier surface or volume.'
+        if(.not.allocated(source%geometry))return
+        rank=native_patch_kind(source%geometry)
+        if(rank<2.or.step%side<1.or.step%side>2*rank)return
+        call extract_native_side(source%geometry,step%side,result%geometry,error)
+    end subroutine
 
     subroutine stage_derived_step(step,construction,earlier,result,error)
         type(model_step), intent(in) :: step
@@ -74,9 +119,9 @@ contains
                 if(any(step%sections(:i-1)==step%sections(i)))return
             end do
             if(step%degree==0)then
-                call stage_studio_construction(construction,earlier(step%sections),result,error)
+                call stage_studio_construction(construction,earlier(step%sections),result,error,match_sections=step%match_sections,orientations=step%orientations)
             else
-                call stage_studio_construction(construction,earlier(step%sections),result,error,degree=step%degree)
+                call stage_studio_construction(construction,earlier(step%sections),result,error,degree=step%degree,match_sections=step%match_sections,orientations=step%orientations)
             end if
             return
         end if
@@ -87,7 +132,7 @@ contains
             error='The sweep path must refer to an earlier curve step distinct from the profile.'
             if(step%spine<1.or.step%spine>size(earlier).or.step%spine==step%source)return
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                spine=earlier(step%spine))
+                spine=earlier(step%spine),attachment=step%attachment,follow_tolerance=step%follow_tolerance,reference=step%reference)
         else
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
                 vector=step%values,axis_point=step%origin,angle_degrees=step%angle)
@@ -100,8 +145,7 @@ contains
         character, parameter :: lf=new_line('a')
         integer :: i, j, primitive, construction
 
-        description='Create '//integer_text(size(steps))//' objects in model units.'//lf// &
-            'Intermediate profiles stay editable. Undo removes the entire construction.'
+        description=integer_text(size(steps))//' construction steps in model units. Apply creates the requested outputs in one Undo step.'
         do i=1,size(steps)
             associate(step=>steps(i))
                 primitive=findloc(primitive_actions,step%op,dim=1)
@@ -110,6 +154,17 @@ contains
                 if(primitive>0)description=description//' · '//trim(primitive_names(primitive))
                 if(construction>0)description=description//' · '//trim(construction_names(construction))
                 select case(step%op)
+                case('fillet','chamfer')
+                    details='Corner '//integer_text(step%corner)//' · Size '//number_text(step%corner_size)
+                case('fill_surface','fill_volume')
+                    details='Boundaries in parameter-side order'
+                case('existing')
+                    details='Use existing patch '//integer_text(step%target%id)
+                    if(step%target%item>0)details=details//' · Boundary '//integer_text(step%target%item)
+                case('nurbs')
+                    details='NURBS · '//integer_text(step%rank)//' parameter directions'
+                case('boundary')
+                    details='Boundary '//integer_text(step%side)//' of step '//integer_text(step%source)
                 case('point')
                     details='Position '//tuple(step%origin)
                 case('line')
@@ -132,12 +187,21 @@ contains
                         ' · Direction '//tuple(step%values)//' · Sweep '//number_text(step%angle)//'°'
                 case('sweep')
                     details='Profile '//integer_text(step%source)//' · Path '//integer_text(step%spine)
+                    if(allocated(step%attachment))details=details//' · Attachment '//tuple(step%attachment)
+                    if(allocated(step%follow_tolerance))details=details//' · Follow path at tolerance '//number_text(step%follow_tolerance)
+                    if(allocated(step%reference))details=details//' · Frame reference '//tuple(step%reference)
                 case('loft')
                     details='Sections'
                     if(allocated(step%sections))then
                         do j=1,size(step%sections)
                             if(j>1)details=details//','
                             details=details//' '//integer_text(step%sections(j))
+                        end do
+                    end if
+                    if(step%match_sections)details=details//' · Match degrees and knots'
+                    if(allocated(step%orientations))then
+                        do j=1,size(step%orientations,2)
+                            details=details//' · Axes '//tuple(real(step%orientations(:,j),rk))
                         end do
                     end if
                     if(step%degree==0)then

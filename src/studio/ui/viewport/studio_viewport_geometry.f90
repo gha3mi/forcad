@@ -38,6 +38,19 @@ module studio_viewport_geometry
 
 contains
 
+    pure subroutine mark_unmeshed_patches(objects,coverage,draw)
+        type(projected_patch),intent(in) :: objects(:)
+        logical,intent(in) :: coverage(:,:)
+        logical,intent(out) :: draw(:)
+        integer :: i,id
+
+        draw=.true.
+        do i=1,size(objects)
+            id=objects(i)%variant
+            if(id>=1.and.id<=size(coverage,1))draw(i)=.not.coverage(id,objects(i)%kind)
+        end do
+    end subroutine mark_unmeshed_patches
+
     subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating)
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
@@ -45,7 +58,7 @@ contains
         type(projected_patch),intent(in) :: objects(:)
         type(projected_mesh_part),intent(in) :: parts(:)
         integer,intent(in) :: width,height
-        logical,intent(in),optional,target :: mesh_coverage(:,:)
+        logical,intent(in),optional :: mesh_coverage(:,:)
         logical,intent(in),optional :: navigating
         type(viewport_depth_t) :: buffer
         type(screen_quad),allocatable :: quads(:)
@@ -60,26 +73,17 @@ contains
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
         logical,allocatable :: selected_mesh(:)
-        logical,allocatable,target :: coverage(:,:)
-        logical,pointer :: replaced(:,:)
+        logical,allocatable :: coverage(:,:)
 
         if(size(objects)+size(parts)==0)return
         motion=.false.
         if(present(navigating))motion=navigating
         if(present(mesh_coverage))then
-            replaced=>mesh_coverage
+            call mark_unmeshed_patches(objects,mesh_coverage,cad_fill)
         else
             call mesh_covered_patches(s,coverage)
-            replaced=>coverage
+            call mark_unmeshed_patches(objects,coverage,cad_fill)
         end if
-        do object=1,size(objects)
-            associate(patch=>objects(object))
-                cad_fill(object)=.true.
-                if(patch%variant>=1.and.patch%variant<=size(replaced,1))then
-                    cad_fill(object)=.not.replaced(patch%variant,patch%kind)
-                end if
-            end associate
-        end do
         wireframe=s%viewport_style==viewport_wireframe
         if(wireframe)then
             call painter%save()

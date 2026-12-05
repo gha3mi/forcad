@@ -11,6 +11,7 @@ module studio_forcad_assembly
 
     public :: multipatch_join, multipatch_side_label, multipatch_join_directions
     public :: initialize_assembly, append_assembly_patch, append_assembly_join, inspect_native_assembly
+    public :: native_boundary_match
     public :: native_assembly_control_map, native_assembly_control_correction
 
     type :: multipatch_join
@@ -222,6 +223,24 @@ contains
             if(.not.recorded)call group%err%reset()
         end select
     end subroutine connect_assembly_join
+
+    logical function native_boundary_match(kind,first,second,join) result(matches)
+        integer,intent(in) :: kind
+        class(*),intent(in) :: first,second
+        type(multipatch_join),intent(in) :: join
+        class(*),allocatable :: pair
+        integer :: a,b
+        logical :: recorded
+
+        matches=.false.
+        call initialize_assembly(kind,pair)
+        call append_assembly_patch(pair,first,a)
+        b=a
+        if(join%patch_a/=join%patch_b)call append_assembly_patch(pair,second,b)
+        if(min(a,b)<1)return
+        call connect_assembly_join(pair,kind,join,a,b,recorded)
+        if(recorded)matches=native_is_valid(pair)
+    end function native_boundary_match
 
     logical function validate_join(group,kind,spec,a,b) result(valid)
         class(*), intent(in) :: group

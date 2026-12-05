@@ -1,5 +1,5 @@
 module studio_chat_attachment
-    use, intrinsic :: iso_c_binding, only: c_int,c_null_char,c_size_t,c_loc
+    use, intrinsic :: iso_c_binding, only: c_int,c_size_t
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QWidget, qt_string, QFileDialog_getOpenFileNames, QFileDialog_DontResolveSymlinks, QDir_removeRecursively
     use studio_project_folder, only: canonical_project_folder
@@ -73,7 +73,7 @@ contains
         managed=references
         if(index(resolved,project//'/.forcad/screenshots/')==1)managed=studio_project_directory(project,'screenshots')
         reusable=len(managed)>0.and.index(resolved,managed//'/')==1.and.metadata%owned==1.and.metadata%links==1
-        if(reusable.and.metadata%is_private/=1)reusable=restrict_file(resolved//c_null_char)==0
+        if(reusable.and.metadata%is_private/=1)reusable=restrict_file(resolved)==0
         if(reusable)then
             call read_reference(input,name,resolved,metadata%bytes,attachment,error)
             return
@@ -87,7 +87,7 @@ contains
         end if
         staged=copy_folder//'/'//name
         status=-1
-        if(inspect_path(copy_folder,copy_directory))status=copy_open_file(input,staged//c_null_char)
+        if(inspect_path(copy_folder,copy_directory))status=copy_open_file(input,staged)
         if(close_file(input)/=0)status=-1
         if(status==0)then
             call read_studio_attachment(staged,attachment,error)
@@ -113,18 +113,18 @@ contains
         separator=last_path_separator(path)
         if(separator<1.or.separator==len(path))return
         leaf=path(separator+1:)
-        parent=open_directory(current_directory,path(:separator-1)//c_null_char)
+        parent=open_directory(current_directory,path(:separator-1))
         if(parent<0)return
-        folder=open_directory(parent,leaf//c_null_char)
+        folder=open_directory(parent,leaf)
         if(folder>=0)then
             status=inspect_file(folder,metadata)
             if(status==0.and.same_file(metadata,attachment%copy_directory))then
-                status=remove_child(folder,attachment%name//c_null_char,0_c_int)
+                status=remove_child(folder,attachment%name,0_c_int)
             end if
             status=close_file(folder)
-            status=inspect_entry(parent,leaf//c_null_char,metadata)
+            status=inspect_entry(parent,leaf,metadata)
             if(status==0.and.same_file(metadata,attachment%copy_directory))then
-                status=remove_child(parent,leaf//c_null_char,1_c_int)
+                status=remove_child(parent,leaf,1_c_int)
             end if
         end if
         status=close_file(parent)
@@ -149,7 +149,7 @@ contains
         if(len(resolved)==0)return
         source=path
         if(selected)source=resolved
-        input=open_regular(current_directory,source//c_null_char)
+        input=open_regular(current_directory,source)
         if(input<0)return
         status=inspect_file(input,metadata)
         if(status==0)then
@@ -190,13 +190,13 @@ contains
         integer(int64),intent(in) :: bytes
         type(studio_attachment),intent(out) :: attachment
         character(:),allocatable,intent(out) :: error
-        character(:),allocatable,target :: content
+        character(:),allocatable :: content
         integer(int64) :: read_bytes
 
         error='Could not read the selected attachment.'
         if(bytes>0.and.bytes<=max_image_bytes)then
             allocate(character(len=int(bytes))::content)
-            read_bytes=read_file(input,c_loc(content(1:1)),int(bytes,c_size_t))
+            read_bytes=read_file(input,content,int(bytes,c_size_t))
         else
             read_bytes=bytes
         end if

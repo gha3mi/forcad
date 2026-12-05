@@ -93,7 +93,7 @@ contains
         integer :: id
 
         ready=.false.
-        if(s%mesh_only.and.s%document%scene%framed)then
+        if(s%mesh_only.and.s%document%scene%framed.and..not.allocated(s%construction))then
             if(.not.any([(mesh_drawable(s,id),id=1,studio_mesh_count(s))]))return
         end if
         ! Panels only affect hit testing and HUD placement. Keep world-to-screen
@@ -113,7 +113,11 @@ contains
             camera%floor=s%document%scene%floor
             span=s%document%scene%span
         else
-            if(.not.visible_mesh_bounds(s,lower,upper))return
+            if(.not.visible_mesh_bounds(s,lower,upper))then
+                if(.not.allocated(s%construction))return
+                lower=s%construction%lower
+                upper=s%construction%upper
+            end if
             camera%center=lower+0.5_dp*(upper-lower)
             camera%radius=max(sqrt(tiny(1.0_dp)),norm2(0.5_dp*(upper-lower)))
             camera%floor=lower(3)-0.06_dp*camera%radius

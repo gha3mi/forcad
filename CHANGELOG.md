@@ -3,6 +3,9 @@
 ### ForCAD Studio
 
 - Build and edit NURBS curves, surfaces, and volumes in a shared 3D viewport. Inspect knots and basis functions in parameter space, or deform connected patches with an editable NURBS control lattice.
+- Fill a surface from four boundary curves or a volume from six faces. Fillet or chamfer an interior corner on a planar polyline, mirror geometry, or repeat it in a linear or circular pattern.
+- Propagate a split across connected patches and extend a free volume face.
+- Choose Fast, Balanced, Fine or Presentation viewport quality and reduce detail while navigating.
 - Generate conforming structured meshes by cell count or target size. Select individual cells and inspect the interior of a volume mesh.
 - Save geometry, assemblies, and meshes in the first FCAD project format (version 1). Open projects in tabs, exchange geometry through IGES, export meshes to VTK, or generate a Fortran program that rebuilds a project.
 - Explore ten bundled projects, including Chess and Head. The command-line interface can open projects or samples and capture the viewport.
@@ -10,11 +13,16 @@
 ### AI Assistant
 
 - Use Codex CLI, OpenCode, Claude Code, or Ollama to create geometry from a description, edit a selection, and generate meshes. Attach files or provide reference images to a vision-capable model.
+- Preview new construction or review joins on existing patches. Inspect orientation, continuity and ambiguous matches. Apply the complete reviewed plan in one Undo step.
+- Preview per-patch mesh sizing, interface conflicts and synchronized cell totals. Inspect cell-quality findings in the viewport.
+- Query closest points and probe derivatives. Inspect large assemblies and deformation lattices a page at a time.
 - Follow tool calls and results in Studio, choose when edits need approval, and undo committed changes. Agent teams can plan and review work in parallel.
 
 ### Fortran library
 
 - Construct patches with `extrude`, `revolve`, `sweep`, and `loft`. Connect curve ends, surface edges, and volume faces into multipatches.
+- Match loft sections, sweep a profile along the path tangent, and construct planar profile corners with `loft_matched`, `sweep_follow`, `fillet_corner` and `chamfer_corner`.
+- Preserve rational weights during element integration and stabilize curve and surface derivative evaluation in optimized builds.
 - Assemble shared degrees of freedom for isogeometric analysis. Evaluate shape sensitivities with respect to control positions and weights, including controls shared across an interface.
 
 ### Upgrading from v0.16.1

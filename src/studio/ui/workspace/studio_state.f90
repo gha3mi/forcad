@@ -11,7 +11,9 @@ module studio_state
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_single_patch, only: single_patch_info, single_patch_scene, single_patch_plot, initialize_studio_patch_catalog
-    use studio_scene, only: frame_studio_scene, studio_scene_count, studio_scene_is_visible
+    use studio_scene, only: frame_studio_scene, studio_scene_count, studio_scene_is_visible,scene_has_entry
+    use studio_construction_draft, only: construction_draft
+    use studio_interface_preview, only: interface_review
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch
@@ -23,6 +25,7 @@ module studio_state
     private
 
     public :: studio_t, studio_action_binding_t, workspace_diagnostic_t, canvas_gesture_t, viewport_transform_t
+    public :: callback_workspace
     public :: dp, knot_select_tool, knot_insert_tool, knot_remove_tool, mesh_exterior, mesh_lattice, mesh_layer
     public :: axis_rgb, viewport_world_axes
     public :: studio_mesh_count, append_studio_mesh, adjust_mesh_selection_after_removal
@@ -70,6 +73,10 @@ module studio_state
         logical :: snapped=.false.
     end type viewport_transform_t
 
+    type, public :: studio_callback_t
+        type(studio_t), pointer :: workspace => null()
+    end type studio_callback_t
+
     type :: studio_action_binding_t
         type(studio_t), pointer :: state => null()
         integer :: command=0
@@ -105,6 +112,13 @@ module studio_state
     end type
 
     type :: studio_t
+        type(studio_callback_t) :: callback
+        type(construction_draft),allocatable :: construction
+        type(QWidget) :: construction_bar
+        type(QPushButton) :: construction_apply
+        type(interface_review),allocatable :: interfaces
+        integer(int64) :: interface_serial=0
+        integer(int64) :: construction_serial=0
         type(viewport_deformation_editor) :: deformation
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation
@@ -201,12 +215,25 @@ module studio_state
         logical :: live_plot_derivative=.false.
     end type studio_t
 contains
+
+    function callback_workspace(data) result(workspace)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: workspace
+
+        nullify(workspace)
+        if(.not.present(data))return
+        select type(data)
+        type is(studio_callback_t)
+            workspace=>data%workspace
+        end select
+    end function callback_workspace
     logical function scene_patch_drawn(s,kind,variant) result(drawn)
         type(studio_t), intent(in) :: s
         integer, intent(in) :: kind,variant
 
         drawn=.false.
         if(s%mesh_only)return
+        if(.not.scene_has_entry(s%document%scene,kind,variant))return
         if(.not.studio_scene_is_visible(s%document%scene,kind,variant,s%document%patches))return
         if(.not.s%document%scene%catalog(kind)%entries(variant)%patch%valid)return
         drawn=s%isolation%count()==0.or.s%isolation%contains(selection_target_t(selection_patch,variant,kind))

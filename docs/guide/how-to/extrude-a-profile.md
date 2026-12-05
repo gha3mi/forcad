@@ -8,6 +8,8 @@ Extrude a curve to make a surface, or extrude a surface to make a volume. The di
 3. Set the X, Y and Z components of **Displacement**. For the rectangle in the XY plane, enter **0**, **0**, **0.5** to make a block half a unit high.
 4. Choose **Extrude**. The block appears under **Scene → Geometry → Volumes**, and the original rectangle remains under **Surfaces**.
 
+You can also pick an edge or face in the viewport before opening **Extrude**. For a planar face, choose **Planar face normal** and enter a signed distance. Positive distance points outward on an exterior volume face. To add the extension to its volume assembly, select **Extend** and the assembly name under **Result**. The new volume and its join share one Undo step.
+
 <figure class="doc-figure" markdown="1">
 
 [![Extrude dialog with the Base surface selected, the result named Block, and displacement X 0, Y 0, Z 0.5](../../media/extrude-profile.webp)](../../media/extrude-profile.webp)

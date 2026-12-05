@@ -7,13 +7,16 @@ module studio_mcp_actions
     use studio_ui, only: invoke_command, available_assistant_tools, set_workspace_units, copy_project_selection, paste_project_selection
     use studio_units, only: unitless, valid_unit_id
     use studio_mcp_arguments, only: only_fields, bounded_integer
+    use studio_mcp_interfaces, only: preview_interfaces
     use studio_mcp_refinement, only: preview_refinement
     use studio_mcp_controls, only: preview_mcp_controls
-    use studio_mcp_inspection, only: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
+    use studio_mcp_inspection, only: inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
-    use studio_mcp_construction, only: build_model, construct_existing, build_curved_volume
+    use studio_mcp_construction, only: preview_model,build_model, construct_existing, build_curved_volume
+    use studio_mcp_transforms, only: pattern_selected
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
-    use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection, preview_mesh
+    use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
+    use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality
     use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
@@ -37,6 +40,7 @@ contains
         type(QJsonObject),intent(out) :: result
         type(QWidget) :: modal
         character(:),allocatable :: error
+        character(:),allocatable :: scope
         integer :: offset,limit
 
         result=QJsonObject()
@@ -45,13 +49,24 @@ contains
         case('inspect')
             offset=bounded_integer(arguments,'offset',0,huge(0),fallback=0)
             limit=bounded_integer(arguments,'limit',1,max_scene_page,fallback=default_scene_page)
-            if(only_fields(arguments,'|offset|limit|').and.offset>=0.and.limit>=1)then
-                call inspect_scene(s,result,offset,limit)
+            scope='all'
+            if(arguments%contains('scope'))scope=arguments%stringValue('scope')
+            if(.not.only_fields(arguments,'|offset|limit|scope|').or.offset<0.or.limit<1)then
+                error='Supply a nonnegative offset and a page limit from 1 to 128.'
             else
-                error='Supply a nonnegative offset and an optional page limit from 1 to 128.'
+                select case(scope)
+                case('all','objects','assemblies','meshes')
+                    call inspect_scene(s,result,offset,limit,scope)
+                case default
+                    error='Choose all, objects, assemblies or meshes for scope.'
+                end select
             end if
+        case('closest_point')
+            call query_closest_point(s,arguments,result,error)
         case('inspect_patch')
             call inspect_patch(s,arguments,result,error)
+        case('preview_interfaces')
+            call preview_interfaces(s,arguments,result,error)
         case('inspect_assembly')
             call inspect_assembly(s,arguments,result,error)
         case('inspect_view')
@@ -64,6 +79,8 @@ contains
             call preview_mcp_controls(s,arguments,result,error)
         case('inspect_lattice')
             call handle_deformation_request(s,arguments,result,error,.true.)
+        case('inspect_mesh_quality')
+            call inspect_mesh_quality(s,arguments,result,error)
         case('preview_mesh')
             call preview_mesh(s,arguments,result,error)
         case('measure')
@@ -100,8 +117,12 @@ contains
                     call transform_scene(s,arguments,result,error)
                 case('deform_selection')
                     call handle_deformation_request(s,arguments,result,error,.false.)
+                case('pattern_selection')
+                    call pattern_selected(s,arguments,result,error)
                 case('transform_selection')
                     call transform_selection(s,arguments,result,error)
+                case('preview_model')
+                    call preview_model(s,arguments,result,error)
                 case('build_model')
                     call build_model(s,arguments,result,error)
                 case('construct')

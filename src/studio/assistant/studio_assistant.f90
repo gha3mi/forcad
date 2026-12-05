@@ -1,7 +1,6 @@
 ! Local chat with an in-canvas dock and a native detached window.
 module studio_assistant
     use studio_signals, only: connect_notification
-    use, intrinsic :: iso_c_binding, only: c_null_char
     use qt, only: QClipboard, QDir_exists, QGuiApplication_clipboard, QJsonObject, QKeyEvent, QMainWindow, &
         QJsonDocument, QJsonDocument_fromJson, &
         QFileDialog_getSaveFileName, QDir_removeRecursively, QSettings, &
@@ -25,7 +24,7 @@ module studio_assistant
     use studio_assistant_session, only: assistant_session_t, agent_selection
     use studio_assistant_team_settings, only: edit_assistant_team
     use studio_mcp_bridge, only: start_studio_mcp, stop_studio_mcp, pending_studio_mcp_approval, decide_studio_mcp_approval, &
-        rebind_assistant_mcp_project
+        rebind_assistant_mcp_project,highlight_mesh_finding
     use studio_assistant_draft_context, only: capture_assistant_selection
     use studio_display_refinement, only: watch_panel_scroll
     use studio_live_viewport, only: save_viewport_image
@@ -52,7 +51,7 @@ module studio_assistant
         subroutine dock_layout_listener(s)
             import studio_t
             implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
+            type(studio_t), intent(inout) :: s
         end subroutine dock_layout_listener
     end interface
 
@@ -264,6 +263,7 @@ contains
         procedure(dock_layout_listener) :: layout_changed
         logical :: reopening
 
+        s%callback%workspace=>s
         if(.not.assistant%panel%dock%isNull())then
             if(.not.assistant_owns_workspace(s))then
                 call s%status%showMessage('The Assistant belongs to another workspace.',4500)
@@ -282,14 +282,14 @@ contains
     end subroutine show_studio_assistant
 
     subroutine hide_studio_assistant(s)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         if(.not.assistant_owns_workspace(s))return
         if (.not.assistant%panel%dock%isNull()) call assistant%panel%dock%hide()
     end subroutine hide_studio_assistant
 
     logical function studio_assistant_is_docked(s) result(docked)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         docked=.false.
         if(.not.assistant_owns_workspace(s))return
@@ -299,7 +299,7 @@ contains
     end function studio_assistant_is_docked
 
     logical function studio_assistant_is_visible(s) result(visible)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         visible=.false.
         if(.not.assistant_owns_workspace(s))return
@@ -307,14 +307,14 @@ contains
     end function studio_assistant_is_visible
 
     logical function assistant_owns_workspace(s) result(owned)
-        type(studio_t), intent(in), optional, target :: s
+        type(studio_t), intent(in), optional :: s
 
         owned=.true.
-        if(present(s))owned=associated(assistant%workspace,s)
+        if(present(s))owned=associated(assistant%workspace,s%callback%workspace)
     end function assistant_owns_workspace
 
     subroutine stop_assistant_for_document_change(s)
-        type(studio_t),intent(inout),target :: s
+        type(studio_t),intent(inout) :: s
 
         if(.not.assistant_owns_workspace(s).or.assistant%panel%dock%isNull())return
         call on_stop(assistant)
@@ -329,7 +329,7 @@ contains
     end subroutine stop_assistant_for_document_change
 
     subroutine sync_studio_assistant(s)
-        type(studio_t), intent(in), target :: s
+        type(studio_t), intent(in) :: s
 
         if (.not.assistant_owns_workspace(s).or.assistant%panel%dock%isNull()) return
         if(assistant%busy.and..not.assistant%stop_requested)then
@@ -355,7 +355,7 @@ contains
     end subroutine sync_studio_assistant
 
     subroutine build_assistant(s)
-        type(studio_t), intent(inout) :: s
+        type(studio_t), intent(inout), target :: s
         type(QtfEventFilter) :: prompt_events
         type(QMainWindow) :: dock_host
         type(QSettings) :: settings
@@ -539,7 +539,7 @@ contains
         staging=temporary_private_directory(folder,'.forcad-chat-export.')
         if(len(staging)==0)return
         temporary=staging//'/conversation.txt'
-        if(write_text(temporary,text))saved=replace_file(temporary//c_null_char,path//c_null_char)==0
+        if(write_text(temporary,text))saved=replace_file(temporary,path)==0
         removed=QDir_removeRecursively(staging)
     end function save_chat_export
 
@@ -1032,16 +1032,25 @@ contains
         end if
         if(committed)summary=summary//' · Scene changed'
         detail=''
-        if((name=='preview_refinement'.or.name=='preview_controls').and.result%boolValue('ok',.false.))then
+        if((name=='preview_refinement'.or.name=='preview_controls'.or.name=='preview_interfaces'.or.name=='preview_mesh'.or.name=='preview_model'.or.name=='inspect_mesh_quality').and.result%boolValue('ok',.false.))then
             detail=result%stringValue('summary')
         end if
         if(len(detail)==0)detail=studio_tool_result(result)
         call assistant%transcript%append_tool(summary,detail,agent=main_agent(assistant))
+        if(name=='inspect_mesh_quality'.and.result%boolValue('ok'))call assistant%transcript%add_cell_findings(result,pick_quality_finding)
         if(.not.assistant%stop_requested)then
             call set_studio_ai_tool_cursor(assistant%workspace,name,args,result)
             call show_assistant_progress(assistant,'Working…')
         end if
     end subroutine append_studio_assistant_mcp_event
+
+    subroutine pick_quality_finding(mesh,cell,revision)
+        integer,intent(in) :: mesh,cell
+        character(*),intent(in) :: revision
+        character(:),allocatable :: error
+        call highlight_mesh_finding(mesh,cell,revision,error)
+        if(len(error)>0)call show_assistant_status(assistant,error,warning=.true.)
+    end subroutine
 
     function studio_tool_result(result) result(detail)
         type(QJsonObject),intent(in) :: result
@@ -1194,7 +1203,7 @@ contains
     subroutine finish_reply(state)
         type(assistant_t), intent(inout) :: state
         logical :: completed, stopped, follow, keep_cursor, retry_draft
-        character(:),allocatable :: validation_error,answer,turn_note
+        character(:),allocatable :: validation_error,answer,turn_note,activity
 
         retry_draft=.false.
         stopped=state%stop_requested.or.state%session%request%cancelled
@@ -1252,6 +1261,12 @@ contains
                 end if
                 answer=turn_note
             end if
+            activity='Elapsed time · '//elapsed_caption(state%elapsed_seconds)
+            if(len(request%mcp_session)>0)then
+                turn_note='Recorded project edits · '//count_text(state%committed_tools)
+                activity=turn_note//'  |  '//activity
+                if(completed)answer=answer//new_line('a')//new_line('a')//'ForCAD Studio: '//turn_note
+            end if
             call state%session%remember_turn(request%question,answer)
             if(allocated(request%history))deallocate(request%history)
             if(allocated(request%attachments))deallocate(request%attachments)
@@ -1264,7 +1279,7 @@ contains
             if(state%requested_document/=-1_int64)call show_assistant_status(state,'Some changes are applied.')
             call offer_scene_continuation(state)
         end if
-        call log_activity(state,'Elapsed time · '//elapsed_caption(state%elapsed_seconds))
+        call log_activity(state,activity)
         if(associated(state%workspace))call state%workspace%status%setAssistantActivity(elapsed='')
         call cleanup_assistant_stream(state%session%request)
         call state%transcript%clear_reply()
@@ -1358,7 +1373,7 @@ contains
     end subroutine on_cursor_expired
 
     subroutine ask_studio_diagnostic(s)
-        type(studio_t),target,intent(inout) :: s
+        type(studio_t),intent(inout) :: s
         character(:),allocatable :: issue,draft
 
         if(.not.assistant_owns_workspace(s))return

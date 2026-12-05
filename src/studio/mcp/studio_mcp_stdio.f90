@@ -253,7 +253,7 @@ contains
         type(rpc_input), intent(inout) :: input
         type(QJsonObject) :: schema,empty,request
         type(QJsonValue) :: arguments
-        character(:), allocatable :: name,payload
+        character(:), allocatable :: name,payload,problem
 
         name=params%stringValue('name')
         if(.not.studio_rpc_token(name,.true.))name=''
@@ -270,7 +270,7 @@ contains
             arguments=QJsonValue(empty)
             call empty%delete()
         end if
-        if(studio_mcp_valid_arguments(arguments,schema))then
+        if(studio_mcp_valid_arguments(arguments,schema,problem))then
             request=QJsonObject()
             call request%insert('tool',name)
             call request%insert('arguments',arguments)
@@ -278,7 +278,12 @@ contains
             call request%delete()
             call relay_tool(id,session,payload,input)
         else
-            call send_tool_error(id,'Arguments do not match the input schema for '//name//'.')
+            if(name=='preview_model')then
+                problem=problem//' Keep the other steps and dimensions. Correct the indicated field and retry preview_model with the full plan.'
+            else
+                problem=problem//' Use the supplied dimensions and target to call '//name//' again with corrected arguments. Omit unsupported fields.'
+            end if
+            call send_tool_error(id,name//' rejected the request. '//problem)
         end if
         call schema%delete()
         call arguments%delete()

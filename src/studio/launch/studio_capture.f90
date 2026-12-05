@@ -1,10 +1,9 @@
 module studio_capture
-    use, intrinsic :: iso_c_binding, only: c_null_char
     use qt, only: QDialog,QLineEdit,QPixmap,QTemporaryDir,QTimer,QTimer_singleShot,QApplication_processEvents,QApplication_quit
     use studio_display_refinement, only: display_refinement_pending,request_display_refinement
     use studio_live_viewport, only: save_viewport_image
     use studio_platform_files, only: last_path_separator,replace_file
-    use studio_state, only: studio_t
+    use studio_state, only: studio_t,callback_workspace
     use studio_ui, only: capture_workspace,invoke_command
     use studio_preview, only: is_dialog_preview
     use studio_commands, only: units_command,find_command
@@ -41,7 +40,7 @@ contains
             end if
             call preview_timer%start(400)
         else if(is_dialog_preview(preview_name))then
-            call QTimer_singleShot(0,open_tool_dialog,workspace)
+            call QTimer_singleShot(0,open_tool_dialog,workspace%callback)
         end if
     end subroutine schedule_preview
 
@@ -78,14 +77,15 @@ contains
 
     subroutine open_tool_dialog(data)
         class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            select case(preview_name)
-            case('units')
-                call invoke_command(s,units_command)
-            case default
-                call invoke_command(s,find_command)
-            end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        select case(preview_name)
+        case('units')
+            call invoke_command(s,units_command)
+        case default
+            call invoke_command(s,find_command)
         end select
     end subroutine open_tool_dialog
 
@@ -116,14 +116,14 @@ contains
                 staged_path=staging%filePath(screenshot_path(separator+1:))
                 if(is_dialog_preview(preview_name))then
                     call dialog_timer%start(100)
-                    call open_tool_dialog(s)
+                    call open_tool_dialog(s%callback)
                     saved=len(capture_error)==0
                 else if(viewport_only)then
                     saved=save_viewport_image(s,staged_path)
                 else
                     saved=capture_workspace(s,staged_path)
                 end if
-                if(saved)saved=replace_file(staged_path//c_null_char,screenshot_path//c_null_char)==0
+                if(saved)saved=replace_file(staged_path,screenshot_path)==0
             else
                 saved=.false.
             end if

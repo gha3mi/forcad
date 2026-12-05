@@ -1,8 +1,8 @@
 submodule(studio_ui) studio_ui_model_tools
     use studio_commands, only: mesh_ribbon_tab
     use studio_state, only: scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
-    use studio_mesh_operations, only: estimate_document_mesh_samples
-    use studio_multipatch_collection, only: publish_multipatch_volume
+    use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions
+    use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
@@ -166,28 +166,6 @@ contains
         call sync_volume_mesh_controls(s)
     end procedure update_mesh_ribbon
 
-    function mesh_source_revisions(s,source) result(revisions)
-        type(studio_t), intent(in) :: s
-        type(mesh_source_t), intent(in) :: source
-        integer(int64), allocatable :: revisions(:)
-        integer :: i,offset
-
-        revisions=[(single_patch_revision(source%kind,source%members(i),catalog=s%document%patches),i=1,size(source%members))]
-        if(source%assembly_id==0)return
-        associate(assembly=>s%document%multipatches%groups(source%assembly_id)%definition)
-            if(.not.allocated(assembly%joins))return
-            offset=size(revisions)
-            revisions=[revisions,spread(0_int64,1,8*size(assembly%joins))]
-            do i=1,size(assembly%joins)
-                associate(join=>assembly%joins(i))
-                    revisions(offset+1:offset+8)=[int([join%patch_a,join%side_a,join%patch_b,join%side_b],int64), &
-                        merge(1_int64,0_int64,[join%reverse,join%swap,join%flip])]
-                    offset=offset+8
-                end associate
-            end do
-        end associate
-    end function mesh_source_revisions
-
     logical function mesh_preview_current(s,source,recorded) result(current)
         type(studio_t), intent(in) :: s
         type(mesh_source_t), intent(in) :: source
@@ -196,7 +174,7 @@ contains
 
         current=.false.
         if(.not.mesh_source_available(s,source))return
-        revisions=mesh_source_revisions(s,source)
+        revisions=mesh_source_revisions(s%document,source)
         if(size(revisions)/=size(recorded))return
         current=all(revisions==recorded)
     end function mesh_preview_current
@@ -865,29 +843,30 @@ contains
         character(:),allocatable :: error
         integer :: assembly,kind,id
         logical :: changed
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.allocated(s%deformation%draft))return
-            associate(edit=>s%deformation%draft)
-                assembly=edit%assembly
-                kind=edit%kind
-                id=edit%ids(1)
-                call apply_deformation_edit(s%document,edit,changed,error)
-            end associate
-            if(len(error)>0)then
-                call s%status%showMessage(error,6000,warning=.true.)
-                return
-            end if
-            call close_deformation_controls(s)
-            if(.not.changed)return
-            s%live_scene%valid=.false.
-            if(assembly>0)then
-                call select_multipatch_group(s,assembly,reveal=.false.)
-            else
-                call select_patch(s,kind,id,reveal=.false.)
-            end if
-            call s%status%showMessage('Applied free-form deformation',3500)
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.allocated(s%deformation%draft))return
+        associate(edit=>s%deformation%draft)
+            assembly=edit%assembly
+            kind=edit%kind
+            id=edit%ids(1)
+            call apply_deformation_edit(s%document,edit,changed,error)
+        end associate
+        if(len(error)>0)then
+            call s%status%showMessage(error,6000,warning=.true.)
+            return
+        end if
+        call close_deformation_controls(s)
+        if(.not.changed)return
+        s%live_scene%valid=.false.
+        if(assembly>0)then
+            call select_multipatch_group(s,assembly,reveal=.false.)
+        else
+            call select_patch(s,kind,id,reveal=.false.)
+        end if
+        call s%status%showMessage('Applied free-form deformation',3500)
     end procedure
 
     module procedure run_geometry_transform
@@ -1207,7 +1186,7 @@ contains
         group=source%assembly_id
         rank=source%kind
         mesh_generation=s%document%mesh_generation
-        preview_revisions=mesh_source_revisions(s,source)
+        preview_revisions=mesh_source_revisions(s%document,source)
         label_width=1
         do i=1,size(source%members)
             patch_name=s%document%patches%patch_name(rank,source%members(i))

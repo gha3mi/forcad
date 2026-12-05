@@ -183,6 +183,14 @@ contains
             else
                 call read_target(args,target)
             end if
+        case('closest_point')
+            call read_target(args,target)
+            if(present(result))target%has_anchor=vector_arg(result,'position',target%anchor)
+            target%activity='Closest point'
+        case('preview_interfaces')
+            target%assembly=args%intValue('id')
+            if(target%assembly==0)call source_patch(args,'members',target)
+            target%activity='Interface preview'
         case('inspect_assembly')
             target%assembly=args%intValue('id')
         case('delete')
@@ -191,7 +199,7 @@ contains
             else
                 call read_target(args,target)
             end if
-        case('transform_selection','set_material','deform_selection','inspect_lattice')
+        case('pattern_selection','transform_selection','set_material','deform_selection','inspect_lattice')
             if(present(result))call read_selected_target(result,'selected_items',target)
             if(.not.has_identity(target))call active_target(s,target)
             if(name=='deform_selection'.and.present(result))then
@@ -265,6 +273,14 @@ contains
         case('assemble')
             if(present(result))then
                 call read_member(result,'assembly',target)
+            else if(args%contains('preview_revision').and.allocated(s%interfaces))then
+                if(s%interfaces%ticket==args%stringValue('preview_revision'))then
+                    target%assembly=s%interfaces%id
+                    if(target%assembly==0)then
+                        target%rank=s%interfaces%kind
+                        target%variant=s%interfaces%members(1)
+                    end if
+                end if
             else
                 target%assembly=args%intValue('id')
                 if(target%assembly==0)call source_patch(args,'members',target)
@@ -276,7 +292,7 @@ contains
                 if(target%mesh==0)call read_member(result,'assembly',target)
             end if
             target%activity='New multipatch'
-        case('construct','build_model')
+        case('construct','build_model','preview_model')
             if(present(result))then
                 call read_member(result,'created',target)
                 if(.not.has_identity(target))call read_member(result,'selection',target)
@@ -302,6 +318,8 @@ contains
                 target%variant=result%intValue('selected_id')
             end if
             target%activity='Project file'
+        case('inspect_mesh_quality')
+            target%mesh=args%intValue('id')
         case('pick_mesh_cell')
             if(present(result))then
                 target%mesh=result%intValue('mesh_id')

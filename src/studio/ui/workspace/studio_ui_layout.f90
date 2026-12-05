@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_mcp_construction, only: apply_preview_click,discard_preview_click
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
@@ -36,6 +37,7 @@ contains
         integer :: i
         character(len=16), parameter :: basis_text(2) = [character(len=16) :: 'Basis functions', 'First derivative']
 
+        s%callback%workspace=>s
         call initialize_studio_patch_catalog(s%document%patches)
 
         if(present(empty_document))then
@@ -201,9 +203,9 @@ contains
         call s%window%setCentralWidget(root)
         call s%status%build(s%window,root)
         call install_window_frame(s%frame,s%window,brand,s%project_tabs%bar,s%widgets%maximize_button)
-        call s%status%context%clicked%connect(on_status_selection,s)
-        call s%status%unit_button%clicked%connect(on_status_units,s)
-        call s%status%assistant%clicked%connect(on_status_assistant,s)
+        call s%status%context%clicked%connect(on_status_selection,s%callback)
+        call s%status%unit_button%clicked%connect(on_status_units,s%callback)
+        call s%status%assistant%clicked%connect(on_status_assistant,s%callback)
         call set_status_hint(s%status%context,'Open the Inspector for selection details')
         call set_status_hint(s%status%unit_button,'Change project units')
         call set_status_hint(s%status%assistant,'Open the Assistant')
@@ -226,6 +228,10 @@ contains
         character(:),allocatable :: guidance
         integer :: mesh_id
 
+        if(allocated(s%construction))then
+            if(s%construction%stamp/=document_undo_stamp(s%document))deallocate(s%construction)
+        end if
+        if(.not.allocated(s%construction).and..not.s%construction_bar%isNull())call s%construction_bar%hide()
         if(.not.s%dragging)call s%status%setActivity('')
         if(s%home_active)then
             call s%status%setContext('','','Start a project or open a sample')
@@ -277,29 +283,29 @@ contains
 
     subroutine on_status_selection(data)
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            call invoke_command(s,show_inspector_command)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call invoke_command(s,show_inspector_command)
     end subroutine on_status_selection
 
     subroutine on_status_units(data)
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            call invoke_command(s,units_command)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call invoke_command(s,units_command)
     end subroutine on_status_units
 
     subroutine on_status_assistant(data)
         class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            call invoke_command(s,show_assistant_command)
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call invoke_command(s,show_assistant_command)
     end subroutine on_status_assistant
 
     subroutine on_ribbon_tab_changed(index,data)
@@ -676,7 +682,7 @@ contains
         call find%setIcon(line_icon(27))
         call s%surface%addAction(find)
         call menu%addAction(find)
-        call find%triggered%connect(focus_scene_search,s)
+        call find%triggered%connect(focus_scene_search,s%callback)
         call menu_action(menu,'Reveal in Scene','',s,scene_reveal_command,2,reveal)
         call reveal%setObjectName('studioSceneRevealAction')
         call menu%addSeparator()
@@ -704,14 +710,14 @@ contains
 
     subroutine focus_scene_search(data)
         class(*),intent(inout),optional::data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.s%workspace%isVisible())return
-            if(s%canvas_only)call invoke_command(s,canvas_command)
-            if(.not.s%panels(1)%isVisible())call invoke_command(s,toggle_panel_command_base+1)
-            call s%widgets%project_browser%search%setFocus()
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.s%workspace%isVisible())return
+        if(s%canvas_only)call invoke_command(s,canvas_command)
+        if(.not.s%panels(1)%isVisible())call invoke_command(s,toggle_panel_command_base+1)
+        call s%widgets%project_browser%search%setFocus()
     end subroutine focus_scene_search
 
     subroutine viewer_menu(row,parent,button,menu,name,label,icon_number,viewport,split)
@@ -982,7 +988,8 @@ contains
         type(studio_t),intent(inout),target::s
         type(QWidget)::frame
         type(QVBoxLayout)::controls_layout,stack
-        type(QHBoxLayout)::tools_row
+        type(QHBoxLayout)::tools_row,actions
+        type(QPushButton) :: discard
 
         controls_layout=QVBoxLayout(s%viewport_aperture)
         call controls_layout%setContentsMargins(0,0,0,0)
@@ -1016,6 +1023,19 @@ contains
         call stack%addLayout(tools_row)
         call build_canvas_mesh_controls(stack,frame,s)
         call build_transform_strip(stack,frame,s)
+        s%construction_bar=QWidget(frame)
+        actions=QHBoxLayout(s%construction_bar)
+        call actions%setContentsMargins(0,0,0,0)
+        s%construction_apply=QPushButton('Apply preview')
+        discard=QPushButton('Discard')
+        call set_status_hint(s%construction_apply,'Create the previewed geometry in one Undo step')
+        call set_status_hint(discard,'Remove the proposed geometry from the viewport')
+        call s%construction_apply%clicked%connect(apply_preview_click,s%callback)
+        call discard%clicked%connect(discard_preview_click,s)
+        call actions%addWidget(s%construction_apply)
+        call actions%addWidget(discard)
+        call stack%addWidget(s%construction_bar)
+        call s%construction_bar%hide()
         call controls_layout%addWidget(s%viewport_controls,alignment=Qt_AlignRight)
         call controls_layout%addStretch(1)
         call build_deformation_controls(s,controls_layout,finish_workspace_deformation,toggle_canvas)
@@ -1074,7 +1094,7 @@ contains
         call viewer_menu(row,parent,s%widgets%viewport_visibility,menu,'studioViewportVisibility', &
             'Visibility',31,viewport=.true.,split=.true.)
         call s%widgets%viewport_visibility%setCheckable(.true.)
-        call s%widgets%viewport_visibility%clicked%connect(on_viewport_visibility,s)
+        call s%widgets%viewport_visibility%clicked%connect(on_viewport_visibility,s%callback)
         call menu_action(menu,'Exit isolation','',s,scene_exit_isolation_command,icon_restore,s%widgets%viewport_exit_isolation_action)
         call s%widgets%viewport_exit_isolation_action%setObjectName('studioViewportExitIsolation')
         call s%widgets%viewport_exit_isolation_action%setProperty('visible',.false.)
@@ -1090,16 +1110,16 @@ contains
 
     subroutine on_viewport_visibility(data)
         class(*),intent(inout),optional::data
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(s%isolation%count()>0)then
-                call invoke_command(s,scene_exit_isolation_command)
-            else
-                call s%widgets%viewport_visibility%setChecked(s%mesh_only)
-                call s%widgets%viewport_visibility%showMenu()
-            end if
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%isolation%count()>0)then
+            call invoke_command(s,scene_exit_isolation_command)
+        else
+            call s%widgets%viewport_visibility%setChecked(s%mesh_only)
+            call s%widgets%viewport_visibility%showMenu()
+        end if
     end subroutine on_viewport_visibility
 
     subroutine add_viewer_divider(row,parent)
@@ -1415,15 +1435,15 @@ contains
         call build_scene_empty(layout,s)
         call create_project_tree_widgets(s%widgets%project_browser,layout)
         press_filter=QtfEventFilter(s%widgets%project_browser%viewport)
-        call press_filter%mousePressEvent%connect(on_project_mouse_press,s)
+        call press_filter%mousePressEvent%connect(on_project_mouse_press,s%callback)
         key_filter=QtfEventFilter(s%widgets%project_browser%tree)
-        call key_filter%keyPressEvent%connect(on_project_key,s)
+        call key_filter%keyPressEvent%connect(on_project_key,s%callback)
         call key_filter%showEvent%connect(on_scene_tree_shown,s)
-        call s%widgets%project_browser%viewport%contextMenuEvent%connect(on_project_context,s)
+        call s%widgets%project_browser%viewport%contextMenuEvent%connect(on_project_context,s%callback)
         call rebuild_project_tree(s)
-        call s%widgets%project_browser%tree%currentItemChanged%connect(on_tree_selection,s)
-        call s%widgets%project_browser%tree%itemClicked%connect(on_tree_click,s)
-        call s%widgets%project_browser%tree%itemDoubleClicked%connect(on_tree_open,s)
+        call s%widgets%project_browser%tree%currentItemChanged%connect(on_tree_selection,s%callback)
+        call s%widgets%project_browser%tree%itemClicked%connect(on_tree_click,s%callback)
+        call s%widgets%project_browser%tree%itemDoubleClicked%connect(on_tree_open,s%callback)
         call s%widgets%project_browser%tree%itemExpanded%connect(on_scene_branch_open,s)
     end subroutine build_project_tree
 
@@ -1653,8 +1673,8 @@ contains
         call s%widgets%interval_upper%setMaxLength(128)
         call set_status_hint(s%widgets%interval_lower,'Lower bound · Enter applies')
         call set_status_hint(s%widgets%interval_upper,'Upper bound · Enter applies')
-        call s%widgets%interval_lower%returnPressed%connect(on_interval_apply,s)
-        call s%widgets%interval_upper%returnPressed%connect(on_interval_apply,s)
+        call s%widgets%interval_lower%returnPressed%connect(on_interval_apply,s%callback)
+        call s%widgets%interval_upper%returnPressed%connect(on_interval_apply,s%callback)
         call row%addWidget(s%widgets%interval_lower,1)
         dash=QLabel('–')
         call row%addWidget(dash)
@@ -1729,7 +1749,7 @@ contains
         call s%knot_table%setSelectionMode(QAbstractItemView_SingleSelection)
         call s%knot_table%setSelectionBehavior(QAbstractItemView_SelectRows)
         call s%knot_table%setEditTriggers(QAbstractItemView_NoEditTriggers)
-        call s%knot_table%cellDoubleClicked%connect(on_knot_double_click,s)
+        call s%knot_table%cellDoubleClicked%connect(on_knot_double_click,s%callback)
         call s%knot_table%currentCellChanged%connect(on_knot_table_selection,s)
         call groups_layout%addWidget(s%knot_table)
         call layout%addWidget(s%widgets%domain_groups)

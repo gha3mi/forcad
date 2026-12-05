@@ -7,7 +7,7 @@ module studio_multipatch
     private
 
     public :: multipatch_draft, multipatch_join, multipatch_result, multipatch_join_result
-    public :: inspect_multipatch, multipatch_side_label
+    public :: inspect_multipatch, multipatch_side_label,same_join
 
     type :: multipatch_draft
         character(:), allocatable :: name
@@ -29,6 +29,21 @@ module studio_multipatch
     end type multipatch_result
 
 contains
+
+    pure logical function same_join(a,b) result(same)
+        type(multipatch_join), intent(in) :: a,b
+
+        same=.false.
+        if(any([a%patch_a,a%side_a,a%patch_b,a%side_b,a%continuity]/= &
+            [b%patch_a,b%side_a,b%patch_b,b%side_b,b%continuity]))return
+        if(any([a%reverse,a%swap,a%flip,a%geometric].neqv.[b%reverse,b%swap,b%flip,b%geometric]))return
+        if(a%geometric.and.a%continuity>0)then
+            if(.not.allocated(a%reparameterization).or..not.allocated(b%reparameterization))return
+            if(size(a%reparameterization)/=size(b%reparameterization))return
+            if(any(a%reparameterization/=b%reparameterization))return
+        end if
+        same=.true.
+    end function same_join
 
     subroutine inspect_multipatch(draft,result,native,patches,catalog,patch_ids)
         type(multipatch_draft), intent(in) :: draft

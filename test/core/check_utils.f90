@@ -12,7 +12,7 @@ module forcad_test_utils
         active_span_count, active_knot_multiplicity, fill_uniform, boundary_index, boundary_layer_index, &
         infer_knot_shape, map_parameter, disjoint_set_union, disjoint_set_map, remove_knots_A_5_8, periodic_topology, &
         solve_least_squares_qr, tensor_basis_derivative_local, tensor_basis_derivatives2_local, scaled_product, &
-        jacobian_frame, map_basis_derivatives, active_span, refinement_operators, &
+        mesh_cell_quality, jacobian_frame, map_basis_derivatives, active_span, refinement_operators, &
         pack_refinement_controls, unpack_refinement_controls
     use forunittest, only: unit_tests
 
@@ -15940,7 +15940,32 @@ contains
         integer, intent(inout) :: ti
         character(*), intent(in) :: export_directory
 
+        real(rk) :: corners(3,8), folded(3,4),value,ratio
+        integer :: i,j
         output_dir = export_directory
+        do i=1,8
+            corners(:,i)=[(real(ibits(i-1,j,1),rk),j=0,2)]
+        end do
+        call mesh_cell_quality(corners,3,value,ratio)
+        call ut%test(ti)%check(name="Unit hex sampled quality",group="forcad_utils",res=[value,ratio],expected=[1.0_rk,1.0_rk])
+        ti=ti+1
+        corners(1,:)=-corners(1,:)
+        call mesh_cell_quality(corners,3,value,ratio)
+        call ut%test(ti)%check(name="Reversed hex orientation",group="forcad_utils",res=value,expected=-1.0_rk)
+        ti=ti+1
+        corners(2,:)=corners(2,:)*0.001_rk
+        call mesh_cell_quality(corners(:,:4),2,value,ratio)
+        call ut%test(ti)%check(name="Flat slender quad edge ratio",group="forcad_utils",res=ratio,expected=0.001_rk)
+        ti=ti+1
+        folded=corners(:,:4)
+        folded(:,4)=0.4_rk*(folded(:,2)+folded(:,3))
+        call mesh_cell_quality(folded,2,value,ratio)
+        call ut%test(ti)%check(name="Folded surface cell",group="forcad_utils",res=value<0,expected=.true.)
+        ti=ti+1
+        corners(:,2)=corners(:,1)
+        call mesh_cell_quality(corners(:,:2),1,value,ratio)
+        call ut%test(ti)%check(name="Collapsed segment",group="forcad_utils",res=[value,ratio],expected=[0.0_rk,0.0_rk])
+        ti=ti+1
 
         call forcad_utils_0001(ut, ti)
         call forcad_utils_0002(ut, ti)
@@ -16126,12 +16151,40 @@ contains
         integer, intent(inout) :: ti
         real(rk), parameter :: knots(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
         real(rk) :: du(0:2,0:1), dv(0:2,0:1), identity(0:2,0:0), values(4)
-        integer :: first(2)
+        real(rk) :: gradient(4,2), hessian(4,2,2), unused_v(0:2,0:0)
+        real(rk), parameter :: unit_axis(3)=[1.0_rk,0.0_rk,0.0_rk]
+        integer :: first(2),order
+        logical :: valid
+
         call tensor_basis_jet([0.25_rk,0.5_rk],knots,knots,degree=[1,1],nc=[2,2],order=0, &
            first=first,basis=values,ders1=du,ders2=dv,ders3=identity)
-        call ut%test(ti)%check(res=values, expected=[0.375_rk,0.125_rk,0.375_rk,0.125_rk], &
-           tol=64*epsilon(1.0_rk), msg="Order-zero basis with extra derivative rows", group="basis")
+        call ut%test(ti)%check(name="Surface basis with padded derivative tables",res=values, &
+           expected=[0.375_rk,0.125_rk,0.375_rk,0.125_rk],tol=64*epsilon(1.0_rk),group="basis")
         ti = ti + 1
+
+        valid=.true.
+        do order=1,2
+            call tensor_basis_jet([0.25_rk,0.5_rk],knots,knots,degree=[1,1],nc=[2,2],order=order, &
+                first=first,basis=values,gradient=gradient,hessian=hessian,ders1=du,ders2=dv,ders3=identity)
+            valid=valid.and.all(first==1).and.all(identity(:,0)==unit_axis).and.sum(values)==1.0_rk
+            valid=valid.and.all(gradient(:,1)==[-0.5_rk,0.5_rk,-0.5_rk,0.5_rk])
+            valid=valid.and.all(gradient(:,2)==[-0.75_rk,-0.25_rk,0.75_rk,0.25_rk])
+            if (order==2) then
+                valid=valid.and.all(hessian(:,1,2)==[1.0_rk,-1.0_rk,-1.0_rk,1.0_rk])
+                valid=valid.and.all(hessian(:,2,1)==hessian(:,1,2))
+            end if
+        end do
+        call ut%test(ti)%check(name="Surface gradients and Hessians with an inactive W axis", &
+            res=valid,expected=.true.,group="basis")
+        ti=ti+1
+
+        call tensor_basis_jet([0.25_rk],knots,degree=[1],nc=[2],order=2,first=first(:1),basis=values(:2), &
+            gradient=gradient(:2,:1),hessian=hessian(:2,:1,:1),ders1=du,ders2=unused_v,ders3=identity)
+        valid=all(unused_v(:,0)==unit_axis).and.all(identity(:,0)==unit_axis).and.first(1)==1
+        valid=valid.and.all(values(:2)==[0.75_rk,0.25_rk]).and.all(gradient(:2,1)==[-1.0_rk,1.0_rk])
+        call ut%test(ti)%check(name="Curve basis with inactive V and W axes", &
+            res=valid.and.all(hessian(:2,1,1)==0.0_rk),expected=.true.,group="basis")
+        ti=ti+1
     end subroutine check_padded_basis
 
 end module forcad_test_utils

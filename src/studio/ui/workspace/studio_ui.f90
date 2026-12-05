@@ -34,7 +34,7 @@ module studio_ui
         selection_patch, selection_assembly, selection_control, selection_mesh, &
         pick_multipatch,pick_control_points,pick_automatic
     use studio_workspace_selection, only: primary_workspace_target, patch_in_selection, mesh_in_selection, pointer_selection_mode
-    use studio_state, only: studio_t, studio_action_binding_t, dp, knot_select_tool, knot_insert_tool, &
+    use studio_state, only: studio_t, studio_action_binding_t, callback_workspace, dp, knot_select_tool, knot_insert_tool, &
         knot_remove_tool, mesh_exterior, mesh_layer, studio_mesh_count, &
         initialize_state, adjust_mesh_selection_after_removal, clear_mesh_selection, repaint_all, &
         studio_mesh_cell_label, studio_mesh_valid, area_click, area_box, area_lasso, default_assistant_width
@@ -165,6 +165,7 @@ module studio_ui
     public :: select_patch,select_project_mesh,select_multipatch_group,refresh_rotated_scene, &
         on_assistant_model_created,on_assistant_geometry_changed,available_assistant_tools
 
+    public :: show_workspace_copies
     public :: generate_workspace_mesh
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
@@ -209,7 +210,7 @@ module studio_ui
 
         recursive module subroutine sync_assistant_layout(s)
             implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
+            type(studio_t), intent(inout) :: s
         end subroutine sync_assistant_layout
 
         module subroutine show_ready(s)
@@ -400,6 +401,12 @@ module studio_ui
             implicit none(type, external)
             type(studio_t),intent(inout),target :: s
         end subroutine pick_document_selection
+
+        module subroutine show_workspace_copies(s,added)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            type(selection_target_t),intent(in) :: added(:)
+        end subroutine
 
         module subroutine refresh_project_merge_view(s)
             implicit none(type, external)
@@ -595,7 +602,7 @@ module studio_ui
 
         module subroutine sync_selection_rows(s)
             implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
+            type(studio_t), intent(inout) :: s
         end subroutine sync_selection_rows
 
         module subroutine on_tree_click(item,column,data)
@@ -901,7 +908,7 @@ module studio_ui
             integer, intent(in) :: command
         end subroutine run_patch_tool
 
-        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error)
+        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error,split_members)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: axis
@@ -909,6 +916,7 @@ module studio_ui
             logical, intent(in) :: splitting
             integer, intent(out) :: created
             character(:), allocatable, intent(out) :: error
+            integer, allocatable, optional, intent(out) :: split_members(:,:)
         end subroutine apply_patch_range
 
         module subroutine run_patch_section(s,face)
@@ -1172,7 +1180,7 @@ module studio_ui
 
         module subroutine run_patch_mesh_dialog(s,by_target_size,generate)
             implicit none(type, external)
-            type(studio_t), intent(inout) :: s
+            type(studio_t), intent(inout), target :: s
             logical, intent(in) :: by_target_size
             logical, intent(in), optional :: generate
         end subroutine run_patch_mesh_dialog

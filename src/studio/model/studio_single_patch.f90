@@ -24,6 +24,7 @@ module studio_single_patch
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
+    public :: read_patch_inspection, project_single_patch
     public :: read_single_patch_bounds, stage_native_patch_refinement
 
     integer, parameter, public :: scene_rotate=1, scene_translate=2
@@ -50,6 +51,20 @@ module studio_single_patch
     type :: single_patch_axis
         real(c_double), allocatable :: knots(:)
     end type single_patch_axis
+
+    type, public :: patch_projection
+        real(c_double) :: position(3)=0, parameters(3)=0, distance=0
+        integer :: face=0
+    end type patch_projection
+
+    type, public :: patch_inspection
+        logical :: valid=.false.
+        integer :: degree(3)=0, control_counts(3)=1, knot_counts(3)=0
+        real(c_double) :: bounds(2,3)=0.0_c_double
+        type(single_patch_axis) :: axes(3)
+        integer(int64) :: control_count=0_int64
+        real(rk), allocatable :: points(:,:),weights(:)
+    end type patch_inspection
 
     type :: single_patch_scene
         logical :: valid=.false.
@@ -126,7 +141,7 @@ module studio_single_patch
         procedure :: set_history_project
     end type studio_patch_catalog
 
-    type(studio_patch_catalog), target :: default_catalog
+    type(studio_patch_catalog) :: default_catalog
     integer(int64) :: revision_clock=0_int64
 
     interface
@@ -167,7 +182,7 @@ module studio_single_patch
         module subroutine install_studio_patch_catalog(staged,catalog)
             implicit none(type, external)
             type(studio_patch_catalog), intent(inout) :: staged
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine install_studio_patch_catalog
 
         module function studio_patch_resolution(kind,variant,catalog) result(resolution)
@@ -180,7 +195,7 @@ module studio_single_patch
         module subroutine set_active_patch(kind,patch_id,catalog)
             implicit none(type, external)
             integer, intent(in) :: kind,patch_id
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine set_active_patch
 
         module integer function active_patch_id(kind,catalog) result(patch_id)
@@ -251,21 +266,21 @@ module studio_single_patch
             integer, intent(in) :: kind,variant
             character(*), intent(in) :: name
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine rename_single_patch
 
         module subroutine remove_single_patch(kind,variant,error,catalog)
             implicit none(type, external)
             integer, intent(in) :: kind,variant
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine remove_single_patch
 
         module subroutine remove_single_patches(targets,error,catalog)
             implicit none(type, external)
             integer, intent(in) :: targets(:,:)
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target :: catalog
+            type(studio_patch_catalog), intent(inout) :: catalog
         end subroutine remove_single_patches
 
         module subroutine add_single_patch(kind,source_variant,name,variant,error,offset,catalog)
@@ -275,19 +290,20 @@ module studio_single_patch
             integer, intent(out) :: variant
             character(:), allocatable, intent(out) :: error
             real(c_double), intent(in), optional :: offset(3)
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine add_single_patch
 
-        module subroutine publish_native_patches(geometries,names,kind,variant,error,record,resolutions,operation,catalog)
+        module subroutine publish_native_patches(geometries,names,kind,variant,error,record,resolutions,operation,catalog,replace_ids)
             implicit none(type, external)
             type(studio_native_patch), intent(in) :: geometries(:)
             character(*), intent(in) :: names(:)
             integer, intent(out) :: kind,variant
             character(:), allocatable, intent(out) :: error
+            integer, intent(in),optional :: replace_ids(:)
             logical, intent(in), optional :: record
             integer,intent(in),optional :: resolutions(:,:)
             character(*),intent(in),optional :: operation
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine publish_native_patches
 
         module function available_patch_name(requested,batch,catalog) result(name)
@@ -399,7 +415,7 @@ module studio_single_patch
             type(single_patch_controls), intent(in) :: controls
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_controls
 
@@ -410,7 +426,7 @@ module studio_single_patch
             logical, intent(in) :: remove
             integer, intent(out) :: accepted
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_knot
 
@@ -422,7 +438,7 @@ module studio_single_patch
             integer, intent(out) :: accepted
             real(c_double), intent(out) :: error_bound
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_degree
 
@@ -431,7 +447,7 @@ module studio_single_patch
             integer, intent(in) :: kind,axis,subdivisions,degree_steps
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_refinement
 
@@ -449,7 +465,7 @@ module studio_single_patch
             real(c_double), intent(in) :: lower,upper
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_interval
 
@@ -459,7 +475,7 @@ module studio_single_patch
             real(c_double), intent(in) :: knots(:)
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_knot_values
 
@@ -469,7 +485,7 @@ module studio_single_patch
             real(c_double),intent(in) :: value
             integer,intent(out) :: created
             character(:),allocatable,intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_split
 
@@ -479,7 +495,7 @@ module studio_single_patch
             real(c_double),intent(in) :: lower,upper
             integer,intent(out) :: created
             character(:),allocatable,intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_extract
 
@@ -488,7 +504,7 @@ module studio_single_patch
             integer,intent(in) :: kind,axis
             logical,intent(out) :: changed
             character(:),allocatable,intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_reverse
 
@@ -503,8 +519,24 @@ module studio_single_patch
             character(:), allocatable, intent(out) :: error
             class(*), intent(in), optional :: native_model
             integer, intent(in), optional :: multipatch_id
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine commit_patch_transform
+
+        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error)
+            implicit none(type, external)
+            integer, intent(in) :: kind,id,face
+            real(c_double), intent(in) :: query(3)
+            type(studio_patch_catalog), intent(inout) :: catalog
+            type(patch_projection), intent(out) :: projection
+            character(:), allocatable, intent(out) :: error
+        end subroutine project_single_patch
+
+        module subroutine read_patch_inspection(kind,id,catalog,data,knot_offset,knot_limit,control_offset,control_limit)
+            implicit none(type, external)
+            integer, intent(in) :: kind,id,knot_offset,knot_limit,control_offset,control_limit
+            type(studio_patch_catalog), intent(in) :: catalog
+            type(patch_inspection), intent(out) :: data
+        end subroutine read_patch_inspection
 
         module logical function read_single_patch_bounds(kind,variant,catalog,bounds) result(valid)
             implicit none(type, external)
@@ -529,7 +561,7 @@ module studio_single_patch
             type(studio_native_patch), intent(inout) :: patches(:)
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target :: catalog
+            type(studio_patch_catalog), intent(inout) :: catalog
             character(*), intent(in) :: operation
             logical, intent(in), optional :: preserve_mesh
         end subroutine commit_native_patch_edits
@@ -540,7 +572,7 @@ module studio_single_patch
             type(scene_transform_step), intent(in) :: steps(:)
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine commit_scene_transforms
 
     end interface
@@ -571,7 +603,7 @@ module studio_single_patch
         module subroutine discard_undo_through(stamp,catalog)
             implicit none(type, external)
             integer(int64), intent(in) :: stamp
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine discard_undo_through
 
         module subroutine undo_single_patch(kind,error,operation,axis,multipatch_id,catalog,replay)
@@ -580,7 +612,7 @@ module studio_single_patch
             character(:), allocatable, intent(out) :: error
             character(:), allocatable, optional, intent(out) :: operation
             integer, optional, intent(out) :: axis,multipatch_id
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
             type(studio_patch_replay), intent(out), optional :: replay
         end subroutine undo_single_patch
 
@@ -588,7 +620,7 @@ module studio_single_patch
             implicit none(type, external)
             type(studio_patch_replay), intent(inout) :: replay
             character(:), allocatable, intent(out) :: error
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine redo_single_patch
 
         module subroutine release_patch_replay(replay)
@@ -610,7 +642,7 @@ module studio_single_patch
         module subroutine record_undo(edit,catalog,error,previous)
             implicit none(type, external)
             type(patch_edit), intent(in) :: edit
-            type(studio_patch_catalog), intent(inout), target, optional :: catalog
+            type(studio_patch_catalog), intent(inout) :: catalog
             character(:), allocatable, intent(out) :: error
             type(patch_entry), intent(in), optional :: previous
         end subroutine record_undo
@@ -654,17 +686,6 @@ module studio_single_patch
     end interface
 
 contains
-
-    function edit_catalog(catalog) result(owner)
-        type(studio_patch_catalog), intent(inout), target, optional :: catalog
-        type(studio_patch_catalog), pointer :: owner
-
-        if(present(catalog))then
-            owner=>catalog
-        else
-            owner=>default_catalog
-        end if
-    end function edit_catalog
 
     integer(int64) function next_patch_revision() result(revision)
         implicit none(type, external)

@@ -19,7 +19,9 @@ contains
         character(96), allocatable :: names(:)
         character(:), allocatable :: error, review
         real(rk) :: corner(3)
-        integer :: ranks(2)
+        integer :: ranks(2),i
+        type(model_step) :: many(13)
+        character(8) :: label
 
         steps(1) = model_step('rectangle','Base', origin=[-1.0_rk, -2.0_rk, 0.0_rk], values=[2.0_rk, 4.0_rk, 0.0_rk])
         steps(2) = model_step('extrude','Solid', source=1, values=[0.0_rk, 0.0_rk, 3.0_rk])
@@ -64,6 +66,42 @@ contains
         call ut%test(ti)%check(name="Repeated loft sections do not publish partial geometry", group="studio_model_plan", &
             res=len(error)>0 .and. .not.allocated(patches), expected=.true.)
         ti = ti + 1
+        steps(1)=model_step('nurbs','Weighted profile',rank=1)
+        allocate(steps(1)%spline)
+        associate(curve=>steps(1)%spline)
+            curve%degree(1)=1
+            curve%axes(1)%knots=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+            allocate(curve%points(2,3),source=0.0_rk)
+            curve%points(2,1)=2.0_rk
+            curve%weights=[1.0_rk,0.5_rk]
+        end associate
+        steps(2)=model_step('extrude','Panel',source=1,values=[0.0_rk,2.0_rk,0.0_rk])
+        steps(3)=model_step('boundary','Trace',source=2,side=2)
+        call build_model_plan(steps,patches,names,error)
+        call ut%test(ti)%check(name="Weighted NURBS and exact boundary construction",group="studio_model_plan",res=len(error),expected=0)
+        ti=ti+1
+        do i=1,size(many)
+            write(label,'(i0)')i
+            many(i)=model_step('line','Edge '//trim(label),origin=[0.0_rk,0.0_rk,0.0_rk],values=[1.0_rk,0.0_rk,0.0_rk])
+        end do
+        call build_model_plan(many,patches,names,error)
+        call ut%test(ti)%check(name="Ordered plan with thirteen operations",group="studio_model_plan",res=len(error),expected=0)
+        ti=ti+1
+        many(1)=model_step('box','Source volume',values=[2.0_rk,3.0_rk,4.0_rk])
+        do i=1,6
+            write(label,'(i0)')i
+            many(i+1)=model_step('boundary','Face '//trim(label),source=1,side=i)
+        end do
+        many(8)=model_step('fill_volume','Filled block',sections=[2,3,4,5,6,7])
+        call build_model_plan(many(:8),patches,names,error)
+        call ut%test(ti)%check(name='Volume fill accepts ordered native faces',group='studio_model_plan',res=len(error),expected=0)
+        ti=ti+1
+        many(8)%sections=[2,3,4,5,6,6]
+        call build_model_plan(many(:8),patches,names,error)
+        call ut%test(ti)%check(name='Inconsistent faces discard the candidate',group='studio_model_plan', &
+            res=len(error)>0.and..not.allocated(patches),expected=.true.)
+        ti=ti+1
+
     end subroutine run_studio_model_plan_tests
 
 end module forcad_test_studio_model_plan

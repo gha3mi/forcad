@@ -1,12 +1,14 @@
 ! Scene links, native validation snapshots, and Undo for multipatch definitions.
 module studio_multipatch_collection
+    use fordebug, only: debug
+    use forcad, only: rk,nurbs_multipatch_volume,multipatch_connection,nurbs_volume
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch
     use studio_single_patch, only: single_patch_revision, single_patch_mesh_revision, next_patch_revision, usable_undo_stamp, &
         studio_native_patch, publish_native_patches, single_patch_undo_stamp, undo_single_patch, studio_patch_catalog, &
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project
     use studio_presentation_text, only: integer_text
-    use studio_forcad, only: joined_cells_match
+    use studio_forcad, only: joined_cells_match,native_patch_kind
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_multipatch_stream, only: save_group_history,load_group_history
@@ -38,9 +40,15 @@ module studio_multipatch_collection
         type(multipatch_edit), allocatable, private :: history(:)
     end type multipatch_collection
 
+    public :: append_staged_groups
+    public :: extend_assembly_face,publish_assembly_extension,attach_multipatch_revision,split_assembly_member
     public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch
     public :: multipatch_undo_stamp, undo_multipatch, multipatch_contains
-    public :: restore_multipatch_definitions, publish_multipatch_volume, move_multipatch_collection
+    public :: publish_multipatch_volume
+    interface publish_multipatch_volume
+        module procedure publish_constructed_assembly
+    end interface
+    public :: restore_multipatch_definitions, publish_constructed_assembly, move_multipatch_collection
     public :: redo_multipatch,release_multipatch_replay,clear_multipatch_history,multipatch_construction_stamp
     public :: append_multipatch_definitions,truncate_multipatches
     public :: erase_multipatch_definitions,insert_multipatch_definitions
@@ -51,7 +59,7 @@ contains
         integer, intent(in) :: id,kind,targets(:)
         type(studio_native_patch), intent(inout) :: candidates(:)
         character(*), intent(in) :: operation
-        type(studio_patch_catalog), intent(inout), target :: catalog
+        type(studio_patch_catalog), intent(inout) :: catalog
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
         logical, intent(in), optional :: preserve_mesh
@@ -218,7 +226,7 @@ contains
         call store_entry(collection,id,entry,edit,error,catalog,meshes)
     end subroutine save_multipatch
 
-    subroutine publish_multipatch_volume(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog)
+    subroutine publish_constructed_assembly(collection,name,patches,names,joins,id,error,mesh_samples,mesh,catalog)
         type(multipatch_collection), intent(inout) :: collection
         character(*), intent(in) :: name,names(:)
         type(studio_native_patch), intent(in) :: patches(:)
@@ -243,7 +251,24 @@ contains
         end do
 
         ! Validate the complete native group before publishing any catalog rows.
-        entry%definition%kind=3
+        if(size(patches)<2.or.size(names)/=size(patches))then
+            error='An assembly requires at least two named patches.'
+            return
+        end if
+        if(any([(.not.allocated(patches(i)%geometry),i=1,size(patches))]))then
+            error='A construction patch is unavailable.'
+            return
+        end if
+        kind=native_patch_kind(patches(1)%geometry)
+        if(any([(native_patch_kind(patches(i)%geometry)/=kind,i=2,size(patches))]))then
+            error='Assembly members must have the same dimension.'
+            return
+        end if
+        if(present(mesh_samples).and.kind/=3)then
+            error='A stitched hex mesh requires volume patches.'
+            return
+        end if
+        entry%definition%kind=kind
         entry%definition%name=trim(name)
         entry%definition%members=[(i,i=1,size(patches))]
         entry%definition%joins=joins
@@ -279,7 +304,258 @@ contains
             mesh%parts%revision=[(single_patch_mesh_revision(kind,i,catalog=catalog),i=first,last)]
             mesh%construction_stamp=multipatch_undo_stamp(collection,catalog)
         end if
-    end subroutine publish_multipatch_volume
+    end subroutine publish_constructed_assembly
+
+    subroutine split_assembly_member(collection,group,source,axis,value,created,error,catalog,meshes,children)
+        use forcad, only: nurbs_multipatch_curve,nurbs_multipatch_surface,nurbs_curve,nurbs_surface
+        use studio_single_patch, only: single_patch_name,studio_patch_resolution
+        type(multipatch_collection),intent(inout) :: collection
+        integer,intent(in) :: group,source,axis
+        real(rk),intent(in) :: value
+        integer,intent(out) :: created
+        character(:),allocatable,intent(out) :: error
+        type(studio_patch_catalog),intent(inout) :: catalog
+        type(studio_mesh_t),intent(inout),optional :: meshes(:)
+        integer,allocatable,intent(out) :: children(:,:)
+        class(*),allocatable :: native
+        type(multipatch_draft) :: definition
+        type(multipatch_connection) :: c
+        type(history_blob) :: previous
+        type(studio_native_patch),allocatable :: pieces(:)
+        integer,allocatable :: upper(:),ids(:),resolution(:,:)
+        character(:),allocatable :: names(:),label
+        integer :: member,n,added,njoin,i,j,part,id,other,maxlen,kind,last
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: surface
+        type(nurbs_volume) :: volume
+
+        created=0
+        error='Choose a member of a valid assembly.'
+        if(group<1.or.group>count_multipatches(collection))return
+        call refresh_multipatch(collection,group,.false.,catalog)
+        associate(entry=>collection%groups(group))
+            if(.not.entry%validation%valid.or..not.allocated(entry%native))return
+            definition=entry%definition
+            member=findloc(definition%members,source,dim=1)
+            if(member==0)return
+            error='ForCAD could not split the assembly. Check the parameter, propagated cut, wrapping and interface continuity.'
+            select type(original=>entry%native)
+            type is(nurbs_multipatch_curve)
+                allocate(nurbs_multipatch_curve::native)
+                select type(native)
+                type is(nurbs_multipatch_curve)
+                    call original%split_member_copy(member,axis,value,native,upper)
+                    if(.not.native%err%ok)return
+                    njoin=native%get_nconnection()
+                end select
+            type is(nurbs_multipatch_surface)
+                allocate(nurbs_multipatch_surface::native)
+                select type(native)
+                type is(nurbs_multipatch_surface)
+                    call original%split_member_copy(member,axis,value,native,upper)
+                    if(.not.native%err%ok)return
+                    njoin=native%get_nconnection()
+                end select
+            type is(nurbs_multipatch_volume)
+                allocate(nurbs_multipatch_volume::native)
+                select type(native)
+                type is(nurbs_multipatch_volume)
+                    call original%split_member_copy(member,axis,value,native,upper)
+                    if(.not.native%err%ok)return
+                    njoin=native%get_nconnection()
+                end select
+            class default
+                return
+            end select
+        end associate
+        n=size(upper)
+        added=count(upper>0)
+        kind=definition%kind
+        allocate(ids(2*added),resolution(3,2*added),pieces(2*added),children(2,added))
+        maxlen=1
+        do i=1,n
+            if(upper(i)==0)cycle
+            id=definition%members(i)
+            do other=1,count_multipatches(collection)
+                if(other==group)cycle
+                if(multipatch_contains(collection,other,kind,id))then
+                    error='A patch affected by this split belongs to another assembly. Resolve the shared membership first.'
+                    return
+                end if
+            end do
+            label=single_patch_name(kind,id,catalog)
+            maxlen=max(maxlen,len(label)+len(' · Upper'))
+        end do
+        allocate(character(maxlen)::names(2*added))
+        do i=1,n
+            if(upper(i)==0)cycle
+            j=upper(i)-n
+            id=definition%members(i)
+            children(:,j)=[id,catalog%patch_count(kind)+j]
+            ids(j)=id
+            ids(added+j)=0
+            names(j)=single_patch_name(kind,id,catalog)
+            names(added+j)=trim(names(j))//' · Upper'
+            resolution(:,j)=studio_patch_resolution(kind,id,catalog)
+            resolution(:,added+j)=resolution(:,j)
+            do part=0,1
+                id=merge(i,upper(i),part==0)
+                select type(native)
+                type is(nurbs_multipatch_curve)
+                    curve=native%get_patch(id)
+                    allocate(pieces(j+added*part)%geometry,source=curve)
+                type is(nurbs_multipatch_surface)
+                    surface=native%get_patch(id)
+                    allocate(pieces(j+added*part)%geometry,source=surface)
+                type is(nurbs_multipatch_volume)
+                    volume=native%get_patch(id)
+                    allocate(pieces(j+added*part)%geometry,source=volume)
+                end select
+            end do
+        end do
+        definition%members=[definition%members,children(2,:)]
+        if(allocated(definition%joins))deallocate(definition%joins)
+        allocate(definition%joins(njoin))
+        do i=1,njoin
+            select type(native)
+            type is(nurbs_multipatch_curve)
+                c=native%get_connection(i)
+            type is(nurbs_multipatch_surface)
+                c=native%get_connection(i)
+            type is(nurbs_multipatch_volume)
+                c=native%get_connection(i)
+            end select
+            associate(join=>definition%joins(i))
+                join%patch_a=definition%members(c%get_patch_a())
+                join%patch_b=definition%members(c%get_patch_b())
+                join%side_a=c%get_side_a()
+                join%side_b=c%get_side_b()
+                join%continuity=c%get_continuity()
+                join%reverse=c%is_reversed()
+                join%swap=c%is_swapped()
+                join%flip=c%is_flipped([1,2])
+                join%geometric=c%is_geometric()
+                if(join%geometric)join%reparameterization=c%get_reparameterization()
+            end associate
+        end do
+        deallocate(native)
+        error='Could not save the assembly topology for Undo.'
+        if(.not.save_group_history([collection%groups(group)%definition],previous,patch_history_project(catalog)))return
+        call publish_native_patches(pieces,names,kind,last,error,resolutions=resolution,operation='split assembly',catalog=catalog,replace_ids=ids)
+        if(len(error)>0)then
+            call release_history_blob(previous)
+            return
+        end if
+        call attach_multipatch_revision(collection,group,definition,single_patch_undo_stamp(catalog=catalog),previous,catalog,meshes)
+        created=children(2,upper(member)-n)
+    end subroutine split_assembly_member
+
+    subroutine extend_assembly_face(collection,group,source,side,vector,name,created,error,catalog,meshes,preview,preview_join)
+        type(multipatch_collection),intent(inout) :: collection
+        integer,intent(in) :: group,source,side
+        real(rk),intent(in) :: vector(3)
+        character(*),intent(in) :: name
+        integer,intent(out) :: created
+        character(:),allocatable,intent(out) :: error
+        type(studio_patch_catalog),intent(inout) :: catalog
+        type(studio_mesh_t),intent(inout),optional :: meshes(:)
+        type(studio_native_patch),intent(out),optional :: preview
+        type(multipatch_join),intent(out),optional :: preview_join
+        type(debug) :: diagnostic
+        type(nurbs_volume) :: addition
+        type(multipatch_connection) :: connection
+        type(multipatch_join) :: join
+        type(studio_native_patch) :: patches(1)
+        integer :: member
+
+        created=0
+        error='Choose an exterior face of a volume in the target assembly.'
+        if(len_trim(name)==0.or..not.multipatch_contains(collection,group,3,source))return
+        call refresh_multipatch(collection,group,.false.,catalog)
+        associate(entry=>collection%groups(group))
+            if(.not.entry%validation%valid.or..not.allocated(entry%native))return
+            select type(native=>entry%native)
+            type is(nurbs_multipatch_volume)
+                member=findloc(entry%definition%members,source,dim=1)
+                call native%prepare_face_extension(member,side,vector,addition,connection,diagnostic)
+            class default
+                return
+            end select
+        end associate
+        error='ForCAD could not extend this face. Choose an unconnected exterior face and a displacement pointing out of the volume.'
+        if(.not.diagnostic%ok)return
+        allocate(patches(1)%geometry,source=addition)
+        join%patch_a=source
+        join%side_a=connection%get_side_a()
+        join%side_b=connection%get_side_b()
+        join%continuity=connection%get_continuity()
+        join%reverse=connection%is_reversed()
+        join%swap=connection%is_swapped()
+        join%flip=connection%is_flipped([1,2])
+        if(present(preview))then
+            call move_alloc(patches(1)%geometry,preview%geometry)
+            if(present(preview_join))preview_join=join
+            error=''
+            return
+        end if
+        call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,error,catalog,meshes)
+    end subroutine extend_assembly_face
+
+    subroutine publish_assembly_extension(collection,group,patches,names,new_join,created,error,catalog,meshes)
+        type(multipatch_collection),intent(inout) :: collection
+        integer,intent(in) :: group
+        type(studio_native_patch),intent(in) :: patches(:)
+        character(*),intent(in) :: names(:)
+        type(multipatch_join),intent(in) :: new_join
+        integer,intent(out) :: created
+        character(:),allocatable,intent(out) :: error
+        type(studio_patch_catalog),intent(inout) :: catalog
+        type(studio_mesh_t),optional,intent(inout) :: meshes(:)
+        type(multipatch_draft) :: definition
+        type(multipatch_join) :: join
+        type(history_blob) :: previous
+        integer :: kind,id
+        created=0
+        error='The target assembly or its source face is no longer available.'
+        if(.not.multipatch_contains(collection,group,3,new_join%patch_a))return
+        if(size(patches)/=1.or.size(names)/=1)return
+        definition=collection%groups(group)%definition
+        join=new_join
+        error='Could not record the multipatch changes on disk.'
+        if(.not.save_group_history([definition],previous,patch_history_project(catalog)))return
+        call publish_native_patches(patches,names,kind,id,error,operation='extend multipatch face',catalog=catalog)
+        if(len(error)>0)then
+            call release_history_blob(previous)
+            return
+        end if
+        join%patch_b=id
+        definition%members=[definition%members,id]
+        if(.not.allocated(definition%joins))allocate(definition%joins(0))
+        definition%joins=[definition%joins,join]
+        call attach_multipatch_revision(collection,group,definition,single_patch_undo_stamp(catalog=catalog),previous,catalog,meshes)
+        created=id
+    end subroutine publish_assembly_extension
+
+    subroutine attach_multipatch_revision(collection,id,definition,batch_stamp,previous,catalog,meshes)
+        type(multipatch_collection),intent(inout) :: collection
+        integer,intent(in) :: id
+        type(multipatch_draft),intent(in) :: definition
+        integer(int64),intent(in) :: batch_stamp
+        type(history_blob),intent(in) :: previous
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(studio_mesh_t),intent(inout),optional :: meshes(:)
+        type(multipatch_entry) :: entry
+        type(multipatch_edit) :: edit
+        entry%definition=definition
+        call update_entry(entry,.true.,catalog)
+        edit%previous=previous
+        edit%batch_stamp=batch_stamp
+        edit%action=revised
+        edit%index=id
+        edit%stamp=next_patch_revision()
+        call replace_group(entry,collection%groups(id),meshes)
+        call remember(collection,edit)
+    end subroutine attach_multipatch_revision
 
     subroutine store_entry(collection,id,entry,edit,error,catalog,meshes)
         type(multipatch_collection), intent(inout) :: collection
@@ -384,7 +660,6 @@ contains
             end if
             if(size(definitions)/=1)return
             restored%definition=definitions(1)
-            call update_entry(restored,.true.,catalog)
         end if
         if(present(replay).and.edit%action/=removed)then
             if(.not.save_group_history([collection%groups(id)%definition],displaced,patch_history_project(catalog)))then
@@ -393,25 +668,28 @@ contains
             end if
         end if
 
+        if(edit%batch_stamp>0)then
+            if(single_patch_undo_stamp(catalog=catalog)/=edit%batch_stamp)then
+                message='Undo the later geometry edit first.'
+                call release_history_blob(displaced)
+                return
+            end if
+            if(present(replay))then
+                call undo_single_patch(kind,error,catalog=catalog,replay=replay%patches)
+            else
+                call undo_single_patch(kind,error,catalog=catalog)
+            end if
+            if(len(error)>0.or.kind==0)then
+                message=error
+                call release_history_blob(displaced)
+                return
+            end if
+        end if
+        if(edit%action/=created)call update_entry(restored,.true.,catalog)
         select case(edit%action)
         case(created)
             message='Multipatch creation undone'
             if(edit%batch_stamp>0)then
-                if(single_patch_undo_stamp(catalog=catalog)/=edit%batch_stamp)then
-                    message='Undo the later geometry edit first.'
-                    call release_history_blob(displaced)
-                    return
-                end if
-                if(present(replay))then
-                    call undo_single_patch(kind,error,catalog=catalog,replay=replay%patches)
-                else
-                    call undo_single_patch(kind,error,catalog=catalog)
-                end if
-                if(len(error)>0.or.kind==0)then
-                    message=error
-                    call release_history_blob(displaced)
-                    return
-                end if
                 message='Multipatch construction undone'
                 if(present(creation_stamp))creation_stamp=edit%stamp
             end if
@@ -544,6 +822,25 @@ contains
         call move_alloc(source%native,destination%native)
         call move_alloc(source%revisions,destination%revisions)
     end subroutine move_group
+
+    subroutine append_staged_groups(collection,staged)
+        type(multipatch_collection),intent(inout) :: collection,staged
+        type(multipatch_entry),allocatable :: resized(:)
+        integer :: i,n
+        n=count_multipatches(collection)
+        if(n==0)then
+            call move_alloc(staged%groups,collection%groups)
+            return
+        end if
+        allocate(resized(n+size(staged%groups)))
+        do i=1,n
+            call move_group(collection%groups(i),resized(i))
+        end do
+        do i=1,size(staged%groups)
+            call move_group(staged%groups(i),resized(n+i))
+        end do
+        call move_alloc(resized,collection%groups)
+    end subroutine
 
     subroutine insert_group(collection,id,entry,meshes)
         type(studio_mesh_t), intent(inout), optional :: meshes(:)

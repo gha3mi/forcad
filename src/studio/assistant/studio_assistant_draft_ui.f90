@@ -56,7 +56,7 @@ contains
             if(len(folder)>0)then
                 path=folder//'/Viewport.png'
                 if(inspect_path(folder,copy_directory).and.save_viewport_image(state%workspace,path,max_dimension=1440))then
-                    if(restrict_file(path//c_null_char)==0)then
+                    if(restrict_file(path)==0)then
                         call read_studio_attachment(path,candidate,error)
                         if(allocated(candidate%name))then
                             candidate%project_copy=folder

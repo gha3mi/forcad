@@ -4,7 +4,7 @@ module forcad_test_studio_widgets
     use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer
     use studio_viewport_camera, only: settle_camera_frame
     use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
-    use, intrinsic :: iso_c_binding, only: c_null_char, c_double
+    use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: QApplication, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
         QTimer_singleShot, QApplication_activeModalWidget
     use studio_assistant_system, only: set_process_environment
@@ -24,6 +24,7 @@ module forcad_test_studio_widgets
     use studio_viewport_depth, only: viewport_depth_t
     implicit none
     private
+    integer :: finding_mesh=0,finding_cell=0
     logical :: wired(size(studio_samples))
     public :: run_studio_widgets_tests
 
@@ -35,7 +36,7 @@ contains
         integer, intent(inout) :: ti
 
         type(QApplication) :: app
-        type(studio_t) :: studio
+        type(studio_t), target :: studio
         type(qt_string), target :: dialog_text
         integer, target :: notifications
         type(QLineEdit) :: field
@@ -45,7 +46,7 @@ contains
         integer :: i, status
         logical :: present_tiles, thumbnails, captions
 
-        status = set_process_environment('QT_QPA_PLATFORM'//c_null_char,'offscreen'//c_null_char)
+        status = set_process_environment('QT_QPA_PLATFORM','offscreen')
         if (status /= 0) error stop 'Cannot initialize the offscreen Qt test platform'
         app = QApplication()
         studio%pages = QStackedWidget()
@@ -78,6 +79,9 @@ contains
             res=all(wired), expected=.true.)
         ti = ti + 1
 
+        call check_face_extrusion_dialog(ut,ti,studio%home_page,output_dir)
+        call check_section_directions(ut,ti,studio%home_page,output_dir)
+
         field = QLineEdit()
         notifications = 0
         call connect_notification(field%textChanged, count_changes, notifications)
@@ -105,6 +109,7 @@ contains
         call ut%test(ti)%check(name="Measurements displays the numeric volume and unit", group="studio_widgets", &
             res=dialog_text%s=='24 mm³', expected=.true.)
         ti = ti + 1
+        call check_quality_finding(ut,ti)
         call check_edge_preferences(ut, ti, output_dir//'edge-settings.ini')
         call check_viewport_pixels(ut, ti)
         call check_edge_bands(ut, ti)
@@ -114,6 +119,44 @@ contains
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_quality_finding(ut,ti)
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QPushButton
+        use studio_assistant_transcript, only: assistant_transcript_t
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(assistant_transcript_t),target :: chat
+        type(QScrollArea) :: view
+        type(QScrollBar) :: bar
+        type(QTimer) :: timer
+        type(QPushButton) :: button
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: result
+        view=QScrollArea()
+        bar=view%verticalScrollBar()
+        timer=QTimer(view)
+        call chat%attach(view,bar,timer)
+        call chat%append_tool('Mesh quality','One finding')
+        json=QJsonDocument_fromJson('{"mesh_id":7,"finding_revision":"test","findings":[{"cell":17,"patch_id":2,"issue":"inverted"}]}')
+        result=json%object()
+        call chat%add_cell_findings(result,record_finding)
+        call view%findChild('studioMeshFinding17',button)
+        if(.not.button%isNull())call button%click()
+        call ut%test(ti)%check(name="Click mesh finding in conversation",group="studio_widgets",res=[finding_mesh,finding_cell],expected=[7,17])
+        ti=ti+1
+        call chat%release()
+        call view%delete()
+        call result%delete()
+        call json%delete()
+    end subroutine
+
+    subroutine record_finding(mesh,cell,revision)
+        integer,intent(in) :: mesh,cell
+        character(*),intent(in) :: revision
+        if(revision/='test')return
+        finding_mesh=mesh
+        finding_cell=cell
+    end subroutine
 
     subroutine check_edge_preferences(ut, ti, path)
         type(unit_tests), intent(inout) :: ut
@@ -317,7 +360,7 @@ contains
         type(QColor) :: a,b
         real(c_double) :: points(3,4)
         real(c_double), parameter :: ink(3)=[65,145,217]
-        integer(int8), parameter :: edges(2,4)=reshape([1,1,0,1,1,0,0,0],[2,4])
+        integer(int8), parameter :: edges(2,4)=reshape([integer(int8) :: 1,1,0,1,1,0,0,0],[2,4])
         integer :: step,pass,y,x,height,node
         logical :: equal, painted
 
@@ -384,6 +427,160 @@ contains
             data = data + 1
         end select
     end subroutine count_changes
+
+    subroutine check_face_extrusion_dialog(ut,ti,parent,directory)
+        use studio_document,only: studio_document_t,set_document_project_directory
+        use studio_project_file,only: reset_project_document
+        use studio_construction,only: construct_studio_primitive
+        use studio_construction_draft,only: construction_draft
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        use studio_construction_dialog,only: create_studio_construction
+        use studio_forcad,only: box_shape,extrude_operation,rk
+        use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,pick_face
+        use studio_single_patch,only: single_patch_count
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(QWidget),intent(in) :: parent
+        character(*),intent(in) :: directory
+        type(studio_document_t),target :: project
+        type(selection_set_t) :: selection
+        character(:),allocatable :: error
+        type(qt_string),target :: picked
+        type(construction_draft),allocatable :: draft
+        integer(int64) :: before
+        logical :: ready
+        integer :: kind,id,original
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,directory)
+        call construct_studio_primitive(box_shape,'Picked box',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,2.0_rk,3.0_rk],kind,id,error,project%patches)
+        if(len(error)>0)error stop error
+        original=single_patch_count(3,project%patches)
+        call selection%change(selection_target_t(selection_patch,id,3,item=6,feature=pick_face),selection_replace)
+        picked%s=''
+        call QTimer_singleShot(0,apply_face_extrusion,picked)
+        kind=create_studio_construction(parent,extrude_operation,3,id,first_variant=3,document=project,selection=selection)
+        call ut%test(ti)%check(name='Extrude uses the picked volume face directly in the native dialog',group='studio_widgets', &
+            res=kind==3.and.index(picked%s,'Face 6')>0.and.single_patch_count(3,project%patches)==original+1,expected=.true.)
+        ti=ti+1
+
+        picked%s='preview'
+        before=document_undo_stamp(project)
+        call QTimer_singleShot(0,apply_face_extrusion,picked)
+        kind=create_studio_construction(parent,extrude_operation,3,id,first_variant=3,document=project,selection=selection,preview=draft)
+        ready=allocated(draft).and.kind==0.and.document_undo_stamp(project)==before
+        if(ready)ready=draft%ready.and.size(draft%patches)==1.and.size(draft%outlines)==1
+        call ut%test(ti)%check(name='Preview a selected face in the native dialog without committing',group='studio_widgets', &
+            res=ready,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine apply_face_extrusion(data)
+        use qt,only: QComboBox,QPushButton
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: source
+        type(QPushButton) :: apply
+        dialog=QApplication_activeModalWidget()
+        call dialog%findChild('studioConstructionSource',source)
+        call dialog%findChild('studioConstructionApply',apply)
+        select type(data)
+        type is(qt_string)
+            if(data%s=='preview')call dialog%findChild('studioConstructionPreview',apply)
+            if(.not.source%isNull())data%s=source%currentText()
+        end select
+        if(.not.apply%isNull())call apply%click()
+        if(dialog%isVisible())call dialog%close()
+    end subroutine
+
+    subroutine check_section_directions(ut,ti,parent,directory)
+        use studio_document,only: studio_document_t,set_document_project_directory
+        use studio_project_file,only: reset_project_document
+        use studio_construction,only: construct_studio_primitive
+        use studio_construction_dialog,only: create_studio_construction
+        use studio_forcad,only: line_shape,point_shape,revolve_operation,loft_operation,evaluate_patch,rk
+        use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,selection_add
+        use studio_single_patch,only: single_patch_count,copy_single_patch_geometry
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(QWidget),intent(in) :: parent
+        character(*),intent(in) :: directory
+        type(studio_document_t),target :: project
+        type(selection_set_t) :: selection
+        type(qt_string),target :: choice
+        character(:),allocatable :: error
+        class(*),allocatable :: result
+        real(rk),allocatable :: xyz(:)
+        real(rk),parameter :: origin(3)=0.0_rk
+        integer :: kind,source,other,id
+        logical :: ready
+
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,directory)
+        call construct_studio_primitive(line_shape,'First section',[0.0_rk,1.0_rk,0.0_rk],[1.0_rk,1.0_rk,0.0_rk],kind,source,error,project%patches)
+        if(len(error)>0)error stop error
+        call selection%change(selection_target_t(selection_patch,source,1),selection_replace)
+        call construct_studio_primitive(point_shape,'Axis start',origin,origin,kind,id,error,project%patches)
+        if(len(error)>0)error stop error
+        call selection%change(selection_target_t(selection_patch,id,1),selection_add)
+        call construct_studio_primitive(point_shape,'Axis end',[1.0_rk,0.0_rk,0.0_rk],origin,kind,id,error,project%patches)
+        if(len(error)>0)error stop error
+        call selection%change(selection_target_t(selection_patch,id,1),selection_add)
+        choice%s='axis'
+        call QTimer_singleShot(0,apply_section_direction,choice)
+        kind=create_studio_construction(parent,revolve_operation,1,id,first_variant=3,document=project,selection=selection)
+        ready=kind==2.and.index(choice%s,'Two points')>0
+        if(ready)then
+            call copy_single_patch_geometry(2,single_patch_count(2,project%patches),result,project%patches)
+            xyz=evaluate_patch(result,[0.0_rk,1.0_rk,0.0_rk],[0,0,0])
+            ready=norm2(xyz-[0.0_rk,0.0_rk,1.0_rk])<1.0e-10_rk
+        end if
+        call ut%test(ti)%check(name='Revolve uses a two-point axis selected in the native dialog',group='studio_widgets',res=ready,expected=.true.)
+        ti=ti+1
+
+        call construct_studio_primitive(line_shape,'Second section',[1.0_rk,2.0_rk,0.0_rk],[0.0_rk,2.0_rk,0.0_rk],kind,other,error,project%patches)
+        if(len(error)>0)error stop error
+        call selection%change(selection_target_t(selection_patch,source,1),selection_replace)
+        call selection%change(selection_target_t(selection_patch,other,1),selection_add)
+        choice%s='loft'
+        call QTimer_singleShot(0,apply_section_direction,choice)
+        kind=create_studio_construction(parent,loft_operation,1,other,first_variant=3,document=project,selection=selection)
+        ready=kind==2.and.choice%s=='Reverse'
+        if(ready)then
+            call copy_single_patch_geometry(2,single_patch_count(2,project%patches),result,project%patches)
+            xyz=evaluate_patch(result,[0.0_rk,1.0_rk,0.0_rk],[0,0,0])
+            ready=norm2(xyz-[0.0_rk,2.0_rk,0.0_rk])<1.0e-10_rk
+        end if
+        call ut%test(ti)%check(name='Matched loft reverses the selected section in the native dialog',group='studio_widgets',res=ready,expected=.true.)
+        ti=ti+1
+    end subroutine check_section_directions
+
+    subroutine apply_section_direction(data)
+        use qt,only: QComboBox,QListWidget,QPushButton
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: options
+        type(QListWidget) :: sections
+        type(QPushButton) :: apply
+        dialog=QApplication_activeModalWidget()
+        select type(data)
+        type is(qt_string)
+            if(data%s=='axis')then
+                call dialog%findChild('studioConstructionAxisMode',options)
+            else
+                call dialog%findChild('studioConstructionSections',sections)
+                if(.not.sections%isNull())call sections%setCurrentRow(1)
+                call dialog%findChild('studioConstructionOrientation',options)
+            end if
+            if(.not.options%isNull())then
+                call options%setCurrentIndex(1)
+                data%s=options%currentText()
+                call dialog%findChild('studioConstructionApply',apply)
+                if(.not.apply%isNull())call apply%click()
+            end if
+        end select
+        if(dialog%isVisible())call dialog%close()
+    end subroutine apply_section_direction
 
     subroutine read_about(data)
         class(*), intent(inout), optional :: data

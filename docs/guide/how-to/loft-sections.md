@@ -7,7 +7,9 @@ Connect two circles of different radii to make a tapered surface. The order of t
 2. Choose **Create → From profiles → Loft** and select **Curve** as the **Input type**. Choose a circle in **Section** and click **Add**. Repeat for any circle missing from **Order**. Studio already lists the curve selected when you opened the dialog.
 3. Use **Move up** or **Move down** to put **Base** first and **Rim** second. Leave **Loft degree** at `0` (Automatic) and choose **Loft**.
 
-The new surface meets both circles. At half its height, the radius is 1.5 units. For other profiles, use sections with matching degrees, knot vectors, control counts and coordinate dimensions.
+The new surface meets both circles. At half its height, the radius is 1.5 units.
+
+Select a section in **Order** to adjust its **Section axes**. Reverse a curve or swap and reverse the U/V directions of a surface to control which corners correspond. **Match section degrees and knots** prepares copies of the input sections for lofting. Clear it to require the original degrees and knot vectors to match.
 
 <figure class="doc-figure" markdown="1">
 

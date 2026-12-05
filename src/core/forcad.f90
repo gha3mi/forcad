@@ -70,19 +70,21 @@ module forcad
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
-    use forcad_nurbs_construction, only: extrude, revolve, sweep, loft
-    use forcad_multipatch, only: multipatch_connection
+    use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    use forcad_multipatch, only: multipatch_connection, opposite_side
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
     use forcad_multipatch_surface, only: nurbs_multipatch_surface
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
+    use forcad_utils, only: axis_rotation,plane_reflection
     use forcad_utils, only: ndgrid, hexahedron_Xc, rotation, solve
 
     implicit none
 
     private
     public rk, nurbs_curve, nurbs_surface, nurbs_volume, nurbs_control_lattice
-    public extrude, revolve, sweep, loft
-    public multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
+    public extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    public opposite_side, multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
+    public axis_rotation,plane_reflection
     public ndgrid, hexahedron_Xc, rotation, solve
 
 end module forcad

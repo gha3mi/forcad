@@ -74,8 +74,7 @@ contains
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
         integer, intent(in), optional :: multipatch_id
-        type(studio_patch_catalog), intent(inout), target, optional :: catalog
-        type(studio_patch_catalog), pointer :: owner
+        type(studio_patch_catalog), intent(inout), optional :: catalog
         logical, intent(in), optional :: preserve_mesh
         type(patch_edit) :: edit,stored
         integer :: targets(2,size(variants)),i,variant
@@ -88,35 +87,45 @@ contains
             if(.not.can_sample_patch(candidates(i)))return
             targets(:,i)=[kind,variants(i)]
         end do
-        owner=>edit_catalog(catalog)
-        edit%kind=kind
-        edit%operation=operation
-        if(present(multipatch_id))edit%multipatch_id=multipatch_id
-        edit%previous_selection=owner%selection(kind)
-        call prepare_patch_set_undo(edit,owner,targets,stored,error)
-        if(len(error)>0)return
-        call append_patch_undo(owner,stored)
-        if(.not.allocated(owner%catalogs(kind)%entries))allocate(owner%catalogs(kind)%entries(builtin_samples))
-        keep_lattice=.false.
-        if(present(preserve_mesh))keep_lattice=preserve_mesh
-        do i=1,size(candidates)
-            variant=variants(i)
-            if(keep_lattice)then
-                mesh_revision=single_patch_mesh_revision(kind,variant,owner)
-                call advance_patch_revision(candidates(i),mesh_revision)
-            else
-                call advance_patch_revision(candidates(i))
-            end if
-            call move_patch_entry(candidates(i),owner%catalogs(kind)%entries(variant))
-        end do
-        changed=.true.
-        error=''
+        if(present(catalog))then
+            call commit(catalog)
+        else
+            call commit(default_catalog)
+        end if
+
+    contains
+
+        subroutine commit(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            edit%kind=kind
+            edit%operation=operation
+            if(present(multipatch_id))edit%multipatch_id=multipatch_id
+            edit%previous_selection=owner%selection(kind)
+            call prepare_patch_set_undo(edit,owner,targets,stored,error)
+            if(len(error)>0)return
+            call append_patch_undo(owner,stored)
+            if(.not.allocated(owner%catalogs(kind)%entries))allocate(owner%catalogs(kind)%entries(builtin_samples))
+            keep_lattice=.false.
+            if(present(preserve_mesh))keep_lattice=preserve_mesh
+            do i=1,size(candidates)
+                variant=variants(i)
+                if(keep_lattice)then
+                    mesh_revision=single_patch_mesh_revision(kind,variant,owner)
+                    call advance_patch_revision(candidates(i),mesh_revision)
+                else
+                    call advance_patch_revision(candidates(i))
+                end if
+                call move_patch_entry(candidates(i),owner%catalogs(kind)%entries(variant))
+            end do
+            changed=.true.
+            error=''
+        end subroutine commit
     end subroutine publish_patch_set_edit
 
     module procedure commit_scene_transforms
         ! Rows identify each distinct catalog entry as (kind, variant).
         type(patch_entry), allocatable :: candidates(:)
-        type(studio_patch_catalog), pointer :: owner
         type(patch_edit) :: edit
         type(patch_edit), allocatable :: stored(:)
         logical, allocatable :: seen(:,:)
@@ -207,18 +216,29 @@ contains
             return
         end if
 
-        owner=>edit_catalog(catalog)
-        do j=1,size(stored)
-            if(active(j))call append_patch_undo(owner,stored(j))
-        end do
-        do i=1,total
-            kind=targets(1,i)
-            variant=targets(2,i)
-            if(.not.allocated(owner%catalogs(kind)%entries))allocate(owner%catalogs(kind)%entries(builtin_samples))
-            call move_patch_entry(candidates(i),owner%catalogs(kind)%entries(variant))
-        end do
-        changed=.true.
-        error=''
+        if(present(catalog))then
+            call commit(catalog)
+        else
+            call commit(default_catalog)
+        end if
+
+    contains
+
+        subroutine commit(owner)
+            type(studio_patch_catalog), intent(inout) :: owner
+
+            do j=1,size(stored)
+                if(active(j))call append_patch_undo(owner,stored(j))
+            end do
+            do i=1,total
+                kind=targets(1,i)
+                variant=targets(2,i)
+                if(.not.allocated(owner%catalogs(kind)%entries))allocate(owner%catalogs(kind)%entries(builtin_samples))
+                call move_patch_entry(candidates(i),owner%catalogs(kind)%entries(variant))
+            end do
+            changed=.true.
+            error=''
+        end subroutine commit
     end procedure commit_scene_transforms
 
 end submodule studio_single_patch_transforms

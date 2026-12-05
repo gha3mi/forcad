@@ -1,6 +1,6 @@
 module forcad_test_nurbs_construction
 
-    use forcad_nurbs_construction, only: extrude, revolve, sweep, loft
+    use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -4072,6 +4072,114 @@ contains
     end subroutine forcad_nurbs_construction_0064
 
 
+    subroutine check_general_construction(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: line,upper,path,profile,fillet,chamfer,bad
+        type(nurbs_surface) :: face,ruled,follow
+        type(nurbs_surface),target :: top
+        type(nurbs_volume) :: solid
+        real(rk),parameter :: tol=500.0_rk*epsilon(1.0_rk)
+        real(rk),parameter :: k(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+        real(rk),parameter :: x(2,3)=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3])
+        real(rk),parameter :: right_angle(3,2)=reshape([0.0_rk,2.0_rk,2.0_rk,0.0_rk,0.0_rk,2.0_rk],[3,2])
+        real(rk) :: expected(3),t,phi
+        real(rk),allocatable :: point(:)
+        integer :: i
+        logical :: ok
+
+        call line%set(k,x,degree=1)
+        upper=line%reverse()
+        call upper%translate_Xc([0.0_rk,1.0_rk,0.0_rk])
+        call upper%elevate_degree(1)
+        call upper%insert_knots([0.375_rk],[1])
+        upper=upper%reparameterize(-1.0_rk,3.0_rk)
+        ruled=loft_matched([line,upper],axes=[1,-1])
+        ok=ruled%err%ok.and.line%get_nc()==2
+        if(ok)ok=norm2(ruled%cmp_Xg([0.2_rk,1.0_rk])-[0.2_rk,1.0_rk,0.0_rk])<tol
+        call ut%test(ti)%check(name='matched curve sections',res=ok,expected=.true., &
+            msg='Section orientation, domain, degree or knot matching changed a loft boundary.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        face=extrude(line,[0.0_rk,1.0_rk,0.0_rk])
+        top=face%reparameterize([-2,1])
+        call top%translate_Xc([0.0_rk,0.0_rk,1.0_rk])
+        call top%elevate_degree(2,1)
+        call top%insert_knots(1,[0.6_rk],[1])
+        solid=loft_matched([face,top],axes=reshape([1,2,2,-1],[2,2]))
+        ok=solid%err%ok
+        if(ok)ok=norm2(solid%cmp_Xg([0.2_rk,0.7_rk,0.5_rk])-[0.2_rk,0.7_rk,0.5_rk])<tol
+        call ut%test(ti)%check(name='matched surface sections',res=ok,expected=.true., &
+            msg='Signed section axis correspondence failed in a volume loft.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call path%set(Xc=reshape([2.0_rk,2.0_rk,0.0_rk,0.0_rk,2.0_rk,2.0_rk],[3,2]), &
+            Wc=[1.0_rk,sqrt(0.5_rk),1.0_rk])
+        call line%set(k,reshape([2.0_rk,3.0_rk,0.0_rk,0.0_rk],[2,2]),degree=1)
+        follow=sweep_follow(line,path,0.002_rk)
+        ok=follow%err%ok
+        if(ok)then
+            do i=0,30
+                t=real(i,rk)/30.0_rk
+                point=path%cmp_Xg(t)
+                expected=[1.5_rk*point,0.0_rk]
+                ok=ok.and.norm2(follow%cmp_Xg([1.0_rk,t])-expected)<=0.002_rk+tol
+            end do
+        end if
+        call ut%test(ti)%check(name='curved following sweep',res=ok,expected=.true., &
+            msg='Swept radial section missed its known circular trajectory.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        face=extrude(line,[0.0_rk,0.0_rk,1.0_rk])
+        solid=sweep_follow(face,path,0.004_rk)
+        ok=solid%err%ok
+        if(ok)ok=norm2(solid%cmp_Xg([1.0_rk,1.0_rk,1.0_rk])-[0.0_rk,3.0_rk,1.0_rk])<tol
+        call ut%test(ti)%check(name='follow-path volume',res=ok,expected=.true., &
+            msg='Swept surface end face lost its position or orientation.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call profile%set([0.0_rk,0.0_rk,0.25_rk,1.0_rk,1.0_rk],right_angle,[1.0_rk,3.0_rk,2.0_rk],degree=1)
+        fillet=fillet_corner(profile,2,1.0_rk)
+        chamfer=chamfer_corner(profile,2,0.5_rk)
+        ok=fillet%err%ok.and.chamfer%err%ok
+        if(ok)then
+            point=fillet%cmp_Xg(0.5_rk)
+            phi=acos(-1.0_rk)/4.0_rk
+            ok=norm2(point-[1.0_rk+cos(phi),1.0_rk-sin(phi)])<tol
+            ok=ok.and.norm2(chamfer%cmp_Xg(0.5_rk)-[1.75_rk,0.25_rk])<tol
+        end if
+        call ut%test(ti)%check(name='planar profile corners',res=ok,expected=.true., &
+            msg='Fillet arc radius or chamfer offsets are incorrect.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        bad=fillet_corner(profile,2,3.0_rk)
+        ok=.not.bad%err%ok.and.profile%get_nc()==3
+        follow=sweep_follow(line,path,0.001_rk,reference=[0.0_rk,1.0_rk,0.0_rk])
+        ok=ok.and..not.follow%err%ok
+        call ut%test(ti)%check(name='invalid construction geometry',res=ok,expected=.true., &
+            msg='An oversized fillet or singular sweep reference was accepted.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        follow=sweep_follow(line,profile,0.002_rk)
+        ok=.not.follow%err%ok
+        call path%set_circle([0.0_rk,0.0_rk,0.0_rk],2.0_rk)
+        follow=sweep_follow(line,path,0.002_rk)
+        ok=ok.and.follow%err%ok
+        if(ok)ok=norm2(follow%cmp_Xg([1.0_rk,0.0_rk])-follow%cmp_Xg([1.0_rk,1.0_rk]))<tol
+        call ut%test(ti)%check(name='following sweep path joins',res=ok,expected=.true., &
+            msg='A corner path was accepted or a smooth closed circular sweep developed a seam gap.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call line%set(k,x,degree=1,wrap_parameters=.true.)
+        upper=line
+        call upper%insert_knots([0.5_rk],[1])
+        ruled=loft([line,upper])
+        ok=.not.ruled%err%ok
+        call ut%test(ti)%check(name='strict wrapped loft validation',res=ok,expected=.true., &
+            msg='Wrapped loft sections with different control counts must fail safely.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
     subroutine run_nurbs_construction_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -4140,6 +4248,7 @@ contains
         call forcad_nurbs_construction_0062(ut, ti)
         call forcad_nurbs_construction_0063(ut, ti)
         call forcad_nurbs_construction_0064(ut, ti)
+        call check_general_construction(ut,ti)
 
     end subroutine run_nurbs_construction_tests
 

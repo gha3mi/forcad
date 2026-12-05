@@ -6,8 +6,11 @@ module studio_ribbon
         Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon, &
         Qt_ToolButtonTextUnderIcon
     use studio_state, only: studio_t
+    use studio_commands, only: fill_surface_command,fill_volume_command,fillet_command,chamfer_command
+    use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
     use studio_theme, only: studio_tooltip,studio_ribbon_fill,build_opaque_panel
     use studio_workspace_widgets, only: studio_ribbon_controls
+    use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
         icon_measure,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
         icon_free_form_deformation,icon_bounding_vertex,icon_bounding_edge,viewport_style_icons, &
@@ -189,6 +192,7 @@ contains
             type(QTabWidget),intent(inout)::tabs
             type(QHBoxLayout)::groups,row
             type(QWidget)::group
+            type(QVBoxLayout)::column
             type(QAction)::copy_action
 
             call ribbon_page(tabs,'Create',30,groups)
@@ -208,6 +212,14 @@ contains
             call ribbon_command(row,group,'Revolve…','',revolve_command,78,'Revolve','studioRevolveButton',controls%profile_actions(2))
             call ribbon_command(row,group,'Sweep…','',sweep_command,79,'Sweep','studioSweepButton',controls%profile_actions(3))
             call ribbon_command(row,group,'Loft…','',loft_command,80,'Loft','studioLoftButton',controls%profile_actions(4))
+            call ribbon_group(groups,'Boundary fill',group,row)
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Fill from four curves…','',fill_surface_command,24,'Surface','studioFillSurface',column=column)
+            call ribbon_command(row,group,'Fill from six faces…','',fill_volume_command,8,'Volume','studioFillVolume',column=column)
+            call ribbon_group(groups,'Profile corners',group,row)
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Fillet a polyline corner…','',fillet_command,icon_fillet,'Fillet','studioFillet',column=column)
+            call ribbon_command(row,group,'Chamfer a polyline corner…','',chamfer_command,icon_chamfer,'Chamfer','studioChamfer',column=column)
             call ribbon_group(groups,'Reuse',group,row)
             call ribbon_command(row,group,'Copy a starting patch…','',add_patch_command,11,'Copy patch','studioCopyPatchButton',copy_action)
             call copy_action%setObjectName('studioCopyFromPatchAction')
@@ -263,6 +275,11 @@ contains
             call ribbon_command(row,group,'Exact transform…','Ctrl+T',transform_command,38,'Exact transform…','studioNumericTransformButton')
             call ribbon_command(row,group,'Free-form deformation','',deform_command,icon_free_form_deformation, &
                 'Deform','studioDeformButton',controls%deform)
+            call ribbon_group(groups,'Copies',group,row)
+            call ribbon_command(row,group,'Mirror about a plane…','',mirror_command,icon_mirror,'Mirror','studioMirrorButton',controls%pattern_tools(1))
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Linear pattern…','',linear_pattern_command,icon_linear_pattern,'Linear','studioLinearPatternButton',controls%pattern_tools(2),column=column)
+            call ribbon_command(row,group,'Circular pattern…','',circular_pattern_command,icon_circular_pattern,'Circular','studioCircularPatternButton',controls%pattern_tools(3),column=column)
             call ribbon_group(groups,'Objects',group,row)
             call ribbon_command(row,group,'Duplicate patch','',project_duplicate_command,11,'Duplicate', &
                 'studioModelDuplicateButton',s%widgets%project_duplicate_action)

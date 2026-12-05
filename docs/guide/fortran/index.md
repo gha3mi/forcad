@@ -7,6 +7,8 @@ ordered_subpage: extrude-a-surface.md
 ordered_subpage: revolve-a-profile.md
 ordered_subpage: sweep-a-profile.md
 ordered_subpage: loft-sections.md
+ordered_subpage: fill-from-boundaries.md
+ordered_subpage: round-a-profile-corner.md
 ordered_subpage: fit-a-curve.md
 ordered_subpage: fit-a-surface.md
 ordered_subpage: fit-a-volume.md
@@ -52,6 +54,8 @@ To use ForCAD in your own fpm project, start with [Evaluate your first NURBS cur
 | A smooth closed loop | [Construct a periodic curve and check its seam](periodic-curve.html) |
 | An existing profile | [Extrude in a direction](extrude-a-surface.html), [revolve about an axis](revolve-a-profile.html) or [sweep along a path](sweep-a-profile.html) |
 | Ordered profiles | [Loft through sections](loft-sections.html) |
+| Boundary curves or faces | [Fill a surface or volume block](fill-from-boundaries.html) |
+| A polygonal profile | [Round or chamfer a corner](round-a-profile-corner.html) |
 | Measured positions | Fit [a curve to points](fit-a-curve.html), [a surface to a grid](fit-a-surface.html) or [a volume to a 3D grid](fit-a-volume.html) |
 
 ## Inspect geometry
