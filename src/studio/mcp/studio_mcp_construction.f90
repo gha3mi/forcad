@@ -337,7 +337,7 @@ contains
         rank=boundary_input_rank(mode)
         if(args%contains('targets'))then
             if(mode>=3.or.args%contains('profiles').or.args%contains('kind'))return
-            if(.not.construction_targets(s,args,'targets',targets))return
+            if(.not.construction_targets(s,args,'targets',targets,error))return
             if(size(targets)/=n)return
         else
             if(patch_kind(args%stringValue('kind'))/=rank)return
@@ -396,10 +396,10 @@ contains
         if(args%contains('targets'))then
             error='Use targets or the kind and profiles fields.'
             if(args%contains('kind').or.args%contains('profiles'))return
-            if(.not.construction_targets(s,args,'targets',profiles))return
+            if(.not.construction_targets(s,args,'targets',profiles,error))return
         else
             kind=patch_kind(args%stringValue('kind'))
-            error='Choose existing curve or surface profiles by ID.'
+            error='arguments.profiles: use current curve or surface IDs from inspect, with their matching kind.'
             if(kind<1.or.kind>2)return
             available=single_patch_count(kind,catalog=s%document%patches)
             if(.not.integer_array_arg(args,'profiles',profile_ids,1,available,available))return
@@ -423,7 +423,7 @@ contains
             if(args%contains('axis_targets'))then
                 error='Choose one straight edge or two vertices for the axis.'
                 if(args%contains('vector').or.args%contains('axis_point'))return
-                if(.not.construction_targets(s,args,'axis_targets',axes))return
+                if(.not.construction_targets(s,args,'axis_targets',axes,error))return
                 call construction_axis(axes,center,vector,error,s%document%patches)
                 if(len(error)>0)return
                 if(operation==1)then
@@ -481,7 +481,11 @@ contains
             matched=args%boolValue('match_sections',args%contains('orientations'))
             if(args%contains('orientations'))then
                 error='Supply one signed axis map per matched section.'
-                if(.not.matched.or..not.read_loft_axes(args,orientations))return
+                if(.not.matched)then
+                    error='arguments.match_sections: set true or omit it when supplying orientations.'
+                    return
+                end if
+                if(.not.read_loft_axes(args,orientations))return
             end if
         case default
             return
@@ -522,16 +526,20 @@ contains
         call describe_selection(s,result)
     end subroutine construct_existing
 
-    logical function construction_targets(s,args,field,targets) result(valid)
+    logical function construction_targets(s,args,field,targets,error) result(valid)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         character(*),intent(in) :: field
         type(selection_target_t),allocatable,intent(out) :: targets(:)
+        character(:),allocatable,intent(inout) :: error
         type(QJsonArray) :: array
         type(QJsonObject) :: item
         integer :: i
         valid=.false.
-        if(args%valueType(field)/=QJsonValue_Array)return
+        if(args%valueType(field)/=QJsonValue_Array)then
+            error='arguments.'//field//': supply an array of live geometry targets.'
+            return
+        end if
         array=args%arrayValue(field)
         allocate(targets(array%size()))
         valid=size(targets)>0
@@ -545,6 +553,10 @@ contains
             call item%delete()
             if(.not.valid)exit
         end do
+        if(.not.valid)then
+            error='arguments.'//field//': supply at least one live target.'
+            if(size(targets)>0)error='arguments.'//field//'['//integer_text(i-1)//']: check the kind, ID and picked feature index against the current scene.'
+        end if
         call array%delete()
     end function construction_targets
 

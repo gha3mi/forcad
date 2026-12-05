@@ -648,9 +648,86 @@ contains
             call object%delete()
             call json%delete()
         end do
+        call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5}','arguments.to')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5,"to":0.7}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"reverse","axis":"all"}','arguments.axis')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"refine","axis":"all","divisions":2}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"refine","degree_steps":1}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"elevate_degree","axis":"V","member":2}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"reduce_degree","axis":"V","member":2}','arguments.member')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"position":[0,0,1],"weight":2}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","controls":[{"point":3}]}','arguments.controls[0]')
+        call check_tool_arguments(catalog,'preview_controls','{"point":1,"controls":[{"point":2,"weight":3}]}','exactly one')
+        call check_tool_arguments(catalog,'preview_controls','{"controls":[{"point":1,"position":[1,1,1],"weight":2}]}')
+        call check_tool_arguments(catalog,'preview_refinement','{"op":"insert_knot","member":3,"axis":"V"}','arguments.value')
+        call check_tool_arguments(catalog,'preview_refinement','{"op":"elevate_degree","member":3,"axis":"V","offset":10}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"scale","offset":[2,1,1]}','Remove the unsupported field .offset')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"rotate"}','arguments.angles')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"rotate","angles":[90,0,0],"pivot":[1,2,3],"unit":"mm"}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"move","offset":[1,0,0],"pivot":[0,0,0]}','arguments.pivot')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"affine","matrix":[[1,0,0],[1,1],[0,0,1]]}','arguments.matrix[1]')
+        call check_tool_arguments(catalog,'transform_scene','{"steps":[{"op":"rotate","axis":"X","value":90,"unit":"m"}]}','arguments.steps[0].unit')
+        call check_tool_arguments(catalog,'transform_scene', &
+            '{"steps":[{"op":"rotate","axis":"X","value":90},{"op":"move","axis":"Z","value":10,"unit":"cm"}]}')
+        call check_tool_arguments(catalog,'pattern_selection','{"op":"circular","direction":[0,0,1],"copies":2}','arguments.angle')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"extrude","vector":[0,0,1],"distance":2}','exactly one')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"extrude","axis_targets":[{"kind":"curve","id":1,"feature":"edge","index":1}]}','arguments.distance')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"extrude","distance":2}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"revolve","axis_point":[0,0,0],"angle_degrees":90}','arguments.vector')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"revolve","axis_point":[0,0,0],"angle_degrees":90,"vector":[1,0,0]}')
+        call check_tool_arguments(catalog,'construct','{"name":"Result","kind":"curve","profiles":[1],"op":"sweep"}','spine')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"sweep","spine":2,"reference":[0,0,1]}','arguments.follow_tolerance')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"sweep","spine":2,"reference":[0,0,1],"follow_tolerance":0.1}')
+        call check_tool_arguments(catalog,'construct','{"name":"Result","kind":"curve","profiles":[1],"op":"loft"}','arguments.profiles')
+        call check_tool_arguments(catalog,'construct','{"name":"Result","kind":"curve","profiles":[1,2],"op":"loft"}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1,2,3,4],"op":"fill_surface"}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"surface","profiles":[1,2,3],"op":"fill_volume"}','arguments.profiles')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"fillet","corner":2,"size":0.25,"preview":true}','arguments.preview')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"chamfer","corner":3,"size":0.5}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Side","op":"extrude","targets":[{"kind":"volume","id":1,"feature":"face","index":4}],"assembly":1,"distance":2,"preview":true}')
         call schema%delete()
         call catalog%delete()
     end subroutine check_preview_arguments
+
+    subroutine check_tool_arguments(catalog,tool,request,expected)
+        use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
+        use studio_mcp_schema, only: studio_mcp_tool_schema,studio_mcp_valid_arguments
+        type(QJsonArray),intent(in) :: catalog
+        character(*),intent(in) :: tool,request
+        character(*),intent(in),optional :: expected
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: schema,object
+        type(QJsonValue) :: arguments
+        character(:),allocatable :: problem
+        logical :: valid
+
+        json=QJsonDocument_fromJson(request)
+        object=json%object()
+        arguments=QJsonValue(object)
+        schema=studio_mcp_tool_schema(catalog,tool)
+        valid=studio_mcp_valid_arguments(arguments,schema,problem)
+        if(present(expected))then
+            if(valid.or.index(problem,expected)==0)error stop tool//' needs a specific diagnostic for '//request//' Received: '//problem
+        else
+            if(.not.valid)error stop tool//' rejected valid arguments: '//problem
+        end if
+        call schema%delete()
+        call arguments%delete()
+        call object%delete()
+        call json%delete()
+    end subroutine check_tool_arguments
 
     subroutine check_assistant_lattice_schema()
         use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson

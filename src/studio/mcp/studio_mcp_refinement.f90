@@ -41,7 +41,11 @@ contains
         member=bounded_integer(args,'member',1,huge(1))
         axis=axis_number(args%stringValue('axis'),axes)
         steps=bounded_integer(args,'count',1,huge(1),fallback=1)
-        if(member<1.or.axis<1.or.steps<1)return
+        if(member<1)then
+            error='arguments.member: supply the starting member patch ID from inspect_assembly for this multipatch.'
+            return
+        end if
+        if(axis<1.or.steps<1)return
         if(op=='insert_knot')then
             error='Supply a finite interior knot value in the starting member’s interval.'
             if(.not.number_arg(args,'value',knot))return

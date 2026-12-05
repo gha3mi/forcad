@@ -15,6 +15,8 @@ Use `construct` with picked boundaries to extrude, revolve around an edge, or lo
 
 Use `fill_surface` or `fill_volume` with boundaries in U min/max, V min/max, W min/max order. With `construct`, pass ordered picked edges or faces as `targets`, or identify whole curves and surfaces with `kind` and `profiles`. For an open degree-one planar profile, `fillet` uses a radius and `chamfer` uses a setback at an interior vertex. Mirror and repeat an existing patch or assembly with `pattern_selection`; `copies` counts additional instances.
 
+For an extrusion from an existing surface, use `construct` with `kind: "surface"`, `profiles` containing the live surface ID, `name`, and an XYZ `vector`. Set `preview: true` to stage it. A signed `distance` can replace the vector for a normal extrusion. Use `preview_model` with `existing` inputs when a fill, fillet or chamfer must be previewed.
+
 ## Preview arguments
 
 Pass a JSON object with an ordered `steps` array. Give every step a distinct name. For example, these arguments preview a surface by extruding a line. Each `source`, `spine` or `sections` reference is the one-based number of an earlier step.

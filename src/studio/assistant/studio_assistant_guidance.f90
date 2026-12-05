@@ -17,7 +17,7 @@ module studio_assistant_guidance
         'Use inspect with scope assemblies to find an assembly ID. For a new assembly set assembly and outputs in preview_model. Apply its revision with build_model and use the returned assembly ID directly for meshing. '// &
         'For preview_model send ordered steps with op, name and the fields for each operation. On an argument error use the field path and expected form to correct and retry the complete plan. Preserve the requested dimensions, units and outputs. '// &
         'Pass a known target and sizing directly to mesh and report its returned counts and conforming flag. Use preview_mesh for estimates or sizing conflicts. Only inspect cell quality when requested or indicated by a diagnostic. '// &
-        'Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
+        'If a tool rejects arguments, make the corrected tool call in the same turn using the requested values, target and units. Honor approval decisions. Inspect current state after an uncertain result. Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
         'For existing patches use preview_interfaces before assemble to find C0 matches. Resolve missing or ambiguous intended joins before applying. '// &
         'Follow approvals and preserve Undo. Wait for each result before issuing a dependent edit. '// &
         'Do not change project files as a substitute for approved ForCAD Studio edits. Confirm changes from tool results.'

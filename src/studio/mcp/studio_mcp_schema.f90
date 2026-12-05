@@ -157,18 +157,23 @@ module studio_mcp_schema
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
+    character(*), parameter :: scene_transform_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value","unit"]},'// &
+        '"description":"Value is a displacement on the chosen world axis. Unit defaults to project units."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value"]},'// &
+        '"description":"Value is an angle in degrees on the chosen world axis."}}]'
     character(*), parameter :: tool_transform_scene = &
         '{"name":"transform_scene","description":"Apply ordered rotations in degrees about the world origin and '// &
         'world-axis moves to all scene patches. Undo reverses one transform per call. A move without a unit uses '// &
         'project coordinates.","inputSchema":{"type":"object","properties":{"steps":{"type":"array","minItems":1,'// &
         '"items":{"type":"object","properties":{"op":{"type":"string","enum":["rotate","move"]},'// &
         '"axis":{"type":"string","enum":["X","Y","Z"]},"value":{"type":"number"},"unit":{"type":"string",'// &
-        '"enum":["mm","cm","m","in","ft"]}},"required":["op","axis","value"],"additionalProperties":false}}},'// &
+        '"enum":["mm","cm","m","in","ft"]}},"required":["op","axis","value"],"allOf":'//scene_transform_rules//',"additionalProperties":false}}},'// &
         '"required":["steps"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: construction_target = '{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1},"feature":{"type":"string","enum":["face","edge","vertex"]},"index":{"type":"integer","minimum":1}},'// &
-        '"required":["kind","id"],"additionalProperties":false}'
+        '"required":["kind","id"],"dependentRequired":{"index":["feature"],"feature":["index"]},"additionalProperties":false}'
     character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
     character(*), parameter :: loft_axes_schema = '"orientations":{"type":"array","minItems":2,"items":{"type":"array","minItems":1,"maxItems":2,'// &
         '"items":{"type":"integer","minimum":-2,"maximum":2}}}'
@@ -204,7 +209,7 @@ module studio_mcp_schema
         '"steps":{"type":"array","description":"Each step needs op and a distinct name. References (source, spine, sections) are one-based indices of earlier steps. Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
         primitive_dimensions//' '// &
         'Fill takes ordered sections; fillet/chamfer takes source, corner and size. Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
-        '"items":{"type":"object",'// &
+        '"items":{"type":"object","title":"Construction step",'// &
         '"properties":{"op":{"type":"string","enum":["point","line","circle","arc","rectangle","box","cylinder",'// &
         '"tube","extrude","revolve","sweep","loft","existing","nurbs","boundary","fill_surface","fill_volume","fillet","chamfer"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
         '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
@@ -269,8 +274,12 @@ module studio_mcp_schema
 
     character(*), parameter :: controls_array_schema = &
         '"controls":{"type":"array","minItems":1,"items":{"type":"object","properties":{'//control_fields// &
-        '},"required":["point"],"additionalProperties":false}}'
+        '},"required":["point"],"anyOf":[{"required":["position"]},{"required":["weight"]}],"additionalProperties":false}}'
 
+    character(*), parameter :: control_forms = &
+        '"oneOf":[{"required":["point"]},{"required":["controls"]}],'// &
+        '"anyOf":[{"required":["position"]},{"required":["weight"]},{"required":["controls"]}],'// &
+        '"dependentRequired":{"position":["point"],"weight":["point"]}'
     character(*), parameter :: tool_preview_controls = &
         '{"name":"preview_controls","description":"Preview a control edit with the same inputs as edit_patch control. '// &
         'Shows exact dependent XYZ and weights before and after preserving smooth joins, without editing. Use point and position '// &
@@ -279,8 +288,43 @@ module studio_mcp_schema
         '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["control"]},'//control_target_schema//','// &
         control_fields//','//controls_array_schema//','// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
-        '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+        control_forms//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
+    character(*), parameter :: patch_edit_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","weight","controls"]},'// &
+        control_forms//','// &
+        '"description":"Use point and position (XYZ), weight, or both. For several points send only controls rows."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value","count","member"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Use an active axis and a knot value in its native interval. An assembly also needs the starting member ID."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["remove_knot"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value","count"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Use an active axis and an existing knot value. Count is the multiplicity to remove."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["move_knot"]}}},"then":{"required":["axis","value","to"],"propertyNames":{"enum":["op","target","axis","value","to"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Supply value (the existing knot) and to (the requested destination) as JSON numbers on the same axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["set_knot_values"]}}},"then":{"required":["axis","values"],"propertyNames":{"enum":["op","target","axis","values"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Provide the full ordered knot vector on the specified axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["elevate_degree"]}}},"then":{"required":["axis"],"propertyNames":{"enum":["op","target","axis","count","member"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Count is the degree increase. An assembly also needs the starting member ID."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["reduce_degree"]}}},"then":{"required":["axis"],"propertyNames":{"enum":["op","target","axis","count","tolerance"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Count is the degree decrease. An optional nonnegative tolerance controls approximation."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["refine"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","axis","divisions","degree_steps"]},'// &
+        '"description":"Omit axis or use all for every direction. Divisions and degree_steps control refinement."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["set_interval","extract"]}}},"then":{"required":["axis","lower","upper"],"propertyNames":{"enum":["op","target","axis","lower","upper"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Give both bounds in native parameter coordinates on the chosen axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["reverse"]}}},"then":{"required":["axis"],"propertyNames":{"enum":["op","target","axis"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Choose an active parameter axis to reverse."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["split","extract_section"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Give an active parameter axis and a position within its interval."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["extract_face"]}}},"then":{"required":["face"],"propertyNames":{"enum":["op","target","face"]},'// &
+        '"description":"Choose a volume face numbered 1 to 6 in U min/max, V min/max, W min/max order."}}]'
     character(*), parameter :: tool_edit_patch = &
         '{"name":"edit_patch","description":"Edit a patch. Use target with an exact kind and ID from inspect so '// &
         'the edit follows the intended patch if the user selects another object. Omit target to use the current '// &
@@ -302,7 +346,7 @@ module studio_mcp_schema
         '"maximum":2147483647},"tolerance":{"type":"number","minimum":0},"divisions":{"type":"integer","minimum":1,'// &
         '"maximum":2147483647},"degree_steps":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"lower":{"type":"number"},"upper":{"type":"number"},"face":{"type":"integer","minimum":1,"maximum":6}},'// &
-        '"required":["op"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '"required":["op"],"allOf":'//patch_edit_rules//',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_preview_interfaces = &
         '{"name":"preview_interfaces","description":"Find complete C0-compatible endpoints, edges or faces with ForCAD before assemble. '// &
@@ -342,6 +386,11 @@ module studio_mcp_schema
         '"required":["name","kind","members","joins"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: refinement_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["value"],"propertyNames":{"enum":["op","member","axis","target","count","value","offset","limit"]},'// &
+        '"description":"Give the knot value in the starting member parameter interval."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["elevate_degree"]}}},"then":{"required":[],"propertyNames":{"enum":["op","member","axis","target","count","offset","limit"]},'// &
+        '"description":"Count is the degree increase on the starting member axis."}}]'
     character(*), parameter :: tool_preview_refinement = &
         '{"name":"preview_refinement","description":"Validate an assembly knot insertion or degree elevation without editing. '// &
         'Returns affected member IDs, mapped parameter directions and exact knot values. Use the same op, target, member, '// &
@@ -353,7 +402,7 @@ module studio_mcp_schema
         '"member":{"type":"integer","minimum":1,"maximum":2147483647},"axis":{"type":"string","enum":["U","V","W"]},'// &
         '"count":{"type":"integer","minimum":1,"maximum":2147483647},"value":{"type":"number"},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
-        '"required":["op","member","axis"],"additionalProperties":false},'// &
+        '"required":["op","member","axis"],"allOf":'//refinement_rules//',"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: mesh_properties = &
@@ -416,13 +465,29 @@ module studio_mcp_schema
         lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: pattern_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["mirror"]}}},"then":{"required":[],"propertyNames":{"enum":["op","direction","origin"]},'// &
+        '"description":"Direction is the mirror plane normal. Origin is an optional point on the plane."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["linear"]}}},"then":{"required":["copies"],"propertyNames":{"enum":["op","direction","copies"]},'// &
+        '"description":"Direction is the displacement per additional copy."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["circular"]}}},"then":{"required":["copies","angle"],"propertyNames":{"enum":["op","direction","copies","origin","angle"]},'// &
+        '"description":"Supply the number of additional copies and the step angle in degrees about direction."}}]'
     character(*), parameter :: tool_pattern_selection = &
         '{"name":"pattern_selection","description":"Copy the selected patch or whole assembly, preserving joins. Mirror uses a plane normal; '// &
         'linear uses an XYZ displacement per copy in model units; circular uses an axis and step angle in degrees. Origin defaults to zero. '// &
         'Copies is the number of additional instances. One Undo removes the copies.","inputSchema":{"type":"object","properties":{'// &
         '"op":{"type":"string","enum":["mirror","linear","circular"]},"direction":'//lattice_xyz//',"origin":'//lattice_xyz//','// &
-        '"copies":{"type":"integer","minimum":1},"angle":{"type":"number"}},"required":["op","direction"],"additionalProperties":false}}'
+        '"copies":{"type":"integer","minimum":1},"angle":{"type":"number"}},"required":["op","direction"],"allOf":'//pattern_rules//',"additionalProperties":false}}'
 
+    character(*), parameter :: selection_transform_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":["offset"],"propertyNames":{"enum":["op","offset","unit"]},'// &
+        '"description":"Supply offset as [dx,dy,dz] in model units or the explicit unit."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":["angles"],"propertyNames":{"enum":["op","angles","pivot","unit"]},'// &
+        '"description":"Supply angles in degrees about world X, Y and Z, in that order. For an X rotation use [degrees,0,0]."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["scale"]}}},"then":{"required":["factors"],"propertyNames":{"enum":["op","factors","pivot","unit"]},'// &
+        '"description":"Supply three nonzero XYZ scale factors. The pivot defaults to the world origin."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["affine"]}}},"then":{"required":["matrix"],"propertyNames":{"enum":["op","matrix","offset","pivot","unit"]},'// &
+        '"description":"Supply the 3 by 3 linear matrix by rows. Offset is an optional XYZ displacement."}}]'
     character(*), parameter :: tool_transform_selection = &
         '{"name":"transform_selection","description":"Apply an exact Move, Rotate, Scale or Affine transform to '// &
         'the selected patch or validated multipatch assembly. One Undo restores the selection. For move supply '// &
@@ -435,9 +500,37 @@ module studio_mcp_schema
         '"factors":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"matrix":{"type":"array",'// &
         '"items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"minItems":3,"maxItems":3},'// &
         '"pivot":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"unit":{"type":"string",'// &
-        '"enum":["mm","cm","m","in","ft"]}},"required":["op"],"additionalProperties":false},'// &
+        '"enum":["mm","cm","m","in","ft"]}},"required":["op"],"allOf":'//selection_transform_rules//',"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: existing_construction_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly"]},'// &
+        '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
+        '"oneOf":[{"required":["vector"]},{"required":["distance"]}],'// &
+        '"dependentRequired":{"axis_targets":["distance"],"assembly":["targets"]},'// &
+        '"description":"Extrude one profile with an XYZ vector or a signed normal distance. With a picked axis supply distance."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets"]},'// &
+        '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
+        '"oneOf":[{"required":["vector"]},{"required":["axis_targets"]}],'// &
+        '"dependentRequired":{"vector":["axis_point"],"axis_point":["vector"]},'// &
+        '"description":"Supply angle_degrees and either axis_point plus an XYZ direction vector, or a picked axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","path","spine","attachment","reference","follow_tolerance"]},'// &
+        '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
+        '"oneOf":[{"required":["spine"]},{"required":["path"]}],'// &
+        '"dependentRequired":{"reference":["follow_tolerance"]},'// &
+        '"description":"Supply one spine curve ID or a picked path. A reference vector requires a positive follow_tolerance."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","degree","match_sections","orientations"]},'// &
+        '"properties":{"profiles":{"minItems":2},"targets":{"minItems":2}},'// &
+        '"description":"Choose at least two ordered sections. Omit degree or use zero for automatic degree."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets"]},'// &
+        '"properties":{"profiles":{"minItems":4,"maxItems":4},"targets":{"minItems":4,"maxItems":4},"kind":{"enum":["curve"]}},'// &
+        '"description":"Supply four ordered curves or edges, U min/max then V min/max. For a preview use preview_model with existing inputs."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_volume"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets"]},'// &
+        '"properties":{"profiles":{"minItems":6,"maxItems":6},"targets":{"minItems":6,"maxItems":6},"kind":{"enum":["surface"]}},'// &
+        '"description":"Supply six ordered surfaces or faces, U min/max, V min/max, W min/max. For a preview use preview_model with existing inputs."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fillet","chamfer"]}}},"then":{"required":["corner","size"],"propertyNames":{"enum":["op","name","kind","profiles","corner","size"]},'// &
+        '"properties":{"profiles":{"minItems":1,"maxItems":1},"kind":{"enum":["curve"]}},'// &
+        '"description":"Supply one curve profile ID, the interior corner index and a positive radius or setback. For a preview use preview_model with an existing curve."}}]'
     character(*), parameter :: tool_construct = &
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview extrude, revolve, sweep or loft with preview:true, then apply its revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
@@ -451,7 +544,7 @@ module studio_mcp_schema
         '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
         '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//loft_axes_schema//'},'// &
-        '"required":["op","name"],"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '"required":["op","name"],"allOf":'//existing_construction_rules//',"dependentRequired":{"kind":["profiles"],"profiles":["kind"]},"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: deletion_target_properties = &
         '"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
@@ -736,7 +829,7 @@ contains
                         valid=matches_schema(child,child_schema,problem)
                         call child%delete()
                         if(.not.valid)then
-                            if(child_schema%contains('allOf').and.i>0)call suggest_step_reference(array,i,problem)
+                            if(i>0.and.child_schema%stringValue('title')=='Construction step')call suggest_step_reference(array,i,problem)
                             problem='['//integer_text(i)//']'//problem
                             exit
                         end if
@@ -846,7 +939,7 @@ contains
         call fields%delete()
     end function schema_strings
 
-    function step_rule(rules,operation) result(rule)
+    function operation_rule(rules,operation) result(rule)
         type(QJsonArray), intent(in) :: rules
         character(*), intent(in) :: operation
         type(QJsonObject) :: rule,entry,condition,properties,selector
@@ -867,7 +960,7 @@ contains
             if(matches)return
         end do
         rule=QJsonObject()
-    end function step_rule
+    end function operation_rule
 
     function construction_step_hint(operation) result(hint)
         character(*), intent(in) :: operation
@@ -878,7 +971,7 @@ contains
 
         document=QJsonDocument_fromJson(construction_rules)
         rules=document%array()
-        rule=step_rule(rules,operation)
+        rule=operation_rule(rules,operation)
         hint=rule%stringValue('description','Choose a supported op from the steps schema.')
         call rule%delete()
         call rules%delete()
@@ -888,50 +981,32 @@ contains
     recursive logical function valid_object(object,schema,problem) result(valid)
         type(QJsonObject), intent(in) :: object,schema
         character(:), allocatable, intent(out) :: problem
-        type(QJsonArray) :: alternatives,rules
-        type(QJsonObject) :: candidate,properties,child_schema,rule,names
+        type(QJsonArray) :: rules
+        type(QJsonObject) :: properties,child_schema,rule,names,overrides
         type(QJsonValue) :: child
         type(qt_string), allocatable :: keys(:)
-        character(:), allocatable :: key,options
-        integer :: i,matching
-        logical :: has_rules,restricted
+        character(:), allocatable :: key
+        integer :: i
+        logical :: has_rules,restricted,has_overrides
 
         valid=.false.
         if(object%size()<schema%intValue('minProperties',0))then
             problem=': supply at least '//integer_text(schema%intValue('minProperties'))//' fields.'
             return
         end if
-        if(.not.has_required_keys(object,schema,problem))return
-        if(schema%contains('oneOf'))then
-            alternatives=schema%arrayValue('oneOf')
-            matching=0
-            do i=0,alternatives%size()-1
-                candidate=alternatives%objectAt(i)
-                if(has_required_keys(object,candidate))matching=matching+1
-                call candidate%delete()
-            end do
-            if(matching/=1)then
-                options=''
-                do i=0,alternatives%size()-1
-                    candidate=alternatives%objectAt(i)
-                    if(i>0)options=options//' or '
-                    options=options//schema_strings(candidate,'required')
-                    call candidate%delete()
-                end do
-                problem=': supply exactly one of these field groups: '//options//'.'
-            end if
-            call alternatives%delete()
-            if(matching/=1)return
-        end if
+        if(.not.valid_field_groups(object,schema,problem))return
         has_rules=schema%contains('allOf')
         restricted=.false.
+        has_overrides=.false.
         if(has_rules)then
             rules=schema%arrayValue('allOf')
-            rule=step_rule(rules,object%stringValue('op'))
+            rule=operation_rule(rules,object%stringValue('op'))
             call rules%delete()
             restricted=rule%contains('propertyNames')
             if(restricted)names=rule%objectValue('propertyNames')
-            valid=has_required_keys(object,rule,problem)
+            has_overrides=rule%contains('properties')
+            if(has_overrides)overrides=rule%objectValue('properties')
+            valid=valid_field_groups(object,rule,problem)
         else
             valid=.true.
         end if
@@ -948,6 +1023,9 @@ contains
                 end if
                 child=object%value(key)
                 child_schema=properties%objectValue(key)
+                if(has_overrides)then
+                    if(overrides%contains(key))call add_property_constraints(child_schema,overrides,key)
+                end if
                 valid=matches_schema(child,child_schema,problem)
                 if(.not.valid.and.restricted.and.child_schema%contains('description'))then
                     problem=problem//' '//child_schema%stringValue('description')
@@ -962,11 +1040,106 @@ contains
             call properties%delete()
         end if
         if(restricted)then
-            if(.not.valid)problem=problem//' Allowed fields for '//object%stringValue('op')//': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
+            if(.not.valid)then
+                if(.not.allocated(keys))keys=object%keys()
+                do i=1,size(keys)
+                    key=keys(i)%s
+                    if(valid_string(key,names))cycle
+                    if(index(problem,field_path(key)//': unrecognized field.')/=1)problem=problem//' Remove the unsupported field '//field_path(key)//'.'
+                    exit
+                end do
+                problem=problem//' Allowed fields for '//object%stringValue('op')//': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
+            end if
             call names%delete()
         end if
+        if(has_overrides)call overrides%delete()
         if(has_rules)call rule%delete()
     end function valid_object
+
+    subroutine add_property_constraints(schema,overrides,key)
+        type(QJsonObject), intent(inout) :: schema
+        type(QJsonObject), intent(in) :: overrides
+        character(*), intent(in) :: key
+        type(QJsonObject) :: constraints
+        type(QJsonValue) :: value
+        type(qt_string), allocatable :: keywords(:)
+        integer :: i
+
+        constraints=overrides%objectValue(key)
+        keywords=constraints%keys()
+        do i=1,size(keywords)
+            value=constraints%value(keywords(i)%s)
+            call schema%insert(keywords(i)%s,value)
+            call value%delete()
+        end do
+        call constraints%delete()
+    end subroutine add_property_constraints
+
+    logical function valid_field_groups(object,schema,problem) result(valid)
+        type(QJsonObject), intent(in) :: object,schema
+        character(:), allocatable, intent(out) :: problem
+        type(QJsonObject) :: dependencies
+        type(QJsonArray) :: fields
+        type(qt_string), allocatable :: keys(:)
+        character(:), allocatable :: field
+        integer :: i,j
+
+        valid=has_required_keys(object,schema,problem)
+        if(.not.valid)return
+        if(schema%contains('dependentRequired'))then
+            dependencies=schema%objectValue('dependentRequired')
+            keys=dependencies%keys()
+            do i=1,size(keys)
+                if(.not.object%contains(keys(i)%s))cycle
+                fields=dependencies%arrayValue(keys(i)%s)
+                do j=0,fields%size()-1
+                    field=fields%stringAt(j)
+                    if(object%contains(field))cycle
+                    problem=field_path(field)//': required with '//keys(i)%s//'.'
+                    valid=.false.
+                    exit
+                end do
+                call fields%delete()
+                if(.not.valid)exit
+            end do
+            call dependencies%delete()
+            if(.not.valid)return
+        end if
+        if(schema%contains('oneOf'))valid=valid_alternatives(object,schema,'oneOf',problem)
+        if(.not.valid)return
+        if(schema%contains('anyOf'))valid=valid_alternatives(object,schema,'anyOf',problem)
+    end function valid_field_groups
+
+    logical function valid_alternatives(object,schema,keyword,problem) result(valid)
+        type(QJsonObject), intent(in) :: object,schema
+        character(*), intent(in) :: keyword
+        character(:), allocatable, intent(out) :: problem
+        type(QJsonArray) :: alternatives
+        type(QJsonObject) :: candidate
+        integer :: i,matching
+
+        alternatives=schema%arrayValue(keyword)
+        matching=0
+        do i=0,alternatives%size()-1
+            candidate=alternatives%objectAt(i)
+            if(has_required_keys(object,candidate))matching=matching+1
+            call candidate%delete()
+        end do
+        valid=matching>=1
+        if(keyword=='oneOf')valid=matching==1
+        if(.not.valid)then
+            problem=': supply at least one of these field groups: '
+            if(keyword=='oneOf')problem=': supply exactly one of these field groups: '
+            do i=0,alternatives%size()-1
+                candidate=alternatives%objectAt(i)
+                if(i>0)problem=problem//' or '
+                problem=problem//schema_strings(candidate,'required')
+                call candidate%delete()
+            end do
+            problem=problem//'.'
+        end if
+        call alternatives%delete()
+    end function valid_alternatives
 
     logical function has_required_keys(object,schema,problem) result(valid)
         type(QJsonObject), intent(in) :: object,schema

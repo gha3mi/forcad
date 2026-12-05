@@ -45,6 +45,7 @@ contains
         character(:),allocatable :: op,direction,kind_name
         integer :: kind,id,axis,repeats,applied,divisions,steps,created,face,previous
         real(dp) :: tolerance,error_bound,first,last
+        character(*),parameter :: axes='UVW'
         logical :: changed,reducing
 
         op=args%stringValue('op')
@@ -83,6 +84,16 @@ contains
         end if
         direction=args%stringValue('axis')
         axis=axis_number(direction,'UVW')
+        if(args%contains('member'))then
+            error='arguments.member: use a member ID only when target is a multipatch assembly.'
+            return
+        end if
+        if(args%contains('axis').and.direction/='all')then
+            if(axis<1.or.axis>kind)then
+                error='arguments.axis: choose an active parameter direction for this patch from '//axes(:kind)//'.'
+                return
+            end if
+        end if
         error='Supply the fields required by this patch edit.'
         changed=.false.
         select case(op)

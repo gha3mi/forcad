@@ -10,6 +10,8 @@ description: Inspect and edit native control coordinates, weights, knots, degree
 3. Run `preview_controls` with the planned control or weight edits and review dependent changes. Batch related control edits when they should share an Undo step. Use `preview_refinement` before assembly knot insertion or degree elevation, using the same starting member and operation as the edit.
 4. For a split, read `split_members` for the retained lower and new upper patch IDs, including splits propagated across joins. Preview the mesh again before remeshing. For an extraction, use the returned `created` object.
 
+For example, to move an existing U knot from 0.5 to 0.25, send `{"op":"move_knot","axis":"U","value":0.5,"to":0.25}` to `edit_patch` on the selected patch, or include its explicit `target`. Preserve the existing knot, requested destination and axis when correcting a rejected call.
+
 ## Free-form deformation
 
 Select a curve, surface, volume, same-rank patches, geometry controls, or one multipatch. Call `inspect_lattice` to read the current lattice. If `draft_open` is true, the user and Assistant share that viewport preview. To identify geometry controls to hold fixed, request `control_offset: 0` and follow any `next_control_offset`.

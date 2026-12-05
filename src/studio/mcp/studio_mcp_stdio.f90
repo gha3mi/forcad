@@ -278,7 +278,11 @@ contains
             call request%delete()
             call relay_tool(id,session,payload,input)
         else
-            if(name=='preview_model')problem=problem//' Keep the other steps and dimensions. Correct the indicated field and retry preview_model with the full plan.'
+            if(name=='preview_model')then
+                problem=problem//' Keep the other steps and dimensions. Correct the indicated field and retry preview_model with the full plan.'
+            else
+                problem=problem//' Use the supplied dimensions and target to call '//name//' again with corrected arguments. Omit unsupported fields.'
+            end if
             call send_tool_error(id,name//' rejected the request. '//problem)
         end if
         call schema%delete()
