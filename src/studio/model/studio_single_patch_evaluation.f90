@@ -1,6 +1,6 @@
 submodule (studio_single_patch) studio_single_patch_evaluation
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_forcad, only: evaluate_patch, evaluate_patch_basis, sample_patch_basis, check_patch_jacobian, &
+    use studio_forcad, only: closest_point_on_patch, evaluate_patch, evaluate_patch_basis, sample_patch_basis, check_patch_jacobian, &
         get_native_controls, read_native_control_page, sample_patch_geometry, sample_volume_slice
     implicit none(type, external)
 
@@ -28,6 +28,55 @@ contains
         parameters=mapped_parameters(patch,normalized)
         call inspect_patch(patch,parameters,axis,info)
     end procedure read_single_patch
+
+    module procedure project_single_patch
+        type(patch_entry) :: template
+        integer :: first,last
+
+        error='That patch is unavailable in this project.'
+        if(.not.catalog%patch_available(kind,id))return
+        first=face
+        last=face
+        if(kind==3)then
+            error='Choose a volume face from 1 to 6, or omit face to search the boundary.'
+            if(face<0.or.face>6)return
+            if(face==0)then
+                first=1
+                last=6
+            end if
+        else
+            error='Only a volume takes a face number.'
+            if(face/=0)return
+        end if
+        if(allocated(catalog%catalogs(kind)%entries))then
+            associate(entry=>catalog%catalogs(kind)%entries(id))
+                if(allocated(entry%geometry))then
+                    call project_entry(entry)
+                    return
+                end if
+            end associate
+        end if
+        error='That patch is unavailable in this project.'
+        if(read_catalog_patch(kind,id,template,catalog))call project_entry(template)
+    contains
+        subroutine project_entry(entry)
+            type(patch_entry), intent(inout) :: entry
+            real(c_double) :: position(3),parameters(3),distance
+            integer :: side
+
+            error='ForCAD could not project the point onto the requested geometry.'
+            do side=first,last
+                if(.not.closest_point_on_patch(entry%geometry,side,real(entry%bounds,c_double), &
+                    query=query,point=position,native_parameters=parameters))return
+                distance=norm2(query-position)
+                if(.not.ieee_is_finite(distance))return
+                if(side==first.or.distance<projection%distance)then
+                    projection=patch_projection(position,parameters,distance,side)
+                end if
+            end do
+            error=''
+        end subroutine project_entry
+    end procedure project_single_patch
 
     module procedure read_patch_inspection
         type(patch_entry) :: template

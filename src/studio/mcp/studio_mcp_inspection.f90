@@ -3,7 +3,7 @@ module studio_mcp_inspection
     use qt, only: QJsonObject, QJsonArray
     use studio_diagnostics, only: studio_diagnostic_summary
     use studio_edit_history, only: document_undo_stamp, document_can_redo
-    use studio_mcp_arguments, only: only_fields, bounded_integer
+    use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
@@ -11,7 +11,7 @@ module studio_mcp_inspection
     use studio_scene, only: project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
-        read_patch_inspection
+        read_patch_inspection, patch_projection, project_single_patch
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, studio_mesh_source_group
     use studio_units, only: unit_symbol
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
@@ -19,7 +19,7 @@ module studio_mcp_inspection
     implicit none(type, external)
     private
 
-    public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe
+    public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
     public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
@@ -641,33 +641,87 @@ contains
         error=''
     end subroutine inspect_patch
 
+    subroutine query_closest_point(s,args,result,error)
+        type(studio_t),intent(inout) :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(patch_projection) :: hit
+        real(dp) :: query(3)
+        integer :: kind,id,face
+
+        error='Supply a patch kind, its ID and a point [x,y,z] in model units.'
+        if(.not.only_fields(args,'|kind|id|point|face|'))return
+        if(.not.vector_arg(args,'point',query))return
+        kind=patch_kind(args%stringValue('kind'))
+        id=bounded_integer(args,'id',1,huge(1))
+        if(kind<1.or.id<1)return
+        error='That patch is unavailable in this project.'
+        if(s%home_active)return
+        if(.not.project_patch_exists(s%document%show_templates,kind,id,s%document%patches))return
+        face=bounded_integer(args,'face',1,6,fallback=0)
+        call project_single_patch(kind,id,face,query,s%document%patches,hit,error)
+        if(len(error)>0)return
+        call result%insert('kind',trim(rank_names(kind)))
+        call result%insert('id',id)
+        if(kind==3)call result%insert('face',hit%face)
+        call result%insert('unit',unit_name(s%document%model_unit))
+        call result%insert('distance',hit%distance)
+        call insert_numbers(result,'position',hit%position)
+        call insert_numbers(result,'parameters',hit%parameters(:kind))
+    end subroutine query_closest_point
+
+    subroutine insert_numbers(object,key,numbers)
+        type(QJsonObject),intent(inout) :: object
+        character(*),intent(in) :: key
+        real(dp),intent(in) :: numbers(:)
+        type(QJsonArray) :: values
+
+        values=QJsonArray()
+        call values%appendDoubles(numbers)
+        call object%insert(key,values)
+        call values%delete()
+    end subroutine insert_numbers
+
     subroutine describe_probe(s,kind,result)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: kind
         type(QJsonObject),intent(inout) :: result
-        type(QJsonObject) :: item
-        type(QJsonArray) :: values
+        type(QJsonObject) :: item,derivatives,spans,support
         real(dp) :: normalized(3)
+        character(*),parameter :: axes='UVW'
+        integer :: i
 
         item=QJsonObject()
+        call item%insert('unit',unit_name(s%document%model_unit))
         call item%insert('valid',s%live_probe%valid)
         normalized=[s%u,s%v,s%w]
-        values=QJsonArray()
-        call values%appendDoubles(normalized(:kind))
-        call item%insert('normalized',values)
-        call values%delete()
-        if(s%live_probe%valid)then
-            values=QJsonArray()
-            call values%appendDoubles(s%live_probe%parameters(:kind))
-            call item%insert('parameters',values)
-            call values%delete()
-            values=QJsonArray()
-            call values%appendDoubles(s%live_probe%point)
-            call item%insert('position',values)
-            call values%delete()
-        else if(allocated(s%live_probe%message))then
-            call item%insert('diagnostic',s%live_probe%message)
-        end if
+        call insert_numbers(item,'normalized',normalized(:kind))
+        associate(probe=>s%live_probe)
+            if(probe%valid)then
+                call insert_numbers(item,'parameters',probe%parameters(:kind))
+                call insert_numbers(item,'position',probe%point)
+                derivatives=QJsonObject()
+                spans=QJsonObject()
+                support=QJsonObject()
+                do i=1,kind
+                    call insert_numbers(derivatives,axes(i:i),probe%jacobian(:,i))
+                    call insert_numbers(spans,axes(i:i),probe%cell(:,i))
+                    call insert_numbers(support,axes(i:i),probe%support(:,i))
+                end do
+                call item%insert('derivatives',derivatives)
+                call item%insert('knot_spans',spans)
+                call item%insert('basis_support',support)
+                call derivatives%delete()
+                call spans%delete()
+                call support%delete()
+            end if
+            if(allocated(probe%diagnostic))then
+                call item%insert('diagnostic',probe%diagnostic)
+            else if(.not.probe%valid.and.allocated(probe%message))then
+                call item%insert('diagnostic',probe%message)
+            end if
+        end associate
         call result%insert('probe',item)
         call item%delete()
     end subroutine describe_probe

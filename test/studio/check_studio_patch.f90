@@ -2,7 +2,7 @@ module forcad_test_studio_patch
     use forunittest, only: unit_tests
     use forcad, only: rk
     use qt, only: QJsonObject, QJsonArray
-    use studio_mcp_inspection, only: inspect_patch
+    use studio_mcp_inspection, only: inspect_patch, query_closest_point, describe_probe
     use studio_state, only: studio_t
     use studio_single_patch, only: single_patch_info, single_patch_plot, read_single_patch, read_single_patch_plot, &
         single_patch_controls, read_single_patch_controls, &
@@ -119,6 +119,116 @@ contains
                 res=inserted, expected=1)
             ti = ti + 1
         end do
+        call check_assistant_queries(ut,ti)
     end subroutine run_studio_patch_tests
+
+    subroutine check_assistant_queries(ut,ti)
+        use studio_construction, only: construct_studio_primitive
+        use studio_forcad, only: line_shape,rectangle_shape,box_shape,cylinder_shape
+        use studio_single_patch, only: patch_projection,project_single_patch
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        integer,parameter :: shapes(3)=[line_shape,rectangle_shape,box_shape]
+        character(7),parameter :: kinds(3)=[character(7)::'curve','surface','volume']
+        character(*),parameter :: axes='UVW'
+        real(rk),parameter :: origin(3)=[0.0_rk,0.0_rk,0.0_rk],extent(3)=[2.0_rk,3.0_rk,4.0_rk]
+        type(studio_t) :: studio
+        type(patch_projection) :: hit
+        type(QJsonObject) :: args,result,probe,derivatives
+        type(QJsonArray) :: values
+        real(rk) :: normalized(3),query(3),parameters(3),position(3),partials(3,3)
+        integer :: i,kind,id,axis
+        logical :: changed,valid
+        character(:),allocatable :: error
+
+        studio%home_active=.false.
+        do i=1,3
+            call construct_studio_primitive(shapes(i),'Query fixture',origin,extent,kind,id,error,catalog=studio%document%patches)
+            if(len(error)>0)error stop error
+            call commit_single_patch_interval(kind,1,2.0_rk,4.0_rk,changed,error,catalog=studio%document%patches,patch_id=id)
+            if(len(error)>0)error stop error
+            normalized=[0.25_rk,0.5_rk,0.75_rk]
+            partials=0.0_rk
+            select case(kind)
+            case(1)
+                position=extent*normalized(1)
+                query=position+[3.0_rk,-2.0_rk,0.0_rk]
+                partials(:,1)=extent/2
+            case(2)
+                position=[extent(1)*normalized(1),extent(2)*normalized(2),0.0_rk]
+                query=position+[0.0_rk,0.0_rk,4.0_rk]
+                partials(1,1)=extent(1)/2
+                partials(2,2)=extent(2)
+            case(3)
+                normalized(2)=1.0_rk
+                position=extent*normalized
+                query=position+[0.0_rk,2.0_rk,0.0_rk]
+                partials(1,1)=extent(1)/2
+                partials(2,2)=extent(2)
+                partials(3,3)=extent(3)
+            case default
+                error stop "Unexpected geometry rank"
+            end select
+            parameters=normalized
+            parameters(1)=2.0_rk+2.0_rk*normalized(1)
+            args=QJsonObject()
+            call args%insert('kind',trim(kinds(i)))
+            call args%insert('id',id)
+            if(kind==3)call args%insert('face',4)
+            values=QJsonArray()
+            call values%appendDoubles(query)
+            call args%insert('point',values)
+            call values%delete()
+            result=QJsonObject()
+            call query_closest_point(studio,args,result,error)
+            valid=len(error)==0.and.matches(result,'parameters',parameters(:kind)).and.matches(result,'position',position)
+            valid=valid.and.abs(result%doubleValue('distance')-norm2(position-query))<1.0e-9_rk
+            if(kind==3)valid=valid.and.result%intValue('face')==4
+            call ut%test(ti)%check(name='Assistant projects XYZ into the original patch domain',group='studio_patch',res=valid,expected=.true.)
+            ti=ti+1
+            call args%delete()
+            call result%delete()
+
+            call read_single_patch(kind,normalized,1,studio%live_probe,patch_id=id,catalog=studio%document%patches)
+            studio%u=normalized(1)
+            studio%v=normalized(2)
+            studio%w=normalized(3)
+            result=QJsonObject()
+            call describe_probe(studio,kind,result)
+            probe=result%objectValue('probe')
+            derivatives=probe%objectValue('derivatives')
+            valid=probe%boolValue('valid').and.derivatives%size()==kind.and.matches(probe,'parameters',parameters(:kind))
+            do axis=1,kind
+                valid=valid.and.matches(derivatives,axes(axis:axis),partials(:,axis))
+            end do
+            call ut%test(ti)%check(name='Assistant returns XYZ derivatives with respect to native parameters',group='studio_patch',res=valid,expected=.true.)
+            ti=ti+1
+            call derivatives%delete()
+            call probe%delete()
+            call result%delete()
+        end do
+
+        call project_single_patch(kind,id,0,[0.1_rk,1.5_rk,2.0_rk],studio%document%patches,hit,error)
+        valid=len(error)==0.and.hit%face==1.and.abs(hit%distance-0.1_rk)<1.0e-9_rk
+        call ut%test(ti)%check(name='An interior query projects onto the nearest volume face',group='studio_patch',res=valid,expected=.true.)
+        ti=ti+1
+        call construct_studio_primitive(cylinder_shape,'Cylinder',origin,[2.0_rk,4.0_rk,0.0_rk],kind,id,error,catalog=studio%document%patches)
+        if(len(error)>0)error stop error
+        call project_single_patch(kind,id,0,[4.0_rk,3.0_rk,1.0_rk],studio%document%patches,hit,error)
+        valid=len(error)==0.and.norm2(hit%position-[1.6_rk,1.2_rk,1.0_rk])<2.0e-8_rk
+        call ut%test(ti)%check(name='An off-axis closest point on a rational cylinder converges',group='studio_patch',res=valid,expected=.true.)
+        ti=ti+1
+    contains
+        logical function matches(item,key,expected)
+            type(QJsonObject),intent(in) :: item
+            character(*),intent(in) :: key
+            real(rk),intent(in) :: expected(:)
+            type(QJsonArray) :: vector
+            vector=item%arrayValue(key)
+            matches=vector%size()==size(expected)
+            if(matches)matches=all(abs(vector%toDoubles()-expected)<1.0e-9_rk)
+            call vector%delete()
+        end function matches
+    end subroutine check_assistant_queries
 
 end module forcad_test_studio_patch

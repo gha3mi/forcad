@@ -183,6 +183,10 @@ contains
             else
                 call read_target(args,target)
             end if
+        case('closest_point')
+            call read_target(args,target)
+            if(present(result))target%has_anchor=vector_arg(result,'position',target%anchor)
+            target%activity='Closest point'
         case('preview_interfaces')
             target%assembly=args%intValue('id')
             if(target%assembly==0)call source_patch(args,'members',target)

@@ -591,9 +591,19 @@ module studio_mcp_schema
         '"maxLength":96}},"required":["kind","id","name"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: tool_closest_point = &
+        '{"name":"closest_point","description":"Project a model-space XYZ point onto the curve or surface with the given ID. '// &
+        'For a volume, search its exterior or specify face 1/2 = U min/max, 3/4 = V min/max, 5/6 = W min/max. '// &
+        'Returns a numerical closest-point candidate, distance in model units, and native patch parameters in U/V/W order. '// &
+        'For a volume the returned face and parameters identify the boundary point. Selection and probe stay in place.",'// &
+        '"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"id":{"type":"integer","minimum":1,"maximum":2147483647},"point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
+        '"face":{"type":"integer","minimum":1,"maximum":6,"description":"Volume only."}},"required":["kind","id","point"],'// &
+        '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+
     character(*), parameter :: tool_set_probe = &
         '{"name":"set_probe","description":"Move the selected patch parameter probe and return the evaluated '// &
-        'physical position. Supply one value per active direction in U, V, W order. Values are in patch parameter '// &
+        'physical position and first XYZ derivatives per native U/V/W parameter, with knot spans, strongest basis support and any diagnostic. Supply one value per active direction in U, V, W order. Values are in patch parameter '// &
         'coordinates unless normalized is true.","inputSchema":{"type":"object","properties":{"parameters":{"type":'// &
         '"array","items":{"type":"number"},"minItems":1,"maxItems":3},"normalized":{"type":"boolean"}},'// &
         '"required":["parameters"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
@@ -721,6 +731,7 @@ contains
         call add_tool(tool_set_visibility)
         call add_tool(tool_copy_patch)
         call add_tool(tool_rename_patch)
+        call add_tool(tool_closest_point)
         call add_tool(tool_set_probe)
         call add_tool(tool_mesh_quality)
         call add_tool(tool_pick_mesh_cell)

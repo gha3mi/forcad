@@ -24,7 +24,7 @@ module studio_single_patch
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
-    public :: read_patch_inspection
+    public :: read_patch_inspection, project_single_patch
     public :: read_single_patch_bounds, stage_native_patch_refinement
 
     integer, parameter, public :: scene_rotate=1, scene_translate=2
@@ -51,6 +51,11 @@ module studio_single_patch
     type :: single_patch_axis
         real(c_double), allocatable :: knots(:)
     end type single_patch_axis
+
+    type, public :: patch_projection
+        real(c_double) :: position(3)=0, parameters(3)=0, distance=0
+        integer :: face=0
+    end type patch_projection
 
     type, public :: patch_inspection
         logical :: valid=.false.
@@ -516,6 +521,15 @@ module studio_single_patch
             integer, intent(in), optional :: multipatch_id
             type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine commit_patch_transform
+
+        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error)
+            implicit none(type, external)
+            integer, intent(in) :: kind,id,face
+            real(c_double), intent(in) :: query(3)
+            type(studio_patch_catalog), intent(inout) :: catalog
+            type(patch_projection), intent(out) :: projection
+            character(:), allocatable, intent(out) :: error
+        end subroutine project_single_patch
 
         module subroutine read_patch_inspection(kind,id,catalog,data,knot_offset,knot_limit,control_offset,control_limit)
             implicit none(type, external)
