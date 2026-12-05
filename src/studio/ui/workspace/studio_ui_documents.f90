@@ -317,6 +317,7 @@ contains
 
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
         if(allocated(s%construction))deallocate(s%construction)
+        if(allocated(s%interfaces))deallocate(s%interfaces)
         s%project_tabs%revision=max(s%project_tabs%revision,s%document%document_revision)+1_int64
         s%document%document_revision=s%project_tabs%revision
     end subroutine advance_document_revision

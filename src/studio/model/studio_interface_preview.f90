@@ -6,20 +6,29 @@ module studio_interface_preview
     use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry,patch_inspection,read_patch_inspection
     implicit none(type,external)
     private
-    public :: preview_patch_interfaces,interface_report,interface_row,interface_join
-    integer,parameter,public :: unjoined=1,matched=2,ambiguous=3,missing=4,wrong_orientation=5,open_boundary=6,continuity_mismatch=7
-    character(20),parameter,public :: interface_status(7)=[character(20):: &
-        'unjoined','matched','ambiguous','missing','wrong_orientation','open','continuity_mismatch']
+    public :: preview_patch_interfaces,interface_report,interface_row,interface_join,interface_review,plan_interface_joins
+    integer,parameter,public :: unjoined=1,matched=2,ambiguous=3,missing=4,wrong_orientation=5,open_boundary=6,continuity_mismatch=7,unconstrained=8
+    character(20),parameter,public :: interface_status(8)=[character(20):: &
+        'unjoined','matched','ambiguous','missing','wrong_orientation','open','continuity_mismatch','unconstrained']
 
     integer,parameter :: orientation_count(3)=[1,2,8]
 
     type :: interface_row
         integer :: a=0,b=0,orientation=-1,status=unjoined,intent_index=0,alternative=0,next_match=0
+        logical :: proposed=.false.
     end type
     type :: interface_report
         type(interface_row),allocatable :: rows(:)
         type(multipatch_join),allocatable :: intended(:)
         integer :: count=0,totals(size(interface_status))=0,ambiguous_sides=0
+    end type
+
+    type :: interface_review
+        type(interface_report) :: report
+        type(multipatch_join),allocatable :: joins(:)
+        integer,allocatable :: members(:)
+        integer :: kind=0,id=0,saved_count=0
+        character(:),allocatable :: scope,revision,ticket,blocked
     end type
 contains
     subroutine preview_patch_interfaces(catalog,kind,members,intended,check_orientation,report,error,native)
@@ -159,6 +168,19 @@ contains
             found=0
             confirmed=0
             j=head(min(a,b))
+            if(intended(i)%continuity<0)then
+                do while(j>0)
+                    if(report%rows(j)%b==max(a,b).and.report%rows(j)%intent_index==0.and.max(hits(a),hits(b))==1)exit
+                    j=report%rows(j)%next_match
+                end do
+                if(j==0)then
+                    call append_row(report,interface_row(a,b,-1,unconstrained,i))
+                else
+                    report%rows(j)%status=unconstrained
+                    report%rows(j)%intent_index=i
+                end if
+                cycle
+            end if
             do while(j>0)
                 associate(row=>report%rows(j))
                     if(row%b==max(a,b))then
@@ -209,6 +231,63 @@ contains
         error=''
     end subroutine
 
+    subroutine plan_interface_joins(review,discover)
+        type(interface_review),intent(inout) :: review
+        logical,intent(in) :: discover
+        integer,allocatable :: row_for(:),head(:),link(:)
+        integer :: i,j,k,a,b,n
+        review%blocked=''
+        associate(report=>review%report)
+            if(discover)then
+                if(report%ambiguous_sides>0)review%blocked='Specify the intended boundary pairs to resolve the ambiguous matches.'
+                do j=1,report%count
+                    report%rows(j)%proposed=report%rows(j)%status==unjoined
+                end do
+            else
+                n=size(report%intended)
+                allocate(row_for(n),link(n),head(2*review%kind*size(review%members)),source=0)
+                do j=1,report%count
+                    i=report%rows(j)%intent_index
+                    if(i>0)row_for(i)=j
+                end do
+                do i=1,n
+                    j=row_for(i)
+                    a=min(report%rows(j)%a,report%rows(j)%b)
+                    b=max(report%rows(j)%a,report%rows(j)%b)
+                    k=head(a)
+                    do while(k>0)
+                        associate(prior=>report%rows(row_for(k)))
+                            if(max(prior%a,prior%b)==b)then
+                                if(k>review%saved_count.or.i<=review%saved_count)review%blocked='Specify each intended interface only once.'
+                                prior%proposed=.false.
+                                exit
+                            end if
+                        end associate
+                        k=link(k)
+                    end do
+                    link(i)=head(a)
+                    head(a)=i
+                    report%rows(j)%proposed=.true.
+                end do
+            end if
+            n=count(report%rows(:report%count)%proposed)
+            allocate(review%joins(n))
+            n=0
+            if(discover)then
+                allocate(row_for(report%count))
+                row_for=[(j,j=1,report%count)]
+            end if
+            do i=1,size(row_for)
+                associate(row=>report%rows(row_for(i)))
+                    if(.not.row%proposed)cycle
+                    if(.not.any(row%status==[matched,unjoined,unconstrained]))review%blocked='Resolve the proposed interface issues before Apply.'
+                    n=n+1
+                    review%joins(n)=interface_join(review%kind,review%members,row,report%intended)
+                end associate
+            end do
+        end associate
+    end subroutine
+
     pure function interface_join(kind,members,row,intended) result(join)
         integer,intent(in) :: kind,members(:)
         type(interface_row),intent(in) :: row
@@ -227,7 +306,7 @@ contains
         if(row%intent_index>0)then
             backwards=join%patch_a/=intended(row%intent_index)%patch_a.or.join%side_a/=intended(row%intent_index)%side_a
             join=intended(row%intent_index)
-            if(row%orientation<0.or.canonical_orientation(kind,join,backwards)==row%orientation)return
+            if(join%continuity<0.or.row%orientation<0.or.canonical_orientation(kind,join,backwards)==row%orientation)return
         end if
         call orientation_flags(kind,row%orientation,orientation)
         call orientation_flags(kind,canonical_orientation(kind,orientation,backwards),join)

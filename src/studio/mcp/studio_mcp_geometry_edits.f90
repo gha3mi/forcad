@@ -422,59 +422,43 @@ contains
     end subroutine delete_one_object
 
     subroutine assemble_patches(s,args,result,error)
-        use studio_mcp_interfaces, only: interface_preview_revision,read_interface
+        use studio_mcp_interfaces, only: reviewed_assembly,read_expected
         use studio_single_patch, only: single_patch_count
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(multipatch_draft) :: draft
-        type(QJsonObject) :: join,summary
-        type(QJsonArray) :: list
+        type(QJsonObject) :: summary
         integer :: i,id,available
-        logical :: valid,oriented
+        logical,allocatable :: oriented(:)
 
         error='Supply a name, one patch kind, member IDs, and explicit joins.'
         if(.not.only_fields(args,'|id|name|kind|members|joins|preview_revision|'))return
         if(args%contains('preview_revision'))then
-            if(args%stringValue('preview_revision')/=interface_preview_revision(s))then
-                error='The project changed after the interface preview. Run preview_interfaces again before applying.'
+            call reviewed_assembly(s,args,id,draft,error)
+            if(len(error)>0)return
+        else
+            draft%name=trim(args%stringValue('name'))
+            if(len(draft%name)==0.or.index(draft%name,achar(0))/=0)return
+            draft%kind=patch_kind(args%stringValue('kind'))
+            if(draft%kind==0)return
+            available=single_patch_count(draft%kind,catalog=s%document%patches)
+            if(.not.integer_array_arg(args,'members',draft%members,2,available,available))return
+            do i=1,size(draft%members)
+                if(.not.project_patch_exists(s%document%show_templates,draft%kind,draft%members(i),patches=s%document%patches))return
+            end do
+            if(args%valueType('joins')/=QJsonValue_Array)return
+            if(.not.read_expected(args,draft%kind,draft%joins,oriented,error,'joins'))return
+            id=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches),fallback=0)
+            if(id<0)then
+                error='The assembly ID is unavailable.'
                 return
             end if
         end if
-        draft%name=trim(args%stringValue('name'))
-        if(len(draft%name)==0.or.index(draft%name,achar(0))/=0)return
-        draft%kind=patch_kind(args%stringValue('kind'))
-        if(draft%kind==0)return
-        available=single_patch_count(draft%kind,catalog=s%document%patches)
-        if(.not.integer_array_arg(args,'members',draft%members,2,available,available))return
-        do i=1,size(draft%members)
-            if(.not.project_patch_exists(s%document%show_templates,draft%kind,draft%members(i),patches=s%document%patches))return
-        end do
-        if(args%valueType('joins')/=QJsonValue_Array)return
-        list=args%arrayValue('joins')
-        allocate(draft%joins(list%size()))
-        do i=1,size(draft%joins)
-            error='Supply an interface object.'
-            valid=list%typeAt(i-1)==QJsonValue_Object
-            if(valid)then
-                join=list%objectAt(i-1)
-                valid=read_interface(join,draft%kind,draft%joins(i),oriented,error)
-                call join%delete()
-            end if
-            if(valid)cycle
-            call list%delete()
-            error='joins['//integer_text(i-1)//']: '//error
-            return
-        end do
-        call list%delete()
-        id=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches),fallback=0)
-        if(id<0)then
-            error='The assembly ID is unavailable.'
-            return
-        end if
         call save_multipatch(s%document%multipatches,id,draft,error,catalog=s%document%patches,meshes=s%document%meshes)
         if(len(error)>0)return
+        if(allocated(s%interfaces))deallocate(s%interfaces)
         call on_assistant_model_created(s,id,draft%kind,0,0)
         summary=assembly_identity(s,id)
         call result%insert('assembly',summary)

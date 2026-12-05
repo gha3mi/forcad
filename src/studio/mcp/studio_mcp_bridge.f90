@@ -9,6 +9,9 @@ module studio_mcp_bridge
     use studio_state, only: studio_t,studio_callback_t
     use studio_storage_paths, only: studio_work_directory
     use studio_mcp_refinement, only: refinement_approval_summary
+    use studio_presentation_text, only: integer_text
+    use studio_mcp_interfaces, only: reviewed_assembly
+    use studio_multipatch, only: multipatch_draft
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
@@ -392,7 +395,8 @@ contains
         type(QJsonObject) :: args
         character(:),allocatable :: name,details,summary
         integer(c_int) :: marker,status
-        integer :: i,last
+        integer :: i,last,id
+        type(multipatch_draft) :: draft
 
         queued=.false.
         rejection=''
@@ -424,6 +428,11 @@ contains
                     end if
                 end associate
             end if
+        end if
+        if(name=='assemble'.and.args%contains('preview_revision'))then
+            call reviewed_assembly(workspace,args,id,draft,rejection)
+            if(len(rejection)==0)summary='Apply reviewed multipatch '//draft%name//' with '//integer_text(size(draft%members))// &
+                ' members and '//integer_text(size(draft%joins))//' joins?'
         end if
         if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection)
         if(len(rejection)>0)then

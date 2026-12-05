@@ -215,7 +215,7 @@ contains
     end subroutine paint_viewport_hud
 
     subroutine paint_construction(painter,s,camera)
-        use studio_interface_preview, only: ambiguous,missing,wrong_orientation,continuity_mismatch,interface_status
+        use studio_interface_preview, only: ambiguous,missing,wrong_orientation,continuity_mismatch,unconstrained,interface_status
         use studio_forcad, only: multipatch_side_label
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
@@ -238,6 +238,8 @@ contains
                     axis=(side+1)/2
                     n=merge(1,o%counts(axis),mod(side,2)==1)
                     select case(tag)
+                    case(unconstrained)
+                        call painter%setPen(QPen(QColor('#9fb5c7'),2.0_dp,Qt_DashLine))
                     case(ambiguous)
                         call painter%setPen(QPen(QColor('#ffbf60'),2.3_dp,Qt_DashLine))
                     case(missing,wrong_orientation,continuity_mismatch)

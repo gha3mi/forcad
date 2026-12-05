@@ -5,7 +5,7 @@ module studio_multipatch_controls
     use studio_document, only: studio_document_t
     use studio_forcad, only: rk, studio_native_patch, native_assembly_control_map, native_assembly_control_correction, &
         get_native_controls, replace_native_controls
-    use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch
+    use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch,same_join
     use studio_multipatch_collection, only: count_multipatches, commit_multipatch_patch_edits, validate_multipatch_patch_edits
     use studio_single_patch, only: single_patch_controls, read_single_patch_controls, single_patch_revision, &
         copy_single_patch_geometry
@@ -426,21 +426,6 @@ contains
         end if
         same=.true.
     end function same_control_definition
-
-    logical function same_join(a,b) result(same)
-        type(multipatch_join), intent(in) :: a,b
-
-        same=.false.
-        if(any([a%patch_a,a%side_a,a%patch_b,a%side_b,a%continuity]/= &
-            [b%patch_a,b%side_a,b%patch_b,b%side_b,b%continuity]))return
-        if(any([a%reverse,a%swap,a%flip,a%geometric].neqv.[b%reverse,b%swap,b%flip,b%geometric]))return
-        if(allocated(a%reparameterization).neqv.allocated(b%reparameterization))return
-        if(allocated(a%reparameterization))then
-            if(size(a%reparameterization)/=size(b%reparameterization))return
-            if(any(a%reparameterization/=b%reparameterization))return
-        end if
-        same=.true.
-    end function same_join
 
     pure real(rk) function scale_control_weight(local,representative,updated) result(weight)
         real(rk), intent(in) :: local,representative,updated

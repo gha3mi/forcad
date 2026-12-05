@@ -356,19 +356,19 @@ module studio_mcp_schema
     character(*), parameter :: tool_preview_interfaces = &
         '{"name":"preview_interfaces","description":"Find complete C0-compatible endpoints, edges or faces with ForCAD before assemble. '// &
         'Use id to audit saved joins, or kind and members for a draft. Supply additional expected boundary pairs in either mode to detect gaps. '// &
-        'Omit orientation to discover it or supply flags to check it. Results include oriented join candidates, ambiguity and gaps. '// &
-        'Open boundaries have no match or declared intent. Pass preview_revision to assemble. Interfaces excludes open rows. Issues includes missing, wrong_orientation, ambiguous and continuity_mismatch. '// &
+        'For a deliberate replacement pass joins as the complete intended list, including [] to remove all joins. Omit orientation to discover it. '// &
+        'Each proposed row belongs to the complete plan. Page or filter by preview_revision alone. Apply that revision when can_apply is true. Unconstrained joins require no coincident geometry. '// &
         'ForCAD checks saved and requested continuity. For geometric order n > 0, give n reparameterization derivatives from A to B.","inputSchema":{"type":"object","properties":{'// &
         '"id":{"type":"integer","minimum":1},"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"members":{"type":"array","minItems":2,"items":{"type":"integer","minimum":1}},'// &
-        '"expected":{"type":"array","items":'//interface_schema//'},'// &
-        '"filter":{"type":"string","enum":["interfaces","issues","all","unjoined","matched","ambiguous","missing","wrong_orientation","continuity_mismatch","open"]},'// &
+        '"expected":{"type":"array","items":'//interface_schema//'},"joins":{"type":"array","items":'//interface_schema//'},"preview_revision":{"type":"string","minLength":1},'// &
+        '"filter":{"type":"string","enum":["interfaces","issues","all","unjoined","matched","ambiguous","missing","wrong_orientation","continuity_mismatch","unconstrained","open"]},'// &
         '"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
-        '"oneOf":[{"required":["id"]},{"required":["kind","members"]}],"additionalProperties":false},'// &
+        '"oneOf":[{"required":["id"]},{"required":["kind","members"]},{"required":["preview_revision"]}],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_assemble = &
-        '{"name":"assemble","description":"Join native patches using member IDs and explicit interfaces. Use preview_interfaces to check sides and orientation first. Supply an '// &
+        '{"name":"assemble","description":"Apply the whole reviewed plan with name and preview_revision. If repeated, id, kind, members and joins must agree with the preview. For direct edits supply kind, members and joins. Supply an '// &
         'existing assembly ID to replace its definition with one Undo. Pass an empty joins array to save an '// &
         'unjoined assembly, or use continuity -1 to record an unconstrained interface. For geometric continuity '// &
         'of order n greater than zero, set geometric to true and provide n finite normal transition derivatives in '// &
@@ -377,7 +377,7 @@ module studio_mcp_schema
         '"preview_revision":{"type":"string","minLength":1},"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface",'// &
         '"volume"]},"members":{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"minItems":2},"joins":{"type":"array","items":'//interface_schema//'}},'// &
-        '"required":["name","kind","members","joins"],"additionalProperties":false},'// &
+        '"required":["name"],"anyOf":[{"required":["preview_revision"]},{"required":["kind","members","joins"]}],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: refinement_rules = &
@@ -457,9 +457,11 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_lattice = &
         '{"name":"inspect_lattice","description":"Inspect free-form deformation handles, weights, degrees and knots '// &
         'of the open viewport lattice or current selection. Optional edits are a read-only trial. Handle IDs are '// &
-        'one-based, U fastest. Supply control_offset=0 to read geometry controls, trial positions and pins; continue '// &
+        'one-based, U fastest. Read handles with handle_offset and handle_limit; continue with next_handle_offset. A control_offset or control_limit requests geometry controls and pins without handles unless both pages are requested. Continue '// &
         'with next_control_offset if present.","inputSchema":{"type":"object","properties":{'//lattice_edits_property// &
-        ',"control_offset":{"type":"integer","minimum":0}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}'
+        ',"control_offset":{"type":"integer","minimum":0},"control_limit":{"type":"integer","minimum":1,"maximum":128},'// &
+        '"handle_offset":{"type":"integer","minimum":0},"handle_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
+        '"additionalProperties":false},"annotations":{"readOnlyHint":true}}'
 
     character(*), parameter :: tool_deform_selection = &
         '{"name":"deform_selection","description":"Free-form deformation of selected curves, surfaces, volumes or a multipatch. '// &

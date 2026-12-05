@@ -2,7 +2,7 @@ module forcad_test_studio_interfaces
     use forunittest, only: unit_tests
     use studio_forcad, only: rk,native_patch_data,restore_native_patch_data,studio_native_patch,multipatch_join
     use studio_single_patch, only: studio_patch_catalog,publish_native_patches,commit_single_patch_knot
-    use studio_interface_preview, only: preview_patch_interfaces,interface_report,unjoined,matched,missing,wrong_orientation,open_boundary,continuity_mismatch,interface_join
+    use studio_interface_preview, only: preview_patch_interfaces,interface_report,unjoined,matched,missing,wrong_orientation,open_boundary,continuity_mismatch,interface_join,unconstrained
     implicit none
     private
     public :: run_studio_interface_tests
@@ -79,6 +79,17 @@ contains
         call preview_patch_interfaces(catalog,3,[a,c],intent,[.false.],report,error)
         if(len(error)>0)error stop error
         call check('Only the intended disconnected faces are missing',report%totals(missing)==1.and.report%totals(open_boundary)==10)
+        intent(1)%continuity=-1
+        intent(1)%swap=.true.
+        call preview_patch_interfaces(catalog,3,[a,c],intent,[.true.],report,error)
+        if(len(error)>0)error stop error
+        do i=1,report%count
+            if(report%rows(i)%status==unconstrained)exit
+        end do
+        if(i>report%count)error stop 'Unconstrained join missing from interface report'
+        checked=interface_join(3,[a,c],report%rows(i),intent)
+        call check('Separated faces preserve their unconstrained declaration',checked%continuity==-1.and.checked%swap.and. &
+            report%totals(unconstrained)==1.and.report%totals(missing)==0)
     contains
         subroutine check(name,condition)
             character(*),intent(in) :: name

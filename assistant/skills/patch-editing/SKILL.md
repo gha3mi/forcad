@@ -14,7 +14,7 @@ For example, to move an existing U knot from 0.5 to 0.25, send `{"op":"move_knot
 
 ## Free-form deformation
 
-Select a curve, surface, volume, same-rank patches, geometry controls, or one multipatch. Call `inspect_lattice` to read the current lattice. If `draft_open` is true, the user and Assistant share that viewport preview. To identify geometry controls to hold fixed, request `control_offset: 0` and follow any `next_control_offset`.
+Select a curve, surface, volume, same-rank patches, geometry controls, or one multipatch. Call `inspect_lattice` to read the current lattice. If `draft_open` is true, the user and Assistant share that viewport preview. Page through handles with `handle_offset` and `handle_limit`, following `next_handle_offset`. To inspect geometry controls and pins, request `control_offset` and `control_limit` and follow `next_control_offset`. Request both pages together only when you need both.
 
 Use `deform_selection` with `mode: "preview"` to show an ordered edit list in the viewer. Identify the handle from inspection, choose its parametric row, and supply the requested offset in model units. Use `position` for an exact handle location and `weight` to set its influence. To pin or release a control point, pass its patch and control IDs to `pin` or `unpin`. Knot, degree and domain edits use the lattice's own U/V/W axes. Reinspect handle IDs after changing the lattice structure.
 

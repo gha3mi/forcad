@@ -273,6 +273,14 @@ contains
         case('assemble')
             if(present(result))then
                 call read_member(result,'assembly',target)
+            else if(args%contains('preview_revision').and.allocated(s%interfaces))then
+                if(s%interfaces%ticket==args%stringValue('preview_revision'))then
+                    target%assembly=s%interfaces%id
+                    if(target%assembly==0)then
+                        target%rank=s%interfaces%kind
+                        target%variant=s%interfaces%members(1)
+                    end if
+                end if
             else
                 target%assembly=args%intValue('id')
                 if(target%assembly==0)call source_patch(args,'members',target)

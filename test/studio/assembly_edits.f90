@@ -493,7 +493,7 @@ contains
     end subroutine
 
     subroutine check_assistant_assembly_inspection()
-        use studio_mcp_interfaces, only: preview_interfaces,interface_preview_revision
+        use studio_mcp_interfaces, only: preview_interfaces,interface_preview_revision,reviewed_assembly
         use studio_mcp_geometry_edits, only: assemble_patches
         use qt, only: QJsonObject,QJsonArray
         use studio_state, only: studio_t
@@ -501,7 +501,9 @@ contains
         type(studio_t),target :: studio
         type(QJsonObject) :: args,result,row
         type(QJsonArray) :: page
-        character(:),allocatable :: revision
+        character(:),allocatable :: revision,ticket
+        type(multipatch_draft) :: reviewed
+        integer :: reviewed_id
 
         studio%home_active=.false.
         call open_project_document(studio%document,path,error)
@@ -539,7 +541,9 @@ contains
         result=QJsonObject()
         call preview_interfaces(studio,args,result,error)
         call check_error()
-        if(result%stringValue('preview_revision')/=revision.or.interface_preview_revision(studio)/=revision)error stop 'Preview changed the project'
+        ticket=result%stringValue('preview_revision')
+        if(len(ticket)==0.or.ticket==revision.or.interface_preview_revision(studio)/=revision)error stop 'Interface plan revision'
+        if(.not.result%boolValue('can_apply').or.result%intValue('proposed_join_count')/=1)error stop 'Reviewed join count'
         page=result%arrayValue('items')
         row=page%objectAt(0)
         if(page%size()/=1.or.row%stringValue('status')/='matched'.or.row%intValue('saved_join_index')/=1)error stop 'Saved join preview'
@@ -547,6 +551,24 @@ contains
         call page%delete()
         call result%delete()
         result=QJsonObject()
+        call args%insert('filter','issues')
+        call preview_interfaces(studio,args,result,error)
+        call check_error()
+        if(result%intValue('total')/=0.or.result%stringValue('preview_revision')/=ticket)error stop 'Filtered cached interface report'
+        call result%delete()
+        result=QJsonObject()
+        call args%delete()
+        args=QJsonObject()
+        call args%insert('preview_revision',ticket)
+        call args%insert('name','Reviewed')
+        call reviewed_assembly(studio,args,reviewed_id,reviewed,error)
+        call check_error()
+        if(reviewed_id/=first.or.size(reviewed%joins)/=1)error stop 'Complete reviewed definition'
+        page=QJsonArray()
+        call args%insert('joins',page)
+        call page%delete()
+        call assemble_patches(studio,args,result,error)
+        if(index(error,'differ from the reviewed plan')==0.or.interface_preview_revision(studio)/=revision)error stop 'Partial plan accepted'
         call args%insert('preview_revision','stale')
         call assemble_patches(studio,args,result,error)
         if(index(error,'changed after the interface preview')==0.or.interface_preview_revision(studio)/=revision)error stop 'Stale assembly preview'
@@ -788,6 +810,7 @@ contains
         call apply_deformation_edit(document,edit,changed,error)
         call check_error()
         if(changed.or.stamp/=document_undo_stamp(document))error stop 'Unchanged lattice made an Undo entry'
+        call check_lattice_pages(edit)
         net=edit%lattice%volume%get_Xc()
         net(:,3)=net(:,3)+0.25_rk*net(:,1)
         call edit%lattice%volume%modify_Xc(net)
@@ -815,6 +838,46 @@ contains
         call edit%lattice%volume%modify_Xc(net)
         call apply_deformation_edit(document,edit,changed,error)
         if(changed.or.len(error)==0.or.stamp/=document_undo_stamp(document))error stop 'Lattice opened a connected seam'
+    end subroutine
+
+    subroutine check_lattice_pages(edit)
+        use qt, only: QJsonObject,QJsonArray
+        use studio_state, only: studio_t
+        use studio_deformation_edit, only: deformation_edit
+        use studio_mcp_transforms, only: handle_deformation_request
+        type(deformation_edit),intent(in) :: edit
+        type(studio_t) :: studio
+        type(QJsonObject) :: args,result,item
+        type(QJsonArray) :: page,xyz
+        integer :: axis
+
+        allocate(studio%deformation%draft,source=edit)
+        studio%deformation%target='Test assembly'
+        args=QJsonObject()
+        call args%insert('control_limit',1)
+        result=QJsonObject()
+        call handle_deformation_request(studio,args,result,error,.true.)
+        call check_error()
+        if(result%contains('handles').or.result%intValue('next_control_offset')/=1)error stop 'Independent control page'
+        call result%delete()
+        result=QJsonObject()
+        call args%insert('handle_offset',2)
+        call args%insert('handle_limit',1)
+        call handle_deformation_request(studio,args,result,error,.true.)
+        call check_error()
+        page=result%arrayValue('handles')
+        item=page%objectAt(0)
+        xyz=item%arrayValue('position')
+        if(page%size()/=1.or.item%intValue('id')/=3.or.result%intValue('next_handle_offset')/=3)error stop 'Independent handle page'
+        do axis=1,3
+            if(xyz%doubleAt(axis-1)/=edit%lattice%volume%get_Xc(3,axis))error stop 'Paged handle coordinates'
+        end do
+        if(item%doubleValue('weight')/=1.0_rk)error stop 'Paged handle weight'
+        call xyz%delete()
+        call item%delete()
+        call page%delete()
+        call result%delete()
+        call args%delete()
     end subroutine
 
     subroutine check_deformation_ranks()

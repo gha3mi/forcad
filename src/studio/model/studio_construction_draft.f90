@@ -4,7 +4,7 @@ module studio_construction_draft
     use forcad_utils, only: disjoint_set_union,disjoint_set_map
     use studio_forcad, only: rk,studio_native_patch,native_patch_kind,sample_patch_geometry,multipatch_join
     use studio_interface_preview, only: interface_report,preview_patch_interfaces,interface_join, &
-        matched,unjoined,ambiguous,missing,wrong_orientation,continuity_mismatch
+        matched,unjoined,ambiguous,missing,wrong_orientation,continuity_mismatch,unconstrained
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
@@ -108,13 +108,13 @@ contains
                 sb=mod(row%b-1,sides)+1
                 tag=row%status
                 if(tag==unjoined.and.size(expected)>0)cycle
-                if(tag==matched.and.d%outlines(a)%status(sa)==matched)then
+                if(any(tag==[matched,unconstrained]).and.any(d%outlines(a)%status(sa)==[matched,unconstrained]))then
                     error='Each expected interface must be specified once.'
                     return
                 end if
                 d%outlines(a)%status(sa)=max(tag,d%outlines(a)%status(sa))
                 d%outlines(b)%status(sb)=max(tag,d%outlines(b)%status(sb))
-                if(tag/=matched.and.tag/=unjoined)cycle
+                if(.not.any(tag==[matched,unjoined,unconstrained]))cycle
                 call disjoint_set_union(parent,a,b)
                 njoin=njoin+1
                 joins(njoin)=interface_join(d%kind,members,row,expected)
