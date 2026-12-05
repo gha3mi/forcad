@@ -234,21 +234,25 @@ module studio_mcp_schema
         '"reparameterization":{"type":"array","minItems":1,"items":{"type":"number"},"description":"For geometric order n > 0, give n normal transition derivatives of B with respect to A."}},'// &
         '"required":["patch_a","side_a","patch_b","side_b"],"additionalProperties":false}'
 
-    character(*), parameter :: tool_preview_model = &
+    character(*), parameter :: tool_preview_model_prefix = &
         '{"name":"preview_model","description":"Preview ordered construction steps in the viewport. After an argument error, correct the indicated field and retry the full steps array. '// &
         'For nurbs, pass degrees and full knots per axis, XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
         'use one-based output positions and numbered sides. An expected join can request parametric or geometric continuity. Without expected, propose all unique C0 matches. Review the '// &
         'highlighted joins. Page the report with preview_revision, offset and limit. Use build_model with only preview_revision to apply. Cancel with cancel and preview_revision.",'// &
-        '"inputSchema":{"type":"object","properties":{'//construction_steps//',"outputs":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}},'// &
+        '"inputSchema":{"type":"object","properties":{'
+    character(*), parameter :: tool_preview_model_suffix = &
+        ',"outputs":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}},'// &
         '"assembly":{"type":"string","minLength":1,"maxLength":96},"expected":{"type":"array","items":'//interface_schema//'},'// &
         '"cancel":{"type":"boolean"},"preview_revision":{"type":"string"},"offset":{"type":"integer","minimum":0},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
-    character(*), parameter :: tool_build_model = &
+    character(*), parameter :: tool_build_model_prefix = &
         '{"name":"build_model","description":"Apply an exact staged construction using its preview_revision, or build ordered steps directly. '// &
         'Native construction references are one-based indices of earlier steps. One Undo restores the previous model.",'// &
-        '"inputSchema":{"type":"object","properties":{'//construction_steps//',"preview_revision":{"type":"string","minLength":1}},'// &
+        '"inputSchema":{"type":"object","properties":{'
+    character(*), parameter :: tool_build_model_suffix = &
+        ',"preview_revision":{"type":"string","minLength":1}},'// &
         '"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_build_curved_volume = &
@@ -720,8 +724,8 @@ contains
         call add_tool(tool_set_mesh_view)
         call add_tool(tool_measure)
         call add_tool(tool_transform_scene)
-        call add_tool(tool_preview_model)
-        call add_tool(tool_build_model)
+        call add_construction_tool(tool_preview_model_prefix,tool_preview_model_suffix)
+        call add_construction_tool(tool_build_model_prefix,tool_build_model_suffix)
         call add_tool(tool_build_curved_volume)
         call add_tool(tool_edit_patch)
         call add_tool(tool_preview_controls)
@@ -756,6 +760,12 @@ contains
         call add_tool(tool_redo)
 
     contains
+
+        subroutine add_construction_tool(prefix,suffix)
+            character(*), intent(in) :: prefix,suffix
+
+            call add_tool(prefix//construction_steps//suffix)
+        end subroutine add_construction_tool
 
         subroutine add_tool(schema_json)
             character(*), intent(in) :: schema_json
