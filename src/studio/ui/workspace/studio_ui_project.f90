@@ -10,7 +10,7 @@ submodule(studio_ui) studio_ui_project
     use studio_units, only: unit_labels
     use studio_commands, only: model_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
     use studio_command_presentation, only: command_visual
-    use studio_selection, only: selection_set_t, selection_add, change_selection_batch
+    use studio_selection, only: selection_set_t, change_selection_batch
     use studio_state, only: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count, studio_mesh_source_group
     use studio_project_tree, only: project_row_visibility, scene_visibility_column, reveal_project_row, project_target_row
     use studio_workspace_selection, only: selection_mesh_records
@@ -1726,35 +1726,37 @@ contains
         type(studio_t), intent(in) :: s
         integer, intent(in) :: branch
         logical, intent(in), optional :: include_meshes
-        type(selection_set_t) :: targets, members
-        integer :: i,j,kind,variant
+        type(selection_set_t) :: targets
+        type(selection_target_t), allocatable :: branches(:)
+        integer :: i,kind,n,patches(3),groups,mesh_count
         logical :: meshes
 
-        call targets%clear()
-        if(branch==-4.or.branch>0)then
-            do kind=1,3
-                if(branch>0.and.kind/=branch)cycle
-                do variant=1,single_patch_count(kind,catalog=s%document%patches)
-                    if(.not.document_patch(s,kind,variant))cycle
-                    call targets%change(selection_target_t(selection_patch,variant,kind),selection_add)
-                end do
-            end do
-        else if(branch==-1)then
-            do i=1,count_multipatches(s%document%multipatches)
-                members=scene_visibility_targets(s,selection_target_t(selection_assembly,i))
-                do j=1,members%count()
-                    call targets%change(members%items(j),selection_add)
-                end do
-            end do
-        end if
+        patches=0
+        do kind=1,3
+            if(branch==-4.or.branch==kind)patches(kind)=single_patch_count(kind,catalog=s%document%patches)
+        end do
+        groups=0
+        if(branch==-1)groups=count_multipatches(s%document%multipatches)
         meshes=branch==-3
         if(present(include_meshes))meshes=meshes.or.include_meshes
-        if(meshes)then
-            do i=1,studio_mesh_count(s)
-                if(.not.studio_mesh_valid(s,i))cycle
-                call targets%change(selection_target_t(selection_mesh,i),selection_add)
+        mesh_count=0
+        if(meshes)mesh_count=studio_mesh_count(s)
+        allocate(branches(sum(patches)+groups+mesh_count))
+        n=0
+        do kind=1,3
+            do i=1,patches(kind)
+                n=n+1
+                branches(n)=selection_target_t(selection_patch,i,kind)
             end do
-        end if
+        end do
+        do i=1,groups
+            branches(n+i)=selection_target_t(selection_assembly,i)
+        end do
+        n=n+groups
+        do i=1,mesh_count
+            branches(n+i)=selection_target_t(selection_mesh,i)
+        end do
+        targets=expand_visibility_targets(s,branches,unique=groups==0)
     end function project_branch_visibility_targets
 
     module procedure update_project_visibility
@@ -1778,29 +1780,42 @@ contains
         type(studio_t), intent(in) :: s
         type(selection_target_t), intent(in), optional :: only
         type(selection_set_t) :: targets
-        type(selection_target_t),allocatable :: candidates(:)
-        type(selection_target_t) :: focused
+
+        if(present(only))then
+            targets=expand_visibility_targets(s,[only],unique=.false.)
+        else if(allocated(s%selection%items))then
+            targets=expand_visibility_targets(s,s%selection%items,unique=.false.)
+        else
+            targets=expand_visibility_targets(s,[primary_workspace_target(s)],unique=.false.)
+        end if
+    end function scene_visibility_targets
+
+    function expand_visibility_targets(s,items,unique) result(targets)
+        type(studio_t), intent(in) :: s
+        type(selection_target_t), intent(in) :: items(:)
+        logical, intent(in) :: unique
+        type(selection_set_t) :: targets
+        type(selection_target_t), allocatable :: candidates(:)
         integer :: i,n,capacity
 
+        capacity=0
+        do i=1,size(items)
+            capacity=capacity+target_capacity(items(i))
+        end do
+        allocate(candidates(capacity))
         n=0
-        if(present(only))then
-            allocate(candidates(target_capacity(only)))
-            call add_target(only)
-        else if(allocated(s%selection%items))then
-            capacity=0
-            do i=1,s%selection%count()
-                capacity=capacity+target_capacity(s%selection%items(i))
-            end do
-            allocate(candidates(capacity))
-            do i=1,s%selection%count()
-                call add_target(s%selection%items(i))
-            end do
+        do i=1,size(items)
+            call add_target(items(i))
+        end do
+        if(unique)then
+            if(n==capacity)then
+                call move_alloc(candidates,targets%items)
+            else
+                targets%items=candidates(:n)
+            end if
         else
-            focused=primary_workspace_target(s)
-            allocate(candidates(target_capacity(focused)))
-            call add_target(focused)
+            call change_selection_batch(targets,candidates(:n),selection_replace)
         end if
-        call change_selection_batch(targets,candidates(:n),selection_replace)
     contains
         integer function target_capacity(target) result(length)
             type(selection_target_t), intent(in) :: target
@@ -1839,7 +1854,7 @@ contains
                 continue
             end select
         end subroutine add_target
-    end function scene_visibility_targets
+    end function expand_visibility_targets
 
     logical function scene_target_visible(s,target) result(visible)
         type(studio_t), intent(in) :: s

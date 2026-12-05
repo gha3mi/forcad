@@ -4285,6 +4285,7 @@ contains
         integer, intent(in), optional :: elem(:)
         integer :: trace(3), start(3), counts(3), d
         logical :: wrapping(3)
+        real(rk), parameter :: identity(0:2,0:0)=reshape([1.0_rk,0.0_rk,0.0_rk],[3,1])
 
         counts=1
         counts(:size(nc))=nc
@@ -4305,11 +4306,27 @@ contains
         end if
         if (present(knot3)) then
             call basis_bspline_der_all_active(Xt(3),knot3,nc(3),degree(3),order,start(3),ders3,trace(3),wrapping(3))
+            call combine_basis_tables(start,counts,order,ders1,ders2,ders3,basis,gradient,hessian,Wc,elem)
         else
             ders3=0.0_rk
             ders3(0,0)=1.0_rk
+            if (present(knot2)) then
+                call combine_basis_tables(start,counts,order,ders1,ders2,identity,basis,gradient,hessian,Wc,elem)
+            else
+                call combine_basis_tables(start,counts,order,ders1,identity,identity,basis,gradient,hessian,Wc,elem)
+            end if
         end if
         first=start(:size(nc))
+    end subroutine tensor_basis_jet
+
+    pure subroutine combine_basis_tables(start,counts,order,ders1,ders2,ders3,basis,gradient,hessian,Wc,elem)
+        integer, intent(in) :: start(3),counts(3),order
+        real(rk), contiguous, intent(in) :: ders1(0:,0:),ders2(0:,0:),ders3(0:,0:)
+        real(rk), contiguous, intent(out) :: basis(0:)
+        real(rk), contiguous, optional, intent(out) :: gradient(0:,:),hessian(0:,:,:)
+        real(rk), contiguous, optional, intent(in) :: Wc(:)
+        integer, optional, intent(in) :: elem(:)
+
         select case(order)
         case(0)
             call tensor_basis_derivative_local(start(1),counts(1),ders1,start(2),counts(2),ders2, &
@@ -4321,7 +4338,7 @@ contains
             call tensor_basis_derivatives2_local(start(1),counts(1),ders1,start(2),counts(2),ders2, &
                 start(3),counts(3),ders3,basis,gradient,hessian,Wc)
         end select
-    end subroutine tensor_basis_jet
+    end subroutine combine_basis_tables
 
     !> Integrate the metric density using the same native-knot Jacobian as ansatz.
     !! Keep valid quadrature contributions if another point in the element fails.
@@ -4376,9 +4393,6 @@ contains
         if (present(strict)) oriented=strict
         largest=0.0_rk
         failure=0
-#ifndef __NVCOMPILER
-        !$omp simd private(subtotal,code) reduction(+:measure) reduction(max:largest,failure)
-#endif
         do e=1,product(ne)
             call integrate_element(e,subtotal,code)
             measure=measure+subtotal
@@ -6413,10 +6427,10 @@ contains
             !! At an interior knot use the left trace (-1) or right trace (0, +1).
         logical, intent(in), optional :: wrap
             !! Enable wrapping before selecting the span.
-        integer :: span, j, r, k, nder_eff
+        integer :: span, j, r, k, nder_eff, previous_column, current_column
         integer :: s1, s2, rkidx, pk, j1, j2, tmp_s
         real(rk) :: left(0:degree), right(0:degree)
-        real(rk) :: ndu(0:degree, 0:degree), a(0:1, 0:degree)
+        real(rk) :: ndu(0:degree, 0:merge(degree,0,nder>0)), a(0:1, 0:merge(degree,-1,nder>0))
         real(rk) :: saved, temp, denom, d, factor, u
         logical :: inside
 
@@ -6426,30 +6440,30 @@ contains
         if (size(knot) < nc + degree + 1 .or. ubound(ders,1) < nder .or. ubound(ders,2) < degree) return
         call active_span_at(Xt, knot, nc, degree, span, u, inside, side, wrap)
         if (.not. inside) return
-        ndu = 0.0_rk
-        left = 0.0_rk
-        right = 0.0_rk
         ndu(0, 0) = 1.0_rk
-
+        current_column = 0
         do j = 1, degree
+            previous_column = current_column
+            if (nder > 0) current_column = j
             left(j) = u - knot(span + 1 - j)
             right(j) = knot(span + j) - u
             saved = 0.0_rk
             do r = 0, j-1
-                ndu(j, r) = right(r+1) + left(j-r)
-                if (ndu(j, r) /= 0.0_rk) then
-                    temp = ndu(r, j-1)/ndu(j, r)
+                denom = right(r+1) + left(j-r)
+                if (nder > 0) ndu(j,r) = denom
+                if (denom /= 0.0_rk) then
+                    temp = ndu(r, previous_column)/denom
                 else
                     temp = 0.0_rk
                 end if
-                ndu(r, j) = saved + right(r+1)*temp
+                ndu(r, current_column) = saved + right(r+1)*temp
                 saved = left(j-r)*temp
             end do
-            ndu(j, j) = saved
+            ndu(j, current_column) = saved
         end do
 
         do j = 0, degree
-            ders(0, j) = ndu(j, degree)
+            ders(0, j) = ndu(j, current_column)
         end do
 
         nder_eff = min(nder, degree)

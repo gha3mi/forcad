@@ -16151,12 +16151,40 @@ contains
         integer, intent(inout) :: ti
         real(rk), parameter :: knots(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
         real(rk) :: du(0:2,0:1), dv(0:2,0:1), identity(0:2,0:0), values(4)
-        integer :: first(2)
+        real(rk) :: gradient(4,2), hessian(4,2,2), unused_v(0:2,0:0)
+        real(rk), parameter :: unit_axis(3)=[1.0_rk,0.0_rk,0.0_rk]
+        integer :: first(2),order
+        logical :: valid
+
         call tensor_basis_jet([0.25_rk,0.5_rk],knots,knots,degree=[1,1],nc=[2,2],order=0, &
            first=first,basis=values,ders1=du,ders2=dv,ders3=identity)
-        call ut%test(ti)%check(res=values, expected=[0.375_rk,0.125_rk,0.375_rk,0.125_rk], &
-           tol=64*epsilon(1.0_rk), msg="Order-zero basis with extra derivative rows", group="basis")
+        call ut%test(ti)%check(name="Surface basis with padded derivative tables",res=values, &
+           expected=[0.375_rk,0.125_rk,0.375_rk,0.125_rk],tol=64*epsilon(1.0_rk),group="basis")
         ti = ti + 1
+
+        valid=.true.
+        do order=1,2
+            call tensor_basis_jet([0.25_rk,0.5_rk],knots,knots,degree=[1,1],nc=[2,2],order=order, &
+                first=first,basis=values,gradient=gradient,hessian=hessian,ders1=du,ders2=dv,ders3=identity)
+            valid=valid.and.all(first==1).and.all(identity(:,0)==unit_axis).and.sum(values)==1.0_rk
+            valid=valid.and.all(gradient(:,1)==[-0.5_rk,0.5_rk,-0.5_rk,0.5_rk])
+            valid=valid.and.all(gradient(:,2)==[-0.75_rk,-0.25_rk,0.75_rk,0.25_rk])
+            if (order==2) then
+                valid=valid.and.all(hessian(:,1,2)==[1.0_rk,-1.0_rk,-1.0_rk,1.0_rk])
+                valid=valid.and.all(hessian(:,2,1)==hessian(:,1,2))
+            end if
+        end do
+        call ut%test(ti)%check(name="Surface gradients and Hessians with an inactive W axis", &
+            res=valid,expected=.true.,group="basis")
+        ti=ti+1
+
+        call tensor_basis_jet([0.25_rk],knots,degree=[1],nc=[2],order=2,first=first(:1),basis=values(:2), &
+            gradient=gradient(:2,:1),hessian=hessian(:2,:1,:1),ders1=du,ders2=unused_v,ders3=identity)
+        valid=all(unused_v(:,0)==unit_axis).and.all(identity(:,0)==unit_axis).and.first(1)==1
+        valid=valid.and.all(values(:2)==[0.75_rk,0.25_rk]).and.all(gradient(:2,1)==[-1.0_rk,1.0_rk])
+        call ut%test(ti)%check(name="Curve basis with inactive V and W axes", &
+            res=valid.and.all(hessian(:2,1,1)==0.0_rk),expected=.true.,group="basis")
+        ti=ti+1
     end subroutine check_padded_basis
 
 end module forcad_test_utils
