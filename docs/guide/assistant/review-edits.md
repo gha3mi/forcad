@@ -6,7 +6,7 @@ title: Review a tool request
 
 For a new assembly, ask the Assistant to preview the construction. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose **Apply preview** in the viewport to create the geometry in one Undo step, or **Discard** to clear the proposal. You can also ask the Assistant to apply it through the approval flow.
 
-For routine meshing, the Assistant can generate the mesh and report ForCAD’s node count, element count and conforming status. Ask for a sizing preview when you want to compare counts before generation. If you need to investigate distortion or inversion, request a cell-quality check. Click a finding in the tool result to highlight that exact cell. The check samples the scaled Jacobian and edge-length ratio at each cell’s corners and centre. For a surface cell, orientation is measured relative to its centre normal. A sampled check can miss an inversion inside a cell.
+For existing geometry, you can [review the joins in an assembly](review-assembly-joins.html) or [compare mesh sizes](preview-mesh-sizing.html) before approving the edit.
 
 **Approve for me** lets the agent run Studio changes and write exports without this confirmation. An **Agent permission** prompt comes from the agent's own permission system.
 

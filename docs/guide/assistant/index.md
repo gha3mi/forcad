@@ -3,6 +3,8 @@ ordered_subpage: connect-agent.md
 ordered_subpage: first-edit.md
 ordered_subpage: attach-context.md
 ordered_subpage: review-edits.md
+ordered_subpage: review-assembly-joins.md
+ordered_subpage: preview-mesh-sizing.md
 ordered_subpage: configure-team.md
 ordered_subpage: roles-and-skills.md
 ordered_subpage: save-chat.md
@@ -22,6 +24,8 @@ Use the Assistant to generate geometry from dimensions or a drawing, inspect a s
 
 | Task | Guide |
 | --- | --- |
+| Check which patch boundaries will join and which will stay open | [Review assembly joins](review-assembly-joins.html) |
+| Estimate the cell count and resolve sizing conflicts before generating a mesh | [Preview mesh sizing](preview-mesh-sizing.html) |
 | Use a dimensioned drawing, file, selection, or viewport image | [Attach context](attach-context.html) |
 | Find out what stays in the project folder and what the provider receives | [Assistant project data](project-data.html) |
 | Coordinate planning and review across agents | [Configure a team](configure-team.html) · [Agent roles and skills](roles-and-skills.html) |

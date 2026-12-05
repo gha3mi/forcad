@@ -6,6 +6,8 @@ Find a Studio command and a worked example using the public ForCAD API. A [curve
 
 ## Evaluate a patch
 
+With the Assistant, give a physical XYZ point and identify a curve, surface or volume face to find a closest-point candidate. The result gives its model-space position, distance and native parameters. For a volume, you can specify one face or search the whole exterior. To inspect derivatives there, select the patch and ask the Assistant to set its probe at those parameters. The probe returns the position and first derivatives in each active parameter direction.
+
 | ForCAD Studio | Public Fortran API |
 | --- | --- |
 | **Inspector → Selection and probe** · surface position and tangents | [Evaluate `cmp_Xg` at a parameter pair](../fortran/evaluate-a-surface.html). The optional derivative orders select the U or V tangent. |
