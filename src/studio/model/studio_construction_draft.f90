@@ -3,8 +3,8 @@ module studio_construction_draft
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: disjoint_set_union,disjoint_set_map
     use studio_forcad, only: rk,studio_native_patch,native_patch_kind,sample_patch_geometry,multipatch_join
-    use studio_interface_preview, only: interface_report,preview_patch_interfaces,interface_join, &
-        matched,unjoined,ambiguous,missing,wrong_orientation,continuity_mismatch,unconstrained
+    use studio_interface_preview, only: interface_report,preview_patch_interfaces,plan_interface_joins, &
+        matched,unjoined,missing,continuity_mismatch,unconstrained
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
@@ -61,9 +61,9 @@ contains
         type(multipatch_join),intent(in) :: expected(:)
         logical,intent(in) :: oriented(:)
         character(:),allocatable,intent(out) :: error
-        type(multipatch_join),allocatable :: joins(:)
+        character(:),allocatable :: blocked
         real(rk),allocatable :: xyz(:,:),controls(:,:)
-        integer :: n,i,rank,ndim,sides,j,a,b,sa,sb,njoin,tag
+        integer :: n,i,rank,ndim,sides,j,a,b,sa,sb,tag
         integer,allocatable :: parent(:),component(:),members(:)
         n=size(d%patches)
         parent=[(i,i=1,n)]
@@ -97,36 +97,29 @@ contains
         call preview_patch_interfaces(kind=d%kind,members=members,intended=expected,check_orientation=oriented, &
             report=d%interfaces,error=error,native=d%patches)
         if(len(error)>0)return
-        allocate(joins(d%interfaces%count))
-        njoin=0
+        call plan_interface_joins(d%interfaces,d%kind,members,0,size(expected)==0,d%joins,blocked)
         do j=1,d%interfaces%count
             associate(row=>d%interfaces%rows(j))
                 if(row%b<=0)cycle
+                if(size(expected)>0.and..not.row%proposed)cycle
                 a=(row%a-1)/sides+1
                 b=(row%b-1)/sides+1
                 sa=mod(row%a-1,sides)+1
                 sb=mod(row%b-1,sides)+1
                 tag=row%status
-                if(tag==unjoined.and.size(expected)>0)cycle
-                if(any(tag==[matched,unconstrained]).and.any(d%outlines(a)%status(sa)==[matched,unconstrained]))then
-                    error='Each expected interface must be specified once.'
-                    return
-                end if
                 d%outlines(a)%status(sa)=max(tag,d%outlines(a)%status(sa))
                 d%outlines(b)%status(sb)=max(tag,d%outlines(b)%status(sb))
                 if(.not.any(tag==[matched,unjoined,unconstrained]))cycle
                 call disjoint_set_union(parent,a,b)
-                njoin=njoin+1
-                joins(njoin)=interface_join(d%kind,members,row,expected)
             end associate
         end do
-        d%joins=joins(:njoin)
         call disjoint_set_map(parent,component)
-        d%ready=maxval(component)==1.and.njoin>0.and.all(d%interfaces%totals([ambiguous,missing,wrong_orientation,continuity_mismatch])==0)
-        d%summary=d%assembly//' · '//d%summary//', '//integer_text(njoin)//' proposed joins, '// &
-            integer_text(d%interfaces%ambiguous_sides)//' ambiguous sides, '//integer_text(d%interfaces%totals(missing))//' missing joins.'
+        d%ready=maxval(component)==1.and.size(d%joins)>0.and.len(blocked)==0
+        d%summary=d%assembly//' · '//d%summary//', '//integer_text(size(d%joins))//' proposed joins, '// &
+            integer_text(d%interfaces%ambiguous_sides)//' sides with multiple geometric matches, '//integer_text(d%interfaces%totals(missing))//' missing joins.'
         if(d%interfaces%totals(continuity_mismatch)>0)d%summary=d%summary//' Continuity mismatches: '//integer_text(d%interfaces%totals(continuity_mismatch))//'.'
         if(maxval(component)>1)d%summary=d%summary//' Disconnected components: '//integer_text(maxval(component))//'.'
+        if(len(blocked)>0)d%summary=d%summary//' '//blocked
         if(.not.d%ready)d%summary=d%summary//' Revise the patches or intended interfaces before Apply.'
     end subroutine
 end module studio_construction_draft

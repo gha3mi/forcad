@@ -134,7 +134,8 @@ contains
         review%id=id
         review%kind=kind
         review%saved_count=saved_count
-        call plan_interface_joins(review,id==0.and..not.args%contains('joins').and..not.args%contains('expected'))
+        call plan_interface_joins(review%report,kind,review%members,saved_count, &
+            id==0.and..not.args%contains('joins').and..not.args%contains('expected'),review%joins,review%blocked)
     end subroutine
 
     subroutine interface_page(review,filter,offset,limit,result)
@@ -162,7 +163,7 @@ contains
             if(len(review%blocked)>0)call result%insert('apply_issue',review%blocked)
             if(id>0)call result%insert('assembly_id',id)
             summary=integer_text(report%totals(matched))//' expected matches, '//integer_text(report%totals(unjoined))//' unjoined candidates, '// &
-                integer_text(report%ambiguous_sides)//' ambiguous boundaries, '//integer_text(report%totals(missing))//' missing expected joins, '// &
+                integer_text(report%ambiguous_sides)//' sides with multiple geometric matches, '//integer_text(report%totals(missing))//' missing expected joins, '// &
                 integer_text(report%totals(wrong_orientation))//' orientation mismatches, '//integer_text(report%totals(continuity_mismatch))//' continuity mismatches, '// &
                 integer_text(report%totals(unconstrained))//' unconstrained, '//integer_text(report%totals(open_boundary))//' open boundaries.'
             call result%insert('summary',summary)
@@ -193,7 +194,6 @@ contains
                     seen=seen+1
                     if(seen<=offset)cycle
                     item=interface_item(kind,members,row,saved_count,expected)
-                    call item%insert('proposed',row%proposed)
                     if(row%alternative>0)then
                         if(expected(row%intent_index)%continuity==0.and.report%rows(row%alternative)%intent_index==0)then
                             alternative=interface_item(kind,members,report%rows(row%alternative),saved_count,expected)
@@ -403,6 +403,7 @@ contains
         spec=interface_join(kind,members,row,expected)
         item=QJsonObject()
         call item%insert('status',trim(interface_status(row%status)))
+        call item%insert('proposed',row%proposed)
         if(row%intent_index>saved_count)then
             call item%insert('expected_index',row%intent_index-saved_count)
         else if(row%intent_index>0)then
@@ -438,6 +439,9 @@ contains
                 call join%insert('flip',flags)
                 call flags%delete()
             end if
+        end if
+        if(row%status==ambiguous.and.row%intent_index>0)then
+            call item%insert('hint','These sides match in multiple orientations. Specify reverse for an edge or swap and flip for a face.')
         end if
         if(row%status==continuity_mismatch)then
             call item%insert('hint','The boundaries meet, but ForCAD rejected '//merge('G','C',spec%geometric)//integer_text(spec%continuity)// &

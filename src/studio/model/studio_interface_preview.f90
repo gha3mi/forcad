@@ -86,7 +86,7 @@ contains
         real(rk) :: parameter(3),tolerance
         integer,allocatable :: indices(:,:,:),boundary(:),order(:),hits(:),head(:)
         logical,allocatable :: expected_side(:)
-        integer :: sides,n,vertices,m,s,c,d,i,j,a,b,pa,pb,sa,sb,axis,orientation,variants,found,confirmed,idx,next
+        integer :: sides,n,vertices,m,s,c,d,i,j,a,b,pa,pb,sa,sb,axis,orientation,variants,found,confirmed,pair_count,mappings
 
         report%intended=intended
         sides=2*kind
@@ -153,6 +153,12 @@ contains
                 end do
             end do
         end do
+        report%ambiguous_sides=count(hits>1)
+        do j=1,report%count
+            associate(row=>report%rows(j))
+                if(max(hits(row%a),hits(row%b))>1)row%status=ambiguous
+            end associate
+        end do
         error='An expected join must name two different boundaries in the requested members.'
         do i=1,size(intended)
             associate(join=>intended(i))
@@ -181,45 +187,42 @@ contains
                 end if
                 cycle
             end if
+            pair_count=0
+            mappings=0
             do while(j>0)
                 associate(row=>report%rows(j))
                     if(row%b==max(a,b))then
                         found=j
+                        pair_count=pair_count+1
                         if(.not.check_orientation(i).or.orientation==row%orientation)then
                             confirmed=j
+                            mappings=mappings+1
                         end if
                     end if
-                    next=row%next_match
+                    j=row%next_match
                 end associate
-                if(confirmed==j)then
-                    idx=j
-                    if(report%rows(idx)%intent_index/=0)then
-                        call append_row(report,interface_row(min(a,b),max(a,b),report%rows(j)%orientation))
-                        idx=report%count
-                    end if
-                    associate(row=>report%rows(idx))
-                        row%intent_index=i
-                        row%status=matched
-                        if(intended(i)%continuity>0.and.max(hits(a),hits(b))==1)then
-                            spec=interface_join(kind,members,row,intended)
-                            if(.not.native_boundary_match(kind,patches(pa)%geometry,patches(pb)%geometry,spec))row%status=continuity_mismatch
-                        end if
-                    end associate
-                end if
-                j=next
             end do
             if(found==0)then
                 call append_row(report,interface_row(a,b,-1,missing,i))
-            else if(confirmed==0)then
-                call append_row(report,interface_row(a,b,-1,wrong_orientation,i,alternative=merge(found,0,max(hits(a),hits(b))==1)))
+            else if(mappings==0)then
+                call append_row(report,interface_row(a,b,-1,wrong_orientation,i,alternative=merge(found,0,pair_count==1)))
+            else if(mappings>1)then
+                call append_row(report,interface_row(a,b,-1,ambiguous,i))
+            else
+                if(report%rows(confirmed)%intent_index/=0)then
+                    orientation=report%rows(confirmed)%orientation
+                    call append_row(report,interface_row(min(a,b),max(a,b),orientation))
+                    confirmed=report%count
+                end if
+                associate(row=>report%rows(confirmed))
+                    row%intent_index=i
+                    row%status=matched
+                    if(intended(i)%continuity>0)then
+                        spec=interface_join(kind,members,row,intended)
+                        if(.not.native_boundary_match(kind,patches(pa)%geometry,patches(pb)%geometry,spec))row%status=continuity_mismatch
+                    end if
+                end associate
             end if
-        end do
-        report%ambiguous_sides=count(hits>1)
-        do j=1,report%count
-            associate(row=>report%rows(j))
-                if(row%orientation<0)cycle
-                if(max(hits(row%a),hits(row%b))>1)row%status=ambiguous
-            end associate
         end do
         do a=1,n
             if(hits(a)==0.and..not.expected_side(a))call append_row(report,interface_row(a,0,-1,open_boundary,0))
@@ -231,61 +234,63 @@ contains
         error=''
     end subroutine
 
-    subroutine plan_interface_joins(review,discover)
-        type(interface_review),intent(inout) :: review
+    subroutine plan_interface_joins(report,kind,members,saved_count,discover,joins,blocked)
+        type(interface_report),intent(inout) :: report
+        integer,intent(in) :: kind,members(:),saved_count
+        type(multipatch_join),allocatable,intent(out) :: joins(:)
+        character(:),allocatable,intent(out) :: blocked
         logical,intent(in) :: discover
         integer,allocatable :: row_for(:),head(:),link(:)
         integer :: i,j,k,a,b,n
-        review%blocked=''
-        associate(report=>review%report)
-            if(discover)then
-                if(report%ambiguous_sides>0)review%blocked='Specify the intended boundary pairs to resolve the ambiguous matches.'
-                do j=1,report%count
-                    report%rows(j)%proposed=report%rows(j)%status==unjoined
-                end do
-            else
-                n=size(report%intended)
-                allocate(row_for(n),link(n),head(2*review%kind*size(review%members)),source=0)
-                do j=1,report%count
-                    i=report%rows(j)%intent_index
-                    if(i>0)row_for(i)=j
-                end do
-                do i=1,n
-                    j=row_for(i)
-                    a=min(report%rows(j)%a,report%rows(j)%b)
-                    b=max(report%rows(j)%a,report%rows(j)%b)
-                    k=head(a)
-                    do while(k>0)
-                        associate(prior=>report%rows(row_for(k)))
-                            if(max(prior%a,prior%b)==b)then
-                                if(k>review%saved_count.or.i<=review%saved_count)review%blocked='Specify each intended interface only once.'
-                                prior%proposed=.false.
-                                exit
-                            end if
-                        end associate
-                        k=link(k)
-                    end do
-                    link(i)=head(a)
-                    head(a)=i
-                    report%rows(j)%proposed=.true.
-                end do
-            end if
-            n=count(report%rows(:report%count)%proposed)
-            allocate(review%joins(n))
-            n=0
-            if(discover)then
-                allocate(row_for(report%count))
-                row_for=[(j,j=1,report%count)]
-            end if
-            do i=1,size(row_for)
-                associate(row=>report%rows(row_for(i)))
-                    if(.not.row%proposed)cycle
-                    if(.not.any(row%status==[matched,unjoined,unconstrained]))review%blocked='Resolve the proposed interface issues before Apply.'
-                    n=n+1
-                    review%joins(n)=interface_join(review%kind,review%members,row,report%intended)
-                end associate
+        blocked=''
+        if(discover)then
+            if(report%ambiguous_sides>0)blocked='Specify the intended boundary pairs to resolve the ambiguous matches.'
+            do j=1,report%count
+                report%rows(j)%proposed=report%rows(j)%status==unjoined
             end do
-        end associate
+        else
+            n=size(report%intended)
+            allocate(row_for(n),link(n),head(2*kind*size(members)),source=0)
+            do j=1,report%count
+                report%rows(j)%proposed=.false.
+                i=report%rows(j)%intent_index
+                if(i>0)row_for(i)=j
+            end do
+            do i=1,n
+                j=row_for(i)
+                a=min(report%rows(j)%a,report%rows(j)%b)
+                b=max(report%rows(j)%a,report%rows(j)%b)
+                k=head(a)
+                do while(k>0)
+                    associate(prior=>report%rows(row_for(k)))
+                        if(max(prior%a,prior%b)==b)then
+                            if(k>saved_count.or.i<=saved_count)blocked='Specify each intended interface only once.'
+                            prior%proposed=.false.
+                            exit
+                        end if
+                    end associate
+                    k=link(k)
+                end do
+                link(i)=head(a)
+                head(a)=i
+                report%rows(j)%proposed=.true.
+            end do
+        end if
+        n=count(report%rows(:report%count)%proposed)
+        allocate(joins(n))
+        n=0
+        if(discover)then
+            allocate(row_for(report%count))
+            row_for=[(j,j=1,report%count)]
+        end if
+        do i=1,size(row_for)
+            associate(row=>report%rows(row_for(i)))
+                if(.not.row%proposed)cycle
+                if(.not.any(row%status==[matched,unjoined,unconstrained]))blocked='Resolve the proposed interface issues before Apply.'
+                n=n+1
+                joins(n)=interface_join(kind,members,row,report%intended)
+            end associate
+        end do
     end subroutine
 
     pure function interface_join(kind,members,row,intended) result(join)
