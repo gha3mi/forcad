@@ -3,6 +3,7 @@ module studio_mcp_construction
     use forcad_utils, only: valid_knot_vector
     use qt, only: QJsonValue_Double,QJsonValue_Bool, QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object
     use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft
+    use studio_mcp_schema, only: construction_step_hint
     use studio_mcp_interfaces, only: read_expected,interface_item
     use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature
     use studio_edit_history, only: document_undo_stamp
@@ -102,19 +103,8 @@ contains
                 item=list%objectAt(i-1)
                 valid=parse_model_step(s,item,steps(i))
                 if(.not.valid)then
-                    error='Invalid arguments for step '//integer_text(i)//' ('//item%stringValue('op')//'). '
-                    select case(item%stringValue('op'))
-                    case('nurbs')
-                        error=error//'Supply degrees and knots for each axis, one XYZ point per tensor control and, if present, one positive weight per point.'
-                    case('boundary')
-                        error=error//'Supply a previous surface or volume step as source and a numbered side.'
-                    case('extrude','revolve')
-                        error=error//'Supply the earlier source step and values as an XYZ vector. Revolve also requires origin and angle in degrees.'
-                    case('loft','sweep')
-                        error=error//'Use sections of earlier steps for loft, or source and spine for sweep.'
-                    case default
-                        error=error//'Use the op and name, an XYZ origin and a three-number values array for the primitive dimensions. A point needs only its origin.'
-                    end select
+                    error='Invalid arguments.steps['//integer_text(i-1)//'] ('//item%stringValue('op')//'). '// &
+                        construction_step_hint(item%stringValue('op'))
                 end if
                 call item%delete()
             end if

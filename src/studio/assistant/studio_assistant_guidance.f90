@@ -15,6 +15,7 @@ module studio_assistant_guidance
         'Use ForCAD Studio tools for live CAD edits. Start with the requested operation. Consult studio_skill by ID when you need a specific convention or explanation. '// &
         'Use inspect for object IDs and units, inspect_view for viewport state, and list_commands for context-dependent GUI actions. '// &
         'Use inspect with scope assemblies to find an assembly ID. For a new assembly set assembly and outputs in preview_model. Apply its revision with build_model and use the returned assembly ID directly for meshing. '// &
+        'For preview_model send ordered steps with op, name and the fields for each operation. On an argument error use the field path and expected form to correct and retry the complete plan. Preserve the requested dimensions, units and outputs. '// &
         'Pass a known target and sizing directly to mesh and report its returned counts and conforming flag. Use preview_mesh for estimates or sizing conflicts. Only inspect cell quality when requested or indicated by a diagnostic. '// &
         'Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
         'For existing patches use preview_interfaces before assemble to find C0 matches. Resolve missing or ambiguous intended joins before applying. '// &

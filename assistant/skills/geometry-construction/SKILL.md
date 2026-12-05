@@ -14,3 +14,32 @@ description: Plan and build exact ForCAD curves, surfaces, and volumes from dime
 Use `construct` with picked boundaries to extrude, revolve around an edge, or loft between sections. For a connected extension specify the source volume assembly. Set `match_sections` for compatible sections with different degrees or knots. Use `follow_tolerance` for a moving-frame sweep when the profile must follow the spine.
 
 Use `fill_surface` or `fill_volume` with boundaries in U min/max, V min/max, W min/max order. With `construct`, pass ordered picked edges or faces as `targets`, or identify whole curves and surfaces with `kind` and `profiles`. For an open degree-one planar profile, `fillet` uses a radius and `chamfer` uses a setback at an interior vertex. Mirror and repeat an existing patch or assembly with `pattern_selection`; `copies` counts additional instances.
+
+## Preview arguments
+
+Pass a JSON object with an ordered `steps` array. Give every step a distinct name. For example, these arguments preview a surface by extruding a line. Each `source`, `spine` or `sections` reference is the one-based number of an earlier step.
+
+```json
+{
+  "steps": [
+    {"op":"line","name":"Profile","origin":[0,0,0],"values":[4,0,0]},
+    {"op":"extrude","name":"Surface","source":1,"values":[0,3,0]}
+  ],
+  "outputs": [2]
+}
+```
+
+| Operation | Required fields besides `op` and `name` |
+| --- | --- |
+| `point` | `origin` as XYZ |
+| `line`, `circle`, `arc`, `rectangle`, `box`, `cylinder`, `tube` | `origin` and three numbers in `values`. The steps description gives the order for each primitive. |
+| `nurbs` | `degrees`, `knots`, `points` |
+| `existing` | `target` with its live kind and ID |
+| `boundary` | `source`, `side` |
+| `extrude` | `source`, `values` (displacement XYZ) |
+| `revolve` | `source`, `origin` (axis point), `values` (axis direction), `angle` in degrees |
+| `sweep` | `source`, `spine` |
+| `loft`, `fill_surface`, `fill_volume` | `sections` in order |
+| `fillet`, `chamfer` | `source`, `corner`, `size` |
+
+Look up optional fields in the operation schema. A validation path such as `arguments.steps[1].values` identifies the second step. Correct that field and resubmit the full construction, including its outputs and assembly settings. Review the new preview before applying its revision. If two corrections produce the same diagnostic, consult the operation contract before retrying.

@@ -1,9 +1,10 @@
 module studio_mcp_schema
     use, intrinsic :: iso_c_binding, only: c_double
-    use qt, only: QJsonArray,QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonValue,qt_string
+    use studio_presentation_text, only: integer_text, number_text
+    use qt, only: QJsonValue_String,QJsonArray,QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonValue,qt_string
     implicit none(type, external)
     private
-    public :: studio_mcp_catalog, studio_mcp_tool_schema, studio_mcp_valid_arguments, studio_rpc_token
+    public :: studio_mcp_catalog, studio_mcp_tool_schema, studio_mcp_valid_arguments, studio_rpc_token, construction_step_hint
 
     character(*), parameter :: lowercase='abcdefghijklmnopqrstuvwxyz', uppercase='ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits='0123456789'
 
@@ -171,10 +172,37 @@ module studio_mcp_schema
     character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
     character(*), parameter :: loft_axes_schema = '"orientations":{"type":"array","minItems":2,"items":{"type":"array","minItems":1,"maxItems":2,'// &
         '"items":{"type":"integer","minimum":-2,"maximum":2}}}'
-    character(*), parameter :: construction_steps = &
-        '"steps":{"type":"array","description":"Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
+    character(*), parameter :: primitive_dimensions = &
         'For line, values is the second endpoint. Rectangle uses [width,height,0], box [width,depth,height], circle [radius,0,0], '// &
-        'arc [radius,start_degrees,sweep_degrees], cylinder [radius,height,0], tube [inner_radius,outer_radius,height]. '// &
+        'arc [radius,start_degrees,sweep_degrees], cylinder [radius,height,0], tube [inner_radius,outer_radius,height].'
+    character(*), parameter :: construction_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values"]},'// &
+        '"description":"Use origin [x,y,z] in model units."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["line","circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values"]},'// &
+        '"description":"Use origin [x,y,z] and three numbers in values. '//primitive_dimensions//'"}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["existing"]}}},"then":{"required":["target"],"propertyNames":{"enum":["op","name","target"]},'// &
+        '"description":"Use target with a live kind and id from inspect. For a picked feature provide feature and its one-based index."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["degrees","knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap"]},'// &
+        '"description":"Provide one degree and full knot vector per axis, and XYZ points in U-fastest order. Each axis has knot count minus degree minus one controls. If supplied, use one positive weight per point and one wrap flag per axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["boundary"]}}},"then":{"required":["source","side"],"propertyNames":{"enum":["op","name","source","side"]},'// &
+        '"description":"Use an earlier surface or volume step as source. Number sides U min/max, V min/max, W min/max starting at 1."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":["source","values"],"propertyNames":{"enum":["op","name","source","values"]},'// &
+        '"description":"Use an earlier source step and values [dx,dy,dz] as the displacement."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["source","origin","values","angle"],"propertyNames":{"enum":["op","name","source","origin","values","angle"]},'// &
+        '"description":"Use an earlier source step, origin as a point on the axis, values as its XYZ direction, and angle in degrees."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":["source","spine"],"propertyNames":{"enum":["op","name","source","spine","attachment","reference","follow_tolerance"]},'// &
+        '"description":"Use an earlier profile step as source and a different earlier curve step as spine. A reference vector requires a positive follow_tolerance."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections","degree","match_sections","orientations"]},'// &
+        '"description":"Use at least two earlier section step numbers in order. When supplying orientations, match_sections must be true or omitted."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections"]},'// &
+        '"description":"Supply four earlier boundary curves in U min/max, V min/max order."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_volume"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections"]},'// &
+        '"description":"Supply six earlier boundary surfaces in U min/max, V min/max, W min/max order."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fillet","chamfer"]}}},"then":{"required":["source","corner","size"],"propertyNames":{"enum":["op","name","source","corner","size"]},'// &
+        '"description":"Use an earlier open planar polyline as source, a one-based interior corner index, and a positive radius or setback."}}]'
+    character(*), parameter :: construction_steps = &
+        '"steps":{"type":"array","description":"Each step needs op and a distinct name. References (source, spine, sections) are one-based indices of earlier steps. Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
+        primitive_dimensions//' '// &
         'Fill takes ordered sections; fillet/chamfer takes source, corner and size. Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
         '"items":{"type":"object",'// &
         '"properties":{"op":{"type":"string","enum":["point","line","circle","arc","rectangle","box","cylinder",'// &
@@ -186,15 +214,15 @@ module studio_mcp_schema
         '"knots":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"points":{"type":"array",'// &
         '"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},'// &
         '"weights":{"type":"array","items":{"type":"number","exclusiveMinimum":0}},"wrap":{"type":"array","items":{"type":"boolean"}},'// &
-        '"side":{"type":"integer","minimum":1,"maximum":6},"origin":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"values":{"type":"array",'// &
-        '"items":{"type":"number"},"minItems":3,"maxItems":3},"source":{"type":"integer","minimum":1},'// &
-        '"spine":{"type":"integer","minimum":1},"angle":{"type":"number","minimum":-360,'// &
-        '"maximum":360},"degree":{"type":"integer","minimum":0},"sections":{"type":"array",'// &
+        '"side":{"type":"integer","minimum":1,"maximum":6},"origin":'//construct_xyz//',"values":'//construct_xyz//','// &
+        '"source":{"type":"integer","minimum":1,"description":"Use a one-based earlier step number. For the first step write the JSON number 1, without quotes or its name."},'// &
+        '"spine":{"type":"integer","minimum":1,"description":"Use the one-based number of the earlier path curve. For the second step write the JSON number 2."},"angle":{"type":"number","minimum":-360,'// &
+        '"maximum":360},"degree":{"type":"integer","minimum":0},"sections":{"type":"array","description":"Use an array of earlier step numbers, for example [1,2].",'// &
         '"items":{"type":"integer","minimum":1},"minItems":2}},"required":["op","name"],'// &
-        '"additionalProperties":false},"minItems":1}'
+        '"allOf":'//construction_rules//',"additionalProperties":false},"minItems":1}'
 
     character(*), parameter :: tool_preview_model = &
-        '{"name":"preview_model","description":"Show a temporary construction in the viewport. Revise by sending replacement steps. '// &
+        '{"name":"preview_model","description":"Preview ordered construction steps in the viewport. After an argument error, correct the indicated field and retry the full steps array. '// &
         'For nurbs, pass degrees and full knots per axis, XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
         'use one-based output positions and numbered sides. Without expected, propose all unique C0 matches. Review the '// &
         'highlighted joins. Page the report with preview_revision, offset and limit. Use build_model with only preview_revision to apply. Cancel with cancel and preview_revision.",'// &
@@ -661,73 +689,219 @@ contains
         end if
     end function studio_rpc_token
 
-    logical function studio_mcp_valid_arguments(arguments,schema) result(valid)
+    logical function studio_mcp_valid_arguments(arguments,schema,problem) result(valid)
         type(QJsonValue), intent(in) :: arguments
         type(QJsonObject), intent(in) :: schema
+        character(:), allocatable, optional, intent(out) :: problem
+        character(:), allocatable :: detail
 
-        valid=matches_schema(arguments,schema)
+        valid=matches_schema(arguments,schema,detail)
+        if(present(problem))then
+            problem=''
+            if(.not.valid)problem='arguments'//detail
+        end if
     end function studio_mcp_valid_arguments
 
-    recursive logical function matches_schema(value,schema) result(valid)
+    recursive logical function matches_schema(value,schema,problem) result(valid)
         type(QJsonValue), intent(in) :: value
         type(QJsonObject), intent(in) :: schema
+        character(:), allocatable, intent(out) :: problem
         type(QJsonObject) :: object,child_schema
         type(QJsonArray) :: array
         type(QJsonValue) :: child
         character(:), allocatable :: kind
         real(c_double) :: number
-        integer :: i
+        integer :: i,n,lo,hi
 
         valid=.false.
         kind=schema%stringValue('type')
         select case(kind)
         case('object')
-            if(.not.value%isObject())return
-            object=value%toObject()
-            valid=valid_object(object,schema)
-            call object%delete()
-        case('array')
-            if(.not.value%isArray())return
-            array=value%toArray()
-            valid=array%size()>=schema%intValue('minItems',0).and.array%size()<=schema%intValue('maxItems',huge(0))
-            if(valid)then
-                child_schema=schema%objectValue('items')
-                do i=0,array%size()-1
-                    child=array%at(i)
-                    valid=matches_schema(child,child_schema)
-                    call child%delete()
-                    if(.not.valid)exit
-                end do
-                call child_schema%delete()
+            if(value%isObject())then
+                object=value%toObject()
+                valid=valid_object(object,schema,problem)
+                call object%delete()
             end if
-            call array%delete()
+        case('array')
+            if(value%isArray())then
+                array=value%toArray()
+                n=array%size()
+                lo=schema%intValue('minItems',0)
+                hi=schema%intValue('maxItems',huge(0))
+                valid=n>=lo.and.n<=hi
+                if(valid)then
+                    child_schema=schema%objectValue('items')
+                    do i=0,n-1
+                        child=array%at(i)
+                        valid=matches_schema(child,child_schema,problem)
+                        call child%delete()
+                        if(.not.valid)then
+                            if(child_schema%contains('allOf').and.i>0)call suggest_step_reference(array,i,problem)
+                            problem='['//integer_text(i)//']'//problem
+                            exit
+                        end if
+                    end do
+                    call child_schema%delete()
+                else
+                    if(lo==hi)then
+                        problem=': expected exactly '//integer_text(lo)
+                    else if(n<lo)then
+                        problem=': expected at least '//integer_text(lo)
+                    else
+                        problem=': expected at most '//integer_text(hi)
+                    end if
+                    problem=problem//' items, got '//integer_text(n)//'.'
+                end if
+                call array%delete()
+            end if
         case('number','integer')
-            if(.not.value%isDouble())return
-            number=value%toDouble()
-            if(kind=='integer'.and.number/=aint(number))return
-            valid=number>=schema%doubleValue('minimum',-huge(number)).and.number<=schema%doubleValue('maximum',huge(number))
-            if(schema%contains('exclusiveMinimum'))valid=valid.and.number>schema%doubleValue('exclusiveMinimum')
+            if(value%isDouble())then
+                number=value%toDouble()
+                if(kind=='integer'.and.number/=aint(number))then
+                    problem=': expected a whole number.'
+                else if(number<schema%doubleValue('minimum',-huge(number)))then
+                    problem=': minimum is '//number_text(schema%doubleValue('minimum'))//'.'
+                else if(number>schema%doubleValue('maximum',huge(number)))then
+                    problem=': maximum is '//number_text(schema%doubleValue('maximum'))//'.'
+                else if(schema%contains('exclusiveMinimum').and.number<=schema%doubleValue('exclusiveMinimum'))then
+                    problem=': expected a number greater than '//number_text(schema%doubleValue('exclusiveMinimum'))//'.'
+                else
+                    valid=.true.
+                end if
+            end if
         case('string')
-            if(value%isString())valid=valid_string(value%toString(),schema)
+            if(value%isString())then
+                valid=valid_string(value%toString(),schema)
+                if(.not.valid)then
+                    if(schema%contains('enum'))then
+                        problem=': choose one of '//schema_strings(schema,'enum')//'.'
+                    else if(schema%contains('pattern'))then
+                        problem=': use the format '//schema%stringValue('pattern')//'.'
+                    else
+                        problem=': expected text without control characters'
+                        if(schema%contains('minLength'))problem=problem//', minimum length '//integer_text(schema%intValue('minLength'))
+                        if(schema%contains('maxLength'))problem=problem//', maximum length '//integer_text(schema%intValue('maxLength'))
+                        problem=problem//'.'
+                    end if
+                end if
+            end if
         case('boolean')
             valid=value%isBool()
         case default
-            valid=.false.
+            problem=': unsupported schema type.'
         end select
+        if(.not.valid.and..not.allocated(problem))problem=': expected JSON type '//kind//'.'
     end function matches_schema
 
-    recursive logical function valid_object(object,schema) result(valid)
+    subroutine suggest_step_reference(steps,position,problem)
+        type(QJsonArray), intent(in) :: steps
+        integer, intent(in) :: position
+        character(:), allocatable, intent(inout) :: problem
+        character(6), parameter :: fields(*)=[character(6) :: 'source','spine']
+        type(QJsonObject) :: step,earlier
+        character(:), allocatable :: field,label,step_number
+        integer :: i,j,match
+
+        step=steps%objectAt(position)
+        do i=1,size(fields)
+            field=trim(fields(i))
+            if(step%valueType(field)/=QJsonValue_String)cycle
+            label=step%stringValue(field)
+            if(len_trim(label)==0)cycle
+            match=0
+            do j=1,position
+                earlier=steps%objectAt(j-1)
+                step_number=integer_text(j)
+                if(label==earlier%stringValue('name').or.label==step_number)then
+                    if(match==0)then
+                        match=j
+                    else
+                        match=-1
+                    end if
+                end if
+                call earlier%delete()
+                if(match<0)exit
+            end do
+            if(match>0)problem=problem//' The reference matches step '//integer_text(match)//'. Use this JSON field: {"'//field//'":'//integer_text(match)//'}.'
+        end do
+        call step%delete()
+    end subroutine suggest_step_reference
+
+    function field_path(key) result(path)
+        character(*), intent(in) :: key
+        character(:), allocatable :: path
+
+        path='[unknown field]'
+        if(len(key)>0.and.len(key)<=64.and.verify(key,lowercase//uppercase//digits//'_-')==0)path='.'//key
+    end function field_path
+
+    function schema_strings(schema,key) result(text)
+        type(QJsonObject), intent(in) :: schema
+        character(*), intent(in) :: key
+        character(:), allocatable :: text
+        type(QJsonArray) :: fields
+
+        fields=schema%arrayValue(key)
+        text=fields%toJson(.true.)
+        call fields%delete()
+    end function schema_strings
+
+    function step_rule(rules,operation) result(rule)
+        type(QJsonArray), intent(in) :: rules
+        character(*), intent(in) :: operation
+        type(QJsonObject) :: rule,entry,condition,properties,selector
+        integer :: i
+        logical :: matches
+
+        do i=0,rules%size()-1
+            entry=rules%objectAt(i)
+            condition=entry%objectValue('if')
+            properties=condition%objectValue('properties')
+            selector=properties%objectValue('op')
+            matches=valid_string(operation,selector)
+            call selector%delete()
+            call properties%delete()
+            call condition%delete()
+            if(matches)rule=entry%objectValue('then')
+            call entry%delete()
+            if(matches)return
+        end do
+        rule=QJsonObject()
+    end function step_rule
+
+    function construction_step_hint(operation) result(hint)
+        character(*), intent(in) :: operation
+        character(:), allocatable :: hint
+        type(QJsonDocument) :: document
+        type(QJsonArray) :: rules
+        type(QJsonObject) :: rule
+
+        document=QJsonDocument_fromJson(construction_rules)
+        rules=document%array()
+        rule=step_rule(rules,operation)
+        hint=rule%stringValue('description','Choose a supported op from the steps schema.')
+        call rule%delete()
+        call rules%delete()
+        call document%delete()
+    end function construction_step_hint
+
+    recursive logical function valid_object(object,schema,problem) result(valid)
         type(QJsonObject), intent(in) :: object,schema
-        type(QJsonArray) :: alternatives
-        type(QJsonObject) :: candidate,properties,child_schema
+        character(:), allocatable, intent(out) :: problem
+        type(QJsonArray) :: alternatives,rules
+        type(QJsonObject) :: candidate,properties,child_schema,rule,names
         type(QJsonValue) :: child
         type(qt_string), allocatable :: keys(:)
-        character(:), allocatable :: key
+        character(:), allocatable :: key,options
         integer :: i,matching
+        logical :: has_rules,restricted
 
         valid=.false.
-        if(object%size()<schema%intValue('minProperties',0))return
-        if(.not.has_required_keys(object,schema))return
+        if(object%size()<schema%intValue('minProperties',0))then
+            problem=': supply at least '//integer_text(schema%intValue('minProperties'))//' fields.'
+            return
+        end if
+        if(.not.has_required_keys(object,schema,problem))return
         if(schema%contains('oneOf'))then
             alternatives=schema%arrayValue('oneOf')
             matching=0
@@ -736,30 +910,67 @@ contains
                 if(has_required_keys(object,candidate))matching=matching+1
                 call candidate%delete()
             end do
+            if(matching/=1)then
+                options=''
+                do i=0,alternatives%size()-1
+                    candidate=alternatives%objectAt(i)
+                    if(i>0)options=options//' or '
+                    options=options//schema_strings(candidate,'required')
+                    call candidate%delete()
+                end do
+                problem=': supply exactly one of these field groups: '//options//'.'
+            end if
             call alternatives%delete()
             if(matching/=1)return
         end if
-        keys=object%keys()
-        properties=schema%objectValue('properties')
-        valid=.true.
-        do i=1,size(keys)
-            key=keys(i)%s
-            if(.not.properties%contains(key))then
-                valid=.false.
-                exit
-            end if
-            child=object%value(key)
-            child_schema=properties%objectValue(key)
-            valid=matches_schema(child,child_schema)
-            call child%delete()
-            call child_schema%delete()
-            if(.not.valid)exit
-        end do
-        call properties%delete()
+        has_rules=schema%contains('allOf')
+        restricted=.false.
+        if(has_rules)then
+            rules=schema%arrayValue('allOf')
+            rule=step_rule(rules,object%stringValue('op'))
+            call rules%delete()
+            restricted=rule%contains('propertyNames')
+            if(restricted)names=rule%objectValue('propertyNames')
+            valid=has_required_keys(object,rule,problem)
+        else
+            valid=.true.
+        end if
+        if(valid)then
+            keys=object%keys()
+            properties=schema%objectValue('properties')
+            do i=1,size(keys)
+                key=keys(i)%s
+                valid=properties%contains(key)
+                if(valid.and.restricted)valid=valid_string(key,names)
+                if(.not.valid)then
+                    problem=field_path(key)//': unrecognized field.'
+                    exit
+                end if
+                child=object%value(key)
+                child_schema=properties%objectValue(key)
+                valid=matches_schema(child,child_schema,problem)
+                if(.not.valid.and.restricted.and.child_schema%contains('description'))then
+                    problem=problem//' '//child_schema%stringValue('description')
+                end if
+                call child%delete()
+                call child_schema%delete()
+                if(.not.valid)then
+                    problem=field_path(key)//problem
+                    exit
+                end if
+            end do
+            call properties%delete()
+        end if
+        if(restricted)then
+            if(.not.valid)problem=problem//' Allowed fields for '//object%stringValue('op')//': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
+            call names%delete()
+        end if
+        if(has_rules)call rule%delete()
     end function valid_object
 
-    logical function has_required_keys(object,schema) result(valid)
+    logical function has_required_keys(object,schema,problem) result(valid)
         type(QJsonObject), intent(in) :: object,schema
+        character(:), allocatable, optional, intent(out) :: problem
         type(QJsonArray) :: fields
         integer :: i
 
@@ -767,6 +978,7 @@ contains
         valid=.true.
         do i=0,fields%size()-1
             if(object%contains(fields%stringAt(i)))cycle
+            if(present(problem))problem=field_path(fields%stringAt(i))//': required field is missing.'
             valid=.false.
             exit
         end do

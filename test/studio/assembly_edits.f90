@@ -82,6 +82,7 @@ program assembly_edits
     call mesh_group(first)
     call mesh_group(second)
     call check_assistant_lattice_schema()
+    call check_preview_arguments()
     call check_deformation_edit()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
@@ -602,6 +603,54 @@ contains
         call args%delete()
         call json%delete()
     end subroutine
+
+    subroutine check_preview_arguments()
+        use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
+        use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments
+        type(QJsonArray) :: catalog
+        type(QJsonObject) :: schema,object
+        type(QJsonDocument) :: json
+        type(QJsonValue) :: arguments
+        character(:),allocatable :: problem
+        integer :: i
+        character(*),parameter :: point='{"op":"point","name":"Start","origin":[0,0,0]}'
+        character(*),parameter :: requests(*)=[character(240) :: &
+            '{"steps":[{"op":"line","name":"Line","origin":[0,0,0],"values":[4,0]}]}', &
+            '{"steps":['//point//',{"op":"sweep","name":"Sweep","source":1}]}', &
+            '{"steps":[{"op":"loft","name":"Loft","sections":[1,2],"values":[0,1,0]}]}', &
+            '{"steps":[{"op":"nurbs","name":"Spline","degrees":[1],"knots":[[0,0,1,1]],"points":[[0,0,0],[1,null,0]]}]}', &
+            '{"steps":['//point//'],"preview_revision":"old"}', &
+            '{"steps":[{"op":"point","origin":[0,0,0]}]}', &
+            '{"steps":[{"op":"unsupported","name":"Shape"}]}', &
+            '{"steps":['//point//',{"op":"extrude","name":"Edge","source":"Start","values":[0,3,0]}]}', &
+            '{"steps":[{"op":"line","name":"Profile","origin":[0,0,0],"values":[4,0,0]},'// &
+            '{"op":"extrude","name":"Surface","source":1,"values":[0,3,0]}],"outputs":[2]}', &
+            '{"steps":[{"op":"nurbs","name":"Spline","degrees":[1],"knots":[[0,0,1,1]],"points":[[0,0,0],[1,1,0]],"weights":[1,2]}]}']
+        character(*),parameter :: expected(*)=[character(100) :: &
+            'arguments.steps[0].values: expected exactly 3 items, got 2', 'arguments.steps[1].spine: required', &
+            'arguments.steps[0].values: unrecognized', 'arguments.steps[0].points[1][1]: expected JSON type number', &
+            'arguments: supply exactly one', 'arguments.steps[0].name: required', 'arguments.steps[0].op: choose one of', &
+            'arguments.steps[1].source: expected JSON type integer', '', '']
+        logical :: valid
+
+        catalog=studio_mcp_catalog()
+        schema=studio_mcp_tool_schema(catalog,'preview_model')
+        do i=1,size(requests)
+            json=QJsonDocument_fromJson(trim(requests(i)))
+            object=json%object()
+            arguments=QJsonValue(object)
+            valid=studio_mcp_valid_arguments(arguments,schema,problem)
+            if(valid.neqv.(len_trim(expected(i))==0))error stop 'Unexpected preview argument validation result'
+            if(.not.valid.and.index(problem,trim(expected(i)))/=1)error stop 'Missing preview argument diagnostic'
+            if(index(requests(i),'"source":"Start"')>0.and.index(problem,'{"source":1}')==0)error stop 'Missing exact step reference correction'
+            if(valid.and.len(problem)/=0)error stop 'Valid preview has an error'
+            call arguments%delete()
+            call object%delete()
+            call json%delete()
+        end do
+        call schema%delete()
+        call catalog%delete()
+    end subroutine check_preview_arguments
 
     subroutine check_assistant_lattice_schema()
         use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
