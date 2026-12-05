@@ -174,6 +174,7 @@ contains
         logical :: redone
         integer(int64) :: before
         integer :: geometry_kind,a,b,group_id,child,mesh_id
+        integer,allocatable :: split_members(:,:)
 
         call reset_project_document(project,.false.)
         call set_document_project_directory(project,folder%path())
@@ -194,8 +195,11 @@ contains
         mesh_id=mesh%id
         if(.not.document_mesh_valid(project,mesh_id).or.mesh%cells/=16)error stop 'Expected a conforming two-volume mesh'
         before=document_undo_stamp(project)
-        call commit_patch_range(project,3,a,2,0.5_rk,0.5_rk,.true.,child,error)
+        call commit_patch_range(project,3,a,2,0.5_rk,0.5_rk,.true.,child,error,split_members)
         call check_error()
+        if(.not.allocated(split_members))error stop 'Missing split members'
+        if(any(shape(split_members)/=[2,2]))error stop 'A split across the join must report both patches'
+        if(any(split_members(1,:)/=[a,b]).or.any(split_members(2,:)/=[child,child+1]))error stop 'Incorrect split member IDs'
         if(document_mesh_valid(project,mesh_id))error stop 'Split left superseded mesh current'
         if(child/=b+1.or.active_patch_id(3,project%patches)/=child)error stop 'The requested upper child must be selected'
         call undo_document_edit(project,undone)

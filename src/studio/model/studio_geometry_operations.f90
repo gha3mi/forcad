@@ -70,13 +70,14 @@ contains
         end if
     end subroutine commit_document_transform
 
-    subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error)
+    subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error,split_members)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: kind,source,axis
         real(c_double), intent(in) :: lower,upper
         logical, intent(in) :: splitting
         integer, intent(out) :: created
         character(:), allocatable, intent(out) :: error
+        integer, allocatable, optional, intent(out) :: split_members(:,:)
         integer :: rgb(3),opacity,group,i
         integer,allocatable :: children(:,:)
         logical :: source_visible
@@ -97,6 +98,7 @@ contains
                     call set_studio_material(document%scene,kind,children(2,i),rgb,opacity)
                     call studio_scene_set_visible(document%scene,kind,children(2,i),source_visible,catalog=document%patches)
                 end do
+                if(present(split_members))call move_alloc(children,split_members)
                 call set_active_patch(kind,created,catalog=document%patches)
                 return
             end do
@@ -111,7 +113,10 @@ contains
         if(len(error)>0.or.created==0)return
         call refresh_studio_scene(document%scene,catalog=document%patches)
         call set_studio_material(document%scene,kind,created,rgb,opacity)
-        if(splitting)call studio_scene_set_visible(document%scene,kind,created,source_visible,catalog=document%patches)
+        if(splitting)then
+            call studio_scene_set_visible(document%scene,kind,created,source_visible,catalog=document%patches)
+            if(present(split_members))split_members=reshape([source,created],[2,1])
+        end if
     end subroutine commit_patch_range
 
     subroutine commit_patch_section(document,kind,source,axis,parameter,created,error)

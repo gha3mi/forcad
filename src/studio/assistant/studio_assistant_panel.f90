@@ -653,12 +653,13 @@ contains
         call dialog%setStandardButtons(buttons)
         call dialog%setDefaultButton(QMessageBox_Cancel)
         button=dialog%button(QMessageBox_Discard)
+        call button%setText('&Discard')
         call button%setObjectName('studioAssistantDiscard')
         button=dialog%button(QMessageBox_Cancel)
         call button%setObjectName('studioAssistantCancelReplace')
         if (dirty) then
             button=dialog%button(QMessageBox_Save)
-            call button%setText(save_chat_label)
+            call button%setText('&Save')
             call set_assistant_button_icon(button,3,16)
             call button%setObjectName('studioAssistantSaveBeforeReplace')
         end if

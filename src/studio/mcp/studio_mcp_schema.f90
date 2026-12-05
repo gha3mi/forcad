@@ -261,6 +261,7 @@ module studio_mcp_schema
         'Pass controls for several point and weight edits in one Undo. Call preview_controls before applying them. '// &
         'On an assembly, insert_knot or elevate_degree take the starting member patch ID in member, its axis and optional count. '// &
         'Call preview_refinement with those same arguments before an assembly refinement. '// &
+        'Split returns split_members with the retained lower and new upper patch IDs for every affected member. '// &
         'Parameter edits use U, V or W. Move a knot group with value and to, or use set_knot_values with the full values array. Extract '// &
         'an exact section from a surface or volume using extract_section, axis and value. Extract a volume '// &
         'boundary using extract_face and face 1–6 in U min, U max, V min, V max, W min, W max order.",'// &
@@ -345,7 +346,7 @@ module studio_mcp_schema
         '{"name":"preview_mesh","description":"Preview mesh sizing without changing the model. Choose cells (uniform), patch_cells '// &
         '(per member), or target_size. Synchronization defaults on for target size and off for exact counts. Reports mapped '// &
         'interface conflicts, synchronized counts, final cells and apply eligibility. Use detail=changes or summary for large '// &
-        'assemblies. Page rows with next_offset. Pass preview_revision and the same sizing to mesh.",'// &
+        'assemblies. Page rows with next_offset. Wait for this result before calling mesh. Copy its preview_revision exactly and repeat the same target and sizing.",'// &
         '"inputSchema":{"type":"object","properties":{'//mesh_properties//',"detail":{"type":"string","enum":["all","changes","summary"]},'// &
         '"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},'//mesh_sizing_choice//','// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'

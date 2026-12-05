@@ -241,7 +241,7 @@ contains
         if(axis<1.or.axis>kind)return
         source=s%live_scene%variant
         name=single_patch_name(kind,source,catalog=s%document%patches)
-        call commit_patch_range(s%document,kind,source,axis,lower,upper,splitting,created,error)
+        call commit_patch_range(s%document,kind,source,axis,lower,upper,splitting,created,error,split_members)
         if(len(error)>0.or.created==0)return
         if(splitting)then
             message='Split '//name//' at '//parameter_directions(axis:axis)//' = '//number_text(lower)

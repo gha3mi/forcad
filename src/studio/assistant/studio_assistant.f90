@@ -1203,7 +1203,7 @@ contains
     subroutine finish_reply(state)
         type(assistant_t), intent(inout) :: state
         logical :: completed, stopped, follow, keep_cursor, retry_draft
-        character(:),allocatable :: validation_error,answer,turn_note
+        character(:),allocatable :: validation_error,answer,turn_note,activity
 
         retry_draft=.false.
         stopped=state%stop_requested.or.state%session%request%cancelled
@@ -1261,6 +1261,12 @@ contains
                 end if
                 answer=turn_note
             end if
+            activity='Elapsed time · '//elapsed_caption(state%elapsed_seconds)
+            if(len(request%mcp_session)>0)then
+                turn_note='Recorded project edits · '//count_text(state%committed_tools)
+                activity=turn_note//'  |  '//activity
+                if(completed)answer=answer//new_line('a')//new_line('a')//'ForCAD Studio: '//turn_note
+            end if
             call state%session%remember_turn(request%question,answer)
             if(allocated(request%history))deallocate(request%history)
             if(allocated(request%attachments))deallocate(request%attachments)
@@ -1273,7 +1279,7 @@ contains
             if(state%requested_document/=-1_int64)call show_assistant_status(state,'Some changes are applied.')
             call offer_scene_continuation(state)
         end if
-        call log_activity(state,'Elapsed time · '//elapsed_caption(state%elapsed_seconds))
+        call log_activity(state,activity)
         if(associated(state%workspace))call state%workspace%status%setAssistantActivity(elapsed='')
         call cleanup_assistant_stream(state%session%request)
         call state%transcript%clear_reply()

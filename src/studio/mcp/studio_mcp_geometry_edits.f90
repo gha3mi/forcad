@@ -39,6 +39,9 @@ contains
         type(single_patch_scene) :: patch
         real(dp),allocatable :: knots(:)
         type(QJsonObject) :: item
+        type(QJsonArray) :: pairs
+        integer,allocatable :: split_members(:,:)
+        integer :: i
         character(:),allocatable :: op,direction,kind_name
         integer :: kind,id,axis,repeats,applied,divisions,steps,created,face,previous
         real(dp) :: tolerance,error_bound,first,last
@@ -154,16 +157,28 @@ contains
                 if(.not.number_arg(args,'lower',first).or..not.number_arg(args,'upper',last))return
             end if
             if(active_rank(s)==kind.and.s%live_scene%variant==id)then
-                call apply_patch_range(s,axis,first,last,op=='split',created,error)
+                call apply_patch_range(s,axis,first,last,op=='split',created,error,split_members)
             else
                 previous=active_patch_id(kind,catalog=s%document%patches)
-                call commit_patch_range(s%document,kind,id,axis,first,last,op=='split',created,error)
+                call commit_patch_range(s%document,kind,id,axis,first,last,op=='split',created,error,split_members)
                 if(len(error)>0)return
                 if(previous>0)call set_active_patch(kind,previous,catalog=s%document%patches)
                 call rebuild_project_tree(s)
                 call on_assistant_geometry_changed(s,kind,id)
             end if
             if(len(error)>0)return
+            if(allocated(split_members))then
+                pairs=QJsonArray()
+                do i=1,size(split_members,2)
+                    item=QJsonObject()
+                    call item%insert('lower',split_members(1,i))
+                    call item%insert('upper',split_members(2,i))
+                    call pairs%append(item)
+                    call item%delete()
+                end do
+                call result%insert('split_members',pairs)
+                call pairs%delete()
+            end if
             item=patch_identity(s,kind,created)
             call result%insert('created',item)
             call item%delete()

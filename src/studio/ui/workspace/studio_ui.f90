@@ -908,7 +908,7 @@ module studio_ui
             integer, intent(in) :: command
         end subroutine run_patch_tool
 
-        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error)
+        module subroutine apply_patch_range(s,axis,lower,upper,splitting,created,error,split_members)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: axis
@@ -916,6 +916,7 @@ module studio_ui
             logical, intent(in) :: splitting
             integer, intent(out) :: created
             character(:), allocatable, intent(out) :: error
+            integer, allocatable, optional, intent(out) :: split_members(:,:)
         end subroutine apply_patch_range
 
         module subroutine run_patch_section(s,face)
