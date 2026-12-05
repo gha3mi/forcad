@@ -758,6 +758,15 @@ contains
             call json%delete()
             call schema%delete()
         end do
+        call check_tool_arguments(catalog,'deform_selection','{"mode":"cancel","edits":[{"handle":1,"weight":1}]}','arguments.edits')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":3,"axis":"u"}]}','arguments.edits[0].op')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"move","axis":"v","value":0.5}]}','arguments.edits[0].to')
+        call check_tool_arguments(catalog,'deform_selection','{"edits":[{"op":"elevate","axis":"u","value":2}]}','arguments.edits[0].value')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"pin","patch_id":2}]}','arguments.edits[0].control')
+        call check_tool_arguments(catalog,'deform_selection','{"edits":[{"handle":2,"offset":[0,1,0],"position":[1,1,1]}]}','cannot be combined')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"handle":2}]}','arguments.edits[0]')
+        call check_tool_arguments(catalog,'deform_selection','{"edits":[{"handle":2,"weight":1.5},{"op":"domain","axis":"w","value":0}]}','arguments.edits[1].to')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"domain","axis":"w","value":0,"to":2}]}')
         call catalog%delete()
     end subroutine
 

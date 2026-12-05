@@ -215,7 +215,7 @@ contains
     end subroutine paint_viewport_hud
 
     subroutine paint_construction(painter,s,camera)
-        use studio_interface_preview, only: ambiguous,missing,wrong_orientation,interface_status
+        use studio_interface_preview, only: ambiguous,missing,wrong_orientation,continuity_mismatch,interface_status
         use studio_forcad, only: multipatch_side_label
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
@@ -240,7 +240,7 @@ contains
                     select case(tag)
                     case(ambiguous)
                         call painter%setPen(QPen(QColor('#ffbf60'),2.3_dp,Qt_DashLine))
-                    case(missing,wrong_orientation)
+                    case(missing,wrong_orientation,continuity_mismatch)
                         call painter%setPen(QPen(QColor('#ff8282'),2.3_dp,Qt_DashLine))
                     case default
                         call painter%setPen(QPen(QColor('#89e4a5'),2.0_dp))

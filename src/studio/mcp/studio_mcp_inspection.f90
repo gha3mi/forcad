@@ -345,7 +345,7 @@ contains
                     call join%insert('reverse',spec%reverse)
                     call join%insert('swap',spec%swap)
                     call join%insert('flip',flip)
-                    if(allocated(spec%reparameterization))then
+                    if(spec%continuity>0.and.allocated(spec%reparameterization))then
                         derivatives=QJsonArray()
                         call derivatives%appendDoubles(spec%reparameterization)
                         call join%insert('reparameterization',derivatives)

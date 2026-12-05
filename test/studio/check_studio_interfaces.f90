@@ -2,7 +2,7 @@ module forcad_test_studio_interfaces
     use forunittest, only: unit_tests
     use studio_forcad, only: rk,native_patch_data,restore_native_patch_data,studio_native_patch,multipatch_join
     use studio_single_patch, only: studio_patch_catalog,publish_native_patches,commit_single_patch_knot
-    use studio_interface_preview, only: preview_patch_interfaces,interface_report,unjoined,matched,missing,wrong_orientation,open_boundary
+    use studio_interface_preview, only: preview_patch_interfaces,interface_report,unjoined,matched,missing,wrong_orientation,open_boundary,continuity_mismatch,interface_join
     implicit none
     private
     public :: run_studio_interface_tests
@@ -12,7 +12,7 @@ contains
         integer,intent(inout) :: ti
         type(studio_patch_catalog) :: catalog
         type(interface_report) :: report
-        type(multipatch_join) :: intent(1)
+        type(multipatch_join) :: intent(1),checked
         integer :: a,b,c,i,inserted,code
         character(:),allocatable :: error
 
@@ -20,6 +20,15 @@ contains
         call add_patch(1,1,0,b)
         call discover(1,[a,b])
         call check('Curve endpoints join with two exterior ends',report%totals(unjoined)==1.and.report%totals(open_boundary)==2)
+        intent(1)=multipatch_join(patch_a=a,side_a=2,patch_b=b,side_b=1,continuity=1)
+        call preview_patch_interfaces(catalog,1,[a,b],intent,[.false.],report,error)
+        if(len(error)>0)error stop error
+        call check('Equal line tangents satisfy C1',report%totals(matched)==1)
+        intent(1)%geometric=.true.
+        intent(1)%reparameterization=[2.0_rk]
+        call preview_patch_interfaces(catalog,1,[a,b],intent,[.false.],report,error)
+        if(len(error)>0)error stop error
+        call check('A wrong G1 jet fails despite matching endpoints',report%totals(continuity_mismatch)==1.and.report%totals(matched)==0)
         call add_patch(2,0,0,a)
         call add_patch(2,1,1,b)
         intent(1)=multipatch_join(patch_a=a,side_a=2,patch_b=b,side_b=1)
@@ -55,6 +64,16 @@ contains
         call preview_patch_interfaces(catalog,3,[a,b],intent,[.true.],report,error)
         if(len(error)>0)error stop error
         call check('Reversed declaration uses the inverse face orientation',report%totals(matched)==1.and.report%totals(wrong_orientation)==0)
+        intent(1)=multipatch_join(patch_a=b,side_a=1,patch_b=a,side_b=2,continuity=1,geometric=.true.,reparameterization=[1.0_rk])
+        call preview_patch_interfaces(catalog,3,[a,b],intent,[.false.],report,error)
+        if(len(error)>0)error stop error
+        do i=1,report%count
+            if(report%rows(i)%status==matched)exit
+        end do
+        if(i>report%count)error stop 'Expected a smooth face'
+        checked=interface_join(3,[a,b],report%rows(i),intent)
+        call check('Discovered face mapping retains the G1 transition direction',checked%patch_a==b.and.checked%patch_b==a.and. &
+            checked%swap.and.all(checked%flip.eqv.[.false.,.true.]).and.checked%continuity==1.and.checked%geometric.and.all(checked%reparameterization==1.0_rk))
         call add_patch(3,4,0,c)
         intent(1)=multipatch_join(patch_a=a,side_a=2,patch_b=c,side_b=1)
         call preview_patch_interfaces(catalog,3,[a,c],intent,[.false.],report,error)

@@ -226,16 +226,21 @@ module studio_mcp_schema
         '"items":{"type":"integer","minimum":1},"minItems":2}},"required":["op","name"],'// &
         '"allOf":'//construction_rules//',"additionalProperties":false},"minItems":1}'
 
+    character(*), parameter :: interface_schema = &
+        '{"type":"object","properties":{"patch_a":{"type":"integer","minimum":1},"patch_b":{"type":"integer","minimum":1},'// &
+        '"side_a":{"type":"integer","minimum":1,"maximum":6},"side_b":{"type":"integer","minimum":1,"maximum":6},'// &
+        '"reverse":{"type":"boolean"},"swap":{"type":"boolean"},"flip":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"boolean"}},'// &
+        '"continuity":{"type":"integer","minimum":-1,"maximum":2147483647},"geometric":{"type":"boolean"},'// &
+        '"reparameterization":{"type":"array","minItems":1,"items":{"type":"number"},"description":"For geometric order n > 0, give n normal transition derivatives of B with respect to A."}},'// &
+        '"required":["patch_a","side_a","patch_b","side_b"],"additionalProperties":false}'
+
     character(*), parameter :: tool_preview_model = &
         '{"name":"preview_model","description":"Preview ordered construction steps in the viewport. After an argument error, correct the indicated field and retry the full steps array. '// &
         'For nurbs, pass degrees and full knots per axis, XYZ points (U fastest), optional positive weights and wrap. Boundary takes source and side. Optional outputs lists step indices to keep. To join same-rank outputs provide assembly name. Expected pairs '// &
-        'use one-based output positions and numbered sides. Without expected, propose all unique C0 matches. Review the '// &
+        'use one-based output positions and numbered sides. An expected join can request parametric or geometric continuity. Without expected, propose all unique C0 matches. Review the '// &
         'highlighted joins. Page the report with preview_revision, offset and limit. Use build_model with only preview_revision to apply. Cancel with cancel and preview_revision.",'// &
         '"inputSchema":{"type":"object","properties":{'//construction_steps//',"outputs":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}},'// &
-        '"assembly":{"type":"string","minLength":1,"maxLength":96},"expected":{"type":"array","items":{"type":"object","properties":{'// &
-        '"patch_a":{"type":"integer"},"patch_b":{"type":"integer"},"side_a":{"type":"integer"},"side_b":{"type":"integer"},'// &
-        '"reverse":{"type":"boolean"},"swap":{"type":"boolean"},"flip":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"boolean"}}},'// &
-        '"required":["patch_a","patch_b","side_a","side_b"],"additionalProperties":false}},'// &
+        '"assembly":{"type":"string","minLength":1,"maxLength":96},"expected":{"type":"array","items":'//interface_schema//'},'// &
         '"cancel":{"type":"boolean"},"preview_revision":{"type":"string"},"offset":{"type":"integer","minimum":0},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
@@ -352,16 +357,12 @@ module studio_mcp_schema
         '{"name":"preview_interfaces","description":"Find complete C0-compatible endpoints, edges or faces with ForCAD before assemble. '// &
         'Use id to audit saved joins, or kind and members for a draft. Supply additional expected boundary pairs in either mode to detect gaps. '// &
         'Omit orientation to discover it or supply flags to check it. Results include oriented join candidates, ambiguity and gaps. '// &
-        'Open boundaries have no match or declared intent. Pass preview_revision to assemble. Interfaces excludes open rows. Issues includes missing, wrong_orientation and ambiguous. '// &
-        'Read-only. Existing higher continuity is outside this positional preview.","inputSchema":{"type":"object","properties":{'// &
+        'Open boundaries have no match or declared intent. Pass preview_revision to assemble. Interfaces excludes open rows. Issues includes missing, wrong_orientation, ambiguous and continuity_mismatch. '// &
+        'ForCAD checks saved and requested continuity. For geometric order n > 0, give n reparameterization derivatives from A to B.","inputSchema":{"type":"object","properties":{'// &
         '"id":{"type":"integer","minimum":1},"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"members":{"type":"array","minItems":2,"items":{"type":"integer","minimum":1}},'// &
-        '"expected":{"type":"array","items":{"type":"object","properties":{"patch_a":{"type":"integer","minimum":1},'// &
-        '"side_a":{"type":"integer","minimum":1,"maximum":6},"patch_b":{"type":"integer","minimum":1},'// &
-        '"side_b":{"type":"integer","minimum":1,"maximum":6},"reverse":{"type":"boolean"},"swap":{"type":"boolean"},'// &
-        '"flip":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"boolean"}}},'// &
-        '"required":["patch_a","side_a","patch_b","side_b"],"additionalProperties":false}},'// &
-        '"filter":{"type":"string","enum":["interfaces","issues","all","unjoined","matched","ambiguous","missing","wrong_orientation","open"]},'// &
+        '"expected":{"type":"array","items":'//interface_schema//'},'// &
+        '"filter":{"type":"string","enum":["interfaces","issues","all","unjoined","matched","ambiguous","missing","wrong_orientation","continuity_mismatch","open"]},'// &
         '"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
         '"oneOf":[{"required":["id"]},{"required":["kind","members"]}],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -375,14 +376,7 @@ module studio_mcp_schema
         '"inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
         '"preview_revision":{"type":"string","minLength":1},"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface",'// &
         '"volume"]},"members":{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483647},'// &
-        '"minItems":2},"joins":{"type":"array","items":{"type":"object",'// &
-        '"properties":{"patch_a":{"type":"integer","minimum":1,"maximum":2147483647},"side_a":{"type":"integer",'// &
-        '"minimum":1,"maximum":2147483647},"patch_b":{"type":"integer","minimum":1,"maximum":2147483647},'// &
-        '"side_b":{"type":"integer","minimum":1,"maximum":2147483647},"continuity":{"type":"integer","minimum":-1,'// &
-        '"maximum":2147483647},"reverse":{"type":"boolean"},"swap":{"type":"boolean"},"flip":{"type":"array",'// &
-        '"items":{"type":"boolean"},"minItems":2,"maxItems":2},"geometric":{"type":"boolean"},'// &
-        '"reparameterization":{"type":"array","items":{"type":"number"},"minItems":1}},'// &
-        '"required":["patch_a","side_a","patch_b","side_b"],"additionalProperties":false}}},'// &
+        '"minItems":2},"joins":{"type":"array","items":'//interface_schema//'}},'// &
         '"required":["name","kind","members","joins"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
@@ -437,6 +431,18 @@ module studio_mcp_schema
 
     character(*), parameter :: lattice_axis='{"type":"string","enum":["u","v","w"]}', &
         lattice_xyz='{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*), parameter :: lattice_rules = &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["insert","remove"]}}},"then":{"required":["axis","value"],'// &
+        '"propertyNames":{"enum":["op","axis","value","tolerance"]},"description":"Use a lattice axis and knot value."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["move","domain"]}}},"then":{"required":["axis","value","to"],'// &
+        '"propertyNames":{"enum":["op","axis","value","to"]},"description":"For move give the stored knot and destination. For domain give lower and upper bounds."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["elevate","reduce"]}}},"then":{"required":["axis"],'// &
+        '"propertyNames":{"enum":["op","axis","tolerance"]},"description":"Change the degree by one on the lattice axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["pin","unpin"]}}},"then":{"required":["patch_id","control"],'// &
+        '"propertyNames":{"enum":["op","patch_id","control"]},"description":"Use patch_id and the local control from inspect_lattice with control_offset."}},'// &
+        '{"if":{"not":{"required":["op"]}},"then":{"required":["handle"],"anyOf":[{"required":["position"]},{"required":["offset"]},{"required":["weight"]}],'// &
+        '"not":{"required":["offset","position"]},"propertyNames":{"enum":["handle","position","offset","weight","row"]},'// &
+        '"description":"Use a current handle ID. Choose an absolute position or a relative offset, optionally with a positive weight."}}]'
     character(*), parameter :: lattice_edits_property = &
         '"edits":{"type":"array","minItems":1,"items":{"type":"object","properties":{'// &
         '"op":{"type":"string","enum":["insert","remove","move","elevate","reduce","domain","pin","unpin"]},'// &
@@ -445,7 +451,7 @@ module studio_mcp_schema
         '"patch_id":{"type":"integer","minimum":1},"control":{"type":"integer","minimum":1},'// &
         '"handle":{"type":"integer","minimum":1},"offset":'//lattice_xyz//',"position":'//lattice_xyz//','// &
         '"weight":{"type":"number","exclusiveMinimum":0}},'// &
-        '"oneOf":[{"required":["handle"]},{"required":["op","axis"]},{"required":["op","patch_id","control"]}],'// &
+        '"allOf":'//lattice_rules//','// &
         '"additionalProperties":false}}'
 
     character(*), parameter :: tool_inspect_lattice = &
@@ -463,6 +469,7 @@ module studio_mcp_schema
         'move takes a stored value and to; domain takes lower value and upper to. Elevate/reduce change one degree. '// &
         'Inspect after structural edits for current handle IDs.","inputSchema":{"type":"object","properties":{'// &
         lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
+        '"allOf":[{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"not":{"required":["edits"]}}}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: pattern_rules = &
@@ -950,21 +957,33 @@ contains
         call fields%delete()
     end function schema_strings
 
-    function operation_rule(rules,operation) result(rule)
+    function operation_rule(rules,object) result(rule)
         type(QJsonArray), intent(in) :: rules
-        character(*), intent(in) :: operation
+        type(QJsonObject), intent(in) :: object
         type(QJsonObject) :: rule,entry,condition,properties,selector
-        integer :: i
+        type(qt_string),allocatable :: keys(:)
+        integer :: i,j
         logical :: matches
 
         do i=0,rules%size()-1
             entry=rules%objectAt(i)
             condition=entry%objectValue('if')
-            properties=condition%objectValue('properties')
-            selector=properties%objectValue('op')
-            matches=valid_string(operation,selector)
-            call selector%delete()
-            call properties%delete()
+            if(condition%contains('not'))then
+                selector=condition%objectValue('not')
+                matches=.not.has_required_keys(object,selector)
+                call selector%delete()
+            else
+                properties=condition%objectValue('properties')
+                keys=properties%keys()
+                matches=has_required_keys(object,condition)
+                do j=1,size(keys)
+                    if(.not.matches)exit
+                    selector=properties%objectValue(keys(j)%s)
+                    matches=valid_string(object%stringValue(keys(j)%s),selector)
+                    call selector%delete()
+                end do
+                call properties%delete()
+            end if
             call condition%delete()
             if(matches)rule=entry%objectValue('then')
             call entry%delete()
@@ -978,11 +997,14 @@ contains
         character(:), allocatable :: hint
         type(QJsonDocument) :: document
         type(QJsonArray) :: rules
-        type(QJsonObject) :: rule
+        type(QJsonObject) :: rule,step
 
         document=QJsonDocument_fromJson(construction_rules)
         rules=document%array()
-        rule=operation_rule(rules,operation)
+        step=QJsonObject()
+        call step%insert('op',operation)
+        rule=operation_rule(rules,step)
+        call step%delete()
         hint=rule%stringValue('description','Choose a supported op from the steps schema.')
         call rule%delete()
         call rules%delete()
@@ -1011,7 +1033,7 @@ contains
         has_overrides=.false.
         if(has_rules)then
             rules=schema%arrayValue('allOf')
-            rule=operation_rule(rules,object%stringValue('op'))
+            rule=operation_rule(rules,object)
             call rules%delete()
             restricted=rule%contains('propertyNames')
             if(restricted)names=rule%objectValue('propertyNames')
@@ -1059,7 +1081,7 @@ contains
                     if(index(problem,field_path(key)//': unrecognized field.')/=1)problem=problem//' Remove the unsupported field '//field_path(key)//'.'
                     exit
                 end do
-                problem=problem//' Allowed fields for '//object%stringValue('op')//': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
+                problem=problem//' Allowed fields for '//object%stringValue('op','handle edit')//': '//schema_strings(names,'enum')//'. '//rule%stringValue('description')
             end if
             call names%delete()
         end if
@@ -1097,6 +1119,21 @@ contains
 
         valid=has_required_keys(object,schema,problem)
         if(.not.valid)return
+        if(schema%contains('not'))then
+            dependencies=schema%objectValue('not')
+            valid=.not.has_required_keys(object,dependencies)
+            if(.not.valid)then
+                fields=dependencies%arrayValue('required')
+                if(fields%size()==1)then
+                    problem=field_path(fields%stringAt(0))//': omit this field for this operation.'
+                else
+                    problem=': these fields cannot be combined: '//fields%toJson(.true.)//'.'
+                end if
+                call fields%delete()
+            end if
+            call dependencies%delete()
+            if(.not.valid)return
+        end if
         if(schema%contains('dependentRequired'))then
             dependencies=schema%objectValue('dependentRequired')
             keys=dependencies%keys()

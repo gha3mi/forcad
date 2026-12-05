@@ -113,7 +113,10 @@ contains
             if(args%contains('mode'))mode=args%stringValue('mode')
             select case(mode)
             case('cancel')
-                if(args%contains('edits'))return
+                if(args%contains('edits'))then
+                    error='Remove edits when cancelling a lattice preview.'
+                    return
+                end if
                 error='There is no open deformation preview to cancel.'
                 if(.not.opened)return
                 call result%insert('target',s%deformation%target)
@@ -169,7 +172,7 @@ contains
                     call item%delete()
                 end if
                 if(len(error)>0)then
-                    error='Edit '//integer_text(i)//' · '//error
+                    error='arguments.edits['//integer_text(i-1)//']: '//error
                     exit
                 end if
             end do
@@ -261,7 +264,10 @@ contains
         if(item%contains('offset').and.item%contains('position'))return
         if(.not.(item%contains('offset').or.item%contains('position').or.item%contains('weight')))return
         id=bounded_integer(item,'handle',1,product(edit%lattice%volume%get_nc()))
-        if(id<=0)return
+        if(id<=0)then
+            error='Choose a handle between 1 and '//integer_text(product(edit%lattice%volume%get_nc()))//'. Use inspect_lattice for current IDs.'
+            return
+        end if
         axis=0
         if(item%contains('row'))then
             axis=axis_number(item%stringValue('row'),'uvw')

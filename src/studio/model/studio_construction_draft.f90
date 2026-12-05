@@ -3,8 +3,8 @@ module studio_construction_draft
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: disjoint_set_union,disjoint_set_map
     use studio_forcad, only: rk,studio_native_patch,native_patch_kind,sample_patch_geometry,multipatch_join
-    use studio_interface_preview, only: interface_report,preview_patch_interfaces,orientation_flags, &
-        matched,unjoined,ambiguous,missing,wrong_orientation
+    use studio_interface_preview, only: interface_report,preview_patch_interfaces,interface_join, &
+        matched,unjoined,ambiguous,missing,wrong_orientation,continuity_mismatch
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
@@ -64,7 +64,7 @@ contains
         type(multipatch_join),allocatable :: joins(:)
         real(rk),allocatable :: xyz(:,:),controls(:,:)
         integer :: n,i,rank,ndim,sides,j,a,b,sa,sb,njoin,tag
-        integer,allocatable :: parent(:),component(:)
+        integer,allocatable :: parent(:),component(:),members(:)
         n=size(d%patches)
         parent=[(i,i=1,n)]
         d%lower=huge(1.0_rk)
@@ -93,7 +93,8 @@ contains
         d%summary=integer_text(n)//' construction outputs'
         if(len(d%assembly)==0)return
         sides=2*d%kind
-        call preview_patch_interfaces(kind=d%kind,members=[(i,i=1,n)],intended=expected,check_orientation=oriented, &
+        members=[(i,i=1,n)]
+        call preview_patch_interfaces(kind=d%kind,members=members,intended=expected,check_orientation=oriented, &
             report=d%interfaces,error=error,native=d%patches)
         if(len(error)>0)return
         allocate(joins(d%interfaces%count))
@@ -107,20 +108,24 @@ contains
                 sb=mod(row%b-1,sides)+1
                 tag=row%status
                 if(tag==unjoined.and.size(expected)>0)cycle
+                if(tag==matched.and.d%outlines(a)%status(sa)==matched)then
+                    error='Each expected interface must be specified once.'
+                    return
+                end if
                 d%outlines(a)%status(sa)=max(tag,d%outlines(a)%status(sa))
                 d%outlines(b)%status(sb)=max(tag,d%outlines(b)%status(sb))
                 if(tag/=matched.and.tag/=unjoined)cycle
                 call disjoint_set_union(parent,a,b)
                 njoin=njoin+1
-                joins(njoin)=multipatch_join(patch_a=a,side_a=sa,patch_b=b,side_b=sb)
-                call orientation_flags(d%kind,row%orientation,joins(njoin))
+                joins(njoin)=interface_join(d%kind,members,row,expected)
             end associate
         end do
         d%joins=joins(:njoin)
         call disjoint_set_map(parent,component)
-        d%ready=maxval(component)==1.and.njoin>0.and.all(d%interfaces%totals([ambiguous,missing,wrong_orientation])==0)
+        d%ready=maxval(component)==1.and.njoin>0.and.all(d%interfaces%totals([ambiguous,missing,wrong_orientation,continuity_mismatch])==0)
         d%summary=d%assembly//' · '//d%summary//', '//integer_text(njoin)//' proposed joins, '// &
             integer_text(d%interfaces%ambiguous_sides)//' ambiguous sides, '//integer_text(d%interfaces%totals(missing))//' missing joins.'
+        if(d%interfaces%totals(continuity_mismatch)>0)d%summary=d%summary//' Continuity mismatches: '//integer_text(d%interfaces%totals(continuity_mismatch))//'.'
         if(maxval(component)>1)d%summary=d%summary//' Disconnected components: '//integer_text(maxval(component))//'.'
         if(.not.d%ready)d%summary=d%summary//' Revise the patches or intended interfaces before Apply.'
     end subroutine

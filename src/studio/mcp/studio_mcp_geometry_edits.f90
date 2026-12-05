@@ -1,6 +1,6 @@
 module studio_mcp_geometry_edits
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Object, QJsonValue_String
+    use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object, QJsonValue_String
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: single_patch_scene, active_patch_id, set_active_patch, add_single_patch, &
@@ -21,7 +21,7 @@ module studio_mcp_geometry_edits
         delete_project_mesh, delete_project_selection
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, real_array_arg, integer_array_arg, &
-        optional_boolean, axis_number, read_geometry_identity
+        axis_number, read_geometry_identity
     use studio_mcp_inspection, only: describe_selection, patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
@@ -422,7 +422,7 @@ contains
     end subroutine delete_one_object
 
     subroutine assemble_patches(s,args,result,error)
-        use studio_mcp_interfaces, only: interface_preview_revision
+        use studio_mcp_interfaces, only: interface_preview_revision,read_interface
         use studio_single_patch, only: single_patch_count
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -430,10 +430,9 @@ contains
         character(:),allocatable,intent(out) :: error
         type(multipatch_draft) :: draft
         type(QJsonObject) :: join,summary
-        type(QJsonArray) :: list,flags
+        type(QJsonArray) :: list
         integer :: i,id,available
-        real(dp) :: order
-        logical :: valid,valid_order
+        logical :: valid,oriented
 
         error='Supply a name, one patch kind, member IDs, and explicit joins.'
         if(.not.only_fields(args,'|id|name|kind|members|joins|preview_revision|'))return
@@ -456,50 +455,16 @@ contains
         list=args%arrayValue('joins')
         allocate(draft%joins(list%size()))
         do i=1,size(draft%joins)
+            error='Supply an interface object.'
             valid=list%typeAt(i-1)==QJsonValue_Object
             if(valid)then
                 join=list%objectAt(i-1)
-                valid=only_fields(join,'|patch_a|side_a|patch_b|side_b|continuity|reverse|swap|flip|geometric|reparameterization|')
-                associate(spec=>draft%joins(i))
-                    spec%patch_a=bounded_integer(join,'patch_a',1,huge(1))
-                    spec%patch_b=bounded_integer(join,'patch_b',1,huge(1))
-                    spec%side_a=bounded_integer(join,'side_a',1,2*draft%kind)
-                    spec%side_b=bounded_integer(join,'side_b',1,2*draft%kind)
-                    valid=valid.and.min(spec%patch_a,spec%patch_b,spec%side_a,spec%side_b)>0
-                    if(join%contains('continuity'))then
-                        valid_order=number_arg(join,'continuity',order)
-                        if(valid_order)valid_order=order>=-1.0_dp.and.order<=real(huge(1),dp).and.order==aint(order)
-                        if(valid_order)spec%continuity=int(order)
-                        valid=valid.and.valid_order
-                    end if
-                    valid=valid.and.optional_boolean(join,'reverse').and.optional_boolean(join,'swap').and. &
-                        optional_boolean(join,'geometric')
-                    spec%reverse=join%boolValue('reverse')
-                    spec%swap=join%boolValue('swap')
-                    spec%geometric=join%boolValue('geometric')
-                    if(spec%geometric.and.spec%continuity>0)then
-                        valid_order=real_array_arg(join,'reparameterization',spec%reparameterization,spec%continuity)
-                        valid=valid.and.valid_order
-                    else
-                        valid=valid.and..not.join%contains('reparameterization')
-                    end if
-                    if(join%contains('flip'))then
-                        if(join%valueType('flip')==QJsonValue_Array)then
-                            flags=join%arrayValue('flip')
-                            valid=valid.and.flags%size()==2.and.flags%typeAt(0)==QJsonValue_Bool.and. &
-                                flags%typeAt(1)==QJsonValue_Bool
-                            spec%flip=[flags%boolAt(0),flags%boolAt(1)]
-                            call flags%delete()
-                        else
-                            valid=.false.
-                        end if
-                    end if
-                end associate
+                valid=read_interface(join,draft%kind,draft%joins(i),oriented,error)
                 call join%delete()
             end if
             if(valid)cycle
             call list%delete()
-            error='Invalid assembly join '//integer_text(i)//'.'
+            error='joins['//integer_text(i-1)//']: '//error
             return
         end do
         call list%delete()

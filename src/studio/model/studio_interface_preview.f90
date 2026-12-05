@@ -6,10 +6,10 @@ module studio_interface_preview
     use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry,patch_inspection,read_patch_inspection
     implicit none(type,external)
     private
-    public :: preview_patch_interfaces,interface_report,interface_row,orientation_flags
-    integer,parameter,public :: unjoined=1,matched=2,ambiguous=3,missing=4,wrong_orientation=5,open_boundary=6
-    character(20),parameter,public :: interface_status(6)=[character(20):: &
-        'unjoined','matched','ambiguous','missing','wrong_orientation','open']
+    public :: preview_patch_interfaces,interface_report,interface_row,interface_join
+    integer,parameter,public :: unjoined=1,matched=2,ambiguous=3,missing=4,wrong_orientation=5,open_boundary=6,continuity_mismatch=7
+    character(20),parameter,public :: interface_status(7)=[character(20):: &
+        'unjoined','matched','ambiguous','missing','wrong_orientation','open','continuity_mismatch']
 
     integer,parameter :: orientation_count(3)=[1,2,8]
 
@@ -18,7 +18,8 @@ module studio_interface_preview
     end type
     type :: interface_report
         type(interface_row),allocatable :: rows(:)
-        integer :: count=0,totals(6)=0,ambiguous_sides=0
+        type(multipatch_join),allocatable :: intended(:)
+        integer :: count=0,totals(size(interface_status))=0,ambiguous_sides=0
     end type
 contains
     subroutine preview_patch_interfaces(catalog,kind,members,intended,check_orientation,report,error,native)
@@ -76,8 +77,9 @@ contains
         real(rk) :: parameter(3),tolerance
         integer,allocatable :: indices(:,:,:),boundary(:),order(:),hits(:),head(:)
         logical,allocatable :: expected_side(:)
-        integer :: sides,n,vertices,m,s,c,d,i,j,a,b,pa,pb,sa,sb,axis,orientation,variants,found,confirmed,nmatches
+        integer :: sides,n,vertices,m,s,c,d,i,j,a,b,pa,pb,sa,sb,axis,orientation,variants,found,confirmed,idx,next
 
+        report%intended=intended
         sides=2*kind
         n=sides*size(members)
         vertices=2**(kind-1)
@@ -142,7 +144,6 @@ contains
                 end do
             end do
         end do
-        nmatches=report%count
         error='An expected join must name two different boundaries in the requested members.'
         do i=1,size(intended)
             associate(join=>intended(i))
@@ -164,12 +165,26 @@ contains
                         found=j
                         if(.not.check_orientation(i).or.orientation==row%orientation)then
                             confirmed=j
-                            row%status=matched
-                            if(row%intent_index==0)row%intent_index=i
                         end if
                     end if
-                    j=row%next_match
+                    next=row%next_match
                 end associate
+                if(confirmed==j)then
+                    idx=j
+                    if(report%rows(idx)%intent_index/=0)then
+                        call append_row(report,interface_row(min(a,b),max(a,b),report%rows(j)%orientation))
+                        idx=report%count
+                    end if
+                    associate(row=>report%rows(idx))
+                        row%intent_index=i
+                        row%status=matched
+                        if(intended(i)%continuity>0.and.max(hits(a),hits(b))==1)then
+                            spec=interface_join(kind,members,row,intended)
+                            if(.not.native_boundary_match(kind,patches(pa)%geometry,patches(pb)%geometry,spec))row%status=continuity_mismatch
+                        end if
+                    end associate
+                end if
+                j=next
             end do
             if(found==0)then
                 call append_row(report,interface_row(a,b,-1,missing,i))
@@ -178,8 +193,9 @@ contains
             end if
         end do
         report%ambiguous_sides=count(hits>1)
-        do j=1,nmatches
+        do j=1,report%count
             associate(row=>report%rows(j))
+                if(row%orientation<0)cycle
                 if(max(hits(row%a),hits(row%b))>1)row%status=ambiguous
             end associate
         end do
@@ -192,6 +208,30 @@ contains
         end do
         error=''
     end subroutine
+
+    pure function interface_join(kind,members,row,intended) result(join)
+        integer,intent(in) :: kind,members(:)
+        type(interface_row),intent(in) :: row
+        type(multipatch_join),intent(in) :: intended(:)
+        type(multipatch_join) :: join,orientation
+        integer :: sides
+        logical :: backwards
+
+        sides=2*kind
+        join%patch_a=members(1+(row%a-1)/sides)
+        join%side_a=1+mod(row%a-1,sides)
+        if(row%b==0)return
+        join%patch_b=members(1+(row%b-1)/sides)
+        join%side_b=1+mod(row%b-1,sides)
+        backwards=.false.
+        if(row%intent_index>0)then
+            backwards=join%patch_a/=intended(row%intent_index)%patch_a.or.join%side_a/=intended(row%intent_index)%side_a
+            join=intended(row%intent_index)
+            if(row%orientation<0.or.canonical_orientation(kind,join,backwards)==row%orientation)return
+        end if
+        call orientation_flags(kind,row%orientation,orientation)
+        call orientation_flags(kind,canonical_orientation(kind,orientation,backwards),join)
+    end function
 
     pure subroutine orientation_flags(kind,code,join)
         integer,intent(in) :: kind,code

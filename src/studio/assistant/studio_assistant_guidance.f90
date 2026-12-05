@@ -18,7 +18,7 @@ module studio_assistant_guidance
         'For preview_model send ordered steps with op, name and the fields for each operation. On an argument error use the field path and expected form to correct and retry the complete plan. Preserve the requested dimensions, units and outputs. '// &
         'Pass a known target and sizing directly to mesh and report its returned counts and conforming flag. Use preview_mesh for estimates or sizing conflicts. Only inspect cell quality when requested or indicated by a diagnostic. '// &
         'If a tool rejects arguments, make the corrected tool call in the same turn using the requested values, target and units. Honor approval decisions. Inspect current state after an uncertain result. Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
-        'For existing patches use preview_interfaces before assemble to find C0 matches. Resolve missing or ambiguous intended joins before applying. '// &
+        'For existing patches use preview_interfaces before assemble to find matching boundaries and check requested continuity. Resolve reported interface issues before applying. '// &
         'Follow approvals and preserve Undo. Wait for each result before issuing a dependent edit. '// &
         'Do not change project files as a substitute for approved ForCAD Studio edits. Confirm changes from tool results.'
     integer,parameter :: max_guide_bytes=32768

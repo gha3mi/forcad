@@ -212,7 +212,7 @@ contains
         call move_alloc(names,draft%names)
         rank=native_patch_kind(draft%patches(1)%geometry)
         error='Expected joins must identify distinct output boundaries.'
-        if(.not.read_expected(args,rank,expected,oriented))return
+        if(.not.read_expected(args,rank,expected,oriented,error))return
         call prepare_draft(draft,expected,oriented,error)
         if(len(error)>0)return
         call display_construction_draft(s,draft)
@@ -257,7 +257,7 @@ contains
             if(draft%interfaces%rows(i)%b==0)cycle
             total=total+1
             if(total<=offset.or.total-offset>limit)cycle
-            row=interface_item(draft%kind,members,draft%interfaces%rows(i),0)
+            row=interface_item(draft%kind,members,draft%interfaces%rows(i),0,draft%interfaces%intended)
             call items%append(row)
             call row%delete()
         end do
