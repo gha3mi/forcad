@@ -61,7 +61,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 2.8% of total for modules and submodules.">571 statements</a>
+                 title=" 5.3% of total for modules and submodules.">1148 statements</a>
             </li>
 
         </ul>
@@ -106,15 +106,29 @@
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../module/forcad_nurbs_construction.html#interface-extrude">extrude</a>
             <a class="list-group-item" href="../module/forcad_nurbs_construction.html#interface-loft">loft</a>
+            <a class="list-group-item" href="../module/forcad_nurbs_construction.html#interface-loft_matched">loft_matched</a>
             <a class="list-group-item" href="../module/forcad_nurbs_construction.html#interface-revolve">revolve</a>
             <a class="list-group-item" href="../module/forcad_nurbs_construction.html#interface-sweep">sweep</a>
+            <a class="list-group-item" href="../module/forcad_nurbs_construction.html#interface-sweep_follow">sweep_follow</a>
         </div>
       </div>
     </div>
 
   
   
-  
+      <div class="card mb-4">
+      <a data-bs-toggle="collapse" href="#funcs-0"
+         aria-expanded="false" aria-controls="funcs-0">
+         <h4 class="card-header bg-primary text-white">Functions</h4>
+      </a>
+      <div id="funcs-0" class="collapse">
+        <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../module/forcad_nurbs_construction.html#proc-chamfer_corner">chamfer_corner</a>
+            <a class="list-group-item" href="../module/forcad_nurbs_construction.html#proc-fillet_corner">fillet_corner</a>
+        </div>
+      </div>
+    </div>
+
   
   
   
@@ -197,12 +211,13 @@ failure. No partially constructed geometry is returned.</p>
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
-                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
-                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
-                  <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
+                  <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
+                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
+                  <li class="list-inline-item">fordebug</li>
               </ul>
             </li>
         </ul>
@@ -258,7 +273,7 @@ linear knot vector <code>[0,0,1,1]</code>; the two control layers are separated 
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-curve~2"></span>
+              <span class="anchor" id="variable-curve"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -273,7 +288,7 @@ linear knot vector <code>[0,0,1,1]</code>; the two control layers are separated 
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-vector~2"></span>
+              <span class="anchor" id="variable-vector~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -320,7 +335,7 @@ The construction is exact because both layers retain the source weights.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-surface~3"></span>
+              <span class="anchor" id="variable-surface~2"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -335,7 +350,7 @@ The construction is exact because both layers retain the source weights.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-vector~3"></span>
+              <span class="anchor" id="variable-vector~5"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -425,7 +440,7 @@ is rejected if the solve residual exceeds the criterion documented by
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~16"></span>
+              <span class="anchor" id="variable-parameters~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -441,7 +456,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~133"></span>
+              <span class="anchor" id="variable-degree~68"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -515,7 +530,7 @@ is rejected if the solve residual exceeds the criterion documented by
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameters~17"></span>
+              <span class="anchor" id="variable-parameters~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -531,7 +546,7 @@ absent.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~134"></span>
+              <span class="anchor" id="variable-degree~69"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -542,6 +557,196 @@ absent.</p>
             <td><strong>degree</strong></td>
             <td>
                 <p>Optional loft-direction degree in <code>[1,size(sections)-1]</code>.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>)</small>
+    </h4>
+    
+
+          </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header bg-light codesum">
+      <span class="anchor" id="interface-loft_matched"></span>
+      <h3>public        interface <a href='../interface/loft_matched.html'>loft_matched</a> 
+      </h3>
+    </div>
+    <ul class="list-group">
+          <li class="list-group-item">
+                <h3>
+    private pure function loft_matched_curves(sections, parameters, degree, axes) result(result)  
+
+    </h3>
+  <p>Loft through section copies after aligning their axes and matching their spline spaces.
+Signed axes explicitly define correspondence. The first oriented section sets the domains.
+Compatible exterior knots are preserved; automatic degree/knot matching accepts clamped sections.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-sections~3"></span>
+              type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>sections</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-parameters~6"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>parameters</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~71"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>degree</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-axes~7"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>axes</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>)</small>
+    </h4>
+    
+
+          </li>
+          <li class="list-group-item">
+                <h3>
+    private pure function loft_matched_surfaces(sections, parameters, degree, axes) result(result)  
+
+    </h3>
+  <p>Loft through section copies after aligning their axes and matching their spline spaces.
+Signed axes explicitly define correspondence. The first oriented section sets the domains.
+Compatible exterior knots are preserved; automatic degree/knot matching accepts clamped sections.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-sections~4"></span>
+              type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>sections</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-parameters~7"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>parameters</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~72"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>degree</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-axes~8"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>axes</strong>(:,:)</td>
+            <td>
+                
             </td>
         </tr>
     </tbody>
@@ -601,7 +806,7 @@ source controls are embedded in three dimensions by appending zeros.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-curve~3"></span>
+              <span class="anchor" id="variable-curve~2"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -646,7 +851,7 @@ source controls are embedded in three dimensions by appending zeros.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-angle"></span>
+              <span class="anchor" id="variable-angle~2"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -696,7 +901,7 @@ appending zeros.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-surface~5"></span>
+              <span class="anchor" id="variable-surface~4"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -741,7 +946,7 @@ appending zeros.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-angle~2"></span>
+              <span class="anchor" id="variable-angle~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -837,7 +1042,7 @@ denominators are nonzero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~5"></span>
+              <span class="anchor" id="variable-origin~6"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -913,7 +1118,7 @@ directions 1 and 2; the spine becomes direction 3.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~6"></span>
+              <span class="anchor" id="variable-origin~7"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -939,11 +1144,387 @@ directions 1 and 2; the spine becomes direction 3.</p>
     </ul>
   </div>
 
+              <div class="card">
+    <div class="card-header bg-light codesum">
+      <span class="anchor" id="interface-sweep_follow"></span>
+      <h3>public        interface <a href='../interface/sweep_follow.html'>sweep_follow</a> 
+      </h3>
+    </div>
+    <ul class="list-group">
+          <li class="list-group-item">
+                <h3>
+    private pure function sweep_follow_curve(profile, spine, tolerance, origin, reference) result(surface)  
+
+    </h3>
+  <p>Carry a section along a smooth spine using its tangent and a fixed reference direction.
+The initial section orientation is retained. The optional origin is the point of the
+profile attached to the initial spine point. It defaults to that spine point.
+A positive absolute tolerance bounds the tested section displacements at three
+interior parameters of each accepted interval. This is a sampled approximation.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-profile~3"></span>
+              type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>profile</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-spine~3"></span>
+              type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>spine</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-tolerance~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>tolerance</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-origin~8"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>origin</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-reference~4"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>reference</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>)</small>
+    </h4>
+    
+
+          </li>
+          <li class="list-group-item">
+                <h3>
+    private pure function sweep_follow_surface(profile, spine, tolerance, origin, reference) result(volume)  
+
+    </h3>
+  <p>Carry a surface section along a smooth spine with the same frame and error metric as sweep_follow_curve.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-profile~4"></span>
+              type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>profile</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-spine~4"></span>
+              type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>spine</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-tolerance~3"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>tolerance</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-origin~9"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>origin</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-reference~5"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>reference</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_volume.html'>nurbs_volume</a>)</small>
+    </h4>
+    
+
+          </li>
+    </ul>
+  </div>
+
         </section>
         <br>
 
 
 
+        <section>
+          <h2>Functions</h2>
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-chamfer_corner"></span> <h3>public pure function <a href='../proc/chamfer_corner.html'>chamfer_corner</a>(profile, corner, distance) result(curve)  
+</h3></div>
+    <div class="card-body">
+          
+  <p>Replace one interior vertex of a planar polyline by an equal-distance straight chamfer.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-profile~7"></span>
+              type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>profile</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-corner~2"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>corner</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-distance~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>distance</strong></td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>)</small>
+    </h4>
+    
+
+    </div>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-fillet_corner"></span> <h3>public pure function <a href='../proc/fillet_corner.html'>fillet_corner</a>(profile, corner, radius) result(curve)  
+</h3></div>
+    <div class="card-body">
+          
+  <p>Replace one interior vertex of a continuous clamped planar polyline by an exact tangent arc.
+Corner is a one-based control index. The adjacent segments must both exceed the trim length.
+The returned composite quadratic has one parameter span per segment, on [0,1].</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-profile~6"></span>
+              type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>profile</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-corner"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>corner</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-radius~4"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>radius</strong></td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>)</small>
+    </h4>
+    
+
+    </div>
+  </div>
+
+        </section>
+        <br>
 
 
 

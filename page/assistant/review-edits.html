@@ -59,6 +59,8 @@
 <li>When <strong>ForCAD Studio approval</strong> appears, read the operation, target, and any values shown. An agent may inspect the project before requesting a change.</li>
 <li>Choose <strong>Allow once</strong> to run that request or <strong>Deny</strong> to decline it. Watch the activity stream for the result before deciding on the next request.</li>
 </ol>
+<p>For a new assembly, ask the Assistant to preview the construction. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose <strong>Apply preview</strong> in the viewport to create the geometry in one Undo step, or <strong>Discard</strong> to clear the proposal. You can also ask the Assistant to apply it through the approval flow.</p>
+<p>For existing geometry, you can <a href="review-assembly-joins.html">review the joins in an assembly</a> or <a href="preview-mesh-sizing.html">compare mesh sizes</a> before approving the edit.</p>
 <p><strong>Approve for me</strong> lets the agent run Studio changes and write exports without this confirmation. An <strong>Agent permission</strong> prompt comes from the agent's own permission system.</p>
 <p><strong>Stop</strong> interrupts work still in progress. If an edit has already finished, use <strong>Undo</strong> in the main window to reverse the most recent committed project edit. Repeat for any earlier edits you also want to reverse. Undo applies to the project and cannot retract an exported file.</p>
     </div>
@@ -127,7 +129,10 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><details class="guide-group">
+</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
+              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -161,6 +166,8 @@
               <li><a href="../fortran/revolve-a-profile.html">Revolve a curve into a surface</a></li>
               <li><a href="../fortran/sweep-a-profile.html">Sweep a curve along a path</a></li>
               <li><a href="../fortran/loft-sections.html">Loft a surface between two curves</a></li>
+              <li><a href="../fortran/fill-from-boundaries.html">Fill a block from its boundary patches</a></li>
+              <li><a href="../fortran/round-a-profile-corner.html">Round or chamfer a profile corner</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Fitting</summary>
                 <ul>
@@ -232,6 +239,8 @@
               <li><a href="first-edit.html">Approve your first edit</a></li>
               <li><a href="attach-context.html">Attach context to a message</a></li>
               <li><a href="review-edits.html" aria-current="page">Review a tool request</a></li>
+              <li><a href="review-assembly-joins.html">Review assembly joins before applying them</a></li>
+              <li><a href="preview-mesh-sizing.html">Preview mesh sizing on a volume assembly</a></li>
               <li><a href="configure-team.html">Configure an agent team</a></li>
               <li><a href="roles-and-skills.html">Agent roles and skills</a></li>
               <li><a href="save-chat.html">Save a chat</a></li>

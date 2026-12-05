@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 1.0% of total for procedures.">58 statements</a>
+                 title=" 0.8% of total for procedures.">55 statements</a>
             </li>
 
         </ul>
@@ -135,7 +135,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xc~65"></span>
+              <span class="anchor" id="variable-xc~20"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -150,12 +150,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~73"></span>
+              <span class="anchor" id="variable-wc~14"></span>
               real(kind=rk),
             </td>
-<td>intent(inout),</td>
+<td>intent(in),</td>
               <td></td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>Wc</strong>(:)</td>
@@ -165,7 +165,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rational~5"></span>
+              <span class="anchor" id="variable-rational~3"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -180,7 +180,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~67"></span>
+              <span class="anchor" id="variable-degree~22"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -195,7 +195,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~71"></span>
+              <span class="anchor" id="variable-nc~32"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -210,7 +210,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~47"></span>
+              <span class="anchor" id="variable-knot1~11"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -225,12 +225,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~47"></span>
+              <span class="anchor" id="variable-knot2~11"></span>
               real(kind=rk),
             </td>
-<td>intent(inout),</td>
+<td>intent(in),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              contiguous
             </td>
             <td>::</td>
             <td><strong>knot2</strong>(:)</td>
@@ -240,12 +240,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-object_err~3"></span>
+              <span class="anchor" id="variable-object_err~2"></span>
               type(debug),
             </td>
-<td>intent(inout),</td>
+<td>intent(inout)</td>
               <td></td>            <td>
-              target
+              
             </td>
             <td>::</td>
             <td><strong>object_err</strong></td>
@@ -255,12 +255,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~49"></span>
+              <span class="anchor" id="variable-err~38"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
-              <td>optional,</td>            <td>
-              target
+              <td>optional</td>            <td>
+              
             </td>
             <td>::</td>
             <td><strong>err</strong></td>
@@ -270,7 +270,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ie~16"></span>
+              <span class="anchor" id="variable-ie~4"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -285,7 +285,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ig~4"></span>
+              <span class="anchor" id="variable-ig~2"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -300,12 +300,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-basis~22"></span>
+              <span class="anchor" id="variable-basis~13"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td></td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>basis</strong>(:)</td>
@@ -315,12 +315,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-gradient~14"></span>
+              <span class="anchor" id="variable-gradient~9"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td></td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>gradient</strong>(:,:)</td>
@@ -333,9 +333,9 @@
               <span class="anchor" id="variable-measure~7"></span>
               real(kind=rk),
             </td>
-<td>intent(out),</td>
+<td>intent(out)</td>
               <td></td>            <td>
-              target
+              
             </td>
             <td>::</td>
             <td><strong>measure</strong></td>
@@ -345,7 +345,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ngauss~9"></span>
+              <span class="anchor" id="variable-ngauss~4"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -360,7 +360,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-strict~8"></span>
+              <span class="anchor" id="variable-strict~2"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -375,12 +375,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xg~28"></span>
+              <span class="anchor" id="variable-xg~2"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>Xg</strong>(:)</td>
@@ -390,12 +390,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dxg_dxt~5"></span>
+              <span class="anchor" id="variable-dxg_dxt"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>dXg_dXt</strong>(:,:)</td>
@@ -405,12 +405,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-d2tgc_dxg2~5"></span>
+              <span class="anchor" id="variable-d2tgc_dxg2"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>d2Tgc_dXg2</strong>(:,:,:)</td>
@@ -420,12 +420,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dmeasure_dxc~7"></span>
+              <span class="anchor" id="variable-dmeasure_dxc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>dmeasure_dXc</strong>(:,:)</td>
@@ -435,12 +435,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dmeasure_dlogwc~7"></span>
+              <span class="anchor" id="variable-dmeasure_dlogwc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>dmeasure_dlogWc</strong>(:)</td>
@@ -450,12 +450,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dgradient_dxc~7"></span>
+              <span class="anchor" id="variable-dgradient_dxc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>dgradient_dXc</strong>(:,:,:,:)</td>
@@ -465,12 +465,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dgradient_dlogwc~7"></span>
+              <span class="anchor" id="variable-dgradient_dlogwc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>dgradient_dlogWc</strong>(:,:,:)</td>
@@ -480,12 +480,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~28"></span>
+              <span class="anchor" id="variable-knot3~10"></span>
               real(kind=rk),
             </td>
-<td>intent(inout),</td>
+<td>intent(in),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              contiguous
             </td>
             <td>::</td>
             <td><strong>knot3</strong>(:)</td>
@@ -500,7 +500,7 @@
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>curve_second</strong>(:)</td>
@@ -510,12 +510,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-djacobian_dxc~5"></span>
+              <span class="anchor" id="variable-djacobian_dxc"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>djacobian_dXc</strong>(:,:)</td>
@@ -525,12 +525,12 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-djacobian_dlogwc~7"></span>
+              <span class="anchor" id="variable-djacobian_dlogwc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
               <td>optional,</td>            <td>
-              allocatable, target
+              allocatable
             </td>
             <td>::</td>
             <td><strong>djacobian_dlogWc</strong>(:,:,:)</td>

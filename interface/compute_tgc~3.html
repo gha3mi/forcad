@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 0.1% of total for procedures.</p>Including implementation: 56 statements,  0.9% of total for procedures.">6 statements</a>
+                 title="<p> 0.1% of total for procedures.</p>Including implementation: 60 statements,  0.9% of total for procedures.">6 statements</a>
             </li>
 
         </ul>
@@ -68,7 +68,7 @@
       <div class="col">
         <nav aria-label="breadcrumb">
           <ol class="breadcrumb justify-content-end mb-0">
-                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
+                <li class="breadcrumb-item"><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
             <li class="breadcrumb-item active" aria-current="page">compute_Tgc</li>
           </ol>
         </nav>
@@ -114,10 +114,10 @@
       </a>
       <div id="modprocs-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_nurbs_1d_vector">compute_Tgc_nurbs_1d_vector</a>
-            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_bspline_1d_vector">compute_Tgc_bspline_1d_vector</a>
-            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_nurbs_1d_scalar">compute_Tgc_nurbs_1d_scalar</a>
-            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_bspline_1d_scalar">compute_Tgc_bspline_1d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_nurbs_3d_vector">compute_Tgc_nurbs_3d_vector</a>
+            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_bspline_3d_vector">compute_Tgc_bspline_3d_vector</a>
+            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_nurbs_3d_scalar">compute_Tgc_nurbs_3d_scalar</a>
+            <a class="list-group-item" href="../interface/compute_tgc~3.html#proc-compute_tgc_bspline_3d_scalar">compute_Tgc_bspline_3d_scalar</a>
         </div>
       </div>
     </div>
@@ -131,26 +131,184 @@
 
     <div class="col-md-9" id='text'>
       <h2>public interface compute_Tgc</h2>
-      <p>Evaluate dense curve basis values from explicit spline data.</p>
-<p>Scalar overloads return one vector of length <code>nc</code>; vector overloads
-return one basis row per parameter. Supplying <code>Wc</code> selects rational
-normalization. Values outside the active domain are zero unless wrapping
-is enabled.</p>
-<p>For the rational overload,
-<script type="math/tex">R_i=N_{i,p}w_i/W</script>, with <script type="math/tex">W=\sum_jN_{j,p}w_j</script>. The result therefore
-has partition of unity wherever <script type="math/tex">W\ne0</script>.</p>
+      <p>Evaluate dense trivariate tensor-product basis values.
+Scalar overloads return <code>product(nc)</code> values; vector overloads return one
+row per parameter triple. Rational overloads normalize with <code>Wc</code>.
+For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
+<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p>
 <br>
 
 
         <h2>Module Procedures</h2>
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_1d_vector"></span> <h3>private pure function compute_Tgc_nurbs_1d_vector(Xt, knot, degree, nc, ng, Wc, wrap_parameters) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_3d_vector"></span> <h3>private pure function compute_Tgc_nurbs_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, Wc, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-        <p>Evaluate the dense rational curve basis at many parameters.</p>
-<p>The allocated matrix has shape <code>[ng_,nc]</code> and each row is normalized to
-partition of unity when its positive-weight denominator is nonzero.
-<code>ng_</code> defaults to <code>size(Xt)</code>.</p>
+        <p>Positional adapter for the exported rational basis overload.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-xt~119"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>Xt</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot1~52"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot1</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot2~52"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot2</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot3~29"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~139"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>degree</strong>(3)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-nc~152"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>nc</strong>(3)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-ng~24"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>ng</strong>(3)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wc~108"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>Wc</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-wrap_parameters~41"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>wrap_parameters</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>real(kind=rk), allocatable, (:,:)</small>
+    </h4>
+    
+
+    </div>
+  </div>
+
+            <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_3d_vector"></span> <h3>private pure function compute_Tgc_bspline_3d_vector(Xt, knot1, knot2, knot3, degree, nc, ng, wrap_parameters) result(Tgc)  
+</h3></div>
+    <div class="card-body">
+        <p>Positional adapter for the exported polynomial basis overload.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -173,14 +331,14 @@ partition of unity when its positive-weight denominator is nonzero.
               contiguous
             </td>
             <td>::</td>
-            <td><strong>Xt</strong>(:)</td>
+            <td><strong>Xt</strong>(:,:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~88"></span>
+              <span class="anchor" id="variable-knot1~54"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -188,14 +346,44 @@ partition of unity when its positive-weight denominator is nonzero.
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot</strong>(:)</td>
+            <td><strong>knot1</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~125"></span>
+              <span class="anchor" id="variable-knot2~54"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot2</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot3~31"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~141"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -203,14 +391,14 @@ partition of unity when its positive-weight denominator is nonzero.
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong></td>
+            <td><strong>degree</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~132"></span>
+              <span class="anchor" id="variable-nc~154"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -218,14 +406,14 @@ partition of unity when its positive-weight denominator is nonzero.
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong></td>
+            <td><strong>nc</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ng~26"></span>
+              <span class="anchor" id="variable-ng~25"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -233,37 +421,22 @@ partition of unity when its positive-weight denominator is nonzero.
               
             </td>
             <td>::</td>
-            <td><strong>ng</strong></td>
+            <td><strong>ng</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~107"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in),</td>
-              <td></td>            <td>
-              contiguous
-            </td>
-            <td>::</td>
-            <td><strong>Wc</strong>(:)</td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-wrap_parameters~45"></span>
+              <span class="anchor" id="variable-wrap_parameters~43"></span>
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional</td>            <td>
-              
+              <td>optional,</td>            <td>
+              contiguous
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong></td>
+            <td><strong>wrap_parameters</strong>(:)</td>
             <td>
                 
             </td>
@@ -281,13 +454,11 @@ partition of unity when its positive-weight denominator is nonzero.
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_1d_vector"></span> <h3>private pure function compute_Tgc_bspline_1d_vector(Xt, knot, degree, nc, ng, wrap_parameters) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_3d_scalar"></span> <h3>private pure function compute_Tgc_nurbs_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, Wc, elem, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-        <p>Evaluate the dense polynomial curve basis at many parameters.</p>
-<p>The allocated result has shape <code>[ng_,nc]</code>, with at most <code>degree+1</code>
-nonzero entries per row. Optional wrapping maps each parameter into the
-active interval before span selection.</p>
+        <p>Positional adapter for the exported rational basis overload.
+Local weights normalize the supplied list; global weights normalize full support.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -302,7 +473,7 @@ active interval before span selection.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~123"></span>
+              <span class="anchor" id="variable-xt~120"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -317,7 +488,7 @@ active interval before span selection.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~90"></span>
+              <span class="anchor" id="variable-knot1~53"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -325,121 +496,14 @@ active interval before span selection.</p>
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot</strong>(:)</td>
+            <td><strong>knot1</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~127"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>degree</strong></td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-nc~134"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>nc</strong></td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-ng~27"></span>
-              integer,
-            </td>
-<td>intent(in),</td>
-              <td>optional</td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>ng</strong></td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-wrap_parameters~47"></span>
-              logical,
-            </td>
-<td>intent(in),</td>
-              <td>optional</td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>wrap_parameters</strong></td>
-            <td>
-                
-            </td>
-        </tr>
-    </tbody>
-  </table>
-
-    <h4>
-    Return Value
-    <small>real(kind=rk), allocatable, (:,:)</small>
-    </h4>
-    
-
-    </div>
-  </div>
-
-            <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_nurbs_1d_scalar"></span> <h3>private pure function compute_Tgc_nurbs_1d_scalar(Xt, knot, degree, nc, Wc, elem, wrap_parameters) result(Tgc)  
-</h3></div>
-    <div class="card-body">
-        <p>Evaluate the rational curve basis at one parameter.</p>
-<p>Without <code>elem</code>, the result is dense with length <code>nc</code>. With <code>elem</code>, its
-order follows the supplied global control indices; <code>Wc</code> may be global or
-element-local. Invalid and inactive listed indices remain zero.</p>
-
-  <h4>Arguments</h4>
-      <table class="table table-striped varlist">
-    <thead>
-      <tr>
-        <th scope="col">Type</th>
-<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
-        <th scope="col"></th>
-        <th scope="col">Name</th>
-        <th scope="col"></th>
-    </thead>
-    <tbody>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-xt~122"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>Xt</strong></td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot~89"></span>
+              <span class="anchor" id="variable-knot2~53"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -447,14 +511,29 @@ element-local. Invalid and inactive listed indices remain zero.</p>
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot</strong>(:)</td>
+            <td><strong>knot2</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~126"></span>
+              <span class="anchor" id="variable-knot3~30"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~140"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -462,14 +541,14 @@ element-local. Invalid and inactive listed indices remain zero.</p>
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong></td>
+            <td><strong>degree</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~133"></span>
+              <span class="anchor" id="variable-nc~153"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -477,14 +556,14 @@ element-local. Invalid and inactive listed indices remain zero.</p>
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong></td>
+            <td><strong>nc</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~108"></span>
+              <span class="anchor" id="variable-wc~109"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -499,7 +578,7 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~44"></span>
+              <span class="anchor" id="variable-elem~47"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -514,15 +593,15 @@ element-local. Invalid and inactive listed indices remain zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~46"></span>
+              <span class="anchor" id="variable-wrap_parameters~42"></span>
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional</td>            <td>
-              
+              <td>optional,</td>            <td>
+              contiguous
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong></td>
+            <td><strong>wrap_parameters</strong>(:)</td>
             <td>
                 
             </td>
@@ -540,13 +619,10 @@ element-local. Invalid and inactive listed indices remain zero.</p>
   </div>
 
             <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_1d_scalar"></span> <h3>private pure function compute_Tgc_bspline_1d_scalar(Xt, knot, degree, nc, elem, wrap_parameters) result(Tgc)  
+    <div class="card-header codesum"><span class="anchor" id="proc-compute_tgc_bspline_3d_scalar"></span> <h3>private pure function compute_Tgc_bspline_3d_scalar(Xt, knot1, knot2, knot3, degree, nc, elem, wrap_parameters) result(Tgc)  
 </h3></div>
     <div class="card-body">
-        <p>Evaluate the polynomial curve basis at one parameter.</p>
-<p>The result is dense with length <code>nc</code> unless <code>elem</code> requests an ordered
-element-local subset. Listed controls outside the active support, and
-invalid listed indices, retain zero values.</p>
+        <p>Positional adapter for the exported polynomial basis overload.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -561,22 +637,7 @@ invalid listed indices, retain zero values.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~124"></span>
-              real(kind=rk),
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>Xt</strong></td>
-            <td>
-                
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-knot~91"></span>
+              <span class="anchor" id="variable-xt~122"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -584,14 +645,59 @@ invalid listed indices, retain zero values.</p>
               contiguous
             </td>
             <td>::</td>
-            <td><strong>knot</strong>(:)</td>
+            <td><strong>Xt</strong>(:)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~128"></span>
+              <span class="anchor" id="variable-knot1~55"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot1</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot2~55"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot2</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-knot3~32"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              contiguous
+            </td>
+            <td>::</td>
+            <td><strong>knot3</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-degree~142"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -599,14 +705,14 @@ invalid listed indices, retain zero values.</p>
               
             </td>
             <td>::</td>
-            <td><strong>degree</strong></td>
+            <td><strong>degree</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~135"></span>
+              <span class="anchor" id="variable-nc~155"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -614,14 +720,14 @@ invalid listed indices, retain zero values.</p>
               
             </td>
             <td>::</td>
-            <td><strong>nc</strong></td>
+            <td><strong>nc</strong>(3)</td>
             <td>
                 
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~45"></span>
+              <span class="anchor" id="variable-elem~48"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -636,15 +742,15 @@ invalid listed indices, retain zero values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap_parameters~48"></span>
+              <span class="anchor" id="variable-wrap_parameters~44"></span>
               logical,
             </td>
 <td>intent(in),</td>
-              <td>optional</td>            <td>
-              
+              <td>optional,</td>            <td>
+              contiguous
             </td>
             <td>::</td>
-            <td><strong>wrap_parameters</strong></td>
+            <td><strong>wrap_parameters</strong>(:)</td>
             <td>
                 
             </td>

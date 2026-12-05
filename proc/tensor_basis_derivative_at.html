@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 1.0% of total for procedures.">60 statements</a>
+                 title=" 1.0% of total for procedures.">68 statements</a>
             </li>
 
         </ul>
@@ -116,7 +116,7 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure subroutine tensor_basis_derivative_at(Xt, nc, degree, knot1, order, wrap, values, first_active, elem, Wc, knot2, knot3, side)  
+    <h2>public pure subroutine tensor_basis_derivative_at(Xt, nc, degree, knot1, order, wrap, values, first_active, elem, Wc, knot2, knot3, side, rational)  
 </h2>
     
 
@@ -139,7 +139,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-xt~88"></span>
+              <span class="anchor" id="variable-xt~23"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -154,7 +154,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~116"></span>
+              <span class="anchor" id="variable-nc~77"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -169,7 +169,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-degree~107"></span>
+              <span class="anchor" id="variable-degree~62"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -184,7 +184,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot1~54"></span>
+              <span class="anchor" id="variable-knot1~18"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -199,7 +199,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-order~31"></span>
+              <span class="anchor" id="variable-order~10"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -214,7 +214,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wrap~9"></span>
+              <span class="anchor" id="variable-wrap~5"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -229,7 +229,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-values~10"></span>
+              <span class="anchor" id="variable-values~9"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -244,7 +244,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-first_active~7"></span>
+              <span class="anchor" id="variable-first_active"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -259,7 +259,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~34"></span>
+              <span class="anchor" id="variable-elem~11"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -274,7 +274,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-wc~81"></span>
+              <span class="anchor" id="variable-wc~23"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -289,7 +289,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot2~54"></span>
+              <span class="anchor" id="variable-knot2~18"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -304,7 +304,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot3~34"></span>
+              <span class="anchor" id="variable-knot3~16"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -319,7 +319,7 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-side~66"></span>
+              <span class="anchor" id="variable-side~21"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -328,6 +328,21 @@ Directional scratch occupies one local buffer; no global basis is allocated.</p>
             </td>
             <td>::</td>
             <td><strong>side</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-rational~7"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>rational</strong></td>
             <td>
                 
             </td>

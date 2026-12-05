@@ -54,12 +54,13 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Split a patch</h1>
-      <p>Divide a curve, surface, or volume into two independently editable patches at one parameter value.</p>
+      <p>Divide a curve, surface, or volume at an interior parameter. For an assembly member, the split follows connected interfaces.</p>
 <ol>
-<li>Select one patch under <strong>Scene → Geometry</strong>. If it belongs to a multipatch, Studio requires you to detach it from the assembly before splitting it.</li>
+<li>Select the patch under <strong>Scene → Geometry</strong>. For a multipatch, select the member to cut.</li>
 <li>Choose <strong>Patch → Split patch</strong>. Select a parameter direction and enter an interior value in <strong>Split at</strong>. For example, for U in <code>[0, 1]</code>, enter <code>0.5</code> to divide the interval in half.</li>
-<li>Choose <strong>Split</strong>. In <strong>Scene</strong>, the lower piece keeps the original name and the upper piece is a separate object. <strong>Undo</strong> restores the original patch.</li>
+<li>Choose <strong>Split</strong>. In <strong>Scene</strong>, the lower piece keeps the original name and the upper piece is a separate object. For an assembly, Studio also splits any neighbors crossed by the cut, including reversed or exchanged interface directions. One <strong>Undo</strong> restores the affected members and joins.</li>
 </ol>
+<p>An existing assembly mesh becomes out of date after a split. Generate the mesh again to replace it with a conforming mesh of the new members. Undoing the split before remeshing restores the previous mesh.</p>
 <figure class="doc-figure">
 <p><a href="../../media/split-volume.webp"><img alt="Split patch dialog for Block. U is selected, its current range is 0 to 1, and Split at is 0.5." src="../../media/split-volume.webp"></a></p>
 <figcaption>For this unit cube, the two volumes retain U ranges [0, 0.5] and [0.5, 1].</figcaption>
@@ -131,7 +132,10 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><details class="guide-group">
+</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
+              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -165,6 +169,8 @@
               <li><a href="../fortran/revolve-a-profile.html">Revolve a curve into a surface</a></li>
               <li><a href="../fortran/sweep-a-profile.html">Sweep a curve along a path</a></li>
               <li><a href="../fortran/loft-sections.html">Loft a surface between two curves</a></li>
+              <li><a href="../fortran/fill-from-boundaries.html">Fill a block from its boundary patches</a></li>
+              <li><a href="../fortran/round-a-profile-corner.html">Round or chamfer a profile corner</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Fitting</summary>
                 <ul>
@@ -236,6 +242,8 @@
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
+              <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
+              <li><a href="../assistant/preview-mesh-sizing.html">Preview mesh sizing on a volume assembly</a></li>
               <li><a href="../assistant/configure-team.html">Configure an agent team</a></li>
               <li><a href="../assistant/roles-and-skills.html">Agent roles and skills</a></li>
               <li><a href="../assistant/save-chat.html">Save a chat</a></li>

@@ -76,6 +76,15 @@
 </code></pre></div>
 
 <p>Both faces evaluate to <code>(0.500, 0.500, 0.500)</code> at the middle of the cut. The pieces each occupy <code>0.500</code> cubic model units. For a different cut, pass a strictly interior parameter on the chosen axis (<code>dir=1</code> for U, <code>2</code> for V, <code>3</code> for W).</p>
+<p>For a member of a connected assembly, use its <code>split_member</code> procedure. The lower children keep their existing IDs. The returned array maps each original member to its new upper child, or zero when it was unaffected.</p>
+<div class="codehilite"><pre><span></span><code><span class="c">! assembly is an existing nurbs_multipatch_volume.</span>
+<span class="kt">integer</span><span class="p">,</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">upper_ids</span><span class="p">(:)</span><span class="w"></span>
+<span class="k">call </span><span class="n">assembly</span><span class="p">%</span><span class="n">split_member</span><span class="p">(</span><span class="n">member</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="k">parameter</span><span class="o">=</span><span class="mf">0.25_rk</span><span class="p">,</span><span class="n">upper_ids</span><span class="o">=</span><span class="n">upper_ids</span><span class="p">)</span><span class="w"></span>
+<span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">assembly</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Assembly split failed&quot;</span><span class="w"></span>
+<span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;Upper child of member 1&quot;</span><span class="p">,</span><span class="n">upper_ids</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+</code></pre></div>
+
+<p>The same procedure is available on curve and surface assemblies. A split can propagate through several members. ForCAD rejects a cut that would open a wrapped parameter seam, require multiple distinct cuts in one member, or invalidate an existing interface. Restriction of full Bernstein interface jets along a cut is currently unsupported. On failure check <code>err</code> before using the output IDs.</p>
 <p><strong>Studio equivalent.</strong> <a href="../how-to/split-a-patch.html">Split a patch</a> shows how to choose the same direction and parameter in the dialog.</p>
     </div>
   </article>
@@ -143,7 +152,10 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><details class="guide-group">
+</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
+              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -177,6 +189,8 @@
               <li><a href="revolve-a-profile.html">Revolve a curve into a surface</a></li>
               <li><a href="sweep-a-profile.html">Sweep a curve along a path</a></li>
               <li><a href="loft-sections.html">Loft a surface between two curves</a></li>
+              <li><a href="fill-from-boundaries.html">Fill a block from its boundary patches</a></li>
+              <li><a href="round-a-profile-corner.html">Round or chamfer a profile corner</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Fitting</summary>
                 <ul>
@@ -248,6 +262,8 @@
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
+              <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
+              <li><a href="../assistant/preview-mesh-sizing.html">Preview mesh sizing on a volume assembly</a></li>
               <li><a href="../assistant/configure-team.html">Configure an agent team</a></li>
               <li><a href="../assistant/roles-and-skills.html">Agent roles and skills</a></li>
               <li><a href="../assistant/save-chat.html">Save a chat</a></li>

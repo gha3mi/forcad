@@ -61,6 +61,7 @@
 <li>Set <strong>Axis point</strong> to <code>(0, 0, 0)</code>, <strong>Axis direction</strong> to <code>(0, 0, 1)</code>, and <strong>Angle (°)</strong> to <code>90</code>. Choose <strong>Revolve</strong>.</li>
 </ol>
 <p>The new surface spans a quarter turn from +X toward +Y. Its upper edge ends at <code>(0, 2, 3)</code>. The original line remains in <strong>Scene</strong>.</p>
+<p>To use existing geometry as the axis, select a straight edge or two vertices in the viewport before opening <strong>Revolve</strong>. Choose the profile and then the edge or vertex pair under <strong>Direction</strong>. The direction runs from the first vertex to the second; the signed angle follows the right-hand rule.</p>
 <figure class="doc-figure">
 <p><a href="../../media/revolve-quarter-wall.webp"><img alt="The selected quarter-cylinder wall with two straight vertical sides and curved upper and lower edges" src="../../media/revolve-quarter-wall.webp"></a></p>
 <figcaption>The straight sides are the initial and final positions of the line. The curved edges trace the paths of its endpoints.</figcaption>
@@ -133,7 +134,10 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><details class="guide-group">
+</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
+              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -167,6 +171,8 @@
               <li><a href="../fortran/revolve-a-profile.html">Revolve a curve into a surface</a></li>
               <li><a href="../fortran/sweep-a-profile.html">Sweep a curve along a path</a></li>
               <li><a href="../fortran/loft-sections.html">Loft a surface between two curves</a></li>
+              <li><a href="../fortran/fill-from-boundaries.html">Fill a block from its boundary patches</a></li>
+              <li><a href="../fortran/round-a-profile-corner.html">Round or chamfer a profile corner</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Fitting</summary>
                 <ul>
@@ -238,6 +244,8 @@
               <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
               <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
               <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
+              <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
+              <li><a href="../assistant/preview-mesh-sizing.html">Preview mesh sizing on a volume assembly</a></li>
               <li><a href="../assistant/configure-team.html">Configure an agent team</a></li>
               <li><a href="../assistant/roles-and-skills.html">Agent roles and skills</a></li>
               <li><a href="../assistant/save-chat.html">Save a chat</a></li>
