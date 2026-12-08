@@ -9,7 +9,7 @@ module studio_viewport_face_pull
     use studio_multipatch, only: multipatch_join
     use studio_construction, only: construction_normal
     use studio_edit_history, only: document_undo_stamp
-    use studio_units, only: display_length, model_length, unit_symbol
+    use studio_units, only: display_length, model_length, unit_symbol, face_pull_model_distance=>positive_model_length
     use studio_multipatch_collection, only: count_multipatches, multipatch_contains, extend_assembly_face
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
         viewport_axis_drag, viewport_axis_min_projection, workspace_view_hit, workspace_view_bounds
@@ -95,34 +95,6 @@ contains
     end subroutine arm_face_pull
 
     ! Parse a single positive decimal in the same units as the viewport readout.
-    pure real(dp) function face_pull_model_distance(text,model_unit,display_unit) result(distance)
-        character(*),intent(in) :: text
-        integer,intent(in) :: model_unit,display_unit
-        character(len(text)) :: number
-        real(dp) :: value
-        integer :: i,decimal,ios
-
-        distance=0.0_dp
-        if(len_trim(text)==0)return
-        number=trim(text)
-        decimal=0
-        do i=1,len_trim(number)
-            select case(number(i:i))
-            case('0':'9')
-            case('.',',')
-                decimal=decimal+1
-                number(i:i)='.'
-            case default
-                return
-            end select
-        end do
-        if(decimal>1)return
-        read(number,*,iostat=ios) value
-        if(ios/=0)return
-        value=model_length(value,model_unit,display_unit)
-        if(ieee_is_finite(value).and.value>0.0_dp)distance=value
-    end function face_pull_model_distance
-
     subroutine nudge_face_pull(s,direction)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: direction

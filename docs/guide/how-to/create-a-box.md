@@ -17,7 +17,12 @@ Make a solid block four units wide, two deep and one high. It will appear in **S
 
 In an open project, right-click empty space in the viewport and choose **Draw box on canvas**.
 Drag the footprint on the XY plane at Z = 0 and release. Move the pointer to raise
-or lower the top; the status bar reports the dimensions in display units.
+or lower the top. The canvas shows the size in display units. Hold **Shift**
+while dragging or setting height to snap to whole display units.
+
+For an exact size, press **X**, **Y** or **Z** after drawing the footprint,
+then type that dimension in display units. The preview keeps a typed height
+even if you move the pointer. Use **Backspace** to edit the entry.
 Click or press **Enter** to preview. **Apply** creates one editable NURBS volume, and
 one **Undo** removes it. Press **Esc** before previewing or choose **Discard** after previewing to cancel.
 

@@ -90,6 +90,8 @@ module studio_state
         integer :: phase=0
         integer(int64) :: stamp=0_int64,document=0_int64
         real(dp) :: start(3)=0.0_dp,corner(3)=0.0_dp,height=0.0_dp,base_height=0.0_dp,reference(2)=0.0_dp
+        integer :: dimension=3
+        character(20) :: exact(3)=''
     end type viewport_box_draw_t
 
     type, public :: viewport_bow_t

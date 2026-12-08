@@ -1,10 +1,11 @@
 ! Length units describe ForCAD Studio coordinates without changing the stored geometry.
 module studio_units
     use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type, external)
     private
     public :: unitless, unit_mm, unit_cm, unit_m, unit_in, unit_ft, unit_labels
-    public :: valid_unit_id, unit_symbol, length_caption, display_length, model_length
+    public :: valid_unit_id, unit_symbol, length_caption, display_length, model_length, positive_model_length
 
     integer, parameter :: unitless=0, unit_mm=1, unit_cm=2, unit_m=3, unit_in=4, unit_ft=5
     character(20), parameter :: unit_labels(0:5)=[character(20) :: &
@@ -50,6 +51,34 @@ contains
         integer, intent(in), optional :: model_unit,display_unit
         model_value=value*unit_scale(display_unit,model_unit)
     end function model_length
+
+    pure real(c_double) function positive_model_length(text,model_unit,display_unit) result(distance)
+        character(*),intent(in) :: text
+        integer,intent(in) :: model_unit,display_unit
+        character(len(text)) :: number
+        real(c_double) :: value
+        integer :: i,decimal,ios
+
+        distance=0.0_c_double
+        if(len_trim(text)==0)return
+        number=trim(text)
+        decimal=0
+        do i=1,len_trim(number)
+            select case(number(i:i))
+            case('0':'9')
+            case('.',',')
+                decimal=decimal+1
+                number(i:i)='.'
+            case default
+                return
+            end select
+        end do
+        if(decimal>1)return
+        read(number,*,iostat=ios) value
+        if(ios/=0)return
+        value=model_length(value,model_unit,display_unit)
+        if(ieee_is_finite(value).and.value>0.0_c_double)distance=value
+    end function positive_model_length
 
     pure real(c_double) function unit_scale(from_unit,to_unit) result(scale)
         integer, intent(in), optional :: from_unit,to_unit

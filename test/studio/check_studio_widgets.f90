@@ -119,6 +119,7 @@ contains
         call check_panel_scroll(ut, ti)
         call check_refinement_batches(ut, ti)
         call check_keyboard_face_pull(ut,ti)
+        call check_keyboard_box(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
@@ -219,6 +220,108 @@ contains
             call event%delete()
         end subroutine press
     end subroutine check_keyboard_face_pull
+
+    subroutine check_keyboard_box(ut,ti)
+        use qt, only: QMainWindow,QKeyEvent,QEvent_KeyPress,QCoreApplication_sendEvent,QApplication_processEvents, &
+            Qt_NoModifier,Qt_Key_X,Qt_Key_Y,Qt_Key_Z,Qt_Key_0,Qt_Key_1,Qt_Key_2,Qt_Key_4,Qt_Key_5, &
+            Qt_Key_Backspace,Qt_Key_Return,Qt_Key_Escape
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_state, only: dp
+        use studio_canvas_input, only: connect_canvas_input,register_box_draw_handler
+        use studio_viewport_box_draw, only: arm_box_draw,box_height
+        use studio_edit_history, only: document_undo_stamp
+        use studio_units, only: unit_m
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),target :: s
+        type(QWidget) :: root
+        integer(int64) :: before
+        logical :: rejected,staged,cancelled
+        character(:),allocatable :: problem
+
+        s%document%model_unit=unit_m
+        s%document%display_unit=unit_mm
+        before=document_undo_stamp(s%document)
+        s%window=QMainWindow()
+        root=QWidget(s%window)
+        call s%window%setCentralWidget(root)
+        call s%window%resize(640,480)
+        s%surface%QtfWidget=QtfWidget(root)
+        s%domain=QtfWidget(root)
+        call s%domain%hide()
+        call s%surface%resize(640,400)
+        call s%status%build(s%window,root)
+        call connect_canvas_input(s)
+        call register_box_draw_handler(stage_test_box)
+        call s%window%show()
+        call s%window%activateWindow()
+        call s%surface%setFocus()
+        call QApplication_processEvents()
+
+        call arm_box_draw(s,problem)
+        if(len(problem)>0)error stop problem
+        call press(Qt_Key_Escape,'')
+        cancelled=s%box_draw%phase==0
+        call arm_box_draw(s,problem)
+        if(len(problem)>0)error stop problem
+        ! Start from the same footprint the pointer stage leaves behind.
+        s%box_draw%phase=box_height
+        s%box_draw%start=[1.0_dp,0.0_dp,0.0_dp]
+        s%box_draw%corner=[0.6_dp,0.2_dp,0.0_dp]
+        s%box_draw%height=0.1_dp
+        call press(Qt_Key_X,'x')
+        call press(Qt_Key_4,'4')
+        call press(Qt_Key_0,'0')
+        call press(Qt_Key_0,'0')
+        call press(Qt_Key_Y,'y')
+        call press(Qt_Key_2,'2')
+        call press(Qt_Key_5,'5')
+        call press(Qt_Key_0,'0')
+        call press(Qt_Key_Z,'z')
+        call press(Qt_Key_0,'0')
+        call press(Qt_Key_Return,'')
+        rejected=.not.allocated(s%construction)
+        call press(Qt_Key_Backspace,'')
+        call press(Qt_Key_1,'1')
+        call press(Qt_Key_2,'2')
+        call press(Qt_Key_5,'5')
+        call press(Qt_Key_Return,'')
+        staged=.false.
+        if(allocated(s%construction))then
+            staged=s%construction%ready.and.all(abs(s%construction%lower-[0.6_dp,0.0_dp,0.0_dp])<1.0e-12_dp).and. &
+                all(abs(s%construction%upper-[1.0_dp,0.25_dp,0.125_dp])<1.0e-12_dp)
+        end if
+        call ut%test(ti)%check(name='Box keys set display-unit dimensions, reject zero and preserve model history', &
+            group='studio_widgets',res=cancelled.and.rejected.and.staged.and.document_undo_stamp(s%document)==before, &
+            expected=.true.)
+        ti=ti+1
+        call register_box_draw_handler()
+        call s%window%delete()
+    contains
+        subroutine press(key,label)
+            integer,intent(in) :: key
+            character(*),intent(in) :: label
+            type(QKeyEvent) :: event
+            logical :: delivered
+
+            event=QKeyEvent(QEvent_KeyPress,key,Qt_NoModifier,label)
+            delivered=QCoreApplication_sendEvent(s%surface,event)
+            if(.not.delivered.or..not.event%isAccepted())error stop 'Canvas did not accept a Box key'
+            call event%delete()
+        end subroutine press
+    end subroutine check_keyboard_box
+
+    subroutine stage_test_box(s)
+        use studio_viewport_box_draw, only: prepare_box_draw_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_mcp_construction, only: display_construction_draft
+        type(studio_t),intent(inout),target :: s
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: problem
+
+        call prepare_box_draw_draft(s,draft,problem)
+        if(len(problem)==0)call display_construction_draft(s,draft)
+    end subroutine stage_test_box
 
     subroutine stage_test_pull(s,pull)
         use studio_state, only: viewport_face_pull_t

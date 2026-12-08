@@ -19,7 +19,7 @@ module studio_canvas_input
     use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull, &
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
     use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
-        start_box_draw, move_box_draw, finish_box_footprint
+        start_box_draw, move_box_draw, finish_box_footprint,choose_box_dimension,edit_box_dimension
     use studio_viewport_bow, only: cancel_bow,begin_bow_drag,move_bow_drag,finish_bow_drag,nudge_bow
     use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,press_canvas_mesh,move_canvas_mesh, &
         finish_canvas_mesh,nudge_canvas_mesh,toggle_canvas_mesh_lock
@@ -283,7 +283,8 @@ contains
             return
         end if
         if(s%box_draw%phase>0)then
-            if(s%box_draw%phase/=box_waiting)call move_box_draw(s,[event%x(),event%y()])
+            if(s%box_draw%phase/=box_waiting)call move_box_draw(s,[event%x(),event%y()], &
+                iand(event%modifiers(),Qt_ShiftModifier)/=0)
             return
         end if
         if(allocated(s%deformation%draft).and..not.s%dragging)then
@@ -451,7 +452,7 @@ contains
         end if
         if(s%box_draw%phase>0)then
             if(s%box_draw%phase==box_footprint.and.event%button()==Qt_LeftButton)then
-                call finish_box_footprint(s,[event%x(),event%y()])
+                call finish_box_footprint(s,[event%x(),event%y()],iand(event%modifiers(),Qt_ShiftModifier)/=0)
             end if
             return
         end if
@@ -654,6 +655,42 @@ contains
         call event%accept()
     end subroutine handle_face_pull_key
 
+    subroutine handle_box_draw_key(s,event)
+        type(studio_t),intent(inout),target :: s
+        type(QKeyEvent),intent(in) :: event
+        character(:),allocatable :: symbol
+
+        if(event%key()==Qt_Key_Escape)then
+            call cancel_box_draw(s)
+            call event%accept()
+            return
+        end if
+        if(s%box_draw%phase/=box_height)return
+        if(iand(event%modifiers(),ior(Qt_ControlModifier,ior(Qt_AltModifier,Qt_MetaModifier)))/=0)return
+        select case(event%key())
+        case(Qt_Key_Return,Qt_Key_Enter)
+            if(.not.associated(stage_box_draw))return
+            call stage_box_draw(s)
+        case(Qt_Key_Backspace)
+            call edit_box_dimension(s,'',.true.)
+        case default
+            symbol=event%text()
+            if(len(symbol)/=1)return
+            select case(symbol)
+            case('x','X')
+                call choose_box_dimension(s,1)
+            case('y','Y')
+                call choose_box_dimension(s,2)
+            case('z','Z')
+                call choose_box_dimension(s,3)
+            case default
+                if(index('0123456789.,',symbol)==0)return
+                call edit_box_dimension(s,symbol,.false.)
+            end select
+        end select
+        call event%accept()
+    end subroutine handle_box_draw_key
+
     subroutine surface_key(event,data)
         type(QKeyEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
@@ -695,18 +732,7 @@ contains
             return
         end if
         if(s%box_draw%phase>0.and.s%surface%hasFocus())then
-            select case(event%key())
-            case(Qt_Key_Escape)
-                call cancel_box_draw(s)
-                call event%accept()
-            case(Qt_Key_Return,Qt_Key_Enter)
-                if(s%box_draw%phase==box_height.and.associated(stage_box_draw))then
-                    call stage_box_draw(s)
-                    call event%accept()
-                end if
-            case default
-                return
-            end select
+            call handle_box_draw_key(s,event)
             return
         end if
         if(event%key()/=Qt_Key_Escape)then
