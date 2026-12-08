@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, studio/canvas-first-roadmap]
     paths-ignore: [README.md, CHANGELOG.md, LICENSE]
   pull_request:
     branches: [main, dev]
@@ -53,10 +53,26 @@ jobs:
           environments: ${{ matrix.compiler }}
 
       - name: Test debug
-        run: pixi run -e "$COMPILER" fpm test --profile debug
+        run: |
+          set -o pipefail
+          pixi run -e "$COMPILER" fpm test --profile debug 2>&1 | tee ci-debug.log
 
       - name: Test release
-        run: pixi run -e "$COMPILER" fpm test --profile release
+        run: |
+          set -o pipefail
+          pixi run -e "$COMPILER" fpm test --profile release 2>&1 | tee ci-release.log
+
+      - name: Reject compiler and linker diagnostics on the Studio roadmap branch
+        if: github.ref == 'refs/heads/studio/canvas-first-roadmap'
+        run: |
+          pattern='(^|[[:space:]:])(warning|error|fatal error)([[:space:]]+(D|LNK)[0-9]+|[[:space:]]*#[0-9]+)?[[:space:]]*:|-(W|S|F)-[0-9]+-'
+          for log in ci-debug.log ci-release.log; do
+            test -s "$log"
+            if grep -Ein "$pattern" "$log"; then
+              echo "::error::Compiler or linker diagnostics found in $log"
+              exit 1
+            fi
+          done
 
       - name: Test Studio
         env:

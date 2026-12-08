@@ -60,6 +60,7 @@ program assembly_edits
     call check_assistant_assembly_inspection()
     call check_assistant_mesh_preview()
     call check_connected_extension()
+    call check_shared_partition_volume()
     call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -218,6 +219,41 @@ contains
         end if
         if(.not.allocated(project%meshes(mesh_id)%connected_cells))error stop 'Split remesh lost conforming connectivity'
     end subroutine check_mesh_split
+
+    subroutine check_shared_partition_volume()
+        use forcad, only: nurbs_volume, nurbs_multipatch_volume
+
+        type(nurbs_volume) :: member
+        type(nurbs_multipatch_volume) :: pair
+        integer, parameter :: control(2) = [15, 13], rule(3) = [8, 8, 8]
+        real(rk), parameter :: bow(2) = [1.50_rk, 1.75_rk], tolerance = 1.0e-8_rk
+        real(rk) :: volume(2, 2)
+        integer :: trial, side, id(2)
+
+        do trial = 1, size(bow)
+            call pair%finalize()
+            do side = 1, size(id)
+                call member%finalize()
+                call member%set_hexahedron(L=[real(side, rk), 1.0_rk, 1.0_rk], nc=[3, 3, 3])
+                if (side == 2) call member%translate_Xc([1.0_rk, 0.0_rk, 0.0_rk])
+                call member%modify_Xc(X=bow(trial), num=control(side), dir=1)
+                call member%modify_Wc(W=1.25_rk, num=control(side))
+                if (.not.member%err%ok) error stop 'Could not build shared partition fixture'
+                call pair%add_patch(member, id=id(side))
+                if (.not.pair%err%ok) error stop 'Could not add shared partition patch'
+            end do
+            call pair%connect(id(1), 'u_max', id(2), 'u_min', continuity=0)
+            if (.not.pair%err%ok.or..not.pair%is_valid()) error stop 'Shared partition join is invalid'
+            do side = 1, size(id)
+                member = pair%get_patch(id(side))
+                call member%cmp_volume(volume(side, trial), ngauss=rule, strict=.true.)
+                if (.not.member%err%ok) error stop 'Could not measure shared partition volume'
+            end do
+            if (abs(sum(volume(:, trial)) - 3.0_rk) > tolerance) error stop 'Partition changed exterior volume'
+        end do
+        if (volume(1, 2) <= volume(1, 1)) error stop 'Bowing the partition must grow the left volume'
+        if (volume(2, 2) >= volume(2, 1)) error stop 'Bowing the partition must shrink the right volume'
+    end subroutine check_shared_partition_volume
 
     subroutine check_connected_extension()
         use studio_state,only: studio_t
