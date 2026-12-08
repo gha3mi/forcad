@@ -3,8 +3,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_canvas_input, only: register_face_pull_handler
     use studio_state, only: viewport_face_pull_t
     use studio_construction_draft, only: construction_draft,prepare_single_draft
-    use studio_forcad, only: rk,studio_native_patch
-    use studio_multipatch, only: multipatch_join
+    use forcad, only: pull_rk => rk
     use studio_multipatch_collection, only: extend_assembly_face
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
@@ -42,7 +41,7 @@ contains
         if(allocated(s%construction))return
         if(pull%document/=s%document%document_revision.or.pull%stamp/=document_undo_stamp(s%document))return
         call extend_assembly_face(s%document%multipatches,pull%group,pull%target%id,pull%target%item, &
-            real(pull%distance*pull%normal,rk),name,created,error,s%document%patches,s%document%meshes,candidate,join)
+            real(pull%distance*pull%normal,pull_rk),name,created,error,s%document%patches,s%document%meshes,candidate,join)
         if(len(error)==0)call prepare_single_draft(draft,candidate,name,pull%group,join,error)
         if(len(error)>0)then
             call s%status%showMessage(error,5000)
