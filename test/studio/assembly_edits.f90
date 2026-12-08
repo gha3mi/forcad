@@ -260,22 +260,18 @@ contains
 
     subroutine check_bow_partition_starter()
         use forcad, only: nurbs_volume
-        use studio_bow_partition, only: prepare_bow_partition
+        use studio_bow_partition, only: prepare_bow_partition,bow_edit_t,begin_bow_edit,validate_bow_edit,apply_bow_edit,bow_volumes
         use studio_construction_draft, only: construction_draft
         use studio_construction_transaction, only: publish_construction_draft
         use studio_edit_history, only: document_undo_stamp
-        use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t, &
-            read_document_multipatch_controls, assembly_control_id, preview_document_multipatch_controls, &
-            commit_document_multipatch_controls
         use studio_single_patch, only: copy_single_patch_geometry
         use, intrinsic :: iso_fortran_env, only: int64
         type(studio_document_t) :: project
         type(construction_draft),allocatable :: draft
-        type(multipatch_controls_t) :: controls
-        type(multipatch_control_preview_t) :: preview
+        type(bow_edit_t) :: edit
         type(document_undo_result_t) :: reverted
         class(*),allocatable :: patch
-        integer :: group,rank,id,members(2),center,side,rim,k
+        integer :: group,rank,id,members(2),side,rim,k
         integer(int64) :: before
         logical :: changed
         real(rk),parameter :: tol=1.0e-8_rk
@@ -293,14 +289,12 @@ contains
         if(group<1.or.rank/=3)error stop 'Bow starter did not publish an assembly'
         members=project%multipatches%groups(group)%definition%members
         before=document_undo_stamp(project)
-        call read_document_multipatch_controls(project,group,controls)
-        center=assembly_control_id(controls,members(1),15)
-        if(center<=0.or.center/=assembly_control_id(controls,members(2),13))error stop 'Bow wall is not sharing its center'
-        controls%points(1,center)=controls%points(1,center)+0.09_rk
-        call preview_document_multipatch_controls(project,group,controls,preview,error)
+        call begin_bow_edit(project,group,edit,error)
+        call check_error()
+        call validate_bow_edit(project,edit,0.0225_rk,error)
         call check_error()
         if(document_undo_stamp(project)/=before)error stop 'Bow preview modified the document'
-        call commit_document_multipatch_controls(project,group,controls,changed,error)
+        call apply_bow_edit(project,edit,0.0225_rk,changed,error)
         call check_error()
         if(.not.changed)error stop 'Bow did not publish its shared edit'
         do side=1,2
@@ -329,6 +323,9 @@ contains
             end select
         end do
         if(any(abs(values-[1.01_rk,1.99_rk])>tol).or.abs(sum(values)-3.0_rk)>tol)error stop 'Wrong Bow volumes'
+        if(any(abs(bow_volumes(0.0225_rk)-[values,sum(values)])>tol))error stop 'Bow overlay disagrees with measured volumes'
+        call validate_bow_edit(project,edit,0.01_rk,error)
+        if(len(error)==0)error stop 'Stale Bow preview was accepted'
         call undo_document_edit(project,reverted)
         if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Bow edit required more than one Undo'
     end subroutine check_bow_partition_starter

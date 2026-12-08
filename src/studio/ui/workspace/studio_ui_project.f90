@@ -3,6 +3,7 @@ submodule(studio_ui) studio_ui_project
     use studio_viewport_face_pull, only: arm_face_pull
     use studio_viewport_box_draw, only: arm_box_draw
     use studio_bow_partition, only: prepare_bow_partition
+    use studio_viewport_bow, only: arm_bow
     use studio_construction_draft, only: construction_draft
     use studio_mcp_construction, only: display_construction_draft
     use studio_display_refinement, only: finish_display_refinement
@@ -821,7 +822,7 @@ contains
     end procedure on_project_context
 
     module procedure show_scene_context
-        integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4,bow_sample=-5
+        integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4,bow_sample=-5,bow_wall=-6
         type(QMenu)::menu,submenu
         type(construction_draft),allocatable :: starter
         type(QAction)::choice,heading
@@ -1049,6 +1050,8 @@ contains
                     call menu%addSeparator()
                     call append('Edit multipatch…',edit_multipatch_command,88)
                     call append('Check interfaces',validate_multipatch_command,89)
+                    if(s%document%multipatches%groups(group)%definition%name=='Bow partition') &
+                        call append('Bow shared wall',bow_wall,77)
                     if(allocated(s%document%multipatches%groups(group)%native))then
                         call append('Control points and weights…',edit_controls_command,22)
                         call append('Generate mesh…',open_mesh_dialog_command,icon_generate_mesh)
@@ -1180,9 +1183,12 @@ contains
             call reveal_scene_selection(s,target)
         case(select_target)
             call apply_workspace_selection(s,target,selection_replace)
+        case(bow_wall)
+            call arm_bow(s,target%id,pull_error)
+            if(len(pull_error)>0)call s%status%showMessage(pull_error,5000)
         case(bow_sample)
             if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0.or. &
-                s%box_draw%phase>0.or.s%face_pull%group>0)then
+                s%box_draw%phase>0.or.s%face_pull%group>0.or.allocated(s%bow))then
                 call s%status%showMessage('Finish the active tool or preview before opening the starter.',5000)
                 return
             end if

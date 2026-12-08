@@ -26,7 +26,7 @@ contains
         character(:),allocatable,intent(out) :: error
         error='Finish the active tool or preview before drawing a box.'
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0)return
-        if(s%face_pull%group>0.or.s%mesh_only.or.s%mesh_pick)return
+        if(s%face_pull%group>0.or.s%mesh_only.or.s%mesh_pick.or.allocated(s%bow))return
         s%box_draw=viewport_box_draw_t()
         s%box_draw%phase=box_waiting
         s%box_draw%document=s%document%document_revision

@@ -6,6 +6,7 @@ module studio_live_viewport
     use studio_construction_draft, only: draft_outline
     use studio_viewport_face_pull, only: paint_face_pull
     use studio_viewport_box_draw, only: paint_box_draw
+    use studio_viewport_bow, only: paint_bow
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
     use studio_selection, only: patch_edge_boundaries,selection_control
@@ -206,6 +207,7 @@ contains
             call paint_triad(painter,camera,bounds)
             call paint_face_pull(painter,s,camera)
             call paint_box_draw(painter,s,camera)
+            call paint_bow(painter,s,camera)
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
         else
             empty_title='No visible geometry'

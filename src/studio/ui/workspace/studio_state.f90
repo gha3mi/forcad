@@ -18,6 +18,7 @@ module studio_state
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch
     use studio_status_bar, only: studio_status_t
+    use studio_bow_partition, only: bow_edit_t
     use studio_inspector, only: studio_inspector_t
     use studio_workspace_widgets, only: workspace_widgets_t
     use studio_document, only: studio_document_t, document_mesh_count, document_mesh_source_group, append_document_mesh, document_mesh_valid
@@ -88,6 +89,13 @@ module studio_state
         integer(int64) :: stamp=0_int64,document=0_int64
         real(dp) :: start(3)=0.0_dp,corner(3)=0.0_dp,height=0.0_dp,base_height=0.0_dp,reference(2)=0.0_dp
     end type viewport_box_draw_t
+
+    type, public :: viewport_bow_t
+        type(bow_edit_t) :: edit
+        integer(int64) :: stamp=0_int64,document=0_int64
+        real(dp) :: distance=0.0_dp,base=0.0_dp,start(2)=0.0_dp,axis(2)=0.0_dp,scale=0.0_dp
+        logical :: dragging=.false.
+    end type viewport_bow_t
 
     type, public :: studio_callback_t
         type(studio_t), pointer :: workspace => null()
@@ -184,6 +192,7 @@ module studio_state
         type(viewport_transform_t) :: transform_drag
         type(viewport_face_pull_t) :: face_pull
         type(viewport_box_draw_t) :: box_draw
+        type(viewport_bow_t),allocatable :: bow
         type(canvas_gesture_t) :: canvas_gesture
         type(viewport_display_cache) :: display_cache
         integer :: area_selection_tool=area_click
@@ -401,6 +410,7 @@ contains
         s%transform_drag=viewport_transform_t()
         s%face_pull=viewport_face_pull_t()
         s%box_draw=viewport_box_draw_t()
+        if(allocated(s%bow))deallocate(s%bow)
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)
