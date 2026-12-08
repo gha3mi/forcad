@@ -20,3 +20,7 @@ Select a section in **Order** to adjust its **Section axes**. Reverse a curve or
 
 <span id="in-fortran"></span>
 **Fortran equivalent.** [Loft a surface between two curves](../fortran/loft-sections.html).
+
+## Keep the result linked
+
+To keep a loft linked, use compatible whole profiles, turn off **Match section degrees and knots**, then select **Keep linked to the source profiles** before previewing and applying. The linked result keeps the section order. Source control edits rebuild affected results; you can see link status by right-clicking a result. Linked projects use a newer project-file format, while the current Studio can still open existing projects.

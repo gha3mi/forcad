@@ -1,6 +1,7 @@
 ! Native Qt editors for the four ForCAD construction operations.
 module studio_construction_dialog
     use studio_construction_draft, only: construction_draft,prepare_single_draft
+    use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,stage_linked_result
     use studio_forcad, only: studio_native_patch,multipatch_join
     use qt, only: QDialogButtonBox_ActionRole
     use studio_signals, only: connect_notification
@@ -33,7 +34,7 @@ module studio_construction_dialog
         type(QComboBox) :: source,spine,axis_mode,assembly
         type(QComboBox) :: orientation
         integer,allocatable :: orientation_by_source(:)
-        type(QCheckBox) :: matched,follow,custom_attachment,custom_reference
+        type(QCheckBox) :: matched,follow,custom_attachment,custom_reference,linked
         type(QLineEdit) :: tolerance,attachment(3),reference(3),distance
         type(studio_document_t),pointer :: document=>null()
         type(selection_set_t) :: selection
@@ -229,6 +230,14 @@ contains
             continue
         end select
         call body%addLayout(form)
+        if(present(preview).and.associated(editor%catalog))then
+            if(operation==extrude_operation.or.operation==loft_operation)then
+                editor%linked=QCheckBox('Keep linked to the source profiles',editor%dialog)
+                call editor%linked%setObjectName('studioConstructionLinked')
+                call set_status_hint(editor%linked,'Rebuild when the source profile geometry changes')
+                call body%addWidget(editor%linked)
+            end if
+        end if
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
         if(present(preview))then
             editor%preview=buttons%addButton('Preview',QDialogButtonBox_ActionRole)
@@ -845,6 +854,7 @@ contains
     subroutine on_create(data)
         class(*),intent(inout),optional :: data
         type(studio_native_patch),allocatable :: candidate
+        type(linked_recipe_t) :: recipe
         type(multipatch_join) :: new_join
         character(:),allocatable :: error,name
         integer :: profile,spine,degree,group,created
@@ -852,12 +862,15 @@ contains
         real(rk),allocatable :: attachment(:),reference(:),tolerance
         integer,allocatable :: loft_degree,orientations(:,:)
         integer :: section
+        logical :: linked
 
         select type(editor=>data)
         type is(construction_editor)
             call publish_window_status(editor%dialog,'',blocking=.true.)
             group=0
-            if(editor%previewing)allocate(candidate)
+            linked=.false.
+            if(.not.editor%linked%isNull())linked=editor%linked%isChecked()
+            if(editor%previewing.or.linked)allocate(candidate)
             name=editor%name%text()
             profile=picked_id(editor%source,editor%source_ids)
             error=''
@@ -900,7 +913,15 @@ contains
                     call show_error(editor,'Enter a finite revolution angle in degrees.')
                     return
                 end if
-                if(group>0)then
+                if(linked)then
+                    if(group>0.or.profile<1)then
+                        call show_error(editor,'Link a whole profile as a separate extrusion, not a joined face extension.')
+                        return
+                    end if
+                    call capture_linked_recipe(editor%catalog,editor%operation,editor%sources(profile:profile), &
+                        recipe,error,vector=vector)
+                    if(len(error)==0)call stage_linked_result(editor%catalog,recipe,name,candidate,editor%created_kind,error)
+                else if(group>0)then
                     associate(t=>editor%sources(profile),d=>editor%document)
                         call extend_assembly_face(d%multipatches,group,t%id,t%item,vector,name,created,error,d%patches,d%meshes,candidate,new_join)
                     end associate
@@ -943,8 +964,20 @@ contains
                         orientations(:,section)=axis_maps(:editor%profile_kind,1+editor%orientation_by_source(editor%section_ids(section)))
                     end do
                 end if
-                call publish_selected_construction(editor%operation,editor%sources(editor%section_ids),name,editor%created_kind,error, &
-                    degree=loft_degree,catalog=editor%catalog,match_sections=editor%matched%isChecked(),orientations=orientations,candidate=candidate)
+                if(linked)then
+                    if(editor%matched%isChecked().or.allocated(orientations))then
+                        call show_error(editor,'For a linked loft, use compatible whole profiles and turn off section matching.')
+                        return
+                    end if
+                    if(degree==0)degree=max(1,min(3,size(editor%section_ids)-1))
+                    call capture_linked_recipe(editor%catalog,loft_operation,editor%sources(editor%section_ids), &
+                        recipe,error,degree=degree)
+                    if(len(error)==0)call stage_linked_result(editor%catalog,recipe,name,candidate,editor%created_kind,error)
+                else
+                    call publish_selected_construction(editor%operation,editor%sources(editor%section_ids),name, &
+                        editor%created_kind,error,degree=loft_degree,catalog=editor%catalog,match_sections=editor%matched%isChecked(), &
+                        orientations=orientations,candidate=candidate)
+                end if
             case default
                 call show_error(editor,'Unknown construction operation.')
                 return
@@ -952,6 +985,10 @@ contains
             if(allocated(candidate).and.len(error)==0)then
                 call prepare_single_draft(editor%draft,candidate,name,group,new_join,error)
                 if(allocated(editor%draft))then
+                    if(linked)then
+                        editor%draft%link=recipe
+                        editor%draft%summary=editor%draft%summary//' · Linked to its source profiles'
+                    end if
                     call editor%dialog%accept()
                     return
                 end if

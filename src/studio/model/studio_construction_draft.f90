@@ -6,6 +6,7 @@ module studio_construction_draft
     use studio_interface_preview, only: interface_report,preview_patch_interfaces,plan_interface_joins, &
         matched,unjoined,missing,continuity_mismatch,unconstrained
     use studio_presentation_text, only: integer_text
+    use studio_link_recipe_types, only: linked_recipe_t
     implicit none(type,external)
     private
     public :: construction_draft,draft_outline,prepare_draft,prepare_single_draft
@@ -26,6 +27,7 @@ module studio_construction_draft
         integer(int64) :: stamp=0
         integer :: kind=0, extension_group=0
         type(multipatch_join) :: extension_join
+        type(linked_recipe_t) :: link=linked_recipe_t()
         logical :: ready=.false.
     end type
 

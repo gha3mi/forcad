@@ -5,6 +5,7 @@ module studio_construction_transaction
     use studio_construction_draft, only: construction_draft
     use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension
     use studio_single_patch, only: publish_native_patches
+    use studio_linked_construction, only: linked_recipe_status,linked_current
     implicit none(type, external)
     private
     public :: publish_construction_draft
@@ -33,6 +34,11 @@ contains
             call publish_constructed_assembly(document%multipatches,draft%assembly,draft%patches,draft%names,draft%joins, &
                 group,error,catalog=document%patches)
             if(len(error)==0)kind=draft%kind
+        else if(allocated(draft%link%profiles))then
+            error='A linked source changed. Preview the construction again before Apply.'
+            if(linked_recipe_status(document%patches,draft%link)/=linked_current)return
+            call publish_native_patches(draft%patches,draft%names,kind,id,error,operation='linked construction', &
+                catalog=document%patches,link=draft%link)
         else
             call publish_native_patches(draft%patches,draft%names,kind,id,error,operation='construction',catalog=document%patches)
         end if

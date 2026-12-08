@@ -24,3 +24,7 @@ You can also pick an edge or face in the viewport before opening **Extrude**. Fo
 </figure>
 
 **Fortran equivalent.** [Extrude the same surface with the public API](../fortran/extrude-a-surface.html) and check the resulting volume.
+
+## Keep the result linked
+
+For a profile that will change, select **Keep linked to the source profiles** before building the preview, then **Apply**. Use a whole curve or surface and create a separate extrusion, not a joined face extension. Editing profile controls rebuilds the extrusion in the same Undo step. The extrusion keeps its original displacement vector. Split or delete a source and Studio keeps the last output and marks the link in the output’s context menu instead of guessing at a replacement.

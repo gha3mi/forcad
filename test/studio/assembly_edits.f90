@@ -63,6 +63,7 @@ program assembly_edits
     call check_shared_partition_volume()
     call check_bow_partition_starter()
     call check_linked_construction_sources()
+    call check_linked_loft_source()
     call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -440,6 +441,53 @@ contains
             error stop 'Undo restored the wrong output type'
         end select
     end subroutine check_linked_construction_sources
+
+    subroutine check_linked_loft_source()
+        use forcad, only: nurbs_curve,nurbs_surface
+        use studio_forcad, only: loft_operation
+        use studio_selection, only: selection_patch
+        use studio_single_patch, only: single_patch_controls,studio_native_patch,publish_native_patches, &
+            read_single_patch_controls,commit_single_patch_controls,copy_single_patch_geometry
+        use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,publish_linked_result
+        type(studio_document_t) :: project
+        type(nurbs_curve) :: curve
+        type(studio_native_patch) :: source(1)
+        type(single_patch_controls) :: controls
+        type(linked_recipe_t) :: link
+        class(*),allocatable :: native
+        integer :: kind,sections(2),rank,output,i
+        logical :: changed
+        real(rk),allocatable :: xyz(:)
+        call reset_project_document(project,.false.)
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
+        do i=1,2
+            allocate(source(1)%geometry,source=curve)
+            call publish_native_patches(source,['Section'],kind,sections(i),error,catalog=project%patches)
+            call check_error()
+            deallocate(source(1)%geometry)
+            call curve%translate_Xc([0.0_rk,0.0_rk,1.0_rk])
+        end do
+        call capture_linked_recipe(project%patches,loft_operation, &
+            [(selection_target_t(selection_patch,sections(i),kind),i=1,2)],link,error,degree=1)
+        call check_error()
+        call publish_linked_result(project%patches,link,'Linked loft',rank,output,error)
+        call check_error()
+        call read_single_patch_controls(kind,controls,sections(2),project%patches)
+        controls%points(3,:)=2.0_rk
+        call commit_single_patch_controls(kind,controls,changed,error,patch_id=sections(2),catalog=project%patches)
+        call check_error()
+        if(.not.changed.or.rank/=2.or.output<1)error stop 'Linked loft did not publish'
+        call copy_single_patch_geometry(rank,output,native,catalog=project%patches)
+        if(.not.allocated(native))error stop 'Linked loft output disappeared'
+        select type(surface=>native)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([1.0_rk,1.0_rk])
+            if(any(abs(xyz-[1.0_rk,0.0_rk,2.0_rk])>1.0e-8_rk))error stop 'Linked loft did not follow edited section'
+        class default
+            error stop 'Linked loft is not a surface'
+        end select
+    end subroutine check_linked_loft_source
 
     subroutine check_connected_extension()
         use studio_state,only: studio_t

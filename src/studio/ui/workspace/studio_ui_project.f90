@@ -3,6 +3,8 @@ submodule(studio_ui) studio_ui_project
     use studio_viewport_face_pull, only: arm_face_pull
     use studio_viewport_box_draw, only: arm_box_draw
     use studio_bow_partition, only: prepare_bow_partition
+    use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_current,linked_changed
+    use studio_single_patch, only: single_patch_link
     use studio_viewport_bow, only: arm_bow
     use studio_construction_draft, only: construction_draft
     use studio_mcp_construction, only: display_construction_draft
@@ -825,6 +827,7 @@ contains
         integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4,bow_sample=-5,bow_wall=-6
         type(QMenu)::menu,submenu
         type(construction_draft),allocatable :: starter
+        type(linked_recipe_t) :: link
         type(QAction)::choice,heading
         type(QAction),allocatable::items(:)
         type(QFontMetrics)::metrics
@@ -937,6 +940,17 @@ contains
                     if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
                 else
                     title=entity_name(kind)//' · '//object_name
+                    call single_patch_link(s%document%patches,kind,id,link)
+                    if(allocated(link%profiles))then
+                        select case(linked_recipe_status(s%document%patches,link))
+                        case(linked_current)
+                            title='Linked · '//title
+                        case(linked_changed)
+                            title='Link needs rebuild · '//title
+                        case default
+                            title='Link needs a source · '//title
+                        end select
+                    end if
                     if(drawn)call append('Fit object',fit_selection_command,icon_fit_selection)
                     if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
                     call append('Inspect parameters',inspect_patch_command,33)
