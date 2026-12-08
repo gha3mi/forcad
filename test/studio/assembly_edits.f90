@@ -442,7 +442,8 @@ contains
 
     subroutine check_face_pull_transaction()
         use studio_state,only: studio_t,viewport_face_pull_t,dp
-        use studio_viewport_face_pull,only: prepare_face_pull_draft,cancel_face_pull
+        use studio_viewport_face_pull,only: prepare_face_pull_draft,cancel_face_pull,face_pull_model_distance,nudge_face_pull
+        use studio_units,only: unit_m,unit_mm
         use studio_selection,only: selection_patch,pick_face
         use studio_construction_draft,only: construction_draft
         use studio_mcp_construction,only: display_construction_draft
@@ -458,14 +459,24 @@ contains
 
         call open_project_document(state%document,path,error)
         call check_error()
+        state%document%model_unit=unit_m
+        state%document%display_unit=unit_m
         before=document_undo_stamp(state%document)
         pull%target=selection_target_t(selection_patch,right,3,item=2,feature=pick_face)
         pull%group=first
         pull%document=state%document%document_revision
         pull%stamp=before
-        pull%distance=0.25_dp
+        pull%distance=face_pull_model_distance('250',unit_m,unit_mm)
+        if(abs(pull%distance-0.25_dp)>epsilon(1.0_dp))error stop 'Exact pull did not use display units'
+        if(abs(face_pull_model_distance('0,25',unit_m,unit_m)-0.25_dp)>epsilon(1.0_dp))error stop 'Decimal comma failed'
+        if(face_pull_model_distance('0.2.5',unit_m,unit_mm)>0.0_dp)error stop 'Malformed pull distance was accepted'
+        if(face_pull_model_distance('0',unit_m,unit_mm)>0.0_dp)error stop 'Zero pull distance was accepted'
         pull%normal=[1.0_dp,0.0_dp,0.0_dp]
         state%face_pull=pull
+        call nudge_face_pull(state,1)
+        if(abs(state%face_pull%distance-0.35_dp)>epsilon(1.0_dp))error stop 'Nudge used the wrong distance'
+        call nudge_face_pull(state,-1)
+        if(abs(state%face_pull%distance-0.25_dp)>epsilon(1.0_dp))error stop 'Nudge did not reverse'
         call cancel_face_pull(state)
         if(state%face_pull%group/=0.or.document_undo_stamp(state%document)/=before)error stop 'Cancel changed the project'
 

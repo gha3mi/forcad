@@ -40,4 +40,14 @@ cube to its position on a chess piece. This exercise leaves the model intact.
 <figcaption>The parameter cube shows U, V, and W. The 3D viewport shows where the selected patch sits in the model.</figcaption>
 </figure>
 
+## Extend a planar assembly face
+
+On an exterior planar face of a volume in a single assembly, right-click and choose
+**Pull joined face**. Drag the handle outward, or type a positive distance in
+the project's display units. Up/Down nudges by 0.1 display units, even if you're
+looking straight at the face. The status bar shows the distance. Press **Enter**
+after using the keyboard to open the construction preview. **Apply** creates
+the joined volume as one undoable edit; **Esc** cancels an active pull before
+the construction preview opens, and **Discard** closes that preview.
+
 To inspect one physical boundary next, [select a volume face](../how-to/select-objects.html) and [measure it](../how-to/measure-geometry.html). To work from a blank project, [create your first box](../how-to/create-a-box.html).

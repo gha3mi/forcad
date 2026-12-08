@@ -1177,7 +1177,8 @@ contains
             if(len(pull_error)>0)then
                 call s%status%showMessage(pull_error,5000)
             else
-                call s%status%showMessage('Drag the Pull handle outward to preview. Orbit if the arrow is hidden.',6000)
+                call s%surface%setFocus()
+                call s%status%setActivity('Pull: drag, type a distance, or use Up/Down. Enter previews; Esc cancels.')
             end if
         case(select_owner)
             if(target%category==selection_mesh)then

@@ -16,13 +16,16 @@ module studio_canvas_input
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
         cancel_transform_drag, transform_dragging, transform_gizmo_hint
     use studio_live_viewport, only: pick_mesh_cell
-    use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull
+    use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull, &
+        pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
     use studio_viewport_deformation, only: press_lattice,drag_lattice,close_deformation_controls
     use qt, only: QMouseEvent, QKeyEvent, QWheelEvent, QTimer, QPoint, Qt_LeftButton, Qt_MiddleButton, Qt_RightButton, &
-        Qt_NoButton, Qt_ShiftModifier, Qt_Key_Escape, Qt_StrongFocus, Qt_ClosedHandCursor, Qt_CrossCursor
+        Qt_NoButton, Qt_ShiftModifier, Qt_ControlModifier, Qt_AltModifier, Qt_MetaModifier, &
+        Qt_Key_Escape, Qt_Key_Return, Qt_Key_Enter, Qt_Key_Up, Qt_Key_Down, Qt_Key_Backspace, &
+        Qt_StrongFocus, Qt_ClosedHandCursor, Qt_CrossCursor
     implicit none(type, external)
     private
 
@@ -194,6 +197,7 @@ contains
         if(event%button()==Qt_LeftButton.and.associated(stage_face_pull).and.s%face_pull%group>0)then
             if(begin_face_pull(s,event%x(),event%y()))return
             call cancel_face_pull(s)
+            call s%status%setActivity('')
             call s%surface%update()
         end if
         if((s%mesh_pick.or.s%mesh_only).and.s%canvas_gesture%pointer_button==Qt_LeftButton)return
@@ -244,6 +248,7 @@ contains
         end if
         if(s%face_pull%dragging)then
             call move_face_pull(s,event%x(),event%y())
+            call s%status%setActivity(face_pull_readout(s))
             return
         end if
         if(transform_dragging(s))then
@@ -375,7 +380,6 @@ contains
         real(dp) :: position(3),linear(3,3),pivot(3),origin(3)
         logical :: changed,camera_drag
         type(selection_target_t) :: item
-        type(viewport_face_pull_t) :: pull
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
@@ -399,9 +403,7 @@ contains
         call s%surface%update()
         if(s%face_pull%dragging)then
             call move_face_pull(s,event%x(),event%y())
-            pull=s%face_pull
-            call cancel_face_pull(s)
-            if(pull%distance>0.0_dp.and.associated(stage_face_pull))call stage_face_pull(s,pull)
+            call submit_face_pull(s)
             return
         end if
         if(transform_dragging(s))then
@@ -526,13 +528,69 @@ contains
         call s%surface%update()
     end subroutine surface_reset
 
+    subroutine submit_face_pull(s)
+        type(studio_t),target,intent(inout) :: s
+        type(viewport_face_pull_t) :: pull
+        pull=s%face_pull
+        call cancel_face_pull(s)
+        call s%status%setActivity('')
+        call s%surface%update()
+        if(pull%distance>0.0_dp.and.associated(stage_face_pull))call stage_face_pull(s,pull)
+    end subroutine submit_face_pull
+
+    subroutine handle_face_pull_key(s,event)
+        type(studio_t),target,intent(inout) :: s
+        type(QKeyEvent),intent(in) :: event
+        character(:),allocatable :: symbol
+        integer :: size_text
+        logical :: exact_changed
+
+        if(.not.pull_current(s).or.s%dragging.or.s%face_pull%dragging)return
+        if(iand(event%modifiers(),ior(Qt_ControlModifier,ior(Qt_AltModifier,Qt_MetaModifier)))/=0)return
+        size_text=len_trim(s%face_pull%exact)
+        exact_changed=.false.
+        select case(event%key())
+        case(Qt_Key_Return,Qt_Key_Enter)
+            if(s%face_pull%distance>0.0_dp)then
+                call submit_face_pull(s)
+            else
+                call s%status%showMessage('Enter a positive distance or drag the Pull handle outward.',4000)
+            end if
+            call event%accept()
+            return
+        case(Qt_Key_Up)
+            call nudge_face_pull(s,1)
+        case(Qt_Key_Down)
+            call nudge_face_pull(s,-1)
+        case(Qt_Key_Backspace)
+            if(size_text>0)s%face_pull%exact(size_text:)=' '
+            exact_changed=.true.
+        case default
+            symbol=event%text()
+            if(len(symbol)/=1)return
+            if(index('0123456789.,',symbol)==0)return
+            if(size_text<len(s%face_pull%exact))then
+                s%face_pull%exact(size_text+1:size_text+1)=symbol
+                exact_changed=.true.
+            end if
+        end select
+        if(exact_changed)s%face_pull%distance=face_pull_model_distance(s%face_pull%exact, &
+            s%document%model_unit,s%document%display_unit)
+        call s%status%setActivity(face_pull_readout(s))
+        call s%surface%update()
+        call event%accept()
+    end subroutine handle_face_pull_key
+
     subroutine surface_key(event,data)
         type(QKeyEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
-        if(event%key()/=Qt_Key_Escape)return
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(event%key()/=Qt_Key_Escape)then
+            if(s%surface%hasFocus().and.associated(stage_face_pull))call handle_face_pull_key(s,event)
+            return
+        end if
         if(allocated(s%deformation%draft))then
             call close_deformation_controls(s)
             call event%accept()

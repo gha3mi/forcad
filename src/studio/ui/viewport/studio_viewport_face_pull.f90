@@ -9,6 +9,7 @@ module studio_viewport_face_pull
     use studio_multipatch, only: multipatch_join
     use studio_construction, only: construction_normal
     use studio_edit_history, only: document_undo_stamp
+    use studio_units, only: display_length, model_length, unit_symbol
     use studio_multipatch_collection, only: count_multipatches, multipatch_contains, extend_assembly_face
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
         viewport_axis_drag, viewport_axis_min_projection, workspace_view_hit
@@ -17,7 +18,7 @@ module studio_viewport_face_pull
     private
     public :: arm_face_pull, begin_face_pull, move_face_pull, cancel_face_pull, paint_face_pull, face_pull_corner_ids
 
-    public :: prepare_face_pull_draft
+    public :: prepare_face_pull_draft, pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
 
     real(dp), parameter :: handle_pixels=54.0_dp, hit_pixels=11.0_dp, drag_slop=4.0_dp
 
@@ -92,6 +93,60 @@ contains
         call s%surface%update()
     end subroutine arm_face_pull
 
+    ! Parse a single positive decimal in the same units as the viewport readout.
+    pure real(dp) function face_pull_model_distance(text,model_unit,display_unit) result(distance)
+        character(*),intent(in) :: text
+        integer,intent(in) :: model_unit,display_unit
+        character(len(text)) :: number
+        real(dp) :: value
+        integer :: i,decimal,ios
+
+        distance=0.0_dp
+        if(len_trim(text)==0)return
+        number=trim(text)
+        decimal=0
+        do i=1,len_trim(number)
+            select case(number(i:i))
+            case('0':'9')
+            case('.',',')
+                decimal=decimal+1
+                number(i:i)='.'
+            case default
+                return
+            end select
+        end do
+        if(decimal>1)return
+        read(number,*,iostat=ios) value
+        if(ios/=0)return
+        value=model_length(value,model_unit,display_unit)
+        if(ieee_is_finite(value).and.value>0.0_dp)distance=value
+    end function face_pull_model_distance
+
+    subroutine nudge_face_pull(s,direction)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: direction
+        real(dp) :: step
+        step=model_length(0.1_dp,s%document%model_unit,s%document%display_unit)
+        s%face_pull%exact=''
+        s%face_pull%distance=max(0.0_dp,s%face_pull%distance+real(direction,dp)*step)
+    end subroutine nudge_face_pull
+
+    function face_pull_readout(s) result(label)
+        type(studio_t),intent(in) :: s
+        character(:),allocatable :: label
+        character(32) :: amount
+        character(2) :: unit
+        unit=unit_symbol(s%document%display_unit)
+        if(len_trim(s%face_pull%exact)>0)then
+            amount=s%face_pull%exact
+        else
+            write(amount,'(G0.6)') display_length(s%face_pull%distance,s%document%model_unit,s%document%display_unit)
+        end if
+        label='Pull distance: '//trim(amount)
+        if(len_trim(unit)>0)label=label//' '//trim(unit)
+        if(len_trim(s%face_pull%exact)>0.and.s%face_pull%distance<=0.0_dp)label=label//' (enter a positive number)'
+    end function face_pull_readout
+
     logical function pull_current(s) result(current)
         type(studio_t), intent(in) :: s
         current=.false.
@@ -129,6 +184,8 @@ contains
         if(.not.prepare_camera(s,camera))return
         if(.not.handle_position(s,camera,anchor,tip,axis))return
         if(norm2([x,y]-tip)>hit_pixels)return
+        s%face_pull%exact=''
+        s%face_pull%drag_distance=s%face_pull%distance
         s%face_pull%start=[x,y]
         s%face_pull%axis=axis
         s%face_pull%scale=camera%scale
@@ -143,10 +200,11 @@ contains
         logical :: valid
         s%face_pull%distance=0.0_dp
         if(.not.s%face_pull%dragging.or..not.pull_current(s))return
+        s%face_pull%distance=s%face_pull%drag_distance
         delta=[x,y]-s%face_pull%start
         if(norm2(delta)>=drag_slop)then
             call viewport_axis_drag(delta,s%face_pull%axis,s%face_pull%scale,distance,valid)
-            if(valid)s%face_pull%distance=max(0.0_dp,distance)
+            if(valid)s%face_pull%distance=max(0.0_dp,s%face_pull%drag_distance+distance)
         end if
         call s%surface%update()
     end subroutine move_face_pull

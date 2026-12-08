@@ -78,7 +78,8 @@ module studio_state
         integer :: group=0
         integer(int64) :: stamp=0_int64,document=0_int64
         real(dp) :: corners(3,4)=0.0_dp,normal(3)=0.0_dp,start(2)=0.0_dp,axis(2)=0.0_dp
-        real(dp) :: distance=0.0_dp,scale=0.0_dp
+        real(dp) :: distance=0.0_dp,scale=0.0_dp,drag_distance=0.0_dp
+        character(20) :: exact=''
         logical :: dragging=.false.
     end type viewport_face_pull_t
 
