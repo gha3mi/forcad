@@ -62,6 +62,7 @@ program assembly_edits
     call check_connected_extension()
     call check_shared_partition_volume()
     call check_bow_partition_starter()
+    call check_linked_construction_sources()
     call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -329,6 +330,73 @@ contains
         call undo_document_edit(project,reverted)
         if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Bow edit required more than one Undo'
     end subroutine check_bow_partition_starter
+
+    subroutine check_linked_construction_sources()
+        use forcad, only: nurbs_curve,nurbs_surface
+        use studio_forcad, only: extrude_operation
+        use studio_selection, only: selection_patch
+        use studio_single_patch, only: single_patch_controls,studio_native_patch,publish_native_patches, &
+            read_single_patch_controls,commit_single_patch_controls
+        use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,stage_linked_result,linked_recipe_status, &
+            linked_current,linked_changed,linked_replaced
+        use studio_edit_history, only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(studio_document_t) :: project
+        type(nurbs_curve) :: curve
+        type(studio_native_patch) :: source(1),result
+        type(single_patch_controls) :: controls
+        type(linked_recipe_t) :: recipe
+        type(document_undo_result_t) :: reverted
+        integer :: kind,id,rank,upper,other
+        integer(int64) :: before
+        logical :: changed
+        real(rk),allocatable :: xyz(:)
+
+        call reset_project_document(project,.false.)
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
+        allocate(source(1)%geometry,source=curve)
+        call publish_native_patches(source,['Source'],kind,id,error,catalog=project%patches)
+        call check_error()
+        call publish_native_patches(source,['Other'],kind,other,error,catalog=project%patches)
+        call check_error()
+        call capture_linked_recipe(project%patches,extrude_operation,[selection_target_t(selection_patch,id,kind)], &
+            recipe,error,vector=[0.0_rk,0.0_rk,1.0_rk])
+        call check_error()
+        before=document_undo_stamp(project)
+        call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
+        call check_error()
+        if(rank/=2.or.document_undo_stamp(project)/=before)error stop 'Link staging did not produce only a draft'
+        call read_single_patch_controls(kind,controls,other,project%patches)
+        controls%points(1,2)=2.0_rk
+        call commit_single_patch_controls(kind,controls,changed,error,patch_id=other,catalog=project%patches)
+        call check_error()
+        if(.not.changed.or.linked_recipe_status(project%patches,recipe)/=linked_current) &
+            error stop 'Unrelated source invalidated link'
+
+        call read_single_patch_controls(kind,controls,id,project%patches)
+        controls%points(1,2)=3.0_rk
+        call commit_single_patch_controls(kind,controls,changed,error,patch_id=id,catalog=project%patches)
+        call check_error()
+        if(.not.changed.or.linked_recipe_status(project%patches,recipe)/=linked_changed)error stop 'Link forgot its edited source'
+        call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
+        call check_error()
+        select type(surface=>result%geometry)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([1.0_rk,1.0_rk])
+            if(any(abs(xyz-[3.0_rk,0.0_rk,1.0_rk])>1.0e-8_rk))error stop 'Linked extrusion did not use the edited profile'
+        class default
+            error stop 'Linked extrusion did not produce a surface'
+        end select
+        call commit_single_patch_split(kind,1,0.5_rk,upper,error,catalog=project%patches,patch_id=id)
+        call check_error()
+        if(upper<1.or.linked_recipe_status(project%patches,recipe)/=linked_replaced)error stop 'Split silently rebound the link'
+        call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
+        if(len(error)==0.or.allocated(result%geometry))error stop 'Ambiguous link rebuilt without asking'
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed.or.linked_recipe_status(project%patches,recipe)/=linked_changed) &
+            error stop 'Undo did not restore the linked source lineage'
+    end subroutine check_linked_construction_sources
 
     subroutine check_connected_extension()
         use studio_state,only: studio_t

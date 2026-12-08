@@ -179,6 +179,13 @@ contains
         end if
     end procedure single_patch_revision
 
+    module procedure single_patch_lineage
+        lineage=0_int64
+        if(.not.catalog%patch_available(kind,variant))return
+        if(.not.allocated(catalog%catalogs(kind)%entries))return
+        lineage=catalog%catalogs(kind)%entries(variant)%lineage
+    end procedure single_patch_lineage
+
     module procedure single_patch_mesh_revision
 
         if(present(catalog))then
@@ -433,6 +440,7 @@ contains
                     affected=affected+1
                     targets(:,affected)=[rank,id]
                     batch(i)%name=single_patch_name(rank,id,owner)
+                    batch(i)%lineage=single_patch_lineage(owner,rank,id)
                 else
                     counts(rank)=counts(rank)+1
                     id=counts(rank)

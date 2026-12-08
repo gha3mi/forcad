@@ -529,7 +529,7 @@ contains
             end if
 
             ! Stage sampled results before changing the catalog. Both split outputs
-            ! share one history record, and the lower piece keeps the source identity.
+            ! share one history record. The lower piece keeps the source slot, not its lineage.
             count=owner%patch_count(kind)
             variant=count+1
             allocate(resized(variant))

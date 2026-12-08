@@ -22,6 +22,7 @@ module studio_single_patch
     public :: studio_patch_replay, redo_single_patch, release_patch_replay, clear_patch_history, get_patch_undo_targets
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
+    public :: single_patch_lineage
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -95,7 +96,7 @@ module studio_single_patch
         character(:), allocatable :: name
         integer :: dimension=0, patch_id=0, degree(3)=0, controls(3)=1
         integer :: resolution(3)=0
-        integer(int64) :: revision=0_int64, mesh_revision=0_int64
+        integer(int64) :: revision=0_int64, mesh_revision=0_int64, lineage=0_int64
         logical :: removed=.false.
         real(rk) :: bounds(2,3)=0.0_rk
         type(native_knot_axis) :: axes(3)=native_knot_axis()
@@ -233,6 +234,12 @@ module studio_single_patch
             integer, intent(in) :: kind,variant
             type(studio_patch_catalog), intent(in), optional :: catalog
         end function single_patch_revision
+
+        module integer(int64) function single_patch_lineage(catalog,kind,variant) result(lineage)
+            implicit none(type, external)
+            type(studio_patch_catalog), intent(in) :: catalog
+            integer, intent(in) :: kind,variant
+        end function single_patch_lineage
 
         module integer(int64) function single_patch_mesh_revision(kind,variant,catalog) result(revision)
             implicit none(type, external)

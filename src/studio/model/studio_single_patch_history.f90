@@ -10,6 +10,7 @@ contains
     module procedure advance_patch_revision
 
         patch%revision=next_patch_revision()
+        if(patch%lineage==0_int64)patch%lineage=patch%revision
         patch%mesh_revision=patch%revision
         if(present(mesh_revision))patch%mesh_revision=mesh_revision
     end procedure advance_patch_revision
@@ -367,7 +368,8 @@ contains
         logical, intent(in) :: names_only
         integer, intent(out) :: status
 
-        write(unit,iostat=status)entry%dimension,entry%patch_id,entry%revision,entry%mesh_revision,entry%resolution,entry%removed
+        write(unit,iostat=status)entry%dimension,entry%patch_id,entry%revision,entry%mesh_revision, &
+            entry%lineage,entry%resolution,entry%removed
         if(status/=0.or.entry%removed)return
         status=1
         if(.not.allocated(entry%name))return
@@ -384,7 +386,8 @@ contains
         type(patch_entry), intent(out) :: entry
         integer, intent(out) :: status
 
-        read(unit,iostat=status)entry%dimension,entry%patch_id,entry%revision,entry%mesh_revision,entry%resolution,entry%removed
+        read(unit,iostat=status)entry%dimension,entry%patch_id,entry%revision,entry%mesh_revision, &
+            entry%lineage,entry%resolution,entry%removed
         if(status/=0)return
         status=1
         if(any([entry%dimension,entry%patch_id]/=target))return
@@ -436,6 +439,7 @@ contains
         destination%controls=source%controls
         destination%resolution=source%resolution
         destination%revision=source%revision
+        destination%lineage=source%lineage
         destination%mesh_revision=source%mesh_revision
         destination%removed=source%removed
         destination%bounds=source%bounds
