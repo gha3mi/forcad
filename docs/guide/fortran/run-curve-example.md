@@ -4,7 +4,7 @@ category: Setup
 From the ForCAD checkout, open a [compiler shell](../reference/build.html#build-and-run) and run the curve example.
 
 ```sh
-fpm run --example demo_curve --profile release
+fpm run --example demo_curve --profile examples
 ```
 
 The example writes `example/output/vtk/demo_curve_Xg.vtk` for the sampled curve and `example/output/vtk/demo_curve_Xc.vtk` for its control polygon. Open the sampled curve in a VTK viewer such as [ParaView](https://www.paraview.org/).

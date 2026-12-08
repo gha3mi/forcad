@@ -35,7 +35,7 @@ Choose a screenshot under **Home → Samples** to open an editable project. The 
 The Fortran programs are in `example/core/`, and the benchmark is in `example/benchmark/`. From the checkout root, open a [compiler shell](build.html) and run a target by name. Examples write exports under `example/output/`, grouped by format (`vtk/`, `iges/`, and `ppm/`). Choose a target below to read the program and see its output filenames.
 
 ```sh
-fpm run --example example_plate_hole_4_3d --profile release
+fpm run --example example_plate_hole_4_3d --profile examples
 ```
 
 | Example target | Topic |
@@ -57,5 +57,5 @@ fpm run --example example_plate_hole_4_3d --profile release
 To time a single workflow, run the benchmark with a case name. Each run also checks its numerical result. `--help` lists the available cases and groups.
 
 ```sh
-fpm run --example forcad_benchmark --profile release -- --case mesh-volume --size small --repeat 3
+fpm run --example forcad_benchmark --profile benchmarks -- --case mesh-volume --size small --repeat 3
 ```

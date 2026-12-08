@@ -34,6 +34,9 @@ source-dir = "app"
 main = "main.f90"
 
 [features.debug]
+linux.build.auto-examples = false
+macos.build.auto-examples = false
+windows.build.auto-examples = false
 gfortran.linux.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
 gfortran.macos.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
 gfortran.windows.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
@@ -51,6 +54,9 @@ nvfortran.linux.flags = "-O0 -g -Minform=warn -Kieee"
 windows.build.link = ["advapi32", "bcrypt"]
 
 [features.release]
+linux.build.auto-examples = false
+macos.build.auto-examples = false
+windows.build.auto-examples = false
 gfortran.linux.flags = "-O3 -ffree-line-length-none"
 gfortran.macos.flags = "-O3 -ffp-contract=off -ffree-line-length-none"
 gfortran.windows.flags = "-O3 -ffree-line-length-none"
@@ -68,63 +74,267 @@ nvfortran.linux.flags = "-O3 -Kieee"
 
 windows.build.link = ["advapi32", "bcrypt"]
 
-[[example]]
+[profiles]
+examples = ["release", "examples"]
+benchmarks = ["release", "benchmarks"]
+
+[[features.examples.example]]
 name       = "logo"
 source-dir = "logo"
 main       = "logo.f90"
 
-[[example]]
+[[features.examples.example]]
 name       = "example_ppm1"
 source-dir = "example/core"
 main       = "example_ppm1.f90"
-[example.dependencies]
+[features.examples.example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
 forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
-[[example]]
+[[features.examples.example]]
 name       = "example_ppm2"
 source-dir = "example/core"
 main       = "example_ppm2.f90"
-[example.dependencies]
+[features.examples.example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
 forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
-[[example]]
+[[features.examples.example]]
 name       = "example_ppm3"
 source-dir = "example/core"
 main       = "example_ppm3.f90"
-[example.dependencies]
+[features.examples.example.dependencies]
 forimage    = {git="https://github.com/gha3mi/forimage.git"}
 forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
-[[example]]
+[[features.benchmarks.example]]
 name       = "forcad_benchmark"
 source-dir = "example/benchmark"
 main       = "forcad_benchmark.f90"
 
-[[example]]
+[[features.benchmarks.example]]
 name       = "nearest_point_2d_bench"
 source-dir = "example/core"
 main       = "nearest_point_2d_bench.f90"
-[example.dependencies]
+[features.benchmarks.example.dependencies]
 fortime = {git="https://github.com/gha3mi/fortime.git"}
 
-[[example]]
+[[features.examples.example]]
 name       = "poisson_iga_solver_2d"
 source-dir = "example/core"
 main       = "poisson_iga_solver_2d.f90"
-[example.dependencies]
+[features.examples.example.dependencies]
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
-[[example]]
+[[features.examples.example]]
 name       = "poisson_iga_solver_3d"
 source-dir = "example/core"
 main       = "poisson_iga_solver_3d.f90"
-[example.dependencies]
+[features.examples.example.dependencies]
 fortime     = {git="https://github.com/gha3mi/fortime.git"}
+
+[[features.examples.example]]
+name = "cmp_area"
+source-dir = "example/core"
+main = "cmp_area.f90"
+
+[[features.examples.example]]
+name = "cmp_length"
+source-dir = "example/core"
+main = "cmp_length.f90"
+
+[[features.examples.example]]
+name = "cmp_volume"
+source-dir = "example/core"
+main = "cmp_volume.f90"
+
+[[features.examples.example]]
+name = "demo_curve"
+source-dir = "example/core"
+main = "demo_curve.f90"
+
+[[features.examples.example]]
+name = "demo_surface"
+source-dir = "example/core"
+main = "demo_surface.f90"
+
+[[features.examples.example]]
+name = "demo_volume"
+source-dir = "example/core"
+main = "demo_volume.f90"
+
+[[features.examples.example]]
+name = "example_bend_pipe"
+source-dir = "example/core"
+main = "example_bend_pipe.f90"
+
+[[features.examples.example]]
+name = "example_curve_1"
+source-dir = "example/core"
+main = "example_curve_1.f90"
+
+[[features.examples.example]]
+name = "example_helix_pipe"
+source-dir = "example/core"
+main = "example_helix_pipe.f90"
+
+[[features.examples.example]]
+name = "example_plate_hole_1_2d"
+source-dir = "example/core"
+main = "example_plate_hole_1_2d.f90"
+
+[[features.examples.example]]
+name = "example_plate_hole_1_3d"
+source-dir = "example/core"
+main = "example_plate_hole_1_3d.f90"
+
+[[features.examples.example]]
+name = "example_plate_hole_2_2d"
+source-dir = "example/core"
+main = "example_plate_hole_2_2d.f90"
+
+[[features.examples.example]]
+name = "example_plate_hole_2_3d"
+source-dir = "example/core"
+main = "example_plate_hole_2_3d.f90"
+
+[[features.examples.example]]
+name = "example_plate_hole_4_2d"
+source-dir = "example/core"
+main = "example_plate_hole_4_2d.f90"
+
+[[features.examples.example]]
+name = "example_plate_hole_4_3d"
+source-dir = "example/core"
+main = "example_plate_hole_4_3d.f90"
+
+[[features.examples.example]]
+name = "example_surface_1"
+source-dir = "example/core"
+main = "example_surface_1.f90"
+
+[[features.examples.example]]
+name = "example_toroidal_pipe"
+source-dir = "example/core"
+main = "example_toroidal_pipe.f90"
+
+[[features.examples.example]]
+name = "example_twist_taper"
+source-dir = "example/core"
+main = "example_twist_taper.f90"
+
+[[features.examples.example]]
+name = "example_volume_1"
+source-dir = "example/core"
+main = "example_volume_1.f90"
+
+[[features.examples.example]]
+name = "lsq_fit_bspline_1d"
+source-dir = "example/core"
+main = "lsq_fit_bspline_1d.f90"
+
+[[features.examples.example]]
+name = "lsq_fit_bspline_2d"
+source-dir = "example/core"
+main = "lsq_fit_bspline_2d.f90"
+
+[[features.examples.example]]
+name = "lsq_fit_bspline_3d"
+source-dir = "example/core"
+main = "lsq_fit_bspline_3d.f90"
+
+[[features.examples.example]]
+name = "lsq_fit_nurbs_1d"
+source-dir = "example/core"
+main = "lsq_fit_nurbs_1d.f90"
+
+[[features.examples.example]]
+name = "lsq_fit_nurbs_2d"
+source-dir = "example/core"
+main = "lsq_fit_nurbs_2d.f90"
+
+[[features.examples.example]]
+name = "lsq_fit_nurbs_3d"
+source-dir = "example/core"
+main = "lsq_fit_nurbs_3d.f90"
+
+[[features.examples.example]]
+name = "nearest_point_1d"
+source-dir = "example/core"
+main = "nearest_point_1d.f90"
+
+[[features.examples.example]]
+name = "nearest_point_2d"
+source-dir = "example/core"
+main = "nearest_point_2d.f90"
+
+[[features.examples.example]]
+name = "nearest_point_3d"
+source-dir = "example/core"
+main = "nearest_point_3d.f90"
+
+[[features.examples.example]]
+name = "put_to_nurbs"
+source-dir = "example/core"
+main = "put_to_nurbs.f90"
+
+[[features.examples.example]]
+name = "shape_C_1d"
+source-dir = "example/core"
+main = "shape_C_1d.f90"
+
+[[features.examples.example]]
+name = "shape_C_2d"
+source-dir = "example/core"
+main = "shape_C_2d.f90"
+
+[[features.examples.example]]
+name = "shape_C_3d"
+source-dir = "example/core"
+main = "shape_C_3d.f90"
+
+[[features.examples.example]]
+name = "shape_circle"
+source-dir = "example/core"
+main = "shape_circle.f90"
+
+[[features.examples.example]]
+name = "shape_half_circle"
+source-dir = "example/core"
+main = "shape_half_circle.f90"
+
+[[features.examples.example]]
+name = "shape_half_ring_2d"
+source-dir = "example/core"
+main = "shape_half_ring_2d.f90"
+
+[[features.examples.example]]
+name = "shape_half_ring_3d"
+source-dir = "example/core"
+main = "shape_half_ring_3d.f90"
+
+[[features.examples.example]]
+name = "shape_hexahedron"
+source-dir = "example/core"
+main = "shape_hexahedron.f90"
+
+[[features.examples.example]]
+name = "shape_ring_2d"
+source-dir = "example/core"
+main = "shape_ring_2d.f90"
+
+[[features.examples.example]]
+name = "shape_ring_3d"
+source-dir = "example/core"
+main = "shape_ring_3d.f90"
+
+[[features.examples.example]]
+name = "shape_tetragon"
+source-dir = "example/core"
+main = "shape_tetragon.f90"
 
 [extra.ford]
 project             = "ForCAD"
