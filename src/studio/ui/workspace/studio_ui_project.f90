@@ -10,7 +10,9 @@ submodule(studio_ui) studio_ui_project
     use studio_construction_draft, only: construction_draft
     use studio_mcp_construction, only: display_construction_draft
     use studio_display_refinement, only: finish_display_refinement
-    use studio_document, only: set_document_project_directory,document_mesh_freshness,mesh_current,mesh_freshness_label
+    use studio_document, only: set_document_project_directory,document_mesh_freshness,mesh_current,mesh_freshness_label, &
+        mesh_geometry_changed
+    use studio_mesh_operations, only: update_fixed_grid_mesh
     use studio_fortran_export, only: export_project_fortran
     use studio_status_hints, only: register_status_menu
     use qt, only: QFileDialog_ExistingFiles,QInputDialog_getItem, QHeaderView, QScrollBar, QFontMetrics, Qt_ControlModifier, Qt_Key_A, Qt_ElideRight
@@ -826,7 +828,7 @@ contains
 
     module procedure show_scene_context
         integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4,bow_sample=-5,bow_wall=-6
-        integer,parameter :: size_canvas_mesh=-7
+        integer,parameter :: size_canvas_mesh=-7,keep_mesh_grid=-8
         type(QMenu)::menu,submenu
         type(construction_draft),allocatable :: starter
         type(linked_recipe_t) :: link
@@ -1037,6 +1039,8 @@ contains
                     end if
                     if(can_remesh)then
                         call menu%addSeparator()
+                        if(freshness==mesh_geometry_changed.and.s%document%meshes(id)%kind==3) &
+                            call append('Update nodes, keep grid',keep_mesh_grid,icon_generate_mesh)
                         call append('Remesh…',open_mesh_dialog_command,icon_generate_mesh,scoped=.true.)
                         call append('Size mesh on canvas',size_canvas_mesh,icon_generate_mesh)
                     end if
@@ -1204,6 +1208,19 @@ contains
             call reveal_scene_selection(s,target)
         case(select_target)
             call apply_workspace_selection(s,target,selection_replace)
+        case(keep_mesh_grid)
+            call update_fixed_grid_mesh(s%document,target%id,s%selected_mesh,s%mesh_only,pull_error)
+            if(len(pull_error)>0)then
+                call s%status%showMessage(pull_error,6000)
+            else
+                s%mesh_cell=0
+                call sync_project_meshes(s)
+                call select_project_mesh(s,target%id)
+                call refresh_edit_actions(s)
+                call sync_project_title(s)
+                call s%surface%update()
+                call s%status%showMessage('Updated mesh nodes. Cell connectivity was preserved and checked.',5000)
+            end if
         case(size_canvas_mesh)
             pull_error='Choose a mesh source first.'
             select case(target%category)

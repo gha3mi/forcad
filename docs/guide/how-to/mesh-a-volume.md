@@ -34,3 +34,7 @@ The screenshots show the box. Start with **Create → Box** to try the same coun
 [Export these nodes and cells as VTK](export-mesh-vtk.html). To export a fresh sampling of the geometry instead, use [Export sampled geometry as VTK](export-geometry-vtk.html).
 
 **Fortran equivalent.** [Sample a volume into hexahedra](../fortran/sample-volume-mesh.html) uses \(5\times4\times3\) sample points for the same cell counts.
+
+## Update nodes without changing the grid
+
+If a volume mesh is marked **Geometry changed**, right-click the mesh and choose **Update nodes, keep grid**. Studio samples the edited volume at the existing grid size and checks the old connectivity, welded joins, and element quality before replacing any nodes. A successful update is one Undo step. If a check fails, the old mesh remains stale. For changed assembly members or interfaces, check the source and remesh instead.

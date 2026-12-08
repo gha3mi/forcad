@@ -4,6 +4,7 @@ module studio_mcp_mesh
     use studio_state, only: studio_t,dp
     use studio_forcad, only: resolve_mesh_interfaces,mesh_axis_conflict
     use forcad_utils, only: mesh_cell_quality
+    use studio_mesh_operations, only: mesh_quality_floor
     use studio_edit_history, only: document_undo_stamp
     use studio_document, only: document_mesh_valid
     use studio_mesh, only: mesh_samples_fit
@@ -59,7 +60,7 @@ contains
         offset=bounded_integer(args,'offset',0,huge(1),fallback=0)
         limit=bounded_integer(args,'limit',1,huge(1),fallback=8192)
         if(id<=0.or.offset<0.or.limit<=0)return
-        threshold=0.02_dp
+        threshold=mesh_quality_floor
         if(args%contains('threshold'))then
             if(.not.number_arg(args,'threshold',threshold))return
             if(threshold<0.or.threshold>1)return

@@ -61,6 +61,7 @@ program assembly_edits
     call check_assistant_assembly_inspection()
     call check_assistant_mesh_preview()
     call check_canvas_mesh_plan()
+    call check_fixed_grid_update()
     call check_connected_extension()
     call check_shared_partition_volume()
     call check_bow_partition_starter()
@@ -522,6 +523,62 @@ contains
         call review_canvas_mesh_plan(draft_document,plan,error)
         if(len(error)==0.or.allocated(plan%cells))error stop 'Stale canvas sizing estimated a mesh'
     end subroutine check_canvas_mesh_plan
+
+    subroutine check_fixed_grid_update()
+        use studio_mesh, only: studio_mesh_t
+        use studio_mesh_operations, only: update_fixed_grid_mesh,stage_fixed_grid_mesh
+        use studio_single_patch, only: single_patch_controls,read_single_patch_controls,commit_single_patch_controls
+        use studio_edit_history, only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(studio_document_t) :: project
+        type(studio_mesh_t) :: candidate,original
+        type(single_patch_controls) :: controls
+        type(mesh_source_t) :: source
+        type(mesh_publication_t) :: mesh
+        type(document_undo_result_t) :: restored
+        integer :: rank,patch,id
+        integer(int64) :: before
+        logical :: changed
+
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,folder%path())
+        call construct_studio_primitive(box_shape,'Fixed grid box',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            rank,patch,error,catalog=project%patches)
+        call check_error()
+        source=read_document_mesh_source(project,rank,patch,0,0)
+        call generate_document_mesh(project,source,[2,2,2],.false.,0,.false.,mesh,error)
+        call check_error()
+        id=mesh%id
+        if(id<=0)error stop 'No mesh for fixed grid test'
+        original=project%meshes(id)
+        call read_single_patch_controls(rank,controls,patch,project%patches)
+        controls%points(3,:)=1.2_rk*controls%points(3,:)
+        call commit_single_patch_controls(rank,controls,changed,error,patch_id=patch,catalog=project%patches)
+        call check_error()
+        if(.not.changed.or.document_mesh_freshness(project,id)/=mesh_geometry_changed)error stop 'Fixed grid did not become stale'
+        before=document_undo_stamp(project)
+        call stage_fixed_grid_mesh(project,id,candidate,error)
+        call check_error()
+        if(document_undo_stamp(project)/=before)error stop 'Fixed-grid review changed the project'
+        if(any(candidate%parts(1)%cells/=original%parts(1)%cells))error stop 'Fixed grid connectivity changed'
+        if(maxval(candidate%parts(1)%points(:,3))<1.19_rk)error stop 'Fixed grid did not use updated source geometry'
+        call update_fixed_grid_mesh(project,id,id,.false.,error)
+        call check_error()
+        if(.not.document_mesh_valid(project,id))error stop 'Verified mesh update remained stale'
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=before)error stop 'Fixed grid update needed more than one Undo'
+        if(document_mesh_freshness(project,id)/=mesh_geometry_changed)error stop 'Undo did not restore old mesh eligibility'
+
+        call read_single_patch_controls(rank,controls,patch,project%patches)
+        controls%points(3,:)=1.0e-8_rk*controls%points(3,:)
+        call commit_single_patch_controls(rank,controls,changed,error,patch_id=patch,catalog=project%patches)
+        call check_error()
+        if(.not.changed)error stop 'Thin volume test did not edit the source'
+        before=document_undo_stamp(project)
+        call update_fixed_grid_mesh(project,id,id,.false.,error)
+        if(len(error)==0.or.document_undo_stamp(project)/=before)error stop 'Bad element quality replaced the old mesh'
+        if(any(project%meshes(id)%parts(1)%points/=original%parts(1)%points))error stop 'Failed update changed the old nodes'
+    end subroutine check_fixed_grid_update
 
     subroutine check_linked_loft_source()
         use forcad, only: nurbs_curve,nurbs_surface

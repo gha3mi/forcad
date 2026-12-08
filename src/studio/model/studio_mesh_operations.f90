@@ -1,10 +1,12 @@
 module studio_mesh_operations
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_system_memory, only: mesh_memory_budget,max_xyz_points
+    use forcad_utils, only: mesh_cell_quality
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, document_mesh_source_group, &
-        append_document_mesh, record_document_mesh_edit, remove_document_mesh
+        append_document_mesh, record_document_mesh_edit, remove_document_mesh,document_mesh_freshness, &
+        mesh_geometry_changed
     use studio_forcad, only: rk, check_forcad_mesh_joins, estimate_forcad_mesh_samples
     use studio_geometry_operations, only: read_geometry_target
     use studio_mesh, only: studio_mesh_t, build_studio_mesh, stitch_studio_volume_mesh, move_studio_mesh, mesh_samples_fit
@@ -16,7 +18,9 @@ module studio_mesh_operations
 
     public :: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh, generate_document_mesh
     public :: estimate_document_mesh_samples, mesh_target_fits_memory, mesh_source_revisions
+    public :: stage_fixed_grid_mesh, update_fixed_grid_mesh
     integer, parameter, public :: mesh_source_missing=1, mesh_build_failed=2
+    real(c_double),parameter,public :: mesh_quality_floor=0.02_c_double
 
     type :: mesh_source_t
         integer :: kind=0, assembly_id=0, mesh_id=0
@@ -290,6 +294,132 @@ contains
         document%mesh_generation=document%mesh_generation+1
         published%failure=0
     end subroutine generate_document_mesh
+
+    subroutine stage_fixed_grid_mesh(document,id,candidate,error)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: id
+        type(studio_mesh_t),intent(out) :: candidate
+        character(:),allocatable,intent(out) :: error
+        type(mesh_source_t) :: source
+        integer,allocatable :: samples(:,:)
+        integer :: state,i,group
+
+        state=document_mesh_freshness(document,id)
+        error='Only a volume mesh with geometry changes can keep its existing grid.'
+        if(state/=mesh_geometry_changed)return
+        source=read_document_mesh_source(document,0,0,0,id)
+        if(source%kind/=3.or..not.allocated(source%members))return
+        if(size(source%members)==0)return
+        group=source%assembly_id
+        associate(old=>document%meshes(id))
+            samples=reshape([(old%parts(i)%samples,i=1,size(old%parts))],[3,size(old%parts)])
+            error='Not enough memory to verify the existing grid. Use a smaller mesh.'
+            if(.not.mesh_target_fits_memory(3,samples))return
+            if(group>0)then
+                call refresh_multipatch(document%multipatches,group,.false.,catalog=document%patches)
+                associate(assembly=>document%multipatches%groups(group))
+                    error='The source interfaces no longer validate. Check them before remeshing.'
+                    if(.not.allocated(assembly%native).or..not.assembly%validation%valid)return
+                    call build_studio_mesh(3,0,group,source%members,samples(:,1),candidate,error, &
+                        assembly%native,catalog=document%patches,patch_samples=samples)
+                    if(len(error)>0)return
+                    candidate%source_group=assembly%definition%name
+                    if(allocated(old%connected_cells))then
+                        error='The welded grid no longer has matching joins. Remesh instead.'
+                        if(.not.allocated(assembly%definition%joins))return
+                        call stitch_studio_volume_mesh(candidate,assembly%definition%joins,error)
+                        if(len(error)>0)return
+                    end if
+                end associate
+            else
+                call build_studio_mesh(3,source%members(1),0,source%members,samples(:,1),candidate,error,catalog=document%patches)
+                if(len(error)>0)return
+            end if
+            error='The old cell connectivity could not be preserved. Remesh instead.'
+            if(.not.same_volume_grid(old,candidate))return
+            do i=1,size(candidate%parts)
+                call verify_hex_quality(candidate%parts(i)%points,candidate%parts(i)%cells,source%members(i),error)
+                if(len(error)>0)return
+            end do
+            if(allocated(candidate%connected_cells))then
+                call verify_hex_quality(candidate%connected_points,candidate%connected_cells,0,error)
+                if(len(error)>0)return
+            end if
+            candidate%name=old%name
+            candidate%visible=old%visible
+            candidate%construction_stamp=old%construction_stamp
+            candidate%per_patch_sizing=old%per_patch_sizing
+            candidate%target_size=old%target_size
+            candidate%synchronize=old%synchronize
+        end associate
+        error=''
+    end subroutine stage_fixed_grid_mesh
+
+    logical function same_volume_grid(before,after) result(same)
+        type(studio_mesh_t),intent(in) :: before,after
+        integer :: i
+        same=.false.
+        if(before%nodes/=after%nodes.or.before%elements/=after%elements)return
+        if(size(before%parts)/=size(after%parts))return
+        do i=1,size(before%parts)
+            associate(a=>before%parts(i),b=>after%parts(i))
+                if(a%variant/=b%variant.or.any(a%samples/=b%samples))return
+                if(.not.allocated(a%points).or..not.allocated(a%cells))return
+                if(any(shape(a%points)/=shape(b%points)).or.any(shape(a%cells)/=shape(b%cells)))return
+                if(any(a%cells/=b%cells))return
+            end associate
+        end do
+        if(allocated(before%connected_cells).neqv.allocated(after%connected_cells))return
+        if(allocated(before%connected_cells))then
+            if(any(shape(before%connected_cells)/=shape(after%connected_cells)))return
+            if(any(before%connected_cells/=after%connected_cells))return
+        end if
+        same=.true.
+    end function same_volume_grid
+
+    subroutine verify_hex_quality(nodes,cells,patch,error)
+        real(rk),intent(in) :: nodes(:,:)
+        integer,intent(in) :: cells(:,:),patch
+        character(:),allocatable,intent(out) :: error
+        real(rk) :: xyz(3,8),jacobian,ratio
+        integer :: cell,local
+
+        error='The existing grid contains invalid coordinates or cell indices.'
+        if(size(nodes,2)/=3.or.size(cells,2)/=8)return
+        if(any(cells<1).or.any(cells>size(nodes,1)).or..not.all(ieee_is_finite(nodes)))return
+        do cell=1,size(cells,1)
+            do local=1,8
+                xyz(:,local)=nodes(cells(cell,local),:)
+            end do
+            call mesh_cell_quality(xyz,3,jacobian,ratio)
+            if(.not.all(ieee_is_finite([jacobian,ratio])).or.min(jacobian,ratio)<=real(mesh_quality_floor,rk))then
+                error='Kept the previous mesh: cell '//integer_text(cell)//' would be inverted or close to degenerate.'
+                if(patch>0)error=error//' Source patch '//integer_text(patch)//'.'
+                return
+            end if
+        end do
+        error=''
+    end subroutine verify_hex_quality
+
+    subroutine update_fixed_grid_mesh(document,id,selected_mesh,mesh_only,error)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: id,selected_mesh
+        logical,intent(in) :: mesh_only
+        character(:),allocatable,intent(out) :: error
+        type(studio_mesh_t) :: candidate
+        logical :: saved
+
+        call stage_fixed_grid_mesh(document,id,candidate,error)
+        if(len(error)>0)return
+        call record_document_mesh_edit(document,[id],id,selected_mesh,mesh_only,saved)
+        if(.not.saved)then
+            error='Could not write the mesh history.'
+            return
+        end if
+        candidate%content_revision=next_patch_revision()
+        call move_studio_mesh(candidate,document%meshes(id))
+        document%mesh_generation=document%mesh_generation+1
+    end subroutine update_fixed_grid_mesh
 
     subroutine replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error)
         type(studio_document_t), intent(inout) :: document
