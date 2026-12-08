@@ -634,9 +634,7 @@ contains
         end subroutine publish
     end function publish_edit
 
-    subroutine stage_linked_dependents(owner,staged)
-        type(studio_patch_catalog),intent(in) :: owner
-        type(patch_entry),allocatable,intent(inout) :: staged(:)
+    module procedure stage_linked_dependents
         type(patch_entry) :: output
         integer :: rank,id,rank_id
         logical :: ready
@@ -652,11 +650,12 @@ contains
                     call rebuild_link(owner,entry,staged,output,ready)
                 end associate
                 if(.not.ready)cycle
+                if(any(staged%dimension==rank.and.staged%patch_id==id))cycle
                 call advance_patch_revision(output)
                 staged=[staged,output]
             end do
         end do
-    end subroutine stage_linked_dependents
+    end procedure stage_linked_dependents
 
     logical function depends(output,profile) result(linked)
         type(patch_entry),intent(in) :: output,profile

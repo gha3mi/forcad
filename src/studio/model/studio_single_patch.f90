@@ -673,6 +673,12 @@ module studio_single_patch
             type(patch_entry), intent(in), optional :: previous
         end subroutine record_undo
 
+        module subroutine stage_linked_dependents(owner,staged)
+            implicit none(type, external)
+            type(studio_patch_catalog), intent(in) :: owner
+            type(patch_entry), allocatable, intent(inout) :: staged(:)
+        end subroutine stage_linked_dependents
+
         module subroutine prepare_patch_set_undo(edit,catalog,targets,stored,error)
             implicit none(type, external)
             type(patch_edit), intent(in) :: edit

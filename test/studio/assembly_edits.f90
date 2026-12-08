@@ -334,11 +334,13 @@ contains
 
     subroutine check_linked_construction_sources()
         use forcad, only: nurbs_curve,nurbs_surface
-        use studio_forcad, only: extrude_operation
+        use studio_forcad, only: extrude_operation,affine_transform_t
         use studio_selection, only: selection_patch
+        use studio_units, only: unitless
         use studio_single_patch, only: single_patch_controls,studio_native_patch,publish_native_patches, &
             read_single_patch_controls,commit_single_patch_controls,copy_single_patch_geometry, &
-            single_patch_lineage,single_patch_link
+            single_patch_lineage,single_patch_link,commit_patch_transform,commit_scene_transforms, &
+            scene_transform_step,scene_translate
         use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,stage_linked_result,linked_recipe_status, &
             publish_linked_result,linked_current,linked_changed,linked_replaced
         use studio_edit_history, only: document_undo_stamp
@@ -348,6 +350,7 @@ contains
         type(studio_native_patch) :: source(1),result
         type(single_patch_controls) :: controls
         type(linked_recipe_t) :: recipe,attached
+        type(affine_transform_t) :: transform
         type(document_undo_result_t) :: reverted
         class(*),allocatable :: native
         integer :: kind,id,rank,upper,other,output
@@ -440,7 +443,47 @@ contains
         class default
             error stop 'Undo restored the wrong output type'
         end select
+        transform%offset=[0.0_rk,1.0_rk,0.0_rk]
+        call commit_patch_transform(kind,[id],transform,changed,error,catalog=project%patches)
+        call check_error()
+        if(.not.changed)error stop 'Linked source move did not apply'
+        call check_linked_endpoint(project,output,[1.0_rk,1.0_rk,1.0_rk])
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Linked source move needed more than one Undo'
+        call check_linked_endpoint(project,output,[1.0_rk,0.0_rk,1.0_rk])
+
+        call commit_scene_transforms(reshape([kind,id],[2,1]), &
+            [scene_transform_step(scene_translate,2,1.0_rk),scene_transform_step(scene_translate,2,2.0_rk)], &
+            unitless,changed,error,project%patches)
+        call check_error()
+        if(.not.changed)error stop 'Linked sequence did not apply'
+        call check_linked_endpoint(project,output,[1.0_rk,3.0_rk,1.0_rk])
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed)error stop 'Linked sequence Undo failed'
+        call check_linked_endpoint(project,output,[1.0_rk,1.0_rk,1.0_rk])
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Linked sequence Undo lost its source'
+        call check_linked_endpoint(project,output,[1.0_rk,0.0_rk,1.0_rk])
     end subroutine check_linked_construction_sources
+
+    subroutine check_linked_endpoint(project,output,expected)
+        use forcad, only: nurbs_surface
+        use studio_single_patch, only: copy_single_patch_geometry
+        type(studio_document_t),intent(in) :: project
+        integer,intent(in) :: output
+        real(rk),intent(in) :: expected(3)
+        class(*),allocatable :: native
+        real(rk),allocatable :: xyz(:)
+        call copy_single_patch_geometry(2,output,native,catalog=project%patches)
+        if(.not.allocated(native))error stop 'Missing linked endpoint'
+        select type(surface=>native)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([1.0_rk,1.0_rk])
+            if(any(abs(xyz-expected)>1.0e-8_rk))error stop 'Linked endpoint did not follow transform history'
+        class default
+            error stop 'Wrong endpoint patch kind'
+        end select
+    end subroutine check_linked_endpoint
 
     subroutine check_linked_loft_source()
         use forcad, only: nurbs_curve,nurbs_surface

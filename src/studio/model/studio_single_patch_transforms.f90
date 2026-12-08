@@ -77,7 +77,9 @@ contains
         type(studio_patch_catalog), intent(inout), optional :: catalog
         logical, intent(in), optional :: preserve_mesh
         type(patch_edit) :: edit,stored
-        integer :: targets(2,size(variants)),i,variant
+        type(patch_entry),allocatable :: staged(:)
+        integer,allocatable :: targets(:,:)
+        integer :: i,rank,id
         integer(int64) :: mesh_revision
         logical :: keep_lattice
 
@@ -85,7 +87,10 @@ contains
         error='ForCAD could not sample the edited geometry.'
         do i=1,size(candidates)
             if(.not.can_sample_patch(candidates(i)))return
-            targets(:,i)=[kind,variants(i)]
+            if(allocated(candidates(i)%link%profiles))then
+                error='Edit the source profiles of a linked shape rather than its result.'
+                return
+            end if
         end do
         if(present(catalog))then
             call commit(catalog)
@@ -102,21 +107,30 @@ contains
             edit%operation=operation
             if(present(multipatch_id))edit%multipatch_id=multipatch_id
             edit%previous_selection=owner%selection(kind)
+            keep_lattice=.false.
+            if(present(preserve_mesh))keep_lattice=preserve_mesh
+            staged=candidates
+            do i=1,size(candidates)
+                if(keep_lattice)then
+                    mesh_revision=single_patch_mesh_revision(kind,variants(i),owner)
+                    call advance_patch_revision(staged(i),mesh_revision)
+                else
+                    call advance_patch_revision(staged(i))
+                end if
+            end do
+            call stage_linked_dependents(owner,staged)
+            allocate(targets(2,size(staged)))
+            do i=1,size(staged)
+                targets(:,i)=[staged(i)%dimension,staged(i)%patch_id]
+            end do
             call prepare_patch_set_undo(edit,owner,targets,stored,error)
             if(len(error)>0)return
             call append_patch_undo(owner,stored)
-            if(.not.allocated(owner%catalogs(kind)%entries))allocate(owner%catalogs(kind)%entries(builtin_samples))
-            keep_lattice=.false.
-            if(present(preserve_mesh))keep_lattice=preserve_mesh
-            do i=1,size(candidates)
-                variant=variants(i)
-                if(keep_lattice)then
-                    mesh_revision=single_patch_mesh_revision(kind,variant,owner)
-                    call advance_patch_revision(candidates(i),mesh_revision)
-                else
-                    call advance_patch_revision(candidates(i))
-                end if
-                call move_patch_entry(candidates(i),owner%catalogs(kind)%entries(variant))
+            do i=1,size(staged)
+                rank=targets(1,i)
+                id=targets(2,i)
+                if(.not.allocated(owner%catalogs(rank)%entries))allocate(owner%catalogs(rank)%entries(builtin_samples))
+                call move_patch_entry(staged(i),owner%catalogs(rank)%entries(id))
             end do
             changed=.true.
             error=''
@@ -125,7 +139,8 @@ contains
 
     module procedure commit_scene_transforms
         ! Rows identify each distinct catalog entry as (kind, variant).
-        type(patch_entry), allocatable :: candidates(:)
+        type(patch_entry), allocatable :: candidates(:),previous(:),snapshot(:)
+        integer,allocatable :: snapshot_targets(:,:)
         type(patch_edit) :: edit
         type(patch_edit), allocatable :: stored(:)
         logical, allocatable :: seen(:,:)
@@ -185,6 +200,10 @@ contains
             seen(variant,kind)=.true.
             error='ForCAD could not load an object for the transform.'
             if(.not.copy_patch_snapshot(kind,variant,candidates(i),catalog))return
+            if(allocated(candidates(i)%link%profiles))then
+                error='Transform the source profiles of a linked shape rather than its result.'
+                return
+            end if
         end do
 
         do j=1,size(steps)
@@ -192,8 +211,9 @@ contains
             edit%kind=targets(1,1)
             edit%operation='scene transform'
             if(steps(j)%op==scene_rotate)edit%operation='scene rotation'
-            call prepare_patch_snapshot_undo(edit,candidates,targets,stored(j),error,catalog)
-            if(len(error)>0)exit
+            previous=candidates
+            candidates=previous(:total)
+            error=''
             do i=1,total
                 if(.not.transform_patch(candidates(i)%geometry,transforms(j)))then
                     write(step_number,'(i0)')j
@@ -207,6 +227,35 @@ contains
                 end if
                 call advance_patch_revision(candidates(i))
             end do
+            if(len(error)>0)exit
+            if(present(catalog))then
+                call stage_linked_dependents(catalog,candidates)
+            else
+                call stage_linked_dependents(default_catalog,candidates)
+            end if
+            ! Preserve the last successful derived geometry when a later step cannot rebuild it.
+            do i=total+1,size(previous)
+                if(any(candidates%dimension==previous(i)%dimension.and.candidates%patch_id==previous(i)%patch_id))cycle
+                candidates=[candidates,previous(i)]
+            end do
+            allocate(snapshot(size(candidates)),snapshot_targets(2,size(candidates)))
+            do i=1,size(candidates)
+                kind=candidates(i)%dimension
+                variant=candidates(i)%patch_id
+                snapshot_targets(:,i)=[kind,variant]
+                do k=1,size(previous)
+                    if(previous(k)%dimension==kind.and.previous(k)%patch_id==variant)exit
+                end do
+                if(k<=size(previous))then
+                    snapshot(i)=previous(k)
+                else if(.not.copy_patch_snapshot(kind,variant,snapshot(i),catalog))then
+                    error='A linked result disappeared from the transform.'
+                    exit
+                end if
+            end do
+            if(len(error)>0)exit
+            call prepare_patch_snapshot_undo(edit,snapshot,snapshot_targets,stored(j),error,catalog)
+            deallocate(snapshot,snapshot_targets)
             if(len(error)>0)exit
         end do
         if(len(error)>0)then
@@ -230,9 +279,9 @@ contains
             do j=1,size(stored)
                 if(active(j))call append_patch_undo(owner,stored(j))
             end do
-            do i=1,total
-                kind=targets(1,i)
-                variant=targets(2,i)
+            do i=1,size(candidates)
+                kind=candidates(i)%dimension
+                variant=candidates(i)%patch_id
                 if(.not.allocated(owner%catalogs(kind)%entries))allocate(owner%catalogs(kind)%entries(builtin_samples))
                 call move_patch_entry(candidates(i),owner%catalogs(kind)%entries(variant))
             end do
