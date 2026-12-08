@@ -105,8 +105,9 @@ module studio_canvas_input
 contains
 
     subroutine register_face_pull_handler(handler)
-        procedure(face_pull_handler) :: handler
-        stage_face_pull=>handler
+        procedure(face_pull_handler),optional :: handler
+        nullify(stage_face_pull)
+        if(present(handler))stage_face_pull=>handler
     end subroutine register_face_pull_handler
 
     subroutine connect_canvas_input(s,control_move,control_selected,control_open,selection_changed, &

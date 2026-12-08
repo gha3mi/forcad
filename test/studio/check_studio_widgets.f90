@@ -116,9 +116,121 @@ contains
         call check_camera_settle(ut, ti, studio)
         call check_panel_scroll(ut, ti)
         call check_refinement_batches(ut, ti)
+        call check_keyboard_face_pull(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_keyboard_face_pull(ut,ti)
+        use qt, only: QMainWindow, QKeyEvent, QEvent_KeyPress, QCoreApplication_sendEvent, QApplication_processEvents, &
+            Qt_NoModifier, Qt_Key_2, Qt_Key_5, Qt_Key_0, Qt_Key_Up, Qt_Key_Down, Qt_Key_Escape, Qt_Key_Return
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_state, only: dp
+        use studio_forcad, only: rk, box_shape
+        use studio_canvas_input, only: connect_canvas_input, register_face_pull_handler
+        use studio_construction, only: construct_studio_primitive
+        use studio_selection, only: selection_target_t, selection_patch, pick_face
+        use studio_single_patch, only: commit_single_patch_split
+        use studio_multipatch, only: multipatch_draft, multipatch_join
+        use studio_multipatch_collection, only: save_multipatch
+        use studio_units, only: unit_m
+        use studio_scene, only: refresh_studio_scene
+        use studio_edit_history, only: document_undo_stamp
+        use studio_viewport_face_pull, only: arm_face_pull
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),target :: s
+        type(QWidget) :: root
+        type(multipatch_draft) :: assembly
+        type(selection_target_t) :: target
+        integer :: kind,left,right,group
+        integer(int64) :: before
+        logical :: cancelled, staged
+        character(:),allocatable :: problem
+
+        call construct_studio_primitive(box_shape,'Pull test',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+            kind,left,problem,catalog=s%document%patches)
+        if(len(problem)>0)error stop problem
+        call commit_single_patch_split(kind,1,0.5_rk,right,problem,catalog=s%document%patches,patch_id=left)
+        if(len(problem)>0)error stop problem
+        assembly%name='Pull test assembly'
+        assembly%kind=kind
+        assembly%members=[left,right]
+        assembly%joins=[multipatch_join(patch_a=left,side_a=2,patch_b=right,side_b=1)]
+        group=0
+        call save_multipatch(s%document%multipatches,group,assembly,problem,s%document%patches)
+        if(len(problem)>0)error stop problem
+        call refresh_studio_scene(s%document%scene,s%document%patches)
+        s%document%scene%framed=.true.
+        s%document%model_unit=unit_m
+        s%document%display_unit=unit_mm
+        before=document_undo_stamp(s%document)
+
+        s%window=QMainWindow()
+        root=QWidget(s%window)
+        call s%window%setCentralWidget(root)
+        call s%window%resize(640,480)
+        s%surface%QtfWidget=QtfWidget(root)
+        s%domain=QtfWidget(root)
+        call s%domain%hide()
+        call s%surface%resize(640,400)
+        call s%status%build(s%window,root)
+        call connect_canvas_input(s)
+        call register_face_pull_handler(stage_test_pull)
+        call s%window%show()
+        call s%window%activateWindow()
+        call s%surface%setFocus()
+        call QApplication_processEvents()
+
+        target=selection_target_t(selection_patch,right,3,item=2,feature=pick_face)
+        call arm_face_pull(s,target,problem)
+        if(len(problem)>0)error stop problem
+        call press(Qt_Key_Up,'')
+        call press(Qt_Key_Escape,'')
+        cancelled=s%face_pull%group==0.and..not.allocated(s%construction)
+
+        call arm_face_pull(s,target,problem)
+        if(len(problem)>0)error stop problem
+        call press(Qt_Key_2,'2')
+        call press(Qt_Key_5,'5')
+        call press(Qt_Key_0,'0')
+        call press(Qt_Key_Up,'')
+        call press(Qt_Key_Down,'')
+        if(abs(s%face_pull%distance-0.25_dp)>epsilon(1.0_dp))error stop 'Canvas keys did not set the exact pull distance'
+        call press(Qt_Key_Return,'')
+        staged=.false.
+        if(allocated(s%construction))staged=s%construction%ready.and.s%construction%extension_join%patch_a==right
+        call ut%test(ti)%check(name='Canvas keys cancel and stage a joined pull without editing the model', &
+            group='studio_widgets',res=cancelled.and.staged.and.document_undo_stamp(s%document)==before,expected=.true.)
+        ti=ti+1
+        call register_face_pull_handler()
+        call s%window%delete()
+    contains
+        subroutine press(key,label)
+            integer,intent(in) :: key
+            character(*),intent(in) :: label
+            type(QKeyEvent) :: event
+            logical :: delivered
+            event=QKeyEvent(QEvent_KeyPress,key,Qt_NoModifier,label)
+            delivered=QCoreApplication_sendEvent(s%surface,event)
+            if(.not.delivered.or..not.event%isAccepted())error stop 'Canvas did not accept a Pull key'
+            call event%delete()
+        end subroutine press
+    end subroutine check_keyboard_face_pull
+
+    subroutine stage_test_pull(s,pull)
+        use studio_state, only: viewport_face_pull_t
+        use studio_viewport_face_pull, only: prepare_face_pull_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_mcp_construction, only: display_construction_draft
+        type(studio_t),intent(inout),target :: s
+        type(viewport_face_pull_t),intent(in) :: pull
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: problem
+        call prepare_face_pull_draft(s,pull,draft,problem)
+        if(len(problem)>0)error stop problem
+        call display_construction_draft(s,draft)
+    end subroutine stage_test_pull
 
     subroutine check_quality_finding(ut,ti)
         use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QPushButton

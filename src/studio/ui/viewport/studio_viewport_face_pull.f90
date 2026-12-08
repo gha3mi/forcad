@@ -12,7 +12,7 @@ module studio_viewport_face_pull
     use studio_units, only: display_length, model_length, unit_symbol
     use studio_multipatch_collection, only: count_multipatches, multipatch_contains, extend_assembly_face
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
-        viewport_axis_drag, viewport_axis_min_projection, workspace_view_hit
+        viewport_axis_drag, viewport_axis_min_projection, workspace_view_hit, workspace_view_bounds
     use studio_viewport_primitives, only: draw_dot
     implicit none(type, external)
     private
@@ -163,7 +163,6 @@ contains
         real(dp),intent(out) :: anchor(2),tip(2),axis(2)
         real(dp) :: point(3), rotated(3), length
         visible=.false.
-        if(.not.pull_current(s))return
         rotated=rotate_for_view(camera,s%face_pull%normal)
         axis=rotated(:2)
         length=norm2(axis)
@@ -180,7 +179,7 @@ contains
         type(viewport_camera) :: camera
         real(dp) :: anchor(2),tip(2),axis(2)
         hit=.false.
-        if(s%face_pull%group==0)return
+        if(.not.pull_current(s))return
         if(.not.prepare_camera(s,camera))return
         if(.not.handle_position(s,camera,anchor,tip,axis))return
         if(norm2([x,y]-tip)>hit_pixels)return
@@ -240,10 +239,14 @@ contains
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
-        real(dp) :: anchor(2),tip(2),axis(2),old(3,4),moved(3,4)
+        real(dp) :: anchor(2),tip(2),axis(2),old(3,4),moved(3,4),center(3),badge(2)
         integer :: i,j
-        if(s%face_pull%group==0)return
-        if(.not.handle_position(s,camera,anchor,tip,axis))return
+        logical :: handle_visible
+        if(.not.pull_current(s))return
+        handle_visible=handle_position(s,camera,anchor,tip,axis)
+        center=project_vertex(camera,sum(s%face_pull%corners,dim=2)/4.0_dp+s%face_pull%distance*s%face_pull%normal)
+        if(.not.handle_visible.and..not.workspace_view_hit(s,center(1),center(2)))return
+
         call painter%save()
         call painter%setPen(QPen(QColor('#82e6df'),2.0_dp))
         if(s%face_pull%distance>0.0_dp)then
@@ -257,10 +260,41 @@ contains
                 call painter%drawLine(moved(1,i),moved(2,i),moved(1,j),moved(2,j))
             end do
         end if
-        call painter%drawLine(anchor(1),anchor(2),tip(1),tip(2))
-        call painter%setBrush(QColor('#24424c'))
-        call draw_dot(painter,tip,6.0_dp)
-        call painter%drawText(tip(1)+10.0_dp,tip(2)-8.0_dp,'Pull')
+        badge=center(:2)
+        if(handle_visible)then
+            call painter%drawLine(anchor(1),anchor(2),tip(1),tip(2))
+            call painter%setBrush(QColor('#24424c'))
+            call draw_dot(painter,tip,6.0_dp)
+            badge=tip
+        end if
+        call paint_pull_badge(painter,s,badge,handle_visible)
         call painter%restore()
     end subroutine paint_face_pull
+
+    subroutine paint_pull_badge(painter,s,point,handle_visible)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: point(2)
+        logical,intent(in) :: handle_visible
+        character(:),allocatable :: label
+        real(dp) :: view(4),w,h,x,y
+        label=face_pull_readout(s)
+        if(len_trim(s%face_pull%exact)==0.and.s%face_pull%distance<=0.0_dp)then
+            label='Pull'
+            if(.not.handle_visible)label='Pull: type a distance'
+        end if
+        view=workspace_view_bounds(s)
+        w=real(painter%textWidth(label),dp)+16.0_dp
+        h=real(painter%fontHeight(),dp)+8.0_dp
+        if(w+8.0_dp>view(3)-view(1).or.h+8.0_dp>view(4)-view(2))return
+        x=max(view(1)+4.0_dp,min(point(1)+12.0_dp,view(3)-w-4.0_dp))
+        y=point(2)-h-10.0_dp
+        if(y<view(2)+4.0_dp)y=point(2)+10.0_dp
+        if(y+h>view(4)-4.0_dp)return
+        call painter%setPen(QPen(QColor('#417279'),1.0_dp))
+        call painter%setBrush(QColor('#142833'))
+        call painter%drawRoundedRect(x,y,w,h,5.0_dp,5.0_dp)
+        call painter%setPen(QPen(QColor('#e5fbf8')))
+        call painter%drawText(x+8.0_dp,y+h-6.0_dp,label)
+    end subroutine paint_pull_badge
 end module studio_viewport_face_pull
