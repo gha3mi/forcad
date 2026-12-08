@@ -45,3 +45,7 @@ Remeshing updates the same Scene entry and keeps its name and visibility. A sele
 [Inspect an interior layer](inspect-mesh-interior.html) or [export the finished mesh as VTK](export-mesh-vtk.html).
 
 **Fortran equivalent.** [Size grids on connected volumes](../fortran/sample-a-multipatch.html) shows per-patch counts and target-size sampling. [How multipatch meshes share nodes](../explanation/multipatch.html) explains interface orientation and the distinction between synchronized grids and shared node IDs.
+
+## Know when a mesh needs to be rebuilt
+
+The Scene tree distinguishes **Geometry changed**, **Interfaces changed**, **Assembly members changed**, and **Source missing**. For changed interfaces, use **Check interfaces** before remeshing. For geometry or membership changes, remake the mesh from the current source. A mesh can be current and still have poor elements: use mesh diagnostics before exporting.

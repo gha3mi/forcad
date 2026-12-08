@@ -12,7 +12,8 @@ module studio_project_tree
     use studio_scene, only: studio_scene_is_visible
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
     use studio_single_patch, only: single_patch_available, single_patch_count, single_patch_name, active_patch_id
-    use studio_state, only: studio_t, studio_mesh_count, studio_mesh_valid, scene_drawn_patch_count, scene_mesh_drawn
+    use studio_state, only: studio_t, studio_mesh_count, scene_drawn_patch_count, scene_mesh_drawn
+    use studio_document, only: document_mesh_freshness,mesh_current,mesh_freshness_label,mesh_freshness_hint
     use studio_workspace_widgets, only: project_tree_view, project_tree_row, project_tree_state
     implicit none(type, external)
     private
@@ -207,7 +208,8 @@ contains
         type(studio_t), intent(in) :: s
         logical, optional, intent(out) :: changed
         type(QTreeWidgetItem) :: item
-        integer :: id,slot,existing,state
+        integer :: id,slot,existing,state,freshness
+        character(:),allocatable :: caption
         logical :: new_row,stale,validity_changed
 
         if(present(changed))changed=.false.
@@ -223,16 +225,18 @@ contains
                     item=view%mesh_branch%child(id-1)
                 end if
                 slot=project_row_index(view,item)
-                stale=.not.studio_mesh_valid(s,id)
+                freshness=document_mesh_freshness(s%document,id)
+                stale=freshness/=mesh_current
                 validity_changed=new_row.or.(view%rows(slot)%stale.neqv.stale)
                 view%rows(slot)%stale=stale
                 if(stale)then
-                    if(.not.validity_changed)cycle
-                    call item%setText(0,mesh%name//' · Needs update')
-                    call set_status_hint(view%tree,item,0,mesh%name//' · Source geometry changed or is unavailable. Regenerate from Mesh.')
+                    caption=mesh%name//' · '//mesh_freshness_label(freshness)
+                    if(.not.validity_changed.and.item%text(0)==caption)cycle
+                    call item%setText(0,caption)
+                    call set_status_hint(view%tree,item,0,mesh%name//' · '//mesh_freshness_hint(freshness))
                     call item%setData(scene_visibility_column,-1)
                     call item%setIcon(scene_visibility_column,view%stale_mesh_icon)
-                    call set_status_hint(view%tree,item,scene_visibility_column,'Needs update')
+                    call set_status_hint(view%tree,item,scene_visibility_column,mesh_freshness_label(freshness))
                     view%visibility_dirty=.true.
                     if(present(changed))changed=.true.
                     cycle

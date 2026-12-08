@@ -2,6 +2,7 @@ module studio_mcp_inspection
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonObject, QJsonArray
     use studio_diagnostics, only: studio_diagnostic_summary
+    use studio_document, only: document_mesh_freshness,mesh_current,mesh_freshness_label,mesh_freshness_hint
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg
     use studio_multipatch_collection, only: count_multipatches
@@ -12,7 +13,7 @@ module studio_mcp_inspection
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
         read_patch_inspection, patch_projection, project_single_patch
-    use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, studio_mesh_source_group
+    use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_source_group
     use studio_units, only: unit_symbol
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
     use studio_workspace_selection, only: primary_workspace_target, selection_measurement_targets
@@ -498,7 +499,7 @@ contains
         type(QJsonObject) :: item
         type(QJsonArray) :: counts,parts
         type(QJsonObject) :: patch
-        integer :: part
+        integer :: part,freshness
         logical :: include_parts
 
         item=QJsonObject()
@@ -507,7 +508,10 @@ contains
             call item%insert('id',id)
             call item%insert('name',mesh%name)
             call item%insert('visible',mesh%visible)
-            call item%insert('valid',studio_mesh_valid(s,id))
+            freshness=document_mesh_freshness(s%document,id)
+            call item%insert('valid',freshness==mesh_current)
+            call item%insert('freshness',mesh_freshness_label(freshness))
+            if(freshness/=mesh_current)call item%insert('freshness_hint',mesh_freshness_hint(freshness))
             call item%insert('conforming',allocated(mesh%connected_cells))
             call item%insert('nodes',mesh%nodes)
             call item%insert('elements',mesh%elements)
@@ -523,6 +527,7 @@ contains
                 call item%insert('target_size',real(mesh%target_size,dp))
                 call item%insert('synchronize',mesh%synchronize)
             end if
+            if(.not.allocated(mesh%parts))return
             if(mesh%per_patch_sizing.or.any([(any(mesh%parts(part)%samples(:mesh%kind)/=mesh%samples(:mesh%kind)),part=1,size(mesh%parts))]))then
                 include_parts=.true.
                 if(present(summary))include_parts=.not.summary.or.size(mesh%parts)<=8

@@ -1,5 +1,5 @@
 module studio_selection_status
-    use studio_document, only: document_has_patch
+    use studio_document, only: document_has_patch,document_mesh_freshness,mesh_current,mesh_freshness_label
     use studio_knot_interaction, only: knot_selection
     use studio_multipatch_collection, only: count_multipatches
     use studio_mesh, only: studio_mesh_t
@@ -8,7 +8,7 @@ module studio_selection_status
     use studio_selection, only: selection_target_t,selection_patch,selection_control,selection_assembly,selection_mesh, &
         pick_face,pick_edge,pick_vertex
     use studio_single_patch, only: single_patch_controls,read_single_patch_controls,single_patch_name
-    use studio_state, only: studio_t,dp,studio_mesh_count,studio_mesh_valid,studio_mesh_cell_label
+    use studio_state, only: studio_t,dp,studio_mesh_count,studio_mesh_cell_label
     use studio_units, only: display_length,unit_symbol,unitless
     use studio_viewport_scene, only: viewport_feature_text,corner_sample
     use studio_workspace_selection, only: primary_workspace_target
@@ -97,6 +97,7 @@ contains
         type(selection_target_t),intent(in) :: target
         logical,intent(in) :: brief
         character(:),allocatable :: text,name
+        integer :: freshness
 
         text=''
         if(target%id<1)return
@@ -297,7 +298,8 @@ contains
             end if
             if(brief)return
             text=text//separator//mesh_counts_text(mesh)
-            if(.not.studio_mesh_valid(s,target%id))text=text//separator//'Needs update'
+            freshness=document_mesh_freshness(s%document,target%id)
+            if(freshness/=mesh_current)text=text//separator//mesh_freshness_label(freshness)
         end associate
     end function mesh_status
 

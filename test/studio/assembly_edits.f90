@@ -3,7 +3,8 @@ program assembly_edits
     use studio_forcad, only: rk, box_shape
     use studio_construction, only: construct_studio_primitive
     use studio_single_patch, only: commit_single_patch_split, rename_single_patch, single_patch_name
-    use studio_document, only: studio_document_t, document_has_changes, document_mesh_valid, set_document_project_directory
+    use studio_document, only: studio_document_t, document_has_changes, document_mesh_valid, set_document_project_directory, &
+        document_mesh_freshness,mesh_current,mesh_geometry_changed,mesh_interfaces_changed
     use studio_project_file, only: reset_project_document, save_project_document, open_project_document
     use studio_selection, only: selection_target_t, selection_assembly
     use studio_document_deletion, only: delete_document_selection
@@ -91,8 +92,8 @@ program assembly_edits
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
     call save_group(first,'First')
-    if (document_mesh_valid(document,1)) error stop 'Removed join must invalidate the welded mesh'
-    if (.not.document_mesh_valid(document,2)) error stop 'Unedited assembly mesh must remain current'
+    if (document_mesh_freshness(document,1)/=mesh_interfaces_changed)error stop 'Removed join needs an interface diagnosis'
+    if (document_mesh_freshness(document,2)/=mesh_current)error stop 'Unedited assembly mesh must remain current'
     call save_project_document(document,path,error)
     call check_error()
     call open_project_document(reopened,path,error)
@@ -1252,7 +1253,8 @@ contains
         if(stamp/=document_undo_stamp(document).or..not.document_mesh_valid(document,1))error stop 'Preview changed document'
         call apply_deformation_edit(document,edit,changed,error)
         call check_error()
-        if(.not.changed.or.document_mesh_valid(document,1))error stop 'Lattice must invalidate the old mesh'
+        if(.not.changed.or.document_mesh_freshness(document,1)/=mesh_geometry_changed) &
+            error stop 'Lattice must invalidate the old mesh as changed geometry'
         do i=1,2
             call read_single_patch_controls(kind,controls,edit%ids(i),document%patches)
             last=edit%members(i)%last

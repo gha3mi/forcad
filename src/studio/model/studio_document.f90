@@ -19,6 +19,9 @@ module studio_document
     implicit none(type, external)
     private
 
+    integer,parameter,public :: mesh_current=0,mesh_missing_source=1,mesh_geometry_changed=2, &
+        mesh_interfaces_changed=3,mesh_member_set_changed=4,mesh_no_data=5
+
     type, public :: studio_mesh_edit
         integer(int64) :: stamp=0_int64
         integer :: selection=0
@@ -117,6 +120,7 @@ module studio_document
 
     public :: document_has_patch, document_patch_in_assembly, document_mesh_count, document_mesh_source_group
     public :: append_document_mesh, record_document_mesh_edit, remove_document_mesh, document_mesh_valid
+    public :: document_mesh_freshness,mesh_freshness_label,mesh_freshness_hint
     public :: document_mesh_undo_stamp,undo_document_mesh_edit,redo_document_mesh_edit,remove_construction_mesh
     public :: capture_document_mesh_edit,stage_document_mesh_edit,apply_document_mesh_edit
     public :: swap_document_mesh_edit,release_document_mesh_edit,clear_document_mesh_history
@@ -1063,28 +1067,87 @@ contains
     end subroutine remove_construction_mesh
 
     logical function document_mesh_valid(document,id) result(valid)
-        type(studio_document_t), intent(in) :: document
-        integer, intent(in) :: id
-        integer :: i,group
-
-        valid=.false.
-        if(id<1.or.id>document_mesh_count(document))return
-        associate(mesh=>document%meshes(id))
-            if(.not.allocated(mesh%parts).or..not.mesh%joins_current)return
-            if(mesh%group>0)then
-                group=document_mesh_source_group(document,id)
-                if(group==0)return
-                associate(source=>document%multipatches%groups(group))
-                    if(.not.source%validation%valid.or.source%definition%kind/=mesh%kind)return
-                    if(size(source%definition%members)/=size(mesh%parts))return
-                    if(any(source%definition%members/=mesh%parts%variant))return
-                end associate
-            end if
-            do i=1,size(mesh%parts)
-                if(single_patch_mesh_revision(mesh%kind,mesh%parts(i)%variant,catalog=document%patches)/=mesh%parts(i)%revision)return
-            end do
-        end associate
-        valid=.true.
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: id
+        valid=document_mesh_freshness(document,id)==mesh_current
     end function document_mesh_valid
 
+    integer function document_mesh_freshness(document,id) result(state)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: id
+        integer :: i,group
+        integer(int64) :: revision
+        logical :: geometry_changed
+
+        state=mesh_no_data
+        if(id<1.or.id>document_mesh_count(document))return
+        associate(mesh=>document%meshes(id))
+            if(.not.allocated(mesh%parts))return
+            if(size(mesh%parts)==0)return
+            if(mesh%group>0)then
+                group=document_mesh_source_group(document,id)
+                state=mesh_missing_source
+                if(group==0)return
+                associate(source=>document%multipatches%groups(group))
+                    state=mesh_member_set_changed
+                    if(source%definition%kind/=mesh%kind.or..not.allocated(source%definition%members))return
+                    if(size(source%definition%members)/=size(mesh%parts))return
+                    if(any(source%definition%members/=mesh%parts%variant))return
+                    state=mesh_interfaces_changed
+                    if(.not.source%validation%valid.or..not.mesh%joins_current)return
+                end associate
+            else if(.not.mesh%joins_current)then
+                state=mesh_interfaces_changed
+                return
+            end if
+            geometry_changed=.false.
+            do i=1,size(mesh%parts)
+                revision=single_patch_mesh_revision(mesh%kind,mesh%parts(i)%variant,catalog=document%patches)
+                if(revision<0_int64)then
+                    state=mesh_missing_source
+                    return
+                end if
+                if(revision/=mesh%parts(i)%revision)geometry_changed=.true.
+            end do
+        end associate
+        state=merge(mesh_geometry_changed,mesh_current,geometry_changed)
+    end function document_mesh_freshness
+
+    pure function mesh_freshness_label(state) result(label)
+        integer,intent(in) :: state
+        character(:),allocatable :: label
+        select case(state)
+        case(mesh_current)
+            label='Current'
+        case(mesh_missing_source)
+            label='Source missing'
+        case(mesh_geometry_changed)
+            label='Geometry changed'
+        case(mesh_interfaces_changed)
+            label='Interfaces changed'
+        case(mesh_member_set_changed)
+            label='Assembly members changed'
+        case default
+            label='Mesh data missing'
+        end select
+    end function mesh_freshness_label
+
+    pure function mesh_freshness_hint(state) result(label)
+        integer,intent(in) :: state
+        character(:),allocatable :: label
+        select case(state)
+        case(mesh_current)
+            label='Mesh matches its current source. Use mesh diagnostics to check element quality.'
+        case(mesh_missing_source)
+            label='The source patch or assembly is missing. Restore the source or generate a new mesh.'
+        case(mesh_geometry_changed)
+            label='Source geometry changed. Remesh before inspecting or exporting the mesh.'
+        case(mesh_interfaces_changed)
+            label='The assembly interfaces changed or are invalid. Check interfaces before remeshing.'
+        case(mesh_member_set_changed)
+            label='The source assembly contains different patches. Remesh the current assembly.'
+        case default
+            label='No usable mesh data is stored. Generate the mesh again.'
+        end select
+    end function mesh_freshness_hint
 end module studio_document

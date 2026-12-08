@@ -9,7 +9,7 @@ submodule(studio_ui) studio_ui_project
     use studio_construction_draft, only: construction_draft
     use studio_mcp_construction, only: display_construction_draft
     use studio_display_refinement, only: finish_display_refinement
-    use studio_document, only: set_document_project_directory
+    use studio_document, only: set_document_project_directory,document_mesh_freshness,mesh_current,mesh_freshness_label
     use studio_fortran_export, only: export_project_fortran
     use studio_status_hints, only: register_status_menu
     use qt, only: QFileDialog_ExistingFiles,QInputDialog_getItem, QHeaderView, QScrollBar, QFontMetrics, Qt_ControlModifier, Qt_Key_A, Qt_ElideRight
@@ -833,7 +833,7 @@ contains
         type(QFontMetrics)::metrics
         type(selection_set_t)::targets,menu_selection
         integer,allocatable::commands(:)
-        integer::i,command,kind,id,group,branch,row_kind,row_id,row_group,profiles,curves
+        integer::i,command,kind,id,group,branch,row_kind,row_id,row_group,profiles,curves,freshness
         integer(int64)::target_revision,tree_stamp,mesh_generation,document_revision
         logical::from_tree,multiple,subfeatures,drawn,show,can_restructure,source_available,can_remesh
         character(:),allocatable::title,object_name,action_prefix,feature,cell_label,pull_error
@@ -1013,6 +1013,8 @@ contains
                     if(mesh_source_available_in_scene(s,id))call append('Select mesh source',scene_select_mesh_source_command,33)
                 else
                     title='Mesh · '//object_name
+                    freshness=document_mesh_freshness(s%document,id)
+                    if(freshness/=mesh_current)title=title//' · '//mesh_freshness_label(freshness)
                     if(drawn)call append('Fit mesh',fit_selection_command,icon_fit_selection)
                     if(studio_mesh_valid(s,id))then
                         call append('Inspector',show_inspector_command,40)
