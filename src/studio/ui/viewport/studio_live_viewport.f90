@@ -4,6 +4,7 @@ module studio_live_viewport
         Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe
     use studio_construction_draft, only: draft_outline
+    use studio_viewport_face_pull, only: paint_face_pull
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
     use studio_selection, only: patch_edge_boundaries,selection_control
@@ -202,6 +203,7 @@ contains
                 if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera)
             end if
             call paint_triad(painter,camera,bounds)
+            call paint_face_pull(painter,s,camera)
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
         else
             empty_title='No visible geometry'

@@ -10,6 +10,12 @@ Extrude a curve to make a surface, or extrude a surface to make a volume. The di
 
 You can also pick an edge or face in the viewport before opening **Extrude**. For a planar face, choose **Planar face normal** and enter a signed distance. Positive distance points outward on an exterior volume face. To add the extension to its volume assembly, select **Extend** and the assembly name under **Result**. The new volume and its join share one Undo step.
 
+## Pull a joined volume face in the viewport
+
+1. Switch the viewport pick target to **Faces**. Right-click a planar exterior face on a volume that belongs to exactly one assembly and choose **Pull joined face**.
+2. Drag the **Pull** handle outward. If the face normal points directly at you and the handle is hidden, orbit slightly first. The lightweight outline during the drag is a guide, not the validated geometry.
+3. Release to stage the exact volume and join in the construction preview. Choose **Apply** to commit or **Discard** to leave the model unchanged. Press **Esc** during the drag to cancel. A committed extension and its join share one Undo step.
+
 <figure class="doc-figure" markdown="1">
 
 [![Extrude dialog with the Base surface selected, the result named Block, and displacement X 0, Y 0, Z 0.5](../../media/extrude-profile.webp)](../../media/extrude-profile.webp)

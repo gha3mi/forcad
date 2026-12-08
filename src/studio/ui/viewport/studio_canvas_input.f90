@@ -1,6 +1,7 @@
 module studio_canvas_input
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, clear_control_dependency_preview
+    use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, &
+        clear_control_dependency_preview,viewport_face_pull_t
     use studio_presentation_text, only: integer_text
     use studio_selection, only: selection_target_t, selection_replace, selection_toggle, &
         selection_control, selection_mesh, pick_multipatch
@@ -15,6 +16,7 @@ module studio_canvas_input
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
         cancel_transform_drag, transform_dragging, transform_gizmo_hint
     use studio_live_viewport, only: pick_mesh_cell
+    use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
@@ -25,7 +27,7 @@ module studio_canvas_input
     private
 
     public :: connect_canvas_input, zoom_domain_view, reset_domain_view, cancel_area_drag
-    public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit
+    public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit, register_face_pull_handler
     public :: control_move_handler, control_selection_handler, selection_handler, transform_handler, viewport_context_handler
     public :: region_selection_handler, change_shared_selection, picking_shared_controls
 
@@ -79,8 +81,16 @@ module studio_canvas_input
             real(dp), intent(in) :: x,y
         end subroutine viewport_context_handler
 
+        subroutine face_pull_handler(s,pull)
+            import studio_t,viewport_face_pull_t
+            implicit none(type, external)
+            type(studio_t), intent(inout), target :: s
+            type(viewport_face_pull_t), intent(in) :: pull
+        end subroutine face_pull_handler
+
     end interface
 
+    procedure(face_pull_handler), pointer :: stage_face_pull=>null()
     procedure(control_move_handler), pointer :: commit_control_move=>null()
     procedure(control_selection_handler), pointer :: notify_control_selection=>null(), open_selected_control=>null()
     procedure(selection_handler), pointer :: notify_selection=>null()
@@ -90,6 +100,11 @@ module studio_canvas_input
     procedure(control_selection_handler), pointer :: notify_transform_exit=>null()
 
 contains
+
+    subroutine register_face_pull_handler(handler)
+        procedure(face_pull_handler) :: handler
+        stage_face_pull=>handler
+    end subroutine register_face_pull_handler
 
     subroutine connect_canvas_input(s,control_move,control_selected,control_open,selection_changed, &
                                 transform_committed,viewport_context,transform_exited,region_selected)
@@ -176,6 +191,11 @@ contains
             call begin_area_drag(s,event%x(),event%y())
             return
         end if
+        if(event%button()==Qt_LeftButton.and.associated(stage_face_pull).and.s%face_pull%group>0)then
+            if(begin_face_pull(s,event%x(),event%y()))return
+            call cancel_face_pull(s)
+            call s%surface%update()
+        end if
         if((s%mesh_pick.or.s%mesh_only).and.s%canvas_gesture%pointer_button==Qt_LeftButton)return
         if(s%transform_mode>0.and.s%canvas_gesture%pointer_button==Qt_LeftButton)then
             if(associated(commit_transform))then
@@ -220,6 +240,10 @@ contains
         end if
         if(s%canvas_gesture%area_count>0)then
             call track_area_drag(s,event%x(),event%y(),.false.)
+            return
+        end if
+        if(s%face_pull%dragging)then
+            call move_face_pull(s,event%x(),event%y())
             return
         end if
         if(transform_dragging(s))then
@@ -351,6 +375,7 @@ contains
         real(dp) :: position(3),linear(3,3),pivot(3),origin(3)
         logical :: changed,camera_drag
         type(selection_target_t) :: item
+        type(viewport_face_pull_t) :: pull
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
@@ -372,6 +397,13 @@ contains
             return
         end if
         call s%surface%update()
+        if(s%face_pull%dragging)then
+            call move_face_pull(s,event%x(),event%y())
+            pull=s%face_pull
+            call cancel_face_pull(s)
+            if(pull%distance>0.0_dp.and.associated(stage_face_pull))call stage_face_pull(s,pull)
+            return
+        end if
         if(transform_dragging(s))then
             call finish_transform_drag(s,event%x(),event%y(),iand(event%modifiers(),Qt_ShiftModifier)/=0, &
                 linear,position,pivot,changed)
@@ -507,6 +539,15 @@ contains
             return
         end if
         if(.not.(s%surface%hasFocus().or.s%dragging.or.s%control_dragging.or.transform_dragging(s)))return
+        if(s%face_pull%group>0)then
+            call cancel_face_pull(s)
+            s%dragging=.false.
+            s%canvas_gesture%pointer_button=Qt_NoButton
+            call s%status%setActivity('')
+            call s%surface%update()
+            call event%accept()
+            return
+        end if
         if(s%canvas_gesture%area_count>0)then
             call cancel_area_drag(s)
             call event%accept()
@@ -742,7 +783,7 @@ contains
         real(dp) :: steps
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%control_dragging.or.transform_dragging(s))return
+        if(s%control_dragging.or.transform_dragging(s).or.s%face_pull%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         steps=real(event%angleDeltaY(),dp)/120.0_dp
         if(steps==0.0_dp)then

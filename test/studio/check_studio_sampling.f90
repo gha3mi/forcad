@@ -4,6 +4,7 @@ module forcad_test_studio_sampling
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
     use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts
     use studio_viewport_camera, only: viewport_axis_drag
+    use studio_viewport_face_pull, only: face_pull_corner_ids
     implicit none
     private
     public :: run_studio_sampling_tests
@@ -90,6 +91,16 @@ contains
         call viewport_axis_drag([20.0_dp, 0.0_dp], [0.01_dp, 0.0_dp], 40.0_dp, distance, valid)
         call ut%test(ti)%check(name="Axis drag declines a nearly end-on axis", group="studio_sampling", &
             res=.not.valid, expected=.true.)
+        ti = ti + 1
+
+        call ut%test(ti)%check(name="Face pull corners follow the U max tensor boundary", group="studio_sampling", &
+            res=face_pull_corner_ids([2, 3, 4], 2), expected=[2, 6, 24, 20])
+        ti = ti + 1
+        call ut%test(ti)%check(name="Face pull corners follow the V min tensor boundary", group="studio_sampling", &
+            res=face_pull_corner_ids([2, 3, 4], 3), expected=[1, 19, 20, 2])
+        ti = ti + 1
+        call ut%test(ti)%check(name="Face pull rejects missing volume samples", group="studio_sampling", &
+            res=face_pull_corner_ids([2, 3, 1], 6), expected=[0, 0, 0, 0])
         ti = ti + 1
     end subroutine run_studio_sampling_tests
 

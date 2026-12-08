@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_project
     use studio_viewport_deformation, only: close_deformation_controls
+    use studio_viewport_face_pull, only: arm_face_pull
     use studio_display_refinement, only: finish_display_refinement
     use studio_document, only: set_document_project_directory
     use studio_fortran_export, only: export_project_fortran
@@ -816,7 +817,7 @@ contains
     end procedure on_project_context
 
     module procedure show_scene_context
-        integer, parameter :: select_target=-1,select_owner=-2
+        integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3
         type(QMenu)::menu,submenu
         type(QAction)::choice,heading
         type(QAction),allocatable::items(:)
@@ -826,7 +827,7 @@ contains
         integer::i,command,kind,id,group,branch,row_kind,row_id,row_group,profiles,curves
         integer(int64)::target_revision,tree_stamp,mesh_generation,document_revision
         logical::from_tree,multiple,subfeatures,drawn,show,can_restructure,source_available,can_remesh
-        character(:),allocatable::title,object_name,action_prefix,feature,cell_label
+        character(:),allocatable::title,object_name,action_prefix,feature,cell_label,pull_error
 
         from_tree=present(item)
         branch=0
@@ -919,7 +920,10 @@ contains
                     if(target%feature==pick_vertex)feature='Vertex'
                     title=feature//' '//integer_text(target%item)//' · '//object_name
                     call append('Select '//feature,select_target,18)
-                    if(kind==3.and.target%feature==pick_face)call append('Extract face',extract_face_command,icon_extract_face)
+                    if(kind==3.and.target%feature==pick_face)then
+                        call append('Extract face',extract_face_command,icon_extract_face)
+                        if(.not.from_tree.and.drawn)call append('Pull joined face',pull_face,77,scoped=.true.)
+                    end if
                     if(target%feature/=pick_vertex)call append('Measure '//feature//'…',measure_geometry_command,icon_measure,scoped=.true.)
                     if(drawn)call append('Fit owning patch',fit_selection_command,icon_fit_selection)
                     call menu%addSeparator()
@@ -1167,6 +1171,14 @@ contains
             call reveal_scene_selection(s,target)
         case(select_target)
             call apply_workspace_selection(s,target,selection_replace)
+        case(pull_face)
+            call apply_workspace_selection(s,target,selection_replace)
+            call arm_face_pull(s,target,pull_error)
+            if(len(pull_error)>0)then
+                call s%status%showMessage(pull_error,5000)
+            else
+                call s%status%showMessage('Drag the Pull handle outward to preview. Orbit if the arrow is hidden.',6000)
+            end if
         case(select_owner)
             if(target%category==selection_mesh)then
                 call apply_workspace_selection(s,selection_target_t(selection_mesh,id),selection_replace)

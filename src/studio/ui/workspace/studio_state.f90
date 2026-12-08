@@ -73,6 +73,15 @@ module studio_state
         logical :: snapped=.false.
     end type viewport_transform_t
 
+    type, public :: viewport_face_pull_t
+        type(selection_target_t) :: target
+        integer :: group=0
+        integer(int64) :: stamp=0_int64,document=0_int64
+        real(dp) :: corners(3,4)=0.0_dp,normal(3)=0.0_dp,start(2)=0.0_dp,axis(2)=0.0_dp
+        real(dp) :: distance=0.0_dp,scale=0.0_dp
+        logical :: dragging=.false.
+    end type viewport_face_pull_t
+
     type, public :: studio_callback_t
         type(studio_t), pointer :: workspace => null()
     end type studio_callback_t
@@ -166,6 +175,7 @@ module studio_state
         integer :: feature_pick_mode=0, viewport_feature(4)=0
         integer :: transform_mode=0
         type(viewport_transform_t) :: transform_drag
+        type(viewport_face_pull_t) :: face_pull
         type(canvas_gesture_t) :: canvas_gesture
         type(viewport_display_cache) :: display_cache
         integer :: area_selection_tool=area_click
@@ -381,6 +391,7 @@ contains
         s%viewport_feature=0; s%control_snapped=.false.
         s%transform_mode=0
         s%transform_drag=viewport_transform_t()
+        s%face_pull=viewport_face_pull_t()
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)
