@@ -1,6 +1,7 @@
 submodule(studio_ui) studio_ui_layout
     use studio_mcp_construction, only: apply_preview_click,discard_preview_click,display_construction_draft
-    use studio_canvas_input, only: register_face_pull_handler
+    use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler
+    use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw
     use studio_state, only: viewport_face_pull_t
     use studio_construction_draft, only: construction_draft
     use studio_viewport_face_pull, only: prepare_face_pull_draft
@@ -40,6 +41,19 @@ contains
         end if
         call display_construction_draft(s,draft)
     end subroutine on_face_pull_released
+
+    subroutine on_box_drawn(s)
+        type(studio_t), intent(inout), target :: s
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: error
+        call prepare_box_draw_draft(s,draft,error)
+        if(len(error)>0)then
+            call s%status%showMessage(error,5000)
+            return
+        end if
+        call cancel_box_draw(s)
+        call display_construction_draft(s,draft)
+    end subroutine on_box_drawn
     module procedure build_ui
         type(QWidget) :: root, brand, left, center, right, lower_row
         type(QWidget) :: p, domain_panel, basis_panel, basis_modes
@@ -234,6 +248,7 @@ contains
             control_open=on_control_open,selection_changed=apply_workspace_selection,transform_committed=on_transform_drag, &
             viewport_context=show_viewport_context,transform_exited=on_transform_exit,region_selected=apply_workspace_selection_batch)
         call register_face_pull_handler(on_face_pull_released)
+        call register_box_draw_handler(on_box_drawn)
         delete_selection=QShortcut('Del',s%surface)
         call delete_selection%setContext(Qt_WidgetShortcut)
         call delete_selection%setAutoRepeat(.false.)
@@ -250,7 +265,7 @@ contains
             if(s%construction%stamp/=document_undo_stamp(s%document))deallocate(s%construction)
         end if
         if(.not.allocated(s%construction).and..not.s%construction_bar%isNull())call s%construction_bar%hide()
-        if(.not.s%dragging)call s%status%setActivity('')
+        if(.not.s%dragging.and.s%box_draw%phase==0.and.s%face_pull%group==0)call s%status%setActivity('')
         if(s%home_active)then
             call s%status%setContext('','','Start a project or open a sample')
             return

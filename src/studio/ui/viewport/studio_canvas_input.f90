@@ -18,6 +18,8 @@ module studio_canvas_input
     use studio_live_viewport, only: pick_mesh_cell
     use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull, &
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
+    use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
+        start_box_draw, move_box_draw, finish_box_footprint
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
@@ -30,7 +32,7 @@ module studio_canvas_input
     private
 
     public :: connect_canvas_input, zoom_domain_view, reset_domain_view, cancel_area_drag
-    public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit, register_face_pull_handler
+    public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit, register_face_pull_handler, register_box_draw_handler
     public :: control_move_handler, control_selection_handler, selection_handler, transform_handler, viewport_context_handler
     public :: region_selection_handler, change_shared_selection, picking_shared_controls
 
@@ -90,10 +92,15 @@ module studio_canvas_input
             type(studio_t), intent(inout), target :: s
             type(viewport_face_pull_t), intent(in) :: pull
         end subroutine face_pull_handler
+        subroutine box_draw_handler(s)
+            import studio_t
+            type(studio_t), intent(inout), target :: s
+        end subroutine box_draw_handler
 
     end interface
 
     procedure(face_pull_handler), pointer :: stage_face_pull=>null()
+    procedure(box_draw_handler), pointer :: stage_box_draw=>null()
     procedure(control_move_handler), pointer :: commit_control_move=>null()
     procedure(control_selection_handler), pointer :: notify_control_selection=>null(), open_selected_control=>null()
     procedure(selection_handler), pointer :: notify_selection=>null()
@@ -109,6 +116,11 @@ contains
         nullify(stage_face_pull)
         if(present(handler))stage_face_pull=>handler
     end subroutine register_face_pull_handler
+
+    subroutine register_box_draw_handler(handler)
+        procedure(box_draw_handler) :: handler
+        stage_box_draw=>handler
+    end subroutine register_box_draw_handler
 
     subroutine connect_canvas_input(s,control_move,control_selected,control_open,selection_changed, &
                                 transform_committed,viewport_context,transform_exited,region_selected)
@@ -177,6 +189,13 @@ contains
         if(s%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         call clear_viewport_hover(s)
+        if(s%box_draw%phase>0)then
+            if(event%button()==Qt_LeftButton)then
+                if(s%box_draw%phase==box_waiting)call start_box_draw(s,[event%x(),event%y()])
+                if(s%box_draw%phase==box_height.and.associated(stage_box_draw))call stage_box_draw(s)
+            end if
+            return
+        end if
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call press_lattice(s,event)
@@ -228,6 +247,10 @@ contains
         real(dp) :: dx,dy
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%box_draw%phase>0)then
+            if(s%box_draw%phase/=box_waiting)call move_box_draw(s,[event%x(),event%y()])
+            return
+        end if
         if(allocated(s%deformation%draft).and..not.s%dragging)then
             if(s%deformation%drag)call drag_lattice(s,event)
             return
@@ -383,6 +406,11 @@ contains
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%box_draw%phase>0)then
+            if(s%box_draw%phase==box_footprint.and.event%button()==Qt_LeftButton) &
+                call finish_box_footprint(s,[event%x(),event%y()])
+            return
+        end if
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             if(s%deformation%drag)call drag_lattice(s,event)
             s%deformation%drag=.false.
@@ -496,7 +524,7 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(allocated(s%deformation%draft))return
+        if(allocated(s%deformation%draft).or.s%box_draw%phase>0)return
         if(event%button()==Qt_RightButton)return
         if(shifted_middle_button(event))then
             call surface_press(event,data)
@@ -588,6 +616,19 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%box_draw%phase>0.and.s%surface%hasFocus())then
+            select case(event%key())
+            case(Qt_Key_Escape)
+                call cancel_box_draw(s)
+                call event%accept()
+            case(Qt_Key_Return,Qt_Key_Enter)
+                if(s%box_draw%phase==box_height.and.associated(stage_box_draw))then
+                    call stage_box_draw(s)
+                    call event%accept()
+                end if
+            end select
+            return
+        end if
         if(event%key()/=Qt_Key_Escape)then
             if(s%surface%hasFocus().and.associated(stage_face_pull))call handle_face_pull_key(s,event)
             return
@@ -842,7 +883,7 @@ contains
         real(dp) :: steps
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%control_dragging.or.transform_dragging(s).or.s%face_pull%dragging)return
+        if(s%control_dragging.or.transform_dragging(s).or.s%face_pull%dragging.or.s%box_draw%phase>0)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         steps=real(event%angleDeltaY(),dp)/120.0_dp
         if(steps==0.0_dp)then

@@ -13,6 +13,14 @@ Make a solid block four units wide, two deep and one high. It will appear in **S
   <figcaption>The three dimensions follow the world axes. Choose project units before entering physical dimensions.</figcaption>
 </figure>
 
+## Draw a box directly on the canvas
+
+In an open project, right-click empty space in the viewport and choose **Draw box on canvas**.
+Drag the footprint on the XY plane at Z = 0 and release. Move the pointer to raise
+or lower the top; the status bar reports the dimensions in display units.
+Click or press **Enter** to preview. **Apply** creates one editable NURBS volume, and
+one **Undo** removes it. Press **Esc** before previewing or choose **Discard** after previewing to cancel.
+
 The same **Create** tab has points, lines, circles and arcs under **Points & curves**, rectangles and cylindrical surfaces under **Surfaces**, and tubes next to **Box** under **Volumes**. To build from an existing profile, [extrude it](extrude-a-profile.html).
 
 **Fortran equivalent.** For a block with its minimum corner at the origin, call `block%set_hexahedron(L=[4._rk,2._rk,1._rk], nc=[2,2,2])` on a `nurbs_volume`. [Run a complete volume measurement](../fortran/measure-a-patch.html).

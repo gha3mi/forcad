@@ -123,6 +123,7 @@ program assembly_edits
     call check_picked_fill()
     call check_construction_preview()
     call check_face_pull_transaction()
+    call check_canvas_box_draft()
     call check_partial_join_edit()
     call check_deformation_ranks()
     call finish_history_storage()
@@ -501,6 +502,64 @@ contains
         if(size(state%document%multipatches%groups(first)%definition%members)/=2)error stop 'Undo did not restore the assembly'
         if(document_undo_stamp(state%document)/=before)error stop 'Face pull required more than one Undo'
     end subroutine check_face_pull_transaction
+
+    subroutine check_canvas_box_draft()
+        use studio_state,only: studio_t,dp
+        use studio_viewport_camera,only: viewport_camera,viewport_workplane_point,project_vertex
+        use studio_viewport_box_draw,only: box_height,prepare_box_draw_draft
+        use studio_construction_draft,only: construction_draft
+        use studio_construction_transaction,only: publish_construction_draft
+        use studio_edit_history,only: document_undo_stamp
+        use,intrinsic :: iso_fortran_env,only: int64
+        type(studio_t) :: state
+        type(viewport_camera) :: camera
+        type(construction_draft),allocatable :: draft
+        type(document_undo_result_t) :: reverted
+        real(dp) :: point(3),image(3)
+        integer :: group,kind,id
+        integer(int64) :: before
+        logical :: valid
+
+        camera%center=[1.0_dp,3.0_dp,0.5_dp]
+        camera%screen=[320.0_dp,240.0_dp]
+        camera%scale=50.0_dp
+        camera%yaw_sin=sin(0.6_dp)
+        camera%yaw_cos=cos(0.6_dp)
+        camera%pitch_sin=sin(0.8_dp)
+        camera%pitch_cos=cos(0.8_dp)
+        image=project_vertex(camera,[2.0_dp,-1.0_dp,0.0_dp])
+        call viewport_workplane_point(camera,image(:2),0.0_dp,point,valid)
+        if(.not.valid.or.any(abs(point-[2.0_dp,-1.0_dp,0.0_dp])>1.0e-12_dp))error stop 'Box workplane pick is not invertible'
+        camera%pitch_sin=0.0_dp
+        call viewport_workplane_point(camera,image(:2),0.0_dp,point,valid)
+        if(valid)error stop 'End-on workplane has no unique pick'
+
+        call reset_project_document(state%document,.false.)
+        before=document_undo_stamp(state%document)
+        state%box_draw%phase=box_height
+        state%box_draw%start=[2.0_dp,5.0_dp,0.0_dp]
+        state%box_draw%corner=[-2.0_dp,3.0_dp,0.0_dp]
+        state%box_draw%height=1.0_dp
+        state%box_draw%document=state%document%document_revision+1_int64
+        state%box_draw%stamp=before
+        call prepare_box_draw_draft(state,draft,error)
+        if(allocated(draft).or.len(error)==0)error stop 'Stale canvas box produced a draft'
+        state%box_draw%document=state%document%document_revision
+        call prepare_box_draw_draft(state,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Canvas box did not produce a draft'
+        if(.not.draft%ready)error stop 'Canvas box preview was not ready'
+        if(any(abs(draft%lower-[-2.0_rk,3.0_rk,0.0_rk])>1.0e-6_rk))error stop 'Canvas box has incorrect minimum corner'
+        if(any(abs(draft%upper-[2.0_rk,5.0_rk,1.0_rk])>1.0e-6_rk))error stop 'Canvas box has incorrect maximum corner'
+        if(document_undo_stamp(state%document)/=before)error stop 'Drawing a box changed the model before Apply'
+        draft%stamp=before
+        call publish_construction_draft(state%document,draft,group,kind,id,error)
+        call check_error()
+        if(group/=0.or.kind/=3.or.id<1)error stop 'Apply did not create an independent NURBS volume'
+        call undo_document_edit(state%document,reverted)
+        if(.not.reverted%changed)error stop 'Canvas box did not register Undo'
+        if(document_undo_stamp(state%document)/=before)error stop 'Canvas box required more than one Undo'
+    end subroutine check_canvas_box_draft
 
     subroutine check_geometry_patterns()
         use studio_patterns, only: pattern_geometry,geometry_pattern,mirror_copy,linear_pattern,circular_pattern

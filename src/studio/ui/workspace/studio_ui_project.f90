@@ -1,6 +1,7 @@
 submodule(studio_ui) studio_ui_project
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_viewport_face_pull, only: arm_face_pull
+    use studio_viewport_box_draw, only: arm_box_draw
     use studio_display_refinement, only: finish_display_refinement
     use studio_document, only: set_document_project_directory
     use studio_fortran_export, only: export_project_fortran
@@ -817,7 +818,7 @@ contains
     end procedure on_project_context
 
     module procedure show_scene_context
-        integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3
+        integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4
         type(QMenu)::menu,submenu
         type(QAction)::choice,heading
         type(QAction),allocatable::items(:)
@@ -1077,6 +1078,7 @@ contains
                     call append('Collapse all',project_collapse_command,36)
                 else
                     title='Viewport'
+                    if(.not.s%mesh_only.and..not.s%mesh_pick)call append('Draw box on canvas',draw_box,30)
                     call append('Create geometry…',primitive_command,30)
                     call menu%addSeparator()
                     call append('Fit scene',fit_scene_command,19)
@@ -1171,6 +1173,9 @@ contains
             call reveal_scene_selection(s,target)
         case(select_target)
             call apply_workspace_selection(s,target,selection_replace)
+        case(draw_box)
+            call arm_box_draw(s,pull_error)
+            if(len(pull_error)>0)call s%status%showMessage(pull_error,5000)
         case(pull_face)
             call apply_workspace_selection(s,target,selection_replace)
             call arm_face_pull(s,target,pull_error)

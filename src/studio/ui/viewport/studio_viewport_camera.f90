@@ -8,6 +8,7 @@ module studio_viewport_camera
     use studio_commands, only: quality_fast
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_workspace_selection, only: selection_mesh_records
+    use studio_units, only: model_length
     use studio_scene, only: scene_yaw, scene_pitch, frame_studio_scene, studio_scene_control_position
     implicit none(type, external)
     private
@@ -17,7 +18,7 @@ module studio_viewport_camera
     public :: mesh_drawable, mesh_volume_limits, fit_workspace_selection, fit_mesh_selection, fit_around_panels, fit_framed_scene_in_clear_area
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
-    public :: fit_viewport_bounds, viewport_axis_drag, viewport_axis_min_projection
+    public :: fit_viewport_bounds, viewport_axis_drag, viewport_axis_min_projection, viewport_workplane_point
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
@@ -90,7 +91,7 @@ contains
     logical function prepare_camera(s,camera) result(ready)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(out) :: camera
-        real(dp) :: yaw,pitch,draw_height,draw_width,canvas_center,span(2),lower(3),upper(3)
+        real(dp) :: yaw,pitch,draw_height,draw_width,canvas_center,span(2),lower(3),upper(3),plane_scale
         integer :: id
 
         ready=.false.
@@ -115,9 +116,16 @@ contains
             span=s%document%scene%span
         else
             if(.not.visible_mesh_bounds(s,lower,upper))then
-                if(.not.allocated(s%construction))return
-                lower=s%construction%lower
-                upper=s%construction%upper
+                if(allocated(s%construction))then
+                    lower=s%construction%lower
+                    upper=s%construction%upper
+                else if(s%box_draw%phase>0)then
+                    plane_scale=model_length(1.0_dp,s%document%model_unit,s%document%display_unit)
+                    lower=plane_scale*[-5.0_dp,-5.0_dp,0.0_dp]
+                    upper=plane_scale*[5.0_dp,5.0_dp,5.0_dp]
+                else
+                    return
+                end if
             end if
             camera%center=lower+0.5_dp*(upper-lower)
             camera%radius=max(sqrt(tiny(1.0_dp)),norm2(0.5_dp*(upper-lower)))
@@ -709,6 +717,26 @@ contains
         projected=rotate_for_view(camera,xyz-camera%center)
         projected(:2)=camera%screen+camera%scale*projected(:2)
     end function project_vertex
+
+    ! Invert the orthographic projection on a horizontal plane; edge-on views have no unique hit.
+    pure subroutine viewport_workplane_point(camera,sample,z,point,valid)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: sample(2),z
+        real(dp),intent(out) :: point(3)
+        logical,intent(out) :: valid
+        real(dp) :: xy(2),ahead
+        valid=.false.
+        point=0.0_dp
+        if(.not.all(ieee_is_finite([sample,z,camera%scale,camera%pitch_sin])))return
+        if(camera%scale<=0.0_dp.or.abs(camera%pitch_sin)<viewport_axis_min_projection)return
+        xy=(sample-camera%screen)/camera%scale
+        ahead=(-xy(2)-camera%pitch_cos*(z-camera%center(3)))/camera%pitch_sin
+        point(1)=camera%center(1)+camera%yaw_cos*xy(1)+camera%yaw_sin*ahead
+        point(2)=camera%center(2)-camera%yaw_sin*xy(1)+camera%yaw_cos*ahead
+        point(3)=z
+        valid=all(ieee_is_finite(point))
+        if(.not.valid)point=0.0_dp
+    end subroutine viewport_workplane_point
 
     ! Convert pointer motion to a signed model-space distance along a projected unit axis.
     pure subroutine viewport_axis_drag(displacement,projected_axis,scale,distance,valid)
