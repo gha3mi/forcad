@@ -12,7 +12,7 @@ module studio_mcp_bridge
     use studio_presentation_text, only: integer_text
     use studio_mcp_interfaces, only: reviewed_assembly
     use studio_multipatch, only: multipatch_draft
-    use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
+    use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision,fixed_grid_approval
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
     use studio_edit_history, only: document_undo_stamp
@@ -435,6 +435,7 @@ contains
                 ' members and '//integer_text(size(draft%joins))//' joins?'
         end if
         if(name=='mesh')call mesh_approval_summary(workspace,args,summary,rejection)
+        if(name=='update_fixed_grid')call fixed_grid_approval(workspace,args,summary,rejection)
         if(len(rejection)>0)then
             call args%delete()
             return
@@ -482,7 +483,7 @@ contains
         required=.true.
         select case(name)
         case('preview_model','inspect','closest_point','inspect_patch','inspect_assembly','inspect_view','preview_interfaces','preview_refinement','preview_controls','preview_mesh','inspect_mesh_quality','measure', &
-             'list_commands','list_project_tabs','studio_skill','inspect_lattice', &
+             'list_commands','list_project_tabs','studio_skill','inspect_lattice','preview_fixed_grid', &
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.
         case('construct')

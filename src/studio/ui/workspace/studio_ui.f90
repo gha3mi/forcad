@@ -166,7 +166,7 @@ module studio_ui
         on_assistant_model_created,on_assistant_geometry_changed,available_assistant_tools
 
     public :: show_workspace_copies
-    public :: generate_workspace_mesh
+    public :: generate_workspace_mesh,refresh_fixed_grid_mesh
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
     public :: import_document_geometry,export_geometry_selection
@@ -498,6 +498,13 @@ module studio_ui
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
         end subroutine rebuild_project_tree
+
+        module subroutine refresh_fixed_grid_mesh(s,id,error)
+            implicit none(type, external)
+            type(studio_t),intent(inout),target :: s
+            integer,intent(in) :: id
+            character(:),allocatable,intent(out) :: error
+        end subroutine refresh_fixed_grid_mesh
 
         module subroutine sync_project_meshes(s)
             implicit none(type, external)

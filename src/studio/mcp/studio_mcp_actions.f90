@@ -16,7 +16,7 @@ module studio_mcp_actions
     use studio_mcp_transforms, only: pattern_selected
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
-    use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality
+    use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality,preview_fixed_grid,apply_fixed_grid
     use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
@@ -83,6 +83,8 @@ contains
             call inspect_mesh_quality(s,arguments,result,error)
         case('preview_mesh')
             call preview_mesh(s,arguments,result,error)
+        case('preview_fixed_grid')
+            call preview_fixed_grid(s,arguments,result,error)
         case('measure')
             call measure_geometry(s,arguments,result,error)
         case('list_commands')
@@ -133,6 +135,8 @@ contains
                     call build_curved_volume(s,arguments,result,error)
                 case('mesh')
                     call mesh_selection(s,arguments,result,error)
+                case('update_fixed_grid')
+                    call apply_fixed_grid(s,arguments,result,error)
                 case('set_material')
                     call set_material(s,arguments,result,error)
                 case('set_visibility')

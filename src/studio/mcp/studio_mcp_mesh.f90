@@ -6,7 +6,8 @@ module studio_mcp_mesh
     use forcad_utils, only: mesh_cell_quality
     use studio_mesh_operations, only: mesh_quality_floor
     use studio_edit_history, only: document_undo_stamp
-    use studio_document, only: document_mesh_valid
+    use studio_document, only: document_mesh_valid,document_mesh_freshness,mesh_geometry_changed
+    use studio_ui, only: refresh_fixed_grid_mesh
     use studio_mesh, only: mesh_samples_fit
     use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source,estimate_document_mesh_samples, &
         mesh_target_fits_memory,mesh_source_revisions
@@ -19,6 +20,7 @@ module studio_mcp_mesh
     implicit none(type,external)
     private
     public :: mesh_finding_revision,inspect_mesh_quality,preview_mesh,mesh_plan,prepare_mesh,mesh_approval_summary
+    public :: preview_fixed_grid,fixed_grid_approval,apply_fixed_grid
 
     character(*), parameter :: sizing_fields='|target|cells|patch_cells|target_size|synchronize|conforming|',axes='UVW'
 
@@ -139,6 +141,94 @@ contains
             integer_text(inverted)//' inverted, '//integer_text(near)//' near-degenerate.')
         error=''
     end subroutine
+
+    subroutine fixed_grid_request(s,args,review,id,revision,summary,error)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        logical,intent(in) :: review
+        integer,intent(out) :: id
+        character(:),allocatable,intent(out) :: revision,summary,error
+        character(:),allocatable :: fields
+        integer(int64),allocatable :: source_versions(:)
+        integer(int64) :: fingerprint
+        type(mesh_source_t) :: source
+        integer :: i
+
+        id=0
+        revision=''
+        summary=''
+        fields='|id|'
+        if(.not.review)fields=fields//'preview_revision|'
+        error='Choose a stale volume mesh by its mesh ID.'
+        if(.not.only_fields(args,fields))return
+        id=bounded_integer(args,'id',1,huge(1))
+        if(id<1)return
+        if(document_mesh_freshness(s%document,id)/=mesh_geometry_changed)return
+        source=read_document_mesh_source(s%document,0,0,0,id)
+        if(source%kind/=3.or.size(source%members)==0)return
+        source_versions=mesh_source_revisions(s%document,source)
+        fingerprint=0_int64
+        do i=1,size(source_versions)
+            fingerprint=modulo(fingerprint*65599_int64+modulo(source_versions(i),2147483647_int64),2147483647_int64)
+        end do
+        associate(mesh=>s%document%meshes(id))
+            if(mesh%kind/=3)return
+            revision='fixed-grid/'//integer_text(id)//'/'//revision_text(s%document%document_revision)//'/'// &
+                revision_text(document_undo_stamp(s%document))//'/'//revision_text(mesh%content_revision)//'/'// &
+                revision_text(s%document%mesh_generation)//'/'//revision_text(fingerprint)
+            if(.not.review)then
+                error='The mesh or source changed after preview. Run preview_fixed_grid again before Apply.'
+                if(args%stringValue('preview_revision')/=revision)return
+            end if
+            summary='Update nodes for '//mesh%name//'; keep '//integer_text(mesh%elements)// &
+                ' cells and their connectivity. If the sampled quality check fails, keep the old mesh.'
+        end associate
+        error=''
+    end subroutine fixed_grid_request
+
+    subroutine preview_fixed_grid(s,args,result,error)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: revision,summary
+        integer :: id
+
+        call fixed_grid_request(s,args,.true.,id,revision,summary,error)
+        if(len(error)>0)return
+        call result%insert('mesh_id',id)
+        call result%insert('preview_revision',revision)
+        call result%insert('total_cells',s%document%meshes(id)%elements)
+        call result%insert('quality_status','checked_on_apply')
+        call result%insert('summary',summary)
+    end subroutine preview_fixed_grid
+
+    subroutine fixed_grid_approval(s,args,summary,error)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: summary,error
+        character(:),allocatable :: revision
+        integer :: id
+
+        call fixed_grid_request(s,args,.false.,id,revision,summary,error)
+    end subroutine fixed_grid_approval
+
+    subroutine apply_fixed_grid(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: revision,summary
+        integer :: id
+
+        call fixed_grid_request(s,args,.false.,id,revision,summary,error)
+        if(len(error)>0)return
+        call refresh_fixed_grid_mesh(s,id,error)
+        if(len(error)>0)return
+        call result%insert('mesh_id',id)
+        call result%insert('total_cells',s%document%meshes(id)%elements)
+        call result%insert('summary','Updated nodes. Connectivity and sampled quality checks passed.')
+    end subroutine apply_fixed_grid
 
     subroutine prepare_mesh(s,args,plan,error,preview)
         type(studio_t), intent(inout) :: s

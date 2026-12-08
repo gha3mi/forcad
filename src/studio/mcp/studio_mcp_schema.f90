@@ -417,6 +417,20 @@ module studio_mcp_schema
     character(*), parameter :: mesh_sizing_choice = &
         '"oneOf":[{"required":["cells"]},{"required":["patch_cells"]},{"required":["target_size"]}],"additionalProperties":false}'
 
+    character(*), parameter :: tool_preview_fixed_grid = &
+        '{"name":"preview_fixed_grid","description":"Review a stale volume mesh update that preserves cell connectivity. '// &
+        'Checks eligibility without resampling. Use the preview_revision for update_fixed_grid; quality is checked on Apply.",'// &
+        '"inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":1,"maximum":2147483647}},'// &
+        '"required":["id"],"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+
+    character(*), parameter :: tool_update_fixed_grid = &
+        '{"name":"update_fixed_grid","description":"After preview_fixed_grid and user approval, resample nodes and preserve '// &
+        'cell connectivity. Reject incompatible source or failed sampled quality without replacing the old mesh. One Undo.",'// &
+        '"inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":1,"maximum":2147483647},'// &
+        '"preview_revision":{"type":"string","minLength":1}},"required":["id","preview_revision"],'// &
+        '"additionalProperties":false},'// &
+        '"annotations":{"openWorldHint":false}}'
+
     character(*), parameter :: tool_preview_mesh = &
         '{"name":"preview_mesh","description":"Preview mesh sizing without changing the model. Choose cells (uniform), patch_cells '// &
         '(per member), or target_size. Synchronization defaults on for target size and off for exact counts. Reports mapped '// &
@@ -517,7 +531,8 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: existing_construction_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":['// &
+        '"op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","linked"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["distance"]}],'// &
         '"dependentRequired":{"axis_targets":["distance"],"assembly":["targets"]},'// &
@@ -532,7 +547,8 @@ module studio_mcp_schema
         '"oneOf":[{"required":["spine"]},{"required":["path"]}],'// &
         '"dependentRequired":{"reference":["follow_tolerance"]},'// &
         '"description":"Supply one spine curve ID or a picked path. A reference vector requires a positive follow_tolerance."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","degree","match_sections","orientations"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":[],"propertyNames":{"enum":['// &
+        '"op","name","kind","profiles","targets","preview","degree","match_sections","orientations","linked"]},'// &
         '"properties":{"profiles":{"minItems":2},"targets":{"minItems":2}},'// &
         '"description":"Choose at least two ordered sections. Omit degree or use zero for automatic degree."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets"]},'// &
@@ -547,9 +563,11 @@ module studio_mcp_schema
     character(*), parameter :: tool_construct = &
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview extrude, revolve, sweep or loft with preview:true, then apply its revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
+        'With linked:true and preview:true, a whole-profile extrusion or unmatched loft follows edits to its source profiles. '// &
         'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
         'for a moving frame. Loft accepts optional degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces as profiles or targets ordered U min/max, V min/max, then W min/max. Fillet/chamfer takes a polyline profile ID, corner index and size (radius/setback). One Undo removes the edit.",'// &
-        '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
+        '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"linked":{"type":"boolean"},'// &
+        '"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
         '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface"]},'// &
         '"profiles":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1},"targets":{"type":"array","items":'//construction_target//',"minItems":1},'// &
         '"axis_targets":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":2},"vector":'//construct_xyz//',"axis_point":'//construct_xyz//','// &
@@ -733,6 +751,8 @@ contains
         call add_tool(tool_preview_interfaces)
         call add_tool(tool_assemble)
         call add_tool(tool_preview_mesh)
+        call add_tool(tool_preview_fixed_grid)
+        call add_tool(tool_update_fixed_grid)
         call add_tool(tool_mesh)
         call add_tool(tool_inspect_lattice)
         call add_tool(tool_deform_selection)

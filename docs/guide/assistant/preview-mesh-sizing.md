@@ -11,3 +11,7 @@ Select a volume assembly in **Scene** and enable **Tools: Live**. Choose a targe
 To investigate a particular cell, ask the Assistant to check mesh quality, then click a finding to highlight it. The check samples the scaled Jacobian and edge-length ratio at the corners and centre. An inversion between sample points can go undetected.
 
 To set the counts yourself, see [Mesh a multipatch assembly](../how-to/mesh-a-multipatch.html).
+
+## Keep an existing volume grid
+
+Ask Studio to update the mesh nodes without changing the existing cells. The Assistant first reports the affected mesh and cell count. Review and approve the change; Studio samples the new node coordinates and checks the original connectivity and sampled quality on Apply. If a check fails, the old mesh stays in place. A successful update is one Undo step.

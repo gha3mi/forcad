@@ -3,6 +3,8 @@ module studio_mcp_construction
     use forcad_utils, only: valid_knot_vector
     use qt, only: QJsonValue_Double,QJsonValue_Bool, QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object
     use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft
+    use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,stage_linked_result
+    use studio_mcp_arguments, only: optional_boolean
     use studio_mcp_schema, only: construction_step_hint
     use studio_mcp_interfaces, only: read_expected,interface_item
     use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature
@@ -357,11 +359,12 @@ contains
         integer,allocatable :: profile_ids(:)
         type(selection_target_t),allocatable :: profiles(:),axes(:)
         type(selection_target_t) :: path
+        type(linked_recipe_t) :: recipe
         integer :: operation,kind,i,created_kind,created_id,spine,degree,available,group
         real(dp) :: vector(3),center(3),angle,length
         real(dp),allocatable :: attachment(:),reference(:),tolerance
         integer,allocatable :: loft_degree,orientations(:,:)
-        logical :: matched
+        logical :: matched,linked
         character(:),allocatable :: name
 
         operation=findloc(boundary_action,args%stringValue('op'),dim=1)
@@ -372,6 +375,13 @@ contains
         operation=findloc(construction_actions,args%stringValue('op'),dim=1)
         error='Choose extrude, revolve, sweep or loft.'
         if(operation==0)return
+        error='The linked flag must be a boolean.'
+        if(.not.optional_boolean(args,'linked'))return
+        linked=args%boolValue('linked',.false.)
+        if(linked)then
+            error='Linked extrusion or loft requires preview:true. Then call build_model with the preview revision.'
+            if((operation/=1.and.operation/=4).or..not.args%boolValue('preview',.false.))return
+        end if
         name=trim(adjustl(args%stringValue('name')))
         error='Enter a name for the result.'
         if(len(name)==0.or.index(name,achar(0))/=0)return
@@ -397,7 +407,8 @@ contains
         select case(operation)
         case(1,2)
             if(operation==1)then
-                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|'))return
+                if(.not.only_fields(args, &
+                    '|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|linked|'))return
             else
                 if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|'))return
                 if(.not.number_arg(args,'angle_degrees',angle))return
@@ -455,7 +466,7 @@ contains
                 if(.not.real_array_arg(args,'reference',reference,3))return
             end if
         case(4)
-            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|degree|match_sections|orientations|'))return
+            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|degree|match_sections|orientations|linked|'))return
             degree=bounded_integer(args,'degree',0,size(profiles)-1,fallback=0)
             error='Choose zero for automatic degree or a positive loft degree lower than the section count.'
             if(degree<0)return
@@ -474,7 +485,19 @@ contains
         end select
         group=0
         if(args%boolValue('preview',.false.))allocate(candidate)
-        if(args%contains('assembly'))then
+        if(linked)then
+            error='Link whole profiles only, not a joined face extension or automatically matched sections.'
+            if(args%contains('assembly').or.matched)return
+            if(operation==1)then
+                call capture_linked_recipe(s%document%patches,operation,profiles,recipe,error,vector=vector)
+            else
+                if(degree==0)degree=max(1,min(3,size(profiles)-1))
+                call capture_linked_recipe(s%document%patches,operation,profiles,recipe,error,degree=degree)
+            end if
+            if(len(error)>0)return
+            call stage_linked_result(s%document%patches,recipe,name,candidate,created_kind,error)
+            if(len(error)>0)return
+        else if(args%contains('assembly'))then
             error='An assembly extension requires one exterior volume face and its assembly ID.'
             group=bounded_integer(args,'assembly',1,huge(1))
             if(group<1.or.size(profiles)/=1)return
@@ -492,6 +515,10 @@ contains
         if(allocated(candidate))then
             call prepare_single_draft(draft,candidate,name,group,new_join,error)
             if(len(error)>0)return
+            if(linked)then
+                draft%link=recipe
+                draft%summary=draft%summary//' · Linked to its source profiles'
+            end if
             call display_construction_draft(s,draft)
             call describe_draft(s%construction,0,default_scene_page,result)
             return

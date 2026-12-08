@@ -1211,18 +1211,8 @@ contains
         case(select_target)
             call apply_workspace_selection(s,target,selection_replace)
         case(keep_mesh_grid)
-            call update_fixed_grid_mesh(s%document,target%id,s%selected_mesh,s%mesh_only,pull_error)
-            if(len(pull_error)>0)then
-                call s%status%showMessage(pull_error,6000)
-            else
-                s%mesh_cell=0
-                call sync_project_meshes(s)
-                call select_project_mesh(s,target%id)
-                call refresh_edit_actions(s)
-                call sync_project_title(s)
-                call s%surface%update()
-                call s%status%showMessage('Updated mesh nodes. Connectivity and sampled quality checks passed.',5000)
-            end if
+            call refresh_fixed_grid_mesh(s,target%id,pull_error)
+            if(len(pull_error)>0)call s%status%showMessage(pull_error,6000)
         case(size_canvas_mesh)
             pull_error='Choose a mesh source first.'
             select case(target%category)
@@ -2306,4 +2296,15 @@ contains
         if(size(variants)==0)return
         call export_document_geometry(s%document,kind,variants(1),s%selected_multipatch,path,error)
     end procedure export_geometry_selection
+    module procedure refresh_fixed_grid_mesh
+        call update_fixed_grid_mesh(s%document,id,s%selected_mesh,s%mesh_only,error)
+        if(len(error)>0)return
+        s%mesh_cell=0
+        call sync_project_meshes(s)
+        call select_project_mesh(s,id)
+        call refresh_edit_actions(s)
+        call sync_project_title(s)
+        call s%surface%update()
+        call s%status%showMessage('Updated mesh nodes. Connectivity and sampled quality checks passed.',5000)
+    end procedure refresh_fixed_grid_mesh
 end submodule studio_ui_project

@@ -613,10 +613,17 @@ contains
     subroutine check_fixed_grid_update()
         use studio_mesh, only: studio_mesh_t
         use studio_mesh_operations, only: update_fixed_grid_mesh,stage_fixed_grid_mesh
+        use studio_state, only: studio_t
+        use studio_document, only: move_studio_document
+        use studio_mcp_mesh, only: preview_fixed_grid,fixed_grid_approval
+        use qt, only: QJsonObject
         use studio_single_patch, only: single_patch_controls,read_single_patch_controls,commit_single_patch_controls
         use studio_edit_history, only: document_undo_stamp
         use, intrinsic :: iso_fortran_env, only: int64
         type(studio_document_t) :: project
+        type(studio_t) :: studio
+        type(QJsonObject) :: request,review
+        character(:),allocatable :: summary
         type(studio_mesh_t) :: candidate,original
         type(single_patch_controls) :: controls
         type(mesh_source_t) :: source
@@ -643,6 +650,28 @@ contains
         call check_error()
         if(.not.changed.or.document_mesh_freshness(project,id)/=mesh_geometry_changed)error stop 'Fixed grid did not become stale'
         before=document_undo_stamp(project)
+        call move_studio_document(project,studio%document)
+        request=QJsonObject()
+        review=QJsonObject()
+        call request%insert('id',id)
+        call preview_fixed_grid(studio,request,review,error)
+        call check_error()
+        if(review%intValue('total_cells')/=8.or.review%stringValue('quality_status')/='checked_on_apply')then
+            error stop 'Assistant fixed-grid preview did not describe cells and quality gate'
+        end if
+        call request%insert('preview_revision',review%stringValue('preview_revision'))
+        call fixed_grid_approval(studio,request,summary,error)
+        call check_error()
+        if(index(summary,'keep 8 cells')==0.or.document_undo_stamp(studio%document)/=before)then
+            error stop 'Fixed-grid approval changed the model or lost the outcome'
+        end if
+        studio%document%mesh_generation=studio%document%mesh_generation+1
+        call fixed_grid_approval(studio,request,summary,error)
+        if(index(error,'Run preview_fixed_grid again')==0)error stop 'Mesh preview accepted an intervening change'
+        studio%document%mesh_generation=studio%document%mesh_generation-1
+        call request%delete()
+        call review%delete()
+        call move_studio_document(studio%document,project)
         call stage_fixed_grid_mesh(project,id,candidate,error)
         call check_error()
         if(document_undo_stamp(project)/=before)error stop 'Fixed-grid review changed the project'
@@ -668,12 +697,20 @@ contains
 
     subroutine check_linked_loft_source()
         use forcad, only: nurbs_curve,nurbs_surface
+        use studio_state, only: studio_t
+        use studio_document, only: move_studio_document
+        use studio_mcp_construction, only: construct_existing
+        use studio_presentation_text, only: integer_text
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
         use studio_forcad, only: loft_operation
         use studio_selection, only: selection_patch
         use studio_single_patch, only: single_patch_controls,studio_native_patch,publish_native_patches, &
             read_single_patch_controls,commit_single_patch_controls,copy_single_patch_geometry
         use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,publish_linked_result
         type(studio_document_t) :: project
+        type(studio_t),target :: studio
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: request,review
         type(nurbs_curve) :: curve
         type(studio_native_patch) :: source(1)
         type(single_patch_controls) :: controls
@@ -692,6 +729,20 @@ contains
             deallocate(source(1)%geometry)
             call curve%translate_Xc([0.0_rk,0.0_rk,1.0_rk])
         end do
+        call move_studio_document(project,studio%document)
+        json=QJsonDocument_fromJson('{"op":"loft","kind":"curve","name":"Assistant linked loft","linked":true,"preview":true,'// &
+            '"profiles":['//integer_text(sections(1))//','//integer_text(sections(2))//']}')
+        request=json%object()
+        review=QJsonObject()
+        call construct_existing(studio,request,review,error)
+        call check_error()
+        if(.not.review%boolValue('can_apply').or.index(review%stringValue('summary'),'Linked to')==0)then
+            error stop 'Assistant linked loft did not prepare a shared draft'
+        end if
+        call request%delete()
+        call review%delete()
+        call json%delete()
+        call move_studio_document(studio%document,project)
         call capture_linked_recipe(project%patches,loft_operation, &
             [(selection_target_t(selection_patch,sections(i),kind),i=1,2)],link,error,degree=1)
         call check_error()
