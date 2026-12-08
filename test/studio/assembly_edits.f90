@@ -510,7 +510,7 @@ contains
         before=document_undo_stamp(draft_document)
         initial_target=plan%target
         if(allocated(plan%cells).or..not.plan%conforming)error stop 'Mesh sizing did not start as a joined draft'
-        if(size(plan%revisions)/=10.or.plan%revisions(10)/=int(assembly%joins(1)%continuity,int64))then
+        if(size(plan%revisions)/=11.or.plan%revisions(11)/=int(assembly%joins(1)%continuity,int64))then
             error stop 'Sizing preview did not capture the complete join signature'
         end if
         call review_canvas_mesh_plan(draft_document,plan,error)

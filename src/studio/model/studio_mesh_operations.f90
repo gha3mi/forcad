@@ -151,18 +151,19 @@ contains
         type(mesh_source_t), intent(in) :: source
         integer(int64), allocatable :: revisions(:)
         integer :: i,offset
+        integer,parameter :: join_signature_width=9
 
         revisions=[(single_patch_revision(source%kind,source%members(i),catalog=document%patches),i=1,size(source%members))]
         if(source%assembly_id==0)return
         associate(assembly=>document%multipatches%groups(source%assembly_id)%definition)
             if(.not.allocated(assembly%joins))return
             offset=size(revisions)
-            revisions=[revisions,spread(0_int64,1,8*size(assembly%joins))]
+            revisions=[revisions,spread(0_int64,1,join_signature_width*size(assembly%joins))]
             do i=1,size(assembly%joins)
                 associate(join=>assembly%joins(i))
-                    revisions(offset+1:offset+8)=[int([join%patch_a,join%side_a,join%patch_b,join%side_b],int64), &
+                    revisions(offset+1:offset+join_signature_width)=[int([join%patch_a,join%side_a,join%patch_b,join%side_b],int64), &
                         merge(1_int64,0_int64,[join%reverse,join%swap,join%flip]),int(join%continuity,int64)]
-                    offset=offset+8
+                    offset=offset+join_signature_width
                 end associate
             end do
         end associate

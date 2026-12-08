@@ -97,8 +97,6 @@ contains
         type(selection_target_t),intent(in) :: target
         logical,intent(in) :: brief
         character(:),allocatable :: text,name
-        integer :: freshness
-
         text=''
         if(target%id<1)return
         select case(target%category)
@@ -280,6 +278,7 @@ contains
         type(selection_target_t),intent(in) :: target
         logical,intent(in) :: brief
         character(:),allocatable :: text,cell,name
+        integer :: freshness
 
         cell=studio_mesh_cell_label(s,target)
         name='Mesh '//integer_text(target%id)
