@@ -51,7 +51,7 @@ contains
         if(target%category/=selection_patch.or.target%rank/=3.or.target%feature/=pick_face)return
         if(.not.scene_patch_drawn(s,3,target%id))return
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0.or. &
-            s%box_draw%phase>0.or.allocated(s%bow))then
+            s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan))then
             error='Finish the active preview or tool before pulling a face.'
             return
         end if

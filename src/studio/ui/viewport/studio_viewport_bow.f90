@@ -23,6 +23,7 @@ contains
         error='Finish the active tool or preview before bowing the shared wall.'
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0)return
         if(s%face_pull%group>0.or.s%box_draw%phase>0.or.s%mesh_only.or.s%mesh_pick.or.allocated(s%bow))return
+        if(allocated(s%mesh_plan))return
         call begin_bow_edit(s%document,group,box%edit,error)
         if(len(error)>0)return
         box%stamp=document_undo_stamp(s%document)

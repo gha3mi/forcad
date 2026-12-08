@@ -6,6 +6,7 @@ submodule(studio_ui) studio_ui_project
     use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_current,linked_changed
     use studio_single_patch, only: single_patch_link
     use studio_viewport_bow, only: arm_bow
+    use studio_viewport_mesh_sizing, only: arm_canvas_mesh
     use studio_construction_draft, only: construction_draft
     use studio_mcp_construction, only: display_construction_draft
     use studio_display_refinement, only: finish_display_refinement
@@ -825,6 +826,7 @@ contains
 
     module procedure show_scene_context
         integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4,bow_sample=-5,bow_wall=-6
+        integer,parameter :: size_canvas_mesh=-7
         type(QMenu)::menu,submenu
         type(construction_draft),allocatable :: starter
         type(linked_recipe_t) :: link
@@ -982,6 +984,7 @@ contains
                     call append('Rename patch…',project_rename_command,68)
                     call append('Duplicate patch',project_duplicate_command,11)
                     call append('Generate mesh…',open_mesh_dialog_command,icon_generate_mesh)
+                    call append('Size mesh on canvas',size_canvas_mesh,icon_generate_mesh)
                     call menu%addSeparator()
                     call append('Object color…',color_command,37)
                     targets=scene_visibility_targets(s,target)
@@ -1035,6 +1038,7 @@ contains
                     if(can_remesh)then
                         call menu%addSeparator()
                         call append('Remesh…',open_mesh_dialog_command,icon_generate_mesh,scoped=.true.)
+                        call append('Size mesh on canvas',size_canvas_mesh,icon_generate_mesh)
                     end if
                     call menu%addSeparator()
                     call append('Delete mesh',project_remove_command,icon_delete)
@@ -1071,6 +1075,7 @@ contains
                     if(allocated(s%document%multipatches%groups(group)%native))then
                         call append('Control points and weights…',edit_controls_command,22)
                         call append('Generate mesh…',open_mesh_dialog_command,icon_generate_mesh)
+                    call append('Size mesh on canvas',size_canvas_mesh,icon_generate_mesh)
                     end if
                     call menu%addSeparator()
                     call append('Dissolve multipatch',remove_multipatch_command,36)
@@ -1199,12 +1204,23 @@ contains
             call reveal_scene_selection(s,target)
         case(select_target)
             call apply_workspace_selection(s,target,selection_replace)
+        case(size_canvas_mesh)
+            pull_error='Choose a mesh source first.'
+            select case(target%category)
+            case(selection_patch)
+                call arm_canvas_mesh(s,target%rank,target%id,0,0,pull_error)
+            case(selection_assembly)
+                call arm_canvas_mesh(s,0,0,target%id,0,pull_error)
+            case(selection_mesh)
+                call arm_canvas_mesh(s,0,0,0,target%id,pull_error)
+            end select
+            if(len(pull_error)>0)call s%status%showMessage(pull_error,5000)
         case(bow_wall)
             call arm_bow(s,target%id,pull_error)
             if(len(pull_error)>0)call s%status%showMessage(pull_error,5000)
         case(bow_sample)
             if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0.or. &
-                s%box_draw%phase>0.or.s%face_pull%group>0.or.allocated(s%bow))then
+                s%box_draw%phase>0.or.s%face_pull%group>0.or.allocated(s%bow).or.allocated(s%mesh_plan))then
                 call s%status%showMessage('Finish the active tool or preview before opening the starter.',5000)
                 return
             end if

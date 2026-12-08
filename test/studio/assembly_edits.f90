@@ -60,6 +60,7 @@ program assembly_edits
     if(document_has_changes(document))error stop 'Undo pattern must preserve saved visibility before the first display refresh'
     call check_assistant_assembly_inspection()
     call check_assistant_mesh_preview()
+    call check_canvas_mesh_plan()
     call check_connected_extension()
     call check_shared_partition_volume()
     call check_bow_partition_starter()
@@ -485,6 +486,40 @@ contains
             error stop 'Wrong endpoint patch kind'
         end select
     end subroutine check_linked_endpoint
+
+    subroutine check_canvas_mesh_plan()
+        use studio_canvas_mesh_plan, only: canvas_mesh_plan_t,begin_canvas_mesh_plan,adjust_canvas_mesh_plan, &
+            review_canvas_mesh_plan,canvas_mesh_plan_current,canvas_mesh_min_step
+        use studio_edit_history, only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(studio_document_t) :: draft_document
+        type(canvas_mesh_plan_t) :: plan
+        type(mesh_source_t) :: chosen
+        integer(int64) :: before
+        real(rk) :: initial_target
+
+        call open_project_document(draft_document,path,error)
+        call check_error()
+        chosen=read_document_mesh_source(draft_document,kind,0,first,0)
+        call begin_canvas_mesh_plan(draft_document,chosen,0.25_rk,plan,error)
+        call check_error()
+        before=document_undo_stamp(draft_document)
+        initial_target=plan%target
+        if(allocated(plan%cells).or..not.plan%conforming)error stop 'Mesh sizing did not start as a joined draft'
+        call review_canvas_mesh_plan(draft_document,plan,error)
+        call check_error()
+        if(.not.allocated(plan%cells).or.plan%total<=0_int64)error stop 'Mesh sizing did not estimate cells'
+        if(document_undo_stamp(draft_document)/=before) &
+            error stop 'Sizing preview published a mesh'
+        call adjust_canvas_mesh_plan(plan,canvas_mesh_min_step-100)
+        if(plan%step/=canvas_mesh_min_step.or.plan%target>=initial_target.or.allocated(plan%cells)) &
+            error stop 'Finer sizing did not discard its previous estimate'
+        call rename_single_patch(kind,left,'Changed during sizing',error,draft_document%patches)
+        call check_error()
+        if(canvas_mesh_plan_current(draft_document,plan))error stop 'Mesh sizing stayed current after an edit'
+        call review_canvas_mesh_plan(draft_document,plan,error)
+        if(len(error)==0.or.allocated(plan%cells))error stop 'Stale canvas sizing estimated a mesh'
+    end subroutine check_canvas_mesh_plan
 
     subroutine check_linked_loft_source()
         use forcad, only: nurbs_curve,nurbs_surface

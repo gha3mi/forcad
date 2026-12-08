@@ -15,6 +15,7 @@ module studio_state
     use studio_construction_draft, only: construction_draft
     use studio_interface_preview, only: interface_review
     use studio_mesh, only: studio_mesh_t
+    use studio_canvas_mesh_plan, only: canvas_mesh_plan_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch
     use studio_status_bar, only: studio_status_t
@@ -193,6 +194,7 @@ module studio_state
         type(viewport_face_pull_t) :: face_pull
         type(viewport_box_draw_t) :: box_draw
         type(viewport_bow_t),allocatable :: bow
+        type(canvas_mesh_plan_t),allocatable :: mesh_plan
         type(canvas_gesture_t) :: canvas_gesture
         type(viewport_display_cache) :: display_cache
         integer :: area_selection_tool=area_click
@@ -411,6 +413,7 @@ contains
         s%face_pull=viewport_face_pull_t()
         s%box_draw=viewport_box_draw_t()
         if(allocated(s%bow))deallocate(s%bow)
+        if(allocated(s%mesh_plan))deallocate(s%mesh_plan)
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)

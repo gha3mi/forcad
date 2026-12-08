@@ -7,6 +7,7 @@ module studio_live_viewport
     use studio_viewport_face_pull, only: paint_face_pull
     use studio_viewport_box_draw, only: paint_box_draw
     use studio_viewport_bow, only: paint_bow
+    use studio_viewport_mesh_sizing, only: paint_canvas_mesh
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
     use studio_selection, only: patch_edge_boundaries,selection_control
@@ -217,6 +218,7 @@ contains
             call painter%drawText(bounds(1),0.5_dp*(bounds(2)+bounds(4))-15.0_dp,bounds(3)-bounds(1),30.0_dp, &
                 Qt_AlignCenter,empty_title)
         end if
+        call paint_canvas_mesh(painter,s)
         call painter%restore()
     end subroutine paint_viewport_hud
 

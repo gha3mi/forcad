@@ -21,6 +21,8 @@ module studio_canvas_input
     use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
         start_box_draw, move_box_draw, finish_box_footprint
     use studio_viewport_bow, only: cancel_bow,begin_bow_drag,move_bow_drag,finish_bow_drag,nudge_bow
+    use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,press_canvas_mesh,move_canvas_mesh, &
+        finish_canvas_mesh,nudge_canvas_mesh
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
@@ -36,6 +38,7 @@ module studio_canvas_input
     public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit, register_face_pull_handler, register_box_draw_handler
     public :: control_move_handler, control_selection_handler, selection_handler, transform_handler, viewport_context_handler
     public :: region_selection_handler, change_shared_selection, picking_shared_controls, register_bow_handler
+    public :: register_canvas_mesh_handler
 
     integer, parameter :: volume_orbit=-1, domain_pan=-2, domain_interior=4
     real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp, domain_zoom_step=1.16_dp
@@ -102,6 +105,7 @@ module studio_canvas_input
 
     procedure(face_pull_handler), pointer :: stage_face_pull=>null()
     procedure(box_draw_handler), pointer :: stage_box_draw=>null(), apply_bow_handler=>null()
+    procedure(box_draw_handler), pointer :: confirm_mesh_plan=>null()
     procedure(control_move_handler), pointer :: commit_control_move=>null()
     procedure(control_selection_handler), pointer :: notify_control_selection=>null(), open_selected_control=>null()
     procedure(selection_handler), pointer :: notify_selection=>null()
@@ -127,6 +131,11 @@ contains
         procedure(box_draw_handler) :: handler
         apply_bow_handler=>handler
     end subroutine register_bow_handler
+
+    subroutine register_canvas_mesh_handler(handler)
+        procedure(box_draw_handler) :: handler
+        confirm_mesh_plan=>handler
+    end subroutine register_canvas_mesh_handler
 
     subroutine connect_canvas_input(s,control_move,control_selected,control_open,selection_changed, &
                                 transform_committed,viewport_context,transform_exited,region_selected)
@@ -195,6 +204,13 @@ contains
         if(s%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         call clear_viewport_hover(s)
+        if(allocated(s%mesh_plan))then
+            if(event%button()==Qt_LeftButton)then
+                call press_canvas_mesh(s,event%x(),event%y(),hit)
+                if(hit.and.associated(confirm_mesh_plan))call confirm_mesh_plan(s)
+            end if
+            return
+        end if
         if(allocated(s%bow))then
             if(event%button()==Qt_LeftButton)call begin_bow_drag(s,[event%x(),event%y()])
             return
@@ -257,6 +273,10 @@ contains
         real(dp) :: dx,dy
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(allocated(s%mesh_plan))then
+            call move_canvas_mesh(s,event%x())
+            return
+        end if
         if(allocated(s%bow))then
             if(s%bow%dragging)call move_bow_drag(s,[event%x(),event%y()])
             return
@@ -420,6 +440,10 @@ contains
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(allocated(s%mesh_plan))then
+            if(event%button()==Qt_LeftButton)call finish_canvas_mesh(s,event%x())
+            return
+        end if
         if(allocated(s%bow))then
             if(s%bow%dragging.and.event%button()==Qt_LeftButton)call finish_bow_drag(s,[event%x(),event%y()])
             return
@@ -542,7 +566,7 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(allocated(s%deformation%draft).or.s%box_draw%phase>0.or.allocated(s%bow))return
+        if(allocated(s%deformation%draft).or.s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan))return
         if(event%button()==Qt_RightButton)return
         if(shifted_middle_button(event))then
             call surface_press(event,data)
@@ -634,6 +658,22 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(allocated(s%mesh_plan).and.s%surface%hasFocus())then
+            select case(event%key())
+            case(Qt_Key_Escape)
+                call cancel_canvas_mesh(s)
+            case(Qt_Key_Up)
+                call nudge_canvas_mesh(s,-1)
+            case(Qt_Key_Down)
+                call nudge_canvas_mesh(s,1)
+            case(Qt_Key_Return,Qt_Key_Enter)
+                if(associated(confirm_mesh_plan))call confirm_mesh_plan(s)
+            case default
+                return
+            end select
+            call event%accept()
+            return
+        end if
         if(allocated(s%bow).and.s%surface%hasFocus())then
             select case(event%key())
             case(Qt_Key_Escape)
@@ -918,7 +958,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(s%control_dragging.or.transform_dragging(s).or.s%face_pull%dragging.or.s%box_draw%phase>0)return
-        if(allocated(s%bow))return
+        if(allocated(s%bow).or.allocated(s%mesh_plan))return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         steps=real(event%angleDeltaY(),dp)/120.0_dp
         if(steps==0.0_dp)then

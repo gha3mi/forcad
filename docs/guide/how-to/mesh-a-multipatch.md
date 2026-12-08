@@ -49,3 +49,7 @@ Remeshing updates the same Scene entry and keeps its name and visibility. A sele
 ## Know when a mesh needs to be rebuilt
 
 The Scene tree distinguishes **Geometry changed**, **Interfaces changed**, **Assembly members changed**, and **Source missing**. For changed interfaces, use **Check interfaces** before remeshing. For geometry or membership changes, remake the mesh from the current source. A mesh can be current and still have poor elements: use mesh diagnostics before exporting.
+
+## Size a mesh without leaving the viewport
+
+Right-click a patch, assembly, or existing mesh and choose **Size mesh on canvas**. Drag toward **Finer** or **Coarser** (or use Up/Down). Choose **Estimate cell counts** to review the projected size. **Generate** publishes the result; changing the slider discards the old estimate. **Esc** cancels without changing the model or existing mesh.
