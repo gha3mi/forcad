@@ -120,6 +120,7 @@ contains
         call check_refinement_batches(ut, ti)
         call check_keyboard_face_pull(ut,ti)
         call check_keyboard_box(ut,ti)
+        call check_viewport_latency(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
@@ -310,6 +311,53 @@ contains
             call event%delete()
         end subroutine press
     end subroutine check_keyboard_box
+
+    subroutine check_viewport_latency(ut,ti)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_viewport_latency, only: viewport_latency_t,latency_statistics_t,latency_drag,latency_wheel, &
+            record_latency_input,record_latency_release,record_latency_paint,latency_statistics,stop_latency
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(viewport_latency_t) :: timing
+        type(latency_statistics_t) :: response,settle
+        integer :: i
+        logical :: never_counted_coarse_as_settled
+
+        timing%enabled=.true.
+        timing%rate=1000_int64
+        call record_latency_input(timing,latency_wheel,100_int64)
+        call record_latency_paint(timing,115_int64,.false.,.false.)
+        call record_latency_paint(timing,120_int64,.true.,.false.)
+        call record_latency_input(timing,latency_wheel,130_int64)
+        call record_latency_release(timing,latency_wheel,130_int64)
+        call record_latency_paint(timing,151_int64,.true.,.false.)
+        settle=latency_statistics(timing,.true.)
+        never_counted_coarse_as_settled=settle%count==0
+        call record_latency_paint(timing,180_int64,.true.,.true.)
+        response=latency_statistics(timing,.false.)
+        settle=latency_statistics(timing,.true.)
+        call ut%test(ti)%check(name='Viewport timing distinguishes first paint and normal detail',group='studio_widgets', &
+            res=never_counted_coarse_as_settled.and.response%count==1.and.settle%count==1.and. &
+            abs(response%p50-20.0_c_double)<epsilon(1.0_c_double).and.abs(settle%p95-50.0_c_double)<epsilon(1.0_c_double), &
+            expected=.true.)
+        ti=ti+1
+
+        do i=1,70
+            call record_latency_input(timing,latency_drag,200_int64+100_int64*i)
+            call record_latency_release(timing,latency_drag,202_int64+100_int64*i)
+            call record_latency_paint(timing,210_int64+100_int64*i,.true.,.true.)
+        end do
+        call stop_latency(timing)
+        call record_latency_input(timing,latency_drag,10000_int64)
+        call record_latency_paint(timing,10001_int64,.true.,.true.)
+        response=latency_statistics(timing,.false.)
+        settle=latency_statistics(timing,.true.)
+        call ut%test(ti)%check(name='Viewport timing bounds samples and keeps results after Stop',group='studio_widgets', &
+            res=response%count==64.and.settle%count==64.and. &
+            abs(response%p95-10.0_c_double)<epsilon(1.0_c_double).and.abs(settle%p95-8.0_c_double)<epsilon(1.0_c_double), &
+            expected=.true.)
+        ti=ti+1
+    end subroutine check_viewport_latency
 
     subroutine stage_test_box(s)
         use studio_viewport_box_draw, only: prepare_box_draw_draft

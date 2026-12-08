@@ -4,6 +4,7 @@ module studio_viewport_camera
     use studio_icons, only: line_icon,icon_camera_front,icon_camera_back,icon_camera_left,icon_camera_right, &
         icon_camera_top,icon_camera_bottom
     use studio_status_hints, only: set_status_hint
+    use studio_viewport_latency, only: begin_latency_input,end_latency_input,latency_wheel
     use studio_state, only: studio_t, dp, studio_mesh_count, mesh_layer, mesh_lattice, scene_patch_drawn, scene_mesh_drawn
     use studio_commands, only: quality_fast
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
@@ -552,6 +553,7 @@ contains
 
         select type(s=>data)
         type is(studio_t)
+            call end_latency_input(s%viewport_latency,latency_wheel)
             call settle_camera_frame(s)
         end select
     end subroutine on_zoom_settled
@@ -633,10 +635,11 @@ contains
         end if
     end function camera_drag_active
 
-    subroutine zoom_live_viewport(s,steps,x,y)
+    subroutine zoom_live_viewport(s,steps,x,y,measure)
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: steps
         real(dp),intent(in),optional :: x,y
+        logical,intent(in),optional :: measure
         type(viewport_camera) :: camera
         real(dp) :: limits(2),zoom,log_zoom,anchor(2),center(2),pan(2)
 
@@ -662,6 +665,9 @@ contains
             if(.not.all(ieee_is_finite(pan)))return
             s%pan_x=pan(1)
             s%pan_y=pan(2)
+        end if
+        if(present(measure))then
+            if(measure)call begin_latency_input(s%viewport_latency,latency_wheel)
         end if
         s%zoom=zoom
         if(.not.s%zoom_quality_timer%isNull())call s%zoom_quality_timer%start(zoom_quality_idle_ms)

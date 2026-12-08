@@ -16,6 +16,7 @@ module studio_canvas_input
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
         cancel_transform_drag, transform_dragging, transform_gizmo_hint
     use studio_live_viewport, only: pick_mesh_cell
+    use studio_viewport_latency, only: begin_latency_input,end_latency_input,latency_drag
     use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull, &
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
     use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
@@ -327,9 +328,11 @@ contains
         if(s%canvas_gesture%probe_dragging)then
             call pick_live_viewport(s,event%x(),event%y())
         else if(s%canvas_gesture%pointer_button==Qt_MiddleButton.and..not.s%canvas_gesture%middle_orbit)then
+            call begin_latency_input(s%viewport_latency,latency_drag)
             s%pan_x=s%pan_x+dx; s%pan_y=s%pan_y+dy
         else if(s%canvas_gesture%middle_orbit.or.s%canvas_gesture%pointer_button==Qt_RightButton.or. &
             (s%surface_tool==2.and.s%transform_mode==0.and..not.s%mesh_pick))then
+            call begin_latency_input(s%viewport_latency,latency_drag)
             call orbit_live_viewport(s,dx,dy)
         end if
         s%last_x=event%x()
@@ -471,6 +474,7 @@ contains
             if(finish_area_drag(s,event))return
         end if
         if(camera_drag)then
+            call end_latency_input(s%viewport_latency,latency_drag)
             call settle_camera_frame(s)
             return
         end if
@@ -999,7 +1003,7 @@ contains
         end if
         if(steps==0.0_dp)return
         call clear_viewport_hover(s)
-        call zoom_live_viewport(s,steps,event%x(),event%y())
+        call zoom_live_viewport(s,steps,event%x(),event%y(),measure=.true.)
         call event%accept()
     end subroutine surface_wheel
 

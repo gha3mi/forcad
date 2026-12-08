@@ -23,6 +23,15 @@ cube to its position on a chess piece. This exercise leaves the model intact.
 
 In **3D display → Layers**, choose **Geometry**, **Knot lines**, **Control points**, or **Mesh** independently. Turn off Mesh to see the underlying CAD, or turn off Geometry to inspect the mesh or selected-patch guides without the surface. Hidden layers are not deleted or changed in the Scene tree. Equal-spacing parameter guides are under **Advanced guides** and do not duplicate physical knot lines when Knot lines is on.
 
+## Measure viewport responsiveness
+
+In **3D display → Responsiveness**, select **Start or reset recording**. Orbit,
+pan or zoom, and pause between gestures. **Show measurements** reports the median
+and 95th percentile of the latest 64 samples for each measure: first scene paint
+after input, and return to normal detail after releasing the drag or stopping
+the scroll. These are app paint times; they do not measure display hardware or
+later background refinement. **Stop recording** keeps the results for this session.
+
 ## Inspect a volume patch
 
 1. In **Scene**, find **Geometry → Volumes**. If the branch is collapsed,

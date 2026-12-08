@@ -4,6 +4,7 @@ module studio_state
     use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
     use studio_document_tabs, only: studio_document_tabs_t
     use studio_review_views, only: review_view_t
+    use studio_viewport_latency, only: viewport_latency_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
         viewport_shaded,viewport_wireframe,quality_balanced
@@ -203,6 +204,7 @@ module studio_state
         type(viewport_bow_t),allocatable :: bow
         type(canvas_mesh_plan_t),allocatable :: mesh_plan
         type(canvas_gesture_t) :: canvas_gesture
+        type(viewport_latency_t) :: viewport_latency
         type(viewport_display_cache) :: display_cache
         integer :: area_selection_tool=area_click
         logical :: snap_enabled=.false., control_snapped=.false.

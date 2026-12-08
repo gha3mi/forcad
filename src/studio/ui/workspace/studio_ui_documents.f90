@@ -4,6 +4,7 @@ submodule(studio_ui) studio_ui_documents
     use studio_document, only: move_studio_document,set_document_project_directory
     use studio_document_tabs, only: studio_document_tab_t,studio_document_view_t
     use studio_platform_files, only: resolved_file_path,studio_platform,platform_macos
+    use studio_viewport_latency, only: cancel_latency_input
     use studio_theme, only: studio_active_edge,studio_divider,studio_selected_fill
     use studio_project_merge, only: merge_studio_document
     use studio_assistant, only: stop_assistant_for_document_change
@@ -320,6 +321,7 @@ contains
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
         if(allocated(s%construction))deallocate(s%construction)
         if(allocated(s%interfaces))deallocate(s%interfaces)
+        call cancel_latency_input(s%viewport_latency)
         s%project_tabs%revision=max(s%project_tabs%revision,s%document%document_revision)+1_int64
         s%document%document_revision=s%project_tabs%revision
     end subroutine advance_document_revision

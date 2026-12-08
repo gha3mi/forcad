@@ -4,6 +4,7 @@ module studio_render
     use studio_viewport_deformation, only: paint_lattice
     use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready
     use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
+    use studio_viewport_latency, only: observe_latency_paint
     use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
     use studio_live_plots, only: paint_live_basis
@@ -123,31 +124,36 @@ contains
         type(QPainter), intent(inout) :: painter
         class(*), intent(inout), optional :: data
         real(dp) :: w,h
+        logical :: scene_painted,settled_scene
 
         select type(s=>data)
         type is(studio_t)
             w=real(s%surface%width(),dp)
             h=real(s%surface%height(),dp)
-            call paint_viewport_frame(painter,s,w,h)
+            call paint_viewport_frame(painter,s,w,h,scene_painted,settled_scene)
             call painter%setRenderHint(QPainter_Antialiasing)
             call painter%setRenderHint(QPainter_TextAntialiasing)
             call paint_viewport_hud(painter,s)
             call paint_viewport_selection(painter,s)
             if(allocated(s%deformation%draft))call paint_lattice(painter,s)
             call paint_studio_ai_cursor(painter,s,4)
+            call observe_latency_paint(s%viewport_latency,scene_painted,settled_scene)
         end select
     end subroutine paint_surface
 
-    subroutine paint_viewport_frame(painter,s,w,h)
+    subroutine paint_viewport_frame(painter,s,w,h,scene_painted,settled_scene)
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: w,h
+        logical,intent(out) :: scene_painted,settled_scene
         type(QPainter) :: frame_painter
         real(dp) :: scale
         integer :: pixels(2)
         integer(int64) :: started,finished,rate
         logical :: rebuild
 
+        scene_painted=.false.
+        settled_scene=.false.
         scale=s%surface%devicePixelRatio()
         pixels=nint([w,h]*scale)
         rebuild=s%viewport_frame%isNull().or.s%viewport_frame_scale/=scale
@@ -178,10 +184,14 @@ contains
                 call paint_live_viewport(painter,s,w,h)
                 call s%viewport_frame%delete()
             end if
+            scene_painted=.true.
             call system_clock(finished)
             if(rate>0)s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)
         end if
         if(.not.s%viewport_frame%isNull())call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
+        if(s%viewport_latency%settle_pending)then
+            settled_scene=.not.s%viewport_frame_is_preview.and..not.viewport_navigation_active(s)
+        end if
     end subroutine paint_viewport_frame
 
     subroutine on_viewport_resize(data)

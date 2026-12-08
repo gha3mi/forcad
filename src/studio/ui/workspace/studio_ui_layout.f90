@@ -16,6 +16,8 @@ submodule(studio_ui) studio_ui_layout
         QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
     use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint,connect_viewport_knot_cache
     use studio_viewport_camera, only: sync_viewport_orientation
+    use studio_viewport_latency, only: start_latency,stop_latency,cancel_latency_input,latency_statistics, &
+        latency_statistics_t
     use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab, &
         geometry_layer_command,control_points_layer_command,mesh_visual_layer_command
     use studio_icons, only: icon_scene_filter,viewport_style_icons,icon_box_selection,icon_lasso_selection,icon_fullscreen
@@ -954,7 +956,7 @@ contains
         type(QHBoxLayout),intent(inout)::row
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target::s
-        type(QMenu)::menu,advanced,review
+        type(QMenu)::menu,advanced,review,responsiveness
         type(QActionGroup) :: styles
         integer::i
 
@@ -992,6 +994,10 @@ contains
         call saved_views_action(review,'Restore saved view…',restore_review_view_clicked,s)
         call saved_views_action(review,'Back to previous view',back_review_view_clicked,s)
         call saved_views_action(review,'Delete saved view…',delete_review_view_clicked,s)
+        responsiveness=menu%addMenu('Responsiveness')
+        call saved_views_action(responsiveness,'Start or reset recording',start_viewport_latency,s)
+        call saved_views_action(responsiveness,'Show measurements…',show_viewport_latency,s)
+        call saved_views_action(responsiveness,'Stop recording',stop_viewport_latency,s)
         advanced=menu%addMenu('Advanced guides')
         do i=1,size(s%viewport_layers)
             call advanced%addAction(s%viewport_layers(i))
@@ -1010,6 +1016,67 @@ contains
         call action%triggered%connect(handler,s%callback)
         call menu%addAction(action)
     end subroutine saved_views_action
+
+    subroutine start_viewport_latency(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call start_latency(s%viewport_latency)
+        if(s%viewport_latency%enabled)then
+            call s%status%showMessage('Recording canvas orbit, pan and wheel zoom timings.',5000)
+        else
+            call s%status%showMessage('A monotonic timer is not available.',4500,warning=.true.)
+        end if
+    end subroutine start_viewport_latency
+
+    subroutine stop_viewport_latency(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call stop_latency(s%viewport_latency)
+        call s%status%showMessage('Recording stopped. Measurements are available in 3D display.',4000)
+    end subroutine stop_viewport_latency
+
+    subroutine show_viewport_latency(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(latency_statistics_t) :: response,settle
+        character(:),allocatable :: message
+        integer :: accepted
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        response=latency_statistics(s%viewport_latency,.false.)
+        settle=latency_statistics(s%viewport_latency,.true.)
+        if(response%count==0.and.settle%count==0)then
+            message='Start recording, then orbit, pan or scroll the canvas. Let it settle between gestures.'
+        else
+            message=latency_line('First scene paint',response)//new_line('a')// &
+                latency_line('Normal view after release or last scroll',settle)//new_line('a')//new_line('a')// &
+                'These are application paint times, not monitor latency. Background refinement may continue.'
+        end if
+        call cancel_latency_input(s%viewport_latency)
+        accepted=QMessageBox_information('Viewport responsiveness',message,parent=s%window)
+        if(accepted==0)return
+    end subroutine show_viewport_latency
+
+    function latency_line(title,stats) result(line)
+        character(*),intent(in) :: title
+        type(latency_statistics_t),intent(in) :: stats
+        character(:),allocatable :: line
+        character(96) :: numbers
+
+        if(stats%count==0)then
+            line=title//': no samples'
+        else
+            write(numbers,'(i0,a,f0.1,a,f0.1,a)')stats%count,' samples; median ',stats%p50,' ms, 95th ',stats%p95,' ms'
+            line=title//': '//trim(numbers)
+        end if
+    end function latency_line
 
     function review_project_key(s) result(path)
         type(studio_t),intent(in) :: s
