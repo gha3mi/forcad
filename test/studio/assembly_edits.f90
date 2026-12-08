@@ -441,19 +441,19 @@ contains
     end subroutine
 
     subroutine check_face_pull_transaction()
-        use qt,only: QJsonObject
         use studio_state,only: studio_t,viewport_face_pull_t,dp
         use studio_viewport_face_pull,only: prepare_face_pull_draft,cancel_face_pull
         use studio_selection,only: selection_patch,pick_face
         use studio_construction_draft,only: construction_draft
-        use studio_mcp_construction,only: display_construction_draft,build_model
+        use studio_mcp_construction,only: display_construction_draft
+        use studio_construction_transaction,only: publish_construction_draft
         use studio_edit_history,only: document_undo_stamp
         use,intrinsic :: iso_fortran_env,only: int64
         type(studio_t),target :: state
         type(viewport_face_pull_t) :: pull
         type(construction_draft),allocatable :: draft
         type(document_undo_result_t) :: reverted
-        type(QJsonObject) :: args,result
+        integer :: group,kind,id
         integer(int64) :: before
 
         call open_project_document(state%document,path,error)
@@ -480,13 +480,10 @@ contains
         if(document_undo_stamp(state%document)/=before)error stop 'Preparing a pull committed an edit'
 
         call display_construction_draft(state,draft)
-        args=QJsonObject()
-        result=QJsonObject()
-        call args%insert('preview_revision',state%construction%ticket)
-        call build_model(state,args,result,error)
+        call publish_construction_draft(state%document,state%construction,group,kind,id,error)
         call check_error()
-        call args%delete()
-        call result%delete()
+        if(group/=first.or.kind/=3.or.id<1)error stop 'Apply returned the wrong extension identity'
+        deallocate(state%construction)
         if(size(state%document%multipatches%groups(first)%definition%members)/=3)error stop 'Apply did not extend the assembly'
         call undo_document_edit(state%document,reverted)
         if(.not.reverted%changed)error stop 'Apply did not register Undo'

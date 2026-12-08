@@ -20,7 +20,8 @@ module studio_mcp_construction
         curved_volume_max_levels, curved_volume_sectors
     use studio_forcad, only: native_patch_kind,primitive_actions
     use studio_multipatch, only: multipatch_join
-    use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face,publish_assembly_extension
+    use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
+    use studio_construction_transaction, only: publish_construction_draft
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -279,34 +280,15 @@ contains
         integer :: group,kind,id,i,before(3)
         error='The construction preview changed. Preview the intended design again before Apply.'
         if(.not.only_fields(args,'|preview_revision|').or..not.allocated(s%construction))return
-        associate(d=>s%construction)
-            if(args%stringValue('preview_revision')/=d%ticket.or.d%stamp/=document_undo_stamp(s%document))return
-            error=d%summary
-            if(.not.d%ready)return
-            group=0
-            before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
-            if(d%extension_group>0)then
-                group=d%extension_group
-                call publish_assembly_extension(s%document%multipatches,group,d%patches,d%names,d%extension_join,id,error, &
-                    s%document%patches,s%document%meshes)
-                if(len(error)>0)return
-                kind=3
-                item=assembly_identity(s,group)
-                call result%insert('assembly',item)
-                call item%delete()
-            else if(len(d%assembly)>0)then
-                call publish_constructed_assembly(s%document%multipatches,d%assembly,d%patches,d%names,d%joins,group,error,catalog=s%document%patches)
-                if(len(error)>0)return
-                kind=d%kind
-                id=0
-                item=assembly_identity(s,group)
-                call result%insert('assembly',item)
-                call item%delete()
-            else
-                call publish_native_patches(d%patches,d%names,kind,id,error,operation='construction',catalog=s%document%patches)
-                if(len(error)>0)return
-            end if
-        end associate
+        if(args%stringValue('preview_revision')/=s%construction%ticket)return
+        before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
+        call publish_construction_draft(s%document,s%construction,group,kind,id,error)
+        if(len(error)>0)return
+        if(group>0)then
+            item=assembly_identity(s,group)
+            call result%insert('assembly',item)
+            call item%delete()
+        end if
         call discard_draft(s)
         call on_assistant_model_created(s,group,kind,id,0)
         list=QJsonArray()

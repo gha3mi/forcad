@@ -1,0 +1,41 @@
+! Publish a reviewed construction without requiring a viewport or Assistant session.
+module studio_construction_transaction
+    use studio_document, only: studio_document_t
+    use studio_edit_history, only: document_undo_stamp
+    use studio_construction_draft, only: construction_draft
+    use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension
+    use studio_single_patch, only: publish_native_patches
+    implicit none(type, external)
+    private
+    public :: publish_construction_draft
+
+contains
+
+    subroutine publish_construction_draft(document,draft,group,kind,id,error)
+        type(studio_document_t),intent(inout) :: document
+        type(construction_draft),intent(in) :: draft
+        integer,intent(out) :: group,kind,id
+        character(:),allocatable,intent(out) :: error
+
+        group=0
+        kind=0
+        id=0
+        error='The construction preview changed. Preview the intended design again before Apply.'
+        if(draft%stamp/=document_undo_stamp(document))return
+        error=draft%summary
+        if(.not.draft%ready)return
+        if(draft%extension_group>0)then
+            group=draft%extension_group
+            call publish_assembly_extension(document%multipatches,group,draft%patches,draft%names,draft%extension_join, &
+                id,error,document%patches,document%meshes)
+            if(len(error)==0)kind=3
+        else if(len(draft%assembly)>0)then
+            call publish_constructed_assembly(document%multipatches,draft%assembly,draft%patches,draft%names,draft%joins, &
+                group,error,catalog=document%patches)
+            if(len(error)==0)kind=draft%kind
+        else
+            call publish_native_patches(draft%patches,draft%names,kind,id,error,operation='construction',catalog=document%patches)
+        end if
+    end subroutine publish_construction_draft
+
+end module studio_construction_transaction
