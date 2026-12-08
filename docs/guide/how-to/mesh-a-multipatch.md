@@ -53,3 +53,5 @@ The Scene tree distinguishes **Geometry changed**, **Interfaces changed**, **Ass
 ## Size a mesh without leaving the viewport
 
 Right-click a patch, assembly, or existing mesh and choose **Size mesh on canvas**. Drag toward **Finer** or **Coarser** (or use Up/Down). Choose **Estimate cell counts** to review the projected size. **Generate** publishes the result; changing the slider discards the old estimate. **Esc** cancels without changing the model or existing mesh.
+
+When resizing an existing volume assembly mesh, press **L** to keep the cell counts along joined faces while estimating new counts away from those faces. If the stored counts no longer match across a join, Studio blocks that estimate and explains the conflict. Press **L** again to unlock the counts and let Studio synchronize the current interfaces.

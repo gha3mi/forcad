@@ -490,12 +490,13 @@ contains
 
     subroutine check_canvas_mesh_plan()
         use studio_canvas_mesh_plan, only: canvas_mesh_plan_t,begin_canvas_mesh_plan,adjust_canvas_mesh_plan, &
-            review_canvas_mesh_plan,canvas_mesh_plan_current,canvas_mesh_min_step
+            review_canvas_mesh_plan,canvas_mesh_plan_current,canvas_mesh_min_step,lock_canvas_mesh_interfaces
         use studio_edit_history, only: document_undo_stamp
         use, intrinsic :: iso_fortran_env, only: int64
         type(studio_document_t) :: draft_document
         type(canvas_mesh_plan_t) :: plan
         type(mesh_source_t) :: chosen
+        type(mesh_publication_t) :: published
         integer(int64) :: before
         real(rk) :: initial_target
 
@@ -522,6 +523,23 @@ contains
         if(canvas_mesh_plan_current(draft_document,plan))error stop 'Mesh sizing stayed current after an edit'
         call review_canvas_mesh_plan(draft_document,plan,error)
         if(len(error)==0.or.allocated(plan%cells))error stop 'Stale canvas sizing estimated a mesh'
+
+        chosen=read_document_mesh_source(draft_document,kind,0,first,0)
+        call generate_document_mesh(draft_document,chosen,[2,2,2],.true.,0,.false.,published,error)
+        call check_error()
+        chosen=read_document_mesh_source(draft_document,0,0,0,published%id)
+        call begin_canvas_mesh_plan(draft_document,chosen,0.125_rk,plan,error)
+        call check_error()
+        call lock_canvas_mesh_interfaces(plan)
+        call review_canvas_mesh_plan(draft_document,plan,error)
+        call check_error()
+        if(.not.plan%locked.or..not.allocated(plan%cells))error stop 'Mesh interface lock was not previewed'
+        if(any(plan%cells(2:3,:)/=2))error stop 'Mesh interface lock changed a neighboring tangent count'
+        draft_document%meshes(published%id)%parts(2)%samples(2)=4
+        call lock_canvas_mesh_interfaces(plan)
+        call lock_canvas_mesh_interfaces(plan)
+        call review_canvas_mesh_plan(draft_document,plan,error)
+        if(index(error,'Locked interface conflict')==0.or.allocated(plan%cells))error stop 'Incompatible lock was not blocked'
     end subroutine check_canvas_mesh_plan
 
     subroutine check_fixed_grid_update()

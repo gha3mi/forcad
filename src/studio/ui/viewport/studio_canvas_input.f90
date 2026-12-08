@@ -22,14 +22,14 @@ module studio_canvas_input
         start_box_draw, move_box_draw, finish_box_footprint
     use studio_viewport_bow, only: cancel_bow,begin_bow_drag,move_bow_drag,finish_bow_drag,nudge_bow
     use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,press_canvas_mesh,move_canvas_mesh, &
-        finish_canvas_mesh,nudge_canvas_mesh
+        finish_canvas_mesh,nudge_canvas_mesh,toggle_canvas_mesh_lock
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
     use studio_viewport_deformation, only: press_lattice,drag_lattice,close_deformation_controls
     use qt, only: QMouseEvent, QKeyEvent, QWheelEvent, QTimer, QPoint, Qt_LeftButton, Qt_MiddleButton, Qt_RightButton, &
         Qt_NoButton, Qt_ShiftModifier, Qt_ControlModifier, Qt_AltModifier, Qt_MetaModifier, &
-        Qt_Key_Escape, Qt_Key_Return, Qt_Key_Enter, Qt_Key_Up, Qt_Key_Down, Qt_Key_Backspace, &
+        Qt_Key_Escape, Qt_Key_Return, Qt_Key_Enter, Qt_Key_Up, Qt_Key_Down, Qt_Key_Backspace, Qt_Key_L, &
         Qt_StrongFocus, Qt_ClosedHandCursor, Qt_CrossCursor
     implicit none(type, external)
     private
@@ -666,6 +666,8 @@ contains
                 call nudge_canvas_mesh(s,-1)
             case(Qt_Key_Down)
                 call nudge_canvas_mesh(s,1)
+            case(Qt_Key_L)
+                call toggle_canvas_mesh_lock(s)
             case(Qt_Key_Return,Qt_Key_Enter)
                 if(associated(confirm_mesh_plan))call confirm_mesh_plan(s)
             case default

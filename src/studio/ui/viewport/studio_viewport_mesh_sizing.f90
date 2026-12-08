@@ -2,7 +2,7 @@ module studio_viewport_mesh_sizing
     use qt, only: QColor,QPainter,QPen
     use studio_state, only: studio_t,dp,scene_patch_drawn
     use studio_canvas_mesh_plan, only: begin_canvas_mesh_plan,adjust_canvas_mesh_plan,canvas_mesh_plan_current, &
-        canvas_mesh_min_step,canvas_mesh_max_step
+        canvas_mesh_min_step,canvas_mesh_max_step,lock_canvas_mesh_interfaces
     use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source
     use studio_viewport_camera, only: workspace_view_bounds
     use studio_viewport_primitives, only: draw_dot
@@ -11,7 +11,7 @@ module studio_viewport_mesh_sizing
     implicit none(type,external)
     private
     public :: arm_canvas_mesh,cancel_canvas_mesh,press_canvas_mesh,move_canvas_mesh,finish_canvas_mesh,nudge_canvas_mesh
-    public :: paint_canvas_mesh,canvas_mesh_feedback
+    public :: paint_canvas_mesh,canvas_mesh_feedback,toggle_canvas_mesh_lock
     real(dp),parameter :: panel_width=302.0_dp,panel_height=123.0_dp
 contains
 
@@ -89,6 +89,13 @@ contains
         else
             feedback=size_caption(s)//' · Drag the slider or use Up/Down; Enter estimates'
         end if
+        if(s%mesh_plan%can_lock)then
+            if(s%mesh_plan%locked)then
+                feedback=feedback//' · Interfaces locked (L to unlock)'
+            else
+                feedback=feedback//' · L locks existing interface counts'
+            end if
+        end if
         call s%status%setActivity(feedback)
         call s%surface%update()
     end subroutine canvas_mesh_feedback
@@ -139,6 +146,13 @@ contains
         call canvas_mesh_feedback(s)
     end subroutine nudge_canvas_mesh
 
+    subroutine toggle_canvas_mesh_lock(s)
+        type(studio_t),intent(inout) :: s
+        if(.not.allocated(s%mesh_plan))return
+        call lock_canvas_mesh_interfaces(s%mesh_plan)
+        call canvas_mesh_feedback(s)
+    end subroutine toggle_canvas_mesh_lock
+
     subroutine paint_canvas_mesh(painter,s)
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
@@ -155,7 +169,10 @@ contains
         call painter%setBrush(QColor('#142833'))
         call painter%drawRoundedRect(x,y,panel_width,panel_height,7.0_dp,7.0_dp)
         call painter%setPen(QPen(QColor('#e5fbf8')))
-        call painter%drawText(x+12.0_dp,y+20.0_dp,'Mesh size   ·   Esc cancels')
+        caption='Mesh size   ·   Esc cancels'
+        if(s%mesh_plan%can_lock)caption='Mesh size   ·   L locks seams   ·   Esc cancels'
+        if(s%mesh_plan%locked)caption='Mesh size   ·   Seams locked   ·   L unlocks'
+        call painter%drawText(x+12.0_dp,y+20.0_dp,caption)
         call painter%drawText(x+12.0_dp,y+39.0_dp,size_caption(s))
         call painter%drawText(x+18.0_dp,y+57.0_dp,'Finer')
         call painter%drawText(x+panel_width-60.0_dp,y+57.0_dp,'Coarser')
