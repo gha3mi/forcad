@@ -398,8 +398,9 @@ contains
         controls%points(1,2)=2.0_rk
         call commit_single_patch_controls(kind,controls,changed,error,patch_id=other,catalog=project%patches)
         call check_error()
-        if(.not.changed.or.linked_recipe_status(project%patches,recipe)/=linked_current) &
+        if(.not.changed.or.linked_recipe_status(project%patches,recipe)/=linked_current)then
             error stop 'Unrelated source invalidated link'
+        end if
         before=document_undo_stamp(project)
 
         call read_single_patch_controls(kind,controls,id,project%patches)
@@ -431,8 +432,9 @@ contains
         call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
         if(len(error)==0.or.allocated(result%geometry))error stop 'Ambiguous link rebuilt without asking'
         call undo_document_edit(project,reverted)
-        if(.not.reverted%changed.or.linked_recipe_status(project%patches,recipe)/=linked_changed) &
+        if(.not.reverted%changed.or.linked_recipe_status(project%patches,recipe)/=linked_changed)then
             error stop 'Undo did not restore the linked source lineage'
+        end if
         call undo_document_edit(project,reverted)
         if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Linked rebuild needed more than one Undo'
         call single_patch_link(project%patches,2,output,attached)
@@ -508,16 +510,19 @@ contains
         before=document_undo_stamp(draft_document)
         initial_target=plan%target
         if(allocated(plan%cells).or..not.plan%conforming)error stop 'Mesh sizing did not start as a joined draft'
-        if(size(plan%revisions)/=10.or.plan%revisions(10)/=int(assembly%joins(1)%continuity,int64)) &
+        if(size(plan%revisions)/=10.or.plan%revisions(10)/=int(assembly%joins(1)%continuity,int64))then
             error stop 'Sizing preview did not capture the complete join signature'
+        end if
         call review_canvas_mesh_plan(draft_document,plan,error)
         call check_error()
         if(.not.allocated(plan%cells).or.plan%total<=0_int64)error stop 'Mesh sizing did not estimate cells'
-        if(document_undo_stamp(draft_document)/=before) &
+        if(document_undo_stamp(draft_document)/=before)then
             error stop 'Sizing preview published a mesh'
+        end if
         call adjust_canvas_mesh_plan(plan,canvas_mesh_min_step-100)
-        if(plan%step/=canvas_mesh_min_step.or.plan%target>=initial_target.or.allocated(plan%cells)) &
+        if(plan%step/=canvas_mesh_min_step.or.plan%target>=initial_target.or.allocated(plan%cells))then
             error stop 'Finer sizing did not discard its previous estimate'
+        end if
         call rename_single_patch(kind,left,'Changed during sizing',error,draft_document%patches)
         call check_error()
         if(canvas_mesh_plan_current(draft_document,plan))error stop 'Mesh sizing stayed current after an edit'
@@ -1365,8 +1370,9 @@ contains
         if(stamp/=document_undo_stamp(document).or..not.document_mesh_valid(document,1))error stop 'Preview changed document'
         call apply_deformation_edit(document,edit,changed,error)
         call check_error()
-        if(.not.changed.or.document_mesh_freshness(document,1)/=mesh_geometry_changed) &
+        if(.not.changed.or.document_mesh_freshness(document,1)/=mesh_geometry_changed)then
             error stop 'Lattice must invalidate the old mesh as changed geometry'
+        end if
         do i=1,2
             call read_single_patch_controls(kind,controls,edit%ids(i),document%patches)
             last=edit%members(i)%last

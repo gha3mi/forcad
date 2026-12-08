@@ -312,8 +312,9 @@ contains
         end if
         if(.not.allocated(s%construction).and..not.s%construction_bar%isNull())call s%construction_bar%hide()
         if(.not.s%dragging.and.s%box_draw%phase==0.and.s%face_pull%group==0.and..not.allocated(s%bow).and. &
-            .not.allocated(s%mesh_plan)) &
+            .not.allocated(s%mesh_plan))then
             call s%status%setActivity('')
+        end if
         if(s%home_active)then
             call s%status%setContext('','','Start a project or open a sample')
             return

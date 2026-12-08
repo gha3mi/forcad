@@ -98,6 +98,7 @@ module studio_canvas_input
         end subroutine face_pull_handler
         subroutine box_draw_handler(s)
             import studio_t
+            implicit none(type, external)
             type(studio_t), intent(inout), target :: s
         end subroutine box_draw_handler
 
@@ -449,8 +450,9 @@ contains
             return
         end if
         if(s%box_draw%phase>0)then
-            if(s%box_draw%phase==box_footprint.and.event%button()==Qt_LeftButton) &
+            if(s%box_draw%phase==box_footprint.and.event%button()==Qt_LeftButton)then
                 call finish_box_footprint(s,[event%x(),event%y()])
+            end if
             return
         end if
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
@@ -702,6 +704,8 @@ contains
                     call stage_box_draw(s)
                     call event%accept()
                 end if
+            case default
+                return
             end select
             return
         end if

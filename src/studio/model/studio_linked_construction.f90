@@ -104,6 +104,8 @@ contains
         case(linked_replaced)
             error='A linked profile was replaced or split. Relink it explicitly.'
             return
+        case default
+            continue
         end select
         if(recipe%operation==extrude_operation)then
             call publish_selected_construction(recipe%operation,recipe%profiles%target,name,kind,error, &

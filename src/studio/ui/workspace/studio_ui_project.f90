@@ -1039,8 +1039,9 @@ contains
                     end if
                     if(can_remesh)then
                         call menu%addSeparator()
-                        if(freshness==mesh_geometry_changed.and.s%document%meshes(id)%kind==3) &
+                        if(freshness==mesh_geometry_changed.and.s%document%meshes(id)%kind==3)then
                             call append('Update nodes, keep grid',keep_mesh_grid,icon_generate_mesh)
+                        end if
                         call append('Remesh…',open_mesh_dialog_command,icon_generate_mesh,scoped=.true.)
                         call append('Size mesh on canvas',size_canvas_mesh,icon_generate_mesh)
                     end if
@@ -1074,12 +1075,13 @@ contains
                     call menu%addSeparator()
                     call append('Edit multipatch…',edit_multipatch_command,88)
                     call append('Check interfaces',validate_multipatch_command,89)
-                    if(s%document%multipatches%groups(group)%definition%name=='Bow partition') &
+                    if(s%document%multipatches%groups(group)%definition%name=='Bow partition')then
                         call append('Bow shared wall',bow_wall,77)
+                    end if
                     if(allocated(s%document%multipatches%groups(group)%native))then
                         call append('Control points and weights…',edit_controls_command,22)
                         call append('Generate mesh…',open_mesh_dialog_command,icon_generate_mesh)
-                    call append('Size mesh on canvas',size_canvas_mesh,icon_generate_mesh)
+                        call append('Size mesh on canvas',size_canvas_mesh,icon_generate_mesh)
                     end if
                     call menu%addSeparator()
                     call append('Dissolve multipatch',remove_multipatch_command,36)
@@ -1230,6 +1232,8 @@ contains
                 call arm_canvas_mesh(s,0,0,target%id,0,pull_error)
             case(selection_mesh)
                 call arm_canvas_mesh(s,0,0,0,target%id,pull_error)
+            case default
+                continue
             end select
             if(len(pull_error)>0)call s%status%showMessage(pull_error,5000)
         case(bow_wall)
