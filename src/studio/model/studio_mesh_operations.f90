@@ -157,7 +157,7 @@ contains
             do i=1,size(assembly%joins)
                 associate(join=>assembly%joins(i))
                     revisions(offset+1:offset+8)=[int([join%patch_a,join%side_a,join%patch_b,join%side_b],int64), &
-                        merge(1_int64,0_int64,[join%reverse,join%swap,join%flip])]
+                        merge(1_int64,0_int64,[join%reverse,join%swap,join%flip]),int(join%continuity,int64)]
                     offset=offset+8
                 end associate
             end do
