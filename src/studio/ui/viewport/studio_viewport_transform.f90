@@ -5,7 +5,8 @@ module studio_viewport_transform
     use studio_state, only: studio_t, dp, viewport_transform_t, world_axes=>viewport_world_axes, scene_patch_drawn
     use studio_multipatch_collection, only: count_multipatches
     use studio_single_patch, only: single_patch_revision
-    use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, workspace_view_hit
+    use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, workspace_view_hit, &
+        viewport_axis_drag, viewport_axis_min_projection
     use studio_viewport_primitives, only: draw_dot
     use studio_viewport_scene, only: active_patch_visible
     implicit none(type, external)
@@ -121,7 +122,7 @@ contains
             valid=.true.
         else
             length=norm2(axes(:,axis))
-            if(length<0.18_dp)return
+            if(length<viewport_axis_min_projection)return
             point=center+gizmo_length*fraction*axes(:,axis)/length
             valid=.true.
         end if
@@ -270,9 +271,9 @@ contains
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: x,y
         logical,intent(in) :: temporary_snap
-        real(dp) :: displacement(2),projected(2),length,amount,angle,angles(3)
+        real(dp) :: displacement(2),projected(2),amount,angle,angles(3)
         integer :: axis,i
-        logical :: snap
+        logical :: snap,valid_axis
 
         if(.not.transform_drag_matches(s))return
         if(.not.all(ieee_is_finite([x,y])))return
@@ -302,8 +303,8 @@ contains
                 amount=norm2(s%transform_drag%offset)
             else
                 projected=s%transform_drag%plane(:,1)
-                length=sum(projected**2)*s%transform_drag%plane(1,2)
-                amount=dot_product(displacement,projected)/length
+                call viewport_axis_drag(displacement,projected,s%transform_drag%plane(1,2),amount,valid_axis)
+                if(.not.valid_axis)return
                 if(snap)amount=anint(amount/0.1_dp)*0.1_dp
                 s%transform_drag%offset(axis)=amount
             end if

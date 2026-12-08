@@ -3,6 +3,7 @@ module forcad_test_studio_sampling
     use, intrinsic :: iso_c_binding, only: dp => c_double
     use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
     use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts
+    use studio_viewport_camera, only: viewport_axis_drag
     implicit none
     private
     public :: run_studio_sampling_tests
@@ -16,6 +17,8 @@ contains
         integer, parameter :: n = 17
         real(dp) :: points(3, n), error(3), u, saddle(3, 4)
         integer :: i, base(3), near(3), far(3), levels(3,4)
+        real(dp) :: distance
+        logical :: valid
 
         base = [n, 1, 1]
         do i = 1, n
@@ -74,6 +77,19 @@ contains
         near = display_sample_counts(base, 2, error, 400.0_dp)
         call ut%test(ti)%check(name="A twisted quad refines both surface directions", group="studio_sampling", &
             res=all(near(:2) > 2) .and. near(3) == 1, expected=.true.)
+        ti = ti + 1
+
+        call viewport_axis_drag([20.0_dp, 15.0_dp], [0.5_dp, 0.0_dp], 40.0_dp, distance, valid)
+        call ut%test(ti)%check(name="An oblique drag ignores motion across the axis", group="studio_sampling", &
+            res=valid.and.abs(distance-1.0_dp)<1.0e-12_dp, expected=.true.)
+        ti = ti + 1
+        call viewport_axis_drag([-20.0_dp, 0.0_dp], [0.5_dp, 0.0_dp], 80.0_dp, distance, valid)
+        call ut%test(ti)%check(name="Axis drag preserves sign and accounts for zoom", group="studio_sampling", &
+            res=valid.and.abs(distance+0.5_dp)<1.0e-12_dp, expected=.true.)
+        ti = ti + 1
+        call viewport_axis_drag([20.0_dp, 0.0_dp], [0.01_dp, 0.0_dp], 40.0_dp, distance, valid)
+        call ut%test(ti)%check(name="Axis drag declines a nearly end-on axis", group="studio_sampling", &
+            res=.not.valid, expected=.true.)
         ti = ti + 1
     end subroutine run_studio_sampling_tests
 

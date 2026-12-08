@@ -17,13 +17,14 @@ module studio_viewport_camera
     public :: mesh_drawable, mesh_volume_limits, fit_workspace_selection, fit_mesh_selection, fit_around_panels, fit_framed_scene_in_clear_area
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
-    public :: fit_viewport_bounds
+    public :: fit_viewport_bounds, viewport_axis_drag, viewport_axis_min_projection
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
     public :: viewport_thread_count
     public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
 
+    real(dp), parameter :: viewport_axis_min_projection=0.18_dp
     real(dp), parameter :: live_yaw_offset=scene_yaw, live_pitch_offset=scene_pitch
     real(dp), parameter :: scene_top=80.0_dp, scene_bottom=38.0_dp, scene_margin=12.0_dp
     real(dp), parameter :: pi=acos(-1.0_dp), orbit_rate=0.006_dp, zoom_step=1.16_dp
@@ -708,6 +709,24 @@ contains
         projected=rotate_for_view(camera,xyz-camera%center)
         projected(:2)=camera%screen+camera%scale*projected(:2)
     end function project_vertex
+
+    ! Convert pointer motion to a signed model-space distance along a projected unit axis.
+    pure subroutine viewport_axis_drag(displacement,projected_axis,scale,distance,valid)
+        real(dp), intent(in) :: displacement(2),projected_axis(2),scale
+        real(dp), intent(out) :: distance
+        logical, intent(out) :: valid
+        real(dp) :: length_squared
+
+        valid=.false.
+        distance=0.0_dp
+        if(.not.all(ieee_is_finite([displacement,projected_axis,scale])))return
+        if(scale<=0.0_dp)return
+        length_squared=sum(projected_axis**2)
+        if(length_squared<viewport_axis_min_projection**2)return
+        distance=(dot_product(displacement,projected_axis)/length_squared)/scale
+        valid=ieee_is_finite(distance)
+        if(.not.valid)distance=0.0_dp
+    end subroutine viewport_axis_drag
 
     pure logical function viewport_box_visible(camera,controls,clip) result(visible)
         type(viewport_camera),intent(in) :: camera
