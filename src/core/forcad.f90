@@ -77,6 +77,7 @@ module forcad
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
     use forcad_utils, only: axis_rotation,plane_reflection
     use forcad_utils, only: ndgrid, hexahedron_Xc, rotation, solve
+    use forcad_utils, only: check_hex_grid_quality,hex_grid_ok,hex_grid_invalid,hex_grid_low_quality
 
     implicit none
 
@@ -86,5 +87,6 @@ module forcad
     public opposite_side, multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     public axis_rotation,plane_reflection
     public ndgrid, hexahedron_Xc, rotation, solve
+    public check_hex_grid_quality,hex_grid_ok,hex_grid_invalid,hex_grid_low_quality
 
 end module forcad

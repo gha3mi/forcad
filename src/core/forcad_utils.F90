@@ -127,6 +127,9 @@ module forcad_utils
     public :: ndgrid, hexahedron_Xc, rotation, solve
     public :: axis_rotation,plane_reflection
     public :: mesh_cell_quality, bernstein_span
+    public :: check_hex_grid_quality,hex_grid_ok,hex_grid_invalid,hex_grid_low_quality
+
+    integer,parameter :: hex_grid_ok=0,hex_grid_invalid=1,hex_grid_low_quality=2
     public :: geometry_jet, map_analysis_point, gradient_sensitivity, jacobian_log_sensitivity
     public :: axis_transfer, nested_edge_transfer, tensor_transfer
     public :: tensor_ansatz, tensor_ansatz_element, curve_frame, tensor_basis_jet, tensor_measure
@@ -3530,6 +3533,38 @@ contains
         factors(:2*n+1)=[weight,scales(:n),(r(d,d),d=1,n)]
         measure=scaled_measure(product(fraction(factors(:2*n+1))),power+sum(exponent(factors(:2*n+1))))
     end function
+
+    !> Check a linear structured hex grid at its cell corners and centres.
+    !! Input uses physical coordinate rows and one-based cell rows in tensor
+    !! order (U varies fastest). The test does not certify the interior.
+    !! A malformed grid or threshold outside [0,1] returns hex_grid_invalid.
+    !! For hex_grid_low_quality, bad_cell is the first failing cell (one-based).
+    pure subroutine check_hex_grid_quality(nodes,cells,threshold,status,bad_cell)
+        real(rk),intent(in) :: nodes(:,:),threshold
+        integer,intent(in) :: cells(:,:)
+        integer,intent(out) :: status,bad_cell
+        real(rk) :: xyz(3,8),jacobian,ratio
+        integer :: cell,local
+
+        status=hex_grid_invalid
+        bad_cell=0
+        if(size(nodes,2)/=3.or.size(cells,2)/=8)return
+        if(.not.ieee_is_finite(threshold))return
+        if(threshold<0.0_rk.or.threshold>1.0_rk)return
+        if(any(cells<1).or.any(cells>size(nodes,1)).or..not.all(ieee_is_finite(nodes)))return
+        do cell=1,size(cells,1)
+            do local=1,8
+                xyz(:,local)=nodes(cells(cell,local),:)
+            end do
+            call mesh_cell_quality(xyz,3,jacobian,ratio)
+            if(.not.all(ieee_is_finite([jacobian,ratio])).or.min(jacobian,ratio)<=threshold)then
+                status=hex_grid_low_quality
+                bad_cell=cell
+                return
+            end if
+        end do
+        status=hex_grid_ok
+    end subroutine check_hex_grid_quality
 
     !> Sample a linear tensor cell at its centre and corners, with U varying fastest.
     !! Surface orientation is relative to the centre normal. A negative volume value

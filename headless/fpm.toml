@@ -1,0 +1,35 @@
+name = "forcad"
+description = "ForCAD's headless Fortran library"
+version = "../VERSION"
+license = "BSD 3-Clause License"
+
+[library]
+source-dir = "../src/core"
+
+[build]
+auto-executables = false
+auto-examples = false
+
+[install]
+library = true
+
+[fortran]
+implicit-typing = false
+implicit-external = false
+source-form = "free"
+
+[dependencies]
+openmp = "*"
+forIGES = { git = "https://github.com/rweed/forIGES.git" }
+fordebug = { git = "https://github.com/gha3mi/fordebug.git", tag = "v0.2.1", preprocess.cpp.macros = ["FOR_DEBUG", "NOPURE_DEBUG"] }
+
+# Match the root package's GNU handling of long free-form core source.
+[features.debug]
+gfortran.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
+
+[features.release]
+gfortran.flags = "-O3 -ffree-line-length-none"
+
+[profiles]
+debug = ["debug"]
+release = ["release"]

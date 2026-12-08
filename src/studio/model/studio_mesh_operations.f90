@@ -1,7 +1,7 @@
 module studio_mesh_operations
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_system_memory, only: mesh_memory_budget,max_xyz_points
-    use forcad_utils, only: mesh_cell_quality
+    use forcad, only: check_hex_grid_quality,hex_grid_ok,hex_grid_low_quality
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, document_mesh_source_group, &
@@ -382,24 +382,18 @@ contains
         real(rk),intent(in) :: nodes(:,:)
         integer,intent(in) :: cells(:,:),patch
         character(:),allocatable,intent(out) :: error
-        real(rk) :: xyz(3,8),jacobian,ratio
-        integer :: cell,local
+        integer :: status,cell
 
-        error='The existing grid contains invalid coordinates or cell indices.'
-        if(size(nodes,2)/=3.or.size(cells,2)/=8)return
-        if(any(cells<1).or.any(cells>size(nodes,1)).or..not.all(ieee_is_finite(nodes)))return
-        do cell=1,size(cells,1)
-            do local=1,8
-                xyz(:,local)=nodes(cells(cell,local),:)
-            end do
-            call mesh_cell_quality(xyz,3,jacobian,ratio)
-            if(.not.all(ieee_is_finite([jacobian,ratio])).or.min(jacobian,ratio)<=real(mesh_quality_floor,rk))then
-                error='Kept the previous mesh: cell '//integer_text(cell)//' would be inverted or close to degenerate.'
-                if(patch>0)error=error//' Source patch '//integer_text(patch)//'.'
-                return
-            end if
-        end do
-        error=''
+        call check_hex_grid_quality(nodes,cells,real(mesh_quality_floor,rk),status,cell)
+        select case(status)
+        case(hex_grid_ok)
+            error=''
+        case(hex_grid_low_quality)
+            error='Kept the previous mesh: cell '//integer_text(cell)//' would be inverted or close to degenerate.'
+            if(patch>0)error=error//' Source patch '//integer_text(patch)//'.'
+        case default
+            error='The existing grid contains invalid coordinates or cell indices.'
+        end select
     end subroutine verify_hex_quality
 
     subroutine update_fixed_grid_mesh(document,id,selected_mesh,mesh_only,error)

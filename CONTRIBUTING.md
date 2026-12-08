@@ -87,7 +87,20 @@ without Qt.
 
 ### Core unit tests
 
-Run `pixi run -e gnu fpm test --profile debug` from the repository root.
+For a Qt-free build and core API smoke test, use fpm 0.14 and your Fortran compiler:
+
+```sh
+cd headless
+fpm build --profile release
+fpm test --profile debug
+```
+
+This package points at the same `src/core` and `VERSION` as Studio. If a
+Fortran compiler is already on PATH, `pixi run build-core` and `pixi run test-core`
+from the repository root run these commands from the headless directory. The
+default Pixi environment supplies fpm and Git, not the compiler or Qt.
+
+For the full core and Studio suite, run `pixi run -e gnu fpm test --profile debug` from the repository root.
 Add assertions to the matching module in `test/core/check_*.f90`. The suites
 share a ForUnitTest result and advance `ti` once per check. Update the expected
 count in `test/check.f90` when adding checks. Core and Studio tests write to separate temporary

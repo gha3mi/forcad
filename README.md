@@ -149,6 +149,13 @@ Place the function inside a program or module. For a runnable program with examp
 
 **Dependencies.** ForCAD uses OpenMP, [forIGES](https://github.com/rweed/forIGES) for IGES exchange, and [fordebug](https://github.com/gha3mi/fordebug) for diagnostics. ForCAD Studio uses Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran).
 
+### Build only the library
+
+To build ForCAD without Qt or Studio, use fpm 0.14 and a Fortran compiler, then
+run `cd headless` and `fpm build --profile release` from this checkout.
+`fpm test --profile debug` in the same directory checks the core API without
+launching a desktop app. These commands compile the same sources Studio uses.
+
 ## Precision configuration
 
 Use `real(rk)` for geometry. Choose at most one flag supported by your compiler. Studio requires the default double precision.

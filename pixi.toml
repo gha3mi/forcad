@@ -30,6 +30,8 @@ studio = "fpm run forcad-studio --profile release"
 build-examples = "fpm build --profile examples"
 benchmark = "fpm run --example forcad_benchmark --profile benchmarks"
 fpm = 'cd "$INIT_CWD" && fpm'
+build-core = { cmd = "fpm build --profile release", cwd = "headless" }
+test-core = { cmd = "fpm test --profile debug", cwd = "headless" }
 
 # GNU - Linux
 [feature.gnu.target.linux-64]
@@ -136,6 +138,8 @@ activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 
 # qt-fortran 0.1.0 uses "ifx" for Windows linker settings. QTF_CXX selects the C++ compiler.
 [target.win-64.tasks]
+build-core = { cmd = "fpm.exe build --profile release", cwd = "headless" }
+test-core = { cmd = "fpm.exe test --profile debug", cwd = "headless" }
 build = { cmd = "fpm.exe build --profile release", depends-on = ["setup-qt"] }
 test-debug = { cmd = "fpm.exe test --profile debug", depends-on = ["setup-qt"] }
 test-release = { cmd = "fpm.exe test --profile release", depends-on = ["setup-qt"] }
