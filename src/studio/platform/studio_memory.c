@@ -6,9 +6,32 @@
 #elif defined(__APPLE__)
 #include <mach/mach.h>
 #elif defined(__linux__)
-#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+
+/* Avoid scanf's C23 symbols: Pixi's C compiler and Fortran linker can
+ * target different glibc versions. Linux exposes decimal values here. */
+static int64_t parse_memory_amount(const char *text, const char *unit)
+{
+    while (*text == ' ' || *text == '\t') ++text;
+    if (*text < '0' || *text > '9') return -1;
+
+    int64_t amount = 0;
+    do {
+        int digit = *text++ - '0';
+        if (amount > (INT64_MAX - digit) / 10) return -1;
+        amount = 10 * amount + digit;
+    } while (*text >= '0' && *text <= '9');
+
+    while (*text == ' ' || *text == '\t') ++text;
+    if (unit) {
+        size_t length = strlen(unit);
+        if (strncmp(text, unit, length) != 0) return -1;
+        text += length;
+    }
+    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') ++text;
+    return *text == '\0' ? amount : -1;
+}
 
 static int64_t memory_quantity(const char *group, const char *field)
 {
@@ -17,8 +40,8 @@ static int64_t memory_quantity(const char *group, const char *field)
     if (length < 0 || (size_t)length >= sizeof path) return -1;
     FILE *input = fopen(path, "r");
     if (!input) return -1;
-    int64_t amount = -1;
-    if (fscanf(input, "%" SCNd64, &amount) != 1) amount = -1;
+    char line[128];
+    int64_t amount = fgets(line, sizeof line, input) ? parse_memory_amount(line, NULL) : -1;
     fclose(input);
     return amount;
 }
@@ -30,8 +53,10 @@ static int64_t linux_available_memory(void)
     FILE *input = fopen("/proc/meminfo", "r");
     if (!input) return -1;
     while (fgets(line, sizeof line, input)) {
-        int64_t kib;
-        if (sscanf(line, "MemAvailable: %" SCNd64, &kib) == 1 && kib >= 0 && kib <= INT64_MAX / 1024) {
+        static const char key[] = "MemAvailable:";
+        if (strncmp(line, key, sizeof key - 1) != 0) continue;
+        int64_t kib = parse_memory_amount(line + sizeof key - 1, "kB");
+        if (kib >= 0 && kib <= INT64_MAX / 1024) {
             bytes = kib * 1024;
             break;
         }
