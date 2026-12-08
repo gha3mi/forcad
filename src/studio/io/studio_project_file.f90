@@ -16,6 +16,7 @@ module studio_project_file
     use studio_project_mesh, only: write_project_meshes,read_project_meshes,rebind_project_meshes
     use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units
     use studio_project_folder, only: project_file_folder
+    use studio_project_links, only: count_project_links,write_project_links,read_project_links
     use qt, only: QDir_removeRecursively
     use studio_platform_files, only: temporary_private_directory,replace_file,last_path_separator, &
         create_private_file,current_directory,close_file
@@ -26,7 +27,7 @@ module studio_project_file
     public :: write_patch,read_patch
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=1,endian_marker=int(z'01020304')
+    integer, parameter :: version=1,link_version=2,endian_marker=int(z'01020304')
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -113,7 +114,7 @@ contains
         type(studio_patch_catalog), intent(in), optional :: catalog
         type(studio_mesh_t), allocatable, intent(in), optional :: meshes(:)
         character(:),allocatable :: staging,temporary,parent
-        integer :: unit,status,closed,templates,separator
+        integer :: unit,status,closed,templates,separator,links,file_version
         integer(c_int) :: file
         logical :: removed
 
@@ -136,8 +137,12 @@ contains
         end if
         if(status==0)then
             error='Could not write this project.'
-            call write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog)
+            links=0
+            if(present(catalog))links=count_project_links(catalog)
+            file_version=merge(link_version,version,links>0)
+            call write_document(unit,scene,collection,units_id,display_unit,templates,file_version,status,catalog)
             if(status==0)call write_project_meshes(unit,meshes,catalog,status)
+            if(status==0.and.links>0.and.present(catalog))call write_project_links(unit,catalog,links,status)
             close(unit,iostat=closed)
             if(status==0.and.closed==0)then
                 error='Could not replace the destination project file.'
@@ -147,8 +152,8 @@ contains
         removed=QDir_removeRecursively(staging)
     end subroutine save_studio_project
 
-    subroutine write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog)
-        integer, intent(in) :: unit,units_id,display_unit,templates
+    subroutine write_document(unit,scene,collection,units_id,display_unit,templates,file_version,status,catalog)
+        integer, intent(in) :: unit,units_id,display_unit,templates,file_version
         type(studio_scene_t), intent(in) :: scene
         type(multipatch_collection), intent(in) :: collection
         integer, intent(out) :: status
@@ -161,7 +166,7 @@ contains
         if(.not.valid_unit_id(units_id).or..not.valid_unit_id(display_unit))return
         counts=[(single_patch_count(kind,catalog=catalog),kind=1,3)]
         selection=[(active_patch_id(kind,catalog=catalog),kind=1,3)]
-        write(unit,iostat=status)signature,version,endian_marker,storage_size(0),storage_size(0.0_rk), &
+        write(unit,iostat=status)signature,file_version,endian_marker,storage_size(0),storage_size(0.0_rk), &
             storage_size(0.0_c_double),units_id,display_unit,templates,counts,selection,count_multipatches(collection)
         if(status/=0)return
         do kind=1,3
@@ -202,17 +207,21 @@ contains
         type(studio_patch_catalog) :: staged
         type(studio_scene_t) :: replacement
         type(multipatch_draft), allocatable :: definitions(:)
-        integer :: unit,status,closed,stored_units,stored_display,templates,kind,variant
+        integer :: unit,status,closed,stored_units,stored_display,templates,kind,variant,file_version
         character :: extra
 
         error='Could not read the selected project file.'
         if(len_trim(path)==0.or.index(path,c_null_char)/=0)return
         open(newunit=unit,file=path,status='old',action='read',access='stream',form='unformatted',iostat=status)
         if(status/=0)return
-        call read_document(unit,staged,replacement,definitions,stored_units,stored_display,templates,error)
+        call read_document(unit,staged,replacement,definitions,stored_units,stored_display,templates,file_version,error)
         if(len(error)==0)then
             call read_project_meshes(unit,staged,stored_meshes,status)
             if(status/=0)error='The project mesh data is incomplete or invalid.'
+        end if
+        if(len(error)==0.and.file_version==link_version)then
+            call read_project_links(unit,staged,status)
+            if(status/=0)error='The project link data is incomplete or invalid.'
         end if
         if(len(error)==0)then
             read(unit,iostat=status)extra
@@ -248,15 +257,15 @@ contains
         if(present(include_templates))include_templates=templates==1
     end subroutine open_studio_project
 
-    subroutine read_document(unit,staged,scene,definitions,units_id,display_unit,templates,error)
+    subroutine read_document(unit,staged,scene,definitions,units_id,display_unit,templates,file_version,error)
         integer, intent(in) :: unit
         type(studio_patch_catalog), intent(out) :: staged
         type(studio_scene_t), intent(out) :: scene
         type(multipatch_draft), allocatable, intent(out) :: definitions(:)
-        integer, intent(out) :: units_id,display_unit,templates
+        integer, intent(out) :: units_id,display_unit,templates,file_version
         character(:), allocatable, intent(out) :: error
         character(len(signature)) :: header
-        integer :: file_version,endian,integer_bits,kernel_bits,ui_bits,counts(3),selection(3),groups,kind,variant
+        integer :: endian,integer_bits,kernel_bits,ui_bits,counts(3),selection(3),groups,kind,variant
         integer :: status,present_flag,material(5),resolution(3),index,member
         character(:), allocatable :: name,patch_error
         class(*), allocatable :: geometry
@@ -266,7 +275,7 @@ contains
         if(status/=0)return
         if(header/=signature)return
         error='This ForCAD Studio project version or numeric encoding is unsupported.'
-        if(file_version/=version.or.endian/=endian_marker)return
+        if((file_version/=version.and.file_version/=link_version).or.endian/=endian_marker)return
         if(integer_bits/=storage_size(0).or.kernel_bits/=storage_size(0.0_rk).or.ui_bits/=storage_size(0.0_c_double))return
         error='The project file is incomplete or contains invalid document data.'
         read(unit,iostat=status)units_id,display_unit,templates,counts,selection,groups

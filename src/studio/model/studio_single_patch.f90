@@ -23,7 +23,7 @@ module studio_single_patch
     public :: studio_patch_replay, redo_single_patch, release_patch_replay, clear_patch_history, get_patch_undo_targets
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
-    public :: single_patch_lineage, single_patch_link
+    public :: single_patch_lineage, single_patch_link, stage_catalog_link
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -249,6 +249,14 @@ module studio_single_patch
             integer, intent(in) :: kind,variant
             type(linked_recipe_t), intent(out) :: recipe
         end subroutine single_patch_link
+
+        module subroutine stage_catalog_link(catalog,kind,variant,recipe,status)
+            implicit none(type, external)
+            type(studio_patch_catalog), intent(inout) :: catalog
+            integer, intent(in) :: kind,variant
+            type(linked_recipe_t), intent(in) :: recipe
+            integer, intent(out) :: status
+        end subroutine stage_catalog_link
 
         module integer(int64) function single_patch_mesh_revision(kind,variant,catalog) result(revision)
             implicit none(type, external)

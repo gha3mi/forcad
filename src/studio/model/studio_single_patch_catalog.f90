@@ -91,10 +91,33 @@ contains
                 end do
             end do
             owner%selection=staged%selection
+            call rebind_loaded_links(owner)
             call clear_patch_history(owner)
             owner%undo_floor=revision_clock
         end subroutine install
     end procedure install_studio_patch_catalog
+
+    subroutine rebind_loaded_links(catalog)
+        type(studio_patch_catalog),intent(inout) :: catalog
+        integer :: kind,id,i,source_rank,source_id
+        do kind=2,3
+            if(.not.allocated(catalog%catalogs(kind)%entries))cycle
+            do id=1,size(catalog%catalogs(kind)%entries)
+                associate(link=>catalog%catalogs(kind)%entries(id)%link)
+                    if(.not.allocated(link%profiles))cycle
+                    do i=1,size(link%profiles)
+                        associate(ref=>link%profiles(i))
+                            if(ref%lineage/=0_int64)cycle
+                            source_rank=ref%target%rank
+                            source_id=ref%target%id
+                            ref%lineage=single_patch_lineage(catalog,source_rank,source_id)
+                            if(ref%revision==0_int64)ref%revision=single_patch_revision(source_rank,source_id,catalog)
+                        end associate
+                    end do
+                end associate
+            end do
+        end do
+    end subroutine rebind_loaded_links
 
     module procedure studio_patch_resolution
 
@@ -190,6 +213,17 @@ contains
         if(single_patch_lineage(catalog,kind,variant)<=0_int64)return
         recipe=catalog%catalogs(kind)%entries(variant)%link
     end procedure single_patch_link
+
+    module procedure stage_catalog_link
+        status=1
+        if(.not.catalog%patch_available(kind,variant))return
+        if(.not.allocated(catalog%catalogs(kind)%entries))return
+        associate(entry=>catalog%catalogs(kind)%entries(variant))
+            if(allocated(entry%link%profiles))return
+            entry%link=recipe
+        end associate
+        status=0
+    end procedure stage_catalog_link
 
     module procedure single_patch_mesh_revision
 

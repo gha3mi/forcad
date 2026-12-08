@@ -57,7 +57,7 @@ contains
         call ut%test(ti)%check(name="FCAD writes the version 1 header", group="studio_project_file", &
             res=signature=='ForCAD Studio project' .and. file_version==1, expected=.true.)
         ti = ti + 1
-        write(unit,pos=1) signature, file_version + 1
+        write(unit,pos=1) signature, file_version + 20
         close(unit)
         call open_project_document(loaded, project, error)
         call ut%test(ti)%check(name="FCAD rejects an unknown format version", group="studio_project_file", &

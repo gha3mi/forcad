@@ -342,7 +342,7 @@ contains
             publish_linked_result,linked_current,linked_changed,linked_replaced
         use studio_edit_history, only: document_undo_stamp
         use, intrinsic :: iso_fortran_env, only: int64
-        type(studio_document_t) :: project
+        type(studio_document_t) :: project,loaded
         type(nurbs_curve) :: curve
         type(studio_native_patch) :: source(1),result
         type(single_patch_controls) :: controls
@@ -351,6 +351,7 @@ contains
         class(*),allocatable :: native
         integer :: kind,id,rank,upper,other,output
         integer(int64) :: before,output_lineage
+        character(:),allocatable :: linked_path
         logical :: changed
         real(rk),allocatable :: xyz(:)
 
@@ -373,6 +374,19 @@ contains
         call check_error()
         output_lineage=single_patch_lineage(project%patches,rank,output)
         if(rank/=2.or.output_lineage<=0_int64)error stop 'Link did not publish its output'
+        linked_path=folder%path()//'/linked-shapes.fcad'
+        call save_project_document(project,linked_path,error)
+        call check_error()
+        call open_project_document(loaded,linked_path,error)
+        call check_error()
+        call single_patch_link(loaded%patches,rank,output,attached)
+        if(linked_recipe_status(loaded%patches,attached)/=linked_current)error stop 'Reopen lost the linked recipe'
+        call read_single_patch_controls(kind,controls,id,loaded%patches)
+        controls%points(1,2)=2.0_rk
+        call commit_single_patch_controls(kind,controls,changed,error,patch_id=id,catalog=loaded%patches)
+        call check_error()
+        call single_patch_link(loaded%patches,rank,output,attached)
+        if(.not.changed.or.linked_recipe_status(loaded%patches,attached)/=linked_current)error stop 'Reopened link did not rebuild'
         call read_single_patch_controls(kind,controls,other,project%patches)
         controls%points(1,2)=2.0_rk
         call commit_single_patch_controls(kind,controls,changed,error,patch_id=other,catalog=project%patches)
@@ -401,6 +415,12 @@ contains
         call commit_single_patch_split(kind,1,0.5_rk,upper,error,catalog=project%patches,patch_id=id)
         call check_error()
         if(upper<1.or.linked_recipe_status(project%patches,recipe)/=linked_replaced)error stop 'Split silently rebound the link'
+        call save_project_document(project,linked_path,error)
+        call check_error()
+        call open_project_document(loaded,linked_path,error)
+        call check_error()
+        call single_patch_link(loaded%patches,2,output,attached)
+        if(linked_recipe_status(loaded%patches,attached)/=linked_replaced)error stop 'Reopen quietly rebound the split source'
         call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
         if(len(error)==0.or.allocated(result%geometry))error stop 'Ambiguous link rebuilt without asking'
         call undo_document_edit(project,reverted)
