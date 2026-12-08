@@ -186,6 +186,11 @@ contains
         lineage=catalog%catalogs(kind)%entries(variant)%lineage
     end procedure single_patch_lineage
 
+    module procedure single_patch_link
+        if(single_patch_lineage(catalog,kind,variant)<=0_int64)return
+        recipe=catalog%catalogs(kind)%entries(variant)%link
+    end procedure single_patch_link
+
     module procedure single_patch_mesh_revision
 
         if(present(catalog))then
@@ -405,6 +410,10 @@ contains
             allocate(targets(2,count(replace_ids>0)))
         end if
         affected=0
+        if(present(link))then
+            error='Publish one new linked output at a time.'
+            if(size(geometries)/=1.or.present(replace_ids))return
+        end if
         if(present(resolutions))then
             error='The display sample counts do not match the imported geometry.'
             if(size(resolutions,1)/=3.or.size(resolutions,2)/=size(geometries))return
@@ -448,6 +457,7 @@ contains
                 end if
                 selection(rank)=id
                 batch(i)%patch_id=id
+                if(present(link))batch(i)%link=link
                 if(present(resolutions))batch(i)%resolution(:rank)=resolutions(:rank,i)
                 call copy_native_patch(geometries(i)%geometry,batch(i)%geometry)
                 error='ForCAD could not validate '//batch(i)%name//'.'

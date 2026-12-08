@@ -1,7 +1,8 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
-        edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch
+        edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch, &
+        stage_studio_construction,extrude_operation,loft_operation
     implicit none(type, external)
 
 contains
@@ -596,16 +597,128 @@ contains
 
         subroutine publish(owner)
             type(studio_patch_catalog), intent(inout) :: owner
+            type(patch_entry),allocatable :: staged(:)
+            type(patch_edit) :: edit,stored
+            integer,allocatable :: targets(:,:)
+            integer :: i,rank,id
 
             published=read_catalog_patch(kind,variant,previous,owner)
             if (.not.published) return
+            if(allocated(previous%link%profiles))then
+                error='Edit the source profiles of a linked shape rather than its result.'
+                published=.false.
+                return
+            end if
+            staged=[candidate]
+            call advance_patch_revision(staged(1))
+            call stage_linked_dependents(owner,staged)
             call store_patch_template(previous,owner)
-            call record_undo(patch_edit(kind=kind,axis=axis,operation=operation),owner,error,previous)
+            if(size(staged)==1)then
+                call record_undo(patch_edit(kind=kind,axis=axis,operation=operation),owner,error,previous)
+            else
+                allocate(targets(2,size(staged)))
+                do i=1,size(staged)
+                    targets(:,i)=[staged(i)%dimension,staged(i)%patch_id]
+                end do
+                edit=patch_edit(kind=kind,axis=axis,operation=operation)
+                call prepare_patch_set_undo(edit,owner,targets,stored,error)
+                if(len(error)==0)call append_patch_undo(owner,stored)
+            end if
             published=len(error)==0
             if(.not.published)return
-            owner%catalogs(kind)%entries(variant)=candidate
-            call advance_patch_revision(owner%catalogs(kind)%entries(variant))
+            do i=1,size(staged)
+                rank=staged(i)%dimension
+                id=staged(i)%patch_id
+                call move_patch_entry(staged(i),owner%catalogs(rank)%entries(id))
+            end do
         end subroutine publish
     end function publish_edit
 
+    subroutine stage_linked_dependents(owner,staged)
+        type(studio_patch_catalog),intent(in) :: owner
+        type(patch_entry),allocatable,intent(inout) :: staged(:)
+        type(patch_entry) :: output
+        integer :: rank,id,rank_id
+        logical :: ready
+
+        ! An extrusion or loft always raises rank by one. A rank-ordered pass
+        ! sees changed profiles from the same transaction before building their children.
+        do rank=2,3
+            if(.not.allocated(owner%catalogs(rank)%entries))cycle
+            do id=1,size(owner%catalogs(rank)%entries)
+                associate(entry=>owner%catalogs(rank)%entries(id))
+                    if(entry%removed.or..not.allocated(entry%link%profiles))cycle
+                    if(.not.any([(depends(entry,staged(rank_id)),rank_id=1,size(staged))]))cycle
+                    call rebuild_link(owner,entry,staged,output,ready)
+                end associate
+                if(.not.ready)cycle
+                call advance_patch_revision(output)
+                staged=[staged,output]
+            end do
+        end do
+    end subroutine stage_linked_dependents
+
+    logical function depends(output,profile) result(linked)
+        type(patch_entry),intent(in) :: output,profile
+        integer :: i
+        linked=.false.
+        if(output%dimension/=profile%dimension+1)return
+        do i=1,size(output%link%profiles)
+            associate(ref=>output%link%profiles(i))
+                if(ref%target%rank/=profile%dimension.or.ref%target%id/=profile%patch_id)cycle
+                if(ref%lineage/=profile%lineage)cycle
+                linked=.true.
+                return
+            end associate
+        end do
+    end function depends
+
+    subroutine rebuild_link(owner,entry,staged,output,ready)
+        type(studio_patch_catalog),intent(in) :: owner
+        type(patch_entry),intent(in) :: entry,staged(:)
+        type(patch_entry),intent(out) :: output
+        logical,intent(out) :: ready
+        type(studio_native_patch),allocatable :: profiles(:)
+        type(studio_native_patch) :: result
+        type(patch_entry) :: profile
+        character(:),allocatable :: problem
+        integer :: i,j,rank,id
+        logical :: from_edit
+
+        ready=.false.
+        output=entry
+        allocate(profiles(size(output%link%profiles)))
+        do i=1,size(profiles)
+            associate(ref=>output%link%profiles(i))
+                rank=ref%target%rank
+                id=ref%target%id
+                if(rank/=entry%dimension-1)return
+                from_edit=.false.
+                do j=1,size(staged)
+                    if(staged(j)%dimension/=rank.or.staged(j)%patch_id/=id)cycle
+                    profile=staged(j)
+                    from_edit=.true.
+                    exit
+                end do
+                if(.not.from_edit)then
+                    if(.not.read_catalog_patch(rank,id,profile,owner))return
+                end if
+                if(profile%lineage/=ref%lineage.or..not.allocated(profile%geometry))return
+                call move_alloc(profile%geometry,profiles(i)%geometry)
+                ref%revision=profile%revision
+            end associate
+        end do
+        select case(output%link%operation)
+        case(extrude_operation)
+            call stage_studio_construction(extrude_operation,profiles,result,problem,vector=output%link%vector)
+        case(loft_operation)
+            call stage_studio_construction(loft_operation,profiles,result,problem,degree=output%link%degree)
+        case default
+            return
+        end select
+        if(len(problem)>0.or..not.allocated(result%geometry))return
+        call move_alloc(result%geometry,output%geometry)
+        if(.not.refresh_patch_metadata(output))return
+        ready=can_sample_patch(output)
+    end subroutine rebuild_link
 end submodule studio_single_patch_edits

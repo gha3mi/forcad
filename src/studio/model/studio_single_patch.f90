@@ -4,6 +4,7 @@ module studio_single_patch
     use studio_forcad, only: rk, affine_transform_t, studio_native_patch, native_patch_kind, native_knot_axis, studio_native_problem
     use studio_units, only: unitless
     use studio_history_storage, only: empty_history_blob,history_blob
+    use studio_link_recipe_types, only: linked_recipe_t
     implicit none(type, external)
     private
     public :: single_patch_info, read_single_patch
@@ -22,7 +23,7 @@ module studio_single_patch
     public :: studio_patch_replay, redo_single_patch, release_patch_replay, clear_patch_history, get_patch_undo_targets
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
-    public :: single_patch_lineage
+    public :: single_patch_lineage, single_patch_link
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -100,6 +101,7 @@ module studio_single_patch
         logical :: removed=.false.
         real(rk) :: bounds(2,3)=0.0_rk
         type(native_knot_axis) :: axes(3)=native_knot_axis()
+        type(linked_recipe_t) :: link=linked_recipe_t()
     end type patch_entry
     ! ForCAD Studio takes query copies on the GUI thread so native diagnostics and
     ! sample caches stay local to each operation.
@@ -241,6 +243,13 @@ module studio_single_patch
             integer, intent(in) :: kind,variant
         end function single_patch_lineage
 
+        module subroutine single_patch_link(catalog,kind,variant,recipe)
+            implicit none(type, external)
+            type(studio_patch_catalog), intent(in) :: catalog
+            integer, intent(in) :: kind,variant
+            type(linked_recipe_t), intent(out) :: recipe
+        end subroutine single_patch_link
+
         module integer(int64) function single_patch_mesh_revision(kind,variant,catalog) result(revision)
             implicit none(type, external)
             integer, intent(in) :: kind,variant
@@ -300,7 +309,8 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine add_single_patch
 
-        module subroutine publish_native_patches(geometries,names,kind,variant,error,record,resolutions,operation,catalog,replace_ids)
+        module subroutine publish_native_patches(geometries,names,kind,variant,error,record,resolutions,operation,catalog, &
+            replace_ids,link)
             implicit none(type, external)
             type(studio_native_patch), intent(in) :: geometries(:)
             character(*), intent(in) :: names(:)
@@ -311,6 +321,7 @@ module studio_single_patch
             integer,intent(in),optional :: resolutions(:,:)
             character(*),intent(in),optional :: operation
             type(studio_patch_catalog), intent(inout), optional :: catalog
+            type(linked_recipe_t), intent(in), optional :: link
         end subroutine publish_native_patches
 
         module function available_patch_name(requested,batch,catalog) result(name)

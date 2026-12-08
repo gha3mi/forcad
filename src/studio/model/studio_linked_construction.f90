@@ -3,25 +3,16 @@ module studio_linked_construction
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk,studio_native_patch,extrude_operation,loft_operation
-    use studio_single_patch, only: studio_patch_catalog,single_patch_lineage,single_patch_revision
+    use studio_single_patch, only: studio_patch_catalog,single_patch_lineage,single_patch_revision,publish_native_patches
+    use studio_link_recipe_types, only: linked_profile_t,linked_recipe_t
     use studio_selection, only: selection_target_t,selection_patch
     use studio_construction, only: publish_selected_construction
     implicit none(type,external)
     private
-    public :: linked_recipe_t,capture_linked_recipe,linked_recipe_status,stage_linked_result
+    public :: linked_recipe_t,capture_linked_recipe,linked_recipe_status,stage_linked_result,publish_linked_result
     public :: linked_current,linked_changed,linked_missing,linked_replaced
     integer,parameter :: linked_current=0,linked_changed=1,linked_missing=2,linked_replaced=3
 
-    type :: linked_profile_t
-        type(selection_target_t) :: target=selection_target_t()
-        integer(int64) :: lineage=0_int64, revision=0_int64
-    end type linked_profile_t
-
-    type :: linked_recipe_t
-        type(linked_profile_t),allocatable :: profiles(:)
-        integer :: operation=0,degree=0
-        real(rk) :: vector(3)=0.0_rk
-    end type linked_recipe_t
 contains
 
     subroutine capture_linked_recipe(catalog,operation,targets,recipe,error,vector,degree)
@@ -123,4 +114,25 @@ contains
         end if
     end subroutine stage_linked_result
 
+    subroutine publish_linked_result(catalog,recipe,name,output_kind,output_id,error)
+        type(studio_patch_catalog),intent(inout) :: catalog
+        type(linked_recipe_t),intent(in) :: recipe
+        character(*),intent(in) :: name
+        integer,intent(out) :: output_kind,output_id
+        character(:),allocatable,intent(out) :: error
+        type(studio_native_patch) :: output(1)
+        type(linked_recipe_t) :: refreshed
+        integer :: i
+        output_id=0
+        call stage_linked_result(catalog,recipe,name,output(1),output_kind,error)
+        if(len(error)>0)return
+        refreshed=recipe
+        do i=1,size(refreshed%profiles)
+            associate(target=>refreshed%profiles(i)%target)
+                refreshed%profiles(i)%revision=single_patch_revision(target%rank,target%id,catalog)
+            end associate
+        end do
+        call publish_native_patches(output,[name],output_kind,output_id,error,operation='linked construction', &
+            catalog=catalog,link=refreshed)
+    end subroutine publish_linked_result
 end module studio_linked_construction

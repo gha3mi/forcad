@@ -2,7 +2,8 @@ submodule (studio_single_patch) studio_single_patch_history
     use, intrinsic :: iso_fortran_env, only: iostat_end
     use studio_history_storage, only: create_history_blob,open_history_blob,release_history_blob
     use studio_patch_stream, only: write_patch,read_patch
-    use studio_project_stream, only: write_text,read_text
+    use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units
+    use studio_selection, only: selection_target_t, selection_patch
     implicit none(type, external)
 
 contains
@@ -378,6 +379,7 @@ contains
         status=1
         if(.not.allocated(entry%geometry))return
         call write_patch(unit,entry%dimension,entry%geometry,status)
+        if(status==0)call write_history_link(unit,entry%link,status)
     end subroutine write_history_patch
 
     subroutine read_history_patch(unit,entry,target,names_only,status)
@@ -398,7 +400,51 @@ contains
         call read_patch(unit,entry%dimension,entry%geometry,status)
         if(status/=0)return
         if(.not.refresh_patch_metadata(entry))status=1
+        if(status==0)call read_history_link(unit,entry%link,status)
     end subroutine read_history_patch
+
+    subroutine write_history_link(unit,link,status)
+        integer,intent(in) :: unit
+        type(linked_recipe_t),intent(in) :: link
+        integer,intent(out) :: status
+        integer :: n,i
+        n=0
+        if(allocated(link%profiles))n=size(link%profiles)
+        write(unit,iostat=status)n
+        if(status/=0.or.n==0)return
+        write(unit,iostat=status)link%operation,link%degree,link%vector
+        if(status/=0)return
+        do i=1,n
+            associate(profile=>link%profiles(i))
+                write(unit,iostat=status)profile%target%rank,profile%target%id,profile%lineage,profile%revision
+            end associate
+            if(status/=0)return
+        end do
+    end subroutine write_history_link
+
+    subroutine read_history_link(unit,link,status)
+        integer,intent(in) :: unit
+        type(linked_recipe_t),intent(out) :: link
+        integer,intent(out) :: status
+        integer :: n,i,rank,id
+        read(unit,iostat=status)n
+        if(status/=0.or.n==0)return
+        if(n<0.or.int(n,int64)>remaining_file_units(unit)/integer_units)then
+            status=1
+            return
+        end if
+        allocate(link%profiles(n),stat=status)
+        if(status/=0)return
+        read(unit,iostat=status)link%operation,link%degree,link%vector
+        if(status/=0)return
+        do i=1,n
+            associate(profile=>link%profiles(i))
+                read(unit,iostat=status)rank,id,profile%lineage,profile%revision
+                if(status/=0)return
+                profile%target=selection_target_t(selection_patch,id,rank)
+            end associate
+        end do
+    end subroutine read_history_link
 
     subroutine apply_history_state(catalog,counts,selection,entries,names_only)
         type(studio_patch_catalog), intent(inout) :: catalog
@@ -440,6 +486,7 @@ contains
         destination%resolution=source%resolution
         destination%revision=source%revision
         destination%lineage=source%lineage
+        destination%link=source%link
         destination%mesh_revision=source%mesh_revision
         destination%removed=source%removed
         destination%bounds=source%bounds

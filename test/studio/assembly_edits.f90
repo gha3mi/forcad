@@ -336,19 +336,21 @@ contains
         use studio_forcad, only: extrude_operation
         use studio_selection, only: selection_patch
         use studio_single_patch, only: single_patch_controls,studio_native_patch,publish_native_patches, &
-            read_single_patch_controls,commit_single_patch_controls
+            read_single_patch_controls,commit_single_patch_controls,copy_single_patch_geometry, &
+            single_patch_lineage,single_patch_link
         use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,stage_linked_result,linked_recipe_status, &
-            linked_current,linked_changed,linked_replaced
+            publish_linked_result,linked_current,linked_changed,linked_replaced
         use studio_edit_history, only: document_undo_stamp
         use, intrinsic :: iso_fortran_env, only: int64
         type(studio_document_t) :: project
         type(nurbs_curve) :: curve
         type(studio_native_patch) :: source(1),result
         type(single_patch_controls) :: controls
-        type(linked_recipe_t) :: recipe
+        type(linked_recipe_t) :: recipe,attached
         type(document_undo_result_t) :: reverted
-        integer :: kind,id,rank,upper,other
-        integer(int64) :: before
+        class(*),allocatable :: native
+        integer :: kind,id,rank,upper,other,output
+        integer(int64) :: before,output_lineage
         logical :: changed
         real(rk),allocatable :: xyz(:)
 
@@ -367,21 +369,29 @@ contains
         call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
         call check_error()
         if(rank/=2.or.document_undo_stamp(project)/=before)error stop 'Link staging did not produce only a draft'
+        call publish_linked_result(project%patches,recipe,'Linked extrusion',rank,output,error)
+        call check_error()
+        output_lineage=single_patch_lineage(project%patches,rank,output)
+        if(rank/=2.or.output_lineage<=0_int64)error stop 'Link did not publish its output'
         call read_single_patch_controls(kind,controls,other,project%patches)
         controls%points(1,2)=2.0_rk
         call commit_single_patch_controls(kind,controls,changed,error,patch_id=other,catalog=project%patches)
         call check_error()
         if(.not.changed.or.linked_recipe_status(project%patches,recipe)/=linked_current) &
             error stop 'Unrelated source invalidated link'
+        before=document_undo_stamp(project)
 
         call read_single_patch_controls(kind,controls,id,project%patches)
         controls%points(1,2)=3.0_rk
         call commit_single_patch_controls(kind,controls,changed,error,patch_id=id,catalog=project%patches)
         call check_error()
         if(.not.changed.or.linked_recipe_status(project%patches,recipe)/=linked_changed)error stop 'Link forgot its edited source'
-        call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
-        call check_error()
-        select type(surface=>result%geometry)
+        call single_patch_link(project%patches,rank,output,attached)
+        if(linked_recipe_status(project%patches,attached)/=linked_current)error stop 'Attached link did not refresh'
+        if(single_patch_lineage(project%patches,rank,output)/=output_lineage)error stop 'Rebuild changed output identity'
+        call copy_single_patch_geometry(rank,output,native,catalog=project%patches)
+        if(.not.allocated(native))error stop 'Linked output disappeared'
+        select type(surface=>native)
         type is(nurbs_surface)
             xyz=surface%cmp_Xg([1.0_rk,1.0_rk])
             if(any(abs(xyz-[3.0_rk,0.0_rk,1.0_rk])>1.0e-8_rk))error stop 'Linked extrusion did not use the edited profile'
@@ -396,6 +406,19 @@ contains
         call undo_document_edit(project,reverted)
         if(.not.reverted%changed.or.linked_recipe_status(project%patches,recipe)/=linked_changed) &
             error stop 'Undo did not restore the linked source lineage'
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Linked rebuild needed more than one Undo'
+        call single_patch_link(project%patches,2,output,attached)
+        if(linked_recipe_status(project%patches,attached)/=linked_current)error stop 'Undo did not restore the recipe'
+        call copy_single_patch_geometry(2,output,native,catalog=project%patches)
+        if(.not.allocated(native))error stop 'Undo lost the linked output'
+        select type(surface=>native)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([1.0_rk,1.0_rk])
+            if(any(abs(xyz-[1.0_rk,0.0_rk,1.0_rk])>1.0e-8_rk))error stop 'Undo did not restore the output geometry'
+        class default
+            error stop 'Undo restored the wrong output type'
+        end select
     end subroutine check_linked_construction_sources
 
     subroutine check_connected_extension()
