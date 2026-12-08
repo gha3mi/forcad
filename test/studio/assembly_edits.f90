@@ -61,6 +61,7 @@ program assembly_edits
     call check_assistant_mesh_preview()
     call check_connected_extension()
     call check_shared_partition_volume()
+    call check_bow_partition_starter()
     call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -256,6 +257,81 @@ contains
         if (volume(1, 2) <= volume(1, 1)) error stop 'Bowing the partition must grow the left volume'
         if (volume(2, 2) >= volume(2, 1)) error stop 'Bowing the partition must shrink the right volume'
     end subroutine check_shared_partition_volume
+
+    subroutine check_bow_partition_starter()
+        use forcad, only: nurbs_volume
+        use studio_bow_partition, only: prepare_bow_partition
+        use studio_construction_draft, only: construction_draft
+        use studio_construction_transaction, only: publish_construction_draft
+        use studio_edit_history, only: document_undo_stamp
+        use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t, &
+            read_document_multipatch_controls, assembly_control_id, preview_document_multipatch_controls, &
+            commit_document_multipatch_controls
+        use studio_single_patch, only: copy_single_patch_geometry
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(studio_document_t) :: project
+        type(construction_draft),allocatable :: draft
+        type(multipatch_controls_t) :: controls
+        type(multipatch_control_preview_t) :: preview
+        type(document_undo_result_t) :: reverted
+        class(*),allocatable :: patch
+        integer :: group,rank,id,members(2),center,side,rim,k
+        integer(int64) :: before
+        logical :: changed
+        real(rk),parameter :: tol=1.0e-8_rk
+        real(rk) :: values(2),seam_u
+        real(rk),allocatable :: xyz(:)
+
+        call reset_project_document(project,.false.)
+        call prepare_bow_partition(draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'No Bow partition starter'
+        if(.not.draft%ready)error stop 'Bow starter join did not validate'
+        draft%stamp=document_undo_stamp(project)
+        call publish_construction_draft(project,draft,group,rank,id,error)
+        call check_error()
+        if(group<1.or.rank/=3)error stop 'Bow starter did not publish an assembly'
+        members=project%multipatches%groups(group)%definition%members
+        before=document_undo_stamp(project)
+        call read_document_multipatch_controls(project,group,controls)
+        center=assembly_control_id(controls,members(1),15)
+        if(center<=0.or.center/=assembly_control_id(controls,members(2),13))error stop 'Bow wall is not sharing its center'
+        controls%points(1,center)=controls%points(1,center)+0.09_rk
+        call preview_document_multipatch_controls(project,group,controls,preview,error)
+        call check_error()
+        if(document_undo_stamp(project)/=before)error stop 'Bow preview modified the document'
+        call commit_document_multipatch_controls(project,group,controls,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'Bow did not publish its shared edit'
+        do side=1,2
+            call copy_single_patch_geometry(rank,members(side),patch,catalog=project%patches)
+            if(.not.allocated(patch))error stop 'Could not read the edited Bow member'
+            select type(volume=>patch)
+            type is(nurbs_volume)
+                seam_u=real(2-side,rk)
+                xyz=volume%cmp_Xg([seam_u,0.5_rk,0.5_rk])
+                if(any(abs(xyz-[1.0225_rk,0.5_rk,0.5_rk])>tol))error stop 'Wrong physical Bow wall travel'
+                do rim=1,4
+                    k=mod(rim,2)
+                    if(rim<=2)then
+                        xyz=volume%cmp_Xg([seam_u,real(k,rk),0.5_rk])
+                    else
+                        xyz=volume%cmp_Xg([seam_u,0.5_rk,real(k,rk)])
+                    end if
+                    if(abs(xyz(1)-1.0_rk)>tol)error stop 'Bow moved its fixed rim'
+                end do
+                xyz=volume%cmp_Xg([1.0_rk-seam_u,0.5_rk,0.5_rk])
+                if(abs(xyz(1)-3.0_rk*real(side-1,rk))>tol)error stop 'Bow moved an exterior wall'
+                call volume%cmp_volume(values(side),ngauss=[5,5,5],strict=.true.)
+                if(.not.volume%err%ok)error stop 'Bow could not measure a partition volume'
+            class default
+                error stop 'Bow members are not volumes'
+            end select
+        end do
+        if(any(abs(values-[1.01_rk,1.99_rk])>tol).or.abs(sum(values)-3.0_rk)>tol)error stop 'Wrong Bow volumes'
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Bow edit required more than one Undo'
+    end subroutine check_bow_partition_starter
 
     subroutine check_connected_extension()
         use studio_state,only: studio_t

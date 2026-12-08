@@ -2,6 +2,9 @@ submodule(studio_ui) studio_ui_project
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_viewport_face_pull, only: arm_face_pull
     use studio_viewport_box_draw, only: arm_box_draw
+    use studio_bow_partition, only: prepare_bow_partition
+    use studio_construction_draft, only: construction_draft
+    use studio_mcp_construction, only: display_construction_draft
     use studio_display_refinement, only: finish_display_refinement
     use studio_document, only: set_document_project_directory
     use studio_fortran_export, only: export_project_fortran
@@ -818,8 +821,9 @@ contains
     end procedure on_project_context
 
     module procedure show_scene_context
-        integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4
+        integer, parameter :: select_target=-1,select_owner=-2,pull_face=-3,draw_box=-4,bow_sample=-5
         type(QMenu)::menu,submenu
+        type(construction_draft),allocatable :: starter
         type(QAction)::choice,heading
         type(QAction),allocatable::items(:)
         type(QFontMetrics)::metrics
@@ -1078,7 +1082,10 @@ contains
                     call append('Collapse all',project_collapse_command,36)
                 else
                     title='Viewport'
-                    if(.not.s%mesh_only.and..not.s%mesh_pick)call append('Draw box on canvas',draw_box,30)
+                    if(.not.s%mesh_only.and..not.s%mesh_pick)then
+                        call append('Draw box on canvas',draw_box,30)
+                        call append('Start Bow partition example',bow_sample,30)
+                    end if
                     call append('Create geometry…',primitive_command,30)
                     call menu%addSeparator()
                     call append('Fit scene',fit_scene_command,19)
@@ -1173,6 +1180,18 @@ contains
             call reveal_scene_selection(s,target)
         case(select_target)
             call apply_workspace_selection(s,target,selection_replace)
+        case(bow_sample)
+            if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0.or. &
+                s%box_draw%phase>0.or.s%face_pull%group>0)then
+                call s%status%showMessage('Finish the active tool or preview before opening the starter.',5000)
+                return
+            end if
+            call prepare_bow_partition(starter,pull_error)
+            if(len(pull_error)>0)then
+                call s%status%showMessage(pull_error,5000)
+            else
+                call display_construction_draft(s,starter)
+            end if
         case(draw_box)
             call arm_box_draw(s,pull_error)
             if(len(pull_error)>0)call s%status%showMessage(pull_error,5000)
