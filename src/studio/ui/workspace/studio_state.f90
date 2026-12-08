@@ -3,6 +3,7 @@ module studio_state
     use studio_deformation_edit, only: deformation_edit
     use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
     use studio_document_tabs, only: studio_document_tabs_t
+    use studio_review_views, only: review_view_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
         viewport_shaded,viewport_wireframe,quality_balanced
@@ -154,6 +155,9 @@ module studio_state
         integer :: action_count=0
         type(studio_document_t) :: document
         type(studio_document_tabs_t) :: project_tabs
+        type(review_view_t),allocatable :: previous_review_view
+        character(:),allocatable :: previous_review_path
+        integer(int64) :: previous_review_session=0_int64
         type(workspace_diagnostic_t) :: diagnostic
         type(studio_inspector_t) :: inspector
         type(QMainWindow) :: window

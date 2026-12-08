@@ -24,6 +24,11 @@ submodule(studio_ui) studio_ui_layout
     use studio_status_hints, only: register_status_hints,register_status_menu
     use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel
     use studio_command_presentation, only: command_visual
+    use qt, only: QInputDialog_getItem
+    use qt_core_classes, only: QSettings
+    use studio_preferences, only: application_settings
+    use studio_platform_files, only: resolved_file_path
+    use studio_review_views, only: review_view_t,review_slot_count,read_review_view,write_review_view,delete_review_view
     implicit none(type, external)
     integer, parameter :: workspace_side_inset=12, workspace_bottom_inset=10, workspace_gap=8
     integer, parameter :: panel_inset=10
@@ -32,6 +37,11 @@ submodule(studio_ui) studio_ui_layout
     character(*), parameter :: assistant_space_name='studioAssistantSpace'
     character(*), parameter :: camera_guidance='Orbit: Shift+middle or right drag · Pan: Middle drag · Zoom: Scroll'
     integer, parameter :: viewer_button_width=27, viewport_button_width=34, viewer_button_height=26, viewer_icon_size=18
+    abstract interface
+        subroutine review_view_action(data)
+            class(*),intent(inout),optional :: data
+        end subroutine review_view_action
+    end interface
 contains
 
     subroutine on_face_pull_released(s,pull)
@@ -944,7 +954,7 @@ contains
         type(QHBoxLayout),intent(inout)::row
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target::s
-        type(QMenu)::menu,advanced
+        type(QMenu)::menu,advanced,review
         type(QActionGroup) :: styles
         integer::i
 
@@ -977,12 +987,252 @@ contains
         do i=1,size(s%viewport_presets)
             call menu%addAction(s%viewport_presets(i))
         end do
+        review=menu%addMenu('Saved views')
+        call saved_views_action(review,'Save current view…',save_review_view_clicked,s)
+        call saved_views_action(review,'Restore saved view…',restore_review_view_clicked,s)
+        call saved_views_action(review,'Back to previous view',back_review_view_clicked,s)
+        call saved_views_action(review,'Delete saved view…',delete_review_view_clicked,s)
         advanced=menu%addMenu('Advanced guides')
         do i=1,size(s%viewport_layers)
             call advanced%addAction(s%viewport_layers(i))
         end do
         call advanced%addAction(s%viewport_grid)
     end subroutine build_viewport_display_menu
+
+    subroutine saved_views_action(menu,label,handler,s)
+        type(QMenu),intent(in) :: menu
+        character(*),intent(in) :: label
+        procedure(review_view_action) :: handler
+        type(studio_t),intent(inout),target :: s
+        type(QAction) :: action
+
+        action=QAction(label,menu)
+        call action%triggered%connect(handler,s%callback)
+        call menu%addAction(action)
+    end subroutine saved_views_action
+
+    function review_project_key(s) result(path)
+        type(studio_t),intent(in) :: s
+        character(:),allocatable :: path
+
+        path=''
+        if(.not.allocated(s%document%project_path))return
+        path=resolved_file_path(s%document%project_path)
+        if(len(path)==0)path=s%document%project_path
+    end function review_project_key
+
+    subroutine collect_review_views(settings,path,views,slots,count,empty)
+        type(QSettings),intent(inout) :: settings
+        character(*),intent(in) :: path
+        type(review_view_t),intent(out) :: views(review_slot_count)
+        integer,intent(out) :: slots(review_slot_count),count,empty
+        integer :: slot
+        logical :: found
+
+        count=0
+        empty=0
+        slots=0
+        do slot=1,review_slot_count
+            call read_review_view(settings,path,slot,views(slot),found)
+            if(found)then
+                count=count+1
+                slots(count)=slot
+            else if(empty==0)then
+                empty=slot
+            end if
+        end do
+    end subroutine collect_review_views
+
+    subroutine save_review_view_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(QSettings) :: settings
+        type(review_view_t) :: views(review_slot_count),view
+        character(:),allocatable :: path,name
+        integer :: slots(review_slot_count),used,empty,i
+        logical :: accepted,saved
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        path=review_project_key(s)
+        if(len(path)==0)then
+            call s%status%showMessage('Save this project before bookmarking a view.',5000)
+            return
+        end if
+        settings=application_settings()
+        call collect_review_views(settings,path,views,slots,used,empty)
+        if(empty==0)then
+            call settings%delete()
+            call s%status%showMessage('All eight saved views are in use. Delete one to save another.',5000)
+            return
+        end if
+        name=QInputDialog_getText('Save current view','Name this view (saved on this computer)',ok=accepted,parent=s%window)
+        if(.not.accepted)then
+            call settings%delete()
+            return
+        end if
+        name=trim(adjustl(name))
+        do i=1,used
+            if(name/=views(slots(i))%name)cycle
+            call settings%delete()
+            call s%status%showMessage('That view name is already in use.',5000)
+            return
+        end do
+        if(len(name)<1.or.len(name)>48)then
+            call settings%delete()
+            call s%status%showMessage('Use a view name from 1 to 48 characters.',5000)
+            return
+        end if
+
+        call capture_review_view(s,view)
+        view%name=name
+        call write_review_view(settings,path,empty,view,saved)
+        call settings%delete()
+        if(saved)then
+            call s%status%showMessage('Saved view: '//name,3500)
+        else
+            call s%status%showMessage('Could not save this view.',5000,warning=.true.)
+        end if
+    end subroutine save_review_view_clicked
+
+    subroutine restore_review_view_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call choose_review_view(s,.false.)
+    end subroutine restore_review_view_clicked
+
+    subroutine delete_review_view_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call choose_review_view(s,.true.)
+    end subroutine delete_review_view_clicked
+
+    subroutine choose_review_view(s,remove)
+        type(studio_t),intent(inout) :: s
+        logical,intent(in) :: remove
+        type(QSettings) :: settings
+        type(review_view_t) :: views(review_slot_count)
+        character(48) :: labels(review_slot_count)
+        character(:),allocatable :: path,choice
+        integer :: slots(review_slot_count),used,empty,i,slot
+        logical :: accepted,deleted
+
+        path=review_project_key(s)
+        if(len(path)==0)then
+            call s%status%showMessage('Save this project before bookmarking a view.',5000)
+            return
+        end if
+        settings=application_settings()
+        call collect_review_views(settings,path,views,slots,used,empty)
+        if(used==0)then
+            call s%status%showMessage('No saved views yet. Use Save current view to create one.',5000)
+        else
+            do i=1,used
+                labels(i)=views(slots(i))%name
+            end do
+            choice=QInputDialog_getItem(trim(merge('Delete saved view ','Restore saved view',remove)), &
+                'Saved on this computer',labels(:used),editable=.false.,ok=accepted,parent=s%window)
+            if(accepted)then
+                i=findloc(labels(:used),choice,dim=1)
+                if(i>0)then
+                    slot=slots(i)
+                    if(remove)then
+                        accepted=QMessageBox_question('Delete saved view?','Delete "'//choice//'"?', &
+                            buttons=ior(QMessageBox_Yes,QMessageBox_No),defaultButton=QMessageBox_No, &
+                            parent=s%window)==QMessageBox_Yes
+                        if(accepted)then
+                            call delete_review_view(settings,path,slot,deleted)
+                            if(deleted)then
+                                call s%status%showMessage('Deleted view: '//choice,3500)
+                            else
+                                call s%status%showMessage('Could not delete this view.',5000,warning=.true.)
+                            end if
+                        end if
+                    else
+                        call remember_review_view(s,path)
+                        call recall_review_view(s,views(slot))
+                    end if
+                end if
+            end if
+        end if
+        call settings%delete()
+    end subroutine choose_review_view
+
+    subroutine capture_review_view(s,view)
+        type(studio_t),intent(in) :: s
+        type(review_view_t),intent(out) :: view
+
+        view%yaw=s%yaw; view%pitch=s%pitch; view%zoom=s%zoom
+        view%pan=[s%pan_x,s%pan_y]
+        view%style=s%viewport_style; view%quality=s%viewport_quality
+        view%layers=s%layers; view%edges=s%geometry_edges; view%grid=s%world_grid
+        view%geometry=s%geometry_layer_on; view%mesh=s%mesh_layer_on; view%knots=s%physical_knots
+        view%mesh_mode=s%mesh_view; view%mesh_only=s%mesh_only; view%mesh_shaded=s%mesh_shaded
+        view%layer_axis=s%mesh_layer_axis; view%layer_index=s%mesh_layer_index
+        view%section_axis=s%mesh_section_axis; view%section=s%mesh_section_fraction
+    end subroutine capture_review_view
+
+    subroutine remember_review_view(s,path)
+        type(studio_t),intent(inout) :: s
+        character(*),intent(in) :: path
+
+        if(.not.allocated(s%previous_review_view))allocate(s%previous_review_view)
+        call capture_review_view(s,s%previous_review_view)
+        s%previous_review_view%name='previous view'
+        s%previous_review_path=path
+        s%previous_review_session=s%document%document_revision
+    end subroutine remember_review_view
+
+    subroutine back_review_view_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(review_view_t) :: previous
+        character(:),allocatable :: path
+        logical :: ready
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        path=review_project_key(s)
+        ready=.false.
+        if(allocated(s%previous_review_view).and.allocated(s%previous_review_path))then
+            ready=path==s%previous_review_path.and.s%document%document_revision==s%previous_review_session
+        end if
+        if(.not.ready)then
+            call s%status%showMessage('Restore a saved view first to make Back available.',4500)
+            return
+        end if
+        previous=s%previous_review_view
+        deallocate(s%previous_review_view)
+        call recall_review_view(s,previous)
+    end subroutine back_review_view_clicked
+
+    subroutine recall_review_view(s,view)
+        type(studio_t),intent(inout) :: s
+        type(review_view_t),intent(in) :: view
+
+        s%yaw=view%yaw; s%pitch=view%pitch; s%zoom=view%zoom
+        s%pan_x=view%pan(1); s%pan_y=view%pan(2)
+        s%viewport_style=view%style; s%viewport_quality=view%quality
+        s%layers=view%layers; s%geometry_edges=view%edges; s%world_grid=view%grid
+        s%geometry_layer_on=view%geometry; s%mesh_layer_on=view%mesh; s%physical_knots=view%knots
+        s%mesh_view=view%mesh_mode; s%mesh_shaded=view%mesh_shaded
+        s%mesh_only=view%mesh_only.and.studio_mesh_count(s)>0
+        s%mesh_layer_axis=view%layer_axis; s%mesh_layer_index=view%layer_index
+        s%mesh_section_axis=view%section_axis; s%mesh_section_fraction=view%section
+        s%canvas_gesture%viewport_hover=0
+        s%canvas_gesture%viewport_mesh_hover=0
+        s%canvas_gesture%viewport_shared_hover=0
+        call sync_controls(s)
+        call repaint_all(s)
+        call s%status%showMessage('Restored view: '//view%name,3500)
+    end subroutine recall_review_view
+
 
     subroutine sync_viewport_style(s)
         type(studio_t), intent(inout) :: s

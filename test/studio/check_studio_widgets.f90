@@ -14,6 +14,7 @@ module forcad_test_studio_widgets
     use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use qt_core_classes, only: QSettings
+    use studio_review_views, only: review_view_t,read_review_view,write_review_view,delete_review_view
     use studio_storage_paths, only: studio_sample_path
     use studio_project_widgets, only: build_project_home
     use studio_measure_dialog, only: show_geometry_measure
@@ -111,6 +112,7 @@ contains
         ti = ti + 1
         call check_quality_finding(ut,ti)
         call check_edge_preferences(ut, ti, output_dir//'edge-settings.ini')
+        call check_saved_review_views(ut,ti,output_dir//'review-views.ini')
         call check_viewport_pixels(ut, ti)
         call check_edge_bands(ut, ti)
         call check_camera_settle(ut, ti, studio)
@@ -297,6 +299,51 @@ contains
             res=restored .and. prefs%viewport_style==viewport_wireframe .and. .not.prefs%geometry_edges, expected=.true.)
         ti = ti + 1
     end subroutine check_edge_preferences
+
+    subroutine check_saved_review_views(ut,ti,path)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: path
+        type(review_view_t) :: source,restored
+        type(QSettings) :: settings
+        logical :: written,found,other,deleted,still_present,valid
+
+        settings=QSettings(path)
+        source%name='Interface detail'
+        source%yaw=0.25_c_double
+        source%pan=[15.0_c_double,-20.0_c_double]
+        source%zoom=1.5_c_double
+        source%geometry=.false.
+        source%mesh=.true.
+        source%knots=.true.
+        source%layers(3)=.true.
+        source%section_axis=2
+        source%section=0.75_c_double
+        source%layer_axis=1
+        source%layer_index=4
+        call write_review_view(settings,'part/A.fcad',1,source,written)
+        call settings%delete()
+        settings=QSettings(path)
+        call read_review_view(settings,'part/A.fcad',1,restored,found)
+        valid=.false.
+        if(found)then
+            valid=restored%name==source%name.and.abs(restored%yaw-source%yaw)<1.0e-12_c_double.and. &
+                all(abs(restored%pan-source%pan)<1.0e-12_c_double).and.abs(restored%zoom-source%zoom)<1.0e-12_c_double.and. &
+                .not.restored%geometry.and.restored%mesh.and.restored%knots.and.all(restored%layers.eqv.source%layers).and. &
+                restored%section_axis==2.and.abs(restored%section-source%section)<1.0e-12_c_double.and. &
+                restored%layer_axis==1.and.restored%layer_index==4
+        end if
+        call ut%test(ti)%check(name='Saved view restores camera, layers and section',group='studio_widgets', &
+            res=written.and.found.and.valid,expected=.true.)
+        ti=ti+1
+        call read_review_view(settings,'another/A.fcad',1,restored,other)
+        call delete_review_view(settings,'part/A.fcad',1,deleted)
+        call read_review_view(settings,'part/A.fcad',1,restored,still_present)
+        call settings%delete()
+        call ut%test(ti)%check(name='Review views are scoped to one project and can be deleted',group='studio_widgets', &
+            res=.not.other.and.deleted.and..not.still_present,expected=.true.)
+        ti=ti+1
+    end subroutine check_saved_review_views
 
     subroutine check_viewport_pixels(ut, ti)
         type(unit_tests), intent(inout) :: ut
