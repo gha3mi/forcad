@@ -1221,7 +1221,7 @@ contains
                 call refresh_edit_actions(s)
                 call sync_project_title(s)
                 call s%surface%update()
-                call s%status%showMessage('Updated mesh nodes. Cell connectivity was preserved and checked.',5000)
+                call s%status%showMessage('Updated mesh nodes. Connectivity and sampled quality checks passed.',5000)
             end if
         case(size_canvas_mesh)
             pull_error='Choose a mesh source first.'

@@ -174,6 +174,7 @@ module studio_state
         type(QPushButton) :: close_buttons(8)
         type(QToolButton) :: viewport_display,domain_display,basis_display
         type(QAction) :: viewport_presets(2),viewport_layers(viewport_layer_count),domain_overlays(5),basis_options(2)
+        type(QAction) :: visual_layers(4)
         type(QAction) :: viewport_grid
         type(QAction) :: toolbar_actions(17), panel_actions(8)
         type(QWidget) :: panels(8), left_column, lower_row, command_ribbon, viewport_controls
@@ -212,13 +213,15 @@ module studio_state
         integer :: normal_columns(3) = [264,1041,342], normal_center(2) = [488,293]
         logical :: remember_workspace = .false.
         logical :: home_active=.false., resume_assistant=.false.
-        logical :: geometry_edges=.true.
+        logical :: geometry_edges=.true.,geometry_layer_on=.true.,mesh_layer_on=.true.
         integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
         logical :: layers(viewport_layer_count) = default_viewport_layers
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
         logical :: world_grid=.true., interactive_quality=.true.
-        type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer
+        type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer,knot_cache_timer
+        integer(int64),allocatable :: knot_cache_plan(:,:)
+        integer :: knot_cache_next=1
         ! Parameter Space, its knot editor and the basis plot share this direction.
         integer :: entity_kind = 2, knot_axis = 1, surface_tool = 2
         real(dp), allocatable :: live_knots(:), live_knot_groups(:)
@@ -274,6 +277,7 @@ contains
         integer :: i
 
         drawn=.false.
+        if(.not.s%mesh_layer_on)return
         if(id<1.or.id>studio_mesh_count(s))return
         if(.not.s%document%meshes(id)%visible)return
         if(.not.studio_mesh_valid(s,id))return
@@ -414,6 +418,8 @@ contains
         s%box_draw=viewport_box_draw_t()
         if(allocated(s%bow))deallocate(s%bow)
         if(allocated(s%mesh_plan))deallocate(s%mesh_plan)
+        if(allocated(s%knot_cache_plan))deallocate(s%knot_cache_plan)
+        s%knot_cache_next=1
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)
@@ -423,6 +429,8 @@ contains
         s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
+        s%geometry_layer_on=.true.
+        s%mesh_layer_on=.true.
         s%viewport_quality=quality_balanced
         s%physical_knots=.false.
         s%layers=default_viewport_layers

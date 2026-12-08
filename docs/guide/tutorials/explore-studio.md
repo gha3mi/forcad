@@ -17,6 +17,10 @@ cube to its position on a chess piece. This exercise leaves the model intact.
 <figcaption>Choose the Chess preview to open the board and pieces.</figcaption>
 </figure>
 
+## Separate the viewport layers
+
+In **3D display → Layers**, choose **Geometry**, **Knot lines**, **Control points**, or **Mesh** independently. Turn off Mesh to see the underlying CAD, or turn off Geometry to inspect the mesh or selected-patch guides without the surface. Hidden layers are not deleted or changed in the Scene tree. Equal-spacing parameter guides are under **Advanced guides** and do not duplicate physical knot lines when Knot lines is on.
+
 ## Inspect a volume patch
 
 1. In **Scene**, find **Geometry → Volumes**. If the branch is collapsed,

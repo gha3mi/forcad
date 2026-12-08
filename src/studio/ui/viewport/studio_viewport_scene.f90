@@ -30,6 +30,7 @@ module studio_viewport_scene
     public :: shared_control_position,viewport_control_position, project_control_dependencies
     public :: projected_edge, projected_face_axes
     public :: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points
+    public :: visible_knot_candidates
 
     real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
     real(dp), parameter :: edge_pick_radius=7.0_dp, vertex_pick_radius=9.0_dp, snap_pick_radius=14.0_dp
@@ -236,6 +237,29 @@ contains
             end associate
         end subroutine add_group
     end subroutine build_patch_selection
+
+    subroutine visible_knot_candidates(s,candidates)
+        type(studio_t),intent(in) :: s
+        integer,allocatable,intent(out) :: candidates(:,:)
+        type(patch_display_selection),allocatable :: selection(:,:)
+        integer,allocatable :: keys(:,:)
+        integer :: i,kind,n
+        call build_patch_selection(s,selection)
+        allocate(keys(2,count(selection%patch.or.selection%member)))
+        n=0
+        do kind=1,size(selection,2)
+            do i=1,size(selection,1)
+                if(.not.(selection(i,kind)%patch.or.selection(i,kind)%member))cycle
+                if(.not.scene_patch_drawn(s,kind,i))cycle
+                if(kind==1)then
+                    if(s%document%scene%catalog(kind)%entries(i)%patch%control_counts(1)==1)cycle
+                end if
+                n=n+1
+                keys(:,n)=[kind,i]
+            end do
+        end do
+        candidates=keys(:,:n)
+    end subroutine visible_knot_candidates
 
     function viewport_patch_target(s,kind,variant) result(target)
         type(studio_t),intent(in) :: s
@@ -1160,7 +1184,7 @@ contains
         kind=0; variant=0
         if(present(element))element=0
         if(present(number))number=0
-        if(s%mesh_only)return
+        if(s%mesh_only.or..not.s%geometry_layer_on)return
         wants_feature=present(element).or.present(number)
         mode=pick_automatic
         if(wants_feature.and.s%feature_pick_mode>=pick_face.and.s%feature_pick_mode<=pick_vertex)mode=s%feature_pick_mode

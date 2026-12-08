@@ -2,6 +2,7 @@ module studio_project_mesh
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_mesh, only: studio_mesh_t
+    use studio_forcad_mesh, only: cache_mesh_part_bounds
     use studio_forcad, only: rk
     use studio_single_patch, only: studio_patch_catalog,studio_patch_is_staged,single_patch_mesh_revision,next_patch_revision
     use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units,real_units
@@ -226,6 +227,7 @@ contains
                 end if
                 call read_mesh_arrays(unit,width,part%points,part%cells,status,part%samples(:mesh%kind))
                 if(status/=0)return
+                call cache_mesh_part_bounds(part)
                 nodes=nodes+size(part%points,1)
                 elements=elements+size(part%cells,1)
             end associate

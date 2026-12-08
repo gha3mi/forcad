@@ -265,6 +265,8 @@ contains
                 view%mesh_display=[s%mesh_view,s%mesh_layer_axis,s%mesh_layer_index,s%mesh_section_axis]
                 view%section_fraction=s%mesh_section_fraction
                 view%physical_knots=s%physical_knots
+                view%geometry_layer_on=s%geometry_layer_on
+                view%mesh_layer_on=s%mesh_layer_on
                 call s%workspace%findChild('studioRibbonTabs',ribbon)
                 view%ribbon=ribbon%currentIndex()
             end associate
@@ -350,6 +352,8 @@ contains
         s%mesh_section_axis=view%mesh_display(4)
         s%mesh_section_fraction=view%section_fraction
         s%physical_knots=view%physical_knots
+        s%geometry_layer_on=view%geometry_layer_on
+        s%mesh_layer_on=view%mesh_layer_on
         call enter_workspace(s,s%resume_assistant)
         if(view%selection%count()>0)then
             call apply_workspace_selection_batch(s,view%selection%items,selection_replace)

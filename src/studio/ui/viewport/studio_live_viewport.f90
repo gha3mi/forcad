@@ -1,8 +1,10 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
+    use, intrinsic :: iso_fortran_env, only: int64
+    use studio_single_patch, only: single_patch_revision
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
-        Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe
+        Qt_NoPen, Qt_SolidLine, QTimer
+    use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,callback_workspace
     use studio_construction_draft, only: draft_outline
     use studio_viewport_face_pull, only: paint_face_pull
     use studio_viewport_box_draw, only: paint_box_draw
@@ -21,7 +23,7 @@ module studio_live_viewport
     use studio_viewport_scene, only: projected_patch, project_scene, has_slice, show_volume_slice, &
         projected_control_patch,project_selected_controls,project_shared_controls,viewport_control_position,project_control_dependencies, &
         pick_scene_patch, pick_live_viewport,opaque_patch_depth, begin_live_control_drag, update_live_control_drag, viewport_feature_text, &
-        pick_automatic, pick_face, pick_edge, pick_vertex, edge_total, projected_edge, projected_face_axes
+        pick_automatic, pick_face, pick_edge, pick_vertex, edge_total, projected_edge, projected_face_axes,visible_knot_candidates
     use studio_viewport_mesh, only: projected_mesh_part, project_visible_meshes, paint_mesh_layer_guides, &
         paint_mesh_details, pick_sample_mesh_cell=>pick_mesh_cell,mesh_covered_patches
     use studio_viewport_geometry, only: paint_viewport_geometry
@@ -31,7 +33,7 @@ module studio_live_viewport
     implicit none(type, external)
     private
 
-    public :: save_viewport_image
+    public :: save_viewport_image,connect_viewport_knot_cache
     public :: paint_live_viewport, paint_viewport_hud, pick_live_viewport, live_viewport_point, live_yaw_offset, live_pitch_offset
     public :: begin_live_control_drag, update_live_control_drag
     public :: pick_scene_patch, zoom_live_viewport, reset_live_viewport_zoom, viewport_feature_text, frame_workspace_scene
@@ -42,6 +44,54 @@ module studio_live_viewport
     public :: pick_automatic, pick_face, pick_edge, pick_vertex
 
 contains
+
+    subroutine connect_viewport_knot_cache(s)
+        type(studio_t),target,intent(inout) :: s
+        if(.not.s%knot_cache_timer%isNull())return
+        s%callback%workspace=>s
+        s%knot_cache_timer=QTimer(s%surface)
+        call s%knot_cache_timer%setSingleShot(.true.)
+        call s%knot_cache_timer%timeout%connect(warm_one_knot_grid,s%callback)
+    end subroutine connect_viewport_knot_cache
+
+    subroutine warm_one_knot_grid(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(physical_knot_grid),pointer :: grid
+        integer,allocatable :: keys(:,:)
+        integer(int64),allocatable :: plan(:,:)
+        integer :: i,kind,id
+        logical :: known,changed
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.s%physical_knots.or.s%mesh_only.or.viewport_navigation_active(s).or.s%control_dragging)return
+        call visible_knot_candidates(s,keys)
+        allocate(plan(3,size(keys,2)))
+        do i=1,size(keys,2)
+            plan(:2,i)=int(keys(:,i),int64)
+            plan(3,i)=single_patch_revision(keys(1,i),keys(2,i),s%document%patches)
+        end do
+        changed=.true.
+        if(allocated(s%knot_cache_plan))then
+            if(size(s%knot_cache_plan,2)==size(plan,2))changed=any(s%knot_cache_plan/=plan)
+        end if
+        if(changed)then
+            call move_alloc(plan,s%knot_cache_plan)
+            s%knot_cache_next=1
+        end if
+        ! Each target is attempted once for a selection/revision plan, even above the cache budget.
+        do i=s%knot_cache_next,size(keys,2)
+            s%knot_cache_next=i+1
+            kind=keys(1,i)
+            id=keys(2,i)
+            call read_physical_knot_grid(kind,id,grid,catalog=s%document%patches,cached_only=.true.,known=known)
+            if(known)cycle
+            call read_physical_knot_grid(kind,id,grid,catalog=s%document%patches,cache_budget_only=.true.)
+            call s%surface%update()
+            exit
+        end do
+    end subroutine warm_one_knot_grid
 
     subroutine pick_mesh_cell(s,x,y,mesh,part,cell,face)
         type(studio_t),intent(in) :: s
@@ -104,10 +154,14 @@ contains
         if(.not.prepare_camera(s,camera))return
         if(present(frame_camera))frame_camera=[camera%screen,camera%scale]
         preview=transform_drag_matches(s)
-        call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height])
+        call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height], &
+            navigation_preview=s%interactive_quality.and.viewport_navigation_active(s))
         navigating=dense_mesh_navigation(s,mesh_parts)
         call mesh_covered_patches(s,mesh_coverage)
-        if((navigating.or.s%viewport_style/=viewport_wireframe).and.s%selected_multipatch==0.and. &
+        if(.not.s%geometry_layer_on.and..not.s%physical_knots.and.s%selected_multipatch==0.and. &
+            .not.allocated(s%refinement_preview_patches))then
+            allocate(objects(0))
+        else if((navigating.or.s%viewport_style/=viewport_wireframe).and.s%selected_multipatch==0.and. &
             .not.(s%physical_knots.or.s%layers(2)).and.any(mesh_coverage))then
             call project_scene(s,camera,objects,preview,clip=[0.0_dp,0.0_dp,width,height],display=.true., &
                 covered=mesh_coverage,source_selected=mesh_sources_selected)
@@ -133,10 +187,14 @@ contains
             call painter%setRenderHint(QPainter_Antialiasing,.false.)
         end if
         if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(painter,s,mesh_parts,navigating=navigating)
-        call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating)
-        do object=1,size(objects)
-            if(show_guides(object))call paint_scene_lines(painter,s,objects(object))
-        end do
+        if(s%geometry_layer_on)then
+            call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating)
+            do object=1,size(objects)
+                if(show_guides(object))call paint_scene_lines(painter,s,objects(object))
+            end do
+        else
+            call paint_viewport_geometry(painter,s,camera,objects(:0),mesh_parts,nint(width),nint(height),mesh_coverage,navigating)
+        end if
         if(s%physical_knots.and..not.s%mesh_only)call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
         call paint_mesh_details(painter,s,mesh_parts,navigating=navigating,source_selected=mesh_sources_selected)
         if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_multipatch_interfaces(painter,s,objects,show_guides)
@@ -530,6 +588,10 @@ contains
         active=.false.
         if(size(parts)==0)return
         if(.not.viewport_navigation_active(s))return
+        if(any(parts%overview))then
+            active=.true.
+            return
+        end if
         faces=0.0_dp
         do i=1,size(parts)
             associate(part=>parts(i))
@@ -618,7 +680,7 @@ contains
         type(physical_knot_grid), pointer :: grid
         real(dp), allocatable :: points(:,:)
         real(dp) :: width
-        logical :: skin,front(0:6),navigating,batched
+        logical :: skin,front(0:6),navigating,batched,known,needs_warmup
         integer :: i,line,point,side,pen_kind,node
         type(QPen) :: line_pen,marker_pen
         type(QPainterPath) :: path
@@ -631,13 +693,16 @@ contains
         if(batched)path=QPainterPath()
         marker_pen=QPen(QColor('#143940'),1.35_dp)
         pen_kind=0
+        needs_warmup=.false.
         call painter%save()
         call painter%setBrush(QColor('#9af4c9'))
         do i=1,size(objects)
             if(.not.show_guides(i))cycle
             associate(object=>objects(i))
                 if(.not.(object%selection_marked.or.object%group_member).or.object%is_point)cycle
-                call read_physical_knot_grid(object%kind,object%variant,grid,catalog=s%document%patches,cached_only=navigating)
+                call read_physical_knot_grid(object%kind,object%variant,grid,catalog=s%document%patches, &
+                    cached_only=.true.,known=known)
+                needs_warmup=needs_warmup.or..not.known
                 if(.not.associated(grid))cycle
                 points=project_points(s,camera,real(grid%points,dp), &
                     moving.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member)))
@@ -649,7 +714,7 @@ contains
                     end do
                     cycle
                 end if
-                skin=object%kind==3.and.s%layers(1).and.object%opacity==255
+                skin=s%geometry_layer_on.and.object%kind==3.and.s%layers(1).and.object%opacity==255
                 if(skin)then
                     front(0)=.false.
                     front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
@@ -679,6 +744,9 @@ contains
             call path%delete()
         end if
         call painter%restore()
+        if(needs_warmup.and..not.navigating.and..not.s%control_dragging.and..not.s%knot_cache_timer%isNull())then
+            if(.not.s%knot_cache_timer%isActive())call s%knot_cache_timer%start(50)
+        end if
     end subroutine paint_physical_knot_grid
 
     subroutine flush_guide_path(painter,path,pen)
@@ -700,7 +768,7 @@ contains
         logical :: front(0:6),wireframe,guides
         integer :: side,limit,axes(2),counts(2)
 
-        guides=(object%selection_marked.or.object%group_member).and.s%layers(parameter_lines_layer)
+        guides=(object%selection_marked.or.object%group_member).and.s%layers(parameter_lines_layer).and..not.s%physical_knots
         if(object%kind==1)then
             if(guides.and..not.object%is_point)call paint_curve_parameter_marks(painter,object%points)
             return

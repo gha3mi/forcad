@@ -14,9 +14,10 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_deformation, only: build_deformation_controls
     use qt, only: QAbstractButton, QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
         QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
-    use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint
+    use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint,connect_viewport_knot_cache
     use studio_viewport_camera, only: sync_viewport_orientation
-    use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab
+    use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab, &
+        geometry_layer_command,control_points_layer_command,mesh_visual_layer_command
     use studio_icons, only: icon_scene_filter,viewport_style_icons,icon_box_selection,icon_lasso_selection,icon_fullscreen
     use studio_viewport_scene, only: pick_selected_control,pick_shared_control,viewport_patch_target
     use studio_selection_status, only: selection_status_text,mesh_counts_text
@@ -291,6 +292,7 @@ contains
         call connect_canvases(s,control_move=on_control_move,control_selected=on_control_selection, &
             control_open=on_control_open,selection_changed=apply_workspace_selection,transform_committed=on_transform_drag, &
             viewport_context=show_viewport_context,transform_exited=on_transform_exit,region_selected=apply_workspace_selection_batch)
+        call connect_viewport_knot_cache(s)
         call register_face_pull_handler(on_face_pull_released)
         call register_box_draw_handler(on_box_drawn)
         call register_bow_handler(on_bow_applied)
@@ -942,12 +944,26 @@ contains
         type(QHBoxLayout),intent(inout)::row
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target::s
-        type(QMenu)::menu
+        type(QMenu)::menu,advanced
         type(QActionGroup) :: styles
         integer::i
 
         call viewer_menu(row,parent,s%viewport_display,menu,'studioViewportDisplay','3D display',33,viewport=.true.)
-        call viewer_menu_heading(menu,'Shading')
+        call viewer_menu_heading(menu,'Layers')
+        call make_command(parent,'Geometry','',s,geometry_layer_command,18,s%visual_layers(1))
+        call make_command(parent,'Knot lines','',s,physical_knots_command,21,s%visual_layers(2))
+        call make_command(parent,'Control points','',s,control_points_layer_command,22,s%visual_layers(3))
+        call make_command(parent,'Mesh','',s,mesh_visual_layer_command,icon_mesh,s%visual_layers(4))
+        do i=1,size(s%visual_layers)
+            call s%visual_layers(i)%setCheckable(.true.)
+            call menu%addAction(s%visual_layers(i))
+        end do
+        call s%visual_layers(1)%setObjectName('studioLayerGeometry')
+        call s%visual_layers(2)%setObjectName('studioLayerKnots')
+        call s%visual_layers(2)%setText('Knot lines')
+        call s%visual_layers(3)%setObjectName('studioLayerControls')
+        call s%visual_layers(4)%setObjectName('studioLayerMesh')
+        call viewer_menu_heading(menu,'Shading and style',separator=.true.)
         s%widgets%displayed_viewport_style=0
         styles=QActionGroup(menu)
         call styles%setExclusive(.true.)
@@ -961,12 +977,11 @@ contains
         do i=1,size(s%viewport_presets)
             call menu%addAction(s%viewport_presets(i))
         end do
-        call viewer_menu_heading(menu,'Guides',separator=.true.)
+        advanced=menu%addMenu('Advanced guides')
         do i=1,size(s%viewport_layers)
-            call menu%addAction(s%viewport_layers(i))
+            call advanced%addAction(s%viewport_layers(i))
         end do
-        call menu%addAction(s%widgets%ribbon%physical_knot_action)
-        call menu%addAction(s%viewport_grid)
+        call advanced%addAction(s%viewport_grid)
     end subroutine build_viewport_display_menu
 
     subroutine sync_viewport_style(s)
@@ -1948,6 +1963,13 @@ contains
         preset=0
         if(s%viewport_style==viewport_shaded.and.s%geometry_edges)preset=display_style(s%layers)
         call sync_viewport_style(s)
+        if(.not.s%visual_layers(1)%isNull())then
+            call s%visual_layers(1)%setChecked(s%geometry_layer_on.and..not.s%mesh_only)
+            call s%visual_layers(2)%setChecked(s%physical_knots.and..not.s%mesh_only)
+            call s%visual_layers(2)%setEnabled(.not.s%mesh_only)
+            call s%visual_layers(3)%setChecked(any(s%layers(3:4)).and..not.s%mesh_only)
+            call s%visual_layers(4)%setChecked(s%mesh_layer_on)
+        end if
         call s%probe_u%setValue(s%u); call s%probe_v%setValue(s%v); call s%probe_w%setValue(s%w)
         do i=1,size(s%viewport_layers)
             call s%viewport_layers(i)%setChecked(s%layers(i))

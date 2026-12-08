@@ -37,4 +37,4 @@ The screenshots show the box. Start with **Create → Box** to try the same coun
 
 ## Update nodes without changing the grid
 
-If a volume mesh is marked **Geometry changed**, right-click the mesh and choose **Update nodes, keep grid**. Studio samples the edited volume at the existing grid size and checks the old connectivity, welded joins, and element quality before replacing any nodes. A successful update is one Undo step. If a check fails, the old mesh remains stale. For changed assembly members or interfaces, check the source and remesh instead.
+If a volume mesh is marked **Geometry changed**, right-click the mesh and choose **Update nodes, keep grid**. Studio samples the edited volume at the existing grid size and checks the old connectivity, welded joins, and sampled element quality before replacing any nodes. A passing quality screen does not certify every point inside each cell. A successful update is one Undo step. If a check fails, the old mesh remains stale. For changed assembly members or interfaces, check the source and remesh instead.

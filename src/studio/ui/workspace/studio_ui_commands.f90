@@ -15,7 +15,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_patterns, only: geometry_pattern,pattern_geometry
     use studio_transform_dialog, only: edit_geometry_pattern
     use studio_commands, only: about_command, studio_samples
-    use studio_commands, only: deform_command
+    use studio_commands, only: deform_command,geometry_layer_command,control_points_layer_command,mesh_visual_layer_command
     use studio_help_dialog, only: show_interaction_guide, show_about_dialog
     implicit none(type, external)
 contains
@@ -251,10 +251,37 @@ contains
             call s%widgets%ribbon%mesh_shaded_action%setChecked(s%mesh_shaded)
             call s%surface%update()
             return
+        case(geometry_layer_command)
+            s%geometry_layer_on=s%mesh_only.or..not.s%geometry_layer_on
+            if(s%geometry_layer_on)s%mesh_only=.false.
+            s%canvas_gesture%viewport_hover=0
+            call sync_controls(s)
+            call s%surface%update()
+            return
+        case(control_points_layer_command)
+            s%layers(3:4)=s%mesh_only.or..not.any(s%layers(3:4))
+            if(any(s%layers(3:4)))s%mesh_only=.false.
+            call refresh_shared_controls(s)
+            call sync_controls(s)
+            call s%surface%update()
+            return
+        case(mesh_visual_layer_command)
+            s%mesh_layer_on=.not.s%mesh_layer_on
+            if(.not.s%mesh_layer_on)then
+                s%mesh_only=.false.
+                s%mesh_pick=.false.
+                s%canvas_gesture%viewport_mesh_hover=0
+            end if
+            call sync_patch_visibility_button(s)
+            call refresh_edit_actions(s)
+            call sync_controls(s)
+            call s%surface%update()
+            return
         case(physical_knots_command)
             if(s%mesh_only)return
             s%physical_knots=.not.s%physical_knots
             call s%widgets%ribbon%physical_knot_action%setChecked(s%physical_knots)
+            call sync_controls(s)
             call s%surface%update()
             return
         case(mesh_only_command)
@@ -275,6 +302,7 @@ contains
             end if
             call sync_patch_visibility_button(s)
             call refresh_edit_actions(s)
+            call sync_controls(s)
             call s%surface%update()
             return
         case(mesh_pick_command)

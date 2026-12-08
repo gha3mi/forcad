@@ -1,10 +1,13 @@
 module studio_viewport_mesh
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QBrush, QColor, QPainter, QPen, Qt_DashLine, Qt_NoBrush
     use studio_selection, only: selection_mesh
     use studio_workspace_selection, only: mesh_in_selection, mesh_cell_in_selection
     use studio_state, only: studio_t, dp, studio_mesh_count, mesh_exterior, mesh_lattice, mesh_layer, viewport_wireframe
     use studio_mesh, only: studio_mesh_part
+    use studio_forcad, only: rk
+    use studio_forcad_mesh, only: read_mesh_part_bounds
     use studio_multipatch_collection, only: multipatch_contains
     use studio_viewport_camera, only: viewport_camera, prepare_camera, workspace_view_hit, mesh_drawable, mesh_volume_limits, &
         rotate_for_view,project_vertex,project_viewport_box,viewport_clip_intersects,viewport_thread_count
@@ -15,7 +18,7 @@ module studio_viewport_mesh
     private
 
     public :: projected_mesh_part, project_visible_meshes, mesh_replaces_patch_fill, paint_mesh_layer_guides
-    public :: mesh_covered_patches
+    public :: mesh_covered_patches,mesh_navigation_sample_counts,mesh_navigation_node
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
     real(dp), parameter :: mesh_line_pick_radius=7.0_dp, straight_grid_tolerance=1.0e-8_dp, straight_preview_tolerance=0.6_dp
@@ -26,24 +29,32 @@ module studio_viewport_mesh
         real(dp), allocatable :: points(:,:)
         type(mesh_section_face), allocatable :: section_faces(:)
         integer :: mesh, part, counts(3), lower(3), upper(3)
+        logical :: overview=.false.
     end type projected_mesh_part
 
 contains
 
-    subroutine project_visible_meshes(s,camera,moving,parts,clip)
+    subroutine project_visible_meshes(s,camera,moving,parts,clip,navigation_preview)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         logical, intent(in) :: moving
         type(projected_mesh_part), allocatable, intent(out) :: parts(:)
         real(dp), intent(in), optional :: clip(4)
+        logical,intent(in),optional :: navigation_preview
         integer :: id,used,part_count,section_axis,i,part,counts(3),lower(3),upper(3),point,dimensions,y_column
         logical,allocatable :: visible(:)
         integer,allocatable :: targets(:,:)
         real(dp),allocatable :: world(:,:)
         real(dp) :: section_coordinate,section_normal(3),position(3)
-        logical :: section_front,transform
+        logical :: section_front,transform,compact
 
         call mesh_section_position(s,section_axis,section_coordinate)
+        compact=.false.
+        if(present(navigation_preview))compact=navigation_preview.and.section_axis==0.and..not.s%mesh_pick.and..not.moving
+        if(any(s%canvas_gesture%viewport_mesh_hover/=0).or.any(s%mesh_cell/=0))compact=.false.
+        if(allocated(s%selection%items))then
+            if(any(s%selection%items%category==selection_mesh.and.s%selection%items%item>0))compact=.false.
+        end if
         section_front=.false.
         if(section_axis>0)then
             section_normal=0.0_dp
@@ -65,7 +76,7 @@ contains
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
         allocate(parts(used))
         !$omp parallel do default(none) schedule(static) if(used>=256.and.section_axis==0) num_threads(viewport_thread_count()) &
-        !$omp shared(s,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
+        !$omp shared(s,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front,compact) &
         !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position)
         do i=1,used
             id=targets(1,i)
@@ -87,7 +98,9 @@ contains
                         transform=s%live_scene%dimension==mesh%kind.and.s%live_scene%variant==piece%variant
                     end if
                 end if
-                if(section_axis>0.and.mesh%kind==3)then
+                if(compact.and.mesh%kind>1.and.size(piece%points,1)>65536)then
+                    call project_mesh_navigation_grid(camera,piece,lower,upper,projected)
+                else if(section_axis>0.and.mesh%kind==3)then
                     world=mesh_world_points(s,piece,transform)
                     projected%points=project_points(s,camera,world)
                     call build_mesh_section(world,projected%points,piece%cells,counts,lower,upper, &
@@ -126,20 +139,56 @@ contains
         end subroutine collect_parts
     end subroutine project_visible_meshes
 
+    pure function mesh_navigation_sample_counts(lower,upper) result(counts)
+        integer,intent(in) :: lower(3),upper(3)
+        integer :: counts(3)
+        counts=min(13,max(1,upper-lower+1))
+    end function mesh_navigation_sample_counts
+
+    pure integer function mesh_navigation_node(index,counts,lower,upper,compact) result(node)
+        integer,intent(in) :: index(3),counts(3),lower(3),upper(3),compact(3)
+        integer :: native(3)
+        native=lower+int(int(index,int64)*int(upper-lower,int64)/int(max(1,compact-1),int64))
+        node=1+native(1)+counts(1)*(native(2)+counts(2)*native(3))
+    end function mesh_navigation_node
+
+    subroutine project_mesh_navigation_grid(camera,piece,lower,upper,projected)
+        type(viewport_camera),intent(in) :: camera
+        type(studio_mesh_part),intent(in) :: piece
+        integer,intent(in) :: lower(3),upper(3)
+        type(projected_mesh_part),intent(inout) :: projected
+        integer :: counts(3),i,j,k,n,node,dimensions
+        real(dp) :: point(3)
+        counts=mesh_navigation_sample_counts(lower,upper)
+        projected%counts=counts
+        projected%lower=0
+        projected%upper=counts-1
+        projected%overview=.true.
+        dimensions=size(piece%points,2)
+        allocate(projected%points(3,product(counts)))
+        n=0
+        do k=0,counts(3)-1
+            do j=0,counts(2)-1
+                do i=0,counts(1)-1
+                    node=mesh_navigation_node([i,j,k],piece%samples,lower,upper,counts)
+                    n=n+1
+                    point=0.0_dp
+                    point(:dimensions)=real(piece%points(node,:),dp)
+                    projected%points(:,n)=project_vertex(camera,point)
+                end do
+            end do
+        end do
+    end subroutine project_mesh_navigation_grid
+
     logical function mesh_part_intersects(camera,part,clip) result(intersects)
         type(viewport_camera), intent(in) :: camera
         type(studio_mesh_part), intent(in) :: part
         real(dp), intent(in) :: clip(4)
-        real(dp) :: lower(3),upper(3)
-        integer :: axis,n
+        real(rk) :: bounds(2,3)
 
-        lower=0.0_dp; upper=0.0_dp
-        n=size(part%points,2)
-        do axis=1,n
-            lower(axis)=minval(part%points(:,axis))
-            upper(axis)=maxval(part%points(:,axis))
-        end do
-        intersects=viewport_clip_intersects(project_viewport_box(camera,lower,upper),clip)
+        intersects=.false.
+        if(.not.read_mesh_part_bounds(part,bounds))return
+        intersects=viewport_clip_intersects(project_viewport_box(camera,real(bounds(1,:),dp),real(bounds(2,:),dp)),clip)
     end function mesh_part_intersects
 
     subroutine mesh_section_position(s,axis,coordinate)
@@ -147,6 +196,7 @@ contains
         integer, intent(out) :: axis
         real(dp), intent(out) :: coordinate
         real(dp) :: lower,upper,fraction
+        real(rk) :: bounds(2,3)
         integer :: mesh,part,direction
 
         axis=0
@@ -160,11 +210,9 @@ contains
             if(.not.mesh_drawable(s,mesh))cycle
             if(s%document%meshes(mesh)%kind/=3)cycle
             do part=1,size(s%document%meshes(mesh)%parts)
-                associate(points=>s%document%meshes(mesh)%parts(part)%points)
-                    if(size(points,2)<direction)cycle
-                    lower=min(lower,real(minval(points(:,direction)),dp))
-                    upper=max(upper,real(maxval(points(:,direction)),dp))
-                end associate
+                if(.not.read_mesh_part_bounds(s%document%meshes(mesh)%parts(part),bounds))cycle
+                lower=min(lower,real(bounds(1,direction),dp))
+                upper=max(upper,real(bounds(2,direction),dp))
             end do
         end do
         if(upper<=lower.or..not.ieee_is_finite(lower).or..not.ieee_is_finite(upper))return
@@ -707,6 +755,10 @@ contains
         clip=[-4.0_dp,-4.0_dp,real(canvas,dp)+4.0_dp]
         associate(mesh=>s%document%meshes(part%mesh),points=>part%points)
             clip_faces=any(minval(points(:2,:),dim=2)<clip(:2)).or.any(maxval(points(:2,:),dim=2)>clip(3:))
+            if(part%overview)then
+                call append_mesh_overview(quads,used,part,part_index,mesh%kind,selected,[1,1,1],clip,clip_faces)
+                return
+            end if
             if(preview.and.mesh%kind>=2)then
                 jump=mesh_overview_stride(part,spacing)
                 if(any(jump>1))then

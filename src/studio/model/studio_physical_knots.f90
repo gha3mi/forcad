@@ -20,23 +20,28 @@ module studio_physical_knots
     integer(int64) :: use_clock=0_int64, cached_bytes=0_int64
     integer :: next_eviction=0
 contains
-    subroutine read_physical_knot_grid(kind,variant,grid,catalog,cached_only)
+    subroutine read_physical_knot_grid(kind,variant,grid,catalog,cached_only,known,cache_budget_only)
         integer,intent(in) :: kind,variant
         type(physical_knot_grid),pointer,intent(out) :: grid
         type(studio_patch_catalog), intent(in), optional :: catalog
-        logical, intent(in), optional :: cached_only
+        logical, intent(in), optional :: cached_only,cache_budget_only
+        logical, intent(out), optional :: known
         type(physical_knot_grid) :: pending
         integer(int64) :: revision,bytes
         integer :: bucket,slot,i
-        logical :: only_cached
+        logical :: only_cached,budget_only
 
         nullify(grid)
-        if(allocated(temporary_grid%points))temporary_grid=physical_knot_grid()
+        if(present(known))known=.true.
         if(kind<1.or.kind>3.or.variant<1)return
         revision=single_patch_revision(kind,variant,catalog)
         if(revision<0_int64)return
+        if(present(known))known=.false.
         only_cached=.false.
         if(present(cached_only))only_cached=cached_only
+        budget_only=.false.
+        if(present(cache_budget_only))budget_only=cache_budget_only
+        if(.not.only_cached.and.allocated(temporary_grid%points))temporary_grid=physical_knot_grid()
         if(.not.allocated(cache))then
             if(only_cached)return
             allocate(cache(slots_per_bucket,bucket_count))
@@ -47,6 +52,7 @@ contains
             associate(entry=>cache(i,bucket))
                 if(entry%kind/=kind.or.entry%variant/=variant.or.entry%revision/=revision)cycle
                 entry%touched=use_clock
+                if(present(known))known=.true.
                 if(allocated(entry%grid%points))grid=>cache(i,bucket)%grid
                 return
             end associate
@@ -56,9 +62,15 @@ contains
         call build_grid(kind,variant,pending,catalog)
         bytes=grid_bytes(pending)
         if(bytes>cache_budget)then
-            call move_grid(pending,temporary_grid)
-            if(allocated(temporary_grid%points))grid=>temporary_grid
-            return
+            if(.not.budget_only)then
+                call move_grid(pending,temporary_grid)
+                if(allocated(temporary_grid%points))grid=>temporary_grid
+                if(present(known))known=.true.
+                return
+            end if
+            ! Remember an over-budget result so the viewport does not keep rebuilding it.
+            pending=physical_knot_grid()
+            bytes=0_int64
         end if
         slot=minloc(cache(:,bucket)%touched,dim=1)
         call evict_entry(slot,bucket)
@@ -71,6 +83,7 @@ contains
             entry%touched=use_clock
             entry%bytes=bytes
             cached_bytes=cached_bytes+bytes
+            if(present(known))known=.true.
             if(allocated(entry%grid%points))grid=>cache(slot,bucket)%grid
         end associate
     end subroutine read_physical_knot_grid

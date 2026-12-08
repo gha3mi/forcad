@@ -13,6 +13,7 @@ module studio_forcad_mesh
     public :: volume_assembly_size, check_forcad_mesh_joins, join_forcad_volume_mesh, estimate_forcad_mesh_samples
 
     public :: joined_cells_match, resolve_mesh_interfaces, mesh_axis_conflict
+    public :: cache_mesh_part_bounds,read_mesh_part_bounds
 
     type :: mesh_axis_conflict
         integer :: interface_id, member_a, side_a, axis_a, member_b, side_b, axis_b
@@ -23,6 +24,8 @@ module studio_forcad_mesh
         integer(int64) :: revision=0_int64
         real(rk), allocatable :: points(:,:)   ! Native [node, coordinate] layout.
         integer, allocatable :: cells(:,:)    ! Native one-based [cell, local node] layout.
+        real(rk) :: world_bounds(2,3)=0.0_rk
+        logical :: bounds_cached=.false.
     end type forcad_mesh_samples
 
 contains
@@ -262,7 +265,36 @@ contains
         if(size(part%points,2)<1.or.size(part%points,2)>3.or.size(part%cells,2)/=width)return
         if(size(part%cells,1)==0)return
         valid=all(part%cells>=1).and.all(part%cells<=size(part%points,1))
+        if(valid)call cache_mesh_part_bounds(part)
     end function read_mesh_part
+
+    subroutine cache_mesh_part_bounds(part)
+        type(forcad_mesh_samples),intent(inout) :: part
+        real(rk) :: bounds(2,3)
+        part%bounds_cached=.false.
+        if(.not.read_mesh_part_bounds(part,bounds))return
+        part%world_bounds=bounds
+        part%bounds_cached=.true.
+    end subroutine cache_mesh_part_bounds
+
+    logical function read_mesh_part_bounds(part,bounds) result(valid)
+        type(forcad_mesh_samples),intent(in) :: part
+        real(rk),intent(out) :: bounds(2,3)
+        integer :: n
+        bounds=0.0_rk
+        valid=.true.
+        if(part%bounds_cached)then
+            bounds=part%world_bounds
+            return
+        end if
+        valid=.false.
+        if(.not.allocated(part%points))return
+        n=size(part%points,2)
+        if(n<1.or.n>3.or.size(part%points,1)==0)return
+        bounds(1,:n)=minval(part%points,dim=1)
+        bounds(2,:n)=maxval(part%points,dim=1)
+        valid=.true.
+    end function read_mesh_part_bounds
 
     subroutine check_forcad_mesh_joins(samples,part_ids,joins,error)
         integer,intent(in) :: samples(:,:),part_ids(:)

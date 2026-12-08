@@ -15,6 +15,7 @@ module studio_document_tabs
         real(dp) :: camera(5)=0.0_dp,domain(5)=0.0_dp,probe(3)=0.0_dp,section_fraction=0.5_dp
         integer :: ribbon=0,rank=2,axis=1,mesh_display(4)=0,feature(4)=0
         logical :: mesh_only=.false.,mesh_pick=.false.,mesh_shaded=.true.,physical_knots=.false.,derivative=.false.
+        logical :: geometry_layer_on=.true.,mesh_layer_on=.true.
     end type studio_document_view_t
 
     type :: studio_document_tab_t

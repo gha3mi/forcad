@@ -9,6 +9,8 @@ module studio_viewport_camera
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_workspace_selection, only: selection_mesh_records
     use studio_units, only: model_length
+    use studio_forcad, only: rk
+    use studio_forcad_mesh, only: read_mesh_part_bounds
     use studio_scene, only: scene_yaw, scene_pitch, frame_studio_scene, studio_scene_control_position
     implicit none(type, external)
     private
@@ -140,8 +142,8 @@ contains
         type(studio_t), intent(in) :: s
         real(dp), intent(out) :: lower(3),upper(3)
         integer, intent(in), optional :: id
-        integer :: first,last,mesh,part,coords
-        real(dp) :: part_lower(3),part_upper(3)
+        integer :: first,last,mesh,part
+        real(rk) :: bounds(2,3)
 
         found=.false.
         lower=huge(1.0_dp); upper=-huge(1.0_dp)
@@ -153,16 +155,10 @@ contains
         do mesh=first,last
             if(.not.mesh_drawable(s,mesh))cycle
             do part=1,size(s%document%meshes(mesh)%parts)
-                associate(points=>s%document%meshes(mesh)%parts(part)%points)
-                    if(size(points,1)==0)cycle
-                    coords=size(points,2)
-                    part_lower=0.0_dp; part_upper=0.0_dp
-                    part_lower(:coords)=minval(points,dim=1)
-                    part_upper(:coords)=maxval(points,dim=1)
-                    lower=min(lower,part_lower)
-                    upper=max(upper,part_upper)
-                    found=.true.
-                end associate
+                if(.not.read_mesh_part_bounds(s%document%meshes(mesh)%parts(part),bounds))cycle
+                lower=min(lower,real(bounds(1,:),dp))
+                upper=max(upper,real(bounds(2,:),dp))
+                found=.true.
             end do
         end do
     end function visible_mesh_bounds

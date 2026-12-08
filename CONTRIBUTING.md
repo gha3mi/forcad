@@ -13,6 +13,7 @@ Contributions to ForCAD are welcome and thanks for taking the time to help impro
     - [Release version](#release-version)
   - [Styleguides](#styleguides)
     - [Code Style](#code-style)
+    - [Core/Studio boundary](#corestudio-boundary)
     - [Documentation](#documentation)
     - [Git Commit Messages](#git-commit-messages)
 
@@ -51,6 +52,38 @@ The root [VERSION](VERSION) file supplies the package versions, the Studio About
 - Maintain consistency with the existing code style and structure.
 - Write clear, concise, and well-commented code.
 - Thoroughly test your changes before submission.
+
+### Core/Studio boundary
+
+ForCAD has one modeling kernel. Dependencies run from Studio, command-line
+clients, and Assistant tools toward the core, never the other way around.
+The core owns authoritative NURBS operations, multipatch topology and
+continuity, and reusable mesh generation and validation. It must not depend
+on Qt, Studio document types, or Assistant transport. Studio owns document
+history, selection, gestures, previews, viewport caches, and presentation.
+A preview may use a cheaper representation; Apply must use the authoritative
+operation. Assistant tools use the same validated operation and, when editing
+a Studio document, the same transaction and Undo path as the user.
+
+#### Studio roadmap: protect the boundary
+
+1. Audit new Studio model code in each batch. Use the existing core API first.
+   Record overlaps before moving code. Trace each candidate from both the
+   canvas and Assistant paths.
+2. Where a reusable operation is missing, add the smallest core API needed.
+   First capture reference behavior, then migrate callers without changing
+   project files or public API contracts. Keep examples and UI policy in
+   Studio. Check numerical tolerances, invalid input, and allocations before
+   deleting the old implementation.
+3. Prove the boundary with a core-only build and tests without Qt, and Studio
+   tests that exercise the shared operation through both manual and Assistant
+   entry points. Keep the existing Studio launch and CI commands working
+   during the transition. Verify that representative edits and mesh generation
+   do not regress, and avoid copying whole models for previews.
+
+The source dependency and the package dependency are separate milestones:
+keeping Qt out of core modules is not proof that the root package builds
+without Qt.
 
 ### Core unit tests
 

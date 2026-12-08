@@ -62,6 +62,9 @@ program assembly_edits
     call check_assistant_mesh_preview()
     call check_canvas_mesh_plan()
     call check_fixed_grid_update()
+    call check_independent_viewport_layers()
+    call check_knot_cache_idle_lookup()
+    call check_navigation_mesh_budget()
     call check_connected_extension()
     call check_shared_partition_volume()
     call check_bow_partition_starter()
@@ -546,6 +549,66 @@ contains
         call review_canvas_mesh_plan(draft_document,plan,error)
         if(index(error,'Locked interface conflict')==0.or.allocated(plan%cells))error stop 'Incompatible lock was not blocked'
     end subroutine check_canvas_mesh_plan
+
+    subroutine check_navigation_mesh_budget()
+        use studio_viewport_mesh, only: mesh_navigation_sample_counts,mesh_navigation_node
+        use studio_forcad_mesh, only: forcad_mesh_samples,cache_mesh_part_bounds,read_mesh_part_bounds
+        type(forcad_mesh_samples) :: part
+        integer,parameter :: native_counts(3)=[201,101,81],lower(3)=[4,2,1],upper(3)=[200,100,80]
+        integer :: samples(3),first,last
+        real(rk) :: bounds(2,3)
+
+        samples=mesh_navigation_sample_counts(lower,upper)
+        if(product(samples)>13**3)error stop 'Navigation exceeded the per-part projection budget'
+        first=mesh_navigation_node([0,0,0],native_counts,lower,upper,samples)
+        last=mesh_navigation_node(samples-1,native_counts,lower,upper,samples)
+        if(first/=1+lower(1)+201*(lower(2)+101*lower(3)))error stop 'Navigation lost the first mesh corner'
+        if(last/=1+upper(1)+201*(upper(2)+101*upper(3)))error stop 'Navigation lost the last mesh corner'
+        part%points=reshape([0.0_rk,2.0_rk,4.0_rk,1.0_rk,3.0_rk,-1.0_rk],[3,2])
+        call cache_mesh_part_bounds(part)
+        if(.not.part%bounds_cached.or..not.read_mesh_part_bounds(part,bounds))error stop 'Mesh bounds did not cache'
+        if(any(abs(bounds(1,:)-[0.0_rk,-1.0_rk,0.0_rk])>epsilon(1.0_rk)))error stop 'Wrong lower mesh bounds'
+        if(any(abs(bounds(2,:)-[4.0_rk,3.0_rk,0.0_rk])>epsilon(1.0_rk)))error stop 'Wrong upper mesh bounds'
+    end subroutine check_navigation_mesh_budget
+
+    subroutine check_knot_cache_idle_lookup()
+        use studio_physical_knots, only: physical_knot_grid,read_physical_knot_grid
+        type(studio_document_t) :: project
+        type(physical_knot_grid),pointer :: grid
+        logical :: known
+
+        call open_project_document(project,path,error)
+        call check_error()
+        call read_physical_knot_grid(kind,left,grid,catalog=project%patches,cached_only=.true.,known=known)
+        if(known.or.associated(grid))error stop 'Paint-style lookup built a cold knot grid'
+        call read_physical_knot_grid(kind,left,grid,catalog=project%patches,known=known,cache_budget_only=.true.)
+        if(.not.known.or..not.associated(grid))error stop 'Idle evaluation did not cache the knot grid'
+        nullify(grid)
+        call read_physical_knot_grid(kind,left,grid,catalog=project%patches,cached_only=.true.,known=known)
+        if(.not.known.or..not.associated(grid))error stop 'Paint-style lookup missed the warm knot grid'
+    end subroutine check_knot_cache_idle_lookup
+
+    subroutine check_independent_viewport_layers()
+        use studio_state, only: studio_t,scene_mesh_drawn,dp
+        use studio_viewport_scene, only: pick_scene_patch
+        type(studio_t) :: state
+        type(mesh_source_t) :: chosen
+        type(mesh_publication_t) :: created_mesh
+        integer :: picked_rank,picked_id
+
+        call open_project_document(state%document,path,error)
+        call check_error()
+        chosen=read_document_mesh_source(state%document,kind,left,0,0)
+        call generate_document_mesh(state%document,chosen,[2,2,2],.false.,0,.false.,created_mesh,error)
+        call check_error()
+        if(.not.scene_mesh_drawn(state,created_mesh%id))error stop 'Mesh layer did not show a current mesh'
+        state%mesh_layer_on=.false.
+        if(scene_mesh_drawn(state,created_mesh%id))error stop 'Hidden mesh layer can still be picked'
+        if(.not.state%document%meshes(created_mesh%id)%visible)error stop 'Mesh layer changed an object visibility setting'
+        state%geometry_layer_on=.false.
+        call pick_scene_patch(state,0.0_dp,0.0_dp,picked_rank,picked_id)
+        if(picked_rank/=0.or.picked_id/=0)error stop 'Hidden geometry layer can still be picked'
+    end subroutine check_independent_viewport_layers
 
     subroutine check_fixed_grid_update()
         use studio_mesh, only: studio_mesh_t
