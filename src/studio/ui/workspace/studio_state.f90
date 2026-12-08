@@ -74,7 +74,7 @@ module studio_state
     end type viewport_transform_t
 
     type, public :: viewport_face_pull_t
-        type(selection_target_t) :: target
+        type(selection_target_t) :: target=selection_target_t()
         integer :: group=0
         integer(int64) :: stamp=0_int64,document=0_int64
         real(dp) :: corners(3,4)=0.0_dp,normal(3)=0.0_dp,start(2)=0.0_dp,axis(2)=0.0_dp

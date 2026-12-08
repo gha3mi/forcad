@@ -1,18 +1,23 @@
 ! Lightweight viewport gesture; native construction is validated only after release.
 module studio_viewport_face_pull
     use qt, only: QColor, QPainter, QPen
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_state, only: studio_t, viewport_face_pull_t, dp, scene_patch_drawn
     use studio_selection, only: selection_target_t, selection_patch, pick_face
-    use studio_forcad, only: rk
+    use studio_forcad, only: rk,studio_native_patch
+    use studio_construction_draft, only: construction_draft,prepare_single_draft
+    use studio_multipatch, only: multipatch_join
     use studio_construction, only: construction_normal
     use studio_edit_history, only: document_undo_stamp
-    use studio_multipatch_collection, only: count_multipatches, multipatch_contains
+    use studio_multipatch_collection, only: count_multipatches, multipatch_contains, extend_assembly_face
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
         viewport_axis_drag, viewport_axis_min_projection, workspace_view_hit
     use studio_viewport_primitives, only: draw_dot
     implicit none(type, external)
     private
     public :: arm_face_pull, begin_face_pull, move_face_pull, cancel_face_pull, paint_face_pull, face_pull_corner_ids
+
+    public :: prepare_face_pull_draft
 
     real(dp), parameter :: handle_pixels=54.0_dp, hit_pixels=11.0_dp, drag_slop=4.0_dp
 
@@ -145,6 +150,28 @@ contains
         end if
         call s%surface%update()
     end subroutine move_face_pull
+
+    subroutine prepare_face_pull_draft(s,pull,draft,error)
+        type(studio_t),intent(inout) :: s
+        type(viewport_face_pull_t),intent(in) :: pull
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(studio_native_patch) :: candidate
+        type(multipatch_join) :: join
+        character(*),parameter :: name='Face extension'
+        integer :: created
+
+        error='Finish the active construction preview before pulling a face.'
+        if(allocated(s%construction))return
+        error='The model changed during the pull. Select the face again.'
+        if(pull%document/=s%document%document_revision.or.pull%stamp/=document_undo_stamp(s%document))return
+        error='Pull a planar volume face outward in the selected assembly.'
+        if(pull%target%rank/=3.or.pull%target%feature/=pick_face.or.pull%group<1)return
+        if(.not.all(ieee_is_finite([pull%distance,pull%normal])).or.pull%distance<=0.0_dp)return
+        call extend_assembly_face(s%document%multipatches,pull%group,pull%target%id,pull%target%item, &
+            real(pull%distance*pull%normal,rk),name,created,error,s%document%patches,s%document%meshes,candidate,join)
+        if(len(error)==0)call prepare_single_draft(draft,candidate,name,pull%group,join,error)
+    end subroutine prepare_face_pull_draft
 
     subroutine cancel_face_pull(s)
         type(studio_t),intent(inout) :: s

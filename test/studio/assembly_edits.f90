@@ -122,6 +122,7 @@ program assembly_edits
     call check_quality_report()
     call check_picked_fill()
     call check_construction_preview()
+    call check_face_pull_transaction()
     call check_partial_join_edit()
     call check_deformation_ranks()
     call finish_history_storage()
@@ -438,6 +439,60 @@ contains
         call args%delete()
         call result%delete()
     end subroutine
+
+    subroutine check_face_pull_transaction()
+        use qt,only: QJsonObject
+        use studio_state,only: studio_t,viewport_face_pull_t,dp
+        use studio_viewport_face_pull,only: prepare_face_pull_draft,cancel_face_pull
+        use studio_selection,only: selection_patch,pick_face
+        use studio_construction_draft,only: construction_draft
+        use studio_mcp_construction,only: display_construction_draft,build_model
+        use studio_edit_history,only: document_undo_stamp
+        use,intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),target :: state
+        type(viewport_face_pull_t) :: pull
+        type(construction_draft),allocatable :: draft
+        type(document_undo_result_t) :: reverted
+        type(QJsonObject) :: args,result
+        integer(int64) :: before
+
+        call open_project_document(state%document,path,error)
+        call check_error()
+        before=document_undo_stamp(state%document)
+        pull%target=selection_target_t(selection_patch,right,3,item=2,feature=pick_face)
+        pull%group=first
+        pull%document=state%document%document_revision
+        pull%stamp=before
+        pull%distance=0.25_dp
+        pull%normal=[1.0_dp,0.0_dp,0.0_dp]
+        state%face_pull=pull
+        call cancel_face_pull(state)
+        if(state%face_pull%group/=0.or.document_undo_stamp(state%document)/=before)error stop 'Cancel changed the project'
+
+        pull%document=pull%document+1_int64
+        call prepare_face_pull_draft(state,pull,draft,error)
+        if(len(error)==0.or.allocated(draft))error stop 'Stale pull produced a draft'
+        pull%document=state%document%document_revision
+        call prepare_face_pull_draft(state,pull,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Face pull did not produce a draft'
+        if(.not.draft%ready.or.draft%extension_join%patch_a/=right)error stop 'Face pull draft has the wrong join'
+        if(document_undo_stamp(state%document)/=before)error stop 'Preparing a pull committed an edit'
+
+        call display_construction_draft(state,draft)
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('preview_revision',state%construction%ticket)
+        call build_model(state,args,result,error)
+        call check_error()
+        call args%delete()
+        call result%delete()
+        if(size(state%document%multipatches%groups(first)%definition%members)/=3)error stop 'Apply did not extend the assembly'
+        call undo_document_edit(state%document,reverted)
+        if(.not.reverted%changed)error stop 'Apply did not register Undo'
+        if(size(state%document%multipatches%groups(first)%definition%members)/=2)error stop 'Undo did not restore the assembly'
+        if(document_undo_stamp(state%document)/=before)error stop 'Face pull required more than one Undo'
+    end subroutine check_face_pull_transaction
 
     subroutine check_geometry_patterns()
         use studio_patterns, only: pattern_geometry,geometry_pattern,mirror_copy,linear_pattern,circular_pattern

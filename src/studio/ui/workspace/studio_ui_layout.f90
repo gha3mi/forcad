@@ -2,9 +2,8 @@ submodule(studio_ui) studio_ui_layout
     use studio_mcp_construction, only: apply_preview_click,discard_preview_click,display_construction_draft
     use studio_canvas_input, only: register_face_pull_handler
     use studio_state, only: viewport_face_pull_t
-    use studio_construction_draft, only: construction_draft,prepare_single_draft
-    use forcad, only: pull_rk => rk
-    use studio_multipatch_collection, only: extend_assembly_face
+    use studio_construction_draft, only: construction_draft
+    use studio_viewport_face_pull, only: prepare_face_pull_draft
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
@@ -33,16 +32,8 @@ contains
         type(studio_t), intent(inout), target :: s
         type(viewport_face_pull_t), intent(in) :: pull
         type(construction_draft),allocatable :: draft
-        type(studio_native_patch) :: candidate
-        type(multipatch_join) :: join
         character(:),allocatable :: error
-        character(*),parameter :: name='Face extension'
-        integer :: created
-        if(allocated(s%construction))return
-        if(pull%document/=s%document%document_revision.or.pull%stamp/=document_undo_stamp(s%document))return
-        call extend_assembly_face(s%document%multipatches,pull%group,pull%target%id,pull%target%item, &
-            real(pull%distance*pull%normal,pull_rk),name,created,error,s%document%patches,s%document%meshes,candidate,join)
-        if(len(error)==0)call prepare_single_draft(draft,candidate,name,pull%group,join,error)
+        call prepare_face_pull_draft(s,pull,draft,error)
         if(len(error)>0)then
             call s%status%showMessage(error,5000)
             return
