@@ -25,7 +25,7 @@ module studio_mcp_construction
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
     use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft, &
-        prepare_curve_sketch,curve_sketch_max_sites
+        prepare_curve_sketch,curve_sketch_max_sites,prepare_detach_draft
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created,on_assistant_geometry_changed
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -36,6 +36,7 @@ module studio_mcp_construction
 
     public :: apply_preview_click,apply_linked_preview_click,discard_preview_click,display_construction_draft
     public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair,preview_curve_sketch
+    public :: preview_detach_link
 
 contains
 
@@ -84,6 +85,36 @@ contains
         call display_construction_draft(s,draft)
         call describe_draft(s%construction,0,default_scene_page,result)
     end subroutine preview_curve_sketch
+
+    subroutine preview_detach_link(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: item
+        type(selection_target_t) :: target
+        type(construction_draft),allocatable :: draft
+        logical :: valid
+
+        error='Finish the active tool or preview before making a patch independent.'
+        if(s%presenting.or.s%curve_sketch%active.or.allocated(s%construction).or.s%box_draw%phase>0.or.s%transform_mode>0)return
+        if(allocated(s%mesh_plan).or.allocated(s%bow).or.allocated(s%deformation%draft).or.s%face_pull%group>0)return
+        error='Supply the inspected linked whole-patch target and its revision.'
+        if(.not.only_fields(args,'|target|revision|').or.args%valueType('target')/=QJsonValue_Object)return
+        item=args%objectValue('target')
+        valid=read_target(s,item,target)
+        call item%delete()
+        if(.not.valid.or.target%category/=selection_patch.or.target%feature/=0.or.target%item/=0)return
+        if(args%stringValue('revision')/= &
+            revision_text(single_patch_revision(target%rank,target%id,catalog=s%document%patches)))return
+        call prepare_detach_draft(s%document,target%rank,target%id,draft,error)
+        if(len(error)>0)return
+        call display_construction_draft(s,draft)
+        call describe_draft(s%construction,0,default_scene_page,result)
+        item=patch_identity(s,target%rank,target%id)
+        call result%insert('target',item)
+        call item%delete()
+    end subroutine preview_detach_link
 
     subroutine preview_link_repair(s,args,result,error)
         type(studio_t),intent(inout),target :: s
@@ -332,11 +363,16 @@ contains
         draft%ticket=revision_text(s%document%document_revision)//'/'//revision_text(s%construction_serial)
         first=.not.allocated(s%construction)
         call move_alloc(draft,s%construction)
-        if(first.and..not.s%document%scene%framed.and..not.s%surface%isNull())then
+        if(first.and.s%construction%detached_id==0.and..not.s%document%scene%framed.and..not.s%surface%isNull())then
             call fit_viewport_bounds(s,s%construction%lower,s%construction%upper,.true.)
         end if
         if(.not.s%construction_bar%isNull())then
             call s%construction_apply%setEnabled(s%construction%ready)
+            if(s%construction%detached_id>0)then
+                call s%construction_apply%setText('Make independent')
+            else
+                call s%construction_apply%setText('Apply preview')
+            end if
             if(.not.s%construction_apply_linked%isNull())then
                 call s%construction_apply_linked%setEnabled(s%construction%ready)
                 call s%construction_apply_linked%setVisible(allocated(s%construction%extension_link_option%profiles))
@@ -385,12 +421,13 @@ contains
         type(QJsonArray) :: list
         type(QJsonObject) :: item
         integer :: group,kind,id,i,before(3)
-        logical :: repair
+        logical :: repair,detach
         error='The construction preview changed. Preview the intended design again before Apply.'
         if(.not.only_fields(args,'|preview_revision|').or..not.allocated(s%construction))return
         if(args%stringValue('preview_revision')/=s%construction%ticket)return
         before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
         repair=allocated(s%construction%repair)
+        detach=s%construction%detached_id>0
         call publish_construction_draft(s%document,s%construction,group,kind,id,error)
         if(len(error)>0)return
         if(group>0)then
@@ -399,12 +436,18 @@ contains
             call item%delete()
         end if
         call discard_draft(s)
-        if(repair)then
-            call on_assistant_geometry_changed(s,kind,id)
+        if(repair.or.detach)then
+            if(.not.s%surface%isNull())call on_assistant_geometry_changed(s,kind,id)
             item=patch_identity(s,kind,id)
             call result%insert('updated',item)
             call item%delete()
-            if(.not.s%surface%isNull())call s%status%showMessage('Linked sources replaced · Undo with Ctrl+Z',5000)
+            if(.not.s%surface%isNull())then
+                if(detach)then
+                    call s%status%showMessage('Patch is independent · Shape, mesh and joins kept · Undo with Ctrl+Z',6000)
+                else
+                    call s%status%showMessage('Linked sources replaced · Undo with Ctrl+Z',5000)
+                end if
+            end if
         else
             call on_assistant_model_created(s,group,kind,id,0)
         end if

@@ -646,6 +646,26 @@ contains
         end subroutine publish
     end function publish_edit
 
+    module procedure patch_has_source_link
+        linked=.false.
+        if(single_patch_lineage(catalog,kind,id)<=0_int64)return
+        linked=allocated(catalog%catalogs(kind)%entries(id)%link%profiles)
+    end procedure patch_has_source_link
+
+    module procedure commit_link_detach
+        type(patch_edit) :: stored
+
+        error='The linked object changed. Review Make independent again.'
+        if(lineage<=0.or.single_patch_lineage(catalog,kind,id)/=lineage)return
+        if(.not.patch_has_source_link(catalog,kind,id))return
+        call prepare_patch_set_undo(patch_edit(kind=kind,axis=0,operation='make independent'),catalog, &
+            reshape([kind,id],[2,1]),stored,error)
+        if(len(error)>0)return
+        call append_patch_undo(catalog,stored)
+        ! Only the construction recipe changes. Keep identity, controls, geometry revision and mesh revision.
+        catalog%catalogs(kind)%entries(id)%link=linked_recipe_t()
+    end procedure commit_link_detach
+
     module procedure commit_link_replacement
         type(patch_entry) :: previous,output
         type(patch_entry),allocatable :: staged(:)

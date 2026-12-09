@@ -629,6 +629,13 @@ module studio_mcp_schema
         '"start_handle":'//sketch_xyz//',"end_handle":'//sketch_xyz//'},"required":["points"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: tool_preview_detach_link = &
+        '{"name":"preview_detach_link","description":"Preview making one linked patch independent. This keeps its current '// &
+        'shape, identity, mesh and actual joins, but stops updates from its construction sources. Review the revision '// &
+        'before applying it with build_model.","inputSchema":{"type":"object","properties":{'// &
+        '"target":'//repair_object//',"revision":{"type":"string","minLength":1}},'// &
+        '"required":["target","revision"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+
     character(*), parameter :: tool_preview_link_repair = &
         '{"name":"preview_link_repair","description":"Preview explicit replacement of missing linked source profiles. '// &
         'Use inspect_patch for the result revision and missing slots. Provide one whole replacement per slot, in matching '// &
@@ -832,6 +839,7 @@ contains
         call add_tool(tool_transform_selection)
         call add_tool(tool_construct)
         call add_tool(tool_preview_link_repair)
+        call add_tool(tool_preview_detach_link)
         call add_tool(tool_preview_curve_sketch)
         call add_tool(tool_delete)
         call add_tool(tool_set_material)

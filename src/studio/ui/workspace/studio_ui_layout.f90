@@ -14,7 +14,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_link_repair_dialog, only: choose_link_replacements
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
     use studio_link_report, only: studio_link_row,scan_patch_links,link_state_label,link_operation_label,linked_current
-    use studio_construction_transaction, only: prepare_repair_draft
+    use studio_construction_transaction, only: prepare_repair_draft,prepare_detach_draft
     use studio_viewport_face_pull, only: prepare_face_pull_draft
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
@@ -2421,6 +2421,7 @@ contains
         call connect_button(s%inspector%headers(2),s,inspector_section_command_base+2)
         call connect_button(s%inspector%repair_diagnostic,s,diagnose_with_ai_command)
         call s%inspector%replace_link_source%clicked%connect(on_replace_link_sources,s%callback)
+        call s%inspector%detach_link%clicked%connect(on_detach_link,s%callback)
         call s%inspector%find_problems%clicked%connect(on_find_problems,s%callback)
         call s%inspector%trace_links%clicked%connect(on_trace_links,s%callback)
     end subroutine build_inspector
@@ -2608,6 +2609,33 @@ contains
             return
         end do
     end subroutine on_find_problems
+
+    subroutine on_detach_link(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(selection_target_t) :: target
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%control_dragging.or.s%updating.or.s%curve_sketch%active)return
+        if(allocated(s%construction).or.allocated(s%deformation%draft))then
+            call s%status%showMessage('Apply or discard the current preview first.',5000)
+            return
+        end if
+        if(s%selection%count()>1.or.s%selected_multipatch>0.or.s%selected_mesh>0)return
+        target=primary_workspace_target(s)
+        if(target%category/=selection_patch)return
+        call prepare_detach_draft(s%document,target%rank,target%id,draft,error)
+        if(len(error)>0)then
+            call s%status%showMessage(error,5500)
+            return
+        end if
+        call display_construction_draft(s,draft)
+        call s%construction_apply%setFocus()
+        call s%status%showMessage('Make independent stops automatic source updates. Shape, mesh and joins stay.',8000)
+    end subroutine on_detach_link
 
     subroutine on_replace_link_sources(data)
         class(*),intent(inout),optional :: data

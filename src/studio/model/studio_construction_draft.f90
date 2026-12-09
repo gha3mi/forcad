@@ -30,7 +30,8 @@ module studio_construction_draft
         type(multipatch_join) :: extension_join
         type(linked_recipe_t) :: link=linked_recipe_t(),extension_link_option=linked_recipe_t()
         type(document_link_repair),allocatable :: repair
-        integer :: repaired_id=0
+        integer :: repaired_id=0, detached_id=0
+        integer(int64) :: detached_lineage=0_int64
         logical :: ready=.false.
     end type
 

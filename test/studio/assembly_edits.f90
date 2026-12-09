@@ -941,6 +941,52 @@ contains
         if(status/=0)error stop 'Could not restore the test configuration'
     end subroutine check_private_recovery
 
+    subroutine check_make_independent(project,assembly_id,patch_id)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_single_patch, only: patch_has_source_link,single_patch_lineage,single_patch_revision,single_patch_mesh_revision
+        use studio_construction_transaction, only: prepare_detach_draft,publish_construction_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_edit_history, only: document_undo_stamp
+        use studio_multipatch_collection, only: multipatch_validation_current
+        type(studio_document_t),intent(inout) :: project
+        integer,intent(in) :: assembly_id,patch_id
+        type(construction_draft),allocatable :: draft
+        type(document_undo_result_t) :: restored
+        integer :: group,kind,id,count
+        integer(int64) :: before,lineage,revision,mesh_revision
+        logical :: verified
+
+        before=document_undo_stamp(project)
+        lineage=single_patch_lineage(project%patches,3,patch_id)
+        revision=single_patch_revision(3,patch_id,project%patches)
+        mesh_revision=single_patch_mesh_revision(3,patch_id,project%patches)
+        count=size(project%multipatches%groups(assembly_id)%definition%joins)
+        verified=multipatch_validation_current(project%multipatches,assembly_id,project%patches)
+        call prepare_detach_draft(project,3,patch_id,draft,error)
+        call check_error()
+        if(document_undo_stamp(project)/=before)error stop 'Detach preview changed history'
+        if(.not.patch_has_source_link(project%patches,3,patch_id))error stop 'Detach preview removed a link'
+        if(size(draft%outlines)/=0)error stop 'Detach preview needlessly sampled geometry'
+        call publish_construction_draft(project,draft,group,kind,id,error)
+        call check_error()
+        if(group/=0.or.kind/=3.or.id/=patch_id)error stop 'Detach did not preserve the result identity'
+        if(patch_has_source_link(project%patches,3,patch_id))error stop 'Detach left a source recipe'
+        if(single_patch_lineage(project%patches,3,patch_id)/=lineage)error stop 'Detach changed the lineage'
+        if(single_patch_revision(3,patch_id,project%patches)/=revision)error stop 'Detach changed the geometry revision'
+        if(single_patch_mesh_revision(3,patch_id,project%patches)/=mesh_revision)error stop 'Detach changed the mesh revision'
+        if(size(project%multipatches%groups(assembly_id)%definition%joins)/=count)error stop 'Detach removed an actual join'
+        if(verified.neqv.multipatch_validation_current(project%multipatches,assembly_id,project%patches))then
+            error stop 'Detach invalidated a verified assembly'
+        end if
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=before)error stop 'Detachment took more than one Undo'
+        if(.not.patch_has_source_link(project%patches,3,patch_id))error stop 'Undo did not put the link back'
+        if(.not.redo_document_edit(project))error stop 'Redo did not detach'
+        if(patch_has_source_link(project%patches,3,patch_id))error stop 'Redo restored rather than removed the link'
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed)error stop 'Undo after redo did not restore the linked setup'
+    end subroutine check_make_independent
+
     subroutine check_live_connected_extension()
         use, intrinsic :: iso_fortran_env, only: int64
         use, intrinsic :: iso_c_binding, only: c_double
@@ -992,6 +1038,7 @@ contains
         call single_patch_link(loaded%patches,3,extension_id,link)
         if(link%operation/=joined_face_operation.or.link%extension_side/=6)error stop 'Reload lost the native side'
         if(linked_recipe_status(loaded%patches,link)/=linked_current)error stop 'Reload lost the exact source'
+        call check_make_independent(loaded,group,extension_id)
         before=document_undo_stamp(loaded)
         lineage=single_patch_lineage(loaded%patches,3,extension_id)
         source_before=single_patch_revision(3,source_id,loaded%patches)

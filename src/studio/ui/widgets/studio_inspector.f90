@@ -15,6 +15,7 @@ module studio_inspector
 
     type :: studio_inspector_t
         type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic, replace_link_source,find_problems,trace_links
+        type(QPushButton) :: detach_link
         type(QWidget) :: sections(2), bodies(2), selected_control_row
         type(QLabel) :: context_icon, context_identity, context_dimensions
         type(QLabel) :: probe_v_label, probe_w_label, selected_control_label
@@ -55,6 +56,12 @@ contains
         call set_status_hint(view%replace_link_source,'Choose replacement profiles and preview the rebuilt result')
         call identity%addWidget(view%replace_link_source)
         call view%replace_link_source%hide()
+        view%detach_link=QPushButton('Make independent…')
+        call view%detach_link%setObjectName('studioDetachLink')
+        call view%detach_link%setAccessibleName('Make the selected patch independent of its construction sources')
+        call set_status_hint(view%detach_link,'Keep the current shape, mesh and joins, but stop following construction sources')
+        call identity%addWidget(view%detach_link)
+        call view%detach_link%hide()
         view%trace_links=QPushButton('Trace links…')
         call view%trace_links%setObjectName('studioTraceLinks')
         call view%trace_links%setAccessibleName('Trace sources and linked results')

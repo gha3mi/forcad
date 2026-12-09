@@ -10,13 +10,14 @@ module studio_construction_transaction
     use studio_edit_history, only: document_undo_stamp
     use studio_construction_draft, only: construction_draft,prepare_single_draft
     use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension
-    use studio_single_patch, only: publish_native_patches,single_patch_name
+    use studio_single_patch, only: publish_native_patches,single_patch_name,single_patch_lineage, &
+        patch_has_source_link,commit_link_detach
     use studio_linked_construction, only: linked_recipe_status,linked_current
     implicit none(type, external)
     private
     public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
     integer,parameter,public :: curve_sketch_max_sites=128
-    public :: document_link_repair,stage_document_link_repair,apply_document_link_repair
+    public :: document_link_repair,stage_document_link_repair,apply_document_link_repair,prepare_detach_draft
 
 contains
 
@@ -106,6 +107,28 @@ contains
         end if
     end subroutine prepare_canvas_profiles
 
+    subroutine prepare_detach_draft(document,kind,id,draft,error)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: kind,id
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+
+        error='Choose a result that follows a linked source.'
+        if(.not.patch_has_source_link(document%patches,kind,id))return
+        allocate(draft)
+        allocate(draft%patches(0),draft%outlines(0),draft%names(0),draft%joins(0))
+        draft%assembly=''
+        draft%lower=0.0_rk
+        draft%upper=0.0_rk
+        draft%kind=kind
+        draft%detached_id=id
+        draft%detached_lineage=single_patch_lineage(document%patches,kind,id)
+        draft%stamp=document_undo_stamp(document)
+        draft%summary='Make '//single_patch_name(kind,id,catalog=document%patches)//' independent · Shape, mesh and joins stay'
+        draft%ready=.true.
+        error=''
+    end subroutine prepare_detach_draft
+
     subroutine prepare_repair_draft(document,kind,id,slots,replacements,draft,error)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: kind,id,slots(:)
@@ -151,6 +174,12 @@ contains
             if(len(error)==0)then
                 kind=draft%kind
                 id=draft%repaired_id
+            end if
+        else if(draft%detached_id>0)then
+            call commit_link_detach(document%patches,draft%kind,draft%detached_id,draft%detached_lineage,error)
+            if(len(error)==0)then
+                kind=draft%kind
+                id=draft%detached_id
             end if
         else if(draft%extension_group>0)then
             group=draft%extension_group

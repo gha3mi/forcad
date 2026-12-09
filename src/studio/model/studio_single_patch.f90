@@ -24,6 +24,7 @@ module studio_single_patch
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: single_patch_lineage, single_patch_link, stage_catalog_link,commit_link_replacement,link_would_cycle
+    public :: patch_has_source_link,commit_link_detach
     public :: read_patch_link_health,staged_patch_view,staged_patch_validator,validate_native_patch_preview
     public :: read_joined_extension_source
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
@@ -752,6 +753,18 @@ module studio_single_patch
             character(:), allocatable, intent(out) :: error
             type(patch_entry), intent(in), optional :: previous
         end subroutine record_undo
+
+        module logical function patch_has_source_link(catalog,kind,id) result(linked)
+            type(studio_patch_catalog),intent(in) :: catalog
+            integer,intent(in) :: kind,id
+        end function patch_has_source_link
+
+        module subroutine commit_link_detach(catalog,kind,id,lineage,error)
+            type(studio_patch_catalog),intent(inout) :: catalog
+            integer,intent(in) :: kind,id
+            integer(int64),intent(in) :: lineage
+            character(:),allocatable,intent(out) :: error
+        end subroutine commit_link_detach
 
         module subroutine commit_link_replacement(catalog,kind,id,lineage,revision,recipe,candidate,protected,error)
             implicit none(type,external)
