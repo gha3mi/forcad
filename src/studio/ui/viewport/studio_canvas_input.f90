@@ -125,8 +125,9 @@ contains
     end subroutine register_face_pull_handler
 
     subroutine register_box_draw_handler(handler)
-        procedure(box_draw_handler) :: handler
-        stage_box_draw=>handler
+        procedure(box_draw_handler),optional :: handler
+        nullify(stage_box_draw)
+        if(present(handler))stage_box_draw=>handler
     end subroutine register_box_draw_handler
 
     subroutine register_bow_handler(handler)
