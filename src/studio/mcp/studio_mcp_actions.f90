@@ -30,12 +30,54 @@ module studio_mcp_actions
     use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
-    use studio_mcp_inspection, only: inspect_problems,focus_join_problem
+    use studio_mcp_inspection, only: inspect_problems
     implicit none(type, external)
     private
     public :: execute_studio_mcp
 
 contains
+
+    ! Navigation changes the workspace; keep it out of the inspection module used by the bridge.
+    subroutine focus_join_problem(s,args,result,error)
+        use studio_multipatch_collection, only: count_multipatches,multipatch_validation_current
+        use studio_problem_scan, only: studio_problem_t,scan_studio_problems
+        use studio_problem_navigation, only: focus_problem_interface
+        use studio_mcp_inspection, only: revision_text
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(studio_problem_t) :: scratch(0)
+        integer :: group,index,total,used
+        integer(int64) :: signature
+        character(:),allocatable :: revision,detail
+        logical :: framed
+
+        error='Use an assembly ID, interface number, and report_revision from inspect_problems.'
+        if(.not.only_fields(args,'|id|interface|report_revision|'))return
+        group=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches))
+        index=bounded_integer(args,'interface',1,huge(1))
+        if(group<1.or.index<1)return
+        call scan_studio_problems(s%document,0,scratch,total,used,signature)
+        revision=revision_text(s%document%document_revision)//'/'//revision_text(document_undo_stamp(s%document))//'/'// &
+            revision_text(signature)
+        error='The problem list changed. Inspect it again before focusing an interface.'
+        if(args%stringValue('report_revision')/=revision)return
+        error='This interface no longer has a recorded problem.'
+        if(.not.multipatch_validation_current(s%document%multipatches,group,s%document%patches))return
+        associate(validation=>s%document%multipatches%groups(group)%validation)
+            if(.not.allocated(validation%joins))return
+            if(index>size(validation%joins))return
+            associate(join=>validation%joins(index))
+                if(.not.join%recorded.or.join%valid.or..not.allocated(join%message))return
+                detail=join%message
+            end associate
+        end associate
+        call focus_problem_interface(s,group,index,error,framed,detail=detail)
+        if(len(error)>0)return
+        call result%insert('framed',framed)
+        call describe_selection(s,result)
+    end subroutine focus_join_problem
 
     subroutine apply_fixed_grid(s,args,result,error)
         type(studio_t),intent(inout),target :: s

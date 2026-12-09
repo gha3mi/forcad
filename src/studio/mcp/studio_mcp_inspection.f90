@@ -5,7 +5,7 @@ module studio_mcp_inspection
     use studio_document, only: document_mesh_freshness,mesh_current,mesh_freshness_label,mesh_freshness_hint
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg
-    use studio_multipatch_collection, only: count_multipatches,multipatch_validation_current
+    use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
     use studio_measurements, only: measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning
@@ -15,7 +15,6 @@ module studio_mcp_inspection
         read_patch_inspection,patch_projection,project_single_patch,single_patch_link,single_patch_lineage
     use studio_link_recipe_types, only: linked_recipe_t
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
-    use studio_problem_navigation, only: focus_problem_interface
     use studio_link_report, only: studio_link_row,scan_patch_links,link_state_label,link_operation_label
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_source_group
     use studio_units, only: unit_symbol
@@ -26,7 +25,6 @@ module studio_mcp_inspection
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
     public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text,inspect_problems
-    public :: focus_join_problem
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
     integer, parameter :: inline_member_count=16
@@ -633,43 +631,6 @@ contains
         call result%insert('document_revision',revision_text(s%document%document_revision))
         error=''
     end subroutine inspect_problems
-
-    subroutine focus_join_problem(s,args,result,error)
-        type(studio_t),intent(inout),target :: s
-        type(QJsonObject),intent(in) :: args
-        type(QJsonObject),intent(inout) :: result
-        character(:),allocatable,intent(out) :: error
-        type(studio_problem_t) :: scratch(0)
-        integer :: group,index,total,used
-        integer(int64) :: signature
-        character(:),allocatable :: revision,detail
-        logical :: framed
-
-        error='Use an assembly ID, interface number, and report_revision from inspect_problems.'
-        if(.not.only_fields(args,'|id|interface|report_revision|'))return
-        group=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches))
-        index=bounded_integer(args,'interface',1,huge(1))
-        if(group<1.or.index<1)return
-        call scan_studio_problems(s%document,0,scratch,total,used,signature)
-        revision=revision_text(s%document%document_revision)//'/'//revision_text(document_undo_stamp(s%document))//'/'// &
-            revision_text(signature)
-        error='The problem list changed. Inspect it again before focusing an interface.'
-        if(args%stringValue('report_revision')/=revision)return
-        error='This interface no longer has a recorded problem.'
-        if(.not.multipatch_validation_current(s%document%multipatches,group,s%document%patches))return
-        associate(validation=>s%document%multipatches%groups(group)%validation)
-            if(.not.allocated(validation%joins))return
-            if(index>size(validation%joins))return
-            associate(join=>validation%joins(index))
-                if(.not.join%recorded.or.join%valid.or..not.allocated(join%message))return
-                detail=join%message
-            end associate
-        end associate
-        call focus_problem_interface(s,group,index,error,framed,detail=detail)
-        if(len(error)>0)return
-        call result%insert('framed',framed)
-        call describe_selection(s,result)
-    end subroutine focus_join_problem
 
     subroutine inspect_patch(s,args,result,error)
         type(studio_t),intent(in) :: s
