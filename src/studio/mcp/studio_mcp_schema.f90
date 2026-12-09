@@ -701,6 +701,13 @@ module studio_mcp_schema
         '"enum":["mm","cm","m","in","ft","keep"]}},"required":["path"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: tool_review_export = &
+        '{"name":"review_export","description":"Review the selected export scope, model units, limitations and mesh '// &
+        'freshness before choosing a destination. Select the mesh first for mesh_vtk. This does not write a file.",'// &
+        '"inputSchema":{"type":"object","properties":{"format":{"type":"string","enum":'// &
+        '["iges","geometry_vtk","mesh_vtk","fortran"]}},"required":["format"],"additionalProperties":false},'// &
+        '"annotations":{"readOnlyHint":true,"openWorldHint":false}}'
+
     character(*), parameter :: tool_export_file = &
         '{"name":"export_file","description":"Export to a new project-relative file. Use .igs or .iges for a '// &
         'selected standalone curve or surface, .vtk for a selected geometry, assembly or mesh, .fcad for a '// &
@@ -810,6 +817,7 @@ contains
         call add_tool(tool_mesh_quality)
         call add_tool(tool_pick_mesh_cell)
         call add_tool(tool_import_file)
+        call add_tool(tool_review_export)
         call add_tool(tool_export_file)
         call add_tool(tool_new_project)
         call add_tool(tool_save_project)

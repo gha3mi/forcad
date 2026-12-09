@@ -2250,17 +2250,26 @@ contains
         character(:),allocatable::path,error,name
         integer,allocatable::variants(:)
         integer::kind,id
+        integer(int64) :: revision,stamp
+        type(export_review) :: review
 
         call selected_geometry(s,kind,variants,name)
         if(size(variants)==0)return
         id=s%selected_multipatch
-        if(.not.vtk.and.(id>0.or.kind==3))return
+        revision=s%document%document_revision
+        stamp=document_undo_stamp(s%document)
+        call describe_export(s%document,merge(review_geometry_vtk,review_iges,vtk),kind,variants(1),id,0,review)
+        if(.not.confirm_workspace_export(s,review))return
         if(vtk)then
             path=choose_export_path(s,'Export VTK','geometry','VTK visualization (*.vtk)','.vtk')
         else
             path=choose_export_path(s,'Export IGES','geometry','IGES geometry (*.igs *.iges)','.igs','.iges')
         end if
         if(len(path)==0)return
+        if(s%document%document_revision/=revision.or.document_undo_stamp(s%document)/=stamp)then
+            call s%status%showMessage('The project changed. Review the export again.',5000)
+            return
+        end if
         call export_document_geometry(s%document,kind,variants(1),id,path,error)
         if(len(error)>0)then
             call s%status%showMessage(error,7000,warning=.true.)
@@ -2271,13 +2280,23 @@ contains
 
     module procedure run_fortran_export
         character(:),allocatable :: base,path,error
+        integer(int64) :: revision,stamp
+        type(export_review) :: review
 
         if(s%home_active.or..not.s%document%document_started)return
+        revision=s%document%document_revision
+        stamp=document_undo_stamp(s%document)
+        call review_workspace_export(s,review_fortran,review)
+        if(.not.confirm_workspace_export(s,review))return
         base=document_display_name(s%document)
         if(studio_exchange_suffix(base)=='.fcad')base=base(:len(base)-len('.fcad'))
         if(allocated(s%document%project_directory))base=s%document%project_directory//'/'//base
         path=choose_export_path(s,'Export Fortran',base,'Fortran source (*.f90)','.f90')
         if(len(path)==0)return
+        if(s%document%document_revision/=revision.or.document_undo_stamp(s%document)/=stamp)then
+            call s%status%showMessage('The project changed. Review the export again.',5000)
+            return
+        end if
         call export_project_fortran(s%document,path,error)
         if(len(error)>0)then
             call s%status%showMessage(error,7000,warning=.true.)

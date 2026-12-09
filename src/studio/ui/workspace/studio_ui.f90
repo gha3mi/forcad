@@ -1,6 +1,8 @@
 ! Native Qt widget composition for the ForCAD Studio workspace.
 module studio_ui
     use studio_deformation_edit, only: deformation_edit
+    use studio_export_review, only: export_review,describe_export,export_review_text,review_iges,review_geometry_vtk, &
+        review_mesh_vtk,review_fortran
     use studio_inspector, only: build_inspector_widgets, update_inspector_section
     use studio_project_widgets, only: build_project_home, edit_project_units
     use studio_theme, only: studio_style_sheet, studio_tooltip, studio_command_tooltip
@@ -169,7 +171,7 @@ module studio_ui
     public :: generate_workspace_mesh,refresh_fixed_grid_mesh
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
-    public :: import_document_geometry,export_geometry_selection
+    public :: import_document_geometry,export_geometry_selection,review_workspace_export
     public :: apply_patch_range, apply_patch_section, delete_project_patch, delete_project_assembly, delete_project_mesh
     public :: delete_project_selection
     public :: apply_geometry_transform, apply_workspace_selection, apply_workspace_selection_batch, clear_workspace_selection
@@ -1235,6 +1237,49 @@ module studio_ui
         end subroutine change_snap_mode
     end interface
 contains
+
+    subroutine review_workspace_export(s,format,review)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: format
+        type(export_review),intent(out) :: review
+        integer,allocatable :: variants(:)
+        character(:),allocatable :: name
+        integer :: kind,id,mesh
+
+        kind=0
+        id=0
+        mesh=0
+        if(format==review_mesh_vtk)then
+            mesh=mesh_context_record(s)
+        else if(format/=review_fortran)then
+            call selected_geometry(s,kind,variants,name)
+            if(size(variants)>0)id=variants(1)
+        end if
+        call describe_export(s%document,format,kind,id,s%selected_multipatch,mesh,review)
+    end subroutine review_workspace_export
+
+    logical function confirm_workspace_export(s,review) result(accepted)
+        type(studio_t),intent(inout) :: s
+        type(export_review),intent(in) :: review
+        integer :: answer
+        character(:),allocatable :: message
+        integer :: i
+
+        accepted=.false.
+        if(.not.review%ready)then
+            call s%status%showMessage(review%warning,6000,warning=.true.)
+            return
+        end if
+        message=export_review_text(review)
+        ! Keep file or object names as plain text in Qt's auto-formatting question box.
+        do i=1,len(message)
+            if(message(i:i)=='<')message(i:i)='['
+            if(message(i:i)=='>')message(i:i)=']'
+        end do
+        answer=QMessageBox_question('Review export',message//new_line('a')//new_line('a')//'Choose a destination?', &
+            buttons=ior(QMessageBox_Yes,QMessageBox_No),defaultButton=QMessageBox_No,parent=s%window)
+        accepted=answer==QMessageBox_Yes
+    end function confirm_workspace_export
 
     subroutine selected_geometry(s,kind,patch_ids,name)
         type(studio_t), intent(in) :: s

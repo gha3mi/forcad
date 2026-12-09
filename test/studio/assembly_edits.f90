@@ -92,6 +92,7 @@ program assembly_edits
 
     call mesh_group(first)
     call mesh_group(second)
+    call check_export_review(.true.)
     call check_assistant_lattice_schema()
     call check_preview_arguments()
     call check_deformation_edit()
@@ -1655,6 +1656,7 @@ contains
         if(.not.changed.or.document_mesh_freshness(document,1)/=mesh_geometry_changed)then
             error stop 'Lattice must invalidate the old mesh as changed geometry'
         end if
+        call check_export_review(.false.)
         do i=1,2
             call read_single_patch_controls(kind,controls,edit%ids(i),document%patches)
             last=edit%members(i)%last
@@ -1674,6 +1676,33 @@ contains
         call apply_deformation_edit(document,edit,changed,error)
         if(changed.or.len(error)==0.or.stamp/=document_undo_stamp(document))error stop 'Lattice opened a connected seam'
     end subroutine
+
+    subroutine check_export_review(current)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_edit_history, only: document_undo_stamp
+        use studio_export_review, only: export_review,describe_export,review_mesh_vtk,review_geometry_vtk,review_iges,review_fortran
+        logical,intent(in) :: current
+        type(export_review) :: review
+        integer(int64) :: before
+
+        before=document_undo_stamp(document)
+        call describe_export(document,review_mesh_vtk,0,0,0,1,review)
+        if(review%ready.neqv.current)error stop 'Mesh export review must enforce freshness'
+        if(index(review%units,'VTK does not identify a length unit')==0)error stop 'VTK review misstates units'
+        if(current)then
+            if(index(review%contents,'Current mesh:')==0)error stop 'Mesh review omitted current cells'
+        else
+            if(len(review%warning)==0)error stop 'Stale mesh review needs a reason'
+        end if
+        call describe_export(document,review_geometry_vtk,kind,left,0,0,review)
+        if(.not.review%ready.or.index(review%contents,'not a generated mesh')==0)error stop 'Geometry VTK scope is ambiguous'
+        call describe_export(document,review_iges,kind,left,0,0,review)
+        if(review%ready.or.len(review%warning)==0)error stop 'IGES review accepted a volume'
+        call describe_export(document,review_fortran,0,0,0,0,review)
+        if(.not.review%ready.or.((review%stale_meshes==0).neqv.current))error stop 'Fortran review miscounts stale meshes'
+        if(.not.current.and.index(review%warning,'stored snapshots')==0)error stop 'Fortran review must describe snapshots'
+        if(before/=document_undo_stamp(document))error stop 'Export review must not edit the project'
+    end subroutine check_export_review
 
     subroutine check_boundary_pins()
         use, intrinsic :: iso_fortran_env, only: int64

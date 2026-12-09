@@ -19,7 +19,8 @@ module studio_mcp_actions
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
     use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality,preview_fixed_grid,fixed_grid_approval
     use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
-    use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
+    use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, review_mcp_export, &
+        open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
     use studio_mcp_selection, only: set_selection, select_region
     use studio_assistant_actions, only: assistant_action, assistant_action_context, available_assistant_actions, &
@@ -84,6 +85,8 @@ contains
             call query_closest_point(s,arguments,result,error)
         case('inspect_problems')
             call inspect_problems(s,arguments,result,error)
+        case('review_export')
+            call review_mcp_export(s,arguments,result,error)
         case('inspect_patch')
             call inspect_patch(s,arguments,result,error)
         case('preview_interfaces')

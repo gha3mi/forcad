@@ -9,17 +9,18 @@ module studio_mcp_exchange
     use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
         is_regular_file,inspect_entry,inspect_file,same_file,copy_open_file,publish_file,temporary_private_directory
     use studio_exchange, only: studio_exchange_suffix,export_studio_mesh
+    use studio_export_review, only: export_review,describe_export,review_iges,review_geometry_vtk,review_mesh_vtk,review_fortran
     use studio_project_file, only: save_project_document
     use studio_fortran_export, only: export_project_fortran
     use studio_document, only: studio_document_t,document_has_changes,document_display_name
     use studio_live_viewport, only: save_viewport_image
-    use studio_ui, only: import_document_geometry,export_geometry_selection, &
+    use studio_ui, only: import_document_geometry,export_geometry_selection,review_workspace_export, &
         load_project_workspace,mark_project_saved,new_studio_project,import_studio_project,activate_project_tab,close_project_tab,open_project_tab,start_project_tab
     use studio_units, only: unitless, unit_mm, unit_ft, unit_symbol
     use studio_mcp_arguments, only: only_fields,bounded_integer,optional_boolean
     implicit none(type, external)
     private
-    public :: import_mcp_file,export_mcp_file
+    public :: import_mcp_file,export_mcp_file,review_mcp_export
     public :: open_mcp_project,save_mcp_project,new_mcp_project
     public :: list_mcp_project_tabs,switch_mcp_project_tab,close_mcp_project_tab
 
@@ -360,6 +361,46 @@ contains
         call result%insert('selected_kind',trim(geometry_names(kind)))
         call result%insert('selected_id',variant)
     end subroutine import_mcp_file
+
+    subroutine review_mcp_export(s,args,result,error)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(export_review) :: review
+        integer :: format
+
+        error='Choose iges, geometry_vtk, mesh_vtk or fortran for the export review.'
+        if(.not.only_fields(args,'|format|'))return
+        select case(args%stringValue('format'))
+        case('iges')
+            format=review_iges
+        case('geometry_vtk')
+            format=review_geometry_vtk
+        case('mesh_vtk')
+            format=review_mesh_vtk
+        case('fortran')
+            format=review_fortran
+        case default
+            return
+        end select
+        error='Open a project before reviewing an export.'
+        if(s%home_active.or..not.s%document%document_started)return
+        if(format==review_mesh_vtk)then
+            call describe_export(s%document,format,0,0,0,s%selected_mesh,review)
+        else
+            call review_workspace_export(s,format,review)
+        end if
+        call result%insert('ready',review%ready)
+        call result%insert('format',review%format)
+        call result%insert('scope',review%scope)
+        call result%insert('units',review%units)
+        call result%insert('contents',review%contents)
+        call result%insert('omissions',review%omissions)
+        if(len(review%warning)>0)call result%insert('warning',review%warning)
+        if(review%stale_meshes>0)call result%insert('stale_meshes',review%stale_meshes)
+        error=''
+    end subroutine review_mcp_export
 
     subroutine export_mcp_file(s,args,result,error)
         type(studio_t),intent(inout) :: s

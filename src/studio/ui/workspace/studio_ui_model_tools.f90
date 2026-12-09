@@ -1286,10 +1286,12 @@ contains
         character(:),allocatable::path,error
         integer::id
         integer(int64)::tree_stamp
+        type(export_review) :: review
 
         id=mesh_context_record(s)
-        if(.not.studio_mesh_valid(s,id))return
         tree_stamp=s%widgets%project_browser%stamp
+        call describe_export(s%document,review_mesh_vtk,0,0,0,id,review)
+        if(.not.confirm_workspace_export(s,review))return
         path=choose_export_path(s,'Save generated mesh','mesh','VTK mesh (*.vtk)','.vtk')
         if(len(path)==0)return
         if(tree_stamp/=s%widgets%project_browser%stamp.or..not.studio_mesh_valid(s,id))then
