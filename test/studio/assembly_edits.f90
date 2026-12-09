@@ -65,6 +65,7 @@ program assembly_edits
     call check_canvas_mesh_plan()
     call check_fixed_grid_update()
     call check_independent_viewport_layers()
+    call check_scene_control_bounds()
     call check_overlap_pick_order()
     call check_presentation_preserves_workspace()
     call check_knot_cache_idle_lookup()
@@ -745,10 +746,28 @@ contains
         end if
     end subroutine check_knot_cache_idle_lookup
 
+    subroutine check_scene_control_bounds()
+        use studio_scene, only: refresh_studio_scene,studio_scene_set_visible
+        type(studio_document_t) :: project
+        integer :: rank,id
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'Culling box',[5.0_rk,-3.0_rk,2.0_rk],[2.0_rk,4.0_rk,6.0_rk], &
+            rank,id,error,catalog=project%patches)
+        call check_error()
+        call studio_scene_set_visible(project%scene,rank,id,.true.,project%patches)
+        call refresh_studio_scene(project%scene,project%patches)
+        associate(entry=>project%scene%catalog(rank)%entries(id))
+            if(.not.entry%patch%valid)error stop 'Fresh culling fixture could not be sampled'
+            if(.not.entry%control_box_cached)error stop 'Visible patch controls did not cache their physical bounds'
+            if(any(entry%control_box(:,1)/=minval(entry%patch%controls,dim=2)).or. &
+                any(entry%control_box(:,2)/=maxval(entry%patch%controls,dim=2)))error stop 'Cached culling box clipped controls'
+        end associate
+    end subroutine check_scene_control_bounds
+
     subroutine check_independent_viewport_layers()
         use studio_state, only: studio_t,scene_mesh_drawn,dp
         use studio_viewport_scene, only: pick_scene_patch
-        use studio_scene, only: refresh_studio_scene,studio_scene_set_visible
         type(studio_t) :: state
         type(mesh_source_t) :: chosen
         type(mesh_publication_t) :: created_mesh
@@ -756,13 +775,6 @@ contains
 
         call open_project_document(state%document,path,error)
         call check_error()
-        call studio_scene_set_visible(state%document%scene,kind,left,.true.,state%document%patches)
-        call refresh_studio_scene(state%document%scene,state%document%patches)
-        associate(entry=>state%document%scene%catalog(kind)%entries(left))
-            if(.not.entry%control_box_cached)error stop 'Visible patch controls did not cache their physical bounds'
-            if(any(entry%control_box(:,1)/=minval(entry%patch%controls,dim=2)).or. &
-                any(entry%control_box(:,2)/=maxval(entry%patch%controls,dim=2)))error stop 'Cached culling box clipped controls'
-        end associate
         chosen=read_document_mesh_source(state%document,kind,left,0,0)
         call generate_document_mesh(state%document,chosen,[2,2,2],.false.,0,.false.,created_mesh,error)
         call check_error()
