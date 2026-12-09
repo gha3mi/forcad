@@ -102,7 +102,7 @@ contains
     end procedure finish_canvas_construction
 
     subroutine on_live_grab_released(s)
-        type(studio_t),intent(inout) :: s
+        type(studio_t),intent(inout),target :: s
 
         call finish_workspace_deformation(s%callback)
         call sync_canvas_actions(s)
