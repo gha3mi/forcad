@@ -70,6 +70,7 @@ program assembly_edits
     call check_presentation_preserves_workspace()
     call check_knot_cache_idle_lookup()
     call check_navigation_mesh_budget()
+    call check_project_native_nodes()
     call check_connected_extension()
     call check_live_connected_extension()
     call check_shared_partition_volume()
@@ -693,6 +694,63 @@ contains
         call review_canvas_mesh_plan(draft_document,plan,error)
         if(index(error,'Locked interface conflict')==0.or.allocated(plan%cells))error stop 'Incompatible lock was not blocked'
     end subroutine check_canvas_mesh_plan
+
+    subroutine check_project_native_nodes()
+        use studio_state, only: dp,viewport_transform_t,viewport_world_axes
+        use studio_viewport_camera, only: viewport_camera,project_vertex
+        use studio_viewport_primitives, only: project_native_nodes,project_section_nodes,preview_transform
+        type(viewport_camera) :: camera
+        type(viewport_transform_t) :: drag
+        real(rk) :: xyz(4,3),xy(4,2)
+        real(dp) :: output(3,4),world(3,4),point(3),expected(3)
+        real(dp),parameter :: tol=256.0_dp*epsilon(1.0_dp)
+        integer :: i
+
+        camera%center=[1.0_dp,-2.0_dp,0.5_dp]
+        camera%screen=[640.0_dp,360.0_dp]
+        camera%radius=1.0_dp
+        camera%floor=0.0_dp
+        camera%scale=120.0_dp
+        camera%yaw_sin=sin(0.7_dp)
+        camera%yaw_cos=cos(0.7_dp)
+        camera%pitch_sin=sin(0.3_dp)
+        camera%pitch_cos=cos(0.3_dp)
+        xyz=reshape([0.0_rk,1.0_rk,2.0_rk,4.0_rk,-0.5_rk,0.25_rk,1.5_rk,2.0_rk,0.0_rk,1.0_rk,0.5_rk,3.0_rk],[4,3])
+        drag=viewport_transform_t(linear=viewport_world_axes,frame_basis=viewport_world_axes)
+        drag%linear(2,2)=1.2_dp
+        drag%pivot=[1.0_dp,0.0_dp,0.5_dp]
+        drag%offset=[0.1_dp,0.0_dp,-0.2_dp]
+        call project_native_nodes(camera,xyz,output,drag)
+        do i=1,size(xyz,1)
+            point=real(xyz(i,:),dp)
+            expected=project_vertex(camera,preview_transform(drag,point))
+            if(any(abs(output(:,i)-expected)>tol*max(1.0_dp,abs(expected))))error stop 'Moving batch projection disagrees'
+        end do
+        call project_section_nodes(camera,xyz,world,output,drag)
+        do i=1,size(xyz,1)
+            point=preview_transform(drag,real(xyz(i,:),dp))
+            expected=project_vertex(camera,point)
+            if(any(abs(world(:,i)-point)>tol*max(1.0_dp,abs(point))))error stop 'Section world points disagree'
+            if(any(abs(output(:,i)-expected)>tol*max(1.0_dp,abs(expected))))error stop 'Section screen points disagree'
+        end do
+        call project_section_nodes(camera,xyz,world,output)
+        if(any(abs(world-transpose(real(xyz,dp)))>tol))error stop 'Stationary section world points disagree'
+        do i=1,size(xyz,1)
+            expected=project_vertex(camera,real(xyz(i,:),dp))
+            if(any(abs(output(:,i)-expected)>tol*max(1.0_dp,abs(expected))))error stop 'Stationary section screen points disagree'
+        end do
+        call project_native_nodes(camera,xyz,output)
+        do i=1,size(xyz,1)
+            expected=project_vertex(camera,real(xyz(i,:),dp))
+            if(any(abs(output(:,i)-expected)>tol*max(1.0_dp,abs(expected))))error stop 'Stationary batch projection disagrees'
+        end do
+        xy=xyz(:,:2)
+        call project_native_nodes(camera,xy,output)
+        do i=1,size(xy,1)
+            expected=project_vertex(camera,[real(xy(i,:),dp),0.0_dp])
+            if(any(abs(output(:,i)-expected)>tol*max(1.0_dp,abs(expected))))error stop 'Planar batch projection disagrees'
+        end do
+    end subroutine check_project_native_nodes
 
     subroutine check_navigation_mesh_budget()
         use studio_viewport_mesh, only: mesh_navigation_sample_counts,mesh_navigation_node

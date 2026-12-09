@@ -1,5 +1,6 @@
 module studio_viewport_primitives
     use qt, only: QPainter, QPainterPath
+    use studio_forcad, only: rk
     use studio_state, only: studio_t, dp, viewport_transform_t
     use studio_viewport_camera, only: viewport_camera, project_vertex
     implicit none(type, external)
@@ -7,7 +8,7 @@ module studio_viewport_primitives
 
     public :: screen_quad, project_points, preview_transform, draw_dot, paint_tensor_lines, append_tensor_path
     public :: volume_face_front, projected_face_light, nearest_curve_parameter, screen_triangle, screen_triangle_nearest
-    public :: pick_sample_grid
+    public :: pick_sample_grid, project_native_nodes, project_section_nodes
 
     real(dp), parameter :: pick_radius=17.0_dp
 
@@ -20,7 +21,7 @@ module studio_viewport_primitives
 
 contains
 
-    function project_points(s,camera,xyz,preview) result(projected)
+    pure function project_points(s,camera,xyz,preview) result(projected)
         type(studio_t),intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: xyz(:,:)
@@ -28,17 +29,83 @@ contains
         real(dp), allocatable :: projected(:,:)
         integer :: point
         logical :: moving
-        real(dp) :: position(3)
 
         moving=.false.
         if(present(preview))moving=preview
         allocate(projected(3,size(xyz,2)))
-        do point=1,size(xyz,2)
-            position=xyz(:,point)
-            if(moving)position=preview_transform(s%transform_drag,position)
-            projected(:,point)=project_vertex(camera,position)
-        end do
+        if(moving)then
+            do concurrent(point=1:size(xyz,2))
+                projected(:,point)=project_vertex(camera,preview_transform(s%transform_drag,xyz(:,point)))
+            end do
+        else
+            do concurrent(point=1:size(xyz,2))
+                projected(:,point)=project_vertex(camera,xyz(:,point))
+            end do
+        end if
     end function project_points
+
+    ! Native node storage is [node, coordinate]; screen storage is [coordinate, node].
+    ! Convert only the three scalars for each node, not an entire transposed copy.
+    pure subroutine project_native_nodes(camera,xyz,projected,drag)
+        type(viewport_camera),intent(in) :: camera
+        real(rk),contiguous,intent(in) :: xyz(:,:)
+        real(dp),contiguous,intent(out) :: projected(:,:)
+        type(viewport_transform_t),optional,intent(in) :: drag
+        integer :: i,dimensions,y_column
+
+        dimensions=size(xyz,2)
+        y_column=min(dimensions,2)
+        if(present(drag))then
+            do concurrent(i=1:size(xyz,1))
+                projected(:,i)=project_vertex(camera,preview_transform(drag,[real(xyz(i,1),dp), &
+                    merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2), &
+                    merge(real(xyz(i,dimensions),dp),0.0_dp,dimensions==3)]))
+            end do
+        else if(dimensions==3)then
+            do concurrent(i=1:size(xyz,1))
+                projected(:,i)=project_vertex(camera,[real(xyz(i,1),dp),real(xyz(i,2),dp),real(xyz(i,3),dp)])
+            end do
+        else
+            do concurrent(i=1:size(xyz,1))
+                projected(:,i)=project_vertex(camera,[real(xyz(i,1),dp), &
+                    merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2),0.0_dp])
+            end do
+        end if
+    end subroutine project_native_nodes
+
+    pure subroutine project_section_nodes(camera,xyz,world,screen,drag)
+        type(viewport_camera), intent(in) :: camera
+        real(rk), contiguous, intent(in) :: xyz(:,:)
+        real(dp), contiguous, intent(out) :: world(:,:),screen(:,:)
+        type(viewport_transform_t), optional, intent(in) :: drag
+        integer :: i,dimensions,y_column
+
+        dimensions=size(xyz,2)
+        y_column=min(dimensions,2)
+        if(present(drag))then
+            do concurrent(i=1:size(xyz,1))
+                block
+                    real(dp) :: point(3)
+                    point=preview_transform(drag,[real(xyz(i,1),dp), &
+                        merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2), &
+                        merge(real(xyz(i,dimensions),dp),0.0_dp,dimensions==3)])
+                    world(:,i)=point
+                    screen(:,i)=project_vertex(camera,point)
+                end block
+            end do
+        else
+            do concurrent(i=1:size(xyz,1))
+                block
+                    real(dp) :: point(3)
+                    point=[real(xyz(i,1),dp), &
+                        merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2), &
+                        merge(real(xyz(i,dimensions),dp),0.0_dp,dimensions==3)]
+                    world(:,i)=point
+                    screen(:,i)=project_vertex(camera,point)
+                end block
+            end do
+        end if
+    end subroutine project_section_nodes
 
     pure function preview_transform(drag,position) result(moved)
         type(viewport_transform_t),intent(in) :: drag

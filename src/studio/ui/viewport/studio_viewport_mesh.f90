@@ -11,8 +11,9 @@ module studio_viewport_mesh
     use studio_multipatch_collection, only: multipatch_contains
     use studio_viewport_camera, only: viewport_camera, prepare_camera, workspace_view_hit, mesh_drawable, mesh_volume_limits, &
         rotate_for_view,project_vertex,project_viewport_box,viewport_clip_intersects,viewport_thread_count
-    use studio_viewport_primitives, only: screen_quad, project_points, draw_dot, paint_tensor_lines, volume_face_front, &
-        projected_face_light, nearest_curve_parameter, screen_triangle, preview_transform
+    use studio_viewport_primitives, only: screen_quad, draw_dot, paint_tensor_lines, volume_face_front, &
+        projected_face_light, nearest_curve_parameter, screen_triangle, preview_transform, project_native_nodes, &
+        project_section_nodes
     use studio_mesh_section, only: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
     implicit none(type, external)
     private
@@ -41,13 +42,13 @@ contains
         type(projected_mesh_part), allocatable, intent(out) :: parts(:)
         real(dp), intent(in), optional :: clip(4)
         logical,intent(in),optional :: navigation_preview
-        integer :: id,used,part_count,section_axis,i,part,counts(3),lower(3),upper(3),point,dimensions,y_column
+        integer :: id,used,part_count,section_axis,i,part,counts(3),lower(3),upper(3)
         integer :: point_budget
         integer,parameter :: frame_point_target=196608,part_point_ceiling=24576
         logical,allocatable :: visible(:)
         integer,allocatable :: targets(:,:)
         real(dp),allocatable :: world(:,:)
-        real(dp) :: section_coordinate,section_normal(3),position(3)
+        real(dp) :: section_coordinate,section_normal(3)
         logical :: section_front,transform,compact,exact_part
 
         call mesh_section_position(s,section_axis,section_coordinate)
@@ -76,7 +77,7 @@ contains
         point_budget=max(512,min(part_point_ceiling,frame_point_target/max(1,used)))
         !$omp parallel do default(none) schedule(static) if(used>=256.and.section_axis==0) num_threads(viewport_thread_count()) &
         !$omp shared(s,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front,compact,point_budget) &
-        !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position,exact_part)
+        !$omp private(id,part,counts,lower,upper,world,transform,exact_part)
         do i=1,used
             id=targets(1,i)
             part=targets(2,i)
@@ -102,21 +103,22 @@ contains
                 if(compact.and..not.exact_part.and.mesh%kind>1.and.size(piece%points,1)>point_budget)then
                     call project_mesh_navigation_grid(s,camera,piece,lower,upper,projected,point_budget,transform)
                 else if(section_axis>0.and.mesh%kind==3)then
-                    world=mesh_world_points(s,piece,transform)
-                    projected%points=project_points(s,camera,world)
+                    allocate(world(3,size(piece%points,1)),projected%points(3,size(piece%points,1)))
+                    if(transform)then
+                        call project_section_nodes(camera,piece%points,world,projected%points,s%transform_drag)
+                    else
+                        call project_section_nodes(camera,piece%points,world,projected%points)
+                    end if
                     call build_mesh_section(world,projected%points,piece%cells,counts,lower,upper, &
                         section_axis,section_coordinate,section_front,projected%section_faces)
+                    deallocate(world)
                 else
-                    dimensions=size(piece%points,2)
-                    y_column=min(dimensions,2)
                     allocate(projected%points(3,size(piece%points,1)))
-                    do point=1,size(piece%points,1)
-                        position=[real(piece%points(point,1),dp), &
-                            merge(real(piece%points(point,y_column),dp),0.0_dp,dimensions>=2), &
-                            merge(real(piece%points(point,dimensions),dp),0.0_dp,dimensions==3)]
-                        if(transform)position=preview_transform(s%transform_drag,position)
-                        projected%points(:,point)=project_vertex(camera,position)
-                    end do
+                    if(transform)then
+                        call project_native_nodes(camera,piece%points,projected%points,s%transform_drag)
+                    else
+                        call project_native_nodes(camera,piece%points,projected%points)
+                    end if
                 end if
             end associate
         end do
@@ -290,22 +292,6 @@ contains
             end associate
         end do
     end subroutine mesh_covered_patches
-
-    function mesh_world_points(s,part,transform) result(world)
-        type(studio_t), intent(in) :: s
-        type(studio_mesh_part), intent(in) :: part
-        logical, intent(in) :: transform
-        real(dp), allocatable :: world(:,:)
-        integer :: point
-
-        allocate(world(3,size(part%points,1)),source=0.0_dp)
-        world(:size(part%points,2),:)=transpose(real(part%points,dp))
-        if(transform)then
-            do point=1,size(world,2)
-                world(:,point)=preview_transform(s%transform_drag,world(:,point))
-            end do
-        end if
-    end function mesh_world_points
 
     subroutine paint_mesh_layer_guides(painter,s,parts,navigating)
         type(QPainter), intent(inout) :: painter
