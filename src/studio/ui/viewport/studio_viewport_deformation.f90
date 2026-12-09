@@ -108,6 +108,7 @@ contains
             call grid%addWidget(e%pin,3,0,1,2)
             e%pin_boundary=QPushButton('Pin selected face')
             call e%pin_boundary%setObjectName('studioPinDeformationFace')
+            call e%pin_boundary%setToolTip('Keep this face and its shared control points fixed during this edit.')
             call e%pin_boundary%clicked%connect(toggle_boundary_pin,s)
             call grid%addWidget(e%pin_boundary,4,0,1,2)
             call e%pin_boundary%hide()
@@ -309,8 +310,10 @@ contains
             if(allocated(e%draft%boundary_pins))pinned=e%draft%boundary_pins(side,member)
             if(pinned)then
                 call e%pin_boundary%setText('Unpin face · '//names(side))
+                call e%pin_boundary%setAccessibleName('Unpin selected face, '//names(side))
             else
                 call e%pin_boundary%setText('Pin face · '//names(side))
+                call e%pin_boundary%setAccessibleName('Pin selected face, '//names(side))
             end if
         end associate
     end subroutine sync_boundary_button
@@ -643,6 +646,8 @@ contains
         real(rk),allocatable :: xy(:,:)
         real(rk) :: q(3)
         integer :: i,j
+        logical :: choose_controls
+        type(QColor) :: free_marker,fixed_marker
         if(.not.prepare_camera(s,camera))return
         call p%save()
         associate(e=>s%deformation)
@@ -662,14 +667,20 @@ contains
             end do
             call p%setBrush(QColor(255,244,197))
             call draw_dot(p,xy(:2,e%active),5.0_rk)
-            if(e%pin%isChecked().or.any(e%draft%pinned))then
+            choose_controls=e%pin%isChecked()
+            if(choose_controls.or.any(e%draft%pinned))then
+                free_marker=QColor(70,174,205)
+                fixed_marker=QColor(244,99,104)
                 do i=1,size(e%draft%mapped,1)
-                    if(.not.e%draft%movable(i))cycle
-                    if(.not.e%pin%isChecked().and..not.e%draft%pinned(i))cycle
-                    q=project_vertex(camera,e%draft%mapped(i,:))
-                    call p%setBrush(QColor(70,174,205))
-                    if(e%draft%pinned(i))call p%setBrush(QColor(244,99,104))
-                    call draw_dot(p,q(:2),4.0_rk)
+                    if(e%draft%pinned(i))then
+                        q=project_vertex(camera,e%draft%mapped(i,:))
+                        call p%setBrush(fixed_marker)
+                        call p%drawRect(q(1)-3.5_rk,q(2)-3.5_rk,7.0_rk,7.0_rk)
+                    else if(choose_controls.and.e%draft%movable(i))then
+                        q=project_vertex(camera,e%draft%mapped(i,:))
+                        call p%setBrush(free_marker)
+                        call draw_dot(p,q(:2),4.0_rk)
+                    end if
                 end do
             end if
         end associate
@@ -682,7 +693,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             associate(e=>s%deformation)
-            if(checked)call s%status%showMessage('Click a geometry control to pin or release it. Pinned controls are red.')
+            if(checked)call s%status%showMessage('Click a geometry control to pin or release it. Squares are fixed.')
             call s%surface%QtfWidget%update()
             end associate
         end select

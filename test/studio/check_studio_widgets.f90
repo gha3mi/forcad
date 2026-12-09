@@ -122,6 +122,7 @@ contains
         call check_keyboard_box(ut,ti)
         call check_viewport_latency(ut,ti)
         call check_real_orbit_settle(ut,ti)
+        call check_face_pin_button(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
@@ -481,6 +482,129 @@ contains
         call finish_display_refinement(scene)
         call scene%window%delete()
     end subroutine check_real_orbit_settle
+
+    subroutine check_face_pin_button(ut,ti)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use qt, only: QPushButton,QJsonObject,QJsonArray,QApplication_processEvents
+        use studio_state, only: initialize_state
+        use studio_ui, only: build_ui,select_entity,invoke_command
+        use studio_commands, only: deform_command
+        use studio_selection, only: selection_target_t,selection_patch,selection_replace,pick_face
+        use studio_forcad, only: rk,box_shape
+        use studio_construction, only: construct_studio_primitive
+        use studio_single_patch, only: commit_single_patch_split
+        use studio_multipatch, only: multipatch_draft,multipatch_join
+        use studio_multipatch_collection, only: save_multipatch
+        use studio_edit_history, only: document_undo_stamp
+        use studio_deformation_edit, only: deformation_boundary_mask
+        use studio_viewport_deformation, only: close_deformation_controls
+        use studio_display_refinement, only: finish_display_refinement
+        use studio_mcp_transforms, only: handle_deformation_request
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),target :: scene
+        type(multipatch_draft) :: group
+        type(QPushButton) :: button
+        type(QJsonObject) :: args,step,result,control
+        type(QJsonArray) :: steps,reported
+        character(:),allocatable :: error
+        logical,allocatable :: expected(:)
+        integer :: kind,left,right,id,other,i
+        integer(int64) :: before
+        logical :: ready,same,ambiguous
+
+        call initialize_state(scene)
+        call build_ui(scene,empty_document=.true.)
+        call construct_studio_primitive(box_shape,'Pin test block',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+            kind,left,error,catalog=scene%document%patches)
+        if(len(error)>0)error stop error
+        call commit_single_patch_split(kind,1,0.5_rk,right,error,catalog=scene%document%patches,patch_id=left)
+        if(len(error)>0)error stop error
+        group%kind=kind
+        group%name='Two joined volumes'
+        group%members=[left,right]
+        group%joins=[multipatch_join(patch_a=left,side_a=2,patch_b=right,side_b=1)]
+        id=0
+        call save_multipatch(scene%document%multipatches,id,group,error,catalog=scene%document%patches)
+        if(len(error)>0)error stop error
+        call select_entity(scene,kind,left)
+        call select_face()
+        before=document_undo_stamp(scene%document)
+        call scene%window%show()
+        call invoke_command(scene,deform_command)
+        call QApplication_processEvents()
+        ready=allocated(scene%deformation%draft)
+        same=.false.
+        if(ready)then
+            call scene%deformation%panel%findChild('studioPinDeformationFace',button)
+            ready=.not.button%isNull()
+        end if
+        if(ready)then
+            associate(edit=>scene%deformation%draft)
+                ready=edit%assembly==id.and.size(edit%ids)==2
+                call deformation_boundary_mask(scene%document,edit,left,2,expected,error)
+                ready=ready.and.len(error)==0
+            end associate
+        end if
+        if(ready)then
+            args=QJsonObject()
+            step=QJsonObject()
+            result=QJsonObject()
+            steps=QJsonArray()
+            call step%insert('op','pin_boundary')
+            call step%insert('patch_id',left)
+            call step%insert('side',2)
+            call steps%append(step)
+            call args%insert('edits',steps)
+            call args%insert('control_limit',128)
+            call handle_deformation_request(scene,args,result,error,.true.)
+            same=len(error)==0.and.result%intValue('pinned_boundary_count')==1.and..not.any(scene%deformation%draft%pinned)
+            if(same)then
+                reported=result%arrayValue('geometry_controls')
+                same=reported%size()==size(expected)
+                if(same)then
+                    do i=1,size(expected)
+                        control=reported%objectAt(i-1)
+                        same=same.and.(control%boolValue('pinned',.false.).eqv.expected(i))
+                        call control%delete()
+                    end do
+                end if
+                call reported%delete()
+            end if
+            call args%delete()
+            call step%delete()
+            call result%delete()
+            call steps%delete()
+            call button%click()
+            ready=all(scene%deformation%draft%pinned.eqv.expected).and.index(button%text(),'Unpin')==1
+            call button%click()
+            ready=ready.and..not.any(scene%deformation%draft%pinned).and.index(button%text(),'Pin')==1
+        end if
+        call ut%test(ti)%check(name='Pin face button scopes a connected edit and matches a read-only Assistant trial', &
+            group='studio_widgets',res=ready.and.same.and.document_undo_stamp(scene%document)==before,expected=.true.)
+        ti=ti+1
+        call close_deformation_controls(scene)
+
+        group%name='Another assembly containing this face'
+        other=0
+        call save_multipatch(scene%document%multipatches,other,group,error,catalog=scene%document%patches)
+        if(len(error)>0)error stop error
+        call select_face()
+        before=document_undo_stamp(scene%document)
+        call invoke_command(scene,deform_command)
+        ambiguous=.not.allocated(scene%deformation%draft).and.document_undo_stamp(scene%document)==before
+        call ut%test(ti)%check(name='A face in two assemblies does not start an ambiguous deformation', &
+            group='studio_widgets',res=ambiguous,expected=.true.)
+        ti=ti+1
+        call close_deformation_controls(scene)
+        call finish_display_refinement(scene)
+        call scene%window%delete()
+    contains
+        subroutine select_face()
+            call scene%selection%change(selection_target_t(category=selection_patch,id=left,rank=kind, &
+                item=2,feature=pick_face),selection_replace)
+        end subroutine select_face
+    end subroutine check_face_pin_button
 
     subroutine stage_test_box(s)
         use studio_viewport_box_draw, only: prepare_box_draw_draft
