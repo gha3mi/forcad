@@ -3,6 +3,7 @@ module studio_deformation_edit
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk,nurbs_control_lattice,nurbs_volume,nurbs_surface
     use studio_document, only: studio_document_t
+    use studio_forcad_evaluation, only: evaluate_patch
     use studio_single_patch, only: single_patch_controls,read_single_patch_controls,copy_single_patch_geometry, &
         single_patch_revision,patch_inspection,read_patch_inspection
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls
@@ -14,7 +15,7 @@ module studio_deformation_edit
     public :: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
 
     public :: edit_lattice_structure,change_lattice_handles,pin_geometry_control,deformation_boundary_mask
-    public :: set_deformation_boundary_pin,preview_validated_deformation,prepare_surface_grab
+    public :: set_deformation_boundary_pin,preview_validated_deformation,prepare_surface_grab,surface_pull_frame
 
     type :: deformation_member
         integer :: first,last
@@ -392,6 +393,84 @@ contains
         end do
         call move_alloc(points,edit%mapped)
     end subroutine
+
+    subroutine surface_pull_frame(document,edit,member,side,point,normal,normalized,error)
+        type(studio_document_t),intent(in) :: document
+        type(deformation_edit),intent(in) :: edit
+        integer,intent(in) :: member,side
+        real(rk),intent(out) :: point(3),normal(3),normalized(3)
+        character(:),allocatable,intent(out) :: error
+        type(patch_inspection) :: patch
+        real(rk),parameter :: probes(2,5)=reshape([0.5_rk,0.5_rk,0.3_rk,0.5_rk,0.7_rk,0.5_rk, &
+            0.5_rk,0.3_rk,0.5_rk,0.7_rk],[2,5])
+        real(rk) :: parameter(3),tangent(3,3),length,alignment
+        real(rk),allocatable :: value(:),mapped(:,:)
+        class(*),allocatable :: native
+        integer :: axis,u,v,order(3),trial,i,first,last
+        logical :: ready
+
+        point=0.0_rk
+        normal=0.0_rk
+        normalized=0.5_rk
+        error='Choose an available, unpinned surface or volume face.'
+        if(edit%kind<2.or.edit%kind>3.or.member<1.or.member>size(edit%ids))return
+        if(side<1.or.side>merge(6,1,edit%kind==3))return
+        if(allocated(edit%boundary_pins))then
+            if(edit%boundary_pins(side,member))return
+        end if
+        call read_patch_inspection(edit%kind,edit%ids(member),document%patches,patch,0,0,0,0)
+
+        if(.not.patch%valid.or..not.allocated(edit%candidates(member)%geometry))return
+        allocate(native,source=edit%candidates(member)%geometry)
+        call edit%lattice%evaluate(mapped,error,edit%pinned)
+        if(len(error)>0)return
+        first=edit%members(member)%first
+        last=edit%members(member)%last
+        error='The edited controls could not be evaluated at this face.'
+        if(.not.replace_native_controls(native,mapped(first:last,:),edit%members(member)%weights,.true.,.false.))return
+        axis=3
+        if(edit%kind==3)axis=(side+1)/2
+        u=mod(axis,3)+1
+        v=mod(axis+1,3)+1
+        normalized(axis)=real(mod(side+1,2),rk)
+        error='This face has no stable pull direction. Use Grab surface to reshape it in the view plane.'
+        do trial=1,size(probes,2)
+            normalized(u)=probes(1,trial)
+            normalized(v)=probes(2,trial)
+            parameter=(1.0_rk-normalized)*patch%bounds(1,:)+normalized*patch%bounds(2,:)
+            ready=.true.
+            do i=1,edit%kind
+                order=0
+                order(i)=1
+                value=evaluate_patch(native,parameter,order)
+                if(size(value)/=3.or..not.all(ieee_is_finite(value)))then
+                    ready=.false.
+                    exit
+                end if
+                length=norm2(value)
+                if(length<=tiny(1.0_rk).or..not.ieee_is_finite(length))then
+                    ready=.false.
+                    exit
+                end if
+                tangent(:,i)=value/length
+            end do
+            if(.not.ready)cycle
+            normal=tangent([2,3,1],u)*tangent([3,1,2],v)-tangent([3,1,2],u)*tangent([2,3,1],v)
+            length=norm2(normal)
+            if(length<sqrt(epsilon(1.0_rk)))cycle
+            normal=normal/length
+            if(edit%kind==3)then
+                alignment=dot_product(normal,tangent(:,axis))
+                if(abs(alignment)<sqrt(epsilon(1.0_rk)))cycle
+                if(alignment*(2.0_rk*normalized(axis)-1.0_rk)<0.0_rk)normal=-normal
+            end if
+            value=evaluate_patch(native,parameter,[0,0,0])
+            if(size(value)/=3.or..not.all(ieee_is_finite(value)))cycle
+            point=value
+            error=''
+            return
+        end do
+    end subroutine surface_pull_frame
 
     subroutine prepare_surface_grab(document,edit,member,side,query,radius,point,influence,error,normalized,native_parameters)
         type(studio_document_t),intent(in) :: document

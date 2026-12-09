@@ -13,10 +13,11 @@ submodule(studio_ui) studio_ui_commands
         prepare_canvas_boundary_join,canvas_join_side,disconnect_canvas_boundary
     use studio_canvas_build, only: arm_canvas_build
     use studio_canvas_nurbs, only: arm_canvas_nurbs
+    use studio_viewport_deformation, only: arm_surface_pull_handle,close_deformation_controls
     use studio_canvas_primitive, only: arm_canvas_primitive
     use studio_commands, only: canvas_primitive_draw_command,canvas_grab_surface_command
     use studio_commands, only: canvas_nurbs_command,canvas_extract_boundary_command, &
-        canvas_mesh_connected_command,canvas_disconnect_command
+        canvas_mesh_connected_command,canvas_disconnect_command,canvas_face_reshape_command
     use studio_commands, only: canvas_export_command,canvas_isolate_command,canvas_check_mesh_command,canvas_revolve_command
     use studio_commands, only: canvas_check_joins_command
     use studio_problem_navigation, only: focus_problem_interface
@@ -467,6 +468,36 @@ contains
             return
         case(export_mesh_command)
             call save_selected_mesh(s)
+            return
+        case(canvas_face_reshape_command)
+            if(s%selection%count()/=1.or.allocated(s%deformation%draft).or.allocated(s%construction))return
+            focused=primary_workspace_target(s)
+            if(focused%category/=selection_patch.or.focused%rank<2.or.focused%rank>3)return
+            if(focused%rank==3.and.focused%feature/=pick_face.and.all(s%viewport_feature(:3)==[3,focused%id,pick_face]))then
+                focused%feature=pick_face
+                focused%item=s%viewport_feature(4)
+                call apply_workspace_selection(s,focused,selection_replace)
+            end if
+            if(focused%rank==3)then
+                if(focused%feature/=pick_face.or.focused%item<1.or.focused%item>6)return
+            else
+                focused%item=1
+            end if
+            s%deformation%commit_on_release=.true.
+            call run_deformation_editor(s)
+            if(.not.allocated(s%deformation%draft))then
+                s%deformation%commit_on_release=.false.
+                return
+            end if
+            call arm_surface_pull_handle(s,focused%id,focused%item,text)
+            if(len(text)>0)then
+                call close_deformation_controls(s)
+                call sync_canvas_actions(s)
+                call s%status%showMessage(text,6000,warning=.true.)
+                return
+            end if
+            call s%status%showMessage('Drag the face handle to pull or push · Release to keep it · Esc cancels',6500)
+            call sync_canvas_actions(s)
             return
         case(canvas_grab_surface_command)
             focused=primary_workspace_target(s)

@@ -187,6 +187,9 @@ module studio_state
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
         logical :: sync=.false.,drag=.false.,restore_canvas=.false.,commit_on_release=.false.
+        integer :: pull_member=0,pull_side=0
+        real(dp) :: pull_point(3)=0.0_dp,pull_normal(3)=0.0_dp,pull_uv(3)=0.0_dp
+        real(dp) :: pull_screen_axis(2)=0.0_dp,pull_pixels_per_unit=1.0_dp
     end type
 
     type :: studio_t
@@ -200,7 +203,7 @@ module studio_state
         type(QPushButton) :: canvas_mesh,canvas_loft,canvas_sweep,canvas_join,canvas_focus,canvas_mesh_lock,canvas_isolate
         type(QPushButton) :: canvas_check_mesh,canvas_check_joins,canvas_mesh_connected
         type(QPushButton) :: canvas_nurbs_open,canvas_nurbs_axis(3),canvas_nurbs_extract,canvas_nurbs_link
-        type(QPushButton) :: canvas_primitive_open,canvas_grab
+        type(QPushButton) :: canvas_primitive_open,canvas_grab,canvas_face_deform
         type(QWidget) :: canvas_primitive_panel
         type(QLabel) :: canvas_primitive_hint
         type(QLabel) :: canvas_nurbs_readout
@@ -637,7 +640,7 @@ contains
 
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
-        logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
+        logical :: ready,simple_edit,face,reshape_face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
         integer :: side,n,i,rank,taken,connected,seam_group,seam_index
         logical :: join,guided,revolve,angle_stage
         character(:),allocatable :: hint,review_label
@@ -728,6 +731,7 @@ contains
         end if
         simple_edit=.false.
         face=.false.
+        reshape_face=.false.
         loft=.false.
         sweep=.false.
         join=.false.
@@ -751,6 +755,7 @@ contains
             if(n==1)then
                 associate(target=>s%selection%items(1))
                     simple_edit=target%category==selection_patch.or.target%category==selection_assembly
+                    if(target%category==selection_patch.and.target%rank==2)reshape_face=.true.
                     if(target%category==selection_patch.and.target%rank==3)then
                         side=0
                         if(target%feature==pick_face)side=target%item
@@ -758,6 +763,7 @@ contains
                             side=s%viewport_feature(4)
                         end if
                         face=canvas_face_pull_group(s,target%id,side)>0
+                        reshape_face=side>=1.and.side<=6
                     end if
                 end associate
             end if
@@ -795,6 +801,11 @@ contains
             s%canvas_only.and..not.gesture.and..not.s%mesh_only.and.s%selected_control>0)
         call s%canvas_shape%setVisible(simple_edit.and..not.face)
         call s%canvas_pull%setVisible(face)
+        if(.not.s%canvas_face_deform%isNull())then
+            call s%canvas_face_deform%setVisible(reshape_face)
+            if(reshape_face)call s%canvas_face_deform%setText( &
+                trim(merge('Pull surface','Pull face   ',s%selection%items(1)%rank==2)))
+        end if
         call s%canvas_review%setVisible(gesture)
         call s%canvas_review%setEnabled(ready)
         call s%canvas_review%setText(review_label)

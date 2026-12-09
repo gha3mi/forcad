@@ -114,6 +114,7 @@ program assembly_edits
     call check_deformation_edit()
     call check_boundary_pins()
     call check_exact_surface_grab()
+    call check_curved_face_pull()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
     call save_group(first,'First')
@@ -2918,6 +2919,65 @@ contains
         call set_deformation_boundary_pin(document,edit,left,7,.true.,error)
         if(len(error)==0.or.any(edit%pinned.neqv.(rim.or.manual)))error stop 'Invalid face altered pin state'
     end subroutine check_boundary_pins
+
+    subroutine check_curved_face_pull()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_volume
+        use studio_forcad, only: tube_shape
+        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,prepare_surface_grab, &
+            surface_pull_frame,set_deformation_boundary_pin,preview_validated_deformation,apply_deformation_edit
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project
+        type(deformation_edit) :: edit
+        type(document_undo_result_t) :: undo
+        real(rk) :: anchor(3),normal(3),uv(3),point(3),parameters(3),moved(3)
+        real(rk),allocatable :: baseline(:,:),influence(:)
+        real(rk),parameter :: pull=0.025_rk
+        integer :: rank,id,i
+        integer(int64) :: before
+        logical :: changed
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(tube_shape,'Curved face',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,2.0_rk,2.0_rk], &
+            rank,id,error,catalog=project%patches)
+        call check_error()
+        call begin_deformation_edit(project,rank,[id],0,edit,error)
+        call check_error()
+        call set_deformation_boundary_pin(project,edit,id,3,.true.,error)
+        call check_error()
+        call surface_pull_frame(project,edit,1,3,anchor,normal,uv,error)
+        if(len(error)==0)error stop 'A pinned curved face must not offer a pull'
+        call surface_pull_frame(project,edit,1,4,anchor,normal,uv,error)
+        call check_error()
+        if(abs(norm2(anchor(:2))-2.0_rk)>1.0e-8_rk.or.dot_product(anchor(:2),normal(:2))<1.999_rk) &
+            error stop 'The face handle must follow the actual outer cylindrical normal'
+
+        call prepare_surface_grab(project,edit,1,4,anchor,3.0_rk,point,influence,error,uv,parameters)
+        call check_error()
+        baseline=edit%lattice%volume%get_Xc()
+        call edit%lattice%move_grab(baseline,influence,pull*normal,error)
+        call check_error()
+        call preview_validated_deformation(project,edit,error)
+        call check_error()
+        select type(volume=>edit%candidates(1)%geometry)
+        type is(nurbs_volume)
+            moved=volume%cmp_Xg(parameters)
+        class default
+            error stop 'Face pull must keep the NURBS volume'
+        end select
+        if(norm2(moved-point-pull*normal)>1.0e-8_rk)error stop 'The picked face did not follow its signed distance'
+        do i=1,size(edit%pinned)
+            if(edit%pinned(i))then
+                if(any(edit%mapped(i,:)/=edit%original(i,:)))error stop 'A pinned face moved'
+            end if
+        end do
+        before=document_undo_stamp(project)
+        call apply_deformation_edit(project,edit,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'The curved pull should commit'
+        call undo_document_edit(project,undo)
+        if(.not.undo%changed.or.document_undo_stamp(project)/=before)error stop 'One Undo must reverse the curved pull'
+    end subroutine check_curved_face_pull
 
     subroutine check_exact_surface_grab()
         use, intrinsic :: iso_fortran_env, only: int64

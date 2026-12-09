@@ -7,7 +7,8 @@ module studio_mcp_transforms
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_geometry_targets
     use studio_document, only: document_patch_in_assembly,studio_document_t
-    use studio_deformation_edit, only: set_deformation_boundary_pin,preview_validated_deformation,prepare_surface_grab
+    use studio_deformation_edit, only: set_deformation_boundary_pin,preview_validated_deformation, &
+        prepare_surface_grab,surface_pull_frame
     use studio_single_patch, only: scene_transform_step, scene_rotate, scene_translate, &
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
@@ -175,7 +176,7 @@ contains
                     if(item%contains('op'))then
                         operation=item%stringValue('op')
                         validated_trial=validated_trial.or.operation=='pin_boundary'.or. &
-                            operation=='unpin_boundary'.or.operation=='grab'
+                            operation=='unpin_boundary'.or.operation=='grab'.or.operation=='pull_face'
                     end if
                     if(.not.inspect.and.i==steps%size().and.len(error)==0.and.item%contains('handle'))then
                         point=edit%lattice%volume%get_Xc(item%intValue('handle'))
@@ -234,12 +235,35 @@ contains
         type(QJsonObject),intent(in) :: item
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: op
-        real(dp) :: delta(3),weight,value,tol,upper,anchor(3),radius,point(3)
+        real(dp) :: delta(3),weight,value,tol,upper,anchor(3),radius,point(3),normal(3),normalized(3),distance
         real(dp),allocatable :: handles(:,:),weights(:)
         integer :: id,axis,member,control,patch_id,side
 
         if(item%contains('op'))then
             op=item%stringValue('op')
+            if(op=='pull_face')then
+                error='Supply a patch, face (1 for a surface), and a signed pull distance in model units.'
+                if(.not.only_fields(item,'|op|patch_id|side|distance|radius|'))return
+                member=findloc(edit%ids,bounded_integer(item,'patch_id',1,huge(1)),dim=1)
+                side=bounded_integer(item,'side',1,merge(6,1,edit%kind==3))
+                if(min(member,side)<1.or.edit%kind<2)return
+                if(.not.number_arg(item,'distance',distance))return
+                handles=edit%lattice%volume%get_Xc()
+                radius=0.7_dp*maxval(maxval(handles,dim=1)-minval(handles,dim=1))
+                if(item%contains('radius'))then
+                    if(.not.number_arg(item,'radius',radius))return
+                    if(radius<=0.0_dp)return
+                end if
+                call surface_pull_frame(document,edit,member,side,anchor,normal,normalized,error)
+                if(len(error)>0)return
+                call prepare_surface_grab(document,edit,member,side,anchor,radius,point,weights,error,normalized)
+                if(len(error)>0.and..not.item%contains('radius'))then
+                    call prepare_surface_grab(document,edit,member,side,anchor,2.0_dp*radius,point,weights,error,normalized)
+                end if
+                if(len(error)>0)return
+                call edit%lattice%move_grab(handles,weights,distance*normal,error)
+                return
+            end if
             if(op=='grab')then
                 error='Supply a patch, face, surface anchor, positive radius and world offset using model units.'
                 if(.not.only_fields(item,'|op|patch_id|side|anchor|radius|offset|'))return

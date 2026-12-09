@@ -812,12 +812,12 @@ contains
         use studio_selection, only: pick_face
         use studio_multipatch_collection, only: multipatch_contains
         integer :: kind,id,i,n,j,member,face_group
-        logical :: volume_face
+        logical :: boundary_edit
         type(multipatch_controls_t) :: shared
         integer, allocatable :: ids(:),controls(:,:),shared_ids(:)
 
         id=s%selected_multipatch
-        volume_face=.false.
+        boundary_edit=.false.
         call selected_geometry(s,kind,ids,name)
         if(s%selection%count()>0)then
             if(all(s%selection%items%category==selection_control).or.all(s%selection%items%category==selection_patch))then
@@ -833,13 +833,14 @@ contains
                     if(.not.any(ids==s%selection%items(i)%id))ids=[ids,s%selection%items(i)%id]
                 end do
                 if(size(ids)>1)name='Selected patches'
-                if(s%selection%count()==1.and.kind==3)then
+
+                if(s%selection%count()==1.and.kind>=2)then
                     associate(target=>s%selection%items(1))
-                        volume_face=target%category==selection_patch.and.target%feature==pick_face.and. &
-                            target%item>=1.and.target%item<=6
+                        boundary_edit=target%category==selection_patch.and. &
+                            (kind==2.or.(target%feature==pick_face.and.target%item>=1.and.target%item<=6))
                     end associate
                 end if
-                if(volume_face)then
+                if(boundary_edit)then
                     face_group=0
                     do i=1,count_multipatches(s%document%multipatches)
                         if(.not.multipatch_contains(s%document%multipatches,i,kind,ids(1)))cycle
@@ -867,7 +868,7 @@ contains
                 return
             end if
         end if
-        if(id>0.and.s%shared_controls_assembly==id.and..not.volume_face)then
+        if(id>0.and.s%shared_controls_assembly==id.and..not.boundary_edit)then
             if(allocated(s%selected_shared_controls))then
                 shared_ids=s%selected_shared_controls
             else if(s%selected_control>0)then

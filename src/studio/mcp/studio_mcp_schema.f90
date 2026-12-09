@@ -516,6 +516,9 @@ module studio_mcp_schema
         '{"required":["patch_id","side","anchor","radius","offset"],'// &
         '"propertyNames":{"enum":["op","patch_id","side","anchor","radius","offset"]},'// &
         '"description":"Bind a world anchor to a patch face (side 1 for a surface). Radius and offset use model units."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["pull_face"]}}},"then":'// &
+        '{"required":["patch_id","side","distance"],"propertyNames":{"enum":["op","patch_id","side","distance","radius"]},'// &
+        '"description":"Pull or push along the exact normal. Use side 1 for a surface. Distances use model units."}},'// &
         '{"if":{"not":{"required":["op"]}},"then":{"required":["handle"],"anyOf":'// &
         '[{"required":["position"]},{"required":["offset"]},{"required":["weight"]}],'// &
         '"not":{"required":["offset","position"]},"propertyNames":{"enum":["handle","position","offset","weight","row"]},'// &
@@ -523,7 +526,7 @@ module studio_mcp_schema
     character(*), parameter :: lattice_edits_property = &
         '"edits":{"type":"array","minItems":1,"items":{"type":"object","properties":{'// &
         '"op":{"type":"string","enum":["insert","remove","move","elevate","reduce","domain","pin","unpin",'// &
-        '"pin_boundary","unpin_boundary","grab"]},'// &
+        '"pin_boundary","unpin_boundary","grab","pull_face"]},"distance":{"type":"number"},'// &
         '"anchor":'//lattice_xyz//',"radius":{"type":"number","exclusiveMinimum":0},'// &
         '"side":{"type":"integer","minimum":1,"maximum":6},'// &
         '"axis":'//lattice_axis//',"row":'//lattice_axis//','// &

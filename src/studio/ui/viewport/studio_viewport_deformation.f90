@@ -5,7 +5,8 @@ module studio_viewport_deformation
         QPainter,QColor,QPen
     use forcad, only: rk
     use studio_deformation_edit, only: deformation_edit,preview_deformation_edit,edit_lattice_structure, &
-        change_lattice_handles,pin_geometry_control,set_deformation_boundary_pin,preview_validated_deformation,prepare_surface_grab
+        change_lattice_handles,pin_geometry_control,set_deformation_boundary_pin,preview_validated_deformation, &
+        prepare_surface_grab,surface_pull_frame
     use studio_selection, only: selection_patch,pick_face
     use studio_state, only: studio_t
     use studio_theme, only: build_opaque_panel,studio_viewport_controls_fill,studio_style_primary
@@ -19,7 +20,7 @@ module studio_viewport_deformation
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
 
-    public :: sync_lattice_preview,finish_lattice_drag
+    public :: sync_lattice_preview,finish_lattice_drag,arm_surface_pull_handle
 
     abstract interface
         subroutine canvas_layout_handler(s)
@@ -207,6 +208,46 @@ contains
         call grid%addWidget(cell,row,column)
     end subroutine
 
+    subroutine arm_surface_pull_handle(s,id,side,error)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: id,side
+        character(:),allocatable,intent(out) :: error
+        integer :: member
+
+        error='Choose an editable volume face.'
+        if(.not.allocated(s%deformation%draft))return
+        associate(e=>s%deformation)
+            member=findloc(e%draft%ids,id,dim=1)
+            call surface_pull_frame(s%document,e%draft,member,side,e%pull_point,e%pull_normal,e%pull_uv,error)
+            if(len(error)>0)return
+            e%pull_member=member
+            e%pull_side=side
+            e%grab_delta=0.0_rk
+            call e%panel%hide()
+            call s%surface%setFocus()
+        end associate
+        call s%surface%QtfWidget%update()
+    end subroutine arm_surface_pull_handle
+
+    subroutine pull_face_screen(camera,point,normal,head,direction,projection)
+        type(viewport_camera),intent(in) :: camera
+        real(rk),intent(in) :: point(3),normal(3)
+        real(rk),intent(out) :: head(2),direction(2),projection
+        real(rk) :: origin(3),tip(3)
+
+        origin=project_vertex(camera,point)
+        tip=project_vertex(camera,point+normal/camera%scale)
+        direction=tip(:2)-origin(:2)
+        projection=norm2(direction)
+        if(projection<0.24_rk)then
+            direction=[0.0_rk,-1.0_rk]
+            projection=1.0_rk
+        else
+            direction=direction/projection
+        end if
+        head=origin(:2)+37.0_rk*direction
+    end subroutine pull_face_screen
+
     subroutine open_deformation_controls(s,name,unit)
         type(studio_t),intent(inout),target :: s
         character(*),intent(in) :: name
@@ -266,6 +307,8 @@ contains
             e%sync=.true.
             e%drag=.false.
             e%commit_on_release=.false.
+            e%pull_member=0
+            e%pull_side=0
             e%revision=e%revision+1
             deallocate(e%draft,e%target)
             if(allocated(e%grab_weights))deallocate(e%grab_weights,e%grab_baseline)
@@ -658,7 +701,7 @@ contains
         type(studio_t),intent(in) :: s
         type(viewport_camera) :: camera
         real(rk),allocatable :: xy(:,:)
-        real(rk) :: q(3),r
+        real(rk) :: q(3),r,tip(2),direction(2),projection
         integer :: i,j
         logical :: choose_controls
         type(QColor) :: free_marker,fixed_marker
@@ -672,6 +715,24 @@ contains
                 end associate
                 call paint_tensor_lines(p,xy,e%draft%resolution,e%draft%resolution>1,huge(1),e%draft%kind==3)
             end do
+            if(e%pull_member>0)then
+                q=project_vertex(camera,e%pull_point+e%grab_delta)
+                call pull_face_screen(camera,e%pull_point+e%grab_delta,e%pull_normal,tip,direction,projection)
+                call p%setPen(QPen(QColor('#1b303a'),5.0_rk))
+                call p%drawLine(q(1),q(2),tip(1),tip(2))
+                call p%setPen(QPen(QColor('#9deaff'),2.0_rk))
+                call p%drawLine(q(1),q(2),tip(1),tip(2))
+                call p%setBrush(QColor('#274958'))
+                call draw_dot(p,tip,8.0_rk)
+                if(e%drag)then
+                    call p%drawText(tip(1)+13.0_rk,tip(2)-7.0_rk,number_text( &
+                        display_length(dot_product(e%grab_delta,e%pull_normal),s%document%model_unit,e%unit)))
+                else
+                    call p%drawText(tip(1)+13.0_rk,tip(2)-7.0_rk,merge('Pull surface','Pull face   ',e%draft%kind==2))
+                end if
+                call p%restore()
+                return
+            end if
             xy=reshape([(project_vertex(camera,e%handles(i,:)),i=1,size(e%handles,1))],[3,size(e%handles,1)])
             call p%setPen(QPen(QColor(192,148,72),1.0_rk))
             call paint_tensor_lines(p,xy,e%draft%lattice%volume%get_nc(),[.true.,.true.,.true.],huge(1),.false.)
@@ -739,7 +800,7 @@ contains
         type(studio_t),intent(inout) :: s
         type(QMouseEvent),intent(in) :: event
         type(viewport_camera) :: camera
-        real(rk) :: q(3),dist,best,depth,query(3),normalized(3)
+        real(rk) :: q(3),dist,best,depth,query(3),normalized(3),tip(2),direction(2),projection
         integer :: i,hit,n,member,side,mode
         logical :: pin,state
         character(:),allocatable :: error
@@ -753,10 +814,26 @@ contains
             e%drag=.false.
             pin=e%pin%isChecked()
             mode=e%grab_mode%currentIndex()
-            if(.not.pin.and.mode>0)then
+
+            if((.not.pin.and.mode>0).or.e%pull_member>0)then
                 if(.not.any(e%draft%movable.and..not.e%draft%pinned))return
-                call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
-                if(member==0)return
+                if(e%pull_member>0)then
+                    call pull_face_screen(camera,e%pull_point,e%pull_normal,tip,direction,projection)
+                    e%pull_screen_axis=direction
+                    e%pull_pixels_per_unit=camera%scale*projection
+                    if(norm2(tip-e%last)<=14.0_rk)then
+                        member=e%pull_member
+                        side=e%pull_side
+                        query=e%pull_point
+                        normalized=e%pull_uv
+                    else
+                        call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
+                        if(member/=e%pull_member.or.side/=e%pull_side)return
+                    end if
+                else
+                    call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
+                    if(member==0)return
+                end if
                 if(allocated(e%draft%boundary_pins))then
                     if(e%draft%boundary_pins(side,member))then
                         call s%status%showMessage('That face is pinned. Grab an unpinned face.',4000)
@@ -766,6 +843,11 @@ contains
                 e%grab_radius=merge(0.7_rk,1.3_rk,mode==1)*maxval(maxval(e%handles,dim=1)-minval(e%handles,dim=1))
                 call prepare_surface_grab(s%document,e%draft,member,side,query,e%grab_radius, &
                     e%grab_anchor,e%grab_weights,error,normalized)
+                if(len(error)>0.and.e%pull_member>0)then
+                    e%grab_radius=2.0_rk*e%grab_radius
+                    call prepare_surface_grab(s%document,e%draft,member,side,query,e%grab_radius, &
+                        e%grab_anchor,e%grab_weights,error,normalized)
+                end if
                 if(len(error)>0)then
                     call s%status%showMessage(error,5000,warning=.true.)
                     return
@@ -822,7 +904,9 @@ contains
         if(allocated(s%deformation%grab_weights))d=pos-s%deformation%grab_start
         delta=matmul(s%deformation%drag_basis,d)
         if(allocated(s%deformation%grab_weights))then
+
             associate(e=>s%deformation)
+                if(e%pull_member>0)delta=e%pull_normal*dot_product(d,e%pull_screen_axis)/e%pull_pixels_per_unit
                 call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,delta,error)
                 if(len(error)>0)return
                 e%grab_delta=delta
@@ -848,6 +932,7 @@ contains
             if(len(error)>0)then
                 call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,[0.0_rk,0.0_rk,0.0_rk],recovery)
                 if(len(recovery)==0)call preview_deformation_edit(e%draft,recovery)
+                e%grab_delta=0.0_rk
                 call e%apply%setEnabled(len(recovery)==0)
                 call s%status%showMessage(error,6000,warning=.true.)
             else

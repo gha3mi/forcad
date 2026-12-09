@@ -4,7 +4,8 @@ submodule(studio_ui) studio_ui_layout
     use studio_canvas_build, only: review_canvas_build,cancel_canvas_build,drop_canvas_build_pick, &
         update_canvas_build,refresh_canvas_build_geometry
     use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command, &
-        canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command,canvas_disconnect_command
+        canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command,canvas_disconnect_command, &
+        canvas_face_reshape_command
     use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive
     use studio_forcad_primitives, only: point_shape,line_shape,rectangle_shape,circle_shape,arc_shape,cylinder_shape,tube_shape
     use studio_canvas_nurbs, only: update_canvas_nurbs,cancel_canvas_nurbs,review_canvas_nurbs_section,apply_canvas_nurbs_edit, &
@@ -1842,7 +1843,10 @@ contains
         call action(s%canvas_shape,'Shape','studioCanvasQuickShape',deform_command)
         call action(s%canvas_grab,'Grab surface','studioCanvasQuickGrab',canvas_grab_surface_command)
         call set_status_hint(s%canvas_grab,'Directly deform a surface, keeping pins and validated joins')
-        call action(s%canvas_pull,'Pull face','studioCanvasQuickPull',canvas_pull_command)
+        call action(s%canvas_face_deform,'Pull face','studioCanvasFaceReshape',canvas_face_reshape_command)
+        call set_status_hint(s%canvas_face_deform,'Pull or push this face without adding a separate patch')
+        call action(s%canvas_pull,'Extend face','studioCanvasQuickPull',canvas_pull_command)
+        call set_status_hint(s%canvas_pull,'Add an exact joined patch from this eligible flat boundary')
         call action(s%canvas_loft,'Loft','studioCanvasQuickLoft',canvas_loft_command)
         call set_status_hint(s%canvas_loft,'Build through the selected sections in pick order')
         call action(s%canvas_sweep,'Sweep','studioCanvasQuickSweep',canvas_sweep_command)
