@@ -66,6 +66,7 @@ program assembly_edits
     call check_knot_cache_idle_lookup()
     call check_navigation_mesh_budget()
     call check_connected_extension()
+    call check_live_connected_extension()
     call check_shared_partition_volume()
     call check_bow_partition_starter()
     call check_linked_construction_sources()
@@ -864,6 +865,118 @@ contains
             error stop 'Missing linked block after rotating its source'
         end select
     end subroutine check_linked_extrusion_fixed_direction
+
+    subroutine check_live_connected_extension()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use, intrinsic :: iso_c_binding, only: c_double
+        use studio_forcad, only: replace_native_controls,affine_transform_t
+        use studio_geometry_operations, only: commit_document_transform
+        use studio_multipatch_collection, only: extend_assembly_face,commit_multipatch_patch_edits,multipatch_validation_current, &
+            remove_multipatch
+        use studio_single_patch, only: single_patch_controls,read_single_patch_controls,commit_single_patch_controls, &
+            copy_single_patch_geometry,studio_native_patch,single_patch_lineage,single_patch_link,single_patch_revision, &
+            single_patch_mesh_revision
+        use studio_linked_construction, only: linked_recipe_t,linked_current,linked_recipe_status,joined_face_operation
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project,loaded
+        type(multipatch_draft) :: built
+        type(document_undo_result_t) :: restored
+        type(studio_native_patch) :: candidate(1)
+        type(single_patch_controls) :: controls
+        type(linked_recipe_t) :: link
+        type(affine_transform_t) :: transform
+        integer :: kind,source_id,below_id,extension_id,roof_id,group,roof_group,i
+        integer,allocatable :: members(:)
+        integer(int64) :: before,source_before,extension_before,lineage,mesh_before
+        character(:),allocatable :: linked_path
+        logical :: changed
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'Source block',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,source_id,error,catalog=project%patches)
+        call check_error()
+        call construct_studio_primitive(box_shape,'Below',[0.0_rk,0.0_rk,-1.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,below_id,error,catalog=project%patches)
+        call check_error()
+        built%kind=3
+        built%name='Linked volume assembly'
+        built%members=[below_id,source_id]
+        built%joins=[multipatch_join(patch_a=below_id,side_a=6,patch_b=source_id,side_b=5)]
+        group=0
+        call save_multipatch(project%multipatches,group,built,error,catalog=project%patches)
+        call check_error()
+        call extend_assembly_face(project%multipatches,group,source_id,6,[0.0_rk,0.0_rk,1.0_rk], &
+            'Linked extension',extension_id,error,project%patches,linked=.true.)
+        call check_error()
+
+        linked_path=folder%path()//'/joined-extension.fcad'
+        call save_project_document(project,linked_path,error)
+        call check_error()
+        call open_project_document(loaded,linked_path,error)
+        call check_error()
+        call single_patch_link(loaded%patches,3,extension_id,link)
+        if(link%operation/=joined_face_operation.or.link%extension_side/=6)error stop 'Reload lost the native side'
+        if(linked_recipe_status(loaded%patches,link)/=linked_current)error stop 'Reload lost the exact source'
+        before=document_undo_stamp(loaded)
+        lineage=single_patch_lineage(loaded%patches,3,extension_id)
+        source_before=single_patch_revision(3,source_id,loaded%patches)
+        extension_before=single_patch_revision(3,extension_id,loaded%patches)
+        mesh_before=single_patch_mesh_revision(3,extension_id,loaded%patches)
+        call read_single_patch_controls(3,controls,source_id,loaded%patches)
+        i=findloc(controls%points(:,3)==1.0_c_double,.true.,dim=1)
+        if(i==0)error stop 'Could not identify the source top control'
+        controls%points(i,3)=controls%points(i,3)+0.2_c_double
+        call commit_single_patch_controls(3,controls,changed,error,catalog=loaded%patches,patch_id=source_id)
+        if(changed.or.len(error)==0.or.document_undo_stamp(loaded)/=before)error stop 'Unscoped edit bypassed the linked seam'
+
+        call copy_single_patch_geometry(3,source_id,candidate(1)%geometry,catalog=loaded%patches)
+        if(.not.replace_native_controls(candidate(1)%geometry,transpose(real(controls%points,rk)), &
+            real(controls%weights,rk),.true.,.false.))error stop 'Could not stage linked extension source'
+        call commit_multipatch_patch_edits(loaded%multipatches,group,3,[source_id],candidate, &
+            'linked extension fixture',loaded%patches,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'Assembly edit did not commit'
+        if(single_patch_lineage(loaded%patches,3,extension_id)/=lineage)error stop 'Extension identity changed'
+        if(single_patch_revision(3,extension_id,loaded%patches)==extension_before)error stop 'Extension did not follow'
+        if(single_patch_mesh_revision(3,extension_id,loaded%patches)==mesh_before)error stop 'Extension mesh still looks current'
+        if(.not.multipatch_validation_current(loaded%multipatches,group,loaded%patches))error stop 'Joined cache was not reused'
+        call single_patch_link(loaded%patches,3,extension_id,link)
+        if(linked_recipe_status(loaded%patches,link)/=linked_current)error stop 'Updated source revision was not recorded'
+        call undo_document_edit(loaded,restored)
+        if(.not.restored%changed.or.document_undo_stamp(loaded)/=before)error stop 'Linked extension update needed multiple undos'
+        if(single_patch_revision(3,source_id,loaded%patches)/=source_before)error stop 'Undo did not restore the linked source'
+        if(single_patch_mesh_revision(3,extension_id,loaded%patches)/=mesh_before)error stop 'Undo lost previous mesh revision'
+
+        call construct_studio_primitive(box_shape,'Roof',[0.0_rk,0.0_rk,2.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,roof_id,error,catalog=loaded%patches)
+        call check_error()
+        built%name='Rigid far-side anchor'
+        built%members=[extension_id,roof_id]
+        built%joins=[multipatch_join(patch_a=extension_id,side_a=6,patch_b=roof_id,side_b=5)]
+        roof_group=0
+        call save_multipatch(loaded%multipatches,roof_group,built,error,catalog=loaded%patches)
+        call check_error()
+        if(.not.loaded%multipatches%groups(roof_group)%validation%valid)error stop 'Far-side join fixture is invalid'
+        before=document_undo_stamp(loaded)
+        call copy_single_patch_geometry(3,source_id,candidate(1)%geometry,catalog=loaded%patches)
+        if(.not.replace_native_controls(candidate(1)%geometry,transpose(real(controls%points,rk)), &
+            real(controls%weights,rk),.true.,.false.))error stop 'Could not restage linked extension source'
+        call commit_multipatch_patch_edits(loaded%multipatches,group,3,[source_id],candidate, &
+            'linked extension fixture',loaded%patches,changed,error)
+        if(changed.or.index(error,'Rigid far-side anchor')==0)error stop 'Linked update ignored a second constrained seam'
+        if(document_undo_stamp(loaded)/=before)error stop 'Rejected extension update changed Undo'
+
+        call remove_multipatch(loaded%multipatches,roof_group,catalog=loaded%patches,error=error)
+        call check_error()
+        transform%offset=[0.25_c_double,0.0_c_double,0.0_c_double]
+        members=loaded%multipatches%groups(group)%definition%members
+        call commit_document_transform(loaded,3,members,group,transform,changed,error)
+        call check_error()
+        if(.not.changed.or.single_patch_lineage(loaded%patches,3,extension_id)/=lineage) &
+            error stop 'Whole assembly translation lost the linked extension'
+        call single_patch_link(loaded%patches,3,extension_id,link)
+        if(linked_recipe_status(loaded%patches,link)/=linked_current)error stop 'Whole assembly translation lost the source'
+    end subroutine check_live_connected_extension
 
     subroutine check_linked_assembly_publication()
         use, intrinsic :: iso_fortran_env, only: int64

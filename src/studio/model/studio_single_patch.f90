@@ -25,6 +25,7 @@ module studio_single_patch
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: single_patch_lineage, single_patch_link, stage_catalog_link,commit_link_replacement,link_would_cycle
     public :: read_patch_link_health,staged_patch_view,staged_patch_validator,validate_native_patch_preview
+    public :: read_joined_extension_source
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -154,6 +155,7 @@ module studio_single_patch
     type,abstract :: staged_patch_validator
     contains
         procedure(validate_staged_patches),deferred :: check
+        procedure(prepare_joined_patch),deferred :: rebuild_joined
     end type staged_patch_validator
 
     abstract interface
@@ -165,6 +167,18 @@ module studio_single_patch
             type(staged_patch_view),intent(in) :: patches(:)
             character(:),allocatable,intent(out) :: error
         end subroutine validate_staged_patches
+
+        subroutine prepare_joined_patch(self,catalog,source_id,side,result_id,source,vector,result,error)
+            import :: staged_patch_validator,studio_patch_catalog,rk
+            implicit none(type,external)
+            class(staged_patch_validator),intent(inout) :: self
+            type(studio_patch_catalog),intent(in) :: catalog
+            integer,intent(in) :: source_id,side,result_id
+            class(*),intent(in) :: source
+            real(rk),intent(in) :: vector(3)
+            class(*),allocatable,intent(out) :: result
+            character(:),allocatable,intent(out) :: error
+        end subroutine prepare_joined_patch
     end interface
 
     type(studio_patch_catalog) :: default_catalog
@@ -281,6 +295,19 @@ module studio_single_patch
             type(patch_link_health_cache),intent(inout) :: cache
             type(patch_link_health),intent(out) :: health
         end subroutine read_patch_link_health
+
+        module subroutine read_joined_extension_source(catalog,id,source,side)
+            implicit none(type,external)
+            type(studio_patch_catalog),intent(in) :: catalog
+            integer,intent(in) :: id
+            integer,intent(out) :: source,side
+        end subroutine read_joined_extension_source
+
+        module logical function joined_extension_participant(catalog,id) result(attached)
+            implicit none(type,external)
+            type(studio_patch_catalog),intent(in) :: catalog
+            integer,intent(in) :: id
+        end function joined_extension_participant
 
         module logical function link_would_cycle(catalog,kind,id,recipe,loading) result(cycle_found)
             implicit none(type,external)
@@ -736,12 +763,14 @@ module studio_single_patch
             character(:),allocatable,intent(out) :: error
         end subroutine commit_link_replacement
 
-        module subroutine stage_linked_dependents(owner,staged,all_rebuilt,preview)
+        module subroutine stage_linked_dependents(owner,staged,all_rebuilt,preview,validator,required_error)
             implicit none(type, external)
             type(studio_patch_catalog), intent(in) :: owner
             type(patch_entry), allocatable, intent(inout) :: staged(:)
             logical,intent(out),optional :: all_rebuilt
             logical,optional,intent(in) :: preview
+            class(staged_patch_validator),optional,intent(inout) :: validator
+            character(:),allocatable,optional,intent(out) :: required_error
         end subroutine stage_linked_dependents
 
         module subroutine prepare_patch_set_undo(edit,catalog,targets,stored,error)

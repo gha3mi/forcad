@@ -3,8 +3,8 @@ module studio_problem_scan
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_document, only: studio_document_t,document_mesh_count,document_mesh_freshness, &
         mesh_freshness_label,mesh_freshness_hint,mesh_current
-    use studio_multipatch_collection, only: count_multipatches,multipatch_validation_current
-    use studio_single_patch, only: single_patch_count,single_patch_name,read_patch_link_health
+    use studio_multipatch_collection, only: count_multipatches,multipatch_validation_current,joined_extension_group
+    use studio_single_patch, only: single_patch_count,single_patch_name,read_patch_link_health,read_joined_extension_source
     use studio_link_recipe_types, only: patch_link_health,patch_link_health_cache,linked_current,linked_changed
     use studio_scene, only: project_patch_exists
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
@@ -30,7 +30,7 @@ contains
         type(patch_link_health) :: health
         type(patch_link_health_cache) :: provenance
         character(:),allocatable :: detail
-        integer :: group,rank,id,i,state
+        integer :: group,rank,id,i,state,source,side
         logical :: specific
 
         total=0
@@ -66,7 +66,15 @@ contains
             do id=1,single_patch_count(rank,catalog=document%patches)
                 if(.not.project_patch_exists(document%show_templates,rank,id,patches=document%patches))cycle
                 call read_patch_link_health(document%patches,rank,id,provenance,health)
-                if(health%state==linked_current)cycle
+                if(health%state==linked_current)then
+                    if(rank/=3)cycle
+                    call read_joined_extension_source(document%patches,id,source,side)
+                    if(source<=0)cycle
+                    if(joined_extension_group(document%multipatches,source,side,id)>0)cycle
+                    call add(selection_target_t(selection_patch,id,rank),'link_seam_missing', &
+                        single_patch_name(rank,id,document%patches),'Restore the original joined extension seam before editing.')
+                    cycle
+                end if
                 if(health%kind/=rank.or.health%id/=id)then
                     detail='Check the upstream sources in Trace Links.'
                     if(project_patch_exists(document%show_templates,health%kind,health%id,patches=document%patches)) &

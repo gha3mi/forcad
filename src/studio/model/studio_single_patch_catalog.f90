@@ -1,6 +1,7 @@
 submodule (studio_single_patch) studio_single_patch_catalog
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: describe_patch, copy_native_patch, translate_patch
+    use studio_link_recipe_types, only: joined_face_operation
     use studio_sample_geometry, only: sample_name, make_sample_patch
     implicit none(type, external)
 
@@ -229,6 +230,41 @@ contains
         end associate
         status=0
     end procedure stage_catalog_link
+
+    module procedure read_joined_extension_source
+        source=0
+        side=0
+        if(single_patch_lineage(catalog,3,id)<=0_int64)return
+        associate(link=>catalog%catalogs(3)%entries(id)%link)
+            if(link%operation/=joined_face_operation.or..not.allocated(link%profiles))return
+            if(size(link%profiles)/=1)return
+            source=link%profiles(1)%target%id
+            side=link%extension_side
+        end associate
+    end procedure read_joined_extension_source
+
+    module procedure joined_extension_participant
+        integer :: i
+        integer(int64) :: lineage
+
+        attached=.false.
+        lineage=single_patch_lineage(catalog,3,id)
+        if(lineage<=0_int64)return
+        do i=1,size(catalog%catalogs(3)%entries)
+            associate(entry=>catalog%catalogs(3)%entries(i))
+                if(entry%removed.or.entry%link%operation/=joined_face_operation)cycle
+                if(.not.allocated(entry%link%profiles))cycle
+                if(i==id)then
+                    attached=.true.
+                    return
+                end if
+                if(any(entry%link%profiles%lineage==lineage.and.entry%link%profiles%target%id==id))then
+                    attached=.true.
+                    return
+                end if
+            end associate
+        end do
+    end procedure joined_extension_participant
 
     module procedure link_would_cycle
         logical,allocatable :: seen(:)
@@ -548,6 +584,10 @@ contains
                 if(present(replace_ids))id=replace_ids(i)
                 batch(i)%dimension=rank
                 if(id>0)then
+                    if(rank==3)then
+                        error='A replacement would change a face used by a linked extension.'
+                        if(joined_extension_participant(owner,id))return
+                    end if
                     error='Select each existing replacement patch only once.'
                     if(id>edit%batch_counts(rank))return
                     if(any(targets(1,:affected)==rank.and.targets(2,:affected)==id))return

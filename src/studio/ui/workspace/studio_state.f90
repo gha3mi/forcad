@@ -146,7 +146,7 @@ module studio_state
         type(studio_callback_t) :: callback
         type(construction_draft),allocatable :: construction
         type(QWidget) :: construction_bar
-        type(QPushButton) :: construction_apply
+        type(QPushButton) :: construction_apply,construction_apply_linked
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
         integer(int64) :: construction_serial=0

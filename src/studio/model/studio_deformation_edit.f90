@@ -457,10 +457,16 @@ contains
         type(deformation_edit),intent(inout) :: edit
         character(:),allocatable,intent(out) :: error
 
+        integer,allocatable :: slots(:)
+        type(studio_native_patch),allocatable :: proposals(:)
+
         call preview_deformation_edit(edit,error)
         if(len(error)>0)return
+        call gather_changed_members(edit,slots,proposals)
+        if(size(slots)==0)return
         call validate_multipatch_patch_edits(document%multipatches,edit%assembly,edit%kind, &
-            edit%ids,edit%candidates,document%patches,error)
+            edit%ids(slots),proposals,document%patches,error)
+        call restore_changed_members(edit,slots,proposals)
     end subroutine preview_validated_deformation
 
     subroutine apply_deformation_edit(document,edit,changed,error)
@@ -468,6 +474,8 @@ contains
         type(deformation_edit), intent(inout) :: edit
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
+        integer,allocatable :: slots(:)
+        type(studio_native_patch),allocatable :: proposals(:)
         integer :: i
 
         changed=.false.
@@ -479,7 +487,40 @@ contains
         if(len(error)>0)return
         if(all(edit%mapped==edit%original))return
         if(has_unchanged_handles(edit))return
-        call commit_multipatch_patch_edits(document%multipatches,edit%assembly,edit%kind,edit%ids, &
-            edit%candidates,'free-form deformation',document%patches,changed,error)
-    end subroutine
+        call gather_changed_members(edit,slots,proposals)
+        if(size(slots)==0)return
+        call commit_multipatch_patch_edits(document%multipatches,edit%assembly,edit%kind,edit%ids(slots), &
+            proposals,'free-form deformation',document%patches,changed,error)
+        if(.not.changed)call restore_changed_members(edit,slots,proposals)
+    end subroutine apply_deformation_edit
+
+    subroutine gather_changed_members(edit,slots,proposals)
+        type(deformation_edit),intent(inout) :: edit
+        integer,allocatable,intent(out) :: slots(:)
+        type(studio_native_patch),allocatable,intent(out) :: proposals(:)
+        logical :: altered(size(edit%ids))
+        integer :: i,first,last
+
+        do i=1,size(edit%ids)
+            first=edit%members(i)%first
+            last=edit%members(i)%last
+            altered(i)=any(edit%mapped(first:last,:)/=edit%original(first:last,:))
+        end do
+        slots=pack([(i,i=1,size(altered))],altered)
+        allocate(proposals(size(slots)))
+        do i=1,size(slots)
+            call move_alloc(edit%candidates(slots(i))%geometry,proposals(i)%geometry)
+        end do
+    end subroutine gather_changed_members
+
+    subroutine restore_changed_members(edit,slots,proposals)
+        type(deformation_edit),intent(inout) :: edit
+        integer,intent(in) :: slots(:)
+        type(studio_native_patch),intent(inout) :: proposals(:)
+        integer :: i
+
+        do i=1,size(slots)
+            call move_alloc(proposals(i)%geometry,edit%candidates(slots(i))%geometry)
+        end do
+    end subroutine restore_changed_members
 end module studio_deformation_edit

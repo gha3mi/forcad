@@ -1,7 +1,7 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use studio_patch_dependencies, only: order_affected_patches
     use studio_link_recipe_types, only: linked_profile_t,section_operation,linked_source_rank, &
-        linked_current,linked_missing,linked_replaced,linked_changed
+        linked_current,linked_missing,linked_replaced,linked_changed,joined_face_operation
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_selection, only: selection_patch
     use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
@@ -507,6 +507,10 @@ contains
             lo=real(lower,rk); hi=real(upper,rk)
             start=source%bounds(1,axis); finish=source%bounds(2,axis)
             if(split)then
+                if(kind==3)then
+                    error='This split would change a face used by a linked extension.'
+                    if(joined_extension_participant(owner,source%patch_id))return
+                end if
                 error='Enter a finite split parameter strictly inside the active interval.'
                 if(.not.ieee_is_finite(lo).or.lo<=start.or.lo>=finish)return
                 suffix=' · Upper '//directions(axis:axis)
@@ -615,7 +619,11 @@ contains
             end if
             staged=[candidate]
             call advance_patch_revision(staged(1))
-            call stage_linked_dependents(owner,staged)
+            call stage_linked_dependents(owner,staged,required_error=error)
+            if(len(error)>0)then
+                published=.false.
+                return
+            end if
             call store_patch_template(previous,owner)
             if(size(staged)==1)then
                 call record_undo(patch_edit(kind=kind,axis=axis,operation=operation),owner,error,previous)
@@ -686,7 +694,8 @@ contains
         if(.not.can_sample_patch(output))return
         call advance_patch_revision(output)
         staged=[output]
-        call stage_linked_dependents(catalog,staged,all_rebuilt)
+        call stage_linked_dependents(catalog,staged,all_rebuilt,required_error=error)
+        if(len(error)>0)return
         error='A downstream linked result cannot rebuild with this replacement. Repair its sources first.'
         if(.not.all_rebuilt)return
         allocate(targets(2,size(staged)))
@@ -708,6 +717,7 @@ contains
     module procedure stage_linked_dependents
         type(patch_entry),allocatable :: combined(:),compact(:)
         type(patch_entry) :: output
+        character(:),allocatable :: join_problem
         integer,allocatable :: starts(:),ends(:),roots(:),order(:),staged_index(:)
         logical,allocatable :: blocked(:)
         type(patch_link_health_cache) :: provenance
@@ -718,6 +728,7 @@ contains
         preview_only=.false.
         if(present(preview))preview_only=preview
         if(present(all_rebuilt))all_rebuilt=.true.
+        if(present(required_error))required_error=''
         if(size(staged)==0)return
         offsets=0
         capacity=0_int64
@@ -774,6 +785,7 @@ contains
         call order_affected_patches(offsets(3),starts(:edges),ends(:edges),roots,order,complete)
         if(.not.complete)then
             if(present(all_rebuilt))all_rebuilt=.false.
+            if(present(required_error))required_error='The edit could not resolve the linked construction order.'
             return
         end if
         n=count(staged_index(order)==0)
@@ -791,6 +803,7 @@ contains
             id=to-offsets(rank-1)
             associate(entry=>owner%catalogs(rank)%entries(id))
                 ready=.true.
+                join_problem=''
                 do j=1,size(entry%link%profiles)
                     associate(ref=>entry%link%profiles(j))
                         from=patch_node(ref%target%rank,ref%target%id,offsets)
@@ -800,7 +813,15 @@ contains
                     ready=.false.
                     exit
                 end do
-                if(ready)call rebuild_link(owner,entry,combined(:written),offsets,staged_index,provenance,output,ready)
+                if(ready)call rebuild_link(owner,entry,combined(:written),offsets,staged_index,provenance,output,ready, &
+                    validator,join_problem)
+                if(.not.ready.and.entry%link%operation==joined_face_operation)then
+                    if(len(join_problem)==0)join_problem='A linked face extension could not follow this edit. '// &
+                        'Keep its original seam and use an assembly edit.'
+                    if(present(required_error))required_error=join_problem
+                    if(present(all_rebuilt))all_rebuilt=.false.
+                    exit
+                end if
             end associate
             if(.not.ready)then
                 blocked(to)=.true.
@@ -995,7 +1016,7 @@ contains
         end subroutine finish_node
     end subroutine resolve_link_health
 
-    subroutine rebuild_link(owner,entry,staged,offsets,staged_index,provenance,output,ready)
+    subroutine rebuild_link(owner,entry,staged,offsets,staged_index,provenance,output,ready,validator,join_problem)
         type(studio_patch_catalog),intent(in) :: owner
         type(patch_entry),intent(in) :: entry,staged(:)
         integer,intent(in) :: offsets(0:3),staged_index(:)
@@ -1003,6 +1024,8 @@ contains
         type(patch_link_health) :: health
         type(patch_entry),intent(out) :: output
         logical,intent(out) :: ready
+        class(staged_patch_validator),optional,intent(inout) :: validator
+        character(:),allocatable,intent(out) :: join_problem
         type(studio_native_patch),allocatable :: profiles(:)
         type(studio_native_patch) :: result
         type(patch_entry) :: profile
@@ -1010,6 +1033,7 @@ contains
         integer :: i,j,rank,id,node
 
         ready=.false.
+        join_problem=''
         do i=1,size(entry%link%profiles)
             associate(ref=>entry%link%profiles(i))
                 rank=ref%target%rank
@@ -1047,6 +1071,12 @@ contains
             if(size(profiles)/=1)return
             call extract_native_slice(profiles(1)%geometry,output%link%section_axis,output%link%section_parameter, &
                 result%geometry,problem)
+        case(joined_face_operation)
+            if(size(profiles)/=1)return
+            if(.not.present(validator))return
+            call validator%rebuild_joined(owner,output%link%profiles(1)%target%id,output%link%extension_side, &
+                entry%patch_id,profiles(1)%geometry,output%link%vector,result%geometry,problem)
+            join_problem=problem
         case default
             return
         end select

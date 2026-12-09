@@ -33,7 +33,7 @@ module studio_mcp_construction
     implicit none(type, external)
     private
 
-    public :: apply_preview_click,discard_preview_click,display_construction_draft
+    public :: apply_preview_click,apply_linked_preview_click,discard_preview_click,display_construction_draft
     public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair
 
 contains
@@ -196,6 +196,19 @@ contains
         call result%delete()
     end subroutine
 
+    subroutine apply_linked_preview_click(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.allocated(s%construction))return
+        if(.not.allocated(s%construction%extension_link_option%profiles))return
+        s%construction%link=s%construction%extension_link_option
+        call apply_preview_click(data)
+        if(allocated(s%construction))s%construction%link=linked_recipe_t()
+    end subroutine apply_linked_preview_click
+
     subroutine discard_preview_click(data)
         class(*),intent(inout),optional :: data
         select type(s=>data)
@@ -277,6 +290,10 @@ contains
         end if
         if(.not.s%construction_bar%isNull())then
             call s%construction_apply%setEnabled(s%construction%ready)
+            if(.not.s%construction_apply_linked%isNull())then
+                call s%construction_apply_linked%setEnabled(s%construction%ready)
+                call s%construction_apply_linked%setVisible(allocated(s%construction%extension_link_option%profiles))
+            end if
             call s%construction_bar%show()
         end if
         if(.not.s%surface%isNull())call s%surface%update()
@@ -536,9 +553,18 @@ contains
         end select
         group=0
         if(args%boolValue('preview',.false.))allocate(candidate)
-        if(linked)then
-            error='Link whole profiles only, not a joined face extension or automatically matched sections.'
-            if(args%contains('assembly').or.matched)return
+        if(args%contains('assembly'))then
+            error='An assembly extension requires one exterior volume face and its assembly ID.'
+            group=bounded_integer(args,'assembly',1,huge(1))
+            if(group<1.or.size(profiles)/=1)return
+            if(profiles(1)%rank/=3.or.profiles(1)%feature/=pick_face)return
+            call extend_assembly_face(s%document%multipatches,group,profiles(1)%id,profiles(1)%item,vector,name,created_id, &
+                error,s%document%patches,s%document%meshes,candidate,new_join,linked=linked,preview_link=recipe)
+            if(len(error)>0)return
+            created_kind=3
+        else if(linked)then
+            error='Link whole profiles or an exact joined volume face, not automatically matched sections.'
+            if(matched)return
             if(operation==1)then
                 call capture_linked_recipe(s%document%patches,operation,profiles,recipe,error,vector=vector)
             else
@@ -548,15 +574,6 @@ contains
             if(len(error)>0)return
             call stage_linked_result(s%document%patches,recipe,name,candidate,created_kind,error)
             if(len(error)>0)return
-        else if(args%contains('assembly'))then
-            error='An assembly extension requires one exterior volume face and its assembly ID.'
-            group=bounded_integer(args,'assembly',1,huge(1))
-            if(group<1.or.size(profiles)/=1)return
-            if(profiles(1)%rank/=3.or.profiles(1)%feature/=pick_face)return
-            call extend_assembly_face(s%document%multipatches,group,profiles(1)%id,profiles(1)%item,vector,name,created_id, &
-                error,s%document%patches,s%document%meshes,candidate,new_join)
-            if(len(error)>0)return
-            created_kind=3
         else
             call publish_selected_construction(operation,profiles,name,created_kind,error,vector,center,angle,path,loft_degree, &
                 s%document%patches,attachment,tolerance,matched,reference,orientations,candidate)
@@ -568,7 +585,11 @@ contains
             if(len(error)>0)return
             if(linked)then
                 draft%link=recipe
-                draft%summary=draft%summary//' · Linked to its source profiles'
+                if(group>0)then
+                    draft%summary=draft%summary//' · Keeps the original linked assembly seam'
+                else
+                    draft%summary=draft%summary//' · Linked to its source profiles'
+                end if
                 if(operation==1)draft%summary=draft%summary//' · Extrusion direction and distance stay fixed'
             end if
             call display_construction_draft(s,draft)

@@ -9,6 +9,9 @@ module studio_multipatch_collection
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project, &
         staged_patch_view,staged_patch_validator,validate_native_patch_preview,commit_patch_transform
     use studio_presentation_text, only: integer_text
+    use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,linked_recipe_status, &
+        linked_current,joined_face_operation
+    use studio_selection, only: selection_target_t,selection_patch
     use studio_forcad, only: joined_cells_match,native_patch_kind,affine_transform_t
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
@@ -52,6 +55,7 @@ module studio_multipatch_collection
         integer :: primary=0
     contains
         procedure :: check=>check_staged_assembly_edits
+        procedure :: rebuild_joined=>stage_joined_extension
     end type assembly_edit_validator
 
     public :: append_staged_groups
@@ -67,6 +71,7 @@ module studio_multipatch_collection
     public :: append_multipatch_definitions,truncate_multipatches
     public :: erase_multipatch_definitions,insert_multipatch_definitions
     public :: commit_multipatch_patch_edits, validate_multipatch_patch_edits,commit_assembly_aware_transform
+    public :: joined_extension_group
 contains
     subroutine commit_multipatch_patch_edits(collection,id,kind,targets,candidates,operation,catalog,changed,error,preserve_mesh)
         type(multipatch_collection),target,intent(inout) :: collection
@@ -167,6 +172,80 @@ contains
             end associate
         end do
     end subroutine check_staged_assembly_edits
+
+    subroutine stage_joined_extension(self,catalog,source_id,side,result_id,source,vector,result,error)
+        class(assembly_edit_validator),intent(inout) :: self
+        type(studio_patch_catalog),intent(in) :: catalog
+        integer,intent(in) :: source_id,side,result_id
+        class(*),intent(in) :: source
+        real(rk),intent(in) :: vector(3)
+        class(*),allocatable,intent(out) :: result
+        character(:),allocatable,intent(out) :: error
+        type(nurbs_volume) :: solid
+        type(debug) :: diagnostic
+        type(multipatch_result) :: checked
+        class(*),allocatable :: refreshed
+        integer :: group,source_member,result_member
+
+        error='The original linked extension seam is missing or ambiguous.'
+        group=joined_extension_group(self%collection,source_id,side,result_id)
+        if(group<=0)return
+        associate(entry=>self%collection%groups(group))
+            source_member=findloc(entry%definition%members,source_id,dim=1)
+            result_member=findloc(entry%definition%members,result_id,dim=1)
+            if(min(source_member,result_member)<1)return
+            select type(source)
+            type is(nurbs_volume)
+                if(entry_validation_current(entry,catalog).and.allocated(entry%native))then
+                    select type(native=>entry%native)
+                    type is(nurbs_multipatch_volume)
+                        call native%prepare_joined_face_update(source_member,side,result_member,source,vector,solid,diagnostic)
+                    class default
+                        return
+                    end select
+                else
+                    call inspect_multipatch(entry%definition,checked,refreshed,catalog=catalog)
+                    if(.not.checked%valid.or..not.allocated(refreshed))return
+                    select type(native=>refreshed)
+                    type is(nurbs_multipatch_volume)
+                        call native%prepare_joined_face_update(source_member,side,result_member,source,vector,solid,diagnostic)
+                    class default
+                        return
+                    end select
+                end if
+            class default
+                return
+            end select
+        end associate
+        error='The linked extension could not keep its original seam and outward displacement.'
+        if(.not.diagnostic%ok)return
+        allocate(result,source=solid)
+        error=''
+    end subroutine stage_joined_extension
+
+    integer function joined_extension_group(collection,source_id,side,result_id) result(group)
+        type(multipatch_collection),intent(in) :: collection
+        integer,intent(in) :: source_id,side,result_id
+        integer :: i,join
+
+        group=0
+        do i=1,count_multipatches(collection)
+            associate(definition=>collection%groups(i)%definition)
+                if(definition%kind/=3.or..not.allocated(definition%joins))cycle
+                do join=1,size(definition%joins)
+                    associate(seam=>definition%joins(join))
+                        if(seam%patch_a/=source_id.or.seam%side_a/=side.or. &
+                            seam%patch_b/=result_id.or.seam%side_b/=5)cycle
+                    end associate
+                    if(group/=0)then
+                        group=-1
+                        return
+                    end if
+                    group=i
+                end do
+            end associate
+        end do
+    end function joined_extension_group
 
     subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
         type(multipatch_collection),target,intent(in) :: collection
@@ -552,7 +631,8 @@ contains
         created=children(2,upper(member)-n)
     end subroutine split_assembly_member
 
-    subroutine extend_assembly_face(collection,group,source,side,vector,name,created,error,catalog,meshes,preview,preview_join)
+    subroutine extend_assembly_face(collection,group,source,side,vector,name,created,error,catalog,meshes,preview,preview_join, &
+        linked,preview_link)
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group,source,side
         real(rk),intent(in) :: vector(3)
@@ -563,6 +643,9 @@ contains
         type(studio_mesh_t),intent(inout),optional :: meshes(:)
         type(studio_native_patch),intent(out),optional :: preview
         type(multipatch_join),intent(out),optional :: preview_join
+        logical,intent(in),optional :: linked
+        type(linked_recipe_t),intent(out),optional :: preview_link
+        type(linked_recipe_t) :: recipe
         type(debug) :: diagnostic
         type(nurbs_volume) :: addition
         type(multipatch_connection) :: connection
@@ -586,6 +669,13 @@ contains
         end associate
         error='ForCAD could not extend this face. Choose an unconnected exterior face and a displacement pointing out of the volume.'
         if(.not.diagnostic%ok)return
+        if(present(linked))then
+            if(linked)then
+                call capture_linked_recipe(catalog,joined_face_operation,[selection_target_t(selection_patch,source,3)], &
+                    recipe,error,vector=vector,axis=side)
+                if(len(error)>0)return
+            end if
+        end if
         allocate(patches(1)%geometry,source=addition)
         join%patch_a=source
         join%side_a=connection%get_side_a()
@@ -597,13 +687,18 @@ contains
         if(present(preview))then
             call move_alloc(patches(1)%geometry,preview%geometry)
             if(present(preview_join))preview_join=join
+            if(present(preview_link))preview_link=recipe
             error=''
             return
         end if
-        call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,error,catalog,meshes)
+        if(allocated(recipe%profiles))then
+            call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,error,catalog,meshes,link=recipe)
+        else
+            call publish_assembly_extension(collection,group,patches,[trim(name)],join,created,error,catalog,meshes)
+        end if
     end subroutine extend_assembly_face
 
-    subroutine publish_assembly_extension(collection,group,patches,names,new_join,created,error,catalog,meshes)
+    subroutine publish_assembly_extension(collection,group,patches,names,new_join,created,error,catalog,meshes,link)
         type(multipatch_collection),intent(inout) :: collection
         integer,intent(in) :: group
         type(studio_native_patch),intent(in) :: patches(:)
@@ -613,6 +708,7 @@ contains
         character(:),allocatable,intent(out) :: error
         type(studio_patch_catalog),intent(inout) :: catalog
         type(studio_mesh_t),optional,intent(inout) :: meshes(:)
+        type(linked_recipe_t),optional,intent(in) :: link
         type(multipatch_draft) :: definition
         type(multipatch_join) :: join
         type(history_blob) :: previous
@@ -621,11 +717,18 @@ contains
         error='The target assembly or its source face is no longer available.'
         if(.not.multipatch_contains(collection,group,3,new_join%patch_a))return
         if(size(patches)/=1.or.size(names)/=1)return
+        if(present(link))then
+            if(link%operation/=joined_face_operation.or.link%extension_side/=new_join%side_a)return
+            if(.not.allocated(link%profiles))return
+            if(size(link%profiles)/=1)return
+            if(link%profiles(1)%target%rank/=3.or.link%profiles(1)%target%id/=new_join%patch_a)return
+            if(linked_recipe_status(catalog,link)/=linked_current)return
+        end if
         definition=collection%groups(group)%definition
         join=new_join
         error='Could not record the multipatch changes on disk.'
         if(.not.save_group_history([definition],previous,patch_history_project(catalog)))return
-        call publish_native_patches(patches,names,kind,id,error,operation='extend multipatch face',catalog=catalog)
+        call publish_native_patches(patches,names,kind,id,error,operation='extend multipatch face',catalog=catalog,link=link)
         if(len(error)>0)then
             call release_history_blob(previous)
             return

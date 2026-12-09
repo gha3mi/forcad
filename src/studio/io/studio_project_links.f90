@@ -3,7 +3,7 @@ module studio_project_links
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk,extrude_operation,loft_operation
-    use studio_link_recipe_types, only: linked_recipe_t,section_operation,linked_source_rank
+    use studio_link_recipe_types, only: linked_recipe_t,section_operation,linked_source_rank,joined_face_operation
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_selection, only: selection_target_t,selection_patch
     use studio_single_patch, only: studio_patch_catalog,single_patch_count,single_patch_link,single_patch_lineage, &
@@ -13,19 +13,21 @@ module studio_project_links
     public :: count_project_links,write_project_links,read_project_links
 contains
 
-    integer function count_project_links(catalog,has_sections) result(n)
+    integer function count_project_links(catalog,has_sections,has_extensions) result(n)
         type(studio_patch_catalog),intent(in) :: catalog
-        logical,optional,intent(out) :: has_sections
+        logical,optional,intent(out) :: has_sections,has_extensions
         type(linked_recipe_t) :: link
         integer :: rank,id
         n=0
         if(present(has_sections))has_sections=.false.
+        if(present(has_extensions))has_extensions=.false.
         do rank=1,3
             do id=1,single_patch_count(rank,catalog)
                 call single_patch_link(catalog,rank,id,link)
                 if(.not.allocated(link%profiles))cycle
                 n=n+1
                 if(present(has_sections).and.link%operation==section_operation)has_sections=.true.
+                if(present(has_extensions).and.link%operation==joined_face_operation)has_extensions=.true.
             end do
         end do
     end function count_project_links
@@ -48,6 +50,9 @@ contains
                 if(link%operation==section_operation)then
                     write(unit,iostat=status)link%section_axis,link%section_parameter
                     if(status/=0)return
+                else if(link%operation==joined_face_operation)then
+                    write(unit,iostat=status)link%extension_side
+                    if(status/=0)return
                 end if
                 do i=1,size(link%profiles)
                     associate(ref=>link%profiles(i))
@@ -67,11 +72,11 @@ contains
         end do
     end subroutine write_project_links
 
-    subroutine read_project_links(unit,catalog,status,typed)
+    subroutine read_project_links(unit,catalog,status,typed,joined)
         integer,intent(in) :: unit
         type(studio_patch_catalog),intent(inout) :: catalog
         integer,intent(out) :: status
-        logical,intent(in) :: typed
+        logical,intent(in) :: typed,joined
         type(linked_recipe_t) :: recipe
         integer :: i,j,n,rank,id,sources,source_rank,source_id,state
         read(unit,iostat=status)n
@@ -86,6 +91,7 @@ contains
             if(sources<1.or.int(sources,int64)>remaining_file_units(unit)/(3*integer_units))return
             if(.not.all(ieee_is_finite(recipe%vector)))return
             recipe%section_axis=0
+            recipe%extension_side=0
             recipe%section_parameter=0.0_rk
             select case(recipe%operation)
             case(extrude_operation)
@@ -99,6 +105,12 @@ contains
                 status=1
                 if(recipe%section_axis<1.or.recipe%section_axis>rank+1)return
                 if(.not.ieee_is_finite(recipe%section_parameter))return
+            case(joined_face_operation)
+                if(.not.joined.or.rank/=3.or.sources/=1.or..not.any(abs(recipe%vector)>0.0_rk))return
+                read(unit,iostat=status)recipe%extension_side
+                if(status/=0)return
+                status=1
+                if(recipe%extension_side<1.or.recipe%extension_side>6)return
             case default
                 return
             end select

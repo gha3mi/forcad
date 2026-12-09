@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_layout
-    use studio_mcp_construction, only: apply_preview_click,discard_preview_click,display_construction_draft
+    use studio_mcp_construction, only: apply_preview_click,apply_linked_preview_click,discard_preview_click, &
+        display_construction_draft
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
         register_canvas_mesh_handler
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,review_canvas_mesh_plan
@@ -1647,12 +1648,17 @@ contains
         actions=QHBoxLayout(s%construction_bar)
         call actions%setContentsMargins(0,0,0,0)
         s%construction_apply=QPushButton('Apply preview')
+        s%construction_apply_linked=QPushButton('Keep linked')
         discard=QPushButton('Discard')
         call set_status_hint(s%construction_apply,'Create the previewed geometry in one Undo step')
+        call set_status_hint(s%construction_apply_linked,'Apply so future assembly edits also update the extension')
         call set_status_hint(discard,'Remove the proposed geometry from the viewport')
         call s%construction_apply%clicked%connect(apply_preview_click,s%callback)
+        call s%construction_apply_linked%clicked%connect(apply_linked_preview_click,s%callback)
         call discard%clicked%connect(discard_preview_click,s)
         call actions%addWidget(s%construction_apply)
+        call actions%addWidget(s%construction_apply_linked)
+        call s%construction_apply_linked%hide()
         call actions%addWidget(discard)
         call stack%addWidget(s%construction_bar)
         call s%construction_bar%hide()

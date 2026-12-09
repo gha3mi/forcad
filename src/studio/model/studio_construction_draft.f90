@@ -28,7 +28,7 @@ module studio_construction_draft
         integer(int64) :: stamp=0
         integer :: kind=0, extension_group=0
         type(multipatch_join) :: extension_join
-        type(linked_recipe_t) :: link=linked_recipe_t()
+        type(linked_recipe_t) :: link=linked_recipe_t(),extension_link_option=linked_recipe_t()
         type(document_link_repair),allocatable :: repair
         integer :: repaired_id=0
         logical :: ready=.false.

@@ -65,8 +65,13 @@ contains
             end if
         else if(draft%extension_group>0)then
             group=draft%extension_group
-            call publish_assembly_extension(document%multipatches,group,draft%patches,draft%names,draft%extension_join, &
-                id,error,document%patches,document%meshes)
+            if(allocated(draft%link%profiles))then
+                call publish_assembly_extension(document%multipatches,group,draft%patches,draft%names,draft%extension_join, &
+                    id,error,document%patches,document%meshes,link=draft%link)
+            else
+                call publish_assembly_extension(document%multipatches,group,draft%patches,draft%names,draft%extension_join, &
+                    id,error,document%patches,document%meshes)
+            end if
             if(len(error)==0)kind=3
         else if(len(draft%assembly)>0)then
             call publish_constructed_assembly(document%multipatches,draft%assembly,draft%patches,draft%names,draft%joins, &

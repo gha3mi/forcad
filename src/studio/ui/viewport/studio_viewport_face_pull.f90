@@ -9,6 +9,7 @@ module studio_viewport_face_pull
     use studio_multipatch, only: multipatch_join
     use studio_construction, only: construction_normal
     use studio_edit_history, only: document_undo_stamp
+    use studio_linked_construction, only: linked_recipe_t
     use studio_units, only: display_length, model_length, unit_symbol, face_pull_model_distance=>positive_model_length
     use studio_multipatch_collection, only: count_multipatches, multipatch_contains, extend_assembly_face
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
@@ -188,6 +189,7 @@ contains
         character(:),allocatable,intent(out) :: error
         type(studio_native_patch) :: candidate
         type(multipatch_join) :: join
+        type(linked_recipe_t) :: linked_option
         character(*),parameter :: name='Face extension'
         integer :: created
 
@@ -199,8 +201,11 @@ contains
         if(pull%target%rank/=3.or.pull%target%feature/=pick_face.or.pull%group<1)return
         if(.not.all(ieee_is_finite([pull%distance,pull%normal])).or.pull%distance<=0.0_dp)return
         call extend_assembly_face(s%document%multipatches,pull%group,pull%target%id,pull%target%item, &
-            real(pull%distance*pull%normal,rk),name,created,error,s%document%patches,s%document%meshes,candidate,join)
-        if(len(error)==0)call prepare_single_draft(draft,candidate,name,pull%group,join,error)
+            real(pull%distance*pull%normal,rk),name,created,error,s%document%patches,s%document%meshes,candidate,join, &
+            linked=.true.,preview_link=linked_option)
+        if(len(error)>0)return
+        call prepare_single_draft(draft,candidate,name,pull%group,join,error)
+        if(len(error)==0)draft%extension_link_option=linked_option
     end subroutine prepare_face_pull_draft
 
     subroutine cancel_face_pull(s)

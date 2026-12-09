@@ -7,13 +7,14 @@ module studio_linked_construction
         single_patch_link,single_patch_name,commit_link_replacement,copy_single_patch_geometry,link_would_cycle, &
         read_patch_link_health
     use studio_link_recipe_types, only: linked_profile_t,linked_recipe_t,section_operation,linked_source_rank, &
-        linked_current,linked_changed,linked_missing,linked_replaced,patch_link_health,patch_link_health_cache
+        linked_current,linked_changed,linked_missing,linked_replaced,patch_link_health,patch_link_health_cache, &
+        joined_face_operation
     use studio_selection, only: selection_target_t,selection_patch
     use studio_construction, only: publish_selected_construction
     implicit none(type,external)
     private
     public :: linked_recipe_t,capture_linked_recipe,linked_recipe_status,stage_linked_result,publish_linked_result
-    public :: section_operation,linked_source_rank
+    public :: section_operation,linked_source_rank,joined_face_operation
     public :: linked_current,linked_changed,linked_missing,linked_replaced
     public :: link_replacement_plan,preview_link_replacement,apply_link_replacement
 
@@ -39,7 +40,7 @@ contains
         type(linked_profile_t),allocatable :: sources(:)
         integer :: i,rank
 
-        error='Choose an extrusion, loft, or native section to link to its source.'
+        error='Choose an extrusion, loft, native section, or joined face extension to link.'
         select case(operation)
         case(extrude_operation)
             error='Linked extrusion needs one editable profile and a finite nonzero vector.'
@@ -57,13 +58,19 @@ contains
             if(axis<1.or.axis>targets(1)%rank.or..not.ieee_is_finite(parameter))return
             recipe%section_axis=axis
             recipe%section_parameter=parameter
+        case(joined_face_operation)
+            error='Linked face extension needs one volume, a native side and an outward displacement.'
+            if(size(targets)/=1.or..not.present(axis).or..not.present(vector))return
+            if(targets(1)%rank/=3.or.axis<1.or.axis>6)return
+            if(.not.all(ieee_is_finite(vector)).or..not.any(abs(vector)>0.0_rk))return
+            recipe%extension_side=axis
         case default
             return
         end select
 
         rank=targets(1)%rank
         error='Link whole patches of the same kind; subfeatures do not yet have stable identities.'
-        if(operation/=section_operation.and.(rank<1.or.rank>2))return
+        if(operation/=section_operation.and.operation/=joined_face_operation.and.(rank<1.or.rank>2))return
         if(any(targets%category/=selection_patch).or.any(targets%rank/=rank))return
         if(any(targets%feature/=0).or.any(targets%item/=0).or.any(targets%part/=0))return
         allocate(sources(size(targets)))
@@ -174,6 +181,10 @@ contains
         call single_patch_link(catalog,kind,id,original)
         error='Select a linked result with a missing or replaced source.'
         if(.not.allocated(original%profiles))return
+        if(original%operation==joined_face_operation)then
+            error='Repair the original assembly seam before changing the source of a joined extension.'
+            return
+        end if
         if(linked_recipe_status(catalog,original)<linked_missing)return
         n=size(original%profiles)
         error='Choose the source slots and their replacement whole profiles.'

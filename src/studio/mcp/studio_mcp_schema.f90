@@ -597,7 +597,7 @@ module studio_mcp_schema
     character(*), parameter :: tool_construct = &
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview extrude, revolve, sweep or loft with preview:true, then apply its revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
-        'With linked:true and preview:true, a whole-profile extrusion or unmatched loft follows edits to its source profiles. '// &
+        'With linked:true and preview:true, an extrusion, joined volume face or unmatched loft follows its source. '// &
         'A linked extrusion keeps its original world-space direction and distance, even when chosen from a normal or axis. '// &
         'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
         'for a moving frame. Loft accepts optional degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces as profiles or targets ordered U min/max, V min/max, then W min/max. Fillet/chamfer takes a polyline profile ID, corner index and size (radius/setback). One Undo removes the edit.",'// &

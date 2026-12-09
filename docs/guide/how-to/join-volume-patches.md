@@ -17,4 +17,8 @@ Create one volume assembly from two patches that share a face. To reproduce the 
 
 If the check fails, select the interface and choose **Edit**. Verify the two boundary labels and the orientation of their tangential directions before checking again. [How interface orientation works](../explanation/multipatch.html)
 
+### Keep a pulled extension linked
+
+Pull an exterior face of a volume in the assembly. At the preview, choose **Keep linked** to have future assembly control or deformation edits update the extension. **Apply preview** creates the same joined shape without this source link. The linked extension keeps the original displacement direction and length and checks its joins before committing. A successful edit updates both shapes in one Undo; a conflicting join leaves both unchanged. You can translate the whole linked assembly. Rotation, scaling and operations that would change the original native side are not supported. The Assistant can request a linked assembly extension using `linked: true` in its construction preview.
+
 **Fortran equivalent.** [Register and verify the two volume patches in Fortran](../fortran/join-volume-patches.html). To generate a conforming mesh in Studio, [mesh the assembly](mesh-a-multipatch.html).

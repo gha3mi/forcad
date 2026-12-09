@@ -27,7 +27,7 @@ module studio_project_file
     public :: write_patch,read_patch
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=1,link_version=2,typed_link_version=3,endian_marker=int(z'01020304')
+    integer, parameter :: version=1,link_version=2,typed_link_version=3,joined_link_version=4,endian_marker=int(z'01020304')
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -115,7 +115,7 @@ contains
         type(studio_mesh_t), allocatable, intent(in), optional :: meshes(:)
         character(:),allocatable :: staging,temporary,parent
         integer :: unit,status,closed,templates,separator,links,file_version
-        logical :: typed_links
+        logical :: typed_links,joined_links
         integer(c_int) :: file
         logical :: removed
 
@@ -140,9 +140,11 @@ contains
             error='Could not write this project.'
             links=0
             typed_links=.false.
-            if(present(catalog))links=count_project_links(catalog,typed_links)
+            joined_links=.false.
+            if(present(catalog))links=count_project_links(catalog,typed_links,joined_links)
             file_version=merge(link_version,version,links>0)
             if(typed_links)file_version=typed_link_version
+            if(joined_links)file_version=joined_link_version
             call write_document(unit,scene,collection,units_id,display_unit,templates,file_version,status,catalog)
             if(status==0)call write_project_meshes(unit,meshes,catalog,status)
             if(status==0.and.links>0.and.present(catalog))call write_project_links(unit,catalog,links,status)
@@ -223,7 +225,8 @@ contains
             if(status/=0)error='The project mesh data is incomplete or invalid.'
         end if
         if(len(error)==0.and.file_version>=link_version)then
-            call read_project_links(unit,staged,status,typed=file_version==typed_link_version)
+            call read_project_links(unit,staged,status,typed=file_version>=typed_link_version, &
+                joined=file_version>=joined_link_version)
             if(status/=0)error='The project link data is incomplete or invalid.'
         end if
         if(len(error)==0)then
@@ -278,7 +281,7 @@ contains
         if(status/=0)return
         if(header/=signature)return
         error='This ForCAD Studio project version or numeric encoding is unsupported.'
-        if(file_version<version.or.file_version>typed_link_version.or.endian/=endian_marker)return
+        if(file_version<version.or.file_version>joined_link_version.or.endian/=endian_marker)return
         if(integer_bits/=storage_size(0).or.kernel_bits/=storage_size(0.0_rk).or.ui_bits/=storage_size(0.0_c_double))return
         error='The project file is incomplete or contains invalid document data.'
         read(unit,iostat=status)units_id,display_unit,templates,counts,selection,groups

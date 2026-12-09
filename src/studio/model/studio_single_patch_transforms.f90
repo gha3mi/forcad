@@ -2,6 +2,7 @@ submodule (studio_single_patch) studio_single_patch_transforms
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rotation_matrix, transform_patch, transform_assembly
     use studio_units, only: valid_unit_id, model_length
+    use studio_link_recipe_types, only: joined_face_operation
     implicit none(type, external)
 
 contains
@@ -32,6 +33,10 @@ contains
         end do
         error='ForCAD could not apply the transformation.'
         if(present(native_model))then
+            if(any(candidates%link%operation==joined_face_operation).and.any(transform%linear/=identity%linear))then
+                error='Move a linked assembly by translation. Its extensions keep their original world direction.'
+                return
+            end if
             if(any(candidates%dimension/=kind))return
             allocate(members(size(candidates)))
             if(.not.transform_assembly(native_model,kind,transform,members))return
@@ -49,19 +54,22 @@ contains
     end procedure commit_patch_transform
 
     module procedure validate_native_patch_preview
-        type(patch_entry),allocatable,target :: staged(:)
+        type(patch_entry),allocatable,target :: staged(:),candidates(:)
+        integer,allocatable :: roots(:)
         integer :: i
 
-        call take_native_edit_candidates(kind,variants,patches,catalog,staged,error)
+        call take_native_edit_candidates(kind,variants,patches,catalog,candidates,error)
         if(len(error)>0)return
-        call check_edit_candidates(staged,error)
+        call choose_edit_roots(candidates,roots,error)
         if(len(error)==0)then
+            call move_edit_roots(candidates,roots,staged)
             staged%revision=preview_revision
-            call stage_linked_dependents(catalog,staged,preview=.true.)
-            call check_staged_geometry(catalog,staged,validator,error)
+            call stage_linked_dependents(catalog,staged,preview=.true.,validator=validator,required_error=error)
+            if(len(error)==0)call check_staged_geometry(catalog,staged,validator,error)
+            call restore_edit_roots(candidates,roots,staged)
         end if
         do i=1,size(variants)
-            call move_alloc(staged(i)%geometry,patches(i)%geometry)
+            call move_alloc(candidates(i)%geometry,patches(i)%geometry)
         end do
     end procedure validate_native_patch_preview
 
@@ -128,19 +136,59 @@ contains
         found=copy_patch_snapshot(kind,id,candidate,catalog)
     end function load_candidate_metadata
 
-    subroutine check_edit_candidates(candidates,error)
-        type(patch_entry),intent(inout) :: candidates(:)
+    subroutine choose_edit_roots(candidates,roots,error)
+        type(patch_entry),intent(in) :: candidates(:)
+        integer,allocatable,intent(out) :: roots(:)
         character(:),allocatable,intent(out) :: error
+        logical :: root(size(candidates))
         integer :: i
 
+        root=.true.
         do i=1,size(candidates)
-            error='ForCAD could not sample the edited geometry.'
-            if(.not.can_sample_patch(candidates(i)))return
-            error='Edit the source profiles of a linked shape rather than its result.'
-            if(allocated(candidates(i)%link%profiles))return
+            associate(candidate=>candidates(i))
+                if(allocated(candidate%link%profiles))then
+                    error='Edit the source profiles of a linked shape rather than its result.'
+                    if(candidate%link%operation/=joined_face_operation.or.size(candidate%link%profiles)/=1)return
+                    associate(ref=>candidate%link%profiles(1))
+                        if(.not.any(candidates%dimension==ref%target%rank.and.candidates%patch_id==ref%target%id.and. &
+                            candidates%lineage==ref%lineage))return
+                    end associate
+                    ! Assembly edits may supply a shared control on the generated side of a join.
+                    ! Its source is authoritative; do not make that derived candidate a second root.
+                    root(i)=.false.
+                    cycle
+                end if
+                error='ForCAD could not sample the edited geometry.'
+                if(.not.can_sample_patch(candidate))return
+            end associate
         end do
+        error='Choose an independent source to edit.'
+        if(.not.any(root))return
+        roots=pack([(i,i=1,size(candidates))],root)
         error=''
-    end subroutine check_edit_candidates
+    end subroutine choose_edit_roots
+
+    subroutine move_edit_roots(candidates,roots,staged)
+        type(patch_entry),intent(inout) :: candidates(:)
+        integer,intent(in) :: roots(:)
+        type(patch_entry),allocatable,intent(out) :: staged(:)
+        integer :: i
+
+        allocate(staged(size(roots)))
+        do i=1,size(roots)
+            call move_patch_entry(candidates(roots(i)),staged(i))
+        end do
+    end subroutine move_edit_roots
+
+    subroutine restore_edit_roots(candidates,roots,staged)
+        type(patch_entry),intent(inout) :: candidates(:),staged(:)
+        integer,intent(in) :: roots(:)
+        integer :: i
+
+        do i=1,size(roots)
+            call move_patch_entry(staged(i),candidates(roots(i)))
+        end do
+    end subroutine restore_edit_roots
 
     subroutine check_staged_geometry(catalog,staged,validator,error)
         type(studio_patch_catalog),intent(in) :: catalog
@@ -172,13 +220,13 @@ contains
         class(staged_patch_validator),optional,intent(inout) :: validator
         type(patch_edit) :: edit,stored
         type(patch_entry),allocatable,target :: staged(:)
-        integer,allocatable :: targets(:,:)
+        integer,allocatable :: targets(:,:),roots(:)
         integer :: i,rank,id
         integer(int64) :: mesh_revision
         logical :: keep_lattice
 
         changed=.false.
-        call check_edit_candidates(candidates,error)
+        call choose_edit_roots(candidates,roots,error)
         if(len(error)>0)return
         if(present(catalog))then
             call commit(catalog)
@@ -197,21 +245,24 @@ contains
             edit%previous_selection=owner%selection(kind)
             keep_lattice=.false.
             if(present(preserve_mesh))keep_lattice=preserve_mesh
-            allocate(staged(size(candidates)))
-            do i=1,size(candidates)
-                call move_patch_entry(candidates(i),staged(i))
+            call move_edit_roots(candidates,roots,staged)
+            do i=1,size(staged)
                 if(keep_lattice)then
-                    mesh_revision=single_patch_mesh_revision(kind,variants(i),owner)
+                    mesh_revision=single_patch_mesh_revision(kind,variants(roots(i)),owner)
                     call advance_patch_revision(staged(i),mesh_revision)
                 else
                     call advance_patch_revision(staged(i))
                 end if
             end do
-            call stage_linked_dependents(owner,staged)
+            call stage_linked_dependents(owner,staged,validator=validator,required_error=error)
+            if(len(error)>0)then
+                call restore_edit_roots(candidates,roots,staged)
+                return
+            end if
             if(present(validator))then
                 call check_staged_geometry(owner,staged,validator,error)
                 if(len(error)>0)then
-                    call return_candidate_roots()
+                    call restore_edit_roots(candidates,roots,staged)
                     return
                 end if
             end if
@@ -221,7 +272,7 @@ contains
             end do
             call prepare_patch_set_undo(edit,owner,targets,stored,error)
             if(len(error)>0)then
-                call return_candidate_roots()
+                call restore_edit_roots(candidates,roots,staged)
                 return
             end if
             call append_patch_undo(owner,stored)
@@ -235,12 +286,6 @@ contains
             error=''
         end subroutine commit
 
-        subroutine return_candidate_roots()
-            integer :: at
-            do at=1,size(candidates)
-                call move_patch_entry(staged(at),candidates(at))
-            end do
-        end subroutine return_candidate_roots
     end subroutine publish_patch_set_edit
 
     module procedure commit_scene_transforms
@@ -335,10 +380,11 @@ contains
             end do
             if(len(error)>0)exit
             if(present(catalog))then
-                call stage_linked_dependents(catalog,candidates)
+                call stage_linked_dependents(catalog,candidates,required_error=error)
             else
-                call stage_linked_dependents(default_catalog,candidates)
+                call stage_linked_dependents(default_catalog,candidates,required_error=error)
             end if
+            if(len(error)>0)exit
             ! Preserve the last successful derived geometry when a later step cannot rebuild it.
             do i=total+1,size(previous)
                 if(any(candidates%dimension==previous(i)%dimension.and.candidates%patch_id==previous(i)%patch_id))cycle
