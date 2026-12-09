@@ -9,6 +9,8 @@ submodule(studio_ui) studio_ui_commands
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
+    use studio_construction_transaction, only: prepare_canvas_profiles
+    use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command
     use studio_boundary_dialog, only: edit_boundary_feature
     use studio_boundary_operations, only: boundary_input_rank
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
@@ -556,6 +558,19 @@ contains
         case(primitive_command:primitive_command+size(primitive_names))
             i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s),catalog=s%document%patches)
             if(i>0)call show_created_patch(s,i)
+            return
+        case(canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command)
+            if(.not.allocated(s%selection%items))then
+                call s%status%showMessage('Click a profile, then Shift-click the next profile or sweep path.',5000)
+                return
+            end if
+            call prepare_canvas_profiles(s%document,s%selection%items,command==canvas_sweep_command, &
+                command==canvas_loft_flip_command,preview,text)
+            if(allocated(preview))then
+                call display_construction_draft(s,preview)
+            else
+                call s%status%showMessage(text,6000,warning=.true.)
+            end if
             return
         case(construction_command:construction_command+size(construction_names)-1)
             axis=0

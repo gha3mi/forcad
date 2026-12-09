@@ -200,6 +200,7 @@ module studio_commands
     integer,parameter,public :: mirror_command=371,linear_pattern_command=372,circular_pattern_command=373
     integer,parameter,public :: fill_surface_command=374,fill_volume_command=375,fillet_command=376,chamfer_command=377
     integer,parameter,public :: geometry_layer_command=378,control_points_layer_command=379,mesh_visual_layer_command=380
+    integer,parameter,public :: canvas_loft_command=381,canvas_sweep_command=382,canvas_loft_flip_command=383
     type, public :: studio_sample
         character(16) :: key, title
         integer :: command

@@ -73,6 +73,7 @@ program assembly_edits
     call check_linked_construction_sources()
     call check_linked_extrusion_fixed_direction()
     call check_linked_loft_source()
+    call check_canvas_profile_construction()
     call check_linked_sections()
     call check_stale_upstream_loft()
     call check_linked_assembly_publication()
@@ -1344,6 +1345,59 @@ contains
         if(index(error,'circular link')==0.or.allocated(candidate%geometry))error stop 'Circular repair was previewed'
         if(document_undo_stamp(loaded)/=checkpoint)error stop 'Rejected repair changed undo history'
     end subroutine check_linked_sections
+
+    subroutine check_canvas_profile_construction()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_curve,nurbs_surface
+        use studio_construction_transaction, only: prepare_canvas_profiles,publish_construction_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_edit_history, only: document_undo_stamp
+        use studio_selection, only: selection_patch
+        use studio_single_patch, only: studio_native_patch,publish_native_patches
+        type(studio_document_t) :: project
+        type(nurbs_curve) :: curve
+        type(studio_native_patch) :: source(1)
+        type(selection_target_t) :: profiles(2)
+        type(construction_draft),allocatable :: draft
+        type(document_undo_result_t) :: restored
+        integer(int64) :: before
+        integer :: i,kind,id,group
+        real(rk),allocatable :: xyz(:)
+
+        call reset_project_document(project,.false.)
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
+        do i=1,2
+            allocate(source(1)%geometry,source=curve)
+            call publish_native_patches(source,['Canvas profile'],kind,id,error,catalog=project%patches)
+            call check_error()
+            deallocate(source(1)%geometry)
+            profiles(i)=selection_target_t(selection_patch,id,kind)
+            if(i==1)then
+                call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+                    Xc=reshape([0.0_rk,0.0_rk,0.0_rk,1.0_rk,1.0_rk,1.0_rk],[2,3]))
+            end if
+        end do
+        before=document_undo_stamp(project)
+        call prepare_canvas_profiles(project,profiles(:1),.false.,.false.,draft,error)
+        if(allocated(draft).or.len(error)==0)error stop 'Loft accepted only one profile'
+        call prepare_canvas_profiles(project,profiles,.false.,.true.,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Canvas loft did not produce a draft'
+        if(.not.draft%ready.or.document_undo_stamp(project)/=before)error stop 'Canvas loft preview edited the project'
+        select type(surface=>draft%patches(1)%geometry)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([0.0_rk,1.0_rk])
+            if(any(abs(xyz-[0.0_rk,1.0_rk,1.0_rk])>1.0e-8_rk))error stop 'Last section was not flipped'
+        class default
+            error stop 'Curve loft did not create a surface'
+        end select
+        call publish_construction_draft(project,draft,group,kind,id,error)
+        call check_error()
+        if(group/=0.or.kind/=2.or.id<=0)error stop 'Canvas loft was not published'
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=before)error stop 'Canvas loft took more than one Undo'
+    end subroutine check_canvas_profile_construction
 
     subroutine check_linked_loft_source()
         use forcad, only: nurbs_curve,nurbs_surface

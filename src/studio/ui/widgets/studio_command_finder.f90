@@ -39,7 +39,7 @@ module studio_command_finder
         open_mesh_dialog_command, fit_around_panels_command, domain_details_command, &
         scene_reveal_command, scene_exit_isolation_command, scene_select_mesh_source_command, &
         viewport_layer_base, parameter_lines_layer, world_grid_command
-    use studio_commands, only: deform_command
+    use studio_commands, only: deform_command,canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command
     implicit none(type, external)
     private
     public :: find_studio_command
@@ -99,6 +99,9 @@ module studio_command_finder
         command_entry(revolve_command,'Revolve','construction profile axis angle surface volume'), &
         command_entry(sweep_command,'Sweep','construction profile path spine translation'), &
         command_entry(loft_command,'Loft','construction interpolate ordered sections surface volume'), &
+        command_entry(canvas_loft_command,'Loft canvas picks','quick canvas selected ordered sections preview'), &
+        command_entry(canvas_loft_flip_command,'Loft picks: flip last','quick canvas selected reverse last U direction preview'), &
+        command_entry(canvas_sweep_command,'Sweep canvas picks','quick canvas selected profile then path preview'), &
         command_entry(mirror_command,'Mirror across a plane…','reflect copy symmetry'), &
         command_entry(linear_pattern_command,'Linear pattern…','array translate copy repeat'), &
         command_entry(circular_pattern_command,'Circular pattern…','radial rotate polar array copy'), &

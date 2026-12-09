@@ -35,6 +35,7 @@ module studio_ribbon
         new_multipatch_command,edit_multipatch_command,validate_multipatch_command,remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
         extrude_command,revolve_command,sweep_command,loft_command,primitive_command,add_patch_command, &
+        canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command, &
         clear_selection_command,box_selection_command,lasso_selection_command,pick_multipatch_command,pick_controls_command, &
         project_duplicate_command,project_rename_command,project_remove_command, &
         back_view_command,left_view_command,right_view_command,bottom_view_command,about_command,interaction_guide_command,model_ribbon_tab, &
@@ -212,6 +213,14 @@ contains
             call ribbon_command(row,group,'Revolve…','',revolve_command,78,'Revolve','studioRevolveButton',controls%profile_actions(2))
             call ribbon_command(row,group,'Sweep…','',sweep_command,79,'Sweep','studioSweepButton',controls%profile_actions(3))
             call ribbon_command(row,group,'Loft…','',loft_command,80,'Loft','studioLoftButton',controls%profile_actions(4))
+            call ribbon_group(groups,'From canvas picks',group,row)
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Preview selected profiles in pick order','',canvas_loft_command,80, &
+                'Loft picks','studioCanvasLoft',column=column)
+            call ribbon_command(row,group,'Preview with the last section U reversed','',canvas_loft_flip_command,80, &
+                'Flip last','studioCanvasLoftFlip',column=column)
+            call ribbon_command(row,group,'Preview first pick along the second pick','',canvas_sweep_command,79, &
+                'Sweep picks','studioCanvasSweep',column=column)
             call ribbon_group(groups,'Boundary fill',group,row)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Fill from four curves…','',fill_surface_command,24,'Surface','studioFillSurface',column=column)
