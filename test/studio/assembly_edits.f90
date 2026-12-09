@@ -1055,7 +1055,7 @@ contains
         type(single_patch_controls) :: controls
         type(linked_recipe_t) :: link
         type(affine_transform_t) :: transform
-        integer :: kind,source_id,below_id,extension_id,roof_id,group,roof_group,i
+        integer :: kind,source_id,below_id,extension_id,roof_id,group,roof_group
         integer,allocatable :: members(:)
         integer(int64) :: before,source_before,extension_before,lineage,mesh_before
         character(:),allocatable :: linked_path
@@ -1094,9 +1094,10 @@ contains
         extension_before=single_patch_revision(3,extension_id,loaded%patches)
         mesh_before=single_patch_mesh_revision(3,extension_id,loaded%patches)
         call read_single_patch_controls(3,controls,source_id,loaded%patches)
-        i=findloc(controls%points(:,3)==1.0_c_double,.true.,dim=1)
-        if(i==0)error stop 'Could not identify the source top control'
-        controls%points(i,3)=controls%points(i,3)+0.2_c_double
+        if(.not.controls%valid)error stop 'Could not load the source controls'
+        if(count(controls%points(3,:)==1.0_c_double)/=4)error stop 'Could not identify the four top-face controls'
+        ! Studio stores [coordinate, control]. Shift the planar top without touching the joined bottom.
+        where(controls%points(3,:)==1.0_c_double)controls%points(3,:)=controls%points(3,:)+0.2_c_double
         call commit_single_patch_controls(3,controls,changed,error,catalog=loaded%patches,patch_id=source_id)
         if(changed.or.len(error)==0.or.document_undo_stamp(loaded)/=before)error stop 'Unscoped edit bypassed the linked seam'
 
