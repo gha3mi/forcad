@@ -89,6 +89,13 @@ In **Select** mode, Alt-click where patches overlap. Repeat at the same spot
 to cycle through the whole patches under the pointer. The status shows your
 position in the list. This does not change ordinary face, edge, or mesh picks.
 
+## Locate a reported seam problem
+
+Open **Find problems** and choose a reported interface. Studio selects both
+named member boundaries and frames the members when both are shown. It won’t
+unhide geometry or change the assembly. The status shows the assembly,
+interface, and two sides.
+
 ## Present the model
 
 Choose **Toggle presentation** in the viewport display menu or Command

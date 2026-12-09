@@ -7,19 +7,55 @@ module studio_problem_scan
     use studio_single_patch, only: single_patch_count,single_patch_name,read_patch_link_health,read_joined_extension_source
     use studio_link_recipe_types, only: patch_link_health,patch_link_health_cache,linked_current,linked_changed
     use studio_scene, only: project_patch_exists
-    use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
+    use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh,pick_vertex,pick_edge,pick_face
+    use studio_multipatch, only: multipatch_side_label
     use studio_presentation_text, only: integer_text,without_nul
     implicit none(type,external)
     private
-    public :: studio_problem_t, scan_studio_problems
+    public :: studio_problem_t, scan_studio_problems, problem_interface_targets
 
     type :: studio_problem_t
         type(selection_target_t) :: target
         character(:),allocatable :: code,name,detail
         integer :: interface=0
+        type(selection_target_t) :: boundaries(2)
     end type studio_problem_t
 
 contains
+
+    logical function problem_interface_targets(document,group,index,boundaries,label) result(found)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: group,index
+        type(selection_target_t),intent(out) :: boundaries(2)
+        character(:),allocatable,optional,intent(out) :: label
+        integer,parameter :: feature(3)=[pick_vertex,pick_edge,pick_face]
+        integer :: rank,a,b,side_a,side_b
+
+        found=.false.
+        if(present(label))label=''
+        if(group<1.or.group>count_multipatches(document%multipatches))return
+        associate(item=>document%multipatches%groups(group))
+            if(.not.allocated(item%definition%joins).or..not.allocated(item%definition%name))return
+            if(index<1.or.index>size(item%definition%joins))return
+            rank=item%definition%kind
+            if(rank<1.or.rank>3)return
+            associate(join=>item%definition%joins(index))
+                a=join%patch_a
+                b=join%patch_b
+                side_a=join%side_a
+                side_b=join%side_b
+            end associate
+            if(min(side_a,side_b)<1.or.max(side_a,side_b)>2*rank)return
+            if(.not.project_patch_exists(document%show_templates,rank,a,patches=document%patches))return
+            if(.not.project_patch_exists(document%show_templates,rank,b,patches=document%patches))return
+            boundaries(1)=selection_target_t(selection_patch,a,rank,item=side_a,feature=feature(rank))
+            boundaries(2)=selection_target_t(selection_patch,b,rank,item=side_b,feature=feature(rank))
+            if(present(label))label=item%definition%name//' › Interface '//integer_text(index)//' · '// &
+                single_patch_name(rank,a,document%patches)//' '//multipatch_side_label(rank,side_a)//' / '// &
+                single_patch_name(rank,b,document%patches)//' '//multipatch_side_label(rank,side_b)
+            found=.true.
+        end associate
+    end function problem_interface_targets
 
     subroutine scan_studio_problems(document,offset,rows,total,used,signature)
         type(studio_document_t),intent(in) :: document
@@ -122,7 +158,12 @@ contains
             rows(used)%code=code
             rows(used)%name=without_nul(name)
             rows(used)%detail=without_nul(detail)
-            if(present(join))rows(used)%interface=join
+            if(present(join))then
+                rows(used)%interface=join
+                if(.not.problem_interface_targets(document,target%id,join,rows(used)%boundaries))then
+                    rows(used)%boundaries=selection_target_t()
+                end if
+            end if
         end subroutine add
 
         subroutine mix(value)

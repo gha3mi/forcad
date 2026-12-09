@@ -8,6 +8,13 @@ module studio_mcp_schema
 
     character(*), parameter :: lowercase='abcdefghijklmnopqrstuvwxyz', uppercase='ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits='0123456789'
 
+    character(*), parameter :: tool_focus_join_problem = &
+        '{"name":"focus_join_problem","description":"Focus the two exact member boundaries of a recorded seam problem. '// &
+        'Use the assembly ID, interface number and report revision from inspect_problems. Hidden geometry stays hidden.",'// &
+        '"inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":1},'// &
+        '"interface":{"type":"integer","minimum":1},"report_revision":{"type":"string","minLength":1}},'// &
+        '"required":["id","interface","report_revision"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+
     character(*), parameter :: tool_inspect_problems = &
         '{"name":"inspect_problems","description":"Find stale meshes, broken links and cached assembly problems. '// &
         'For another page, pass the previous report_revision and next_offset. This does not validate or repair the model.",'// &
@@ -812,6 +819,7 @@ contains
         catalog=QJsonArray()
         call add_tool(tool_inspect)
         call add_tool(tool_inspect_problems)
+        call add_tool(tool_focus_join_problem)
         call add_tool(tool_list_commands)
         call add_tool(tool_studio_skill)
         call add_tool(tool_execute)

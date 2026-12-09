@@ -30,7 +30,7 @@ module studio_mcp_actions
     use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
-    use studio_mcp_inspection, only: inspect_problems
+    use studio_mcp_inspection, only: inspect_problems,focus_join_problem
     implicit none(type, external)
     private
     public :: execute_studio_mcp
@@ -142,6 +142,8 @@ contains
                     call set_selection(s,arguments,result,error)
                 case('select_region')
                     call select_region(s,arguments,result,error)
+                case('focus_join_problem')
+                    call focus_join_problem(s,arguments,result,error)
                 case('cycle_viewport_pick')
                     call cycle_viewport_pick(s,arguments,result,error)
                 case('transform_scene')

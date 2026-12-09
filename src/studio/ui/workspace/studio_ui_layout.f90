@@ -2523,11 +2523,11 @@ contains
         integer,parameter :: capacity=24
         type(studio_problem_t) :: rows(capacity)
         character(180) :: labels(capacity+2)
-        character(:),allocatable :: choice
+        character(:),allocatable :: choice,error
         integer :: i,offset,used,total,n,next,previous,count_after,used_after
         type(studio_problem_t) :: scratch(0)
         integer(int64) :: rev,stamp,report,confirmed
-        logical :: accepted
+        logical :: accepted,framed
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -2588,6 +2588,11 @@ contains
                 case(selection_patch)
                     call select_patch(s,target%rank,target%id,reveal=.false.)
                 case(selection_assembly)
+                    if(rows(i)%interface>0.and.all(rows(i)%boundaries%id>0))then
+                        call focus_problem_interface(s,target%id,rows(i)%interface,error,framed,detail=rows(i)%detail)
+                        if(len(error)>0)call s%status%showMessage(error,5500)
+                        return
+                    end if
                     call select_multipatch_group(s,target%id,reveal=.false.)
                     if(rows(i)%code=='assembly_check_needed')then
                         associate(validation=>s%document%multipatches%groups(target%id)%validation)

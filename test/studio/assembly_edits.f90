@@ -53,6 +53,7 @@ program assembly_edits
     second = 0
     call save_group(first,'First')
     call save_group(second,'Second')
+    call check_problem_interface_targets(document,first,left,right)
     call save_project_document(document,path,error,remember_path=.true.)
     call check_error()
     if (document_has_changes(document)) error stop 'Clean project after save'
@@ -1449,6 +1450,23 @@ contains
         call review%delete()
         call json%delete()
     end subroutine check_curve_sketch_preview_parity
+
+    subroutine check_problem_interface_targets(project,group,left,right)
+        use studio_problem_scan, only: problem_interface_targets
+        use studio_selection, only: selection_patch,pick_face
+        type(studio_document_t),intent(in) :: project
+        integer,intent(in) :: group,left,right
+        type(selection_target_t) :: boundaries(2)
+        character(:),allocatable :: breadcrumb
+
+        if(problem_interface_targets(project,group,0,boundaries))error stop 'Accepted a missing interface number'
+        if(.not.problem_interface_targets(project,group,1,boundaries,breadcrumb))error stop 'Cannot find the known seam'
+        if(any(boundaries%category/=selection_patch).or.any(boundaries%feature/=pick_face))then
+            error stop 'Volume seam did not resolve to exactly two faces'
+        end if
+        if(any(boundaries%id/=[left,right]).or.any(boundaries%item/=[2,1]))error stop 'Seam selected the wrong members or faces'
+        if(index(breadcrumb,'First')==0.or.index(breadcrumb,'Interface 1')==0)error stop 'Seam lost its assembly path'
+    end subroutine check_problem_interface_targets
 
     subroutine check_overlap_pick_order()
         use studio_viewport_scene, only: viewport_pick_candidate,insert_viewport_pick,next_viewport_pick
