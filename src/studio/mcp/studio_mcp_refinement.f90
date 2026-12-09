@@ -3,7 +3,8 @@ module studio_mcp_refinement
     use studio_state, only: studio_t, dp
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, axis_number, read_geometry_identity
     use studio_multipatch_collection, only: count_multipatches
-    use studio_multipatch_refinement, only: multipatch_refinement_plan_t,plan_multipatch_refinement,plan_multipatch_knot_removal
+    use studio_multipatch_refinement, only: multipatch_refinement_plan_t,plan_multipatch_refinement,plan_multipatch_knot_removal, &
+        plan_multipatch_degree_reduction
     use studio_single_patch, only: single_patch_name
     use studio_presentation_text, only: integer_text, number_text
     implicit none(type, external)
