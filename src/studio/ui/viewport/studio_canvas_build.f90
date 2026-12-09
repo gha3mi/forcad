@@ -188,10 +188,10 @@ contains
         do i=1,s%canvas_build%picks%count()
             associate(t=>s%canvas_build%picks%items(i))
                 if(.not.scene_patch_drawn(s,t%rank,t%id))cycle
-                associate(c=>s%document%scene%catalog(t%rank)%entries(t%id)%patch%controls)
-                    if(.not.allocated(c))cycle
-                    if(size(c,2)==0)cycle
-                    point=project_vertex(camera,0.5_dp*(minval(c,dim=2)+maxval(c,dim=2)))
+                associate(patch=>s%document%scene%catalog(t%rank)%entries(t%id)%patch)
+                    if(.not.allocated(patch%controls))cycle
+                    if(size(patch%controls,2)==0)cycle
+                    point=project_vertex(camera,0.5_dp*(minval(patch%controls,dim=2)+maxval(patch%controls,dim=2)))
                 end associate
             end associate
             role=integer_text(i)
