@@ -1,5 +1,7 @@
 module studio_state
     use studio_window_frame, only: window_frame
+    use studio_workplane_frame, only: canvas_frame_t
+    use studio_forcad_primitives, only: cylinder_shape,tube_shape
     use studio_deformation_edit, only: deformation_edit
     use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator,QSlider
     use studio_document_tabs, only: studio_document_tabs_t
@@ -44,6 +46,7 @@ module studio_state
     public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
     public :: initialize_state, repaint_all, clear_control_dependency_preview, set_presentation_mode,sync_canvas_actions
     public :: area_click, area_box, area_lasso, canvas_face_pull_group,canvas_profile_target,canvas_build_ready
+    public :: drawing_plane_editable,drawing_point_is_height
     public :: canvas_connected_group
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
@@ -81,6 +84,7 @@ module studio_state
         integer(int64),allocatable :: revisions(:)
         real(dp) :: pivot(3)=0.0_dp,screen(2)=0.0_dp,start(2)=0.0_dp
         real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp,view(5)=0.0_dp,basis(3,2)=0.0_dp
+        real(dp) :: frame_basis(3,3)=viewport_world_axes
         real(dp) :: plane(2,2)=0.0_dp,spin_last=0.0_dp,spin_total=0.0_dp,amount=0.0_dp
         logical :: snapped=.false.
     end type viewport_transform_t
@@ -132,6 +136,9 @@ module studio_state
         integer(int64) :: document=0,stamp=0
         type(selection_target_t) :: target
         real(dp),allocatable :: section_guide(:,:,:)
+        logical :: knot_handle=.false.,knot_drag=.false.
+        real(dp) :: knot_point(3),knot_tangent(3),knot_neighbors(3),knot_bounds(2)
+        real(dp) :: knot_start(2),knot_axis_screen(2),knot_parameter_per_pixel=0.0_dp,knot_value=0.0_dp
     end type canvas_nurbs_edit_t
 
     type, public :: canvas_primitive_placement_t
@@ -277,10 +284,22 @@ module studio_state
         real(dp) :: pan_x = 0.0_dp, pan_y = 0.0_dp
         integer :: feature_pick_mode=0, viewport_feature(4)=0
         integer :: transform_mode=0
+        logical :: transform_uses_drawing=.false.
+        type(QPushButton) :: transform_frame_button
+        type(QLabel) :: transform_axis_label(3)
         type(viewport_transform_t) :: transform_drag
         type(viewport_face_pull_t) :: face_pull
         type(viewport_box_draw_t) :: box_draw
         type(viewport_curve_sketch_t) :: curve_sketch
+        type(canvas_frame_t) :: drawing_frame
+        integer(int64) :: drawing_document=0,drawing_source_revision=0,drawing_reference_lineage=0
+        real(dp) :: drawing_cursor(3)=0.0_dp
+        logical :: drawing_cursor_valid=.false.,drawing_pick_face=.false.
+        type(QWidget) :: drawing_panel
+        type(QLabel) :: drawing_readout
+        type(QPushButton) :: drawing_face,drawing_frame_button(3),drawing_add_point
+        type(QLineEdit) :: drawing_coordinate(2),drawing_origin(3)
+        type(QPushButton) :: drawing_set_origin
         type(canvas_build_intent_t) :: canvas_build
         type(construction_draft),allocatable :: canvas_build_live
         type(canvas_nurbs_edit_t) :: canvas_nurbs
@@ -638,6 +657,21 @@ contains
         end do
     end function canvas_connected_group
 
+    logical function drawing_plane_editable(s) result(ready)
+        type(studio_t),intent(in) :: s
+
+        ready=s%box_draw%phase==1.or.(s%canvas_primitive%active.and.s%canvas_primitive%stage==0)
+        if(s%curve_sketch%active.and.allocated(s%curve_sketch%sites))ready=size(s%curve_sketch%sites,2)==0
+    end function drawing_plane_editable
+
+    logical function drawing_point_is_height(s) result(height)
+        type(studio_t),intent(in) :: s
+
+        height=s%box_draw%phase==3.or. &
+            (s%canvas_primitive%kind==cylinder_shape.and.s%canvas_primitive%stage==2).or. &
+            (s%canvas_primitive%kind==tube_shape.and.s%canvas_primitive%stage==3)
+    end function drawing_point_is_height
+
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
         logical :: ready,simple_edit,face,reshape_face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
@@ -645,7 +679,31 @@ contains
         logical :: join,guided,revolve,angle_stage
         character(:),allocatable :: hint,review_label
 
+
         if(s%canvas_action_strip%isNull())return
+        if(.not.s%drawing_panel%isNull())then
+            call s%drawing_panel%setVisible(s%canvas_only.and..not.s%presenting.and. &
+                (s%curve_sketch%active.or.s%box_draw%phase>0.or.s%canvas_primitive%active))
+            do i=1,3
+                call s%drawing_frame_button(i)%setEnabled(drawing_plane_editable(s))
+                call s%drawing_frame_button(i)%setChecked(s%drawing_frame%kind==i)
+                call s%drawing_origin(i)%setEnabled(drawing_plane_editable(s))
+            end do
+            call s%drawing_face%setEnabled(drawing_plane_editable(s))
+            call s%drawing_face%setChecked(s%drawing_pick_face)
+            call s%drawing_set_origin%setEnabled(drawing_plane_editable(s))
+            call s%drawing_add_point%setVisible(s%curve_sketch%active.or.s%box_draw%phase>0.or.s%canvas_primitive%kind>0)
+            call s%drawing_add_point%setText('Place exact point')
+            do i=1,2
+                call s%drawing_coordinate(i)%setVisible(s%drawing_add_point%isVisible())
+                call s%drawing_coordinate(i)%setPlaceholderText(s%drawing_frame%axes(i))
+            end do
+            if(drawing_point_is_height(s))then
+                call s%drawing_add_point%setText('Place at height')
+                call s%drawing_coordinate(1)%setPlaceholderText('Height')
+                call s%drawing_coordinate(2)%hide()
+            end if
+        end if
         if(.not.s%canvas_direct_view%isNull())then
             call s%canvas_direct_view%setVisible(s%canvas_only.and..not.s%presenting)
             call s%canvas_direct_layer(1)%setChecked(s%geometry_layer_on.and..not.s%mesh_only)

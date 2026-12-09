@@ -22,6 +22,7 @@ module studio_viewport_camera
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
     public :: fit_viewport_bounds, viewport_axis_drag, viewport_axis_min_projection, viewport_workplane_point
+    public :: viewport_local_plane_point,view_drawing_plane
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active,capture_review_framing,restore_review_framing
@@ -771,6 +772,41 @@ contains
     end function project_vertex
 
     ! Invert the orthographic projection on a horizontal plane; edge-on views have no unique hit.
+    pure subroutine viewport_local_plane_point(camera,sample,basis,origin,local,valid)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: sample(2),basis(3,3),origin(3)
+        real(dp),intent(out) :: local(3)
+        logical,intent(out) :: valid
+        real(dp) :: projected(3),u(3),v(3),at(2),det
+
+        valid=.false.
+        local=0.0_dp
+        if(camera%scale<=0.0_dp.or..not.all(ieee_is_finite(sample)))return
+        projected=project_vertex(camera,origin)
+        u=rotate_for_view(camera,basis(:,1))
+        v=rotate_for_view(camera,basis(:,2))
+        det=u(1)*v(2)-u(2)*v(1)
+        if(abs(det)<viewport_axis_min_projection)return
+        at=(sample-projected(:2))/camera%scale
+        local(1)=(v(2)*at(1)-v(1)*at(2))/det
+        local(2)=(u(1)*at(2)-u(2)*at(1))/det
+        valid=all(ieee_is_finite(local))
+        if(.not.valid)local=0.0_dp
+    end subroutine viewport_local_plane_point
+
+    subroutine view_drawing_plane(s,normal)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: normal(3)
+
+        ! Face the plane squarely. A vertical view retains the previous yaw.
+        if(norm2(normal(:2))>sqrt(epsilon(1.0_dp)))then
+            s%yaw=wrap_view_angle(atan2(-normal(1),-normal(2))-live_yaw_offset)
+        end if
+        s%pitch=asin(max(-1.0_dp,min(1.0_dp,normal(3))))-live_pitch_offset
+        call sync_viewport_orientation(s)
+        call s%surface%update()
+    end subroutine view_drawing_plane
+
     pure subroutine viewport_workplane_point(camera,sample,z,point,valid)
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: sample(2),z

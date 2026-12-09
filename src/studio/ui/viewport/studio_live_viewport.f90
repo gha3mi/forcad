@@ -11,6 +11,7 @@ module studio_live_viewport
     use studio_viewport_curve_sketch, only: paint_curve_sketch
     use studio_canvas_build, only: paint_canvas_build
     use studio_canvas_primitive, only: paint_canvas_primitive
+    use studio_canvas_workplane, only: paint_drawing_plane
     use studio_canvas_nurbs, only: paint_canvas_section_guide
     use studio_viewport_bow, only: paint_bow
     use studio_viewport_mesh_sizing, only: paint_canvas_mesh
@@ -277,6 +278,7 @@ contains
             end if
             call paint_triad(painter,camera,bounds)
             call paint_face_pull(painter,s,camera)
+            call paint_drawing_plane(painter,s,camera)
             call paint_box_draw(painter,s,camera)
             if(s%curve_sketch%active)call paint_curve_sketch(painter,s,camera)
             if(s%canvas_build%command/=0)then

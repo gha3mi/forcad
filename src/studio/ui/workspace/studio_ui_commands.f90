@@ -5,6 +5,7 @@ submodule(studio_ui) studio_ui_commands
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t,pick_face,pick_edge
+    use studio_viewport_scene, only: pick_automatic
     use studio_document, only: set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
@@ -401,8 +402,18 @@ contains
             call s%surface%update()
             return
         case(control_points_layer_command)
-            s%layers(3:4)=s%mesh_only.or..not.any(s%layers(3:4))
-            if(any(s%layers(3:4)))s%mesh_only=.false.
+
+            s%layers(3:4)=s%mesh_only.or..not.s%layers(4)
+            if(s%layers(4))then
+                s%mesh_only=.false.
+                if(s%canvas_only)then
+                    s%mesh_pick=.false.
+                    s%feature_pick_mode=pick_automatic
+                    s%area_selection_tool=area_click
+                    s%surface_tool=1
+                    call sync_selection_filter(s)
+                end if
+            end if
             call refresh_shared_controls(s)
             call sync_controls(s)
             call s%surface%update()

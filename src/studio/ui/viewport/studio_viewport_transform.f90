@@ -21,6 +21,8 @@ module studio_viewport_transform
     integer, parameter :: gizmo_colors(3,3)=reshape([245,128,125,116,222,171,127,177,247],[3,3])
     character(len=3), parameter :: gizmo_axes='XYZ'
 
+    public :: transform_frame_basis,transform_axis_letter
+
 contains
 
     subroutine selected_transform_target(s,kind,variants,ready)
@@ -68,6 +70,10 @@ contains
         pivot=0.0_dp
         call selected_transform_target(s,kind,variants,ready)
         if(.not.ready)return
+        if(s%transform_uses_drawing.and.s%drawing_document==s%document%document_revision)then
+            pivot=s%drawing_frame%origin
+            return
+        end if
         lower=huge(1.0_dp); upper=-huge(1.0_dp)
         do i=1,size(variants)
             associate(patch=>s%document%scene%catalog(kind)%entries(variants(i))%patch)
@@ -79,13 +85,31 @@ contains
         if(all(upper>=lower))pivot=0.5_dp*lower+0.5_dp*upper
     end function transform_gizmo_pivot
 
-    pure function gizmo_screen_axes(camera) result(axes)
+    pure function transform_frame_basis(s) result(basis)
+        type(studio_t),intent(in) :: s
+        real(dp) :: basis(3,3)
+
+        basis=world_axes
+        if(s%transform_uses_drawing.and.s%drawing_document==s%document%document_revision)basis=s%drawing_frame%basis
+    end function transform_frame_basis
+
+    pure function transform_axis_letter(s,axis) result(letter)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: axis
+        character(1) :: letter
+
+        letter=gizmo_axes(axis:axis)
+        if(s%transform_uses_drawing.and.s%drawing_document==s%document%document_revision)letter=s%drawing_frame%axes(axis)
+    end function transform_axis_letter
+
+    pure function gizmo_screen_axes(camera,basis) result(axes)
         type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: basis(3,3)
         real(dp) :: axes(2,3),projected(3)
         integer :: axis
 
         do axis=1,3
-            projected=rotate_for_view(camera,world_axes(:,axis))
+            projected=rotate_for_view(camera,basis(:,axis))
             axes(:,axis)=projected(:2)
         end do
     end function gizmo_screen_axes
@@ -140,7 +164,8 @@ contains
         if(s%transform_mode<1.or.s%transform_mode>3.or.axis<1.or.axis>4)return
         if(.not.transform_gizmo_available(s).or..not.prepare_camera(s,camera))return
         center=project_vertex(camera,transform_gizmo_pivot(s))
-        if(.not.gizmo_point(gizmo_screen_axes(camera),center(:2),s%transform_mode,axis,fraction,point))return
+        if(.not.gizmo_point(gizmo_screen_axes(camera,transform_frame_basis(s)), &
+            center(:2),s%transform_mode,axis,fraction,point))return
         x=point(1); y=point(2)
         valid=workspace_view_hit(s,x,y)
     end function transform_gizmo_point
@@ -239,11 +264,12 @@ contains
         if(.not.ready.or..not.prepare_camera(s,camera))return
         pivot=transform_gizmo_pivot(s)
         center=project_vertex(camera,pivot)
-        axes=gizmo_screen_axes(camera)
+        axes=gizmo_screen_axes(camera,transform_frame_basis(s))
         axis=hit_gizmo(axes,center(:2),s%transform_mode,[x,y])
         if(axis==0)return
         s%transform_drag=viewport_transform_t(linear=world_axes)
         s%transform_drag%axis=axis
+        s%transform_drag%frame_basis=transform_frame_basis(s)
         s%transform_drag%mode=s%transform_mode
         s%transform_drag%kind=kind
         s%transform_drag%group=s%selected_multipatch
@@ -271,13 +297,14 @@ contains
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: x,y
         logical,intent(in) :: temporary_snap
-        real(dp) :: displacement(2),projected(2),amount,angle,angles(3)
+        real(dp) :: displacement(2),projected(2),amount,angle,angles(3),basis(3,3)
         integer :: axis,i
         logical :: snap,valid_axis
 
         if(.not.transform_drag_matches(s))return
         if(.not.all(ieee_is_finite([x,y])))return
         axis=s%transform_drag%axis
+        basis=s%transform_drag%frame_basis
         displacement=[x,y]-s%transform_drag%start
         if(norm2(displacement)<gizmo_slop)displacement=0.0_dp
         snap=s%snap_enabled.or.temporary_snap
@@ -294,19 +321,20 @@ contains
             amount=s%transform_drag%spin_total*(180.0_dp/pi)
             if(snap)amount=anint(amount/15.0_dp)*15.0_dp
             angles=0.0_dp; angles(axis)=amount
-            s%transform_drag%linear=rotation_matrix(angles)
+            s%transform_drag%linear=matmul(basis,matmul(rotation_matrix(angles),transpose(basis)))
         case(1)
             s%transform_drag%offset=0.0_dp
             if(axis==4)then
                 s%transform_drag%offset=matmul(s%transform_drag%basis,displacement)
                 if(snap)s%transform_drag%offset=anint(s%transform_drag%offset/0.1_dp)*0.1_dp
                 amount=norm2(s%transform_drag%offset)
+                s%transform_drag%offset=matmul(basis,s%transform_drag%offset)
             else
                 projected=s%transform_drag%plane(:,1)
                 call viewport_axis_drag(displacement,projected,s%transform_drag%plane(1,2),amount,valid_axis)
                 if(.not.valid_axis)return
                 if(snap)amount=anint(amount/0.1_dp)*0.1_dp
-                s%transform_drag%offset(axis)=amount
+                s%transform_drag%offset=basis(:,axis)*amount
             end if
         case(3)
             projected=[0.70710678_dp,-0.70710678_dp]
@@ -319,9 +347,11 @@ contains
                 s%transform_drag%linear(axis,axis)=amount
             else
                 do i=1,3
+
                     s%transform_drag%linear(i,i)=amount
                 end do
             end if
+            s%transform_drag%linear=matmul(basis,matmul(s%transform_drag%linear,transpose(basis)))
         case default
             return
         end select
@@ -371,7 +401,7 @@ contains
         end if
         axis=s%transform_drag%axis
         hint=trim(modes(mode))
-        if(axis<=3)hint=hint//' '//gizmo_axes(axis:axis)
+        if(axis<=3)hint=hint//' '//transform_axis_letter(s,axis)
         unit=''
         if(mode==2)unit='°'
         if(mode==3)unit='×'
@@ -397,7 +427,7 @@ contains
         if(preview)pivot=s%transform_drag%pivot+s%transform_drag%offset
         projected=project_vertex(camera,pivot)
         center=projected(:2)
-        axes=gizmo_screen_axes(camera)
+        axes=gizmo_screen_axes(camera,transform_frame_basis(s))
         call painter%setFont(QFont(family='Noto Sans',pointSize=8.5_dp,bold=.true.))
         do axis=1,3
             if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,point))cycle
@@ -430,7 +460,7 @@ contains
                 end if
                 call painter%setPen(color)
                 point=point+11.0_dp*direction
-                call painter%drawText(point(1)-3.0_dp,point(2)+3.0_dp,gizmo_axes(axis:axis))
+                call painter%drawText(point(1)-3.0_dp,point(2)+3.0_dp,transform_axis_letter(s,axis))
             end if
         end do
         call painter%setPen(QPen(QColor('#cad9e4'),1.5_dp))

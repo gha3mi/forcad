@@ -6,24 +6,26 @@ submodule(studio_ui) studio_ui_layout
     use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command, &
         canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command,canvas_disconnect_command, &
         canvas_face_reshape_command
-    use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive
+    use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive,place_primitive_at
     use studio_forcad_primitives, only: point_shape,line_shape,rectangle_shape,circle_shape,arc_shape,cylinder_shape,tube_shape
     use studio_canvas_nurbs, only: update_canvas_nurbs,cancel_canvas_nurbs,review_canvas_nurbs_section,apply_canvas_nurbs_edit, &
-        rebuild_canvas_section_guide
+        rebuild_canvas_section_guide,finish_canvas_knot_drag
     use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate,canvas_split,canvas_reduce
     use studio_commands, only: canvas_join_command,canvas_export_command,canvas_isolate_command, &
         canvas_check_mesh_command,canvas_check_joins_command
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
         register_canvas_mesh_handler,register_curve_sketch_handler,register_canvas_build_handler, &
-        register_canvas_primitive_handler,register_live_grab_handler
+        register_canvas_primitive_handler,register_live_grab_handler,register_canvas_knot_handler
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,adjust_canvas_mesh_plan, &
         canvas_mesh_min_step,canvas_mesh_max_step
     use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,canvas_mesh_feedback,toggle_canvas_mesh_lock, &
         schedule_canvas_mesh_estimate,refresh_live_mesh_estimate
     use studio_viewport_bow, only: commit_bow
-    use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw
-    use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch
-    use studio_state, only: viewport_face_pull_t,sync_canvas_actions
+    use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw,place_box_at
+    use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch,append_curve_local_point
+    use studio_canvas_workplane, only: reset_world_plane,refresh_drawing_readout,drawing_frame_current
+    use studio_workplane_frame, only: world_xy,world_xz,world_yz
+    use studio_state, only: viewport_face_pull_t,sync_canvas_actions,drawing_plane_editable,drawing_point_is_height
     use studio_commands, only: presentation_mode_command,canvas_box_command,canvas_pull_command,curve_sketch_command, &
         translate_geometry_command,rotate_geometry_command,scale_geometry_command,deform_command, &
         canvas_mesh_command,canvas_loft_command,canvas_sweep_command, &
@@ -40,7 +42,7 @@ submodule(studio_ui) studio_ui_layout
     use qt, only: QAbstractButton, QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
         QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
     use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint,connect_viewport_knot_cache
-    use studio_viewport_camera, only: sync_viewport_orientation,capture_review_framing,restore_review_framing
+    use studio_viewport_camera, only: sync_viewport_orientation,capture_review_framing,restore_review_framing,view_drawing_plane
     use studio_viewport_latency, only: start_latency,stop_latency,cancel_latency_input,latency_statistics, &
         latency_statistics_t
     use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab, &
@@ -101,6 +103,18 @@ contains
         call repaint_all(s)
         call s%status%showMessage('Done · Undo with Ctrl+Z',3500)
     end procedure finish_canvas_construction
+
+    subroutine on_live_knot_released(s)
+        type(studio_t),intent(inout),target :: s
+        type(selection_target_t) :: target
+        character(:),allocatable :: error
+        logical :: changed
+
+        target=s%canvas_nurbs%target
+        call finish_canvas_knot_drag(s,changed,error)
+        if(len(error)>0)call s%status%showMessage(error,5500,warning=.true.)
+        if(changed)call on_assistant_geometry_changed(s,target%rank,target%id)
+    end subroutine on_live_knot_released
 
     subroutine on_live_grab_released(s)
         type(studio_t),intent(inout),target :: s
@@ -389,6 +403,7 @@ contains
         call register_bow_handler(on_bow_applied)
         call register_canvas_mesh_handler(on_canvas_mesh_confirmed)
         call register_live_grab_handler(on_live_grab_released)
+        call register_canvas_knot_handler(on_live_knot_released)
         delete_selection=QShortcut('Del',s%surface)
         call delete_selection%setContext(Qt_WidgetShortcut)
         call delete_selection%setAutoRepeat(.false.)
@@ -1726,6 +1741,7 @@ contains
         call stack%addWidget(s%canvas_expert_view)
         call build_canvas_direct_view(stack,frame,s)
         call build_canvas_action_strip(stack,frame,s)
+        call build_drawing_plane_controls(stack,frame,s)
         call build_canvas_nurbs_panel(stack,frame,s)
         call build_canvas_control_panel(stack,frame,s)
         call build_canvas_primitive_panel(stack,frame,s)
@@ -1811,6 +1827,174 @@ contains
             call row%addWidget(action)
         end subroutine add_button
     end subroutine build_canvas_direct_view
+
+    subroutine build_drawing_plane_controls(stack,parent,s)
+        type(QVBoxLayout),intent(inout) :: stack
+        type(QWidget),intent(in) :: parent
+        type(studio_t),intent(inout),target :: s
+        type(QVBoxLayout) :: layout
+        type(QHBoxLayout) :: choices,origin_row,point_row
+        type(QButtonGroup) :: worlds
+        type(QPushButton) :: view
+        type(QLabel) :: origin_label
+        character(2),parameter :: names(3)=['XY','XZ','YZ']
+        integer :: i
+
+        s%drawing_panel=QWidget(parent)
+        call s%drawing_panel%setObjectName('studioDrawingPlane')
+        layout=QVBoxLayout(s%drawing_panel)
+        call layout%setContentsMargins(0,0,0,0)
+        s%drawing_readout=QLabel('',s%drawing_panel)
+        call layout%addWidget(s%drawing_readout)
+        choices=QHBoxLayout()
+        call layout%addLayout(choices)
+        worlds=QButtonGroup(s%drawing_panel)
+        call worlds%setExclusive(.false.)
+        do i=world_xy,world_yz
+            s%drawing_frame_button(i)=QPushButton('World '//names(i),s%drawing_panel)
+            call s%drawing_frame_button(i)%setCheckable(.true.)
+            call s%drawing_frame_button(i)%setObjectName('studioDrawingWorld'//names(i))
+            call worlds%addButton(s%drawing_frame_button(i),i)
+            call choices%addWidget(s%drawing_frame_button(i))
+        end do
+        call worlds%idClicked%connect(on_drawing_world_plane,s%callback)
+        s%drawing_face=QPushButton('Pick face',s%drawing_panel)
+        call s%drawing_face%setCheckable(.true.)
+        call s%drawing_face%clicked%connect(on_drawing_pick_face,s%callback)
+        call choices%addWidget(s%drawing_face)
+        view=QPushButton('Look square',s%drawing_panel)
+        call view%clicked%connect(on_drawing_plane_view,s%callback)
+        call choices%addWidget(view)
+        origin_row=QHBoxLayout()
+        call layout%addLayout(origin_row)
+        origin_label=QLabel('Origin XYZ',s%drawing_panel)
+        call origin_row%addWidget(origin_label)
+        do i=1,3
+            s%drawing_origin(i)=QLineEdit('0',s%drawing_panel)
+            call s%drawing_origin(i)%setMaximumWidth(105)
+            call s%drawing_origin(i)%setMaxLength(48)
+            call s%drawing_origin(i)%setAccessibleName('World '//achar(87+i)//' coordinate of drawing origin')
+            call origin_row%addWidget(s%drawing_origin(i))
+        end do
+        s%drawing_set_origin=QPushButton('Set origin',s%drawing_panel)
+        call s%drawing_set_origin%clicked%connect(on_drawing_set_origin,s%callback)
+        call origin_row%addWidget(s%drawing_set_origin)
+        point_row=QHBoxLayout()
+        call layout%addLayout(point_row)
+        do i=1,2
+            s%drawing_coordinate(i)=QLineEdit('',s%drawing_panel)
+            call s%drawing_coordinate(i)%setMaximumWidth(105)
+            call s%drawing_coordinate(i)%setMaxLength(48)
+            call s%drawing_coordinate(i)%setAccessibleName('Sketch coordinate along drawing axis '//integer_text(i))
+            call s%drawing_coordinate(i)%setObjectName('studioDrawingCoordinate'//integer_text(i))
+            call point_row%addWidget(s%drawing_coordinate(i))
+        end do
+        s%drawing_add_point=QPushButton('Add exact point',s%drawing_panel)
+        call s%drawing_add_point%clicked%connect(on_drawing_add_exact,s%callback)
+        call point_row%addWidget(s%drawing_add_point)
+        call stack%addWidget(s%drawing_panel)
+        call s%drawing_panel%hide()
+    end subroutine build_drawing_plane_controls
+
+    subroutine on_drawing_world_plane(code,data)
+        integer,intent(in) :: code
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.drawing_plane_editable(s).or.code<world_xy.or.code>world_yz)return
+        call reset_world_plane(s,code)
+        call sync_canvas_actions(s)
+        call s%surface%setFocus()
+        call s%surface%QWidget%update()
+    end subroutine on_drawing_world_plane
+
+    subroutine on_drawing_pick_face(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.drawing_plane_editable(s))return
+        s%drawing_pick_face=s%drawing_face%isChecked()
+        if(s%drawing_pick_face)call s%status%showMessage('Click the face you want to draw on. Esc cancels the pick.',5000)
+        call s%surface%setFocus()
+        call s%surface%QWidget%update()
+    end subroutine on_drawing_pick_face
+
+    subroutine on_drawing_plane_view(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call view_drawing_plane(s,s%drawing_frame%basis(:,3))
+        call s%surface%setFocus()
+    end subroutine on_drawing_plane_view
+
+    subroutine on_drawing_set_origin(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        real(dp) :: origin(3)
+        integer :: i
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.drawing_plane_editable(s))return
+        do i=1,3
+            if(parse_parameter_number(s%widgets%interval_validator,s%drawing_origin(i)%text(),origin(i)))cycle
+            call s%drawing_origin(i)%setFocus()
+            call s%status%showMessage('Enter the three world coordinates of the origin.',5000,warning=.true.)
+            return
+        end do
+        s%drawing_frame%origin=model_length(origin,s%document%model_unit,s%document%display_unit)
+        s%drawing_frame%source=selection_target_t()
+        s%drawing_frame%caption='Offset drawing plane'
+        s%drawing_cursor_valid=.false.
+        s%drawing_pick_face=.false.
+        call refresh_drawing_readout(s)
+        call sync_canvas_actions(s)
+        call s%surface%setFocus()
+        call s%surface%QWidget%update()
+    end subroutine on_drawing_set_origin
+
+    subroutine on_drawing_add_exact(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        real(dp) :: point(2)
+        integer :: i,count
+        logical :: finished
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.(s%curve_sketch%active.or.s%box_draw%phase>0.or.s%canvas_primitive%active))return
+        count=merge(1,2,drawing_point_is_height(s))
+        point=0.0_dp
+        do i=1,count
+            if(parse_parameter_number(s%widgets%interval_validator,s%drawing_coordinate(i)%text(),point(i)))cycle
+            call s%drawing_coordinate(i)%setFocus()
+            call s%status%showMessage('Enter the two coordinates on the current drawing plane.',5000,warning=.true.)
+            return
+        end do
+        s%drawing_pick_face=.false.
+
+        point=model_length(point,s%document%model_unit,s%document%display_unit)
+        if(s%curve_sketch%active)then
+            call append_curve_local_point(s,point)
+        else if(s%box_draw%phase>0)then
+            call place_box_at(s,point,finished,error)
+            if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+            if(finished)call on_box_drawn(s)
+        else if(s%canvas_primitive%active)then
+            call place_primitive_at(s,point,finished,error)
+            if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+            if(finished)call on_canvas_primitive_review(s)
+        end if
+        call sync_canvas_actions(s)
+        if(s%drawing_coordinate(1)%isVisible())call s%drawing_coordinate(1)%setFocus()
+    end subroutine on_drawing_add_exact
 
     subroutine build_canvas_action_strip(stack,parent,s)
         type(QVBoxLayout),intent(inout) :: stack
@@ -2629,7 +2813,6 @@ contains
         type(QVBoxLayout)::layout
         type(QHBoxLayout)::row
         type(QGridLayout)::values
-        type(QLabel)::axis_label
         type(QPushButton)::button
         integer::i
         character(3),parameter::axes='XYZ'
@@ -2663,9 +2846,10 @@ contains
         values=QGridLayout()
         call values%setSpacing(4)
         do i=1,3
-            axis_label=QLabel(axes(i:i),s%widgets%transform_strip)
-            call axis_label%setObjectName('muted')
-            call values%addWidget(axis_label,0,i-1)
+
+            s%transform_axis_label(i)=QLabel(axes(i:i),s%widgets%transform_strip)
+            call s%transform_axis_label(i)%setObjectName('muted')
+            call values%addWidget(s%transform_axis_label(i),0,i-1)
             s%widgets%transform_inputs(i)=QDoubleSpinBox(s%widgets%transform_strip)
             call s%widgets%transform_inputs(i)%setObjectName('studioGizmoValue'//axes(i:i))
             call s%widgets%transform_inputs(i)%setAccessibleName('Exact transform value along '//axes(i:i))
@@ -2675,6 +2859,11 @@ contains
         end do
         call layout%addLayout(values)
         row=QHBoxLayout()
+        s%transform_frame_button=QPushButton('Drawing frame')
+        call s%transform_frame_button%setCheckable(.true.)
+        call s%transform_frame_button%clicked%connect(on_transform_frame_choice,s%callback)
+        call set_status_hint(s%transform_frame_button,'Use drawing axes and their origin as the pivot')
+        call row%addWidget(s%transform_frame_button)
         button=QPushButton('Exact…')
         call button%setObjectName('studioGizmoExact')
         call set_status_hint(button,'Open the full numeric editor with pivot controls')
@@ -2690,6 +2879,24 @@ contains
         call stack%addWidget(s%widgets%transform_strip)
         call s%widgets%transform_strip%hide()
     end subroutine build_transform_strip
+
+    subroutine on_transform_frame_choice(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%transform_mode==0)return
+        if(s%transform_frame_button%isChecked().and..not.drawing_frame_current(s))then
+            call s%transform_frame_button%setChecked(.false.)
+            call s%status%showMessage('Choose a current drawing plane before using its axes.',5200)
+            return
+        end if
+        s%transform_uses_drawing=s%transform_frame_button%isChecked()
+        call reset_transform_values(s)
+        call s%surface%setFocus()
+        call s%surface%update()
+    end subroutine on_transform_frame_choice
 
     subroutine show_viewport_context(s,x,y)
         type(studio_t), intent(inout), target :: s

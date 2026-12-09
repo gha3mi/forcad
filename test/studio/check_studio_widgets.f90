@@ -131,11 +131,13 @@ contains
     end subroutine run_studio_widgets_tests
 
     subroutine check_normal_canvas_entry(ut,ti)
+        use forcad, only: nurbs_curve
         use qt, only: QApplication_processEvents, QPushButton, QMouseEvent, QEvent_MouseButtonPress, QEvent_MouseButtonRelease, &
             QCoreApplication_sendEvent,Qt_LeftButton,Qt_NoButton
         use studio_state, only: dp,sync_canvas_actions
         use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
-        use studio_single_patch, only: single_patch_count,read_single_patch_controls,single_patch_controls
+        use studio_single_patch, only: single_patch_count,read_single_patch_controls,single_patch_controls, &
+            copy_single_patch_geometry
         use studio_ui, only: build_ui,show_home,new_studio_project,apply_workspace_selection
         use studio_selection, only: selection_target_t,selection_control,selection_patch,selection_replace
         use studio_viewport_mesh_sizing, only: mesh_ruler_geometry,cancel_canvas_mesh,refresh_live_mesh_estimate
@@ -192,8 +194,10 @@ contains
             if(ready)call undo%click()
             ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
         end if
+        if(ready)call check_exact_drawing_plane()
         if(ready)then
             call s%canvas_primitive_open%click()
+            call s%drawing_frame_button(1)%click()
             call s%window%findChild('studioCanvasPrimitiveCircle',circle)
             ready=s%canvas_primitive_panel%isVisible().and..not.circle%isNull()
         end if
@@ -218,6 +222,45 @@ contains
         ti=ti+1
         call s%window%delete()
     contains
+        subroutine check_exact_drawing_plane()
+            class(*),allocatable :: native
+            real(dp),allocatable :: first(:),last(:)
+
+            call s%canvas_sketch%click()
+            call s%drawing_frame_button(2)%click()
+            ready=s%drawing_panel%isVisible().and.trim(s%drawing_frame%caption)=='World XZ'
+            if(.not.ready)return
+            call s%drawing_origin(1)%setText('1')
+            call s%drawing_origin(2)%setText('2')
+            call s%drawing_origin(3)%setText('3')
+            call s%drawing_set_origin%click()
+            call s%drawing_coordinate(1)%setText('0')
+            call s%drawing_coordinate(2)%setText('0')
+            call s%drawing_add_point%click()
+            call s%drawing_coordinate(1)%setText('2')
+            call s%drawing_coordinate(2)%setText('1')
+            call s%drawing_add_point%click()
+            ready=s%canvas_review%isEnabled().and..not.s%drawing_frame_button(1)%isEnabled()
+            if(.not.ready)return
+            call s%canvas_review%click()
+            patch_id=s%live_scene%variant
+            call copy_single_patch_geometry(1,patch_id,native,catalog=s%document%patches)
+            ready=.false.
+            if(.not.allocated(native))return
+            select type(curve=>native)
+            type is(nurbs_curve)
+                first=curve%cmp_Xg(0.0_dp)
+                last=curve%cmp_Xg(1.0_dp)
+                if(size(first)==3.and.size(last)==3)then
+                    ready=maxval(abs(first-[1.0_dp,2.0_dp,3.0_dp]))<1.0e-10_dp.and. &
+                        maxval(abs(last-[3.0_dp,2.0_dp,4.0_dp]))<1.0e-10_dp
+                end if
+            end select
+            if(.not.ready)return
+            call undo%click()
+            ready=single_patch_count(1,catalog=s%document%patches)==before
+        end subroutine check_exact_drawing_plane
+
         subroutine check_inline_control()
             call apply_workspace_selection(s,selection_target_t(selection_control,patch_id,1,item=1),selection_replace)
             call sync_canvas_actions(s)

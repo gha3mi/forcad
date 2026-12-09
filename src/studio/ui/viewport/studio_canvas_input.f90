@@ -23,7 +23,8 @@ module studio_canvas_input
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
     use studio_viewport_curve_sketch, only: cancel_curve_sketch,add_curve_site,drag_curve_handle,drop_curve_site
     use studio_canvas_build, only: cancel_canvas_build,pick_canvas_build,drop_canvas_build_pick
-    use studio_canvas_nurbs, only: cancel_canvas_nurbs
+    use studio_canvas_nurbs, only: cancel_canvas_nurbs,begin_canvas_knot_drag,move_canvas_knot_drag
+    use studio_canvas_workplane, only: set_picked_plane,track_drawing_cursor
     use studio_canvas_primitive, only: cancel_canvas_primitive,pick_canvas_primitive,track_canvas_primitive
     use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
         start_box_draw, move_box_draw, finish_box_footprint,choose_box_dimension,edit_box_dimension
@@ -45,7 +46,7 @@ module studio_canvas_input
     public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit, register_face_pull_handler, register_box_draw_handler
     public :: control_move_handler, control_selection_handler, selection_handler, transform_handler, viewport_context_handler
     public :: region_selection_handler, change_shared_selection, picking_shared_controls, register_bow_handler
-    public :: register_canvas_mesh_handler,register_live_grab_handler
+    public :: register_canvas_mesh_handler,register_live_grab_handler,register_canvas_knot_handler
 
     integer, parameter :: volume_orbit=-1, domain_pan=-2, domain_interior=4
     real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp, domain_zoom_step=1.16_dp
@@ -115,6 +116,7 @@ module studio_canvas_input
     procedure(box_draw_handler), pointer :: stage_box_draw=>null(), apply_bow_handler=>null()
     procedure(box_draw_handler), pointer :: confirm_mesh_plan=>null(),stage_curve_sketch=>null()
     procedure(box_draw_handler), pointer :: stage_canvas_build=>null(),stage_canvas_primitive=>null(),commit_live_grab=>null()
+    procedure(box_draw_handler), pointer :: commit_canvas_knot=>null()
     public :: register_canvas_primitive_handler
     public :: register_curve_sketch_handler,register_canvas_build_handler
     procedure(control_move_handler), pointer :: commit_control_move=>null()
@@ -158,6 +160,11 @@ contains
         procedure(box_draw_handler) :: handler
         apply_bow_handler=>handler
     end subroutine register_bow_handler
+
+    subroutine register_canvas_knot_handler(handler)
+        procedure(box_draw_handler) :: handler
+        commit_canvas_knot=>handler
+    end subroutine register_canvas_knot_handler
 
     subroutine register_live_grab_handler(handler)
         procedure(box_draw_handler) :: handler
@@ -229,7 +236,8 @@ contains
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
         logical :: hit
-        integer :: kind,variant
+        integer :: kind,variant,feature,item
+        character(:),allocatable :: error
         if(.not.any(event%button()==[Qt_LeftButton,Qt_MiddleButton,Qt_RightButton]))return
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -241,6 +249,17 @@ contains
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         if(s%presenting.and.event%button()==Qt_LeftButton)return
         call clear_viewport_hover(s)
+        if(s%drawing_pick_face.and.event%button()==Qt_LeftButton)then
+            call pick_scene_patch(s,event%x(),event%y(),kind,variant,feature,item)
+            if(variant>0)then
+                call set_picked_plane(s,selection_target_t(selection_patch,variant,kind,item=item,feature=feature),error)
+                if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+            end if
+            call sync_canvas_actions(s)
+            call s%surface%QWidget%update()
+            call event%accept()
+            return
+        end if
         if(s%canvas_control_active.and.event%button()==Qt_LeftButton)then
             s%canvas_control_active=.false.
             call sync_canvas_actions(s)
@@ -252,8 +271,10 @@ contains
             call event%accept()
             return
         end if
+
         if(s%canvas_nurbs%active.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
+            call begin_canvas_knot_drag(s,[event%x(),event%y()])
             call event%accept()
             return
         end if
@@ -263,7 +284,7 @@ contains
             call event%accept()
             return
         end if
-        if(s%curve_sketch%active)then
+        if(s%curve_sketch%active.and.event%button()==Qt_LeftButton)then
             if(event%button()==Qt_LeftButton)then
                 call s%surface%setFocus()
                 call add_curve_site(s,[event%x(),event%y()],iand(event%modifiers(),Qt_ShiftModifier)/=0)
@@ -283,7 +304,7 @@ contains
             if(event%button()==Qt_LeftButton)call begin_bow_drag(s,[event%x(),event%y()])
             return
         end if
-        if(s%box_draw%phase>0)then
+        if(s%box_draw%phase>0.and.event%button()==Qt_LeftButton)then
             if(event%button()==Qt_LeftButton)then
                 if(s%box_draw%phase==box_waiting)call start_box_draw(s,[event%x(),event%y()])
                 if(s%box_draw%phase==box_height.and.associated(stage_box_draw))call stage_box_draw(s)
@@ -344,13 +365,25 @@ contains
         type(studio_t), pointer :: s
         real(dp) :: dx,dy
         s=>callback_workspace(data)
+
         if(.not.associated(s))return
+        if(s%canvas_nurbs%knot_drag)then
+            call move_canvas_knot_drag(s,[event%x(),event%y()])
+            return
+        end if
         if(s%canvas_primitive%active.and..not.s%dragging)then
+            if(s%drawing_pick_face)return
             call track_canvas_primitive(s,[event%x(),event%y()])
             return
         end if
-        if(s%curve_sketch%active)then
-            if(s%curve_sketch%handle_drag>0)call drag_curve_handle(s,[event%x(),event%y()])
+        if(s%curve_sketch%active.and..not.s%dragging)then
+            if(.not.s%drawing_pick_face)then
+                if(s%curve_sketch%handle_drag>0)then
+                    call drag_curve_handle(s,[event%x(),event%y()])
+                else
+                    call track_drawing_cursor(s,[event%x(),event%y()])
+                end if
+            end if
             return
         end if
         if(allocated(s%mesh_plan).and..not.s%dragging)then
@@ -361,9 +394,12 @@ contains
             if(s%bow%dragging)call move_bow_drag(s,[event%x(),event%y()])
             return
         end if
-        if(s%box_draw%phase>0)then
-            if(s%box_draw%phase/=box_waiting)call move_box_draw(s,[event%x(),event%y()], &
-                iand(event%modifiers(),Qt_ShiftModifier)/=0)
+        if(s%box_draw%phase>0.and..not.s%dragging)then
+            if(s%box_draw%phase/=box_waiting)then
+                call move_box_draw(s,[event%x(),event%y()],iand(event%modifiers(),Qt_ShiftModifier)/=0)
+            else if(.not.s%drawing_pick_face)then
+                call track_drawing_cursor(s,[event%x(),event%y()])
+            end if
             if(s%box_draw%phase==box_height.and..not.s%canvas_review%isNull())then
                 if(s%canvas_review%isEnabled().neqv.(s%box_draw%height>0.0_dp))call sync_canvas_actions(s)
             end if
@@ -460,6 +496,10 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         call clear_viewport_hover(s)
+        if(s%drawing_cursor_valid)then
+            s%drawing_cursor_valid=.false.
+            call s%surface%QWidget%update()
+        end if
     end subroutine surface_leave
 
     subroutine clear_viewport_hover(s)
@@ -525,8 +565,14 @@ contains
         logical :: changed,camera_drag,cycle_pick,accepted_grab
         type(selection_target_t) :: item
         s=>callback_workspace(data)
+
         if(.not.associated(s))return
-        if(s%curve_sketch%active)then
+        if(s%canvas_nurbs%knot_drag.and.event%button()==Qt_LeftButton)then
+            call move_canvas_knot_drag(s,[event%x(),event%y()])
+            if(associated(commit_canvas_knot))call commit_canvas_knot(s)
+            return
+        end if
+        if(s%curve_sketch%active.and..not.s%dragging)then
             if(event%button()==Qt_LeftButton)s%curve_sketch%handle_drag=0
             return
         end if
@@ -538,7 +584,7 @@ contains
             if(s%bow%dragging.and.event%button()==Qt_LeftButton)call finish_bow_drag(s,[event%x(),event%y()])
             return
         end if
-        if(s%box_draw%phase>0)then
+        if(s%box_draw%phase>0.and..not.s%dragging)then
             if(s%box_draw%phase==box_footprint.and.event%button()==Qt_LeftButton)then
                 call finish_box_footprint(s,[event%x(),event%y()],iand(event%modifiers(),Qt_ShiftModifier)/=0)
             end if
@@ -557,6 +603,10 @@ contains
         s%canvas_gesture%pointer_button=Qt_NoButton
         s%canvas_gesture%middle_orbit=.false.
         s%dragging=.false.
+        if(s%box_draw%phase==box_height)then
+            s%box_draw%base_height=s%box_draw%height
+            s%box_draw%reference=[event%x(),event%y()]
+        end if
         if(allocated(s%mesh_plan))call canvas_mesh_feedback(s)
         call s%status%setActivity('')
         if(s%canvas_gesture%area_count>0)then
@@ -825,6 +875,12 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%drawing_pick_face.and.event%key()==Qt_Key_Escape)then
+            s%drawing_pick_face=.false.
+            call sync_canvas_actions(s)
+            call event%accept()
+            return
+        end if
         if(s%presenting)then
             if(event%key()==Qt_Key_Escape.and.s%surface%hasFocus())then
                 if(set_presentation_mode(s,.false.))call event%accept()
@@ -1057,7 +1113,8 @@ contains
         type(studio_t), intent(in) :: s
 
         enabled=s%layers(4).and..not.(s%mesh_only.or.s%mesh_pick).and. &
-            ((s%surface_tool==1.and.s%feature_pick_mode==pick_automatic).or.s%feature_pick_mode==pick_control_points)
+            (s%canvas_only.or.(s%surface_tool==1.and.s%feature_pick_mode==pick_automatic).or. &
+            s%feature_pick_mode==pick_control_points)
     end function picking_controls
 
     logical function picking_shared_controls(s) result(enabled)
@@ -1166,7 +1223,7 @@ contains
             call event%accept()
             return
         end if
-        if(s%control_dragging.or.transform_dragging(s).or.s%face_pull%dragging.or.s%box_draw%phase>0)return
+        if(s%control_dragging.or.transform_dragging(s).or.s%face_pull%dragging.or.s%box_draw%phase>1)return
         if(allocated(s%bow).or.allocated(s%mesh_plan))return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         steps=real(event%angleDeltaY(),dp)/120.0_dp

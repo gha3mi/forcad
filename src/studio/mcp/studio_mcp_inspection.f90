@@ -34,14 +34,15 @@ module studio_mcp_inspection
 contains
 
     subroutine inspect_scene(s,result,offset,limit,scope)
+        use studio_canvas_workplane, only: drawing_frame_current
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(inout) :: result
         integer,intent(in) :: offset,limit
         character(*),intent(in) :: scope
-        type(QJsonObject) :: item
-        type(QJsonArray) :: objects,assemblies,meshes
+        type(QJsonObject) :: item,frame
+        type(QJsonArray) :: objects,assemblies,meshes,axis,origin,basis
         integer,allocatable :: targets(:,:)
-        integer :: i,kind,id,total,count,last
+        integer :: i,j,kind,id,total,count,last
         character(:),allocatable :: diagnostic
 
         total=0
@@ -101,7 +102,29 @@ contains
         call result%insert('offset',offset)
         call result%insert('next_offset',last)
         call result%insert('has_more',last<total)
+
         if(scope=='all'.and..not.s%home_active)then
+            if(drawing_frame_current(s))then
+                frame=QJsonObject()
+                origin=QJsonArray()
+                basis=QJsonArray()
+                do i=1,3
+                    call origin%append(s%drawing_frame%origin(i))
+                    axis=QJsonArray()
+                    do j=1,3
+                        call axis%append(s%drawing_frame%basis(j,i))
+                    end do
+                    call basis%append(axis)
+                    call axis%delete()
+                end do
+                call frame%insert('name',trim(s%drawing_frame%caption))
+                call frame%insert('world_origin',origin)
+                call frame%insert('axes_world_vectors',basis)
+                call result%insert('drawing_plane',frame)
+                call origin%delete()
+                call basis%delete()
+                call frame%delete()
+            end if
             kind=active_rank(s)
             if(kind>0)call describe_probe(s,kind,result)
             call result%insert('undo_available',document_undo_stamp(s%document)>0_int64)

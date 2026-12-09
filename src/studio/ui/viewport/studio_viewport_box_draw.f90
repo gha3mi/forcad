@@ -3,8 +3,10 @@ module studio_viewport_box_draw
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_state, only: studio_t, viewport_box_draw_t, dp,sync_canvas_actions
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
-        viewport_workplane_point, viewport_axis_drag, set_viewport_orientation,workspace_view_bounds
-    use studio_forcad, only: rk, box_shape, studio_native_patch, stage_studio_primitive
+        viewport_axis_drag, set_viewport_orientation,workspace_view_bounds
+    use studio_canvas_workplane, only: refresh_drawing_context,drawing_plane_point,remember_drawing_cursor
+    use studio_workplane_frame, only: frame_world_point,frame_native_transform
+    use studio_forcad, only: rk, box_shape, studio_native_patch, stage_studio_primitive,transform_patch
     use studio_construction_draft, only: construction_draft, prepare_single_draft
     use studio_edit_history, only: document_undo_stamp
     use studio_multipatch, only: multipatch_join
@@ -14,7 +16,7 @@ module studio_viewport_box_draw
 
     public :: box_waiting, box_footprint, box_height, arm_box_draw, cancel_box_draw
     public :: start_box_draw, move_box_draw, finish_box_footprint, prepare_box_draw_draft, paint_box_draw
-    public :: edit_box_dimension,choose_box_dimension
+    public :: edit_box_dimension,choose_box_dimension,place_box_at
 
     integer,parameter :: box_waiting=1, box_footprint=2, box_height=3
     real(dp),parameter :: minimum_pixels=6.0_dp
@@ -29,14 +31,15 @@ contains
         if(s%curve_sketch%active.or.s%presenting)return
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0)return
         if(s%face_pull%group>0.or.s%mesh_only.or.s%mesh_pick.or.allocated(s%bow).or.allocated(s%mesh_plan))return
+        call refresh_drawing_context(s)
         s%box_draw=viewport_box_draw_t()
         s%box_draw%phase=box_waiting
         call sync_canvas_actions(s)
         s%box_draw%document=s%document%document_revision
         s%box_draw%stamp=document_undo_stamp(s%document)
-        call set_viewport_orientation(s,1)
+        if(.not.s%canvas_only)call set_viewport_orientation(s,1)
         call s%surface%setFocus()
-        call s%status%setActivity('Draw box: drag its base on the XY plane. Hold Shift to snap.')
+        call s%status%setActivity('Drag a base on the drawing plane. Hold Shift to snap.')
         call s%surface%update()
         error=''
     end subroutine arm_box_draw
@@ -44,6 +47,8 @@ contains
     subroutine cancel_box_draw(s)
         type(studio_t),intent(inout) :: s
         s%box_draw=viewport_box_draw_t()
+        s%drawing_pick_face=.false.
+        s%drawing_cursor_valid=.false.
         call sync_canvas_actions(s)
         call s%status%setActivity('')
         call s%surface%update()
@@ -68,11 +73,16 @@ contains
         end if
         if(s%box_draw%phase/=box_waiting)return
         if(.not.prepare_camera(s,camera))return
-        call viewport_workplane_point(camera,screen,0.0_dp,s%box_draw%start,valid)
-        if(.not.valid)return
+
+        call drawing_plane_point(s,camera,screen,s%box_draw%start,valid)
+        if(.not.valid)then
+            call s%status%showMessage('The drawing plane is edge-on. Choose Look square or orbit the view.',4500)
+            return
+        end if
         s%box_draw%reference=screen
         s%box_draw%corner=s%box_draw%start
         s%box_draw%phase=box_footprint
+        call sync_canvas_actions(s)
         call s%surface%update()
     end subroutine start_box_draw
 
@@ -93,16 +103,17 @@ contains
         if(present(snap))snapping=snap
         step=model_length(1.0_dp,s%document%model_unit,s%document%display_unit)
         if(s%box_draw%phase==box_footprint)then
-            call viewport_workplane_point(camera,screen,0.0_dp,point,valid)
+            call drawing_plane_point(s,camera,screen,point,valid)
             if(.not.valid)return
             if(snapping)point(:2)=s%box_draw%start(:2)+step*anint((point(:2)-s%box_draw%start(:2))/step)
             s%box_draw%corner=point
+            call remember_drawing_cursor(s,point,.true.)
             call s%status%setActivity(box_dimensions(s)//'  ·  Release to set the base.')
         else
             if(len_trim(s%box_draw%exact(3))==0)then
-                axis=rotate_for_view(camera,z_axis)
+                axis=rotate_for_view(camera,s%drawing_frame%basis(:,3))
                 call viewport_axis_drag(screen-s%box_draw%reference,axis(:2),camera%scale,distance,valid)
-                if(.not.valid)return
+                if(.not.valid)distance=(s%box_draw%reference(2)-screen(2))/camera%scale
                 distance=s%box_draw%base_height+distance
                 if(snapping)distance=step*anint(distance/step)
                 s%box_draw%height=max(0.0_dp,distance)
@@ -128,6 +139,7 @@ contains
             call s%status%setActivity('Drag a box base with positive width and depth.')
         else
             s%box_draw%phase=box_height
+            s%drawing_cursor_valid=.false.
             call sync_canvas_actions(s)
             s%box_draw%base_height=0.5_dp*minval(span)
             s%box_draw%height=s%box_draw%base_height
@@ -136,6 +148,46 @@ contains
         end if
         call s%surface%update()
     end subroutine finish_box_footprint
+
+    subroutine place_box_at(s,local,finished,error)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: local(2)
+        logical,intent(out) :: finished
+        character(:),allocatable,intent(out) :: error
+        type(viewport_camera) :: camera
+        real(dp) :: projected(3),span(2)
+
+        finished=.false.
+        error='Start a box before entering placement coordinates.'
+        if(.not.box_current(s).or..not.prepare_camera(s,camera))return
+        if(s%box_draw%phase==box_height)then
+            error='Enter a positive height along the drawing plane normal.'
+            if(local(1)<=0.0_dp)return
+            s%box_draw%height=local(1)
+            s%box_draw%exact(3)=''
+            finished=.true.
+        else
+            error='Enter a second corner with nonzero width and depth.'
+            projected=project_vertex(camera,frame_world_point(s%drawing_frame,[local,0.0_dp]))
+            if(s%box_draw%phase==box_waiting)then
+                s%box_draw%start=[local,0.0_dp]
+                s%box_draw%corner=s%box_draw%start
+                s%box_draw%phase=box_footprint
+            else
+                span=abs(local-s%box_draw%start(:2))
+                if(any(span<=0.0_dp))return
+                s%box_draw%corner=[local,0.0_dp]
+                s%box_draw%phase=box_height
+                s%box_draw%base_height=0.5_dp*minval(span)
+                s%box_draw%height=s%box_draw%base_height
+            end if
+            s%box_draw%reference=projected(:2)
+            call remember_drawing_cursor(s,[local,0.0_dp],s%box_draw%phase/=box_height)
+        end if
+        call sync_canvas_actions(s)
+        call s%surface%update()
+        error=''
+    end subroutine place_box_at
 
     subroutine choose_box_dimension(s,axis)
         type(studio_t),intent(inout) :: s
@@ -182,7 +234,7 @@ contains
     function box_height_hint(s) result(label)
         type(studio_t),intent(in) :: s
         character(:),allocatable :: label
-        label=box_dimensions(s)//'  ·  X/Y/Z: type size · Shift: snap · Click or Enter: preview'
+        label=box_dimensions(s)//' · X/Y/Z select width/depth/height · Shift snaps · Enter places box'
     end function box_height_hint
 
     subroutine prepare_box_draw_draft(s,draft,error)
@@ -205,8 +257,15 @@ contains
         origin=min(s%box_draw%start,s%box_draw%corner)
         span=[abs(s%box_draw%corner(:2)-s%box_draw%start(:2)),s%box_draw%height]
         if(.not.all(ieee_is_finite([origin,span])).or.any(span<=0.0_dp))return
+
         call stage_studio_primitive(box_shape,real(origin,rk),real(span,rk),candidate,error)
-        if(len(error)==0)call prepare_single_draft(draft,candidate,'Box',0,multipatch_join(),error)
+        if(len(error)>0)return
+        if(.not.transform_patch(candidate%geometry,frame_native_transform(s%drawing_frame)))then
+            error='ForCAD could not place the box in these coordinates.'
+            return
+        end if
+        call prepare_single_draft(draft,candidate,'Box',0,multipatch_join(),error)
+        if(len(error)==0)draft%stamp=document_undo_stamp(s%document)
     end subroutine prepare_box_draw_draft
 
     function box_dimensions(s) result(label)
@@ -249,8 +308,8 @@ contains
         base(:,3)=corner
         base(:,4)=[start(1),corner(2),start(3)]
         do i=1,4
-            point(:,i)=project_vertex(camera,base(:,i))
-            top(:,i)=project_vertex(camera,base(:,i)+s%box_draw%height*z_axis)
+            point(:,i)=project_vertex(camera,frame_world_point(s%drawing_frame,base(:,i)))
+            top(:,i)=project_vertex(camera,frame_world_point(s%drawing_frame,base(:,i)+s%box_draw%height*z_axis))
         end do
         call painter%save()
         call painter%setPen(QPen(QColor('#82e6df'),2.0_dp))

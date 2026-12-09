@@ -42,6 +42,8 @@ module studio_mcp_construction
 contains
 
     subroutine preview_curve_sketch(s,args,result,error)
+        use studio_canvas_workplane, only: drawing_frame_current
+        use studio_workplane_frame, only: frame_world_point
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -50,13 +52,20 @@ contains
         type(construction_draft),allocatable :: draft
         real(dp),allocatable :: points(:,:),first(:),last(:)
         integer :: n,i,j
-        logical :: valid
+        logical :: valid,local
+        character(:),allocatable :: coordinates
 
         error='Finish the active canvas tool or preview before starting a sketch.'
         if(s%presenting.or.s%curve_sketch%active.or.allocated(s%construction).or.s%box_draw%phase>0.or.s%transform_mode>0)return
         if(allocated(s%mesh_plan).or.allocated(s%bow).or.allocated(s%deformation%draft).or.s%face_pull%group>0)return
         error='Supply two to 128 XYZ model-space points and optional XYZ handle positions.'
-        if(.not.only_fields(args,'|points|start_handle|end_handle|'))return
+        if(.not.only_fields(args,'|points|start_handle|end_handle|coordinates|'))return
+        local=.false.
+        if(args%contains('coordinates'))then
+            coordinates=args%stringValue('coordinates')
+            if(coordinates/='world'.and.coordinates/='drawing_plane')return
+            local=coordinates=='drawing_plane'
+        end if
         if(args%valueType('points')/=QJsonValue_Array)return
         if(args%contains('start_handle'))then
             if(.not.real_array_arg(args,'start_handle',first,3))return
@@ -81,6 +90,23 @@ contains
         end if
         call rows%delete()
         if(.not.valid)return
+        if(local)then
+            error='Choose an active drawing plane before using its local coordinates.'
+            if(.not.drawing_frame_current(s))return
+            error='Drawing-plane points and handles must use zero as their third coordinate.'
+            if(any(points(:,3)/=0.0_dp))return
+            if(allocated(first))then
+                if(first(3)/=0.0_dp)return
+                first=frame_world_point(s%drawing_frame,first)
+            end if
+            if(allocated(last))then
+                if(last(3)/=0.0_dp)return
+                last=frame_world_point(s%drawing_frame,last)
+            end if
+            do i=1,n
+                points(i,:)=frame_world_point(s%drawing_frame,points(i,:))
+            end do
+        end if
         call prepare_curve_sketch(s%document,points,draft,error,first,last)
         if(len(error)>0)return
         call display_construction_draft(s,draft)

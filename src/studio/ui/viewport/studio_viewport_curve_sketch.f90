@@ -2,7 +2,9 @@ module studio_viewport_curve_sketch
     use qt, only: QColor,QPainter,QPen
     use forcad, only: nurbs_curve
     use studio_state, only: studio_t,viewport_curve_sketch_t,dp
-    use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex,viewport_workplane_point
+    use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
+    use studio_canvas_workplane, only: refresh_drawing_context,drawing_plane_point,remember_drawing_cursor
+    use studio_workplane_frame, only: frame_world_point
     use studio_viewport_primitives, only: draw_dot
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: build_curve_sketch,prepare_curve_sketch,curve_sketch_max_sites
@@ -10,7 +12,7 @@ module studio_viewport_curve_sketch
     implicit none(type,external)
     private
     public :: arm_curve_sketch,cancel_curve_sketch,add_curve_site,drag_curve_handle,drop_curve_site
-    public :: prepare_canvas_sketch,paint_curve_sketch
+    public :: prepare_canvas_sketch,paint_curve_sketch,append_curve_local_point
 
 contains
 
@@ -22,13 +24,14 @@ contains
         if(s%presenting.or.s%dragging.or.s%control_dragging.or.s%transform_mode>0.or.s%mesh_only.or.s%mesh_pick)return
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%mesh_plan).or.allocated(s%bow))return
         if(s%face_pull%group>0.or.s%box_draw%phase>0.or.s%curve_sketch%active)return
+        call refresh_drawing_context(s)
         s%curve_sketch=viewport_curve_sketch_t()
         s%curve_sketch%active=.true.
         s%curve_sketch%document=s%document%document_revision
         s%curve_sketch%stamp=document_undo_stamp(s%document)
         allocate(s%curve_sketch%sites(3,0))
         call s%surface%setFocus()
-        call s%status%setActivity('Sketch on XY · Click points · Shift-drag an endpoint · Enter to preview · Esc to cancel')
+        call s%status%setActivity('Click points on the drawing plane · Shift-drag an endpoint · Enter to finish · Esc to cancel')
         call s%surface%update()
         error=''
     end subroutine arm_curve_sketch
@@ -42,6 +45,8 @@ contains
     subroutine cancel_curve_sketch(s)
         type(studio_t),intent(inout) :: s
         s%curve_sketch=viewport_curve_sketch_t()
+        s%drawing_pick_face=.false.
+        s%drawing_cursor_valid=.false.
         call s%status%setActivity('')
         call s%surface%update()
     end subroutine cancel_curve_sketch
@@ -73,19 +78,38 @@ contains
             call s%status%showMessage('Sketch is full. Press Enter to preview or Backspace to remove the last point.',4500)
             return
         end if
-        call viewport_workplane_point(camera,screen,0.0_dp,point,valid)
+        call drawing_plane_point(s,camera,screen,point,valid)
+        call remember_drawing_cursor(s,point,valid)
         if(.not.valid)then
-            call s%status%showMessage('The XY plane is edge-on. Use Top view to sketch clearly.',4500)
+            call s%status%showMessage('The drawing plane is edge-on. Choose Look square or orbit the view.',4500)
             return
         end if
         if(n>0)then
             p=project_vertex(camera,s%curve_sketch%sites(:,n))
             if(norm2(p(:2)-screen)<3.0_dp)return
         end if
+
+        call append_curve_local_point(s,point(:2))
+    end subroutine add_curve_site
+
+    subroutine append_curve_local_point(s,coordinates)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: coordinates(2)
+        real(dp) :: point(3)
+        integer :: n
+
+        if(.not.sketch_current(s))return
+        n=size(s%curve_sketch%sites,2)
+        if(n>=curve_sketch_max_sites)return
+        point=frame_world_point(s%drawing_frame,[coordinates,0.0_dp])
+        if(n>0)then
+            if(all(point==s%curve_sketch%sites(:,n)))return
+        end if
         s%curve_sketch%sites=reshape([reshape(s%curve_sketch%sites,[3*n]),point],[3,n+1])
         s%curve_sketch%handle_set(2)=.false.
+        call remember_drawing_cursor(s,[coordinates,0.0_dp],.true.)
         call rebuild_sketch_display(s)
-    end subroutine add_curve_site
+    end subroutine append_curve_local_point
 
     subroutine drag_curve_handle(s,screen)
         type(studio_t),intent(inout) :: s
@@ -102,9 +126,10 @@ contains
         slot=s%curve_sketch%handle_drag
         if(slot==0)return
         if(.not.prepare_camera(s,camera))return
-        call viewport_workplane_point(camera,screen,0.0_dp,point,valid)
+        call drawing_plane_point(s,camera,screen,point,valid)
+        call remember_drawing_cursor(s,point,valid)
         if(.not.valid)return
-        s%curve_sketch%handles(:,slot)=point
+        s%curve_sketch%handles(:,slot)=frame_world_point(s%drawing_frame,point)
         s%curve_sketch%handle_set(slot)=.true.
         call rebuild_sketch_display(s)
     end subroutine drag_curve_handle

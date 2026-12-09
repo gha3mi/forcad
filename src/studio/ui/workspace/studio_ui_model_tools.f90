@@ -5,6 +5,7 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions
     use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
+    use studio_viewport_transform, only: transform_frame_basis,transform_axis_letter
     implicit none(type, external)
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
 contains
@@ -484,6 +485,7 @@ contains
         visible=s%transform_mode>0.and.transform_gizmo_available(s)
         call s%widgets%transform_strip%setVisible(visible)
         call s%widgets%transform_snap_button%setChecked(s%snap_enabled)
+        if(.not.s%transform_frame_button%isNull())call s%transform_frame_button%setChecked(s%transform_uses_drawing)
         do i=1,3
             call s%widgets%ribbon%transform_tools(i)%setChecked(visible.and.s%transform_mode==i)
         end do
@@ -500,7 +502,12 @@ contains
         else
             call s%widgets%transform_caption%setText(trim(transform_captions(s%transform_mode))//' · '//trim(units(s%transform_mode)))
         end if
+        if(s%transform_uses_drawing)then
+            call s%widgets%transform_caption%setText(trim(transform_captions(s%transform_mode))//' · Drawing frame origin')
+        end if
         do i=1,3
+            if(.not.s%transform_axis_label(i)%isNull())call s%transform_axis_label(i)%setText(transform_axis_letter(s,i))
+            call s%widgets%transform_inputs(i)%setAccessibleName('Exact value along '//transform_axis_letter(s,i))
             call s%widgets%transform_inputs(i)%setRange(-huge(1.0_dp),huge(1.0_dp))
             call s%widgets%transform_inputs(i)%setSingleStep(steps(s%transform_mode))
             call s%widgets%transform_inputs(i)%setValue(merge(1.0_dp,0.0_dp,s%transform_mode==3))
@@ -598,6 +605,7 @@ contains
     module procedure on_transform_exit
 
         s%transform_mode=0
+        s%transform_uses_drawing=.false.
         call sync_transform_controls(s)
         call sync_selection_filter(s)
         call s%surface%setFocus()
@@ -607,7 +615,7 @@ contains
     module procedure apply_transform_values
         type(affine_transform_t)::transform
         integer::i
-        real(dp)::values(3)
+        real(dp)::values(3),basis(3,3)
 
         if(s%transform_mode==0.or..not.transform_gizmo_available(s))return
         values=[(s%widgets%transform_inputs(i)%value(),i=1,3)]
@@ -624,6 +632,10 @@ contains
         case default
             return
         end select
+
+        basis=transform_frame_basis(s)
+        transform%offset=matmul(basis,transform%offset)
+        transform%linear=matmul(basis,matmul(transform%linear,transpose(basis)))
         call apply_geometry_transform(s,transform,fit_after=.false.)
     end procedure apply_transform_values
 

@@ -1610,7 +1610,7 @@ contains
         use forcad, only: nurbs_curve,nurbs_surface
         use studio_selection, only: selection_patch,pick_face,pick_edge
         use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate,canvas_reduce, &
-            commit_canvas_parametric,nearest_editable_knot,sample_canvas_section
+            commit_canvas_parametric,nearest_editable_knot,sample_canvas_section,commit_canvas_knot_move
         use studio_construction_transaction, only: prepare_canvas_section,prepare_canvas_revolve,prepare_canvas_boundary, &
             publish_construction_draft
         use studio_construction_draft, only: construction_draft
@@ -1639,6 +1639,14 @@ contains
         if(.not.changed)error stop 'Canvas knot insert did not commit'
         if(.not.nearest_editable_knot(project,target,1,0.46_rk,knot))error stop 'Canvas could not identify the inserted knot'
         if(abs(knot-0.5_rk)>1.0e-8_rk)error stop 'Canvas snapped to the wrong knot'
+        before=document_undo_stamp(project)
+        call commit_canvas_knot_move(project,target,1,knot,0.55_rk,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'The on-shape knot move did not commit'
+        if(.not.nearest_editable_knot(project,target,1,0.55_rk,knot))error stop 'Moved knot disappeared'
+        if(abs(knot-0.55_rk)>1.0e-8_rk)error stop 'The knot did not move to its validated position'
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=before)error stop 'Knot move must be one Undo'
         call commit_canvas_parametric(project,target,1,canvas_remove,0.46_rk,created,assembly,changed,error)
         call check_error()
         if(.not.changed)error stop 'Canvas knot removal did not commit'

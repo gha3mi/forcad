@@ -2,18 +2,21 @@
 module studio_canvas_nurbs
     use qt, only: QColor,QPainter,QPen,Qt_DashLine
     use studio_state, only: studio_t,canvas_nurbs_edit_t,dp,scene_patch_drawn,sync_canvas_actions,callback_workspace
-    use studio_viewport_camera, only: viewport_camera,project_vertex
+    use studio_viewport_camera, only: viewport_camera,project_vertex,prepare_camera,rotate_for_view
     use studio_viewport_primitives, only: draw_dot
     use studio_selection, only: selection_target_t,selection_patch,pick_face,pick_edge
     use studio_edit_history, only: document_undo_stamp
     use studio_construction_draft, only: construction_draft
+    use studio_forcad, only: studio_native_patch
     use studio_construction_transaction, only: prepare_canvas_section
-    use studio_canvas_parametric, only: canvas_native_parameter,nearest_editable_knot,commit_canvas_parametric,sample_canvas_section
+    use studio_canvas_parametric, only: canvas_native_parameter,nearest_editable_knot,commit_canvas_parametric, &
+        sample_canvas_section,canvas_knot_handle,stage_canvas_knot_move,commit_canvas_knot_move
     use studio_presentation_text, only: integer_text,number_text
     implicit none(type,external)
     private
     public :: arm_canvas_nurbs,cancel_canvas_nurbs,update_canvas_nurbs,canvas_nurbs_current
     public :: review_canvas_nurbs_section,apply_canvas_nurbs_edit,rebuild_canvas_section_guide,paint_canvas_section_guide
+    public :: begin_canvas_knot_drag,move_canvas_knot_drag,finish_canvas_knot_drag
 
 contains
 
@@ -91,20 +94,39 @@ contains
             end if
         end if
         call s%canvas_nurbs_readout%setText(caption)
+        s%canvas_nurbs%knot_handle=.false.
         if(allocated(s%canvas_nurbs%section_guide))deallocate(s%canvas_nurbs%section_guide)
         if(.not.s%canvas_nurbs_timer%isNull())call s%canvas_nurbs_timer%start(40)
         call s%surface%QWidget%update()
     end subroutine update_canvas_nurbs
 
+
     subroutine rebuild_canvas_section_guide(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
+        type(studio_native_patch) :: candidate
+        character(:),allocatable :: error
+        real(dp) :: fraction
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(.not.canvas_nurbs_current(s))return
         associate(nurbs=>s%canvas_nurbs)
-            call sample_canvas_section(s%document,nurbs%target,nurbs%axis,real(nurbs%step,dp)/1000.0_dp,nurbs%section_guide)
+
+            if(nurbs%knot_drag)then
+                call stage_canvas_knot_move(s%document,nurbs%target,nurbs%axis,nurbs%knot_neighbors(2), &
+                    nurbs%knot_value,candidate,error)
+                if(len(error)==0)then
+                    fraction=(nurbs%knot_value-nurbs%knot_bounds(1))/(nurbs%knot_bounds(2)-nurbs%knot_bounds(1))
+                    call sample_canvas_section(s%document,nurbs%target,nurbs%axis,fraction,nurbs%section_guide,candidate)
+                end if
+            else
+                fraction=real(nurbs%step,dp)/1000.0_dp
+                call sample_canvas_section(s%document,nurbs%target,nurbs%axis,fraction,nurbs%section_guide)
+                call canvas_knot_handle(s%document,nurbs%target,nurbs%axis,fraction,nurbs%knot_point, &
+                    nurbs%knot_tangent,nurbs%knot_neighbors,nurbs%knot_bounds,nurbs%knot_handle)
+                if(nurbs%knot_handle)nurbs%knot_value=nurbs%knot_neighbors(2)
+            end if
         end associate
         call s%surface%QWidget%update()
     end subroutine rebuild_canvas_section_guide
@@ -113,14 +135,16 @@ contains
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
-        real(dp) :: points(3,17)
+
+        real(dp) :: points(3,17),knot(3)
         integer :: line,i,n
 
         if(.not.canvas_nurbs_current(s))return
-        if(.not.allocated(s%canvas_nurbs%section_guide))return
         call painter%save()
         call painter%setPen(QPen(QColor('#142533'),4.0_dp))
         call painter%setBrush(QColor('#99ddff'))
+
+        if(allocated(s%canvas_nurbs%section_guide))then
         associate(guide=>s%canvas_nurbs%section_guide)
             n=size(guide,2)
             do line=1,size(guide,3)
@@ -136,9 +160,84 @@ contains
                     call painter%drawPolyline(points(1,:n),points(2,:n))
                 end if
             end do
+
+        end associate
+        end if
+        associate(n=>s%canvas_nurbs)
+            if(n%knot_handle)then
+                knot=project_vertex(camera,n%knot_point+(n%knot_value-n%knot_neighbors(2))*n%knot_tangent)
+                call painter%setPen(QPen(QColor('#172630'),1.8_dp))
+                call painter%setBrush(QColor('#f6cb84'))
+                call draw_dot(painter,knot(:2),6.0_dp)
+                call painter%setPen(QPen(QColor('#f7dda8')))
+                call painter%drawText(knot(1)+9.0_dp,knot(2)-8.0_dp,'Knot '//number_text(n%knot_value))
+            end if
         end associate
         call painter%restore()
     end subroutine paint_canvas_section_guide
+
+    subroutine begin_canvas_knot_drag(s,screen)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: screen(2)
+        type(viewport_camera) :: camera
+        real(dp) :: projected(3),tangent(3),scale
+
+        if(.not.canvas_nurbs_current(s).or..not.s%canvas_nurbs%knot_handle)return
+        if(.not.prepare_camera(s,camera))return
+        associate(n=>s%canvas_nurbs)
+            projected=project_vertex(camera,n%knot_point)
+            if(norm2(projected(:2)-screen)>12.0_dp)return
+            tangent=rotate_for_view(camera,n%knot_tangent)
+            scale=norm2(tangent(:2))*camera%scale
+            if(scale>12.0_dp/(n%knot_bounds(2)-n%knot_bounds(1)))then
+                n%knot_axis_screen=tangent(:2)/norm2(tangent(:2))
+                n%knot_parameter_per_pixel=1.0_dp/scale
+            else
+                n%knot_axis_screen=[0.0_dp,-1.0_dp]
+                n%knot_parameter_per_pixel=(n%knot_bounds(2)-n%knot_bounds(1))/150.0_dp
+            end if
+            n%knot_start=screen
+            n%knot_drag=.true.
+            n%knot_value=n%knot_neighbors(2)
+        end associate
+    end subroutine begin_canvas_knot_drag
+
+    subroutine move_canvas_knot_drag(s,screen)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: screen(2)
+        real(dp) :: lower,upper,trial
+
+        if(.not.canvas_nurbs_current(s).or..not.s%canvas_nurbs%knot_drag)return
+        associate(n=>s%canvas_nurbs)
+            lower=nearest(n%knot_neighbors(1),1.0_dp)
+            upper=nearest(n%knot_neighbors(3),-1.0_dp)
+            trial=n%knot_neighbors(2)+n%knot_parameter_per_pixel*dot_product(screen-n%knot_start,n%knot_axis_screen)
+            trial=max(lower,min(upper,trial))
+            if(trial==n%knot_value)return
+            n%knot_value=trial
+        end associate
+        if(.not.s%canvas_nurbs_timer%isNull())call s%canvas_nurbs_timer%start(40)
+        call s%surface%QWidget%update()
+    end subroutine move_canvas_knot_drag
+
+    subroutine finish_canvas_knot_drag(s,changed,error)
+        type(studio_t),intent(inout) :: s
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+
+        changed=.false.
+        error=''
+        if(.not.canvas_nurbs_current(s).or..not.s%canvas_nurbs%knot_drag)return
+        associate(n=>s%canvas_nurbs)
+            n%knot_drag=.false.
+            call commit_canvas_knot_move(s%document,n%target,n%axis,n%knot_neighbors(2),n%knot_value,changed,error)
+        end associate
+        if(changed)then
+            call cancel_canvas_nurbs(s)
+        else
+            call update_canvas_nurbs(s)
+        end if
+    end subroutine finish_canvas_knot_drag
 
     subroutine review_canvas_nurbs_section(s,draft,error)
         type(studio_t),intent(inout) :: s

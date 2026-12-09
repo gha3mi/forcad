@@ -671,8 +671,10 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_preview_curve_sketch = &
         '{"name":"preview_curve_sketch","description":"Preview a smooth NURBS curve through model-space XYZ points. '// &
-        'Optional start and end handles are absolute model-space Bézier control positions. Review the curve on the canvas '// &
+        'Optional handles are absolute positions. For coordinates drawing_plane, use [u,v,0] in model units; '// &
+        'inspect_scene returns the plane origin and axes. Review the curve on the canvas '// &
         'before applying its preview_revision with build_model.","inputSchema":{"type":"object","properties":{'// &
+        '"coordinates":{"enum":["world","drawing_plane"]},'// &
         '"points":{"type":"array","items":'//sketch_xyz//',"minItems":2,"maxItems":128},'// &
         '"start_handle":'//sketch_xyz//',"end_handle":'//sketch_xyz//'},"required":["points"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
