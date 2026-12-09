@@ -81,6 +81,7 @@ module forcad_nurbs_construction
 
     private
     public extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    public interpolate_curve
 
     interface loft_matched
         module procedure loft_matched_curves, loft_matched_surfaces
@@ -133,6 +134,76 @@ module forcad_nurbs_construction
     end interface
 
 contains
+
+    !> Interpolate ordered Cartesian points as an exact polynomial cubic NURBS curve.
+    !! Point rows have parameters (i-1)/(n-1). Adjacent Bézier spans share both
+    !! position and first derivative. Optional endpoint derivatives are with
+    !! respect to the normalized whole-curve parameter; zero is allowed.
+    !! Consecutive points must be distinct, and nonfinite inputs are rejected.
+    pure function interpolate_curve(points,start_derivative,end_derivative) result(curve)
+        real(rk),intent(in) :: points(:,:)
+        real(rk),optional,intent(in) :: start_derivative(:),end_derivative(:)
+        type(nurbs_curve) :: curve
+        real(rk),allocatable :: knots(:),controls(:,:),tangents(:,:)
+        real(rk) :: step
+        integer :: n,dim,i,j,nc
+
+        n=size(points,1)
+        dim=size(points,2)
+        if(n<2.or.dim<1.or.dim>3.or.n>shiftr(huge(n),2))then
+            call construction_error(curve%err,'interpolate_curve','Supply at least two points with one to three coordinates.')
+            return
+        end if
+        if(.not.all(ieee_is_finite(points)))then
+            call construction_error(curve%err,'interpolate_curve','Point coordinates must be finite.')
+            return
+        end if
+        do i=1,n-1
+            if(any(points(i,:)/=points(i+1,:)))cycle
+            call construction_error(curve%err,'interpolate_curve','Consecutive points must be distinct.')
+            return
+        end do
+        if(present(start_derivative))then
+            if(size(start_derivative)/=dim.or..not.all(ieee_is_finite(start_derivative)))then
+                call construction_error(curve%err,'interpolate_curve','Supply one finite starting derivative per coordinate.')
+                return
+            end if
+        end if
+        if(present(end_derivative))then
+            if(size(end_derivative)/=dim.or..not.all(ieee_is_finite(end_derivative)))then
+                call construction_error(curve%err,'interpolate_curve','Supply one finite ending derivative per coordinate.')
+                return
+            end if
+        end if
+        step=1.0_rk/real(n-1,rk)
+        nc=3*n-2
+        allocate(knots(nc+4),controls(nc,dim),tangents(n,dim))
+        ! Store one-span displacements rather than large derivatives in the loop.
+        tangents(1,:)=points(2,:)-points(1,:)
+        tangents(n,:)=points(n,:)-points(n-1,:)
+        if(present(start_derivative))tangents(1,:)=step*start_derivative
+        if(present(end_derivative))tangents(n,:)=step*end_derivative
+        do i=2,n-1
+            tangents(i,:)=0.5_rk*(points(i+1,:)-points(i-1,:))
+        end do
+        knots(:4)=0.0_rk
+        knots(nc+1:)=1.0_rk
+        do i=2,n-1
+            knots(3*i-1:3*i+1)=real(i-1,rk)*step
+        end do
+        do i=1,n-1
+            j=3*i-2
+            controls(j,:)=points(i,:)
+            controls(j+1,:)=points(i,:)+tangents(i,:)/3.0_rk
+            controls(j+2,:)=points(i+1,:)-tangents(i+1,:)/3.0_rk
+        end do
+        controls(nc,:)=points(n,:)
+        if(.not.all(ieee_is_finite(controls)))then
+            call construction_error(curve%err,'interpolate_curve','Point or derivative magnitudes exceed the working precision.')
+            return
+        end if
+        call curve%set(knot=knots,Xc=controls,degree=3)
+    end function interpolate_curve
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi

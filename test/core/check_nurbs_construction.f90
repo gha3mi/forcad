@@ -1,6 +1,7 @@
 module forcad_test_nurbs_construction
 
-    use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner, &
+        interpolate_curve
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -4251,7 +4252,31 @@ contains
         call check_general_construction(ut,ti)
 
         call check_lattice_grab(ut,ti)
+        call check_interpolated_curve(ut,ti)
     end subroutine run_nurbs_construction_tests
+
+    subroutine check_interpolated_curve(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: curve,rejected
+        real(rk),parameter :: sites(3,2)=reshape([0.0_rk,1.0_rk,3.0_rk,0.0_rk,2.0_rk,1.0_rk],[3,2])
+        real(rk),parameter :: start(2)=[3.0_rk,0.0_rk],finish(2)=[0.0_rk,-2.0_rk],tol=512.0_rk*epsilon(1.0_rk)
+        logical :: ready
+
+        curve=interpolate_curve(sites,start_derivative=start,end_derivative=finish)
+        ready=curve%err%ok.and.curve%is_valid()
+        if(ready)then
+            ready=maxval(abs(curve%cmp_Xg([0.0_rk,0.5_rk,1.0_rk])-sites))<tol
+            ready=ready.and.maxval(abs(curve%cmp_Xg(0.0_rk,order=1)-start))<tol
+            ready=ready.and.maxval(abs(curve%cmp_Xg(1.0_rk,order=1)-finish))<tol
+            ready=ready.and.maxval(abs(curve%cmp_Xg(0.5_rk,order=1,side=-1)-curve%cmp_Xg(0.5_rk,order=1,side=1)))<tol
+        end if
+        rejected=interpolate_curve(sites([1,1,2],:))
+        ready=ready.and..not.rejected%err%ok
+        call ut%test(ti)%check(name='Interpolated cubic curve honors sites, endpoint tangents, and smooth internal joins', &
+            res=ready,expected=.true.,group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine check_interpolated_curve
 
     subroutine check_lattice_grab(ut,ti)
         type(unit_tests),intent(inout) :: ut
