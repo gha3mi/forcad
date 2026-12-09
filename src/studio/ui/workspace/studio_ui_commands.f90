@@ -12,6 +12,8 @@ submodule(studio_ui) studio_ui_commands
     use studio_construction_transaction, only: prepare_canvas_profiles
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,presentation_mode_command
     use studio_state, only: set_presentation_mode
+    use studio_commands, only: curve_sketch_command
+    use studio_viewport_curve_sketch, only: arm_curve_sketch,cancel_curve_sketch
     use studio_boundary_dialog, only: edit_boundary_feature
     use studio_boundary_operations, only: boundary_input_rank
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
@@ -559,6 +561,14 @@ contains
         case(primitive_command:primitive_command+size(primitive_names))
             i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s),catalog=s%document%patches)
             if(i>0)call show_created_patch(s,i)
+            return
+        case(curve_sketch_command)
+            if(s%curve_sketch%active)then
+                call cancel_curve_sketch(s)
+            else
+                call arm_curve_sketch(s,text)
+                if(len(text)>0)call s%status%showMessage(text,4500)
+            end if
             return
         case(canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command)
             if(.not.allocated(s%selection%items))then

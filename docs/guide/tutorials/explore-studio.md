@@ -67,6 +67,13 @@ the construction preview opens, and **Discard** closes that preview.
 
 To inspect one physical boundary next, [select a volume face](../how-to/select-objects.html) and [measure it](../how-to/measure-geometry.html). To work from a blank project, [create your first box](../how-to/create-a-box.html).
 
+## Sketch a curve
+
+Choose **Sketch** in **Create**. Click points on the XY plane. Use **Top view**
+if the plane looks edge-on. Shift-drag from the first or last point to set its
+Bezier handle. Press **Backspace** to remove the last point, **Enter** to review
+and **Apply** to create the curve. Press **Esc** to leave the sketch unchanged.
+
 ## Build from canvas picks
 
 Click the first section, then Shift-click the rest in loft order. In **Create →

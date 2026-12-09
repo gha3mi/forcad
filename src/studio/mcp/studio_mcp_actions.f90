@@ -13,7 +13,8 @@ module studio_mcp_actions
     use studio_mcp_controls, only: preview_mcp_controls
     use studio_mcp_inspection, only: inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
-    use studio_mcp_construction, only: preview_model,build_model,construct_existing,build_curved_volume,preview_link_repair
+    use studio_mcp_construction, only: preview_model,build_model,construct_existing,build_curved_volume,preview_link_repair, &
+        preview_curve_sketch
     use studio_mcp_transforms, only: pattern_selected
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
@@ -124,6 +125,8 @@ contains
             if(.not.modal%isNull().or.s%updating.or.s%dragging.or.s%control_dragging.or. &
                 s%deformation%drag.or.transform_dragging(s).or.knot_edit_in_progress(s))then
                 error='ForCAD Studio is handling an active edit or dialog. Finish it before issuing a command.'
+            else if(s%curve_sketch%active.and.tool/='set_camera')then
+                error='Preview or cancel the curve sketch in the viewport before starting another action.'
             else if(allocated(s%deformation%draft).and.tool/='set_camera'.and.tool/='deform_selection')then
                 error='Apply or cancel the lattice edit in the viewport before starting another edit.'
             else if(s%home_active.and.tool/='new_project'.and.tool/='open_project'.and.tool/='save_project'.and. &
@@ -147,6 +150,8 @@ contains
                     call pattern_selected(s,arguments,result,error)
                 case('transform_selection')
                     call transform_selection(s,arguments,result,error)
+                case('preview_curve_sketch')
+                    call preview_curve_sketch(s,arguments,result,error)
                 case('preview_link_repair')
                     call preview_link_repair(s,arguments,result,error)
                 case('preview_model')

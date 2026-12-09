@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_documents
+    use studio_viewport_curve_sketch, only: cancel_curve_sketch
     use studio_viewport_deformation, only: close_deformation_controls
     use qt, only: QShortcut,QTabBar,Qt_ElideMiddle,QTimer,QApplication_activeModalWidget
     use studio_document, only: move_studio_document,set_document_project_directory
@@ -31,7 +32,7 @@ contains
         if(s%project_tabs%changing.or.s%updating.or.s%dragging.or.s%control_dragging)return
         if(viewport_navigation_active(s))return
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%bow).or. &
-            allocated(s%mesh_plan).or.s%box_draw%phase>0.or.s%face_pull%group>0)return
+            allocated(s%mesh_plan).or.s%box_draw%phase>0.or.s%face_pull%group>0.or.s%curve_sketch%active)return
         dialog=QApplication_activeModalWidget()
         if(.not.dialog%isNull())return
         if(.not.allocated(s%project_tabs%items))return
@@ -332,6 +333,7 @@ contains
         type(QTabWidget) :: ribbon
 
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
+        if(s%curve_sketch%active)call cancel_curve_sketch(s)
         associate(tab=>s%project_tabs%items(s%project_tabs%active))
             allocate(tab%document)
             associate(view=>tab%view)

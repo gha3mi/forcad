@@ -95,6 +95,14 @@ module studio_state
         character(20) :: exact(3)=''
     end type viewport_box_draw_t
 
+    type, public :: viewport_curve_sketch_t
+        logical :: active=.false.,handle_set(2)=.false.
+        integer :: handle_drag=0
+        integer(int64) :: document=0,stamp=0
+        real(dp),allocatable :: sites(:,:),spline(:,:)
+        real(dp) :: handles(3,2)=0.0_dp
+    end type viewport_curve_sketch_t
+
     type, public :: viewport_bow_t
         type(bow_edit_t) :: edit
         integer(int64) :: stamp=0_int64,document=0_int64
@@ -203,6 +211,7 @@ module studio_state
         type(viewport_transform_t) :: transform_drag
         type(viewport_face_pull_t) :: face_pull
         type(viewport_box_draw_t) :: box_draw
+        type(viewport_curve_sketch_t) :: curve_sketch
         type(viewport_bow_t),allocatable :: bow
         type(canvas_mesh_plan_t),allocatable :: mesh_plan
         type(canvas_gesture_t) :: canvas_gesture
@@ -428,6 +437,7 @@ contains
         s%transform_drag=viewport_transform_t()
         s%face_pull=viewport_face_pull_t()
         s%box_draw=viewport_box_draw_t()
+        s%curve_sketch=viewport_curve_sketch_t()
         if(allocated(s%bow))deallocate(s%bow)
         if(allocated(s%mesh_plan))deallocate(s%mesh_plan)
         if(allocated(s%knot_cache_plan))deallocate(s%knot_cache_plan)
@@ -478,6 +488,7 @@ contains
         if(enabled.eqv.s%presenting)return
         if(enabled)then
             if(s%dragging.or.s%control_dragging.or.s%face_pull%dragging.or.s%box_draw%phase>0.or.s%transform_mode>0)return
+            if(s%curve_sketch%active)return
             if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%mesh_plan).or.allocated(s%bow))return
         end if
         s%presenting=enabled

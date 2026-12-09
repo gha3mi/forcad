@@ -24,7 +24,8 @@ module studio_mcp_construction
     use studio_forcad, only: native_patch_kind,primitive_actions
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
-    use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft
+    use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft, &
+        prepare_curve_sketch,curve_sketch_max_sites
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created,on_assistant_geometry_changed
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -34,9 +35,55 @@ module studio_mcp_construction
     private
 
     public :: apply_preview_click,apply_linked_preview_click,discard_preview_click,display_construction_draft
-    public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair
+    public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair,preview_curve_sketch
 
 contains
+
+    subroutine preview_curve_sketch(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(QJsonArray) :: rows,row
+        type(construction_draft),allocatable :: draft
+        real(dp),allocatable :: points(:,:),first(:),last(:)
+        integer :: n,i,j
+        logical :: valid
+
+        error='Finish the active canvas tool or preview before starting a sketch.'
+        if(s%presenting.or.s%curve_sketch%active.or.allocated(s%construction).or.s%box_draw%phase>0.or.s%transform_mode>0)return
+        if(allocated(s%mesh_plan).or.allocated(s%bow).or.allocated(s%deformation%draft).or.s%face_pull%group>0)return
+        error='Supply two to 128 XYZ model-space points and optional XYZ handle positions.'
+        if(.not.only_fields(args,'|points|start_handle|end_handle|'))return
+        if(args%valueType('points')/=QJsonValue_Array)return
+        if(args%contains('start_handle'))then
+            if(.not.real_array_arg(args,'start_handle',first,3))return
+        end if
+        if(args%contains('end_handle'))then
+            if(.not.real_array_arg(args,'end_handle',last,3))return
+        end if
+        rows=args%arrayValue('points')
+        n=rows%size()
+        valid=n>=2.and.n<=curve_sketch_max_sites
+        if(valid)then
+            allocate(points(n,3))
+            do i=1,n
+                valid=rows%typeAt(i-1)==QJsonValue_Array
+                if(.not.valid)exit
+                row=rows%arrayAt(i-1)
+                valid=row%size()==3.and.all([(row%typeAt(j)==QJsonValue_Double,j=0,2)])
+                if(valid)points(i,:)=row%toDoubles()
+                call row%delete()
+                if(.not.valid)exit
+            end do
+        end if
+        call rows%delete()
+        if(.not.valid)return
+        call prepare_curve_sketch(s%document,points,draft,error,first,last)
+        if(len(error)>0)return
+        call display_construction_draft(s,draft)
+        call describe_draft(s%construction,0,default_scene_page,result)
+    end subroutine preview_curve_sketch
 
     subroutine preview_link_repair(s,args,result,error)
         type(studio_t),intent(inout),target :: s

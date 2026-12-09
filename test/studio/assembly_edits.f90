@@ -75,6 +75,7 @@ program assembly_edits
     call check_linked_extrusion_fixed_direction()
     call check_linked_loft_source()
     call check_canvas_profile_construction()
+    call check_curve_sketch_preview_parity()
     call check_linked_sections()
     call check_stale_upstream_loft()
     call check_linked_assembly_publication()
@@ -1346,6 +1347,60 @@ contains
         if(index(error,'circular link')==0.or.allocated(candidate%geometry))error stop 'Circular repair was previewed'
         if(document_undo_stamp(loaded)/=checkpoint)error stop 'Rejected repair changed undo history'
     end subroutine check_linked_sections
+
+    subroutine check_curve_sketch_preview_parity()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_curve
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_state, only: studio_t
+        use studio_construction_transaction, only: prepare_curve_sketch,publish_construction_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_mcp_construction, only: preview_curve_sketch
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_t),target :: workspace
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: request,review
+        type(construction_draft),allocatable :: draft
+        type(document_undo_result_t) :: restored
+        integer(int64) :: before
+        integer :: group,kind,id
+        real(rk),parameter :: sites(3,3)=reshape([0.0_rk,1.0_rk,8.0_rk,0.0_rk,1.0_rk,2.0_rk,0.0_rk,0.0_rk,0.0_rk],[3,3])
+        real(rk),allocatable :: expected(:,:),actual(:,:)
+
+        call reset_project_document(workspace%document,.false.)
+        before=document_undo_stamp(workspace%document)
+        call prepare_curve_sketch(workspace%document,sites,draft,error,start_handle=[0.6_rk,0.0_rk,0.0_rk])
+        call check_error()
+        if(.not.allocated(draft))error stop 'Canvas sketch did not produce a draft'
+        select type(curve=>draft%patches(1)%geometry)
+        type is(nurbs_curve)
+            expected=curve%cmp_Xg([0.0_rk,0.25_rk,0.5_rk,0.75_rk,1.0_rk])
+        class default
+            error stop 'Canvas sketch did not produce a NURBS curve'
+        end select
+        json=QJsonDocument_fromJson('{"points":[[0,0,0],[1,1,0],[8,2,0]],"start_handle":[0.6,0,0]}')
+        request=json%object()
+        review=QJsonObject()
+        call preview_curve_sketch(workspace,request,review,error)
+        call check_error()
+        if(.not.review%boolValue('can_apply'))error stop 'Assistant sketch did not produce a reviewable draft'
+        if(document_undo_stamp(workspace%document)/=before)error stop 'Curve preview edited the project'
+        select type(curve=>workspace%construction%patches(1)%geometry)
+        type is(nurbs_curve)
+            actual=curve%cmp_Xg([0.0_rk,0.25_rk,0.5_rk,0.75_rk,1.0_rk])
+            if(any(abs(actual-expected)>512.0_rk*epsilon(1.0_rk)))error stop 'Sketch previews disagree'
+        class default
+            error stop 'Assistant sketch did not produce the same NURBS type'
+        end select
+        call publish_construction_draft(workspace%document,workspace%construction,group,kind,id,error)
+        call check_error()
+        if(group/=0.or.kind/=1.or.id<=0)error stop 'Sketch did not create one curve'
+        call undo_document_edit(workspace%document,restored)
+        if(.not.restored%changed.or.document_undo_stamp(workspace%document)/=before)error stop 'Sketch took more than one Undo'
+        call request%delete()
+        call review%delete()
+        call json%delete()
+    end subroutine check_curve_sketch_preview_parity
 
     subroutine check_presentation_preserves_workspace()
         use studio_state, only: studio_t,set_presentation_mode

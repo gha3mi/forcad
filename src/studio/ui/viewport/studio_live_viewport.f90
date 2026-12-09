@@ -8,6 +8,7 @@ module studio_live_viewport
     use studio_construction_draft, only: draft_outline
     use studio_viewport_face_pull, only: paint_face_pull
     use studio_viewport_box_draw, only: paint_box_draw
+    use studio_viewport_curve_sketch, only: paint_curve_sketch
     use studio_viewport_bow, only: paint_bow
     use studio_viewport_mesh_sizing, only: paint_canvas_mesh
     use studio_edit_history, only: document_undo_stamp
@@ -274,6 +275,7 @@ contains
             call paint_triad(painter,camera,bounds)
             call paint_face_pull(painter,s,camera)
             call paint_box_draw(painter,s,camera)
+            if(s%curve_sketch%active)call paint_curve_sketch(painter,s,camera)
             call paint_bow(painter,s,camera)
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
         else

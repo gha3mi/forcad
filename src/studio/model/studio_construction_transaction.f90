@@ -14,7 +14,7 @@ module studio_construction_transaction
     use studio_linked_construction, only: linked_recipe_status,linked_current
     implicit none(type, external)
     private
-    public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch
+    public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
     integer,parameter,public :: curve_sketch_max_sites=128
     public :: document_link_repair,stage_document_link_repair,apply_document_link_repair
 
@@ -26,9 +26,24 @@ contains
         type(construction_draft),allocatable,intent(out) :: draft
         character(:),allocatable,intent(out) :: error
         real(rk),optional,intent(in) :: start_handle(3),end_handle(3)
-        real(rk),allocatable :: parameters(:),first(:),last(:)
         type(nurbs_curve) :: curve
         type(studio_native_patch) :: candidate
+
+        call build_curve_sketch(points,curve,error,start_handle,end_handle)
+        if(len(error)>0)return
+        allocate(candidate%geometry,source=curve)
+        call prepare_single_draft(draft,candidate,'Sketched curve',0,multipatch_join(),error)
+        if(len(error)>0)return
+        draft%stamp=document_undo_stamp(document)
+        draft%summary='Sketch · '//integer_text(size(points,1))//' points · smooth cubic NURBS'
+    end subroutine prepare_curve_sketch
+
+    subroutine build_curve_sketch(points,curve,error,start_handle,end_handle)
+        real(rk),intent(in) :: points(:,:)
+        type(nurbs_curve),intent(out) :: curve
+        character(:),allocatable,intent(out) :: error
+        real(rk),optional,intent(in) :: start_handle(3),end_handle(3)
+        real(rk),allocatable :: parameters(:),first(:),last(:)
         integer :: n
 
         n=size(points,1)
@@ -41,12 +56,8 @@ contains
         curve=interpolate_curve(points,first,last,centripetal=.true.)
         error='ForCAD could not construct this curve. Try points or handles that are closer together.'
         if(.not.curve%err%ok.or..not.curve%is_valid())return
-        allocate(candidate%geometry,source=curve)
-        call prepare_single_draft(draft,candidate,'Sketched curve',0,multipatch_join(),error)
-        if(len(error)>0)return
-        draft%stamp=document_undo_stamp(document)
-        draft%summary='Sketch · '//integer_text(n)//' points · smooth cubic NURBS'
-    end subroutine prepare_curve_sketch
+        error=''
+    end subroutine build_curve_sketch
 
     subroutine prepare_canvas_profiles(document,targets,sweep,flip_last,draft,error)
         type(studio_document_t),intent(inout) :: document

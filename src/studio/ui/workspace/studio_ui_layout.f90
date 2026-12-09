@@ -2,11 +2,12 @@ submodule(studio_ui) studio_ui_layout
     use studio_mcp_construction, only: apply_preview_click,apply_linked_preview_click,discard_preview_click, &
         display_construction_draft
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
-        register_canvas_mesh_handler
+        register_canvas_mesh_handler, register_curve_sketch_handler
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,review_canvas_mesh_plan
     use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,canvas_mesh_feedback
     use studio_viewport_bow, only: commit_bow
     use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw
+    use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch
     use studio_state, only: viewport_face_pull_t
     use studio_commands, only: presentation_mode_command
     use studio_construction_draft, only: construction_draft
@@ -81,6 +82,20 @@ contains
         call cancel_box_draw(s)
         call display_construction_draft(s,draft)
     end subroutine on_box_drawn
+
+    subroutine on_curve_sketched(s)
+        type(studio_t),intent(inout),target :: s
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: error
+
+        call prepare_canvas_sketch(s,draft,error)
+        if(len(error)>0)then
+            call s%status%showMessage(error,5000)
+            return
+        end if
+        call cancel_curve_sketch(s)
+        call display_construction_draft(s,draft)
+    end subroutine on_curve_sketched
 
     subroutine on_bow_applied(s)
         type(studio_t), intent(inout), target :: s
@@ -318,6 +333,7 @@ contains
         call connect_viewport_knot_cache(s)
         call register_face_pull_handler(on_face_pull_released)
         call register_box_draw_handler(on_box_drawn)
+        call register_curve_sketch_handler(on_curve_sketched)
         call register_bow_handler(on_bow_applied)
         call register_canvas_mesh_handler(on_canvas_mesh_confirmed)
         delete_selection=QShortcut('Del',s%surface)

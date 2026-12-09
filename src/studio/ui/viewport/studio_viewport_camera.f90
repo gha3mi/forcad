@@ -122,7 +122,7 @@ contains
                 if(allocated(s%construction))then
                     lower=s%construction%lower
                     upper=s%construction%upper
-                else if(s%box_draw%phase>0)then
+                else if(s%box_draw%phase>0.or.s%curve_sketch%active)then
                     plane_scale=model_length(1.0_dp,s%document%model_unit,s%document%display_unit)
                     lower=plane_scale*[-5.0_dp,-5.0_dp,0.0_dp]
                     upper=plane_scale*[5.0_dp,5.0_dp,5.0_dp]

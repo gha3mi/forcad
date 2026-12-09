@@ -20,6 +20,7 @@ module studio_canvas_input
     use studio_viewport_latency, only: begin_latency_input,end_latency_input,latency_drag
     use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull, &
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
+    use studio_viewport_curve_sketch, only: cancel_curve_sketch,add_curve_site,drag_curve_handle,drop_curve_site
     use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
         start_box_draw, move_box_draw, finish_box_footprint,choose_box_dimension,edit_box_dimension
     use studio_viewport_bow, only: cancel_bow,begin_bow_drag,move_bow_drag,finish_bow_drag,nudge_bow
@@ -108,7 +109,8 @@ module studio_canvas_input
 
     procedure(face_pull_handler), pointer :: stage_face_pull=>null()
     procedure(box_draw_handler), pointer :: stage_box_draw=>null(), apply_bow_handler=>null()
-    procedure(box_draw_handler), pointer :: confirm_mesh_plan=>null()
+    procedure(box_draw_handler), pointer :: confirm_mesh_plan=>null(),stage_curve_sketch=>null()
+    public :: register_curve_sketch_handler
     procedure(control_move_handler), pointer :: commit_control_move=>null()
     procedure(control_selection_handler), pointer :: notify_control_selection=>null(), open_selected_control=>null()
     procedure(selection_handler), pointer :: notify_selection=>null()
@@ -124,6 +126,11 @@ contains
         nullify(stage_face_pull)
         if(present(handler))stage_face_pull=>handler
     end subroutine register_face_pull_handler
+
+    subroutine register_curve_sketch_handler(handler)
+        procedure(box_draw_handler) :: handler
+        stage_curve_sketch=>handler
+    end subroutine register_curve_sketch_handler
 
     subroutine register_box_draw_handler(handler)
         procedure(box_draw_handler),optional :: handler
@@ -213,6 +220,14 @@ contains
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         if(s%presenting.and.event%button()==Qt_LeftButton)return
         call clear_viewport_hover(s)
+        if(s%curve_sketch%active)then
+            if(event%button()==Qt_LeftButton)then
+                call s%surface%setFocus()
+                call add_curve_site(s,[event%x(),event%y()],iand(event%modifiers(),Qt_ShiftModifier)/=0)
+            end if
+            call event%accept()
+            return
+        end if
         if(allocated(s%mesh_plan))then
             if(event%button()==Qt_LeftButton)then
                 call press_canvas_mesh(s,event%x(),event%y(),hit)
@@ -283,6 +298,10 @@ contains
         real(dp) :: dx,dy
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%curve_sketch%active)then
+            if(s%curve_sketch%handle_drag>0)call drag_curve_handle(s,[event%x(),event%y()])
+            return
+        end if
         if(allocated(s%mesh_plan))then
             call move_canvas_mesh(s,event%x())
             return
@@ -409,7 +428,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%presenting.or.s%dragging.or.viewport_zoom_active(s))return
+        if(s%presenting.or.s%dragging.or.s%curve_sketch%active.or.viewport_zoom_active(s))return
         associate(position=>s%canvas_gesture%hover_position)
             call update_viewport_hover(s,position(1),position(2))
         end associate
@@ -453,6 +472,10 @@ contains
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%curve_sketch%active)then
+            if(event%button()==Qt_LeftButton)s%curve_sketch%handle_drag=0
+            return
+        end if
         if(allocated(s%mesh_plan))then
             if(event%button()==Qt_LeftButton)call finish_canvas_mesh(s,event%x())
             return
@@ -582,7 +605,7 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%presenting)return
+        if(s%presenting.or.s%curve_sketch%active)return
         if(allocated(s%deformation%draft).or.s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan))return
         if(event%button()==Qt_RightButton)return
         if(shifted_middle_button(event))then
@@ -745,6 +768,20 @@ contains
                 call nudge_bow(s,-1)
             case(Qt_Key_Return,Qt_Key_Enter)
                 if(associated(apply_bow_handler))call apply_bow_handler(s)
+            case default
+                return
+            end select
+            call event%accept()
+            return
+        end if
+        if(s%curve_sketch%active.and.s%surface%hasFocus())then
+            select case(event%key())
+            case(Qt_Key_Escape)
+                call cancel_curve_sketch(s)
+            case(Qt_Key_Backspace)
+                call drop_curve_site(s)
+            case(Qt_Key_Return,Qt_Key_Enter)
+                if(associated(stage_curve_sketch))call stage_curve_sketch(s)
             case default
                 return
             end select

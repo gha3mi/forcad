@@ -619,6 +619,16 @@ module studio_mcp_schema
         '{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],'// &
         '"additionalProperties":false}'
+    character(*), parameter :: sketch_xyz = &
+        '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*), parameter :: tool_preview_curve_sketch = &
+        '{"name":"preview_curve_sketch","description":"Preview a smooth NURBS curve through model-space XYZ points. '// &
+        'Optional start and end handles are absolute model-space Bézier control positions. Review the curve on the canvas '// &
+        'before applying its preview_revision with build_model.","inputSchema":{"type":"object","properties":{'// &
+        '"points":{"type":"array","items":'//sketch_xyz//',"minItems":2,"maxItems":128},'// &
+        '"start_handle":'//sketch_xyz//',"end_handle":'//sketch_xyz//'},"required":["points"],"additionalProperties":false},'// &
+        '"annotations":{"openWorldHint":false}}'
+
     character(*), parameter :: tool_preview_link_repair = &
         '{"name":"preview_link_repair","description":"Preview explicit replacement of missing linked source profiles. '// &
         'Use inspect_patch for the result revision and missing slots. Provide one whole replacement per slot, in matching '// &
@@ -822,6 +832,7 @@ contains
         call add_tool(tool_transform_selection)
         call add_tool(tool_construct)
         call add_tool(tool_preview_link_repair)
+        call add_tool(tool_preview_curve_sketch)
         call add_tool(tool_delete)
         call add_tool(tool_set_material)
         call add_tool(tool_set_visibility)

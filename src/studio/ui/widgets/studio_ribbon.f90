@@ -35,7 +35,7 @@ module studio_ribbon
         new_multipatch_command,edit_multipatch_command,validate_multipatch_command,remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
         extrude_command,revolve_command,sweep_command,loft_command,primitive_command,add_patch_command, &
-        canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command, &
+        canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,curve_sketch_command, &
         clear_selection_command,box_selection_command,lasso_selection_command,pick_multipatch_command,pick_controls_command, &
         project_duplicate_command,project_rename_command,project_remove_command, &
         back_view_command,left_view_command,right_view_command,bottom_view_command,about_command,interaction_guide_command,model_ribbon_tab, &
@@ -202,6 +202,8 @@ contains
             call primitive_tile(row,group,line_shape,'Line','studioCreateLineButton')
             call primitive_tile(row,group,circle_shape,'Circle','studioCreateCircleButton')
             call primitive_tile(row,group,arc_shape,'Arc','studioCreateArcButton')
+            call ribbon_command(row,group,'Sketch through points on the canvas','',curve_sketch_command,79, &
+                'Sketch','studioSketchCurve')
             call ribbon_group(groups,'Surfaces',group,row)
             call primitive_tile(row,group,rectangle_shape,'Rectangle','studioCreateRectangleButton')
             call primitive_tile(row,group,cylinder_shape,'Cylinder','studioCreateCylinderButton')
