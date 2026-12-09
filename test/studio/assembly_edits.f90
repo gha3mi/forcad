@@ -1665,6 +1665,13 @@ contains
         call prepare_canvas_boundary(project,selection_target_t(selection_patch,id,1,item=2,feature=pick_vertex),draft,error)
         call check_error()
         if(.not.allocated(draft))error stop 'The exact picked endpoint did not extract as a point'
+        target=selection_target_t(selection_patch,id,1,item=2,feature=pick_vertex)
+        call prepare_canvas_extrude(project,target,[0.25_rk,0.1_rk,2.0_rk],draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'A selected vertex could not extrude directly'
+        call publish_construction_draft(project,draft,group,kind,created,error)
+        call check_error()
+        if(kind/=1)error stop 'Extruding a vertex must produce a curve, not a collapsed surface'
     end subroutine check_canvas_profile_tools
 
     subroutine check_canvas_nurbs_operations()

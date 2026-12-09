@@ -11,6 +11,7 @@ module studio_linked_construction
         linked_current,linked_changed,linked_missing,linked_replaced,patch_link_health,patch_link_health_cache, &
         joined_face_operation,matched_loft_operation,stage_linked_geometry
     use studio_selection, only: selection_target_t,selection_patch
+    use studio_construction, only: construction_is_point
     implicit none(type,external)
     private
     public :: linked_recipe_t,capture_linked_recipe,linked_recipe_status,stage_linked_result,publish_linked_result
@@ -96,6 +97,12 @@ contains
             rank=targets(i)%rank
             if(rank/=linked_source_rank(operation,result_rank,i))return
             if(any(targets(:i-1)%id==targets(i)%id.and.targets(:i-1)%rank==rank))return
+            if(any(operation==[extrude_operation,loft_operation,matched_loft_operation,sweep_operation,revolve_operation]))then
+                if(construction_is_point(targets(i),catalog))then
+                    error='Linking point constructions is not supported. Create an independent result from the point.'
+                    return
+                end if
+            end if
             sources(i)%target=targets(i)
             sources(i)%lineage=single_patch_lineage(catalog,rank,targets(i)%id)
             if(sources(i)%lineage<=0_int64)return

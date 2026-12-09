@@ -95,21 +95,21 @@ module forcad_nurbs_construction
 
     !> Construct a degree-one extrusion of a curve or surface.
     !!
-    !! Curve input returns a surface; surface input returns a volume. The source
+    !! Point input returns a line, curve input a surface, and surface input a volume. The source
     !! directions are copied exactly and the new direction has knot vector
     !! `[0,0,1,1]`, degree one, and no parameter wrapping.
     interface extrude
-        module procedure extrude_curve
+        module procedure extrude_point, extrude_curve
         module procedure extrude_surface
     end interface
 
     !> Construct an exact rational revolution of a curve or surface.
     !!
-    !! Curve input returns a surface and surface input returns a volume. The
+    !! Point input returns a circular curve, curve input a surface, and surface input a volume. The
     !! output adds a quadratic rational direction whose control count and knot
     !! multiplicities depend only on the number of at-most-quarter-circle arcs.
     interface revolve
-        module procedure revolve_curve
+        module procedure revolve_point, revolve_curve
         module procedure revolve_surface
     end interface
 
@@ -119,21 +119,160 @@ module forcad_nurbs_construction
     !! is the spine curve. Source knot vectors, degrees, and wrapping policies
     !! are retained in their corresponding output directions.
     interface sweep
-        module procedure sweep_curve
+        module procedure sweep_point, sweep_curve
         module procedure sweep_surface
     end interface
 
     !> Interpolate compatible curve or surface sections in homogeneous space.
     !!
-    !! Curve sections return a surface and surface sections return a volume.
+    !! Point sections return a curve, curve sections a surface, and surface sections a volume.
     !! The output interpolation direction uses an averaged clamped knot vector;
     !! its degree defaults to `min(3,size(sections)-1)`.
     interface loft
-        module procedure loft_curves
+        module procedure loft_points, loft_curves
         module procedure loft_surfaces
     end interface
 
 contains
+
+    !> Exact segment from a Cartesian point and a displacement.
+    pure function extrude_point(point,vector) result(curve)
+        real(rk),intent(in) :: point(:),vector(:)
+        type(nurbs_curve) :: curve
+        real(rk) :: controls(2,size(vector))
+
+        if(size(point)<1.or.size(point)>size(vector).or.size(vector)>3.or. &
+            .not.all(ieee_is_finite(point)).or..not.all(ieee_is_finite(vector)).or.all(vector==0.0_rk))then
+            call construction_error(curve%err,'extrude_point','Supply a finite point and a compatible nonzero displacement.')
+            return
+        end if
+        controls(1,:)=0.0_rk
+        controls(1,:size(point))=point
+        controls(2,:)=controls(1,:)+vector
+        if(any(.not.ieee_is_finite(controls)).or.all(controls(2,:)==controls(1,:)))then
+            call construction_error(curve%err,'extrude_point','The displaced endpoint is not a distinct finite point.')
+            return
+        end if
+        call curve%set(knot=linear_knot,Xc=controls,degree=1)
+    end function extrude_point
+
+    !> Exact rational arc traced by revolving one Cartesian point.
+    pure function revolve_point(point,axis_point,axis_direction,angle) result(curve)
+        real(rk),intent(in),contiguous :: point(:),axis_point(:),axis_direction(:)
+        real(rk),intent(in) :: angle
+        type(nurbs_curve) :: curve
+        real(rk) :: sample(1,size(point))
+        real(rk),allocatable :: controls(:,:),weights(:),knots(:)
+
+        sample(1,:)=point
+        if(.not.all(ieee_is_finite(point)).or..not.valid_revolution(sample,axis_point,axis_direction,angle))then
+            call construction_error(curve%err,'revolve_point','Supply a finite point, axis and nonzero signed angle.')
+            return
+        end if
+        if(abs(angle)>=0.5_rk*acos(-1.0_rk)*real((huge(1)-1)/2,rk))then
+            call construction_error(curve%err,'revolve_point','The requested arc layer count does not fit the index type.')
+            return
+        end if
+        call revolution_control_net(sample,[1.0_rk],axis_point,axis_direction,angle,controls,weights,knots)
+        if(.not.allocated(controls).or..not.allocated(weights).or..not.allocated(knots))then
+            call construction_error(curve%err,'revolve_point','ForCAD could not construct the circular trace.')
+            return
+        end if
+        call curve%set(knot=knots,Xc=controls,Wc=weights,degree=2)
+    end function revolve_point
+
+    !> Translate the exact spine so its chosen attachment maps to the point.
+    pure function sweep_point(point,spine,origin) result(curve)
+        real(rk),intent(in) :: point(:)
+        type(nurbs_curve),intent(in) :: spine
+        real(rk),optional,intent(in) :: origin(:)
+        type(nurbs_curve) :: curve
+        real(rk),allocatable :: controls(:,:),positions(:,:),start(:),knots(:),weights(:)
+        real(rk) :: offset(3)
+        integer :: dim,i,section_degree
+
+        if(size(point)<1.or.size(point)>3.or..not.all(ieee_is_finite(point)).or..not.spine%is_valid())then
+            call construction_error(curve%err,'sweep_point','Supply a finite point and a valid spine.')
+            return
+        end if
+        controls=spine%get_Xc()
+        dim=max(size(point),size(controls,2))
+        if(dim>3)then
+            call construction_error(curve%err,'sweep_point','Point traces support up to three coordinates.')
+            return
+        end if
+        knots=spine%get_knot()
+        weights=spine%get_Wc()
+        section_degree=spine%get_degree()
+        offset=0.0_rk
+        offset(:size(point))=point
+        if(present(origin))then
+            if(size(origin)/=dim.or..not.all(ieee_is_finite(origin)))then
+                call construction_error(curve%err,'sweep_point','The attachment needs one finite value per coordinate.')
+                return
+            end if
+            offset(:dim)=offset(:dim)-origin
+        else
+            start=spine%cmp_Xg(knots(section_degree+1))
+            if(size(start)/=size(controls,2).or..not.all(ieee_is_finite(start)))then
+                call construction_error(curve%err,'sweep_point','Cannot evaluate the start of the spine.')
+                return
+            end if
+            offset(:size(start))=offset(:size(start))-start
+        end if
+        allocate(positions(size(controls,1),dim))
+        do i=1,dim
+            positions(:,i)=offset(i)
+            if(i<=size(controls,2))positions(:,i)=positions(:,i)+controls(:,i)
+        end do
+        if(size(weights)>0)then
+            call curve%set(knot=knots,Xc=positions,Wc=weights,degree=section_degree,wrap_parameters=spine%get_parameter_wrapping())
+        else
+            call curve%set(knot=knots,Xc=positions,degree=section_degree,wrap_parameters=spine%get_parameter_wrapping())
+        end if
+    end function sweep_point
+
+    !> Interpolate ordered points with the same solver used for section lofts.
+    pure function loft_points(points,parameters,degree) result(curve)
+        real(rk),intent(in),contiguous :: points(:,:)
+        real(rk),optional,intent(in) :: parameters(:)
+        integer,optional,intent(in) :: degree
+        type(nurbs_curve) :: curve
+        real(rk),allocatable :: sites(:),knots(:),controls(:,:)
+        integer :: n,i,order
+        logical :: ready
+
+        n=size(points,1)
+        if(n<2.or.size(points,2)<1.or.size(points,2)>3.or..not.all(ieee_is_finite(points)))then
+            call construction_error(curve%err,'loft_points','Supply at least two finite points in one to three dimensions.')
+            return
+        end if
+        order=min(3,n-1)
+        if(present(degree))order=degree
+        if(order<1.or.order>=n)then
+            call construction_error(curve%err,'loft_points','Degree must be between one and the point count minus one.')
+            return
+        end if
+        if(present(parameters))then
+            if(size(parameters)/=n.or..not.all(ieee_is_finite(parameters)))then
+                call construction_error(curve%err,'loft_points','Supply one finite parameter per point.')
+                return
+            end if
+            sites=parameters
+        else
+            sites=[(real(i-1,rk)/real(n-1,rk),i=1,n)]
+        end if
+        if(any(sites(2:)<=sites(:n-1)))then
+            call construction_error(curve%err,'loft_points','Point parameters must be strictly increasing.')
+            return
+        end if
+        call interpolate_loft(sites,order,points,knots,controls,ready)
+        if(.not.ready)then
+            call construction_error(curve%err,'loft_points','The point interpolation could not be solved accurately.')
+            return
+        end if
+        call curve%set(knot=knots,Xc=controls,degree=order)
+    end function loft_points
 
     !> Interpolate ordered Cartesian points as an exact polynomial cubic NURBS curve.
     !! By default point i has parameter (i-1)/(n-1). Set centripetal for spacing

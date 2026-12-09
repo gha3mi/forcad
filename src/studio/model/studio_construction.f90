@@ -2,7 +2,7 @@
 module studio_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk, studio_native_patch, construction_names, construction_actions, stage_studio_construction, &
-        extrude_operation, loft_operation, stage_studio_primitive
+        extrude_operation, loft_operation, stage_studio_primitive,point_shape
     use forcad, only: nurbs_curve,nurbs_surface,nurbs_volume
     use studio_selection, only: selection_target_t, selection_patch, pick_edge,pick_face,pick_vertex,patch_edge_boundaries
     use studio_forcad_parameter_parts, only: extract_native_boundaries
@@ -12,7 +12,7 @@ module studio_construction
     private
     public :: construction_names, publish_construction, stage_studio_construction, construction_actions
     public :: publish_selected_construction,resolve_construction_profile,profile_dimension,construction_axis,construction_normal
-    public :: construct_studio_primitive,construction_vertex,construction_profile_anchor
+    public :: construct_studio_primitive,construction_vertex,construction_profile_anchor,construction_is_point
 
 contains
     subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog)
@@ -41,6 +41,8 @@ contains
             rank=target%rank
         case(pick_edge)
             if(target%item>=1.and.target%item<=target%rank*2**(target%rank-1))rank=1
+        case(pick_vertex)
+            if(target%item>=1.and.target%item<=2**target%rank)rank=1
         case(pick_face)
             if(target%rank>=2.and.target%item>=1.and.target%item<=merge(6,1,target%rank==3))rank=2
         case default
@@ -54,8 +56,15 @@ contains
         character(:),allocatable,intent(out) :: error
         type(studio_patch_catalog),intent(in),optional :: catalog
         integer :: sides(2)
-        error='Choose an existing patch, edge or face.'
+        real(rk) :: xyz(3)
+        error='Choose an existing patch, vertex, edge or face.'
         if(profile_dimension(target)<1)return
+        if(target%feature==pick_vertex)then
+            call construction_vertex(target,xyz,error,catalog)
+            if(len(error)>0)return
+            call stage_studio_primitive(point_shape,xyz,[0.0_rk,0.0_rk,0.0_rk],object,error)
+            return
+        end if
         call copy_single_patch_geometry(target%rank,target%id,object%geometry,catalog)
         if(.not.allocated(object%geometry))return
         sides=0
@@ -63,6 +72,25 @@ contains
         if(target%feature==pick_edge)sides=patch_edge_boundaries(target%rank,target%item)
         call extract_native_boundaries(object%geometry,sides,error)
     end subroutine resolve_construction_profile
+
+    logical function construction_is_point(target,catalog) result(is_point)
+        type(selection_target_t),intent(in) :: target
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(studio_native_patch) :: source
+
+        is_point=.false.
+        if(target%feature==pick_vertex)then
+            is_point=profile_dimension(target)==1
+            return
+        end if
+        if(target%category/=selection_patch.or.target%rank/=1.or.target%feature/=0.or.target%id<1)return
+        call copy_single_patch_geometry(1,target%id,source%geometry,catalog)
+        if(.not.allocated(source%geometry))return
+        select type(geometry=>source%geometry)
+        type is(nurbs_curve)
+            is_point=geometry%is_valid().and.geometry%get_nc()==1
+        end select
+    end function construction_is_point
 
     subroutine construction_normal(target,direction,error,catalog)
         type(selection_target_t),intent(in) :: target

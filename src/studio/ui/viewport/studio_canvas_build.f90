@@ -6,7 +6,7 @@ module studio_canvas_build
     use studio_state, only: studio_t,canvas_build_intent_t,dp,scene_patch_drawn,sync_canvas_actions,canvas_build_ready, &
         callback_workspace
     use studio_selection, only: selection_target_t,selection_patch,selection_control,selection_add,pick_face,pick_edge,pick_vertex
-    use studio_construction, only: profile_dimension,construction_axis,construction_profile_anchor
+    use studio_construction, only: profile_dimension,construction_axis,construction_profile_anchor,construction_is_point
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join, &
         canvas_join_max_members,canvas_loft_max_sections,prepare_canvas_revolve,canvas_join_side,prepare_canvas_boundary_join, &
@@ -214,7 +214,12 @@ contains
         call pick_scene_patch(s,x,y,kind,id,feature,item)
         if(id<=0)return
         target=selection_target_t(selection_patch,id,kind)
-        if(command==canvas_revolve_command.and.n>=1)then
+        if(command==canvas_loft_command.and.feature==pick_vertex)then
+            if(construction_is_point(s%canvas_build%picks%items(1),s%document%patches))then
+                target%feature=feature
+                target%item=item
+            end if
+        else if(command==canvas_revolve_command.and.n>=1)then
             if(any(feature==[pick_edge,pick_vertex]))then
                 target%feature=feature
                 target%item=item

@@ -29,12 +29,13 @@ contains
         logical :: matched
         type(nurbs_curve), allocatable :: curves(:)
         type(nurbs_surface), allocatable :: surfaces(:)
-        type(nurbs_curve) :: path
+        type(nurbs_curve) :: path,trace
         type(nurbs_surface) :: surface
         type(nurbs_volume) :: volume
         real(rk) :: origin(3),direction(3),angle
-        real(rk), allocatable :: path_start(:,:)
+        real(rk), allocatable :: path_start(:,:),points(:,:),coordinates(:)
         integer :: i,dimension,kind
+        logical :: point_profile,has_point
 
         matched=.false.
         if(present(match_sections))matched=match_sections
@@ -102,6 +103,35 @@ contains
             do i=1,size(profiles)
                 if(.not.load_curve(profiles(i),curves(i)))return
             end do
+            point_profile=all([(curves(i)%get_nc()==1,i=1,size(curves))])
+            has_point=any([(curves(i)%get_nc()==1,i=1,size(curves))])
+            if(has_point.and..not.point_profile)then
+                error='Choose all point sections, all curve sections, or all surface sections.'
+                return
+            end if
+            if(point_profile)then
+                allocate(points(size(curves),3),source=0.0_rk)
+                do i=1,size(curves)
+                    coordinates=curves(i)%get_Xc(1)
+                    if(size(coordinates)<1.or.size(coordinates)>3)return
+                    points(i,:size(coordinates))=coordinates
+                end do
+                select case(operation)
+                case(extrude_operation)
+                    trace=extrude(points(1,:),direction)
+                case(revolve_operation)
+                    trace=revolve(points(1,:),origin,direction,angle)
+                case(sweep_operation)
+                    trace=sweep(points(1,:),path,origin=origin)
+                case(loft_operation)
+                    trace=loft(points,degree=degree)
+                end select
+                error='ForCAD could not construct the point-based '//trim(construction_names(operation))//' result.'
+                if(.not.trace%err%ok.or..not.trace%is_valid())return
+                allocate(object%geometry,source=trace)
+                error=''
+                return
+            end if
             select case(operation)
             case(extrude_operation)
                 surface=extrude(curves(1),direction)

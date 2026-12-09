@@ -23,7 +23,8 @@ In the viewport's **Snap** menu, **Snap to closest point** projects a dragged co
 
 ## Explicit choices on the canvas
 
-- **Extrude:** Pick a whole curve or surface, or the exact edge or face. Drag its handle in the view plane, or enter all three world displacement components. Whole profiles remain linked to the result; exact picks of a subfeature produce an independent result.
+- **Extrude:** Pick a point, vertex, curve, edge, surface, or face. Drag its handle in the view plane, or enter all three world displacement components. Whole curves and surfaces remain linked to the result. Point traces and picks of subfeatures produce independent results.
+- **Point construction:** Extrude traces a line, Revolve traces an exact rational arc, Sweep translates the exact path to the point, and Loft through ordered points produces a curve. Curves and surfaces still produce the next-dimensional result.
 - **Fillet and chamfer:** Turn on Controls and select the interior corner of a planar degree-one curve. Drag the size handle or enter the radius or setback. The operation creates a separate exact curve; the original stays. ForCAD does not currently have a general surface or volume edge-blending operation.
 - **Fill:** Pick four oriented curves or six oriented faces in the indicated parameter-boundary order. ForCAD validates compatible boundaries before creating the patch.
 - **Extract:** Select a vertex, edge, or volume face, then extract independent exact NURBS geometry. Use the NURBS tool for sections inside a patch.

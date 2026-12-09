@@ -4181,10 +4181,43 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_point_constructions()
+        type(nurbs_curve) :: curve,path
+        real(rk),parameter :: p(3)=[1.0_rk,0.0_rk,0.0_rk], z(3)=[0.0_rk,0.0_rk,1.0_rk]
+        real(rk),parameter :: tol=256.0_rk*epsilon(1.0_rk)
+        real(rk) :: sites(3,3),point(3)
+        integer :: i
+
+        curve=extrude(p,2.0_rk*z)
+        if(.not.curve%is_valid())error stop 'Point extrusion is not valid'
+        if(norm2(curve%cmp_Xg(0.0_rk)-p)>tol.or. &
+            norm2(curve%cmp_Xg(1.0_rk)-p-2.0_rk*z)>tol)error stop 'Point extrusion endpoints are not exact'
+        curve=extrude(p,0.0_rk*z)
+        if(curve%err%ok)error stop 'Zero point extrusion was accepted'
+        curve=revolve(p,0.0_rk*z,z,acos(-1.0_rk)/2.0_rk)
+        if(.not.curve%is_valid())error stop 'Point revolution is not valid'
+        point=curve%cmp_Xg(0.5_rk)
+        if(norm2(point-sqrt(0.5_rk)*[1.0_rk,1.0_rk,0.0_rk])>tol)error stop 'Point revolution is not an exact arc'
+        path=curve
+        curve=sweep(4.0_rk*z,path)
+        if(.not.curve%is_valid())error stop 'Point sweep is not valid'
+        if(norm2(curve%cmp_Xg(0.5_rk)-(point-p+4.0_rk*z))>tol)error stop 'Point sweep changed the exact path'
+        sites(1,:)=p
+        sites(2,:)=[0.0_rk,2.0_rk,1.0_rk]
+        sites(3,:)=z
+        curve=loft(sites,parameters=[0.0_rk,0.25_rk,1.0_rk],degree=2)
+        if(.not.curve%is_valid().or.curve%get_degree()/=2)error stop 'Point loft ignored the chosen degree'
+        if(norm2(curve%cmp_Xg(0.25_rk)-sites(2,:))>tol)error stop 'Point loft missed its exact section'
+        do i=1,3,2
+            if(norm2(curve%cmp_Xg(real(i-1,rk)*0.5_rk)-sites(i,:))>tol)error stop 'Point loft missed its endpoints'
+        end do
+    end subroutine check_point_constructions
+
     subroutine run_nurbs_construction_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
+        call check_point_constructions()
         call forcad_nurbs_construction_0001(ut, ti)
         call forcad_nurbs_construction_0002(ut, ti)
         call forcad_nurbs_construction_0003(ut, ti)

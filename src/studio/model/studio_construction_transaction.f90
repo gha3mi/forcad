@@ -12,7 +12,7 @@ module studio_construction_transaction
     use studio_forcad_primitives, only: stage_studio_primitive,point_shape
     use studio_forcad, only: studio_native_patch,multipatch_join,loft_operation,sweep_operation,revolve_operation,extrude_operation
     use studio_construction, only: profile_dimension,publish_selected_construction,construction_axis, &
-        resolve_construction_profile,construction_vertex
+        resolve_construction_profile,construction_vertex,construction_is_point
     use studio_edit_history, only: document_undo_stamp
     use studio_construction_draft, only: construction_draft,prepare_single_draft,prepare_draft
     use studio_multipatch, only: multipatch_draft,multipatch_result,inspect_multipatch
@@ -47,7 +47,7 @@ contains
         error='Choose a curve, surface, edge or face and a finite nonzero displacement.'
         if(profile_dimension(target)<1.or.profile_dimension(target)>2)return
         if(.not.all(ieee_is_finite(vector)).or.all(vector==0.0_rk))return
-        if(target%item==0.and.target%feature==0)then
+        if(target%item==0.and.target%feature==0.and..not.construction_is_point(target,document%patches))then
             call capture_linked_recipe(document%patches,extrude_operation,[target],recipe,error,vector=vector)
             if(len(error)>0)return
             call stage_linked_result(document%patches,recipe,name,candidate,kind,error)
@@ -63,7 +63,7 @@ contains
         if(allocated(recipe%profiles))then
             draft%summary='Extrude · Follows the source profile'
         else
-            draft%summary='Extrude · Independent result from the picked edge or face'
+            draft%summary='Extrude · Independent result from the picked source'
         end if
     end subroutine prepare_canvas_extrude
 
@@ -112,7 +112,8 @@ contains
         if(size(targets)<2.or.size(targets)>3)return
         if(profile_dimension(targets(1))<1.or.profile_dimension(targets(1))>2)return
 
-        if(size(targets)==2.and.all(targets%feature==0).and.all(targets%item==0))then
+        if(size(targets)==2.and.all(targets%feature==0).and.all(targets%item==0).and. &
+            .not.construction_is_point(targets(1),document%patches))then
             call capture_linked_recipe(document%patches,revolve_operation,targets,recipe,error,angle=angle)
             if(len(error)>0)return
             call stage_linked_result(document%patches,recipe,'Revolved shape',candidate,kind,error)
@@ -132,7 +133,7 @@ contains
         if(allocated(recipe%profiles))then
             draft%summary=draft%summary//' · Follows profile and axis'
         else
-            draft%summary=draft%summary//' · Independent of picked features'
+            draft%summary=draft%summary//' · Independent result'
         end if
     end subroutine prepare_canvas_revolve
 
@@ -495,15 +496,17 @@ contains
         integer,allocatable :: axes(:,:)
         integer :: kind,rank,n,i
         character(:),allocatable :: name
+        logical :: point_section
 
         n=size(targets)
         if(sweep)then
             error='Pick a curve or surface first, then Shift-click one curve or edge for the path.'
             if(n/=2)return
-            if(profile_dimension(targets(2))/=1)return
+            if(profile_dimension(targets(2))/=1.or.construction_is_point(targets(2),document%patches))return
             name='Sweep'
 
-            if(all(targets%feature==0).and.all(targets%item==0))then
+            if(all(targets%feature==0).and.all(targets%item==0).and. &
+                .not.construction_is_point(targets(1),document%patches))then
                 call capture_linked_recipe(document%patches,sweep_operation,targets,recipe,error)
                 if(len(error)>0)return
                 call stage_linked_result(document%patches,recipe,name,candidate,kind,error)
@@ -512,17 +515,19 @@ contains
                     catalog=document%patches,candidate=candidate)
             end if
         else
-            error='Pick two to twenty-four curves or faces in loft order.'
+            error='Pick two to twenty-four points, curves, or faces in loft order.'
             if(n<2.or.n>canvas_loft_max_sections)return
             rank=profile_dimension(targets(1))
-            error='Choose all curves or all surfaces or faces, in their loft order.'
+            error='Choose all points, all curves, or all surfaces or faces, in loft order.'
             if(rank<1.or.rank>2)return
+            point_section=construction_is_point(targets(1),document%patches)
             do i=2,n
                 if(profile_dimension(targets(i))/=rank)return
+                if(construction_is_point(targets(i),document%patches).neqv.point_section)return
             end do
             name='Loft'
 
-            if(all(targets%feature==0).and.all(targets%item==0))then
+            if(all(targets%feature==0).and.all(targets%item==0).and..not.point_section)then
                 call capture_linked_recipe(document%patches,matched_loft_operation,targets,recipe,error,flip_last=flip_last)
                 if(len(error)>0)return
                 call stage_linked_result(document%patches,recipe,name,candidate,kind,error)
@@ -546,14 +551,14 @@ contains
             if(allocated(recipe%profiles))then
                 draft%summary=draft%summary//' · Follows profile and path'
             else
-                draft%summary=draft%summary//' · Independent of picked subfeatures'
+                draft%summary=draft%summary//' · Independent result'
             end if
         else
             draft%loft_targets=targets
             draft%loft_flipped=flip_last
             draft%summary='Loft · '//integer_text(n)//' ordered sections · Last: '// &
                 single_patch_name(targets(n)%rank,targets(n)%id,document%patches)
-            if(flip_last)draft%summary=draft%summary//' · last section U reversed'
+            if(flip_last.and..not.point_section)draft%summary=draft%summary//' · last section U reversed'
             if(allocated(recipe%profiles))draft%summary=draft%summary//' · Follows its sections'
         end if
     end subroutine prepare_canvas_profiles
