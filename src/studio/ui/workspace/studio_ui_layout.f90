@@ -2234,6 +2234,8 @@ contains
                 if(rows(i)%target%id==0)name='Profile slot '//integer_text(rows(i)%slot)
                 labels(i)=integer_text(offset+i)//'. '//role//' · '//name//' · '//link_operation_label(rows(i)%operation)
                 if(rows(i)%state/=linked_current)labels(i)=trim(labels(i))//' ('//link_state_label(rows(i)%state)//')'
+                if(allocated(rows(i)%blocker_name))labels(i)=trim(labels(i))//' · Check source '// &
+                    integer_text(rows(i)%blocker_slot)//' of '//rows(i)%blocker_name
             end do
             n=used
             previous=0

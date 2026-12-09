@@ -1,6 +1,7 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use studio_patch_dependencies, only: order_affected_patches
-    use studio_link_recipe_types, only: linked_profile_t,section_operation,linked_source_rank
+    use studio_link_recipe_types, only: linked_profile_t,section_operation,linked_source_rank, &
+        linked_current,linked_missing,linked_replaced,linked_changed
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_selection, only: selection_patch
     use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
@@ -709,6 +710,7 @@ contains
         type(patch_entry) :: output
         integer,allocatable :: starts(:),ends(:),roots(:),order(:),staged_index(:)
         logical,allocatable :: blocked(:)
+        type(patch_link_health_cache) :: provenance
         integer :: offsets(0:3),rank,id,from,to,i,j,edges,n,initial,written
         integer(int64) :: capacity
         logical :: ready,complete
@@ -796,7 +798,7 @@ contains
                     ready=.false.
                     exit
                 end do
-                if(ready)call rebuild_link(owner,entry,combined(:written),offsets,staged_index,output,ready)
+                if(ready)call rebuild_link(owner,entry,combined(:written),offsets,staged_index,provenance,output,ready)
             end associate
             if(.not.ready)then
                 blocked(to)=.true.
@@ -861,10 +863,138 @@ contains
         node=offsets(rank-1)+id
     end function patch_node
 
-    subroutine rebuild_link(owner,entry,staged,offsets,staged_index,output,ready)
+    module procedure read_patch_link_health
+        health=patch_link_health()
+        if(.not.catalog%patch_available(kind,id))return
+        if(.not.allocated(catalog%catalogs(kind)%entries))return
+        if(.not.allocated(catalog%catalogs(kind)%entries(id)%link%profiles))return
+        call resolve_link_health(catalog,kind,id,cache,health)
+    end procedure read_patch_link_health
+
+    subroutine resolve_link_health(owner,kind,id,cache,health,staged,staged_index)
+        type(studio_patch_catalog),target,intent(in) :: owner
+        integer,intent(in) :: kind,id
+        type(patch_link_health_cache),intent(inout) :: cache
+        type(patch_link_health),intent(out) :: health
+        type(patch_entry),optional,target,intent(in) :: staged(:)
+        integer,optional,intent(in) :: staged_index(:)
+        type(patch_entry),pointer :: entry,source
+        integer :: rank,root,n,depth,node,slot,child,reason,from_kind,from_id
+
+        health=patch_link_health()
+        if(.not.allocated(cache%memo))then
+            do rank=1,3
+                cache%offsets(rank)=cache%offsets(rank-1)
+                if(.not.allocated(owner%catalogs(rank)%entries))cycle
+                n=size(owner%catalogs(rank)%entries)
+                if(n>huge(n)-cache%offsets(rank))then
+                    health=patch_link_health(linked_changed,kind,id,0)
+                    return
+                end if
+                cache%offsets(rank)=cache%offsets(rank)+n
+            end do
+            n=cache%offsets(3)
+            allocate(cache%memo(n),cache%stack(n),cache%slots(n))
+        end if
+        root=patch_node(kind,id,cache%offsets)
+        if(root==0)return
+        if(cache%memo(root)%visit==2)then
+            health=cache%memo(root)%health
+            return
+        end if
+        depth=1
+        cache%stack(1)=root
+        cache%slots(1)=1
+        cache%memo(root)%visit=1
+        do while(depth>0)
+            node=cache%stack(depth)
+            slot=cache%slots(depth)
+            call locate_entry(node,entry)
+            if(.not.allocated(entry%link%profiles))then
+                call finish_node(patch_link_health())
+                cycle
+            end if
+            if(slot>size(entry%link%profiles))then
+                call finish_node(cache%memo(node)%health)
+                cycle
+            end if
+            associate(ref=>entry%link%profiles(slot))
+                from_kind=ref%target%rank
+                from_id=ref%target%id
+                child=patch_node(from_kind,from_id,cache%offsets)
+                reason=linked_missing
+                if(child>0)then
+                    call locate_entry(child,source)
+                    if(.not.source%removed.and.source%lineage>0_int64)then
+                        reason=linked_replaced
+                        if(source%lineage==ref%lineage)then
+                            reason=linked_changed
+                            if(source%revision==ref%revision)reason=linked_current
+                        end if
+                    end if
+                end if
+            end associate
+            if(reason==linked_missing.or.reason==linked_replaced)then
+                call finish_node(patch_link_health(reason,entry%dimension,entry%patch_id,slot))
+                cycle
+            end if
+            if(reason==linked_changed.and.cache%memo(node)%health%state==linked_current)then
+                cache%memo(node)%health=patch_link_health(reason,entry%dimension,entry%patch_id,slot)
+            end if
+            select case(cache%memo(child)%visit)
+            case(0)
+                cache%memo(child)%visit=1
+                depth=depth+1
+                cache%stack(depth)=child
+                cache%slots(depth)=1
+            case(1)
+                ! An invalid legacy cycle is never a usable input.
+                call finish_node(patch_link_health(linked_changed,entry%dimension,entry%patch_id,slot))
+            case(2)
+                select case(cache%memo(child)%health%state)
+                case(linked_missing,linked_replaced)
+                    call finish_node(cache%memo(child)%health)
+                case(linked_changed)
+                    if(cache%memo(node)%health%state==linked_current.or.cache%memo(node)%health%kind==entry%dimension.and. &
+                        cache%memo(node)%health%id==entry%patch_id)cache%memo(node)%health=cache%memo(child)%health
+                    cache%slots(depth)=slot+1
+                case default
+                    cache%slots(depth)=slot+1
+                end select
+            end select
+        end do
+        health=cache%memo(root)%health
+    contains
+        subroutine locate_entry(node,item)
+            integer,intent(in) :: node
+            type(patch_entry),pointer,intent(out) :: item
+            integer :: rank,id,at
+            if(present(staged_index).and.present(staged))then
+                at=staged_index(node)
+                if(at>0)then
+                    item=>staged(at)
+                    return
+                end if
+            end if
+            rank=findloc(node<=cache%offsets(1:),.true.,dim=1)
+            id=node-cache%offsets(rank-1)
+            item=>owner%catalogs(rank)%entries(id)
+        end subroutine locate_entry
+
+        subroutine finish_node(verdict)
+            type(patch_link_health),value,intent(in) :: verdict
+            cache%memo(node)%health=verdict
+            cache%memo(node)%visit=2
+            depth=depth-1
+        end subroutine finish_node
+    end subroutine resolve_link_health
+
+    subroutine rebuild_link(owner,entry,staged,offsets,staged_index,provenance,output,ready)
         type(studio_patch_catalog),intent(in) :: owner
         type(patch_entry),intent(in) :: entry,staged(:)
         integer,intent(in) :: offsets(0:3),staged_index(:)
+        type(patch_link_health_cache),intent(inout) :: provenance
+        type(patch_link_health) :: health
         type(patch_entry),intent(out) :: output
         logical,intent(out) :: ready
         type(studio_native_patch),allocatable :: profiles(:)
@@ -874,15 +1004,23 @@ contains
         integer :: i,j,rank,id,node
 
         ready=.false.
+        do i=1,size(entry%link%profiles)
+            associate(ref=>entry%link%profiles(i))
+                rank=ref%target%rank
+                id=ref%target%id
+                if(rank/=linked_source_rank(entry%link%operation,entry%dimension))return
+                if(patch_node(rank,id,offsets)==0)return
+                call resolve_link_health(owner,rank,id,provenance,health,staged,staged_index)
+                if(health%state/=linked_current)return
+            end associate
+        end do
         output=entry
         allocate(profiles(size(output%link%profiles)))
         do i=1,size(profiles)
             associate(ref=>output%link%profiles(i))
                 rank=ref%target%rank
                 id=ref%target%id
-                if(rank/=linked_source_rank(output%link%operation,entry%dimension))return
                 node=patch_node(rank,id,offsets)
-                if(node==0)return
                 j=staged_index(node)
                 if(j>0)then
                     profile=staged(j)

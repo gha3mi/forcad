@@ -4,8 +4,10 @@ module studio_linked_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk,studio_native_patch,extrude_operation,loft_operation,extract_native_slice
     use studio_single_patch, only: studio_patch_catalog,single_patch_lineage,single_patch_revision,publish_native_patches, &
-        single_patch_link,single_patch_name,commit_link_replacement,copy_single_patch_geometry,link_would_cycle
-    use studio_link_recipe_types, only: linked_profile_t,linked_recipe_t,section_operation,linked_source_rank
+        single_patch_link,single_patch_name,commit_link_replacement,copy_single_patch_geometry,link_would_cycle, &
+        read_patch_link_health
+    use studio_link_recipe_types, only: linked_profile_t,linked_recipe_t,section_operation,linked_source_rank, &
+        linked_current,linked_changed,linked_missing,linked_replaced,patch_link_health,patch_link_health_cache
     use studio_selection, only: selection_target_t,selection_patch
     use studio_construction, only: publish_selected_construction
     implicit none(type,external)
@@ -14,7 +16,6 @@ module studio_linked_construction
     public :: section_operation,linked_source_rank
     public :: linked_current,linked_changed,linked_missing,linked_replaced
     public :: link_replacement_plan,preview_link_replacement,apply_link_replacement
-    integer,parameter :: linked_current=0,linked_changed=1,linked_missing=2,linked_replaced=3
 
     type :: link_replacement_plan
         private
@@ -116,7 +117,9 @@ contains
         character(:),allocatable,intent(out) :: error
 
         class(*),allocatable :: source
-        integer :: rank,id
+        integer :: i,rank,id
+        type(patch_link_health) :: health
+        type(patch_link_health_cache) :: provenance
 
         kind=0
         select case(linked_recipe_status(catalog,recipe))
@@ -129,6 +132,14 @@ contains
         case default
             continue
         end select
+        do i=1,size(recipe%profiles)
+            associate(target=>recipe%profiles(i)%target)
+                call read_patch_link_health(catalog,target%rank,target%id,provenance,health)
+            end associate
+            if(health%state==linked_current)cycle
+            error='An upstream linked result needs attention. Inspect its source links before continuing.'
+            return
+        end do
         select case(recipe%operation)
         case(extrude_operation)
             call publish_selected_construction(recipe%operation,recipe%profiles%target,name,kind,error, &

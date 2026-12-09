@@ -7,6 +7,24 @@ module studio_link_recipe_types
     private
     public :: linked_profile_t,linked_recipe_t,section_operation,linked_source_rank
     integer,parameter :: section_operation=-1
+    integer,parameter,public :: linked_current=0,linked_changed=1,linked_missing=2,linked_replaced=3,linked_waiting=4
+    public :: patch_link_health,patch_link_health_cache
+
+    type :: patch_link_health
+        integer :: state=linked_current,kind=0,id=0,slot=0
+    end type patch_link_health
+
+    type :: patch_link_memo
+        type(patch_link_health) :: health
+        integer :: visit=0
+    end type patch_link_memo
+
+    ! Scope this to a single catalog read or topologically ordered transaction.
+    type :: patch_link_health_cache
+        integer :: offsets(0:3)=0
+        type(patch_link_memo),allocatable :: memo(:)
+        integer,allocatable :: stack(:),slots(:)
+    end type patch_link_health_cache
 
     type :: linked_profile_t
         type(selection_target_t) :: target=selection_target_t()

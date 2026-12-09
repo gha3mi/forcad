@@ -72,6 +72,7 @@ program assembly_edits
     call check_linked_extrusion_fixed_direction()
     call check_linked_loft_source()
     call check_linked_sections()
+    call check_stale_upstream_loft()
     call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -862,6 +863,93 @@ contains
             error stop 'Missing linked block after rotating its source'
         end select
     end subroutine check_linked_extrusion_fixed_direction
+
+    subroutine check_stale_upstream_loft()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use, intrinsic :: iso_c_binding, only: c_double
+        use studio_forcad, only: loft_operation
+        use studio_selection, only: selection_patch
+        use studio_geometry_operations, only: commit_patch_section
+        use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,publish_linked_result
+        use studio_link_recipe_types, only: linked_waiting,linked_current
+        use studio_single_patch, only: single_patch_revision,single_patch_lineage,single_patch_controls, &
+            read_single_patch_controls,commit_single_patch_controls,studio_native_patch
+        use studio_construction_transaction, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
+        use studio_link_report, only: studio_link_row,scan_patch_links
+        use studio_problem_scan, only: studio_problem_t,scan_studio_problems
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project,loaded
+        type(linked_recipe_t) :: recipe
+        type(studio_link_row) :: rows(3)
+        type(studio_problem_t) :: problems(6)
+        type(single_patch_controls) :: controls
+        type(document_link_repair) :: repair
+        type(studio_native_patch) :: candidate
+        type(document_undo_result_t) :: restored
+        integer :: kind,source_id,section_id,other_id,loft_id,upper_id,total,used,i
+        integer(int64) :: before,section_before,loft_before,loft_lineage,checkpoint
+        logical :: changed,found
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'Source block',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+            kind,source_id,error,catalog=project%patches)
+        call check_error()
+        call commit_patch_section(project,3,source_id,3,0.5_c_double,section_id,error,linked=.true.)
+        call check_error()
+        call commit_patch_section(project,3,source_id,3,0.0_c_double,other_id,error)
+        call check_error()
+        call capture_linked_recipe(project%patches,loft_operation, &
+            [selection_target_t(selection_patch,other_id,2),selection_target_t(selection_patch,section_id,2)], &
+            recipe,error,degree=1)
+        call check_error()
+        call publish_linked_result(project%patches,recipe,'Loft from section',kind,loft_id,error)
+        call check_error()
+        call commit_single_patch_split(3,3,0.75_rk,upper_id,error,catalog=project%patches,patch_id=source_id)
+        call check_error()
+        if(upper_id==0)error stop 'Could not split the original section source'
+        call save_project_document(project,folder%path()//'/blocked-loft.fcad',error)
+        call check_error()
+        call open_project_document(loaded,folder%path()//'/blocked-loft.fcad',error)
+        call check_error()
+
+        before=single_patch_revision(2,other_id,loaded%patches)
+        section_before=single_patch_revision(2,section_id,loaded%patches)
+        loft_before=single_patch_revision(3,loft_id,loaded%patches)
+        loft_lineage=single_patch_lineage(loaded%patches,3,loft_id)
+        call read_single_patch_controls(2,controls,other_id,loaded%patches)
+        controls%points(:,3)=controls%points(:,3)+0.25_c_double
+        call commit_single_patch_controls(2,controls,changed,error,catalog=loaded%patches,patch_id=other_id)
+        call check_error()
+        if(.not.changed.or.single_patch_revision(2,other_id,loaded%patches)==before)error stop 'The independent edit was lost'
+        if(single_patch_revision(2,section_id,loaded%patches)/=section_before)error stop 'The blocked source was rewritten'
+        if(single_patch_revision(3,loft_id,loaded%patches)/=loft_before)error stop 'Loft used a stale upstream snapshot'
+        call scan_patch_links(loaded,3,loft_id,0,rows,total,used)
+        if(total/=2.or.used/=2)error stop 'The loft lost one of its two sources'
+        if(rows(2)%state/=linked_waiting.or.rows(2)%blocker%id/=section_id.or.rows(2)%blocker_slot/=1) &
+            error stop 'Trace Links did not show the actual upstream blocker'
+        call scan_studio_problems(loaded,0,problems,total,used)
+        found=.false.
+        do i=1,used
+            if(problems(i)%target%rank/=3.or.problems(i)%target%id/=loft_id)cycle
+            found=problems(i)%code=='link_upstream_pending'
+        end do
+        if(.not.found)error stop 'Find Problems treated the stale loft as freshly rebuilt'
+
+        checkpoint=document_undo_stamp(loaded)
+        call stage_document_link_repair(loaded,2,section_id,[1],[selection_target_t(selection_patch,source_id,3)], &
+            repair,candidate,error)
+        call check_error()
+        call apply_document_link_repair(loaded,repair,error)
+        call check_error()
+        if(single_patch_revision(3,loft_id,loaded%patches)==loft_before)error stop 'Repair did not rebuild the downstream loft'
+        if(single_patch_lineage(loaded%patches,3,loft_id)/=loft_lineage)error stop 'Repair replaced the loft identity'
+        call scan_patch_links(loaded,3,loft_id,0,rows,total,used)
+        if(any(rows(:used)%state/=linked_current))error stop 'Repaired chain still reported a stale source'
+        call undo_document_edit(loaded,restored)
+        if(.not.restored%changed.or.document_undo_stamp(loaded)/=checkpoint)error stop 'Repair required multiple undo steps'
+        call scan_patch_links(loaded,3,loft_id,0,rows,total,used)
+        if(rows(2)%state/=linked_waiting)error stop 'Undo did not restore the blocked chain'
+    end subroutine check_stale_upstream_loft
 
     subroutine check_linked_sections()
         use, intrinsic :: iso_fortran_env, only: int64

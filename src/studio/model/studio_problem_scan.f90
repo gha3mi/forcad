@@ -4,8 +4,8 @@ module studio_problem_scan
     use studio_document, only: studio_document_t,document_mesh_count,document_mesh_freshness, &
         mesh_freshness_label,mesh_freshness_hint,mesh_current
     use studio_multipatch_collection, only: count_multipatches,multipatch_validation_current
-    use studio_single_patch, only: single_patch_count,single_patch_name,single_patch_link
-    use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_current,linked_changed
+    use studio_single_patch, only: single_patch_count,single_patch_name,read_patch_link_health
+    use studio_link_recipe_types, only: patch_link_health,patch_link_health_cache,linked_current,linked_changed
     use studio_scene, only: project_patch_exists
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_presentation_text, only: integer_text,without_nul
@@ -27,7 +27,9 @@ contains
         type(studio_problem_t),intent(out) :: rows(:)
         integer,intent(out) :: total,used
         integer(int64),intent(out),optional :: signature
-        type(linked_recipe_t) :: link
+        type(patch_link_health) :: health
+        type(patch_link_health_cache) :: provenance
+        character(:),allocatable :: detail
         integer :: group,rank,id,i,state
         logical :: specific
 
@@ -60,14 +62,19 @@ contains
                 end if
             end associate
         end do
-        do rank=2,3
+        do rank=1,3
             do id=1,single_patch_count(rank,catalog=document%patches)
                 if(.not.project_patch_exists(document%show_templates,rank,id,patches=document%patches))cycle
-                call single_patch_link(document%patches,rank,id,link)
-                if(.not.allocated(link%profiles))cycle
-                state=linked_recipe_status(document%patches,link)
-                if(state==linked_current)cycle
-                if(state==linked_changed)then
+                call read_patch_link_health(document%patches,rank,id,provenance,health)
+                if(health%state==linked_current)cycle
+                if(health%kind/=rank.or.health%id/=id)then
+                    detail='Check the upstream sources in Trace Links.'
+                    if(project_patch_exists(document%show_templates,health%kind,health%id,patches=document%patches)) &
+                        detail='Check source '//integer_text(health%slot)//' of '// &
+                            single_patch_name(health%kind,health%id,document%patches)//' in Trace Links.'
+                    call add(selection_target_t(selection_patch,id,rank),'link_upstream_pending', &
+                        single_patch_name(rank,id,document%patches),detail)
+                else if(health%state==linked_changed)then
                     call add(selection_target_t(selection_patch,id,rank),'link_rebuild_needed', &
                         single_patch_name(rank,id,document%patches),'A source changed, but this linked result did not rebuild.')
                 else

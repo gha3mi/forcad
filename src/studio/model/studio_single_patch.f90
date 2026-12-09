@@ -4,7 +4,7 @@ module studio_single_patch
     use studio_forcad, only: rk, affine_transform_t, studio_native_patch, native_patch_kind, native_knot_axis, studio_native_problem
     use studio_units, only: unitless
     use studio_history_storage, only: empty_history_blob,history_blob
-    use studio_link_recipe_types, only: linked_recipe_t
+    use studio_link_recipe_types, only: linked_recipe_t,patch_link_health,patch_link_health_cache
     implicit none(type, external)
     private
     public :: single_patch_info, read_single_patch
@@ -24,6 +24,7 @@ module studio_single_patch
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: single_patch_lineage, single_patch_link, stage_catalog_link,commit_link_replacement,link_would_cycle
+    public :: read_patch_link_health
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -249,6 +250,14 @@ module studio_single_patch
             integer, intent(in) :: kind,variant
             type(linked_recipe_t), intent(out) :: recipe
         end subroutine single_patch_link
+
+        module subroutine read_patch_link_health(catalog,kind,id,cache,health)
+            implicit none(type,external)
+            type(studio_patch_catalog),intent(in) :: catalog
+            integer,intent(in) :: kind,id
+            type(patch_link_health_cache),intent(inout) :: cache
+            type(patch_link_health),intent(out) :: health
+        end subroutine read_patch_link_health
 
         module logical function link_would_cycle(catalog,kind,id,recipe,loading) result(cycle_found)
             implicit none(type,external)

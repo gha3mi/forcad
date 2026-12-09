@@ -748,6 +748,12 @@ contains
                 call row%insert('operation',link_operation_label(link%operation))
                 call row%insert('status',link_state_label(link%state))
                 call row%insert('slot',link%slot)
+                if(link%blocker%id>0)then
+                    call row%insert('upstream_kind',trim(rank_names(link%blocker%rank)))
+                    call row%insert('upstream_id',link%blocker%id)
+                    call row%insert('upstream_slot',link%blocker_slot)
+                    call row%insert('upstream_name',link%blocker_name)
+                end if
                 call row%insert('kind',trim(rank_names(link%target%rank)))
                 if(link%target%id>0)then
                     call row%insert('id',link%target%id)
