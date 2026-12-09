@@ -3,7 +3,7 @@ module studio_project_links
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk,extrude_operation,loft_operation
-    use studio_link_recipe_types, only: linked_recipe_t
+    use studio_link_recipe_types, only: linked_recipe_t,section_operation,linked_source_rank
     use studio_project_stream, only: remaining_file_units,integer_units
     use studio_selection, only: selection_target_t,selection_patch
     use studio_single_patch, only: studio_patch_catalog,single_patch_count,single_patch_link,single_patch_lineage, &
@@ -13,15 +13,19 @@ module studio_project_links
     public :: count_project_links,write_project_links,read_project_links
 contains
 
-    integer function count_project_links(catalog) result(n)
+    integer function count_project_links(catalog,has_sections) result(n)
         type(studio_patch_catalog),intent(in) :: catalog
+        logical,optional,intent(out) :: has_sections
         type(linked_recipe_t) :: link
         integer :: rank,id
         n=0
-        do rank=2,3
+        if(present(has_sections))has_sections=.false.
+        do rank=1,3
             do id=1,single_patch_count(rank,catalog)
                 call single_patch_link(catalog,rank,id,link)
-                if(allocated(link%profiles))n=n+1
+                if(.not.allocated(link%profiles))cycle
+                n=n+1
+                if(present(has_sections).and.link%operation==section_operation)has_sections=.true.
             end do
         end do
     end function count_project_links
@@ -35,12 +39,16 @@ contains
         integer(int64) :: lineage
         write(unit,iostat=status)n
         if(status/=0)return
-        do rank=2,3
+        do rank=1,3
             do id=1,single_patch_count(rank,catalog)
                 call single_patch_link(catalog,rank,id,link)
                 if(.not.allocated(link%profiles))cycle
                 write(unit,iostat=status)rank,id,link%operation,link%degree,link%vector,size(link%profiles)
                 if(status/=0)return
+                if(link%operation==section_operation)then
+                    write(unit,iostat=status)link%section_axis,link%section_parameter
+                    if(status/=0)return
+                end if
                 do i=1,size(link%profiles)
                     associate(ref=>link%profiles(i))
                         source_rank=ref%target%rank
@@ -59,10 +67,11 @@ contains
         end do
     end subroutine write_project_links
 
-    subroutine read_project_links(unit,catalog,status)
+    subroutine read_project_links(unit,catalog,status,typed)
         integer,intent(in) :: unit
         type(studio_patch_catalog),intent(inout) :: catalog
         integer,intent(out) :: status
+        logical,intent(in) :: typed
         type(linked_recipe_t) :: recipe
         integer :: i,j,n,rank,id,sources,source_rank,source_id,state
         read(unit,iostat=status)n
@@ -73,14 +82,23 @@ contains
             read(unit,iostat=status)rank,id,recipe%operation,recipe%degree,recipe%vector,sources
             if(status/=0)return
             status=1
-            if(rank<2.or.rank>3.or..not.single_patch_available(rank,id,catalog))return
+            if(rank<1.or.rank>3.or..not.single_patch_available(rank,id,catalog))return
             if(sources<1.or.int(sources,int64)>remaining_file_units(unit)/(3*integer_units))return
             if(.not.all(ieee_is_finite(recipe%vector)))return
+            recipe%section_axis=0
+            recipe%section_parameter=0.0_rk
             select case(recipe%operation)
             case(extrude_operation)
-                if(sources/=1.or..not.any(abs(recipe%vector)>0.0_rk))return
+                if(rank<2.or.sources/=1.or..not.any(abs(recipe%vector)>0.0_rk))return
             case(loft_operation)
-                if(sources<2.or.recipe%degree<1.or.recipe%degree>=sources)return
+                if(rank<2.or.sources<2.or.recipe%degree<1.or.recipe%degree>=sources)return
+            case(section_operation)
+                if(.not.typed.or.rank>2.or.sources/=1)return
+                read(unit,iostat=status)recipe%section_axis,recipe%section_parameter
+                if(status/=0)return
+                status=1
+                if(recipe%section_axis<1.or.recipe%section_axis>rank+1)return
+                if(.not.ieee_is_finite(recipe%section_parameter))return
             case default
                 return
             end select
@@ -90,7 +108,7 @@ contains
                 read(unit,iostat=status)source_rank,source_id,state
                 if(status/=0)return
                 status=1
-                if(source_rank/=rank-1.or.source_id<1.or.state<0.or.state>2)return
+                if(source_rank/=linked_source_rank(recipe%operation,rank).or.source_id<1.or.state<0.or.state>2)return
                 if(any(recipe%profiles(:j-1)%target%id==source_id))return
                 if(state<2.and..not.single_patch_available(source_rank,source_id,catalog))return
                 associate(ref=>recipe%profiles(j))
@@ -99,7 +117,7 @@ contains
                     if(state/=0)ref%revision=-1_int64
                 end associate
             end do
-            call stage_catalog_link(catalog,rank,id,recipe,status)
+            call stage_catalog_link(catalog,rank,id,recipe,status,check_cycle=typed)
             if(status/=0)return
             deallocate(recipe%profiles)
         end do

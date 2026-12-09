@@ -71,6 +71,7 @@ program assembly_edits
     call check_linked_construction_sources()
     call check_linked_extrusion_fixed_direction()
     call check_linked_loft_source()
+    call check_linked_sections()
     call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -861,6 +862,102 @@ contains
             error stop 'Missing linked block after rotating its source'
         end select
     end subroutine check_linked_extrusion_fixed_direction
+
+    subroutine check_linked_sections()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use, intrinsic :: iso_c_binding, only: c_double
+        use forcad, only: nurbs_surface,nurbs_volume
+        use studio_forcad, only: extrude_operation
+        use studio_geometry_operations, only: commit_patch_section
+        use studio_selection, only: selection_patch
+        use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,publish_linked_result, &
+            section_operation,linked_recipe_status,linked_current,link_replacement_plan,preview_link_replacement
+        use studio_single_patch, only: single_patch_controls,read_single_patch_controls,commit_single_patch_controls, &
+            copy_single_patch_geometry,single_patch_revision,single_patch_lineage,single_patch_link,studio_native_patch
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project,loaded
+        type(document_undo_result_t) :: restored
+        type(linked_recipe_t) :: recipe
+        type(link_replacement_plan) :: repair
+        type(studio_native_patch) :: candidate
+        type(single_patch_controls) :: controls
+        class(*),allocatable :: native
+        real(rk),allocatable :: xyz(:)
+        character(:),allocatable :: linked_path
+        integer :: kind,source_id,section_id,output_id,unrelated_id,upper_id,curve_id
+        integer(int64) :: untouched,section_lineage,output_lineage,checkpoint
+        logical :: changed
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'Source block',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+            kind,source_id,error,catalog=project%patches)
+        call check_error()
+        call construct_studio_primitive(box_shape,'Unrelated block',[0.0_rk,4.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,unrelated_id,error,catalog=project%patches)
+        call check_error()
+        call commit_patch_section(project,3,source_id,3,0.5_c_double,section_id,error,linked=.true.)
+        call check_error()
+        call commit_patch_section(project,2,section_id,1,0.25_c_double,curve_id,error,linked=.true.)
+        call check_error()
+        call capture_linked_recipe(project%patches,extrude_operation,[selection_target_t(selection_patch,section_id,2)], &
+            recipe,error,vector=[0.0_rk,0.0_rk,2.0_rk])
+        call check_error()
+        call publish_linked_result(project%patches,recipe,'From section',kind,output_id,error)
+        call check_error()
+        checkpoint=document_undo_stamp(project)
+        untouched=single_patch_revision(3,unrelated_id,project%patches)
+        section_lineage=single_patch_lineage(project%patches,2,section_id)
+        output_lineage=single_patch_lineage(project%patches,3,output_id)
+        call read_single_patch_controls(3,controls,source_id,project%patches)
+        controls%points(:,1)=controls%points(:,1)+3.0_rk
+        call commit_single_patch_controls(3,controls,changed,error,catalog=project%patches,patch_id=source_id)
+        call check_error()
+        if(.not.changed)error stop 'Linked section source edit did not commit'
+        if(single_patch_revision(3,unrelated_id,project%patches)/=untouched)error stop 'Unrelated patch was rebuilt'
+        if(single_patch_lineage(project%patches,2,section_id)/=section_lineage)error stop 'Section identity changed'
+        if(single_patch_lineage(project%patches,3,output_id)/=output_lineage)error stop 'Downstream identity changed'
+        call single_patch_link(project%patches,1,curve_id,recipe)
+        if(linked_recipe_status(project%patches,recipe)/=linked_current)error stop 'Linked curve did not update'
+        call copy_single_patch_geometry(2,section_id,native,catalog=project%patches)
+        select type(section=>native)
+        type is(nurbs_surface)
+            xyz=section%cmp_Xg([0.0_rk,0.0_rk])
+            if(any(abs(xyz-[3.0_rk,0.0_rk,0.5_rk])>1.0e-8_rk))error stop 'Section moved from its native parameter'
+        class default
+            error stop 'No exact surface was produced'
+        end select
+        call copy_single_patch_geometry(3,output_id,native,catalog=project%patches)
+        select type(volume=>native)
+        type is(nurbs_volume)
+            xyz=volume%cmp_Xg([0.0_rk,0.0_rk,1.0_rk])
+            if(any(abs(xyz-[3.0_rk,0.0_rk,2.5_rk])>1.0e-8_rk))error stop 'Downstream extrusion did not follow'
+        class default
+            error stop 'No downstream volume was produced'
+        end select
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=checkpoint)error stop 'Section chain needed multiple undos'
+        if(.not.redo_document_edit(project))error stop 'Could not redo linked section chain'
+
+        linked_path=folder%path()//'/native-sections.fcad'
+        call save_project_document(project,linked_path,error)
+        call check_error()
+        call open_project_document(loaded,linked_path,error)
+        call check_error()
+        call single_patch_link(loaded%patches,2,section_id,recipe)
+        if(linked_recipe_status(loaded%patches,recipe)/=linked_current)error stop 'Saved linked section did not rebind'
+        if(recipe%operation/=section_operation.or.recipe%section_axis/=3.or.recipe%section_parameter/=0.5_rk) &
+            error stop 'Saved section lost its typed parameter payload'
+        call single_patch_link(loaded%patches,1,curve_id,recipe)
+        if(linked_recipe_status(loaded%patches,recipe)/=linked_current)error stop 'Saved linked curve did not rebind'
+        call commit_single_patch_split(3,1,0.5_rk,upper_id,error,catalog=loaded%patches,patch_id=source_id)
+        call check_error()
+        if(upper_id==0)error stop 'Could not split linked section source'
+        checkpoint=document_undo_stamp(loaded)
+        call preview_link_replacement(loaded%patches,2,section_id,[1], &
+            [selection_target_t(selection_patch,output_id,3)],repair,candidate,error)
+        if(index(error,'circular link')==0.or.allocated(candidate%geometry))error stop 'Circular repair was previewed'
+        if(document_undo_stamp(loaded)/=checkpoint)error stop 'Rejected repair changed undo history'
+    end subroutine check_linked_sections
 
     subroutine check_linked_loft_source()
         use forcad, only: nurbs_curve,nurbs_surface

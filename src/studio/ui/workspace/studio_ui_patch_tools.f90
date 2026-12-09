@@ -257,6 +257,7 @@ contains
         integer :: kind,source,axis,side,created
         integer(int64) :: revision,document_revision
         real(dp) :: parameter,probe(3),bounds(2,3)
+        logical :: linked
 
         if(.not.s%live_scene%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0)return
         kind=s%entity_kind
@@ -267,6 +268,7 @@ contains
         document_revision=s%document%document_revision
         bounds=s%live_scene%bounds
         name=single_patch_name(kind,source,catalog=s%document%patches)
+        linked=.false.
         if(face)then
             side=0
             if(all(s%viewport_feature(:3)==[kind,source,pick_face]))side=s%viewport_feature(4)
@@ -279,7 +281,7 @@ contains
         else
             probe=0.5_dp*bounds(1,:)+0.5_dp*bounds(2,:)
             if(s%live_probe%valid)probe=s%live_probe%parameters
-            if(.not.edit_studio_patch_section(s%window,name,kind,axis,bounds,probe,parameter))return
+            if(.not.edit_studio_patch_section(s%window,name,kind,axis,bounds,probe,parameter,linked))return
         end if
         if(s%document%document_revision/=document_revision.or.s%entity_kind/=kind.or.s%live_scene%variant/=source.or. &
             single_patch_revision(kind,source,catalog=s%document%patches)/=revision.or. &
@@ -287,7 +289,7 @@ contains
             call s%status%showMessage('The source patch changed. Open Extract again.',5500)
             return
         end if
-        call apply_patch_section(s,axis,parameter,created,error)
+        call apply_patch_section(s,axis,parameter,created,error,linked)
         if(len(error)>0)call show_patch_issue(s,error,6500)
     end procedure run_patch_section
 
@@ -365,9 +367,12 @@ contains
         kind=s%entity_kind
         source=s%live_scene%variant
         name=single_patch_name(kind,source,catalog=s%document%patches)
-        call commit_patch_section(s%document,kind,source,axis,parameter,created,error)
+        call commit_patch_section(s%document,kind,source,axis,parameter,created,error,linked)
         if(len(error)>0.or.created==0)return
         message='Extracted '//parameter_directions(axis:axis)//' = '//number_text(parameter)//' from '//name
+        if(present(linked))then
+            if(linked)message='Linked section: '//message
+        end if
         call finish_patch_tool(s,kind-1,1,message)
     end procedure apply_patch_section
 

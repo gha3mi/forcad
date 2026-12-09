@@ -6,6 +6,7 @@ module studio_link_report
     use studio_linked_construction, only: linked_recipe_t,linked_recipe_status, &
         linked_current,linked_changed,linked_missing,linked_replaced
     use studio_forcad, only: extrude_operation,loft_operation
+    use studio_link_recipe_types, only: section_operation
     use studio_scene, only: project_patch_exists
     use studio_selection, only: selection_target_t,selection_patch
     use studio_presentation_text, only: without_nul
@@ -126,6 +127,8 @@ contains
             label='Extrusion'
         case(loft_operation)
             label='Loft'
+        case(section_operation)
+            label='Native section'
         case default
             label='Construction'
         end select

@@ -1,5 +1,6 @@
 submodule (studio_single_patch) studio_single_patch_history
     use, intrinsic :: iso_fortran_env, only: iostat_end
+    use studio_link_recipe_types, only: section_operation
     use studio_history_storage, only: create_history_blob,open_history_blob,release_history_blob
     use studio_patch_stream, only: write_patch,read_patch
     use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units
@@ -414,6 +415,10 @@ contains
         if(status/=0.or.n==0)return
         write(unit,iostat=status)link%operation,link%degree,link%vector
         if(status/=0)return
+        if(link%operation==section_operation)then
+            write(unit,iostat=status)link%section_axis,link%section_parameter
+            if(status/=0)return
+        end if
         do i=1,n
             associate(profile=>link%profiles(i))
                 write(unit,iostat=status)profile%target%rank,profile%target%id,profile%lineage,profile%revision
@@ -437,6 +442,10 @@ contains
         if(status/=0)return
         read(unit,iostat=status)link%operation,link%degree,link%vector
         if(status/=0)return
+        if(link%operation==section_operation)then
+            read(unit,iostat=status)link%section_axis,link%section_parameter
+            if(status/=0)return
+        end if
         do i=1,n
             associate(profile=>link%profiles(i))
                 read(unit,iostat=status)rank,id,profile%lineage,profile%revision

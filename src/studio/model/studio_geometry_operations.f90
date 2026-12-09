@@ -1,6 +1,8 @@
 module studio_geometry_operations
     use, intrinsic :: iso_c_binding, only: c_double
     use studio_forcad, only: rk, affine_transform_t, extract_native_slice, studio_native_patch
+    use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,publish_linked_result,section_operation
+    use studio_selection, only: selection_target_t,selection_patch
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, &
         record_document_properties
     use studio_single_patch, only: commit_patch_transform, single_patch_name, &
@@ -119,12 +121,14 @@ contains
         end if
     end subroutine commit_patch_range
 
-    subroutine commit_patch_section(document,kind,source,axis,parameter,created,error)
+    subroutine commit_patch_section(document,kind,source,axis,parameter,created,error,linked)
         type(studio_document_t), intent(inout) :: document
         integer, intent(in) :: kind,source,axis
         real(c_double), intent(in) :: parameter
         integer, intent(out) :: created
         character(:), allocatable, intent(out) :: error
+        logical,optional,intent(in) :: linked
+        type(linked_recipe_t) :: recipe
         type(studio_native_patch) :: sections(1)
         class(*), allocatable :: geometry
         character(*), parameter :: axes='UVW'
@@ -135,11 +139,21 @@ contains
         error='Select a surface or volume and one of its parameter directions.'
         if(kind<2.or.kind>3.or.axis<1.or.axis>kind)return
         if(.not.document_has_patch(document,kind,source))return
+        name=single_patch_name(kind,source,catalog=document%patches)//' · '//axes(axis:axis)//' = '//number_text(parameter)
+        if(present(linked))then
+            if(linked)then
+                call capture_linked_recipe(document%patches,section_operation, &
+                    [selection_target_t(selection_patch,source,kind)],recipe,error,axis=axis,parameter=real(parameter,rk))
+                if(len(error)>0)return
+                call publish_linked_result(document%patches,recipe,name,result_kind,created,error)
+                if(len(error)==0.and.created>0)call refresh_studio_scene(document%scene,catalog=document%patches)
+                return
+            end if
+        end if
         call copy_single_patch_geometry(kind,source,geometry,catalog=document%patches)
         if(.not.allocated(geometry))return
         call extract_native_slice(geometry,axis,real(parameter,rk),sections(1)%geometry,error)
         if(len(error)>0)return
-        name=single_patch_name(kind,source,catalog=document%patches)//' · '//axes(axis:axis)//' = '//number_text(parameter)
         call publish_native_patches(sections,[name],result_kind,created,error,operation='section extraction',catalog=document%patches)
         if(len(error)>0.or.created==0)return
         call refresh_studio_scene(document%scene,catalog=document%patches)

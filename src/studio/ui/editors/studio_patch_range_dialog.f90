@@ -5,7 +5,7 @@ module studio_patch_range_dialog
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QAbstractButton, QButtonGroup, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
-        QDialogButtonBox_Cancel, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRegularExpressionValidator, &
+        QDialogButtonBox_Cancel, QCheckBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRegularExpressionValidator, &
         QSizePolicy_Fixed, QSizePolicy_Ignored, Qt_PlainText, QVBoxLayout, QWidget
     use studio_icons, only: line_icon
     use studio_parameter_editor, only: parse_parameter_number, number_text, parameter_number_pattern, &
@@ -26,6 +26,7 @@ module studio_patch_range_dialog
         type(range_draft) :: drafts(3)
         type(QLineEdit) :: lower_field, upper_field
         type(QLabel) :: domain
+        type(QCheckBox) :: keep_linked
         type(QRegularExpressionValidator) :: decimal
         real(c_double) :: bounds(2,3), probe(3)
         real(c_double) :: lower, upper
@@ -46,7 +47,7 @@ contains
         accepted=edit_parameter_extent(parent,title,kind,axis,bounds,probe,merge(split_mode,range_mode,split),lower,upper)
     end function edit_studio_patch_range
 
-    logical function edit_studio_patch_section(parent,title,kind,axis,bounds,probe,parameter) result(accepted)
+    logical function edit_studio_patch_section(parent,title,kind,axis,bounds,probe,parameter,linked) result(accepted)
         class(QWidget), intent(in) :: parent
         character(*), intent(in) :: title
         integer, intent(in) :: kind
@@ -54,8 +55,9 @@ contains
         real(c_double), intent(in) :: bounds(2,3), probe(3)
         real(c_double), intent(out) :: parameter
         real(c_double) :: unused_upper
+        logical,optional,intent(out) :: linked
 
-        accepted=edit_parameter_extent(parent,title,kind,axis,bounds,probe,section_mode,parameter,unused_upper)
+        accepted=edit_parameter_extent(parent,title,kind,axis,bounds,probe,section_mode,parameter,unused_upper,linked)
     end function edit_studio_patch_section
 
     logical function edit_studio_parameter_interval(parent,title,kind,axis,bounds,lower,upper) result(accepted)
@@ -80,7 +82,7 @@ contains
         accepted=edit_parameter_extent(parent,title,kind,axis,bounds,bounds(1,:),reverse_mode,lower,upper)
     end function choose_studio_reverse_direction
 
-    logical function edit_parameter_extent(parent,title,kind,axis,bounds,probe,mode,lower,upper) result(accepted)
+    logical function edit_parameter_extent(parent,title,kind,axis,bounds,probe,mode,lower,upper,linked) result(accepted)
         class(QWidget), intent(in) :: parent
         character(*), intent(in) :: title
         integer, intent(in) :: kind,mode
@@ -88,6 +90,7 @@ contains
         real(c_double), intent(in) :: bounds(2,3), probe(3)
         real(c_double), intent(out) :: lower, upper
 
+        logical,optional,intent(out) :: linked
         type(patch_range_editor), target :: editor
         type(QVBoxLayout) :: layout
         type(QHBoxLayout) :: fields
@@ -103,6 +106,7 @@ contains
         logical :: has_upper
 
         accepted=.false.
+        if(present(linked))linked=.false.
         lower=0.0_c_double
         upper=0.0_c_double
         if(kind<1.or.kind>3.or.axis<1.or.axis>kind)return
@@ -209,6 +213,12 @@ contains
                 call form%addRow(lower_caption,editor%lower_field)
             end if
         end if
+        if(mode==section_mode.and.present(linked))then
+            editor%keep_linked=QCheckBox('Keep linked to the source',editor%dialog)
+            call editor%keep_linked%setObjectName('studioPatchSectionLinked')
+            call editor%keep_linked%setAccessibleDescription('Follow source edits at the same native parameter value.')
+            call form%addRow(editor%keep_linked)
+        end if
         call layout%addLayout(form)
 
         call set_status_hint(editor%dialog,explanation)
@@ -245,6 +255,7 @@ contains
                 lower=editor%lower
                 upper=editor%upper
             end if
+            if(mode==section_mode.and.present(linked))linked=editor%keep_linked%isChecked()
             accepted=.true.
         end if
         call editor%dialog%delete()

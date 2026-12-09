@@ -3,7 +3,7 @@ module studio_link_repair_dialog
         QDialog_Accepted,QFormLayout,QLabel,QPushButton,QScrollArea,QVBoxLayout,QWidget,Qt_PlainText
     use studio_document, only: studio_document_t,document_patch_in_assembly
     use studio_selection, only: selection_target_t,selection_patch
-    use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_missing
+    use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_missing,linked_source_rank
     use studio_single_patch, only: single_patch_link,single_patch_lineage,single_patch_count,single_patch_name
     use studio_scene, only: project_patch_exists
     use studio_presentation_text, only: integer_text
@@ -22,7 +22,7 @@ contains
 
         available=.false.
         if(target%category/=selection_patch.or.target%part/=0)return
-        if(target%rank<2.or.target%rank>3.or.target%id<1)return
+        if(target%rank<1.or.target%rank>3.or.target%id<1)return
         if(document_patch_in_assembly(document,target%rank,target%id))return
         call single_patch_link(document%patches,target%rank,target%id,recipe)
         if(.not.allocated(recipe%profiles))return
@@ -51,7 +51,7 @@ contains
 
         if(.not.can_replace_link_source(document,target))return
         call single_patch_link(document%patches,target%rank,target%id,recipe)
-        rank=target%rank-1
+        rank=linked_source_rank(recipe%operation,target%rank)
         slots=pack([(i,i=1,size(recipe%profiles))],[(source_missing(document,recipe,i),i=1,size(recipe%profiles))])
         if(size(slots)==0)return
         available=single_patch_count(rank,catalog=document%patches)

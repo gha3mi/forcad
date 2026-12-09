@@ -340,9 +340,14 @@ module studio_mcp_schema
         '{"if":{"required":["op"],"properties":{"op":{"enum":["reverse"]}}},"then":{"required":["axis"],"propertyNames":{"enum":["op","target","axis"]},'// &
         '"properties":{"axis":{"enum":["U","V","W"]}},'// &
         '"description":"Choose an active parameter axis to reverse."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["split","extract_section"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["split"]}}},"then":{"required":["axis","value"],'// &
+        '"propertyNames":{"enum":["op","target","axis","value"]},'// &
         '"properties":{"axis":{"enum":["U","V","W"]}},'// &
         '"description":"Give an active parameter axis and a position within its interval."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["extract_section"]}}},"then":{"required":["axis","value"],'// &
+        '"propertyNames":{"enum":["op","target","axis","value","linked"]},'// &
+        '"properties":{"axis":{"enum":["U","V","W"]}},'// &
+        '"description":"Use linked to follow the source at the same native parameter."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["extract_face"]}}},"then":{"required":["face"],"propertyNames":{"enum":["op","target","face"]},'// &
         '"description":"Choose a volume face numbered 1 to 6 in U min/max, V min/max, W min/max order."}}]'
     character(*), parameter :: tool_edit_patch = &
@@ -355,7 +360,8 @@ module studio_mcp_schema
         'Call preview_refinement with those same arguments before an assembly refinement. '// &
         'Split returns split_members with the retained lower and new upper patch IDs for every affected member. '// &
         'Parameter edits use U, V or W. Move a knot group with value and to, or use set_knot_values with the full values array. Extract '// &
-        'an exact section from a surface or volume using extract_section, axis and value. Extract a volume '// &
+        'an exact section from a surface or volume using extract_section, axis and value. Set linked to true to '// &
+        'keep the same native parameter when the source changes. Extract a volume '// &
         'boundary using extract_face and face 1–6 in U min, U max, V min, V max, W min, W max order.",'// &
         '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["control","insert_knot",'// &
         '"remove_knot","move_knot","set_knot_values","elevate_degree","reduce_degree","refine","set_interval",'// &
@@ -365,7 +371,8 @@ module studio_mcp_schema
         '"values":{"type":"array","minItems":1,"items":{"type":"number"}},"count":{"type":"integer","minimum":1,'// &
         '"maximum":2147483647},"tolerance":{"type":"number","minimum":0},"divisions":{"type":"integer","minimum":1,'// &
         '"maximum":2147483647},"degree_steps":{"type":"integer","minimum":0,"maximum":2147483647},'// &
-        '"lower":{"type":"number"},"upper":{"type":"number"},"face":{"type":"integer","minimum":1,"maximum":6}},'// &
+        '"lower":{"type":"number"},"upper":{"type":"number"},"linked":{"type":"boolean"},'// &
+        '"face":{"type":"integer","minimum":1,"maximum":6}},'// &
         '"required":["op"],"allOf":'//patch_edit_rules//',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_preview_interfaces = &

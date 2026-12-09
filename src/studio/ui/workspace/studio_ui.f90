@@ -934,13 +934,14 @@ module studio_ui
             logical, intent(in) :: face
         end subroutine run_patch_section
 
-        module subroutine apply_patch_section(s,axis,parameter,created,error)
+        module subroutine apply_patch_section(s,axis,parameter,created,error,linked)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             integer, intent(in) :: axis
             real(dp), intent(in) :: parameter
             integer, intent(out) :: created
             character(:), allocatable, intent(out) :: error
+            logical,optional,intent(in) :: linked
         end subroutine apply_patch_section
 
         module subroutine run_degree_editor(s,reducing)

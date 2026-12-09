@@ -100,7 +100,7 @@ contains
     subroutine rebind_loaded_links(catalog)
         type(studio_patch_catalog),intent(inout) :: catalog
         integer :: kind,id,i,source_rank,source_id
-        do kind=2,3
+        do kind=1,3
             if(.not.allocated(catalog%catalogs(kind)%entries))cycle
             do id=1,size(catalog%catalogs(kind)%entries)
                 associate(link=>catalog%catalogs(kind)%entries(id)%link)
@@ -218,12 +218,83 @@ contains
         status=1
         if(.not.catalog%patch_available(kind,variant))return
         if(.not.allocated(catalog%catalogs(kind)%entries))return
+        if(present(check_cycle))then
+            if(check_cycle)then
+                if(link_would_cycle(catalog,kind,variant,recipe,loading=.true.))return
+            end if
+        end if
         associate(entry=>catalog%catalogs(kind)%entries(variant))
             if(allocated(entry%link%profiles))return
             entry%link=recipe
         end associate
         status=0
     end procedure stage_catalog_link
+
+    module procedure link_would_cycle
+        logical,allocatable :: seen(:)
+        integer,allocatable :: queue(:)
+        integer :: offsets(0:3),rank,at,head,tail,j,used
+        logical :: staged
+
+        cycle_found=.false.
+        if(.not.allocated(recipe%profiles))return
+        staged=.false.
+        if(present(loading))staged=loading
+        offsets=0
+        do rank=1,3
+            offsets(rank)=offsets(rank-1)
+            if(.not.allocated(catalog%catalogs(rank)%entries))cycle
+            if(size(catalog%catalogs(rank)%entries)>huge(used)-offsets(rank))then
+                cycle_found=.true.
+                return
+            end if
+            offsets(rank)=offsets(rank)+size(catalog%catalogs(rank)%entries)
+        end do
+        used=offsets(3)
+        allocate(seen(used),source=.false.)
+        allocate(queue(used))
+        head=1
+        tail=0
+        call enqueue_sources(recipe)
+        do while(head<=tail)
+            at=queue(head)
+            head=head+1
+            rank=findloc(at<=offsets(1:),.true.,dim=1)
+            j=at-offsets(rank-1)
+            if(rank==kind.and.j==id)then
+                cycle_found=.true.
+                return
+            end if
+            call enqueue_sources(catalog%catalogs(rank)%entries(j)%link)
+        end do
+    contains
+        subroutine enqueue_sources(link)
+            type(linked_recipe_t),intent(in) :: link
+            integer :: i,source_rank,source_id,node
+            if(.not.allocated(link%profiles))return
+            do i=1,size(link%profiles)
+                associate(ref=>link%profiles(i))
+                    source_rank=ref%target%rank
+                    source_id=ref%target%id
+                    if(source_rank<1.or.source_rank>3)cycle
+                    if(source_id<1.or.source_id>offsets(source_rank)-offsets(source_rank-1))cycle
+                    node=offsets(source_rank-1)+source_id
+                    if(seen(node))cycle
+                    associate(source=>catalog%catalogs(source_rank)%entries(source_id))
+                        if(source%removed)cycle
+                        if(staged)then
+                            if(ref%lineage/=0_int64)cycle
+                        else
+                            if(ref%lineage<=0_int64.or.ref%lineage/=source%lineage)cycle
+                        end if
+                    end associate
+                    seen(node)=.true.
+                    tail=tail+1
+                    queue(tail)=node
+                end associate
+            end do
+        end subroutine enqueue_sources
+    end procedure link_would_cycle
 
     module procedure single_patch_mesh_revision
 

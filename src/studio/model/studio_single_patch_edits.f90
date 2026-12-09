@@ -1,11 +1,11 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use studio_patch_dependencies, only: order_affected_patches
-    use studio_link_recipe_types, only: linked_profile_t
+    use studio_link_recipe_types, only: linked_profile_t,section_operation,linked_source_rank
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_selection, only: selection_patch
     use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
         edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch, &
-        stage_studio_construction,extrude_operation,loft_operation
+        stage_studio_construction,extrude_operation,loft_operation,extract_native_slice
     implicit none(type, external)
 
 contains
@@ -652,20 +652,23 @@ contains
         if(size(previous%link%profiles)/=size(recipe%profiles).or.size(recipe%profiles)==0)return
         if(previous%link%operation/=recipe%operation.or.previous%link%degree/=recipe%degree)return
         if(any(previous%link%vector/=recipe%vector))return
+        if(previous%link%section_axis/=recipe%section_axis.or.previous%link%section_parameter/=recipe%section_parameter)return
         error='Use a current, distinct whole profile for each replacement.'
         sources_changed=.false.
         do i=1,size(recipe%profiles)
             associate(ref=>recipe%profiles(i),old=>previous%link%profiles(i))
-                if(ref%target%category/=selection_patch.or.ref%target%rank/=kind-1)return
+                if(ref%target%category/=selection_patch.or.ref%target%rank/=linked_source_rank(recipe%operation,kind))return
                 if(ref%target%item/=0.or.ref%target%feature/=0.or.ref%target%part/=0.or.ref%lineage<=0)return
                 if(any(recipe%profiles(:i-1)%target%id==ref%target%id))return
-                if(single_patch_lineage(catalog,kind-1,ref%target%id)/=ref%lineage)return
-                if(single_patch_revision(kind-1,ref%target%id,catalog)/=ref%revision)return
+                if(single_patch_lineage(catalog,ref%target%rank,ref%target%id)/=ref%lineage)return
+                if(single_patch_revision(ref%target%rank,ref%target%id,catalog)/=ref%revision)return
                 sources_changed=sources_changed.or.ref%lineage/=old%lineage.or.ref%target%id/=old%target%id
             end associate
         end do
         error='Choose a different source profile.'
         if(.not.sources_changed)return
+        error='That source depends on this result. Choose a source that does not create a circular link.'
+        if(link_would_cycle(catalog,kind,id,recipe))return
         if(size(protected,1)/=2)then
             error='Could not check the assembly membership of edited patches.'
             return
@@ -877,7 +880,7 @@ contains
             associate(ref=>output%link%profiles(i))
                 rank=ref%target%rank
                 id=ref%target%id
-                if(rank/=entry%dimension-1)return
+                if(rank/=linked_source_rank(output%link%operation,entry%dimension))return
                 node=patch_node(rank,id,offsets)
                 if(node==0)return
                 j=staged_index(node)
@@ -896,6 +899,10 @@ contains
             call stage_studio_construction(extrude_operation,profiles,result,problem,vector=output%link%vector)
         case(loft_operation)
             call stage_studio_construction(loft_operation,profiles,result,problem,degree=output%link%degree)
+        case(section_operation)
+            if(size(profiles)/=1)return
+            call extract_native_slice(profiles(1)%geometry,output%link%section_axis,output%link%section_parameter, &
+                result%geometry,problem)
         case default
             return
         end select

@@ -1,6 +1,6 @@
 module studio_mcp_geometry_edits
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object, QJsonValue_String
+    use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object, QJsonValue_String, QJsonValue_Bool
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: single_patch_scene, active_patch_id, set_active_patch, add_single_patch, &
@@ -210,10 +210,13 @@ contains
                 first=patch%bounds(2-mod(face,2),axis)
             else
                 error='Supply an active U, V, or W direction and a literal parameter value.'
-                if(.not.only_fields(args,'|op|target|axis|value|').or.axis<1.or.axis>kind)return
+                if(.not.only_fields(args,'|op|target|axis|value|linked|').or.axis<1.or.axis>kind)return
+                if(args%contains('linked'))then
+                    if(args%valueType('linked')/=QJsonValue_Bool)return
+                end if
                 if(.not.number_arg(args,'value',first))return
             end if
-            call commit_patch_section(s%document,kind,id,axis,first,created,error)
+            call commit_patch_section(s%document,kind,id,axis,first,created,error,linked=args%boolValue('linked',.false.))
             if(len(error)>0)return
             call on_assistant_model_created(s,0,kind-1,created,0)
             item=patch_identity(s,kind-1,created)
