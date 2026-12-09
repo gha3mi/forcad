@@ -132,7 +132,7 @@ module studio_state
         type(QSpinBox) :: index
         type(QLineEdit) :: field(4),knot,tolerance,bounds(2)
         type(QCheckBox) :: pin
-        type(QPushButton) :: apply
+        type(QPushButton) :: apply,pin_boundary
         real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
         real(dp) :: last(2),displayed(4),previous_view(5)
         integer(int64) :: revision=0_int64

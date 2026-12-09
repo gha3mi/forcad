@@ -95,6 +95,7 @@ program assembly_edits
     call check_assistant_lattice_schema()
     call check_preview_arguments()
     call check_deformation_edit()
+    call check_boundary_pins()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
     call save_group(first,'First')
@@ -1545,6 +1546,7 @@ contains
             '{"mode":"preview","edits":[{"op":"insert","axis":"w","value":0.5},{"op":"elevate","axis":"u"}]}', &
             '{"edits":[{"handle":2,"row":"v","position":[1,1,1],"weight":2},{"op":"pin","patch_id":1,"control":1}]}', &
             '{"mode":"apply"}','{"mode":"cancel"}','{"control_offset":0,"edits":[{"op":"reduce","axis":"w"}]}', &
+            '{"edits":[{"op":"pin_boundary","patch_id":1,"side":6},{"op":"unpin_boundary","patch_id":1,"side":6}]}', &
             '{"edits":[{"op":"insert","axis":"x","value":0.3}]}']
         catalog=studio_mcp_catalog()
         do i=1,size(requests)
@@ -1571,6 +1573,8 @@ contains
         call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"handle":2}]}','arguments.edits[0]')
         call check_tool_arguments(catalog,'deform_selection','{"edits":[{"handle":2,"weight":1.5},{"op":"domain","axis":"w","value":0}]}','arguments.edits[1].to')
         call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"domain","axis":"w","value":0,"to":2}]}')
+        call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"pin_boundary","patch_id":2}]}', &
+            'arguments.edits[0].side')
         call catalog%delete()
     end subroutine
 
@@ -1623,6 +1627,56 @@ contains
         call apply_deformation_edit(document,edit,changed,error)
         if(changed.or.len(error)==0.or.stamp/=document_undo_stamp(document))error stop 'Lattice opened a connected seam'
     end subroutine
+
+    subroutine check_boundary_pins()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,deformation_boundary_mask, &
+            set_deformation_boundary_pin,pin_geometry_control,preview_deformation_edit
+        use studio_edit_history, only: document_undo_stamp
+        type(deformation_edit) :: edit
+        logical,allocatable :: seam(:),opposite(:),rim(:),manual(:)
+        real(rk),allocatable :: net(:,:)
+        integer(int64) :: stamp
+        integer :: point,i
+
+        stamp=document_undo_stamp(document)
+        call begin_deformation_edit(document,kind,[left,right],first,edit,error)
+        call check_error()
+        call deformation_boundary_mask(document,edit,left,2,seam,error)
+        call check_error()
+        call deformation_boundary_mask(document,edit,right,1,opposite,error)
+        call check_error()
+        if(any(seam.neqv.opposite))error stop 'Joined face controls must map to the same structural points'
+        if(.not.any(seam(:edit%members(1)%last)).or..not.any(seam(edit%members(2)%first:))) &
+            error stop 'Each joined patch must contribute controls'
+        call deformation_boundary_mask(document,edit,left,5,rim,error)
+        call check_error()
+        if(.not.any(seam.and.rim).or..not.any(seam.and..not.rim))error stop 'Expected partly overlapping faces'
+        point=findloc(seam.and..not.rim,.true.,dim=1)
+        call pin_geometry_control(edit,point,.true.)
+        manual=edit%pinned
+        call set_deformation_boundary_pin(document,edit,left,2,.true.,error)
+        call check_error()
+        call set_deformation_boundary_pin(document,edit,left,5,.true.,error)
+        call check_error()
+        if(any(edit%pinned.neqv.(seam.or.rim.or.manual)))error stop 'Face and manual pins must combine'
+        call set_deformation_boundary_pin(document,edit,left,2,.false.,error)
+        call check_error()
+        if(any(edit%pinned.neqv.(rim.or.manual)))error stop 'Removing one face must keep overlapping and manual pins'
+        net=edit%lattice%volume%get_Xc()
+        net(:,3)=net(:,3)+0.1_rk
+        call edit%lattice%volume%modify_Xc(net)
+        call preview_deformation_edit(edit,error)
+        call check_error()
+        do i=1,size(edit%pinned)
+            if(.not.edit%pinned(i))cycle
+            if(any(edit%mapped(i,:)/=edit%original(i,:)))error stop 'Pinned control moved in preview'
+        end do
+        if(all(edit%mapped==edit%original))error stop 'Unpinned controls should respond'
+        if(stamp/=document_undo_stamp(document))error stop 'Toggling pins must not publish the preview'
+        call set_deformation_boundary_pin(document,edit,left,7,.true.,error)
+        if(len(error)==0.or.any(edit%pinned.neqv.(rim.or.manual)))error stop 'Invalid face altered pin state'
+    end subroutine check_boundary_pins
 
     subroutine check_lattice_pages(edit)
         use qt, only: QJsonObject,QJsonArray

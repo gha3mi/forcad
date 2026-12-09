@@ -4,15 +4,17 @@ module studio_deformation_edit
     use forcad, only: rk,nurbs_control_lattice,nurbs_volume
     use studio_document, only: studio_document_t
     use studio_single_patch, only: single_patch_controls,read_single_patch_controls,copy_single_patch_geometry, &
-        single_patch_revision
+        single_patch_revision,patch_inspection,read_patch_inspection
+    use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls
     use studio_forcad, only: studio_native_patch,replace_native_controls,sample_patch_geometry, &
         native_knot_axis,replace_native_knot_values
-    use studio_multipatch_collection, only: commit_multipatch_patch_edits
+    use studio_multipatch_collection, only: commit_multipatch_patch_edits,validate_multipatch_patch_edits
     implicit none(type,external)
     private
     public :: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
 
-    public :: edit_lattice_structure,change_lattice_handles,pin_geometry_control
+    public :: edit_lattice_structure,change_lattice_handles,pin_geometry_control,deformation_boundary_mask
+    public :: set_deformation_boundary_pin,preview_boundary_deformation
 
     type :: deformation_member
         integer :: first,last
@@ -28,6 +30,8 @@ module studio_deformation_edit
         type(studio_native_patch), allocatable :: candidates(:)
         real(rk), allocatable :: original(:,:),mapped(:,:)
         logical, allocatable :: movable(:),pinned(:)
+        logical, allocatable :: direct_pins(:),boundary_pins(:,:)
+        integer, allocatable :: boundary_pin_depth(:)
     end type
 contains
 
@@ -235,10 +239,124 @@ contains
         integer,intent(in) :: control
         logical,intent(in) :: pinned
         integer :: i
-        do i=1,size(edit%pinned)
-            if(all(edit%original(i,:)==edit%original(control,:)))edit%pinned(i)=pinned
-        end do
+
+        if(.not.allocated(edit%pinned))return
+        if(control<1.or.control>size(edit%pinned))return
+        if(allocated(edit%direct_pins))then
+            do i=1,size(edit%pinned)
+                if(all(edit%original(i,:)==edit%original(control,:)))edit%direct_pins(i)=pinned
+            end do
+            edit%pinned=edit%direct_pins.or.edit%boundary_pin_depth>0
+        else
+            do i=1,size(edit%pinned)
+                if(all(edit%original(i,:)==edit%original(control,:)))edit%pinned(i)=pinned
+            end do
+        end if
     end subroutine
+
+    subroutine deformation_boundary_mask(document,edit,patch_id,side,mask,error)
+        type(studio_document_t),intent(in) :: document
+        type(deformation_edit),intent(in) :: edit
+        integer,intent(in) :: patch_id,side
+        logical,allocatable,intent(out) :: mask(:)
+        character(:),allocatable,intent(out) :: error
+        type(patch_inspection) :: patch
+        type(multipatch_controls_t) :: shared
+        logical,allocatable :: global(:)
+        integer :: member,rank,axis,offset,degree,count,first,last,stride,edge,i,j,group_member,n
+
+        error='Choose a boundary of a patch in the active deformation.'
+        if(.not.allocated(edit%ids).or..not.allocated(edit%members).or..not.allocated(edit%pinned))return
+        rank=edit%kind
+        if(rank<1.or.rank>3.or.side<1.or.side>2*rank)return
+        member=findloc(edit%ids,patch_id,dim=1)
+        if(member==0)return
+        error='Source geometry changed. Reopen the deformation preview.'
+        do i=1,size(edit%ids)
+            if(edit%members(i)%revision/=single_patch_revision(rank,edit%ids(i),document%patches))return
+        end do
+
+        axis=(side+1)/2
+        call read_patch_inspection(rank,patch_id,document%patches,patch,0,0,0,0)
+        error='That boundary geometry is unavailable.'
+        if(.not.patch%valid)return
+        degree=patch%degree(axis)
+        count=patch%knot_counts(axis)
+        if(degree<0.or.degree>=count)return
+        offset=0
+        if(mod(side,2)==0)offset=count-degree-1
+        call read_patch_inspection(rank,patch_id,document%patches,patch,offset,degree+1,0,0)
+        if(.not.patch%valid.or..not.allocated(patch%axes(axis)%knots))return
+        if(size(patch%axes(axis)%knots)/=degree+1)return
+        edge=merge(1,2,mod(side,2)==1)
+        if(any(patch%axes(axis)%knots/=patch%bounds(edge,axis)))then
+            error='An unclamped boundary is not a single control row. Pin individual controls instead.'
+            return
+        end if
+
+        first=edit%members(member)%first
+        last=edit%members(member)%last
+        n=last-first+1
+        if(patch%control_count/=int(n,int64))return
+        if(any(patch%control_counts(:rank)<1))return
+        stride=product(patch%control_counts(:axis-1))
+        edge=merge(0,patch%control_counts(axis)-1,mod(side,2)==1)
+        if(edit%assembly>0)then
+            call read_document_multipatch_controls(document,edit%assembly,shared)
+            error='Validate the assembly joins before pinning this boundary.'
+            if(.not.shared%valid)return
+            if(any(shared%map<1).or.any(shared%map>size(shared%weights)))return
+            allocate(global(size(shared%weights)),source=.false.)
+            group_member=findloc(shared%members,patch_id,dim=1)
+            if(group_member==0)return
+            if(shared%offsets(group_member+1)-shared%offsets(group_member)/=n)return
+            do i=0,n-1
+                if(mod(i/stride,patch%control_counts(axis))/=edge)cycle
+                global(shared%map(shared%offsets(group_member)+i+1))=.true.
+            end do
+            allocate(mask(size(edit%pinned)),source=.false.)
+            do j=1,size(edit%ids)
+                group_member=findloc(shared%members,edit%ids(j),dim=1)
+                if(group_member==0)return
+                first=edit%members(j)%first
+                last=edit%members(j)%last
+                offset=shared%offsets(group_member)
+                if(shared%offsets(group_member+1)-offset/=last-first+1)return
+                mask(first:last)=global(shared%map(offset+1:offset+last-first+1))
+            end do
+        else
+            allocate(mask(size(edit%pinned)),source=.false.)
+            do i=0,n-1
+                mask(first+i)=mod(i/stride,patch%control_counts(axis))==edge
+            end do
+        end if
+        error=''
+    end subroutine deformation_boundary_mask
+
+    subroutine set_deformation_boundary_pin(document,edit,patch_id,side,pin,error)
+        type(studio_document_t),intent(in) :: document
+        type(deformation_edit),intent(inout) :: edit
+        integer,intent(in) :: patch_id,side
+        logical,intent(in) :: pin
+        character(:),allocatable,intent(out) :: error
+        logical,allocatable :: mask(:)
+        integer :: member,step
+
+        call deformation_boundary_mask(document,edit,patch_id,side,mask,error)
+        if(len(error)>0)return
+        member=findloc(edit%ids,patch_id,dim=1)
+        if(.not.allocated(edit%boundary_pins))then
+            if(.not.pin)return
+            allocate(edit%boundary_pins(2*edit%kind,size(edit%ids)),source=.false.)
+            allocate(edit%boundary_pin_depth(size(edit%pinned)),source=0)
+            edit%direct_pins=edit%pinned
+        end if
+        if(edit%boundary_pins(side,member).eqv.pin)return
+        step=merge(1,-1,pin)
+        where(mask)edit%boundary_pin_depth=edit%boundary_pin_depth+step
+        edit%boundary_pins(side,member)=pin
+        edit%pinned=edit%direct_pins.or.edit%boundary_pin_depth>0
+    end subroutine set_deformation_boundary_pin
 
     logical function has_unchanged_handles(edit) result(unchanged)
         type(deformation_edit),intent(in) :: edit
@@ -274,6 +392,17 @@ contains
         end do
         call move_alloc(points,edit%mapped)
     end subroutine
+
+    subroutine preview_boundary_deformation(document,edit,error)
+        type(studio_document_t),intent(in) :: document
+        type(deformation_edit),intent(inout) :: edit
+        character(:),allocatable,intent(out) :: error
+
+        call preview_deformation_edit(edit,error)
+        if(len(error)>0.or.edit%assembly==0)return
+        call validate_multipatch_patch_edits(document%multipatches,edit%assembly,edit%kind, &
+            edit%ids,edit%candidates,document%patches,error)
+    end subroutine preview_boundary_deformation
 
     subroutine apply_deformation_edit(document,edit,changed,error)
         type(studio_document_t), intent(inout) :: document

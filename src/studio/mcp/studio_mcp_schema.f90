@@ -466,12 +466,18 @@ module studio_mcp_schema
         '"propertyNames":{"enum":["op","axis","tolerance"]},"description":"Change the degree by one on the lattice axis."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["pin","unpin"]}}},"then":{"required":["patch_id","control"],'// &
         '"propertyNames":{"enum":["op","patch_id","control"]},"description":"Use patch_id and the local control from inspect_lattice with control_offset."}},'// &
-        '{"if":{"not":{"required":["op"]}},"then":{"required":["handle"],"anyOf":[{"required":["position"]},{"required":["offset"]},{"required":["weight"]}],'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["pin_boundary","unpin_boundary"]}}},'// &
+        '"then":{"required":["patch_id","side"],"propertyNames":{"enum":["op","patch_id","side"]},'// &
+        '"description":"Pin or release a whole clamped boundary in the current draft. U min/max, V min/max, W min/max."}},'// &
+        '{"if":{"not":{"required":["op"]}},"then":{"required":["handle"],"anyOf":'// &
+        '[{"required":["position"]},{"required":["offset"]},{"required":["weight"]}],'// &
         '"not":{"required":["offset","position"]},"propertyNames":{"enum":["handle","position","offset","weight","row"]},'// &
         '"description":"Use a current handle ID. Choose an absolute position or a relative offset, optionally with a positive weight."}}]'
     character(*), parameter :: lattice_edits_property = &
         '"edits":{"type":"array","minItems":1,"items":{"type":"object","properties":{'// &
-        '"op":{"type":"string","enum":["insert","remove","move","elevate","reduce","domain","pin","unpin"]},'// &
+        '"op":{"type":"string","enum":["insert","remove","move","elevate","reduce","domain","pin","unpin",'// &
+        '"pin_boundary","unpin_boundary"]},'// &
+        '"side":{"type":"integer","minimum":1,"maximum":6},'// &
         '"axis":'//lattice_axis//',"row":'//lattice_axis//','// &
         '"value":{"type":"number"},"to":{"type":"number"},"tolerance":{"type":"number","minimum":0},'// &
         '"patch_id":{"type":"integer","minimum":1},"control":{"type":"integer","minimum":1},'// &

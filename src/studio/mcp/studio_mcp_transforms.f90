@@ -6,7 +6,8 @@ module studio_mcp_transforms
     use studio_forcad, only: affine_transform_t, rotation_matrix
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_geometry_targets
-    use studio_document, only: document_patch_in_assembly
+    use studio_document, only: document_patch_in_assembly,studio_document_t
+    use studio_deformation_edit, only: set_deformation_boundary_pin,preview_boundary_deformation
     use studio_single_patch, only: scene_transform_step, scene_rotate, scene_translate, &
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
@@ -86,11 +87,12 @@ contains
         type(QJsonObject) :: item
         type(QJsonArray) :: focus
         real(dp),allocatable :: point(:)
-        character(:),allocatable :: name,mode
+        character(:),allocatable :: name,mode,operation
         integer :: i,offset,control_limit,handle_offset,handle_limit
-        logical :: changed,opened
+        logical :: changed,opened,boundary_edited
 
         opened=allocated(s%deformation%draft)
+        boundary_edited=.false.
         offset=-1
         mode='apply'
         if(inspect)then
@@ -167,7 +169,11 @@ contains
                     error='Expected a lattice edit object.'
                 else
                     item=steps%objectAt(i-1)
-                    call apply_lattice_step(edit,item,error)
+                    call apply_lattice_step(s%document,edit,item,error)
+                    if(item%contains('op'))then
+                        operation=item%stringValue('op')
+                        boundary_edited=boundary_edited.or.operation=='pin_boundary'.or.operation=='unpin_boundary'
+                    end if
                     if(.not.inspect.and.i==steps%size().and.len(error)==0.and.item%contains('handle'))then
                         point=edit%lattice%volume%get_Xc(item%intValue('handle'))
                         focus=QJsonArray()
@@ -190,7 +196,11 @@ contains
         call result%insert('target',name)
         if(inspect.or.mode=='preview')then
             if(args%contains('edits'))then
-                call preview_deformation_edit(edit,error)
+                if(boundary_edited)then
+                    call preview_boundary_deformation(s%document,edit,error)
+                else
+                    call preview_deformation_edit(edit,error)
+                end if
                 if(len(error)>0)return
             end if
             if(inspect)then
@@ -215,17 +225,27 @@ contains
         call result%insert('draft_open',allocated(s%deformation%draft))
     end subroutine
 
-    subroutine apply_lattice_step(edit,item,error)
+    subroutine apply_lattice_step(document,edit,item,error)
+        type(studio_document_t),intent(in) :: document
         type(deformation_edit),intent(inout) :: edit
         type(QJsonObject),intent(in) :: item
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: op
         real(dp) :: delta(3),weight,value,tol,upper
         real(dp),allocatable :: handles(:,:),weights(:)
-        integer :: id,axis,member,control
+        integer :: id,axis,member,control,patch_id,side
 
         if(item%contains('op'))then
             op=item%stringValue('op')
+            if(op=='pin_boundary'.or.op=='unpin_boundary')then
+                error='Use a patch in this lattice and a boundary from 1 through twice its dimension.'
+                if(.not.only_fields(item,'|op|patch_id|side|'))return
+                patch_id=bounded_integer(item,'patch_id',1,huge(1))
+                side=bounded_integer(item,'side',1,2*edit%kind)
+                if(min(patch_id,side)<1)return
+                call set_deformation_boundary_pin(document,edit,patch_id,side,op=='pin_boundary',error)
+                return
+            end if
             if(op=='pin'.or.op=='unpin')then
                 error='Use a movable geometry control from inspect_lattice with control_offset.'
                 if(.not.only_fields(item,'|op|patch_id|control|'))return
@@ -352,6 +372,11 @@ contains
         call result%insert('axes',axes)
         call axes%delete()
         call result%insert('control_count',size(edit%pinned))
+        if(allocated(edit%boundary_pins))then
+            call result%insert('pinned_boundary_count',count(edit%boundary_pins))
+        else
+            call result%insert('pinned_boundary_count',0)
+        end if
         if(offset>=0)call describe_geometry_controls(edit,offset,control_limit,result)
     end subroutine
 

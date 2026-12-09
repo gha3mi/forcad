@@ -4,7 +4,9 @@ module studio_viewport_deformation
         QLabel,QPushButton,QCheckBox,QMouseEvent,Qt_PlainText,Qt_AlignRight,Qt_AlignBottom,QTimer_singleShot,QSizePolicy_Ignored,QSizePolicy_Fixed, &
         QPainter,QColor,QPen
     use forcad, only: rk
-    use studio_deformation_edit, only: preview_deformation_edit,edit_lattice_structure,change_lattice_handles,pin_geometry_control
+    use studio_deformation_edit, only: deformation_edit,preview_deformation_edit,edit_lattice_structure, &
+        change_lattice_handles,pin_geometry_control,set_deformation_boundary_pin,preview_boundary_deformation
+    use studio_selection, only: selection_patch,pick_face
     use studio_state, only: studio_t
     use studio_theme, only: build_opaque_panel,studio_viewport_controls_fill,studio_style_primary
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
@@ -104,6 +106,11 @@ contains
             end do
             e%pin=QCheckBox('Pin geometry controls')
             call grid%addWidget(e%pin,3,0,1,2)
+            e%pin_boundary=QPushButton('Pin selected face')
+            call e%pin_boundary%setObjectName('studioPinDeformationFace')
+            call e%pin_boundary%clicked%connect(toggle_boundary_pin,s)
+            call grid%addWidget(e%pin_boundary,4,0,1,2)
+            call e%pin_boundary%hide()
             e%sections(1)=page
             call body%addWidget(page)
 
@@ -210,6 +217,7 @@ contains
             call e%axis%hide()
             call e%mode%setCurrentIndex(0)
             call e%pin%setChecked(.false.)
+            call sync_boundary_button(s)
             call e%tolerance%setText(number_text(display_length(1.0e-10_rk,s%document%model_unit,unit)))
             call e%tolerance%setAccessibleName(length_caption('Removal and reduction tolerance',unit))
             call e%apply%setEnabled(.true.)
@@ -269,8 +277,76 @@ contains
         s%deformation%revision=s%deformation%revision+1
         call load_handles(s)
         call sync_structure(s,.false.)
+        call sync_boundary_button(s)
         call s%surface%QtfWidget%update()
     end subroutine
+
+    subroutine selected_boundary(s,member,side)
+        type(studio_t),intent(in) :: s
+        integer,intent(out) :: member,side
+        member=0
+        side=0
+        if(.not.allocated(s%deformation%draft).or.s%selection%count()/=1)return
+        associate(target=>s%selection%items(1),edit=>s%deformation%draft)
+            if(target%category/=selection_patch.or.target%feature/=pick_face.or.target%rank/=3.or.edit%kind/=3)return
+            if(target%item<1.or.target%item>6)return
+            member=findloc(edit%ids,target%id,dim=1)
+            if(member==0)return
+            side=target%item
+        end associate
+    end subroutine selected_boundary
+
+    subroutine sync_boundary_button(s)
+        type(studio_t),intent(inout) :: s
+        integer :: member,side
+        logical :: pinned
+        character(5),parameter :: names(6)=[character(5)::'U min','U max','V min','V max','W min','W max']
+        call selected_boundary(s,member,side)
+        associate(e=>s%deformation)
+            call e%pin_boundary%setVisible(member>0)
+            if(member==0)return
+            pinned=.false.
+            if(allocated(e%draft%boundary_pins))pinned=e%draft%boundary_pins(side,member)
+            if(pinned)then
+                call e%pin_boundary%setText('Unpin face · '//names(side))
+            else
+                call e%pin_boundary%setText('Pin face · '//names(side))
+            end if
+        end associate
+    end subroutine sync_boundary_button
+
+    subroutine toggle_boundary_pin(data)
+        class(*),optional,intent(inout) :: data
+        type(deformation_edit),allocatable :: staged
+        character(:),allocatable :: error
+        integer :: member,side,patch_id
+        logical :: pin
+        select type(s=>data)
+        type is(studio_t)
+            call selected_boundary(s,member,side)
+            if(member==0.or.s%deformation%drag)return
+            associate(e=>s%deformation)
+                pin=.true.
+                if(allocated(e%draft%boundary_pins))pin=.not.e%draft%boundary_pins(side,member)
+                allocate(staged,source=e%draft)
+                patch_id=staged%ids(member)
+                call set_deformation_boundary_pin(s%document,staged,patch_id,side,pin,error)
+                if(len(error)==0)call preview_boundary_deformation(s%document,staged,error)
+                if(len(error)>0)then
+                    call s%status%showMessage(error,5000,warning=.true.)
+                    return
+                end if
+                call move_alloc(staged,e%draft)
+                call e%apply%setEnabled(.true.)
+            end associate
+            call sync_lattice_preview(s)
+            if(pin)then
+                call s%status%showMessage('Face pinned for this deformation. You can still drag the gold handles.',4500)
+            else
+                call s%status%showMessage('Face released. Other face and control pins stay in place.',4000)
+            end if
+        end select
+    end subroutine toggle_boundary_pin
 
     subroutine load_handles(s)
         type(studio_t),intent(inout) :: s
@@ -645,6 +721,7 @@ contains
             if(hit==0)return
             if(pin)then
                 state=.not.e%draft%pinned(hit)
+                if(allocated(e%draft%direct_pins))state=.not.e%draft%direct_pins(hit)
                 call pin_geometry_control(e%draft,hit,state)
                 call refresh(s)
             else
