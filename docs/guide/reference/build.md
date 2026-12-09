@@ -76,6 +76,25 @@ The normal debug and release profiles omit examples and benchmarks. Use the
 not opt one another in. The core library and Studio still share the same package
 and Qt setup, and the full test suite still includes Studio coverage.
 
+### Build and test Core without Qt
+
+With fpm 0.14 and a supported Fortran compiler with OpenMP installed, run from
+the checkout root:
+
+```sh
+cd headless
+fpm build --profile release
+fpm test --profile debug
+fpm test --profile release
+```
+
+This manifest builds the same Core sources Studio uses, with no Qt dependency.
+It runs a standalone Core smoke test, not the root Studio test suite. For
+convenience the standard Pixi environments also offer `build-core` and
+`test-core`; those environments still install Qt for their Studio tasks.
+A Git dependency on the repository root uses the root manifest and therefore
+still resolves Qt. The Studio CI matrix does not run this separate smoke test.
+
 ## Working precision
 
 ForCAD requests 15 decimal digits by default. Use the library's `rk` kind in

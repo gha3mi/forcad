@@ -24,11 +24,37 @@ forIGES = { git = "https://github.com/rweed/forIGES.git" }
 fordebug = { git = "https://github.com/gha3mi/fordebug.git", tag = "v0.2.1", preprocess.cpp.macros = ["FOR_DEBUG", "NOPURE_DEBUG"] }
 
 # Match the root package's GNU handling of long free-form core source.
+# Use the same compiler profiles as the Studio build without Studio's link dependencies.
 [features.debug]
-gfortran.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.linux.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.macos.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
+gfortran.windows.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
+
+ifx.linux.flags = "-O0 -g -warn all -check bounds -traceback -fp-model precise"
+ifx.windows.flags = "/Od /debug:full /warn:all /check:bounds /traceback /fp:precise"
+
+flang.linux.flags = "-O0 -g -pedantic"
+flang.macos.flags = "-O0 -g -pedantic"
+flang.windows.flags = "-O0 -g -pedantic"
+
+nvfortran.linux.flags = "-O0 -g -Minform=warn -Kieee"
+
 
 [features.release]
-gfortran.flags = "-O3 -ffree-line-length-none"
+gfortran.linux.flags = "-O3 -ffree-line-length-none"
+gfortran.macos.flags = "-O3 -ffp-contract=off -ffree-line-length-none"
+gfortran.windows.flags = "-O3 -ffree-line-length-none"
+
+ifx.linux.flags = "-O3 -fp-model precise -ipo"
+ifx.windows.flags = "/O3 /fp:precise"
+
+flang.linux.flags = "-O3 -fopenmp -flto"
+flang.linux.link-time-flags = "-fuse-ld=lld"
+flang.macos.flags = "-O3"
+flang.windows.flags = "-O3"
+
+nvfortran.linux.flags = "-O3 -Kieee"
+
 
 [profiles]
 debug = ["debug"]
