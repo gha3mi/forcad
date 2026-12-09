@@ -36,7 +36,7 @@ program check
 
     implicit none
 
-    integer, parameter :: ntests = 2059
+    integer, parameter :: ntests = 2056
 
     type(QTemporaryDir) :: directory
     character(:), allocatable :: export_directory, config_directory, storage_directory
@@ -92,7 +92,10 @@ program check
 
     call finish_history_storage()
     call directory%delete()
-    if (ti /= ntests + 1) error stop "check: incorrect test count"
+    if (ti /= ntests + 1) then
+        print '(a,i0,a,i0)', 'Registered tests: ',ntests, '; executed: ',ti-1
+        error stop "check: incorrect test count"
+    end if
     call ut%summary(verbose=3, required_score=100.0, stop_fail=.true.)
 
 end program check

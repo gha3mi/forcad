@@ -110,6 +110,9 @@ contains
         character(:),allocatable,intent(out) :: error
         integer,allocatable :: cells(:,:)
         integer :: i
+        ! A rejected recheck must not leave the previous estimate eligible for Generate.
+        if(allocated(plan%cells))deallocate(plan%cells)
+        plan%total=0_int64
         error='The mesh source changed. Start another sizing preview.'
         if(.not.canvas_mesh_plan_current(document,plan))return
         call estimate_document_mesh_samples(document,plan%source,plan%target,.true.,cells,error)
