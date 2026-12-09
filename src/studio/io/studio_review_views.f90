@@ -6,6 +6,7 @@ module studio_review_views
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt_core_classes, only: QSettings,QSettings_NoError
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file
+    use studio_units, only: valid_unit_id,unitless
     use studio_commands, only: viewport_layer_count,default_viewport_layers,viewport_shaded,viewport_wireframe, &
         quality_fast,quality_balanced,quality_presentation
     implicit none(type,external)
@@ -13,12 +14,16 @@ module studio_review_views
     public :: review_view_t,review_slot_count,read_review_view,write_review_view,delete_review_view
     public :: read_portable_review_view,write_portable_review_view,review_note_limit
     integer,parameter :: review_slot_count=8,review_note_limit=512
-    character(*),parameter :: portable_key='portable-view',portable_format='ForCAD Studio Review View 1'
+    character(*),parameter :: portable_key='portable-view',portable_v1='ForCAD Studio Review View 1', &
+        portable_v2='ForCAD Studio Review View 2'
     character(*),parameter :: hex='0123456789abcdef'
     type :: review_view_t
         character(:),allocatable :: name,note
         real(c_double) :: yaw=0.0_c_double,pitch=0.0_c_double,zoom=1.0_c_double
         real(c_double) :: pan(2)=0.0_c_double,section=0.5_c_double
+        real(c_double) :: focus(3)=0.0_c_double,framing_span=0.0_c_double
+        integer :: model_unit=unitless
+        logical :: model_framing=.false.
         integer :: style=viewport_shaded,quality=quality_balanced,mesh_mode=0,section_axis=0
         integer :: layer_axis=3,layer_index=1
         logical :: layers(viewport_layer_count)=default_viewport_layers
@@ -60,6 +65,10 @@ contains
         end if
         if(.not.all(ieee_is_finite([view%yaw,view%pitch,view%zoom,view%pan,view%section])))return
         if(view%zoom<0.01_c_double.or.view%zoom>1000.0_c_double)return
+        if(view%model_framing)then
+            if(.not.valid_unit_id(view%model_unit))return
+            if(.not.all(ieee_is_finite([view%focus,view%framing_span])).or.view%framing_span<=0.0_c_double)return
+        end if
         if(.not.any(view%style==[viewport_shaded,viewport_wireframe]))return
         if(view%quality<quality_fast.or.view%quality>quality_presentation)return
         if(view%mesh_mode<0.or.view%mesh_mode>2.or.view%section_axis<0.or.view%section_axis>3)return
@@ -86,6 +95,14 @@ contains
         view%zoom=settings%doubleValue('zoom',view%zoom)
         view%pan(1)=settings%doubleValue('pan-x',view%pan(1))
         view%pan(2)=settings%doubleValue('pan-y',view%pan(2))
+        view%model_framing=settings%boolValue('model-framing',.false.)
+        if(view%model_framing)then
+            view%focus(1)=settings%doubleValue('focus-x',0.0_c_double)
+            view%focus(2)=settings%doubleValue('focus-y',0.0_c_double)
+            view%focus(3)=settings%doubleValue('focus-z',0.0_c_double)
+            view%framing_span=settings%doubleValue('framing-span',0.0_c_double)
+            view%model_unit=settings%intValue('model-unit',-1)
+        end if
         view%section=settings%doubleValue('section',view%section)
         view%style=settings%intValue('style',view%style)
         view%quality=settings%intValue('quality',view%quality)
@@ -136,6 +153,14 @@ contains
         call settings%setValue('zoom',view%zoom)
         call settings%setValue('pan-x',view%pan(1))
         call settings%setValue('pan-y',view%pan(2))
+        call settings%setValue('model-framing',view%model_framing)
+        if(view%model_framing)then
+            call settings%setValue('focus-x',view%focus(1))
+            call settings%setValue('focus-y',view%focus(2))
+            call settings%setValue('focus-z',view%focus(3))
+            call settings%setValue('framing-span',view%framing_span)
+            call settings%setValue('model-unit',view%model_unit)
+        end if
         call settings%setValue('section',view%section)
         call settings%setValue('style',view%style)
         call settings%setValue('quality',view%quality)
@@ -162,15 +187,19 @@ contains
         logical,intent(out) :: found
         type(QSettings) :: settings
         type(file_metadata) :: metadata
+        character(:),allocatable :: format
 
         found=.false.
         if(len_trim(path)==0)return
         if(.not.inspect_path(path,metadata))return
         if(.not.is_regular_file(metadata).or.metadata%bytes<=0_int64.or.metadata%bytes>65536_int64)return
         settings=QSettings(path)
-        if(settings%stringValue('format','')==portable_format)then
+        format=settings%stringValue('format','')
+        if(format==portable_v1.or.format==portable_v2)then
             call read_review_view(settings,portable_key,1,view,found)
             found=found.and.settings%status()==QSettings_NoError
+            if(format==portable_v1)view%model_framing=.false.
+            if(format==portable_v2)found=found.and.view%model_framing
         end if
         call settings%delete()
     end subroutine read_portable_review_view
@@ -181,6 +210,7 @@ contains
         logical,intent(out) :: saved
         type(QSettings) :: settings
         type(file_metadata) :: metadata
+        character(:),allocatable :: format
         logical :: existing
 
         saved=.false.
@@ -192,12 +222,13 @@ contains
         end if
         settings=QSettings(path)
         if(existing)then
-            if(settings%stringValue('format','')/=portable_format)then
+            format=settings%stringValue('format','')
+            if(format/=portable_v1.and.format/=portable_v2)then
                 call settings%delete()
                 return
             end if
         end if
-        call settings%setValue('format',portable_format)
+        call settings%setValue('format',trim(merge(portable_v2,portable_v1,view%model_framing)))
         call write_review_view(settings,portable_key,1,view,saved)
         call settings%delete()
     end subroutine write_portable_review_view

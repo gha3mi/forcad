@@ -19,7 +19,7 @@ submodule(studio_ui) studio_ui_layout
     use qt, only: QAbstractButton, QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
         QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
     use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint,connect_viewport_knot_cache
-    use studio_viewport_camera, only: sync_viewport_orientation
+    use studio_viewport_camera, only: sync_viewport_orientation,capture_review_framing,restore_review_framing
     use studio_viewport_latency, only: start_latency,stop_latency,cancel_latency_input,latency_statistics, &
         latency_statistics_t
     use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab, &
@@ -37,7 +37,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_review_views, only: review_view_t,review_slot_count,review_note_limit,read_review_view,write_review_view, &
         delete_review_view,read_portable_review_view,write_portable_review_view
     implicit none(type, external)
-    integer,parameter :: restore_review=1,remove_review=2,annotate_review=3,share_review=4
+    integer,parameter :: restore_review=1,remove_review=2,annotate_review=3,share_review=4,read_review_note=5
     character(*),parameter :: review_file_filter='ForCAD review view (*.fcview.ini)'
     integer, parameter :: workspace_side_inset=12, workspace_bottom_inset=10, workspace_gap=8
     integer, parameter :: panel_inset=10
@@ -1001,6 +1001,7 @@ contains
         call saved_views_action(review,'Save current view…',save_review_view_clicked,s)
         call saved_views_action(review,'Restore saved view…',restore_review_view_clicked,s)
         call saved_views_action(review,'Back to previous view',back_review_view_clicked,s)
+        call saved_views_action(review,'Read view note…',read_review_note_clicked,s)
         call saved_views_action(review,'Add or edit view note…',annotate_review_view_clicked,s)
         call saved_views_action(review,'Export saved view…',share_review_view_clicked,s)
         call saved_views_action(review,'Import saved view…',import_review_view_clicked,s)
@@ -1222,6 +1223,13 @@ contains
         call choose_review_view(s,remove_review)
     end subroutine delete_review_view_clicked
 
+    subroutine read_review_note_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        s=>callback_workspace(data)
+        if(associated(s))call choose_review_view(s,read_review_note)
+    end subroutine read_review_note_clicked
+
     subroutine annotate_review_view_clicked(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
@@ -1314,6 +1322,8 @@ contains
                 title='Delete saved view'
             case(annotate_review)
                 title='Add or edit view note'
+            case(read_review_note)
+                title='Read view note'
             case(share_review)
                 title='Export saved view'
             case default
@@ -1339,6 +1349,10 @@ contains
                                 call s%status%showMessage('Could not delete this view.',5000,warning=.true.)
                             end if
                         end if
+                    case(read_review_note)
+                        note=views(slot)%note
+                        if(len_trim(note)==0)note='No note is attached to this view.'
+                        deleted=QMessageBox_information(choice,review_note_markup(note),parent=s%window)
                     case(annotate_review)
                         note=QInputDialog_getText('View note','Note for anyone reviewing this view (optional)', &
                             text=views(slot)%note,ok=accepted,parent=s%window)
@@ -1376,6 +1390,29 @@ contains
         call settings%delete()
     end subroutine choose_review_view
 
+    function review_note_markup(note) result(markup)
+        character(*),intent(in) :: note
+        character(:),allocatable :: markup
+        integer :: i
+
+        markup='<p>'
+        do i=1,len_trim(note)
+            select case(note(i:i))
+            case('&')
+                markup=markup//'&amp;'
+            case('<')
+                markup=markup//'&lt;'
+            case('>')
+                markup=markup//'&gt;'
+            case(achar(10))
+                markup=markup//'<br>'
+            case default
+                markup=markup//note(i:i)
+            end select
+        end do
+        markup=markup//'</p>'
+    end function review_note_markup
+
     logical function has_review_view_suffix(path) result(present_suffix)
         character(*),intent(in) :: path
         character(*),parameter :: suffix='.fcview.ini'
@@ -1398,6 +1435,8 @@ contains
         view%mesh_mode=s%mesh_view; view%mesh_only=s%mesh_only; view%mesh_shaded=s%mesh_shaded
         view%layer_axis=s%mesh_layer_axis; view%layer_index=s%mesh_layer_index
         view%section_axis=s%mesh_section_axis; view%section=s%mesh_section_fraction
+        view%model_unit=s%document%model_unit
+        call capture_review_framing(s,view%focus,view%framing_span,view%model_framing)
     end subroutine capture_review_view
 
     subroutine remember_review_view(s,path)
@@ -1430,6 +1469,8 @@ contains
             return
         end if
         previous=s%previous_review_view
+        ! Back restores the exact local state, not the portable framing transform.
+        previous%model_framing=.false.
         deallocate(s%previous_review_view)
         call recall_review_view(s,previous)
     end subroutine back_review_view_clicked
@@ -1437,6 +1478,8 @@ contains
     subroutine recall_review_view(s,view)
         type(studio_t),intent(inout) :: s
         type(review_view_t),intent(in) :: view
+        logical :: framed
+        character(:),allocatable :: message
 
         s%yaw=view%yaw; s%pitch=view%pitch; s%zoom=view%zoom
         s%pan_x=view%pan(1); s%pan_y=view%pan(2)
@@ -1451,14 +1494,16 @@ contains
         s%canvas_gesture%viewport_mesh_hover=0
         s%canvas_gesture%viewport_shared_hover=0
         call sync_controls(s)
+        framed=.false.
+        if(view%model_framing.and.view%model_unit==s%document%model_unit) &
+            call restore_review_framing(s,view%focus,view%framing_span,framed)
         call repaint_all(s)
+        message='Restored view: '//view%name
+        if(view%model_framing.and..not.framed)message=message//' (saved focus unavailable; used relative framing)'
         if(allocated(view%note))then
-            if(len_trim(view%note)>0)then
-                call s%status%showMessage('Review note: '//view%note,8500)
-                return
-            end if
+            if(len_trim(view%note)>0)message=message//' · Review note: '//view%note
         end if
-        call s%status%showMessage('Restored view: '//view%name,3500)
+        call s%status%showMessage(message,8500)
     end subroutine recall_review_view
 
 

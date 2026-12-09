@@ -114,6 +114,7 @@ contains
         call check_quality_finding(ut,ti)
         call check_edge_preferences(ut, ti, output_dir//'edge-settings.ini')
         call check_saved_review_views(ut,ti,output_dir//'review-views.ini')
+        call check_portable_review_framing(ut,ti)
         call check_viewport_pixels(ut, ti)
         call check_edge_bands(ut, ti)
         call check_camera_settle(ut, ti, studio)
@@ -597,6 +598,10 @@ contains
         source%section=0.75_c_double
         source%layer_axis=1
         source%layer_index=4
+        source%focus=[5.0_c_double,7.0_c_double,9.0_c_double]
+        source%framing_span=12.0_c_double
+        source%model_unit=unit_mm
+        source%model_framing=.true.
         call write_review_view(settings,'part/A.fcad',1,source,written)
         call settings%delete()
         settings=QSettings(path)
@@ -608,7 +613,7 @@ contains
                 all(abs(restored%pan-source%pan)<1.0e-12_c_double).and.abs(restored%zoom-source%zoom)<1.0e-12_c_double.and. &
                 .not.restored%geometry.and.restored%mesh.and.restored%knots.and.all(restored%layers.eqv.source%layers).and. &
                 restored%section_axis==2.and.abs(restored%section-source%section)<1.0e-12_c_double.and. &
-                restored%layer_axis==1.and.restored%layer_index==4
+                restored%layer_axis==1.and.restored%layer_index==4.and.restored%model_framing
         end if
         call ut%test(ti)%check(name='Saved view restores camera, layers and section',group='studio_widgets', &
             res=written.and.found.and.valid,expected=.true.)
@@ -625,7 +630,9 @@ contains
         valid=.false.
         if(found)then
             valid=restored%name==source%name.and.restored%note==source%note.and. &
-                all(abs(restored%pan-source%pan)<1.0e-12_c_double).and.restored%section_axis==source%section_axis
+                all(abs(restored%focus-source%focus)<1.0e-12_c_double).and.restored%section_axis==source%section_axis.and. &
+                restored%model_framing.and.restored%model_unit==unit_mm.and. &
+                abs(restored%framing_span-source%framing_span)<1.0e-12_c_double
         end if
         call ut%test(ti)%check(name='Portable view carries camera, section and handoff note',group='studio_widgets', &
             res=written.and.found.and.valid,expected=.true.)
@@ -639,7 +646,70 @@ contains
         call ut%test(ti)%check(name='Invalid portable review data leaves the saved file intact',group='studio_widgets', &
             res=.not.wrong_file.and..not.rejected.and.found.and.valid,expected=.true.)
         ti=ti+1
+        source%note=''
+        source%model_framing=.false.
+        call write_portable_review_view(path//'-old.fcview.ini',source,written)
+        call read_portable_review_view(path//'-old.fcview.ini',restored,found)
+        call ut%test(ti)%check(name='Version 1 review files keep relative framing',group='studio_widgets', &
+            res=written.and.found.and..not.restored%model_framing,expected=.true.)
+        ti=ti+1
     end subroutine check_saved_review_views
+
+    subroutine check_portable_review_framing(ut,ti)
+        use qt, only: QApplication_processEvents
+        use studio_state, only: initialize_state,dp
+        use studio_ui, only: build_ui,select_entity
+        use studio_forcad, only: rk,box_shape
+        use studio_construction, only: construct_studio_primitive
+        use studio_viewport_camera, only: workspace_view_bounds,viewport_camera,prepare_camera,project_vertex, &
+            capture_review_framing,restore_review_framing
+        use studio_edit_history, only: document_undo_stamp
+        use studio_display_refinement, only: finish_display_refinement
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),target :: scene
+        type(viewport_camera) :: camera
+        character(:),allocatable :: error
+        real(dp) :: focus(3),span,bounds(4),projected(3)
+        integer :: kind,id,original_width
+        integer(int64) :: before
+        logical :: ready,saved,restored,valid
+
+        call initialize_state(scene)
+        call build_ui(scene,empty_document=.true.)
+        call construct_studio_primitive(box_shape,'Review cube',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+            kind,id,error,catalog=scene%document%patches)
+        if(len(error)>0)error stop error
+        call select_entity(scene,kind,id)
+        call scene%window%resize(1600,920)
+        call scene%window%show()
+        call QApplication_processEvents()
+        original_width=scene%surface%width()
+        scene%zoom=2.25_dp
+        scene%pan_x=180.0_dp
+        scene%pan_y=-35.0_dp
+        before=document_undo_stamp(scene%document)
+        call capture_review_framing(scene,focus,span,saved)
+        call scene%window%resize(1200,750)
+        call QApplication_processEvents()
+        call restore_review_framing(scene,focus,span,restored)
+        ready=prepare_camera(scene,camera)
+        valid=.false.
+        if(saved.and.restored.and.ready)then
+            bounds=workspace_view_bounds(scene)
+            projected=project_vertex(camera,focus)
+            valid=scene%surface%width()/=original_width.and. &
+                maxval(abs(projected(:2)-0.5_dp*(bounds(:2)+bounds(3:))))<1.0e-7_dp.and. &
+                abs(minval(bounds(3:)-bounds(:2))/camera%scale-span)<=1.0e-8_dp*span.and. &
+                document_undo_stamp(scene%document)==before
+        end if
+        call ut%test(ti)%check(name='Portable camera keeps model focus after a viewport resize',group='studio_widgets', &
+            res=valid,expected=.true.)
+        ti=ti+1
+        call finish_display_refinement(scene)
+        call scene%window%delete()
+    end subroutine check_portable_review_framing
 
     subroutine check_viewport_pixels(ut, ti)
         type(unit_tests), intent(inout) :: ut

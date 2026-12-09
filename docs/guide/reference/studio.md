@@ -49,9 +49,9 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 
 ### Review views you can share
 
-In the viewport toolbar, open **Display → Saved views → Save current view**. This remembers the camera, layers and mesh section without changing model geometry or Undo. Choose **Add or edit view note** to leave a short instruction, such as “Check clearance at the outlet seam.”
+In the viewport toolbar, open **Display → Saved views → Save current view**. This remembers the camera, layers and mesh section without changing model geometry or Undo. Choose **Add or edit view note** to leave a short instruction, such as “Check clearance at the outlet seam.” Use **Read view note** to reread it without moving the camera.
 
-**Export saved view** creates a `.fcview.ini` file with the view and note, not the geometry, selection or project path. Send it alongside the matching project. The recipient opens that project, chooses **Import saved view**, then uses **Restore saved view** to see it. An import does not move the camera or replace an existing bookmark. The Assistant can list saved review notes and save, restore or annotate a named view.
+**Export saved view** creates a `.fcview.ini` file with the view and note, not the geometry, selection or project path. Send it alongside the matching project. The recipient opens that project, chooses **Import saved view**, then uses **Restore saved view** to see it. An import does not move the camera or replace an existing bookmark. New views keep the same model-space focus and framing on different screen sizes when the project units match. Older view files use relative framing. The Assistant can list saved review notes and save, restore or annotate a named view.
 
 To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
 

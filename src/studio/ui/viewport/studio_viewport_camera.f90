@@ -24,7 +24,7 @@ module studio_viewport_camera
     public :: fit_viewport_bounds, viewport_axis_drag, viewport_axis_min_projection, viewport_workplane_point
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
-    public :: settle_camera_frame,camera_drag_active
+    public :: settle_camera_frame,camera_drag_active,capture_review_framing,restore_review_framing
     public :: viewport_thread_count
     public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
 
@@ -138,6 +138,56 @@ contains
         camera%scale=0.88_dp*s%zoom*min(draw_width/span(1),draw_height/span(2))
         ready=camera%scale>0.0_dp.and.ieee_is_finite(camera%scale).and.all(ieee_is_finite(camera%screen))
     end function prepare_camera
+
+    subroutine capture_review_framing(s,focus,span,captured)
+        type(studio_t),intent(in) :: s
+        real(dp),intent(out) :: focus(3),span
+        logical,intent(out) :: captured
+        type(viewport_camera) :: camera
+        real(dp) :: bounds(4),extent(2),xy(2),ahead
+
+        captured=.false.
+        focus=0.0_dp
+        span=0.0_dp
+        if(.not.prepare_camera(s,camera))return
+        bounds=workspace_view_bounds(s)
+        extent=bounds(3:)-bounds(:2)
+        if(any(extent<=0.0_dp))return
+        ! Invert XY on the view plane through the camera centre (view depth zero).
+        xy=(bounds(:2)+0.5_dp*extent-camera%screen)/camera%scale
+        ahead=-camera%pitch_sin*xy(2)
+        focus=camera%center+[camera%yaw_cos*xy(1)+camera%yaw_sin*ahead, &
+            -camera%yaw_sin*xy(1)+camera%yaw_cos*ahead,-camera%pitch_cos*xy(2)]
+        span=minval(extent)/camera%scale
+        captured=all(ieee_is_finite([focus,span])).and.span>0.0_dp
+    end subroutine capture_review_framing
+
+    subroutine restore_review_framing(s,focus,span,restored)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: focus(3),span
+        logical,intent(out) :: restored
+        type(viewport_camera) :: camera
+        real(dp) :: bounds(4),extent(2),scale,zoom,screen(3),pan(2),limits(2)
+
+        restored=.false.
+        if(.not.all(ieee_is_finite([focus,span])).or.span<=0.0_dp)return
+        if(.not.prepare_camera(s,camera))return
+        bounds=workspace_view_bounds(s)
+        extent=bounds(3:)-bounds(:2)
+        if(any(extent<=0.0_dp))return
+        scale=minval(extent)/span
+        zoom=s%zoom*(scale/camera%scale)
+        limits=viewport_zoom_range(s)
+        if(.not.ieee_is_finite(zoom).or.zoom<limits(1).or.zoom>limits(2))return
+        camera%scale=scale
+        screen=project_vertex(camera,focus)
+        pan=[s%pan_x,s%pan_y]+bounds(:2)+0.5_dp*extent-screen(:2)
+        if(.not.all(ieee_is_finite(pan)))return
+        s%zoom=zoom
+        s%pan_x=pan(1)
+        s%pan_y=pan(2)
+        restored=.true.
+    end subroutine restore_review_framing
 
     logical function visible_mesh_bounds(s,lower,upper,id) result(found)
         type(studio_t), intent(in) :: s
