@@ -136,7 +136,7 @@ module studio_state
         real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
         real(dp) :: last(2),displayed(4),previous_view(5)
         real(dp),allocatable :: grab_weights(:),grab_baseline(:,:)
-        real(dp) :: grab_start(2),grab_anchor(3),grab_delta(3),grab_radius
+        real(dp) :: grab_start(2),grab_anchor(3),grab_delta(3),grab_radius,drag_basis(3,2)
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
         logical :: sync=.false.,drag=.false.,restore_canvas=.false.

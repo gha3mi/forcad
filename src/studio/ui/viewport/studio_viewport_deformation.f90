@@ -745,6 +745,9 @@ contains
         if(.not.prepare_camera(s,camera))return
         associate(e=>s%deformation)
             e%last=[event%x(),event%y()]
+            e%drag_basis(:,1)=[camera%yaw_cos,-camera%yaw_sin,0.0_rk]/camera%scale
+            e%drag_basis(:,2)=[-camera%pitch_sin*camera%yaw_sin, &
+                -camera%pitch_sin*camera%yaw_cos,-camera%pitch_cos]/camera%scale
             e%drag=.false.
             pin=e%pin%isChecked()
             mode=e%grab_mode%currentIndex()
@@ -807,17 +810,14 @@ contains
     subroutine drag_lattice(s,event)
         type(studio_t),intent(inout) :: s
         type(QMouseEvent),intent(in) :: event
-        type(viewport_camera) :: c
         real(rk) :: pos(2),d(2),delta(3)
         character(:),allocatable :: error
-        if(.not.prepare_camera(s,c))return
         pos=[event%x(),event%y()]
         d=pos-s%deformation%last
         if(all(d==0.0_rk))return
         s%deformation%last=pos
         if(allocated(s%deformation%grab_weights))d=pos-s%deformation%grab_start
-        delta=[c%yaw_cos*d(1)-c%pitch_sin*c%yaw_sin*d(2), &
-            -c%yaw_sin*d(1)-c%pitch_sin*c%yaw_cos*d(2),-c%pitch_cos*d(2)]/c%scale
+        delta=matmul(s%deformation%drag_basis,d)
         if(allocated(s%deformation%grab_weights))then
             associate(e=>s%deformation)
                 call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,delta,error)

@@ -485,8 +485,9 @@ contains
 
     subroutine check_face_pin_button(ut,ti)
         use, intrinsic :: iso_fortran_env, only: int64
-        use qt, only: QPushButton,QJsonObject,QJsonArray,QApplication_processEvents,QMouseEvent, &
-            QCoreApplication_sendEvent,QEvent_MouseButtonPress,QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_LeftButton,Qt_NoButton
+        use qt, only: QPushButton,QJsonObject,QJsonArray,QApplication_processEvents,QMouseEvent,QWheelEvent, &
+            QCoreApplication_sendEvent,QEvent_MouseButtonPress,QEvent_MouseMove,QEvent_MouseButtonRelease, &
+            Qt_LeftButton,Qt_RightButton,Qt_NoButton
         use studio_state, only: initialize_state
         use studio_ui, only: build_ui,select_entity,invoke_command
         use studio_commands, only: deform_command
@@ -509,16 +510,17 @@ contains
         type(multipatch_draft) :: group
         type(QPushButton) :: button
         type(QMouseEvent) :: event
+        type(QWheelEvent) :: wheel
         type(viewport_camera) :: camera
         type(QJsonObject) :: args,step,result,control
         type(QJsonArray) :: steps,reported
         character(:),allocatable :: error
         logical,allocatable :: expected(:)
         integer :: kind,left,right,id,other,i,j,member,side
-        real(rk) :: click(2),anchor(3)
-        real(rk),allocatable :: before_handles(:,:)
+        real(rk) :: click(2),anchor(3),zoom
+        real(rk),allocatable :: before_handles(:,:),held_handles(:,:)
         integer(int64) :: before
-        logical :: ready,same,ambiguous,grabbed,delivered
+        logical :: ready,same,ambiguous,grabbed,delivered,locked
 
         call initialize_state(scene)
         call build_ui(scene,empty_document=.true.)
@@ -610,11 +612,29 @@ contains
                 event=QMouseEvent(QEvent_MouseMove,click(1)+7.0_rk,click(2)+3.0_rk,Qt_NoButton,Qt_LeftButton)
                 delivered=QCoreApplication_sendEvent(scene%surface,event)
                 call event%delete()
+                held_handles=scene%deformation%handles
+                zoom=scene%zoom
+                wheel=QWheelEvent(click(1),click(2),0,120)
+                delivered=QCoreApplication_sendEvent(scene%surface,wheel)
+                call wheel%delete()
+                event=QMouseEvent(QEvent_MouseButtonPress,click(1),click(2),Qt_RightButton,ior(Qt_LeftButton,Qt_RightButton))
+                delivered=QCoreApplication_sendEvent(scene%surface,event)
+                call event%delete()
+                event=QMouseEvent(QEvent_MouseButtonRelease,click(1),click(2),Qt_RightButton,Qt_LeftButton)
+                delivered=QCoreApplication_sendEvent(scene%surface,event)
+                call event%delete()
+                locked=scene%deformation%drag.and..not.scene%dragging.and.scene%zoom==zoom.and. &
+                    all(scene%deformation%handles==held_handles)
                 event=QMouseEvent(QEvent_MouseButtonRelease,click(1)+7.0_rk,click(2)+3.0_rk,Qt_LeftButton,Qt_NoButton)
                 delivered=QCoreApplication_sendEvent(scene%surface,event)
                 call event%delete()
-                grabbed=grabbed.and.delivered.and..not.allocated(scene%deformation%grab_weights).and. &
+                grabbed=grabbed.and.locked.and..not.allocated(scene%deformation%grab_weights).and. &
                     any(scene%deformation%handles/=before_handles).and.scene%deformation%apply%isEnabled()
+                wheel=QWheelEvent(click(1),click(2),0,120)
+                delivered=QCoreApplication_sendEvent(scene%surface,wheel)
+                call wheel%delete()
+                grabbed=grabbed.and.delivered.and.scene%zoom/=zoom
+                call scene%zoom_quality_timer%stop()
             end if
         end if
         call ut%test(ti)%check(name='Dragging the preview surface changes the draft without publishing',group='studio_widgets', &

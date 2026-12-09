@@ -204,6 +204,10 @@ contains
         if(.not.any(event%button()==[Qt_LeftButton,Qt_MiddleButton,Qt_RightButton]))return
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%deformation%drag)then
+            call event%accept()
+            return
+        end if
         if(s%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         call clear_viewport_hover(s)
@@ -994,6 +998,10 @@ contains
         real(dp) :: steps
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%deformation%drag)then
+            call event%accept()
+            return
+        end if
         if(s%control_dragging.or.transform_dragging(s).or.s%face_pull%dragging.or.s%box_draw%phase>0)return
         if(allocated(s%bow).or.allocated(s%mesh_plan))return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
