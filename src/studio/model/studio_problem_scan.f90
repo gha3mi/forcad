@@ -1,0 +1,135 @@
+! Read current model and cached validation only. Never sample or repair on inspection.
+module studio_problem_scan
+    use, intrinsic :: iso_fortran_env, only: int64
+    use studio_document, only: studio_document_t,document_mesh_count,document_mesh_freshness, &
+        mesh_freshness_label,mesh_freshness_hint,mesh_current
+    use studio_multipatch_collection, only: count_multipatches
+    use studio_single_patch, only: single_patch_count,single_patch_name,single_patch_link,single_patch_revision
+    use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_current,linked_changed
+    use studio_scene, only: project_patch_exists
+    use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
+    use studio_presentation_text, only: integer_text,without_nul
+    implicit none(type,external)
+    private
+    public :: studio_problem_t, scan_studio_problems
+
+    type :: studio_problem_t
+        type(selection_target_t) :: target
+        character(:),allocatable :: code,name,detail
+        integer :: interface=0
+    end type studio_problem_t
+
+contains
+
+    subroutine scan_studio_problems(document,offset,rows,total,used,signature)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: offset
+        type(studio_problem_t),intent(out) :: rows(:)
+        integer,intent(out) :: total,used
+        integer(int64),intent(out),optional :: signature
+        type(linked_recipe_t) :: link
+        integer :: group,rank,id,i,state
+        logical :: specific,current
+
+        total=0
+        used=0
+        if(present(signature))signature=13_int64
+        do group=1,count_multipatches(document%multipatches)
+            associate(item=>document%multipatches%groups(group))
+                if(.not.allocated(item%definition%name).or..not.allocated(item%definition%members))cycle
+                current=.false.
+                if(allocated(item%revisions))then
+                    if(size(item%revisions)==size(item%definition%members))then
+                        current=.true.
+                        do i=1,size(item%revisions)
+                            id=item%definition%members(i)
+                            rank=item%definition%kind
+                            if(item%revisions(i)==single_patch_revision(rank,id,document%patches))cycle
+                            current=.false.
+                            exit
+                        end do
+                    end if
+                end if
+                if(.not.current)then
+                    call add(selection_target_t(selection_assembly,group),'assembly_check_needed',item%definition%name, &
+                        'Validate the assembly to check its current joins.')
+                    cycle
+                end if
+                specific=.false.
+                if(allocated(item%validation%joins))then
+                    do i=1,size(item%validation%joins)
+                        associate(join=>item%validation%joins(i))
+                            if(.not.join%recorded.or.join%valid.or..not.allocated(join%message))cycle
+                            call add(selection_target_t(selection_assembly,group),'join_invalid',item%definition%name, &
+                                'Interface '//integer_text(i)//': '//join%message,i)
+                            specific=.true.
+                        end associate
+                    end do
+                end if
+                if(specific.or.item%validation%valid)cycle
+                if(allocated(item%validation%message))then
+                    call add(selection_target_t(selection_assembly,group),'assembly_invalid',item%definition%name, &
+                        item%validation%message)
+                end if
+            end associate
+        end do
+        do rank=2,3
+            do id=1,single_patch_count(rank,catalog=document%patches)
+                if(.not.project_patch_exists(document%show_templates,rank,id,patches=document%patches))cycle
+                call single_patch_link(document%patches,rank,id,link)
+                if(.not.allocated(link%profiles))cycle
+                state=linked_recipe_status(document%patches,link)
+                if(state==linked_current)cycle
+                if(state==linked_changed)then
+                    call add(selection_target_t(selection_patch,id,rank),'link_rebuild_needed', &
+                        single_patch_name(rank,id,document%patches),'A source changed, but this linked result did not rebuild.')
+                else
+                    call add(selection_target_t(selection_patch,id,rank),'link_source_missing', &
+                        single_patch_name(rank,id,document%patches),'A source is missing or replaced. Use Replace source.')
+                end if
+            end do
+        end do
+        do id=1,document_mesh_count(document)
+            state=document_mesh_freshness(document,id)
+            if(state==mesh_current)cycle
+            associate(mesh=>document%meshes(id))
+                if(.not.allocated(mesh%name))cycle
+                call add(selection_target_t(selection_mesh,id),'mesh_stale',mesh%name, &
+                    mesh_freshness_label(state)//': '//mesh_freshness_hint(state))
+            end associate
+        end do
+    contains
+        subroutine add(target,code,name,detail,join)
+            type(selection_target_t),intent(in) :: target
+            character(*),intent(in) :: code,name,detail
+            integer,intent(in),optional :: join
+
+            if(total>=huge(total))return
+            total=total+1
+            if(present(signature))then
+                call mix(integer_text(target%category)//'/'//integer_text(target%rank)//'/'//integer_text(target%id))
+                call mix(code)
+                call mix(name)
+                call mix(detail)
+                if(present(join))call mix(integer_text(join))
+            end if
+            if(total<=offset.or.used>=size(rows))return
+            used=used+1
+            rows(used)%target=target
+            rows(used)%code=code
+            rows(used)%name=without_nul(name)
+            rows(used)%detail=without_nul(detail)
+            if(present(join))rows(used)%interface=join
+        end subroutine add
+
+        subroutine mix(value)
+            character(*),intent(in) :: value
+            integer :: c
+
+            do c=1,len(value)
+                signature=modulo(signature*65599_int64+int(iachar(value(c:c))+1,int64),2147483647_int64)
+            end do
+            signature=modulo(signature*65599_int64+1_int64,2147483647_int64)
+        end subroutine mix
+    end subroutine scan_studio_problems
+end module studio_problem_scan

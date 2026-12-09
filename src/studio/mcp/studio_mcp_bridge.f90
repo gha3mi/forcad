@@ -488,6 +488,7 @@ contains
         select case(name)
         case('preview_model','inspect','closest_point','inspect_patch','inspect_assembly','inspect_view','preview_interfaces','preview_refinement','preview_controls','preview_mesh','inspect_mesh_quality','measure', &
              'list_commands','list_project_tabs','studio_skill','inspect_lattice','preview_fixed_grid','preview_link_repair', &
+             'inspect_problems', &
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.
         case('construct')

@@ -14,6 +14,7 @@ module studio_mcp_inspection
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
         read_patch_inspection,patch_projection,project_single_patch,single_patch_link,single_patch_lineage
     use studio_link_recipe_types, only: linked_recipe_t
+    use studio_problem_scan, only: studio_problem_t,scan_studio_problems
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_source_group
     use studio_units, only: unit_symbol
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
@@ -22,7 +23,7 @@ module studio_mcp_inspection
     private
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
-    public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
+    public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text,inspect_problems
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
     integer, parameter :: inline_member_count=16
@@ -553,6 +554,65 @@ contains
             end if
         end associate
     end function mesh_identity
+
+    subroutine inspect_problems(s,args,result,error)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(studio_problem_t),allocatable :: rows(:)
+        type(QJsonArray) :: page
+        type(QJsonObject) :: row
+        integer :: i,offset,limit,total,count
+        integer(int64) :: signature
+        character(:),allocatable :: kind,revision
+
+        error='Use a nonnegative offset and a limit from 1 to 128.'
+        if(.not.only_fields(args,'|offset|limit|report_revision|'))return
+        offset=bounded_integer(args,'offset',0,huge(1),fallback=0)
+        limit=bounded_integer(args,'limit',1,max_scene_page,fallback=default_scene_page)
+        if(offset<0.or.limit<1)return
+        allocate(rows(limit))
+        call scan_studio_problems(s%document,offset,rows,total,count,signature)
+        revision=revision_text(s%document%document_revision)//'/'//revision_text(document_undo_stamp(s%document))//'/'// &
+            revision_text(signature)
+        if(offset>0.or.args%contains('report_revision'))then
+            error='The problem list changed or no revision was supplied. Restart at offset 0.'
+            if(args%stringValue('report_revision')/=revision)return
+        end if
+        call result%insert('report_revision',revision)
+        page=QJsonArray()
+        do i=1,count
+            associate(issue=>rows(i))
+                select case(issue%target%category)
+                case(selection_patch)
+                    kind=trim(rank_names(issue%target%rank))
+                case(selection_assembly)
+                    kind='assembly'
+                case(selection_mesh)
+                    kind='mesh'
+                case default
+                    cycle
+                end select
+                row=QJsonObject()
+                call row%insert('kind',kind)
+                call row%insert('id',issue%target%id)
+                call row%insert('name',issue%name)
+                call row%insert('code',issue%code)
+                call row%insert('message',issue%detail)
+                if(issue%interface>0)call row%insert('interface',issue%interface)
+                call page%append(row)
+                call row%delete()
+            end associate
+        end do
+        call result%insert('problems',page)
+        call page%delete()
+        call result%insert('total',total)
+        call result%insert('next_offset',min(offset,total)+count)
+        call result%insert('has_more',min(offset,total)+count<total)
+        call result%insert('document_revision',revision_text(s%document%document_revision))
+        error=''
+    end subroutine inspect_problems
 
     subroutine inspect_patch(s,args,result,error)
         type(studio_t),intent(in) :: s

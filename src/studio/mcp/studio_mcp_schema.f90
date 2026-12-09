@@ -8,6 +8,14 @@ module studio_mcp_schema
 
     character(*), parameter :: lowercase='abcdefghijklmnopqrstuvwxyz', uppercase='ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits='0123456789'
 
+    character(*), parameter :: tool_inspect_problems = &
+        '{"name":"inspect_problems","description":"Find stale meshes, broken links and cached assembly problems. '// &
+        'For another page, pass the previous report_revision and next_offset. This does not validate or repair the model.",'// &
+        '"inputSchema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
+        '"limit":{"type":"integer","minimum":1,"maximum":128},"report_revision":{"type":"string","maxLength":80}},'// &
+        '"additionalProperties":false},'// &
+        '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
         'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
@@ -743,6 +751,7 @@ contains
 
         catalog=QJsonArray()
         call add_tool(tool_inspect)
+        call add_tool(tool_inspect_problems)
         call add_tool(tool_list_commands)
         call add_tool(tool_studio_skill)
         call add_tool(tool_execute)

@@ -28,6 +28,7 @@ module studio_mcp_actions
     use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
+    use studio_mcp_inspection, only: inspect_problems
     implicit none(type, external)
     private
     public :: execute_studio_mcp
@@ -81,6 +82,8 @@ contains
             end if
         case('closest_point')
             call query_closest_point(s,arguments,result,error)
+        case('inspect_problems')
+            call inspect_problems(s,arguments,result,error)
         case('inspect_patch')
             call inspect_patch(s,arguments,result,error)
         case('preview_interfaces')

@@ -121,6 +121,7 @@ contains
         call check_keyboard_face_pull(ut,ti)
         call check_keyboard_box(ut,ti)
         call check_viewport_latency(ut,ti)
+        call check_real_orbit_settle(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
@@ -371,6 +372,115 @@ contains
             expected=.true.)
         ti=ti+1
     end subroutine check_viewport_latency
+
+    subroutine check_real_orbit_settle(ut,ti)
+        use qt, only: QMouseEvent,QWheelEvent,QPixmap,QCoreApplication_sendEvent,QApplication_processEvents, &
+            QEvent_MouseButtonPress,QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_RightButton,Qt_NoButton
+        use studio_state, only: initialize_state,dp
+        use studio_ui, only: build_ui,select_entity
+        use studio_forcad, only: rk,box_shape
+        use studio_construction, only: construct_studio_primitive
+        use studio_viewport_camera, only: workspace_view_hit
+        use studio_edit_history, only: document_undo_stamp
+        use studio_viewport_latency, only: start_latency,stop_latency,latency_statistics,latency_statistics_t
+        use studio_display_refinement, only: finish_display_refinement
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),target :: scene
+        type(QMouseEvent) :: event
+        type(QWheelEvent) :: wheel
+        type(QPixmap) :: painted
+        type(latency_statistics_t) :: response,settled
+        character(:),allocatable :: error
+        real(dp) :: x,y,original_yaw,original_zoom
+        integer :: kind,id,i,j
+        integer(int64) :: before
+        logical :: ready,dispatched,during,after,wheel_preview,wheel_settled
+
+        call initialize_state(scene)
+        call build_ui(scene,empty_document=.true.)
+        call construct_studio_primitive(box_shape,'Orbit cube',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,id,error,catalog=scene%document%patches)
+        if(len(error)>0)error stop error
+        call select_entity(scene,kind,id)
+        scene%interactive_quality=.true.
+        call scene%window%show()
+        call QApplication_processEvents()
+        painted=scene%surface%grab()
+        call painted%delete()
+        ready=.false.
+        find_point: do j=2,8
+            do i=2,8
+                x=real(i*scene%surface%width(),dp)/10.0_dp
+                y=real(j*scene%surface%height(),dp)/10.0_dp
+                if(.not.workspace_view_hit(scene,x,y))cycle
+                ready=.true.
+                exit find_point
+            end do
+        end do find_point
+        during=.false.
+        after=.false.
+        before=document_undo_stamp(scene%document)
+        if(ready)then
+            call start_latency(scene%viewport_latency)
+            original_yaw=scene%yaw
+            event=QMouseEvent(QEvent_MouseButtonPress,x,y,Qt_RightButton,Qt_RightButton)
+            dispatched=QCoreApplication_sendEvent(scene%surface,event)
+            call event%delete()
+            event=QMouseEvent(QEvent_MouseMove,x+24.0_dp,y+8.0_dp,Qt_NoButton,Qt_RightButton)
+            dispatched=QCoreApplication_sendEvent(scene%surface,event)
+            call event%delete()
+            painted=scene%surface%grab()
+            call painted%delete()
+            response=latency_statistics(scene%viewport_latency,.false.)
+            settled=latency_statistics(scene%viewport_latency,.true.)
+            during=scene%viewport_frame_is_preview.and.response%count==1.and.settled%count==0.and. &
+                abs(scene%yaw-original_yaw)>epsilon(1.0_dp)
+            event=QMouseEvent(QEvent_MouseButtonRelease,x+24.0_dp,y+8.0_dp,Qt_RightButton,Qt_NoButton)
+            dispatched=QCoreApplication_sendEvent(scene%surface,event)
+            call event%delete()
+            painted=scene%surface%grab()
+            call painted%delete()
+            settled=latency_statistics(scene%viewport_latency,.true.)
+            after=dispatched.and..not.scene%viewport_frame_is_preview.and.settled%count==1.and. &
+                document_undo_stamp(scene%document)==before
+            call stop_latency(scene%viewport_latency)
+        end if
+        call ut%test(ti)%check(name='Canvas mouse orbit paints a preview then settles without a model edit', &
+            group='studio_widgets',res=ready.and.during.and.after,expected=.true.)
+        ti=ti+1
+
+        wheel_preview=.false.
+        wheel_settled=.false.
+        if(ready)then
+            call start_latency(scene%viewport_latency)
+            original_zoom=scene%zoom
+            wheel=QWheelEvent(x,y,0,120)
+            dispatched=QCoreApplication_sendEvent(scene%surface,wheel)
+            call wheel%delete()
+            painted=scene%surface%grab()
+            call painted%delete()
+            response=latency_statistics(scene%viewport_latency,.false.)
+            settled=latency_statistics(scene%viewport_latency,.true.)
+            wheel_preview=dispatched.and.scene%viewport_frame_is_preview.and.response%count==1.and.settled%count==0.and. &
+                scene%zoom>original_zoom
+            ! Fire the real idle signal on the next Qt event-loop iteration, not after a wall-clock sleep.
+            call scene%zoom_quality_timer%start(0)
+            call QApplication_processEvents()
+            painted=scene%surface%grab()
+            call painted%delete()
+            settled=latency_statistics(scene%viewport_latency,.true.)
+            wheel_settled=.not.scene%viewport_frame_is_preview.and.settled%count==1.and. &
+                document_undo_stamp(scene%document)==before
+            call stop_latency(scene%viewport_latency)
+        end if
+        call ut%test(ti)%check(name='Canvas wheel zoom settles on the idle signal without a model edit', &
+            group='studio_widgets',res=wheel_preview.and.wheel_settled,expected=.true.)
+        ti=ti+1
+        call finish_display_refinement(scene)
+        call scene%window%delete()
+    end subroutine check_real_orbit_settle
 
     subroutine stage_test_box(s)
         use studio_viewport_box_draw, only: prepare_box_draw_draft

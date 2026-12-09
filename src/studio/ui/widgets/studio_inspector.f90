@@ -14,7 +14,7 @@ module studio_inspector
     character(len=24), parameter :: section_titles(2)=[character(len=24)::'Selection and probe','Diagnostics']
 
     type :: studio_inspector_t
-        type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic, replace_link_source
+        type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic, replace_link_source,find_problems
         type(QWidget) :: sections(2), bodies(2), selected_control_row
         type(QLabel) :: context_icon, context_identity, context_dimensions
         type(QLabel) :: probe_v_label, probe_w_label, selected_control_label
@@ -72,6 +72,11 @@ contains
         type(QGridLayout)::probe
         type(QLabel)::label,u_axis
         call build_context_card(layout,view)
+        view%find_problems=QPushButton('Find problems…')
+        call view%find_problems%setObjectName('studioFindProblems')
+        call view%find_problems%setAccessibleName('Find problems in the project')
+        call set_status_hint(view%find_problems,'Find broken links, stale meshes and known assembly problems')
+        call layout%addWidget(view%find_problems)
         page=QWidget(); content=QVBoxLayout(page)
         call content%setContentsMargins(8,4,8,8); call content%setSpacing(6)
         call add_section(content,section,view,1,.true.)

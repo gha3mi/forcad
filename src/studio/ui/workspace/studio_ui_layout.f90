@@ -9,6 +9,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_state, only: viewport_face_pull_t
     use studio_construction_draft, only: construction_draft
     use studio_link_repair_dialog, only: choose_link_replacements
+    use studio_problem_scan, only: studio_problem_t,scan_studio_problems
     use studio_construction_transaction, only: prepare_repair_draft
     use studio_viewport_face_pull, only: prepare_face_pull_draft
     use studio_signals, only: connect_notification
@@ -2190,7 +2191,99 @@ contains
         call connect_button(s%inspector%headers(2),s,inspector_section_command_base+2)
         call connect_button(s%inspector%repair_diagnostic,s,diagnose_with_ai_command)
         call s%inspector%replace_link_source%clicked%connect(on_replace_link_sources,s%callback)
+        call s%inspector%find_problems%clicked%connect(on_find_problems,s%callback)
     end subroutine build_inspector
+
+    subroutine on_find_problems(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        integer,parameter :: capacity=24
+        type(studio_problem_t) :: rows(capacity)
+        character(180) :: labels(capacity+2)
+        character(:),allocatable :: choice
+        integer :: i,offset,used,total,n,next,previous,count_after,used_after
+        type(studio_problem_t) :: scratch(0)
+        integer(int64) :: rev,stamp,report,confirmed
+        logical :: accepted
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%control_dragging.or.s%updating)return
+        offset=0
+        rev=s%document%document_revision
+        stamp=document_undo_stamp(s%document)
+        do
+            call scan_studio_problems(s%document,offset,rows,total,used,report)
+            if(total==0)then
+                call s%status%showMessage('No broken links, stale meshes or known assembly problems.',6000)
+                return
+            end if
+            do i=1,used
+                if(rows(i)%code=='assembly_check_needed')then
+                    labels(i)=integer_text(offset+i)//'. Validate '//rows(i)%name
+                else
+                    labels(i)=integer_text(offset+i)//'. '//rows(i)%name//' · '//rows(i)%detail
+                end if
+            end do
+            n=used
+            previous=0
+            next=0
+            if(offset>0)then
+                n=n+1
+                previous=n
+                labels(n)='Previous page'
+            end if
+            if(offset+used<total)then
+                n=n+1
+                next=n
+                labels(n)='Next page'
+            end if
+            choice=QInputDialog_getItem('Find problems','Choose a problem to inspect',labels(:n), &
+                editable=.false.,ok=accepted,parent=s%window)
+            if(.not.accepted)return
+            if(s%document%document_revision/=rev.or.document_undo_stamp(s%document)/=stamp)then
+                call s%status%showMessage('The project changed. Run Find problems again.',5000)
+                return
+            end if
+            call scan_studio_problems(s%document,0,scratch,count_after,used_after,confirmed)
+            if(total/=count_after.or.report/=confirmed)then
+                call s%status%showMessage('The problem list changed. Run Find problems again.',5000)
+                return
+            end if
+            i=findloc(labels(:n),choice,dim=1)
+            if(i==0)return
+            if(i==previous)then
+                offset=max(0,offset-capacity)
+                cycle
+            end if
+            if(i==next)then
+                offset=offset+used
+                cycle
+            end if
+            associate(target=>rows(i)%target)
+                select case(target%category)
+                case(selection_patch)
+                    call select_patch(s,target%rank,target%id,reveal=.false.)
+                case(selection_assembly)
+                    call select_multipatch_group(s,target%id,reveal=.false.)
+                    if(rows(i)%code=='assembly_check_needed')then
+                        associate(validation=>s%document%multipatches%groups(target%id)%validation)
+                            if(validation%valid)then
+                                call s%status%showMessage('Assembly validation passed.',5000)
+                            else if(allocated(validation%message))then
+                                call s%status%showMessage(validation%message,9000)
+                            end if
+                        end associate
+                        return
+                    end if
+                case(selection_mesh)
+                    call select_project_mesh(s,target%id)
+                end select
+            end associate
+            call s%status%showMessage(rows(i)%detail,9000)
+            return
+        end do
+    end subroutine on_find_problems
 
     subroutine on_replace_link_sources(data)
         class(*),intent(inout),optional :: data

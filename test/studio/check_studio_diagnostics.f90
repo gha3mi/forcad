@@ -45,6 +45,69 @@ contains
         call ut%test(ti)%check(name="The other workspace still has its diagnostic", group="studio_diagnostics", &
             res=studio_diagnostic_summary(second)=='Other operation failed', expected=.true.)
         ti = ti + 1
+        call check_project_problem_pages(ut,ti)
     end subroutine run_studio_diagnostics_tests
+
+    subroutine check_project_problem_pages(ut,ti)
+        use qt, only: QJsonObject,QJsonArray
+        use studio_problem_scan, only: scan_studio_problems,studio_problem_t
+        use studio_mcp_inspection, only: inspect_problems
+        use studio_selection, only: selection_mesh
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t) :: s
+        type(studio_problem_t) :: rows(1)
+        type(QJsonObject) :: args,result,row
+        type(QJsonArray) :: page
+        integer :: total,used
+        logical :: ready,same
+        character(:),allocatable :: error
+
+        s%document%show_templates=.false.
+        call scan_studio_problems(s%document,0,rows,total,used)
+        ready=total==0.and.used==0
+        allocate(s%document%meshes(2))
+        s%document%meshes(1)%name='First mesh'
+        s%document%meshes(2)%name='Second mesh'
+        call scan_studio_problems(s%document,1,rows,total,used)
+        ready=ready.and.total==2.and.used==1
+        if(ready)ready=rows(1)%target%category==selection_mesh.and.rows(1)%target%id==2.and.rows(1)%code=='mesh_stale'
+        call ut%test(ti)%check(name='Project problem scan pages stale meshes without rebuilding',group='studio_diagnostics', &
+            res=ready,expected=.true.)
+        ti=ti+1
+
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('limit',1)
+        call inspect_problems(s,args,result,error)
+        call args%insert('report_revision',result%stringValue('report_revision',''))
+        call result%delete()
+        result=QJsonObject()
+        call args%insert('offset',1)
+        call inspect_problems(s,args,result,error)
+        same=.false.
+        if(len(error)==0)then
+            page=result%arrayValue('problems')
+            if(page%size()==1)then
+                row=page%objectAt(0)
+                same=row%intValue('id')==rows(1)%target%id.and.row%stringValue('kind')=='mesh'.and. &
+                    row%stringValue('code')==rows(1)%code.and..not.result%boolValue('has_more',.true.)
+                call row%delete()
+            end if
+            call page%delete()
+        end if
+        call ut%test(ti)%check(name='Assistant reports the same project issue and target',group='studio_diagnostics', &
+            res=same,expected=.true.)
+        ti=ti+1
+        s%document%meshes(1)%name='Changed in the meanwhile'
+        call result%delete()
+        result=QJsonObject()
+        call inspect_problems(s,args,result,error)
+        call ut%test(ti)%check(name='Assistant rejects a changed problem list between pages',group='studio_diagnostics', &
+            res=len(error)>0,expected=.true.)
+        ti=ti+1
+        call args%delete()
+        call result%delete()
+    end subroutine check_project_problem_pages
 
 end module forcad_test_studio_diagnostics
