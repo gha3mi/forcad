@@ -45,21 +45,56 @@ contains
             end do
             operation='transform'
         end if
-        call publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog)
+        call publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog,validator=validator)
     end procedure commit_patch_transform
 
+    module procedure validate_native_patch_preview
+        type(patch_entry),allocatable,target :: staged(:)
+        integer :: i
+
+        call take_native_edit_candidates(kind,variants,patches,catalog,staged,error)
+        if(len(error)>0)return
+        call check_edit_candidates(staged,error)
+        if(len(error)==0)then
+            staged%revision=preview_revision
+            call stage_linked_dependents(catalog,staged,preview=.true.)
+            call check_staged_geometry(catalog,staged,validator,error)
+        end if
+        do i=1,size(variants)
+            call move_alloc(staged(i)%geometry,patches(i)%geometry)
+        end do
+    end procedure validate_native_patch_preview
+
     module procedure commit_native_patch_edits
-        type(patch_entry), allocatable :: candidates(:)
-        integer :: i,j
+        type(patch_entry),allocatable,target :: candidates(:)
+        integer :: i
 
         changed=.false.
+        call take_native_edit_candidates(kind,variants,patches,catalog,candidates,error)
+        if(len(error)>0)return
+        call publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog,preserve_mesh,validator)
+        if(.not.changed)then
+            do i=1,size(variants)
+                call move_alloc(candidates(i)%geometry,patches(i)%geometry)
+            end do
+        end if
+    end procedure commit_native_patch_edits
+
+    subroutine take_native_edit_candidates(kind,variants,patches,catalog,candidates,error)
+        integer,intent(in) :: kind,variants(:)
+        type(studio_native_patch),intent(inout) :: patches(:)
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(patch_entry),allocatable,intent(out) :: candidates(:)
+        character(:),allocatable,intent(out) :: error
+        integer :: i,j
+
         error='The staged edit does not match the member patches.'
         if(kind<1.or.kind>3.or.size(variants)==0.or.size(patches)/=size(variants))return
         allocate(candidates(size(variants)))
         do i=1,size(variants)
             if(any(variants(:i-1)==variants(i)))return
             if(.not.allocated(patches(i)%geometry))return
-            if(.not.copy_patch_snapshot(kind,variants(i),candidates(i),catalog))return
+            if(.not.load_candidate_metadata(catalog,kind,variants(i),candidates(i)))return
         end do
         do i=1,size(variants)
             call move_alloc(patches(i)%geometry,candidates(i)%geometry)
@@ -70,13 +105,59 @@ contains
             end do
             return
         end do
-        call publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog,preserve_mesh,validator)
-        if(.not.changed)then
-            do i=1,size(variants)
-                call move_alloc(candidates(i)%geometry,patches(i)%geometry)
-            end do
+        error=''
+    end subroutine take_native_edit_candidates
+
+    logical function load_candidate_metadata(catalog,kind,id,candidate) result(found)
+        type(studio_patch_catalog),intent(in) :: catalog
+        integer,intent(in) :: kind,id
+        type(patch_entry),intent(out) :: candidate
+
+        found=.false.
+        if(.not.catalog%patch_available(kind,id))return
+        if(allocated(catalog%catalogs(kind)%entries))then
+            associate(entry=>catalog%catalogs(kind)%entries(id))
+                if(allocated(entry%geometry))then
+                    candidate=patch_entry(name=entry%name,dimension=kind,patch_id=id,resolution=entry%resolution, &
+                        revision=entry%revision,mesh_revision=entry%mesh_revision,lineage=entry%lineage,link=entry%link)
+                    found=.true.
+                    return
+                end if
+            end associate
         end if
-    end procedure commit_native_patch_edits
+        found=copy_patch_snapshot(kind,id,candidate,catalog)
+    end function load_candidate_metadata
+
+    subroutine check_edit_candidates(candidates,error)
+        type(patch_entry),intent(inout) :: candidates(:)
+        character(:),allocatable,intent(out) :: error
+        integer :: i
+
+        do i=1,size(candidates)
+            error='ForCAD could not sample the edited geometry.'
+            if(.not.can_sample_patch(candidates(i)))return
+            error='Edit the source profiles of a linked shape rather than its result.'
+            if(allocated(candidates(i)%link%profiles))return
+        end do
+        error=''
+    end subroutine check_edit_candidates
+
+    subroutine check_staged_geometry(catalog,staged,validator,error)
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(patch_entry),target,intent(in) :: staged(:)
+        class(staged_patch_validator),intent(inout) :: validator
+        character(:),allocatable,intent(out) :: error
+        type(staged_patch_view),allocatable :: views(:)
+        integer :: i
+
+        allocate(views(size(staged)))
+        do i=1,size(staged)
+            views(i)%kind=staged(i)%dimension
+            views(i)%id=staged(i)%patch_id
+            views(i)%geometry=>staged(i)%geometry
+        end do
+        call validator%check(catalog,views,error)
+    end subroutine check_staged_geometry
 
     subroutine publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog, &
         preserve_mesh,validator)
@@ -91,21 +172,14 @@ contains
         class(staged_patch_validator),optional,intent(inout) :: validator
         type(patch_edit) :: edit,stored
         type(patch_entry),allocatable,target :: staged(:)
-        type(staged_patch_view),allocatable :: views(:)
         integer,allocatable :: targets(:,:)
         integer :: i,rank,id
         integer(int64) :: mesh_revision
         logical :: keep_lattice
 
         changed=.false.
-        error='ForCAD could not sample the edited geometry.'
-        do i=1,size(candidates)
-            if(.not.can_sample_patch(candidates(i)))return
-            if(allocated(candidates(i)%link%profiles))then
-                error='Edit the source profiles of a linked shape rather than its result.'
-                return
-            end if
-        end do
+        call check_edit_candidates(candidates,error)
+        if(len(error)>0)return
         if(present(catalog))then
             call commit(catalog)
         else
@@ -123,8 +197,9 @@ contains
             edit%previous_selection=owner%selection(kind)
             keep_lattice=.false.
             if(present(preserve_mesh))keep_lattice=preserve_mesh
-            staged=candidates
+            allocate(staged(size(candidates)))
             do i=1,size(candidates)
+                call move_patch_entry(candidates(i),staged(i))
                 if(keep_lattice)then
                     mesh_revision=single_patch_mesh_revision(kind,variants(i),owner)
                     call advance_patch_revision(staged(i),mesh_revision)
@@ -134,22 +209,21 @@ contains
             end do
             call stage_linked_dependents(owner,staged)
             if(present(validator))then
-                allocate(views(size(staged)))
-                do i=1,size(staged)
-                    views(i)%kind=staged(i)%dimension
-                    views(i)%id=staged(i)%patch_id
-                    views(i)%geometry=>staged(i)%geometry
-                end do
-                call validator%check(owner,views,error)
-                deallocate(views)
-                if(len(error)>0)return
+                call check_staged_geometry(owner,staged,validator,error)
+                if(len(error)>0)then
+                    call return_candidate_roots()
+                    return
+                end if
             end if
             allocate(targets(2,size(staged)))
             do i=1,size(staged)
                 targets(:,i)=[staged(i)%dimension,staged(i)%patch_id]
             end do
             call prepare_patch_set_undo(edit,owner,targets,stored,error)
-            if(len(error)>0)return
+            if(len(error)>0)then
+                call return_candidate_roots()
+                return
+            end if
             call append_patch_undo(owner,stored)
             do i=1,size(staged)
                 rank=targets(1,i)
@@ -160,6 +234,13 @@ contains
             changed=.true.
             error=''
         end subroutine commit
+
+        subroutine return_candidate_roots()
+            integer :: at
+            do at=1,size(candidates)
+                call move_patch_entry(staged(at),candidates(at))
+            end do
+        end subroutine return_candidate_roots
     end subroutine publish_patch_set_edit
 
     module procedure commit_scene_transforms

@@ -5,10 +5,11 @@ module studio_geometry_operations
     use studio_selection, only: selection_target_t,selection_patch
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, &
         record_document_properties
-    use studio_single_patch, only: commit_patch_transform, single_patch_name, &
+    use studio_single_patch, only: single_patch_name, &
         rename_single_patch, commit_single_patch_split, commit_single_patch_extract, &
         copy_single_patch_geometry, publish_native_patches,set_active_patch
-    use studio_multipatch_collection, only: count_multipatches, refresh_multipatch, multipatch_contains,split_assembly_member
+    use studio_multipatch_collection, only: count_multipatches,multipatch_contains,split_assembly_member, &
+        commit_assembly_aware_transform
     use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, &
         get_studio_material, set_studio_material
     use studio_presentation_text, only: number_text
@@ -52,24 +53,8 @@ contains
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
 
-        changed=.false.
-        error='Select a curve, surface, volume or assembly to transform.'
-        if(size(patch_ids)==0.or.assembly_id<0)return
-        if(assembly_id>0)then
-            if(assembly_id>count_multipatches(document%multipatches))return
-            call refresh_multipatch(document%multipatches,assembly_id,.false.,catalog=document%patches)
-            error='Validate the multipatch and resolve its interfaces before transforming it.'
-            associate(assembly=>document%multipatches%groups(assembly_id))
-                if(.not.allocated(assembly%native))return
-                error='The transform targets do not match the assembly members.'
-                if(patch_kind/=assembly%definition%kind.or.size(patch_ids)/=size(assembly%definition%members))return
-                if(any(patch_ids/=assembly%definition%members))return
-                call commit_patch_transform(patch_kind,patch_ids,transform,changed,error, &
-                    assembly%native,multipatch_id=assembly_id,catalog=document%patches)
-            end associate
-        else
-            call commit_patch_transform(patch_kind,patch_ids,transform,changed,error,catalog=document%patches)
-        end if
+        call commit_assembly_aware_transform(document%multipatches,assembly_id,patch_kind,patch_ids, &
+            transform,document%patches,changed,error)
     end subroutine commit_document_transform
 
     subroutine commit_patch_range(document,kind,source,axis,lower,upper,splitting,created,error,split_members)

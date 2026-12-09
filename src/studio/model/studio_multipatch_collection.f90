@@ -7,9 +7,9 @@ module studio_multipatch_collection
     use studio_single_patch, only: single_patch_revision, single_patch_mesh_revision, next_patch_revision, usable_undo_stamp, &
         studio_native_patch, publish_native_patches, single_patch_undo_stamp, undo_single_patch, studio_patch_catalog, &
         studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project, &
-        staged_patch_view,staged_patch_validator
+        staged_patch_view,staged_patch_validator,validate_native_patch_preview,commit_patch_transform
     use studio_presentation_text, only: integer_text
-    use studio_forcad, only: joined_cells_match,native_patch_kind
+    use studio_forcad, only: joined_cells_match,native_patch_kind,affine_transform_t
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_multipatch_stream, only: save_group_history,load_group_history
@@ -66,7 +66,7 @@ module studio_multipatch_collection
     public :: redo_multipatch,release_multipatch_replay,clear_multipatch_history,multipatch_construction_stamp
     public :: append_multipatch_definitions,truncate_multipatches
     public :: erase_multipatch_definitions,insert_multipatch_definitions
-    public :: commit_multipatch_patch_edits, validate_multipatch_patch_edits
+    public :: commit_multipatch_patch_edits, validate_multipatch_patch_edits,commit_assembly_aware_transform
 contains
     subroutine commit_multipatch_patch_edits(collection,id,kind,targets,candidates,operation,catalog,changed,error,preserve_mesh)
         type(multipatch_collection),target,intent(inout) :: collection
@@ -78,12 +78,52 @@ contains
         character(:), allocatable, intent(out) :: error
         logical, intent(in), optional :: preserve_mesh
         type(assembly_edit_validator) :: validator
-        integer :: group,i
 
         validator%collection=>collection
         validator%primary=id
         call commit_native_patch_edits(kind,targets,candidates,id,changed,error,catalog,operation,preserve_mesh,validator)
-        if(.not.changed)return
+        if(changed)call publish_validated_groups(collection,catalog,validator)
+    end subroutine commit_multipatch_patch_edits
+
+    subroutine commit_assembly_aware_transform(collection,id,kind,targets,transform,catalog,changed,error)
+        type(multipatch_collection),target,intent(inout) :: collection
+        integer,intent(in) :: id,kind,targets(:)
+        type(affine_transform_t),intent(in) :: transform
+        type(studio_patch_catalog),intent(inout) :: catalog
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        type(assembly_edit_validator) :: validator
+
+        changed=.false.
+        error='Select a curve, surface, volume or assembly to transform.'
+        if(size(targets)==0.or.id<0.or.id>count_multipatches(collection))return
+        validator%collection=>collection
+        validator%primary=id
+        if(id>0)then
+            call refresh_multipatch(collection,id,.false.,catalog)
+            associate(assembly=>collection%groups(id))
+                error='Validate the multipatch and resolve its interfaces before transforming it.'
+                if(.not.allocated(assembly%native))return
+                error='The transform targets do not match the assembly members.'
+                if(kind/=assembly%definition%kind.or.size(targets)/=size(assembly%definition%members))return
+                if(any(targets/=assembly%definition%members))return
+                call commit_patch_transform(kind,targets,transform,changed,error,assembly%native,id,catalog,validator)
+            end associate
+        else if(count_multipatches(collection)>0)then
+            call commit_patch_transform(kind,targets,transform,changed,error,catalog=catalog,validator=validator)
+        else
+            call commit_patch_transform(kind,targets,transform,changed,error,catalog=catalog)
+        end if
+        if(changed)call publish_validated_groups(collection,catalog,validator)
+    end subroutine commit_assembly_aware_transform
+
+    subroutine publish_validated_groups(collection,catalog,validator)
+        type(multipatch_collection),intent(inout) :: collection
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(assembly_edit_validator),intent(inout) :: validator
+        integer :: group,i
+
+        if(.not.allocated(validator%groups))return
         do group=1,size(validator%groups)
             if(.not.allocated(validator%groups(group)%native))cycle
             associate(entry=>collection%groups(group),checked=>validator%groups(group))
@@ -93,7 +133,7 @@ contains
                     i=1,size(entry%definition%members))]
             end associate
         end do
-    end subroutine commit_multipatch_patch_edits
+    end subroutine publish_validated_groups
 
     subroutine check_staged_assembly_edits(self,catalog,patches,error)
         class(assembly_edit_validator),intent(inout) :: self
@@ -129,30 +169,16 @@ contains
     end subroutine check_staged_assembly_edits
 
     subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
-        type(multipatch_collection), intent(in) :: collection
-        integer, intent(in) :: id,kind,targets(:)
-        type(studio_native_patch), intent(in) :: candidates(:)
-        type(studio_patch_catalog), intent(in) :: catalog
-        character(:), allocatable, intent(out) :: error
-        type(multipatch_result) :: checked
-        integer :: group,join
+        type(multipatch_collection),target,intent(in) :: collection
+        integer,intent(in) :: id,kind,targets(:)
+        type(studio_native_patch),intent(inout) :: candidates(:)
+        type(studio_patch_catalog),intent(in) :: catalog
+        character(:),allocatable,intent(out) :: error
+        type(assembly_edit_validator) :: validator
 
-        do group=1,count_multipatches(collection)
-            associate(definition=>collection%groups(group)%definition)
-                if(definition%kind/=kind)cycle
-                if(group/=id)then
-                    if(.not.allocated(definition%joins))cycle
-                    if(.not.any([(touches_join(definition%joins(join),targets),join=1,size(definition%joins))]))cycle
-                end if
-                call inspect_multipatch(definition,checked,patches=candidates,catalog=catalog,patch_ids=targets)
-                if(.not.checked%valid)then
-                    error=rejected_join_edit(definition,checked)
-                    return
-                end if
-            end associate
-        end do
-
-        error=''
+        validator%collection=>collection
+        validator%primary=id
+        call validate_native_patch_preview(kind,targets,candidates,catalog,validator,error)
     end subroutine validate_multipatch_patch_edits
 
     function rejected_join_edit(definition,checked) result(error)
@@ -168,13 +194,6 @@ contains
             exit
         end do
     end function rejected_join_edit
-
-    logical function touches_join(join,targets) result(touches)
-        type(multipatch_join), intent(in) :: join
-        integer, intent(in) :: targets(:)
-
-        touches=join%continuity>=0.and.any(targets==join%patch_a.or.targets==join%patch_b)
-    end function touches_join
 
     subroutine move_multipatch_collection(source,destination)
         type(multipatch_collection), intent(inout) :: source

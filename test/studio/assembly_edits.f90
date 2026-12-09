@@ -868,17 +868,20 @@ contains
     subroutine check_linked_assembly_publication()
         use, intrinsic :: iso_fortran_env, only: int64
         use, intrinsic :: iso_c_binding, only: c_double
-        use studio_geometry_operations, only: commit_patch_section
+        use studio_geometry_operations, only: commit_patch_section,commit_document_transform
         use studio_single_patch, only: single_patch_revision,single_patch_controls,read_single_patch_controls, &
             copy_single_patch_geometry,studio_native_patch
-        use studio_forcad, only: replace_native_controls
-        use studio_multipatch_collection, only: commit_multipatch_patch_edits,multipatch_validation_current
+        use studio_forcad, only: replace_native_controls,affine_transform_t
+        use studio_multipatch_collection, only: commit_multipatch_patch_edits,multipatch_validation_current, &
+            validate_multipatch_patch_edits,remove_multipatch
         use studio_edit_history, only: document_undo_stamp
         type(studio_document_t) :: project
         type(multipatch_draft) :: built
         type(document_undo_result_t) :: restored
         type(studio_native_patch) :: candidate(1)
         type(single_patch_controls) :: controls
+        type(affine_transform_t) :: transform
+        character(:),allocatable :: preview_error
         integer :: kind,source_id,below_id,other_id,section_id,sheet_id,volumes,surfaces,i,mode
         integer(int64) :: stamp,source_revision,section_revision
         real(c_double) :: edge
@@ -929,8 +932,13 @@ contains
             call copy_single_patch_geometry(3,source_id,candidate(1)%geometry,catalog=project%patches)
             if(.not.replace_native_controls(candidate(1)%geometry,transpose(real(controls%points,rk)), &
                 real(controls%weights,rk),.true.,.false.))error stop 'Could not stage linked assembly fixture'
+            call validate_multipatch_patch_edits(project%multipatches,volumes,3,[source_id],candidate, &
+                project%patches,preview_error)
+            if(document_undo_stamp(project)/=stamp)error stop 'Reviewed preview changed Undo'
+            if(.not.allocated(candidate(1)%geometry))error stop 'Reviewed preview consumed its native draft'
             call commit_multipatch_patch_edits(project%multipatches,volumes,3,[source_id],candidate, &
                 'test linked volume edit',project%patches,changed,error)
+            if(error/=preview_error)error stop 'Reviewed preview and Apply disagreed on downstream validation'
             if(mode==1)then
                 if(changed.or.index(error,'Downstream surface assembly')==0)error stop 'A derived join violation was published'
                 if(.not.allocated(candidate(1)%geometry))error stop 'Rejected preview could not be adjusted and retried'
@@ -947,6 +955,22 @@ contains
         end do
         call undo_document_edit(project,restored)
         if(.not.restored%changed.or.document_undo_stamp(project)/=stamp)error stop 'Derived edit required more than one Undo'
+
+        ! The source need not itself belong to an assembly for its derived join to matter.
+        call remove_multipatch(project%multipatches,volumes,catalog=project%patches,error=error)
+        call check_error()
+        stamp=document_undo_stamp(project)
+        source_revision=single_patch_revision(3,source_id,project%patches)
+        section_revision=single_patch_revision(2,section_id,project%patches)
+        transform%offset=[0.25_c_double,0.0_c_double,0.0_c_double]
+        call commit_document_transform(project,3,[source_id],0,transform,changed,error)
+        if(changed.or.index(error,'Downstream surface assembly')==0)error stop 'Standalone Move opened a derived join'
+        if(document_undo_stamp(project)/=stamp)error stop 'Rejected Move changed the Undo stack'
+        if(single_patch_revision(3,source_id,project%patches)/=source_revision)error stop 'Rejected Move wrote the source'
+        if(single_patch_revision(2,section_id,project%patches)/=section_revision)error stop 'Rejected Move wrote the section'
+        call commit_document_transform(project,3,[other_id],0,transform,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'An independent Move was unnecessarily blocked'
     end subroutine check_linked_assembly_publication
 
     subroutine check_stale_upstream_loft()

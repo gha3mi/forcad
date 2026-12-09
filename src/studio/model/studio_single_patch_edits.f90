@@ -713,8 +713,10 @@ contains
         type(patch_link_health_cache) :: provenance
         integer :: offsets(0:3),rank,id,from,to,i,j,edges,n,initial,written
         integer(int64) :: capacity
-        logical :: ready,complete
+        logical :: ready,complete,preview_only
 
+        preview_only=.false.
+        if(present(preview))preview_only=preview
         if(present(all_rebuilt))all_rebuilt=.true.
         if(size(staged)==0)return
         offsets=0
@@ -805,7 +807,11 @@ contains
                 if(present(all_rebuilt))all_rebuilt=.false.
                 cycle
             end if
-            call advance_patch_revision(output)
+            if(preview_only)then
+                output%revision=preview_revision
+            else
+                call advance_patch_revision(output)
+            end if
             written=written+1
             staged_index(to)=written
             call move_patch_entry(output,combined(written))

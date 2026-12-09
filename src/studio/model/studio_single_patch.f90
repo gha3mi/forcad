@@ -24,7 +24,7 @@ module studio_single_patch
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: single_patch_lineage, single_patch_link, stage_catalog_link,commit_link_replacement,link_would_cycle
-    public :: read_patch_link_health,staged_patch_view,staged_patch_validator
+    public :: read_patch_link_health,staged_patch_view,staged_patch_validator,validate_native_patch_preview
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -169,6 +169,7 @@ module studio_single_patch
 
     type(studio_patch_catalog) :: default_catalog
     integer(int64) :: revision_clock=0_int64
+    integer(int64),parameter :: preview_revision=-huge(0_int64)
 
     interface
         module subroutine initialize_studio_patch_catalog(catalog)
@@ -577,7 +578,7 @@ module studio_single_patch
     end interface
 
     interface
-        module subroutine commit_patch_transform(kind,variants,transform,changed,error,native_model,multipatch_id,catalog)
+        module subroutine commit_patch_transform(kind,variants,transform,changed,error,native_model,multipatch_id,catalog,validator)
             implicit none(type, external)
             integer, intent(in) :: kind,variants(:)
             type(affine_transform_t), intent(in) :: transform
@@ -586,6 +587,7 @@ module studio_single_patch
             class(*), intent(in), optional :: native_model
             integer, intent(in), optional :: multipatch_id
             type(studio_patch_catalog), intent(inout), optional :: catalog
+            class(staged_patch_validator),optional,intent(inout) :: validator
         end subroutine commit_patch_transform
 
         module subroutine project_single_patch(kind,id,face,query,catalog,projection,error)
@@ -620,6 +622,15 @@ module studio_single_patch
             character(:), allocatable, intent(out) :: error
             real(rk), intent(inout), optional :: knot_values(3)
         end subroutine stage_native_patch_refinement
+
+        module subroutine validate_native_patch_preview(kind,variants,patches,catalog,validator,error)
+            implicit none(type,external)
+            integer,intent(in) :: kind,variants(:)
+            type(studio_native_patch),intent(inout) :: patches(:)
+            type(studio_patch_catalog),intent(in) :: catalog
+            class(staged_patch_validator),intent(inout) :: validator
+            character(:),allocatable,intent(out) :: error
+        end subroutine validate_native_patch_preview
 
         module subroutine commit_native_patch_edits(kind,variants,patches,multipatch_id,changed,error,catalog,operation, &
             preserve_mesh,validator)
@@ -725,11 +736,12 @@ module studio_single_patch
             character(:),allocatable,intent(out) :: error
         end subroutine commit_link_replacement
 
-        module subroutine stage_linked_dependents(owner,staged,all_rebuilt)
+        module subroutine stage_linked_dependents(owner,staged,all_rebuilt,preview)
             implicit none(type, external)
             type(studio_patch_catalog), intent(in) :: owner
             type(patch_entry), allocatable, intent(inout) :: staged(:)
             logical,intent(out),optional :: all_rebuilt
+            logical,optional,intent(in) :: preview
         end subroutine stage_linked_dependents
 
         module subroutine prepare_patch_set_undo(edit,catalog,targets,stored,error)
