@@ -321,7 +321,7 @@ contains
         type(viewport_latency_t) :: timing
         type(latency_statistics_t) :: response,settle
         integer :: i
-        logical :: never_counted_coarse_as_settled
+        logical :: never_counted_coarse_as_settled,ignored_stale_cache
 
         timing%enabled=.true.
         timing%rate=1000_int64
@@ -330,6 +330,9 @@ contains
         call record_latency_paint(timing,120_int64,.true.,.false.)
         call record_latency_input(timing,latency_wheel,130_int64)
         call record_latency_release(timing,latency_wheel,130_int64)
+        call record_latency_paint(timing,142_int64,.false.,.true.)
+        settle=latency_statistics(timing,.true.)
+        ignored_stale_cache=settle%count==0
         call record_latency_paint(timing,151_int64,.true.,.false.)
         settle=latency_statistics(timing,.true.)
         never_counted_coarse_as_settled=settle%count==0
@@ -337,9 +340,19 @@ contains
         response=latency_statistics(timing,.false.)
         settle=latency_statistics(timing,.true.)
         call ut%test(ti)%check(name='Viewport timing distinguishes first paint and normal detail',group='studio_widgets', &
-            res=never_counted_coarse_as_settled.and.response%count==1.and.settle%count==1.and. &
+            res=ignored_stale_cache.and.never_counted_coarse_as_settled.and.response%count==1.and.settle%count==1.and. &
             abs(response%p50-20.0_c_double)<epsilon(1.0_c_double).and.abs(settle%p95-50.0_c_double)<epsilon(1.0_c_double), &
             expected=.true.)
+        ti=ti+1
+
+        ! A current normal frame rendered during full-detail navigation can be reused on release.
+        call record_latency_input(timing,latency_drag,190_int64)
+        call record_latency_paint(timing,191_int64,.true.,.true.)
+        call record_latency_release(timing,latency_drag,192_int64)
+        call record_latency_paint(timing,193_int64,.false.,.true.)
+        settle=latency_statistics(timing,.true.)
+        call ut%test(ti)%check(name='Viewport settle may reuse the current normal frame',group='studio_widgets', &
+            res=settle%count==2.and.abs(settle%p50-1.0_c_double)<epsilon(1.0_c_double),expected=.true.)
         ti=ti+1
 
         do i=1,70

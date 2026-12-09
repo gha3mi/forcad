@@ -17,6 +17,7 @@ module studio_viewport_latency
         logical :: enabled=.false.
         integer :: input=0
         integer(int64) :: rate=0_int64,first_tick=0_int64,last_tick=0_int64
+        integer(int64) :: view_version=0_int64,painted_version=-1_int64
         logical :: first_pending=.false.,settle_pending=.false.
         type(latency_series_t) :: response,settle
     end type viewport_latency_t
@@ -51,7 +52,10 @@ contains
         integer(int64) :: tick
 
         if(.not.state%enabled)return
-        if(mode==latency_drag.and.state%input==mode.and..not.state%settle_pending)return
+        if(mode==latency_drag.and.state%input==mode.and..not.state%settle_pending)then
+            call advance_latency_view(state)
+            return
+        end if
         call system_clock(tick)
         call record_latency_input(state,mode,tick)
     end subroutine begin_latency_input
@@ -73,7 +77,8 @@ contains
         integer(int64) :: tick
 
         if(.not.state%enabled)return
-        if(.not.(scene_painted.and.state%first_pending).and..not.(settled_scene.and.state%settle_pending))return
+        if(scene_painted)state%painted_version=state%view_version
+        if(.not.(scene_painted.and.state%first_pending).and..not.latency_settle_ready(state,settled_scene))return
         call system_clock(tick)
         call record_latency_paint(state,tick,scene_painted,settled_scene)
     end subroutine observe_latency_paint
@@ -85,6 +90,7 @@ contains
 
         if(.not.state%enabled.or.state%rate<=0_int64.or.tick<0_int64)return
         if(mode/=latency_drag.and.mode/=latency_wheel)return
+        call advance_latency_view(state)
         if(state%input/=mode.or.state%settle_pending)then
             state%first_tick=tick
             state%first_pending=.true.
@@ -114,15 +120,33 @@ contains
             call cancel_latency_input(state)
             return
         end if
+        if(scene_painted)state%painted_version=state%view_version
         if(scene_painted.and.state%first_pending)then
             call keep_sample(state%response,tick-state%first_tick,state%rate)
             state%first_pending=.false.
         end if
-        if(settled_scene.and.state%settle_pending)then
+        if(latency_settle_ready(state,settled_scene))then
             call keep_sample(state%settle,tick-state%last_tick,state%rate)
             call cancel_latency_input(state)
         end if
     end subroutine record_latency_paint
+
+    pure subroutine advance_latency_view(state)
+        type(viewport_latency_t),intent(inout) :: state
+
+        if(state%view_version==huge(state%view_version))then
+            state%view_version=0_int64
+            state%painted_version=-1_int64
+        end if
+        state%view_version=state%view_version+1_int64
+    end subroutine advance_latency_view
+
+    pure logical function latency_settle_ready(state,normal_frame) result(ready)
+        type(viewport_latency_t),intent(in) :: state
+        logical,intent(in) :: normal_frame
+
+        ready=normal_frame.and.state%settle_pending.and.state%view_version==state%painted_version
+    end function latency_settle_ready
 
     pure subroutine keep_sample(series,ticks,rate)
         type(latency_series_t),intent(inout) :: series
