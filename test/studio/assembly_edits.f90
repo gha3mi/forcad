@@ -93,6 +93,8 @@ program assembly_edits
     call mesh_group(first)
     call mesh_group(second)
     call check_export_review(.true.)
+    call check_assembly_export_validation()
+    call check_tutorial_mesh_export()
     call check_assistant_lattice_schema()
     call check_preview_arguments()
     call check_deformation_edit()
@@ -1688,7 +1690,7 @@ contains
         before=document_undo_stamp(document)
         call describe_export(document,review_mesh_vtk,0,0,0,1,review)
         if(review%ready.neqv.current)error stop 'Mesh export review must enforce freshness'
-        if(index(review%units,'VTK does not identify a length unit')==0)error stop 'VTK review misstates units'
+        if(index(review%units,'This VTK export does not write a length unit')==0)error stop 'VTK review misstates units'
         if(current)then
             if(index(review%contents,'Current mesh:')==0)error stop 'Mesh review omitted current cells'
         else
@@ -1703,6 +1705,97 @@ contains
         if(.not.current.and.index(review%warning,'stored snapshots')==0)error stop 'Fortran review must describe snapshots'
         if(before/=document_undo_stamp(document))error stop 'Export review must not edit the project'
     end subroutine check_export_review
+
+    subroutine check_assembly_export_validation()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_edit_history, only: document_undo_stamp
+        use studio_multipatch_collection, only: refresh_multipatch
+        use studio_export_review, only: export_review,describe_export,review_geometry_vtk
+        type(export_review) :: review
+        type(multipatch_join) :: saved
+        integer(int64) :: revision,before
+
+        before=document_undo_stamp(document)
+        call refresh_multipatch(document%multipatches,first,.false.,document%patches)
+        call describe_export(document,review_geometry_vtk,kind,left,first,0,review)
+        if(.not.review%ready)error stop 'Valid assembly should be ready for geometry VTK'
+        associate(group=>document%multipatches%groups(first))
+            revision=group%revisions(1)
+            group%revisions(1)=revision-1_int64
+            call describe_export(document,review_geometry_vtk,kind,left,first,0,review)
+            if(review%ready.or.index(review%warning,'Validate the multipatch')==0) &
+                error stop 'Stale assembly validation must not be reported as current'
+            if(group%revisions(1)/=revision-1_int64.or..not.allocated(group%native)) &
+                error stop 'Review refreshed or removed an assembly cache'
+            group%revisions(1)=revision
+            saved=group%definition%joins(1)
+            group%definition%joins(1)%side_a=5
+        end associate
+        call refresh_multipatch(document%multipatches,first,.true.,document%patches)
+        associate(group=>document%multipatches%groups(first))
+            if(group%validation%valid)error stop 'Expected a rejected interface fixture'
+            call describe_export(document,review_geometry_vtk,kind,left,first,0,review)
+            if(review%ready.or.index(review%warning,group%validation%message)==0)error stop 'Review hid the failed interface'
+            group%definition%joins(1)=saved
+        end associate
+        call refresh_multipatch(document%multipatches,first,.true.,document%patches)
+        if(before/=document_undo_stamp(document))error stop 'Assembly export review added an Undo entry'
+    end subroutine check_assembly_export_validation
+
+    subroutine check_tutorial_mesh_export()
+        use studio_exchange, only: export_studio_mesh
+        use studio_export_review, only: export_review,describe_export,review_mesh_vtk
+        type(studio_document_t) :: project
+        type(mesh_source_t) :: chosen
+        type(mesh_publication_t) :: saved
+        type(export_review) :: review
+        character(256) :: line
+        character(16) :: keyword
+        character(:),allocatable :: output
+        integer :: rank,id,unit,io,points,cells,length,cell,n,refs(8)
+        logical :: got_points,got_cells
+
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,folder%path())
+        call construct_studio_primitive(box_shape,'Tutorial box',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+            rank,id,error,catalog=project%patches)
+        call check_error()
+        chosen=read_document_mesh_source(project,rank,id,0,0)
+        call generate_document_mesh(project,chosen,[4,3,2],.false.,0,.false.,saved,error)
+        call check_error()
+        call describe_export(project,review_mesh_vtk,0,0,0,1,review)
+        if(.not.review%ready.or.index(review%contents,'24 cells')==0)error stop 'Mesh review disagrees with the tutorial count'
+        output=folder%path()//'/mesh-export-tutorial.vtk'
+        call export_studio_mesh(project%meshes(1),output,error)
+        call check_error()
+        open(newunit=unit,file=output,status='old',action='read',iostat=io)
+        if(io/=0)error stop 'Cannot read the tutorial VTK export'
+        got_points=.false.
+        got_cells=.false.
+        do
+            read(unit,'(a)',iostat=io)line
+            if(io/=0)exit
+            if(index(line,'POINTS ')==1)then
+                read(line,*,iostat=io)keyword,points
+                if(io/=0)error stop 'Invalid VTK points header'
+                if(points/=60)error stop 'Tutorial export needs 60 VTK points'
+                got_points=.true.
+            else if(index(line,'CELLS ')==1)then
+                read(line,*,iostat=io)keyword,cells,length
+                if(io/=0)error stop 'Invalid VTK cells header'
+                if(cells/=24.or.length/=216)error stop 'Tutorial export needs 24 hexahedra'
+                do cell=1,cells
+                    read(unit,*,iostat=io)n,refs
+                    if(io/=0)error stop 'Invalid hexahedral VTK record'
+                    if(n/=8.or.any(refs<0).or.any(refs>=60))error stop 'Hexahedron must reference eight exported points'
+                end do
+                got_cells=.true.
+                exit
+            end if
+        end do
+        close(unit)
+        if(.not.got_points.or..not.got_cells)error stop 'Tutorial VTK geometry is incomplete'
+    end subroutine check_tutorial_mesh_export
 
     subroutine check_boundary_pins()
         use, intrinsic :: iso_fortran_env, only: int64

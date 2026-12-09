@@ -3,8 +3,8 @@ module studio_problem_scan
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_document, only: studio_document_t,document_mesh_count,document_mesh_freshness, &
         mesh_freshness_label,mesh_freshness_hint,mesh_current
-    use studio_multipatch_collection, only: count_multipatches
-    use studio_single_patch, only: single_patch_count,single_patch_name,single_patch_link,single_patch_revision
+    use studio_multipatch_collection, only: count_multipatches,multipatch_validation_current
+    use studio_single_patch, only: single_patch_count,single_patch_name,single_patch_link
     use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_current,linked_changed
     use studio_scene, only: project_patch_exists
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
@@ -29,7 +29,7 @@ contains
         integer(int64),intent(out),optional :: signature
         type(linked_recipe_t) :: link
         integer :: group,rank,id,i,state
-        logical :: specific,current
+        logical :: specific
 
         total=0
         used=0
@@ -37,20 +37,7 @@ contains
         do group=1,count_multipatches(document%multipatches)
             associate(item=>document%multipatches%groups(group))
                 if(.not.allocated(item%definition%name).or..not.allocated(item%definition%members))cycle
-                current=.false.
-                if(allocated(item%revisions))then
-                    if(size(item%revisions)==size(item%definition%members))then
-                        current=.true.
-                        do i=1,size(item%revisions)
-                            id=item%definition%members(i)
-                            rank=item%definition%kind
-                            if(item%revisions(i)==single_patch_revision(rank,id,document%patches))cycle
-                            current=.false.
-                            exit
-                        end do
-                    end if
-                end if
-                if(.not.current)then
+                if(.not.multipatch_validation_current(document%multipatches,group,document%patches))then
                     call add(selection_target_t(selection_assembly,group),'assembly_check_needed',item%definition%name, &
                         'Validate the assembly to check its current joins.')
                     cycle

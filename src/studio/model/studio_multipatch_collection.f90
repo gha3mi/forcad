@@ -42,7 +42,7 @@ module studio_multipatch_collection
 
     public :: append_staged_groups
     public :: extend_assembly_face,publish_assembly_extension,attach_multipatch_revision,split_assembly_member
-    public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch
+    public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch, multipatch_validation_current
     public :: multipatch_undo_stamp, undo_multipatch, multipatch_contains
     public :: publish_multipatch_volume
     interface publish_multipatch_volume
@@ -157,22 +157,47 @@ contains
         end associate
     end function multipatch_contains
 
+    logical function entry_validation_current(entry,catalog) result(current)
+        type(multipatch_entry), intent(in) :: entry
+        type(studio_patch_catalog), intent(in), optional :: catalog
+        integer :: i
+
+        current=.false.
+        if(.not.allocated(entry%revisions).or..not.allocated(entry%definition%members))return
+        if(size(entry%revisions)/=size(entry%definition%members))return
+        do i=1,size(entry%revisions)
+            if(entry%revisions(i)/=single_patch_revision(entry%definition%kind,entry%definition%members(i),catalog))return
+        end do
+        current=.true.
+    end function entry_validation_current
+
+    logical function multipatch_validation_current(collection,id,catalog) result(current)
+        type(multipatch_collection), intent(in) :: collection
+        integer, intent(in) :: id
+        type(studio_patch_catalog), intent(in), optional :: catalog
+
+        current=.false.
+        if(id<1.or.id>count_multipatches(collection))return
+        current=entry_validation_current(collection%groups(id),catalog)
+    end function multipatch_validation_current
+
     subroutine update_entry(entry,force,catalog)
         type(multipatch_entry), intent(inout) :: entry
         logical, intent(in) :: force
         type(studio_patch_catalog), intent(in), optional :: catalog
-        integer(int64), allocatable :: revisions(:)
         integer :: i
 
+        if(.not.force)then
+            if(entry_validation_current(entry,catalog))return
+        end if
         associate(definition=>entry%definition)
-            revisions=[(single_patch_revision(definition%kind,definition%members(i),catalog=catalog),i=1,size(definition%members))]
-            if(allocated(entry%revisions).and..not.force)then
-                if(size(entry%revisions)==size(revisions))then
-                    if(all(entry%revisions==revisions))return
-                end if
-            end if
             call inspect_multipatch(definition,entry%validation,entry%native,catalog=catalog)
-            call move_alloc(revisions,entry%revisions)
+            if(allocated(definition%members))then
+                entry%revisions=[(single_patch_revision(definition%kind,definition%members(i),catalog), &
+                    i=1,size(definition%members))]
+            else if(allocated(entry%revisions))then
+                deallocate(entry%revisions)
+            end if
         end associate
     end subroutine update_entry
 

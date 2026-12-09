@@ -2,7 +2,7 @@
 module studio_export_review
     use studio_document, only: studio_document_t,document_mesh_count,document_mesh_freshness, &
         mesh_no_data,mesh_current,mesh_freshness_label,mesh_freshness_hint
-    use studio_multipatch_collection, only: count_multipatches
+    use studio_multipatch_collection, only: count_multipatches,multipatch_validation_current
     use studio_single_patch, only: single_patch_name
     use studio_scene, only: project_patch_exists
     use studio_units, only: unitless,unit_symbol
@@ -42,7 +42,11 @@ contains
             if(format==review_iges)then
                 review%format='IGES geometry'
                 review%contents='Native spline geometry for one curve or surface.'
-                review%units=review%units//' Writes the model unit in IGES.'
+                if(document%model_unit==unitless)then
+                    review%units=review%units//' IGES marks the unit UNSPECIFIED; coordinates are unchanged.'
+                else
+                    review%units=review%units//' Writes the model unit in IGES.'
+                end if
                 if(assembly>0.or.kind==3)then
                     review%warning='Use geometry VTK for a volume or multipatch.'
                     return
@@ -50,7 +54,7 @@ contains
             else
                 review%format='Geometry VTK'
                 review%contents='A sampled representation of the selected geometry, not a generated mesh.'
-                review%units=review%units//' VTK does not identify a length unit.'
+                review%units=review%units//' This VTK export does not write a length unit.'
             end if
             review%omissions='Studio construction links, mesh records, boundary labels and edit history.'
             if(assembly>0)then
@@ -67,6 +71,8 @@ contains
                     review%scope=review%scope//' ('//integer_text(size(item%definition%members))//' patches)'
                     review%contents=review%contents//' Only this multipatch is included.'
                 end associate
+                review%warning=assembly_export_issue(document,assembly)
+                if(len(review%warning)>0)return
             else
                 if(kind<1.or.kind>3)then
                     review%warning='Select a patch to export.'
@@ -80,7 +86,7 @@ contains
             end if
         case(review_mesh_vtk)
             review%format='Generated mesh VTK'
-            review%units=review%units//' VTK does not identify a length unit.'
+            review%units=review%units//' This VTK export does not write a length unit.'
             review%omissions='Native spline geometry, construction links, Studio boundary labels and edit history.'
             if(mesh<1.or.mesh>document_mesh_count(document))then
                 review%warning='Select a generated mesh.'
@@ -100,12 +106,12 @@ contains
         case(review_fortran)
             review%format='Fortran source'
             review%scope='Whole project'
-            review%contents='A standalone ForCAD rebuild program for geometry, multipatches and meshes.'
+            review%contents='A standalone ForCAD rebuild program for geometry, multipatches and meshes.'// &
+                ' Current meshes are written as rebuild recipes.'
             review%omissions='Studio construction links, viewport appearance and edit history.'
             do i=1,count_multipatches(document%multipatches)
-                if(document%multipatches%groups(i)%validation%valid)cycle
-                review%warning='Validate all multipatches before exporting Fortran.'
-                return
+                review%warning=assembly_export_issue(document,i)
+                if(len(review%warning)>0)return
             end do
             do i=1,document_mesh_count(document)
                 if(document_mesh_freshness(document,i)/=mesh_current)review%stale_meshes=review%stale_meshes+1
@@ -118,6 +124,24 @@ contains
         end select
         review%ready=.true.
     end subroutine describe_export
+
+    function assembly_export_issue(document,id) result(issue)
+        type(studio_document_t), intent(in) :: document
+        integer,intent(in) :: id
+        character(:),allocatable :: issue
+
+        issue='Validate the multipatch, then review export again.'
+        if(.not.multipatch_validation_current(document%multipatches,id,document%patches))return
+        associate(group=>document%multipatches%groups(id))
+            if(.not.group%validation%valid)then
+                issue='Resolve the multipatch interfaces before exporting.'
+                if(allocated(group%validation%message))issue=issue//' '//without_nul(group%validation%message)
+                return
+            end if
+            if(.not.allocated(group%native))return
+        end associate
+        issue=''
+    end function assembly_export_issue
 
     function export_review_text(review) result(text)
         type(export_review),intent(in) :: review

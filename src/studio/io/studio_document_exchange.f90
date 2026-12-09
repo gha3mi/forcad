@@ -33,6 +33,10 @@ contains
             if(assembly_id>count_multipatches(document%multipatches))return
             call refresh_multipatch(document%multipatches,assembly_id,.false.,catalog=document%patches)
             associate(assembly=>document%multipatches%groups(assembly_id))
+                if(.not.assembly%validation%valid)then
+                    if(allocated(assembly%validation%message))error=error//' '//assembly%validation%message
+                    return
+                end if
                 if(.not.allocated(assembly%native))return
                 call export_studio_multipatch(assembly%native,path,error)
             end associate
