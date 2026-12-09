@@ -485,7 +485,8 @@ contains
 
     subroutine check_face_pin_button(ut,ti)
         use, intrinsic :: iso_fortran_env, only: int64
-        use qt, only: QPushButton,QJsonObject,QJsonArray,QApplication_processEvents
+        use qt, only: QPushButton,QJsonObject,QJsonArray,QApplication_processEvents,QMouseEvent, &
+            QCoreApplication_sendEvent,QEvent_MouseButtonPress,QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_LeftButton,Qt_NoButton
         use studio_state, only: initialize_state
         use studio_ui, only: build_ui,select_entity,invoke_command
         use studio_commands, only: deform_command
@@ -498,6 +499,8 @@ contains
         use studio_edit_history, only: document_undo_stamp
         use studio_deformation_edit, only: deformation_boundary_mask
         use studio_viewport_deformation, only: close_deformation_controls
+        use studio_viewport_scene, only: pick_deformation_surface
+        use studio_viewport_camera, only: viewport_camera,prepare_camera
         use studio_display_refinement, only: finish_display_refinement
         use studio_mcp_transforms, only: handle_deformation_request
         type(unit_tests),intent(inout) :: ut
@@ -505,13 +508,17 @@ contains
         type(studio_t),target :: scene
         type(multipatch_draft) :: group
         type(QPushButton) :: button
+        type(QMouseEvent) :: event
+        type(viewport_camera) :: camera
         type(QJsonObject) :: args,step,result,control
         type(QJsonArray) :: steps,reported
         character(:),allocatable :: error
         logical,allocatable :: expected(:)
-        integer :: kind,left,right,id,other,i
+        integer :: kind,left,right,id,other,i,j,member,side
+        real(rk) :: click(2),anchor(3)
+        real(rk),allocatable :: before_handles(:,:)
         integer(int64) :: before
-        logical :: ready,same,ambiguous
+        logical :: ready,same,ambiguous,grabbed,delivered
 
         call initialize_state(scene)
         call build_ui(scene,empty_document=.true.)
@@ -582,6 +589,36 @@ contains
         end if
         call ut%test(ti)%check(name='Pin face button scopes a connected edit and matches a read-only Assistant trial', &
             group='studio_widgets',res=ready.and.same.and.document_undo_stamp(scene%document)==before,expected=.true.)
+        ti=ti+1
+
+        grabbed=.false.
+        if(ready.and.prepare_camera(scene,camera))then
+            call scene%deformation%grab_mode%setCurrentIndex(1)
+            find_face: do j=2,8
+                do i=2,8
+                    click=real([i*scene%surface%width(),j*scene%surface%height()],rk)/10.0_rk
+                    call pick_deformation_surface(scene,camera,click,anchor,member,side)
+                    if(member>0)exit find_face
+                end do
+            end do find_face
+            if(member>0)then
+                before_handles=scene%deformation%handles
+                event=QMouseEvent(QEvent_MouseButtonPress,click(1),click(2),Qt_LeftButton,Qt_LeftButton)
+                delivered=QCoreApplication_sendEvent(scene%surface,event)
+                call event%delete()
+                grabbed=allocated(scene%deformation%grab_weights)
+                event=QMouseEvent(QEvent_MouseMove,click(1)+7.0_rk,click(2)+3.0_rk,Qt_NoButton,Qt_LeftButton)
+                delivered=QCoreApplication_sendEvent(scene%surface,event)
+                call event%delete()
+                event=QMouseEvent(QEvent_MouseButtonRelease,click(1)+7.0_rk,click(2)+3.0_rk,Qt_LeftButton,Qt_NoButton)
+                delivered=QCoreApplication_sendEvent(scene%surface,event)
+                call event%delete()
+                grabbed=grabbed.and.delivered.and..not.allocated(scene%deformation%grab_weights).and. &
+                    any(scene%deformation%handles/=before_handles).and.scene%deformation%apply%isEnabled()
+            end if
+        end if
+        call ut%test(ti)%check(name='Dragging the preview surface changes the draft without publishing',group='studio_widgets', &
+            res=grabbed.and.document_undo_stamp(scene%document)==before,expected=.true.)
         ti=ti+1
         call close_deformation_controls(scene)
 

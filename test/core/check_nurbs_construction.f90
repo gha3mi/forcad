@@ -4,7 +4,7 @@ module forcad_test_nurbs_construction
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
-    use forcad_nurbs_volume, only: nurbs_volume
+    use forcad_nurbs_volume, only: nurbs_volume,nurbs_control_lattice
     use forunittest, only: unit_tests
 
     implicit none
@@ -4250,6 +4250,40 @@ contains
         call forcad_nurbs_construction_0064(ut, ti)
         call check_general_construction(ut,ti)
 
+        call check_lattice_grab(ut,ti)
     end subroutine run_nurbs_construction_tests
+
+    subroutine check_lattice_grab(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_control_lattice) :: lattice
+        real(rk),parameter :: anchor(3)=[0.35_rk,0.7_rk,0.4_rk],delta(3)=[0.1_rk,-0.2_rk,0.3_rk]
+        real(rk),parameter :: sample(2,3)=reshape([0.0_rk,1.0_rk,0.0_rk,1.0_rk,0.0_rk,1.0_rk],[2,3])
+        real(rk),allocatable :: weights(:),baseline(:,:),before(:),direct(:,:),points(:,:)
+        character(:),allocatable :: error
+        logical :: ready
+
+        call lattice%fit(sample,error)
+        if(len(error)>0)error stop error
+        call lattice%volume%modify_Wc(1.7_rk,14)
+        baseline=lattice%volume%get_Xc()
+        before=lattice%volume%cmp_Xg(anchor)
+        call lattice%grab_influence(anchor,0.75_rk,weights,error)
+        if(len(error)>0)error stop error
+        call lattice%move_grab(baseline,weights,delta,error)
+        ready=len(error)==0
+        direct=lattice%volume%get_Xc()
+        ready=ready.and.maxval(abs(lattice%volume%cmp_Xg(anchor)-before-delta))<256.0_rk*epsilon(1.0_rk)
+        call lattice%move_grab(baseline,weights,-delta/2.0_rk,error)
+        ready=ready.and.len(error)==0
+        call lattice%move_grab(baseline,weights,delta,error)
+        ready=ready.and.len(error)==0.and.all(lattice%volume%get_Xc()==direct)
+        call lattice%evaluate(points,error,pinned=[.true.,.false.])
+        ready=ready.and.len(error)==0
+        if(ready)ready=all(points(1,:)==sample(1,:)).and.any(points(2,:)/=sample(2,:))
+        call ut%test(ti)%check(name='Rational lattice grab follows the anchor, honors pins, and ignores event count', &
+            res=ready,expected=.true.,group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine check_lattice_grab
 
 end module forcad_test_nurbs_construction

@@ -469,6 +469,9 @@ module studio_mcp_schema
         '{"if":{"required":["op"],"properties":{"op":{"enum":["pin_boundary","unpin_boundary"]}}},'// &
         '"then":{"required":["patch_id","side"],"propertyNames":{"enum":["op","patch_id","side"]},'// &
         '"description":"Pin or release a whole clamped boundary in the current draft. U min/max, V min/max, W min/max."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["grab"]}}},"then":'// &
+        '{"required":["anchor","radius","offset"],"propertyNames":{"enum":["op","anchor","radius","offset"]},'// &
+        '"description":"Grab a world-space surface anchor with a positive radius and offset, in model units."}},'// &
         '{"if":{"not":{"required":["op"]}},"then":{"required":["handle"],"anyOf":'// &
         '[{"required":["position"]},{"required":["offset"]},{"required":["weight"]}],'// &
         '"not":{"required":["offset","position"]},"propertyNames":{"enum":["handle","position","offset","weight","row"]},'// &
@@ -476,7 +479,8 @@ module studio_mcp_schema
     character(*), parameter :: lattice_edits_property = &
         '"edits":{"type":"array","minItems":1,"items":{"type":"object","properties":{'// &
         '"op":{"type":"string","enum":["insert","remove","move","elevate","reduce","domain","pin","unpin",'// &
-        '"pin_boundary","unpin_boundary"]},'// &
+        '"pin_boundary","unpin_boundary","grab"]},'// &
+        '"anchor":'//lattice_xyz//',"radius":{"type":"number","exclusiveMinimum":0},'// &
         '"side":{"type":"integer","minimum":1,"maximum":6},'// &
         '"axis":'//lattice_axis//',"row":'//lattice_axis//','// &
         '"value":{"type":"number"},"to":{"type":"number"},"tolerance":{"type":"number","minimum":0},'// &

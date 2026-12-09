@@ -14,7 +14,7 @@ module studio_deformation_edit
     public :: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
 
     public :: edit_lattice_structure,change_lattice_handles,pin_geometry_control,deformation_boundary_mask
-    public :: set_deformation_boundary_pin,preview_boundary_deformation
+    public :: set_deformation_boundary_pin,preview_validated_deformation
 
     type :: deformation_member
         integer :: first,last
@@ -393,16 +393,16 @@ contains
         call move_alloc(points,edit%mapped)
     end subroutine
 
-    subroutine preview_boundary_deformation(document,edit,error)
+    subroutine preview_validated_deformation(document,edit,error)
         type(studio_document_t),intent(in) :: document
         type(deformation_edit),intent(inout) :: edit
         character(:),allocatable,intent(out) :: error
 
         call preview_deformation_edit(edit,error)
-        if(len(error)>0.or.edit%assembly==0)return
+        if(len(error)>0)return
         call validate_multipatch_patch_edits(document%multipatches,edit%assembly,edit%kind, &
             edit%ids,edit%candidates,document%patches,error)
-    end subroutine preview_boundary_deformation
+    end subroutine preview_validated_deformation
 
     subroutine apply_deformation_edit(document,edit,changed,error)
         type(studio_document_t), intent(inout) :: document

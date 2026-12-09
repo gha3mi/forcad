@@ -1547,6 +1547,7 @@ contains
             '{"edits":[{"handle":2,"row":"v","position":[1,1,1],"weight":2},{"op":"pin","patch_id":1,"control":1}]}', &
             '{"mode":"apply"}','{"mode":"cancel"}','{"control_offset":0,"edits":[{"op":"reduce","axis":"w"}]}', &
             '{"edits":[{"op":"pin_boundary","patch_id":1,"side":6},{"op":"unpin_boundary","patch_id":1,"side":6}]}', &
+            '{"edits":[{"op":"grab","anchor":[1,0,0],"radius":1,"offset":[0,0.2,0]}]}', &
             '{"edits":[{"op":"insert","axis":"x","value":0.3}]}']
         catalog=studio_mcp_catalog()
         do i=1,size(requests)

@@ -282,9 +282,12 @@ module forcad_nurbs_volume
         type(nurbs_volume) :: volume
         real(rk), private, allocatable :: source(:,:), parameters(:,:), rest(:,:)
         integer, private, allocatable :: indices(:)
+        real(rk), private :: lower(3)=0.0_rk, extent(3)=0.0_rk
     contains
         procedure :: fit => fit_lattice
         procedure :: evaluate => evaluate_lattice
+        procedure :: grab_influence => lattice_grab_influence
+        procedure :: move_grab => move_lattice_grab
     end type
 
     !> Evaluate polynomial or rational volume points from explicit spline data.
@@ -3444,12 +3447,84 @@ contains
         rest=box%cmp_Xg(parameters)
         if(any(shape(rest)/=[size(ids),3]).or..not.all(ieee_is_finite(rest)))return
         this%volume=box
+        this%lower=lo
+        this%extent=width
         this%source=points
         call move_alloc(parameters,this%parameters)
         call move_alloc(rest,this%rest)
         call move_alloc(ids,this%indices)
         error=''
     end subroutine
+
+    !> Prepare smooth world-space weights once per gesture. Normalize at the fitted anchor
+    !! using the current rational basis; pins and model validation are handled at preview.
+    pure subroutine lattice_grab_influence(this,anchor,radius,influence,error)
+        class(nurbs_control_lattice),intent(in) :: this
+        real(rk),intent(in) :: anchor(3),radius
+        real(rk),allocatable,intent(out) :: influence(:)
+        character(:),allocatable,intent(out) :: error
+        type(nurbs_volume) :: volume
+        real(rk),allocatable :: handles(:,:),basis(:)
+        real(rk) :: t(3),a,b,distance,gain
+        integer :: i,d
+
+        error='Choose a finite grab point and positive influence radius.'
+        if(.not.all(ieee_is_finite([anchor,radius])).or.radius<=0.0_rk)return
+        error='Fit a valid lattice before grabbing the surface.'
+        if(.not.allocated(this%source).or.any(this%extent<=0.0_rk))return
+        if(.not.this%volume%is_valid())return
+        volume=this%volume
+        handles=volume%get_Xc()
+        t=(anchor-this%lower)/this%extent
+        if(.not.all(ieee_is_finite(t)))return
+        do d=1,3
+            a=volume%get_knot(d,volume%get_degree(d)+1)
+            b=volume%get_knot(d,volume%get_nc(d)+1)
+            t(d)=a+(b-a)*max(0.0_rk,min(1.0_rk,t(d)))
+        end do
+        call volume%basis(t,basis)
+        if(size(basis)/=size(handles,1))return
+        allocate(influence(size(basis)))
+        do i=1,size(basis)
+            distance=norm2(handles(i,:)-anchor)
+            if(.not.ieee_is_finite(distance).or.radius<=distance/8.0_rk)then
+                influence(i)=0.0_rk
+            else
+                influence(i)=exp(-(distance/radius)**2)
+            end if
+        end do
+        gain=dot_product(basis,influence)
+        error='The influence is too narrow for this lattice. Increase its radius.'
+        if(.not.ieee_is_finite(gain).or.gain<0.125_rk)then
+            deallocate(influence)
+            return
+        end if
+        influence=influence/gain
+        error=''
+    end subroutine lattice_grab_influence
+
+    !> Apply total gesture displacement from a fixed baseline; mouse event frequency
+    !! must not change the result.
+    pure subroutine move_lattice_grab(this,baseline,influence,delta,error)
+        class(nurbs_control_lattice),intent(inout) :: this
+        real(rk),intent(in) :: baseline(:,:),influence(:),delta(3)
+        character(:),allocatable,intent(out) :: error
+        real(rk),allocatable :: handles(:,:)
+        integer :: d
+
+        error='The grab belongs to a different or invalid lattice.'
+        if(size(baseline,2)/=3.or.size(baseline,1)/=size(influence))return
+        if(size(influence)/=product(this%volume%get_nc()))return
+        if(.not.all(ieee_is_finite(delta)))return
+        handles=baseline
+        do d=1,3
+            handles(:,d)=baseline(:,d)+influence*delta(d)
+        end do
+        if(.not.all(ieee_is_finite(handles)))return
+        call this%volume%modify_Xc(handles)
+        if(.not.this%volume%err%ok)return
+        error=''
+    end subroutine move_lattice_grab
 
     !> Evaluate the edited lattice at the original binding. Repeated previews
     !! always use the source geometry and never accumulate displacements.

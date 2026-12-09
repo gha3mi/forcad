@@ -128,13 +128,15 @@ module studio_state
         type(QLabel) :: title,degree
         type(QWidget) :: sections(3)
         type(QRegularExpressionValidator) :: decimal
-        type(QComboBox) :: page,axis,knots,mode
+        type(QComboBox) :: page,axis,knots,mode,grab_mode
         type(QSpinBox) :: index
         type(QLineEdit) :: field(4),knot,tolerance,bounds(2)
         type(QCheckBox) :: pin
         type(QPushButton) :: apply,pin_boundary
         real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
         real(dp) :: last(2),displayed(4),previous_view(5)
+        real(dp),allocatable :: grab_weights(:),grab_baseline(:,:)
+        real(dp) :: grab_start(2),grab_anchor(3),grab_delta(3),grab_radius
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
         logical :: sync=.false.,drag=.false.,restore_canvas=.false.

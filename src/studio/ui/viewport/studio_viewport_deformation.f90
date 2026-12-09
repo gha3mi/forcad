@@ -5,7 +5,7 @@ module studio_viewport_deformation
         QPainter,QColor,QPen
     use forcad, only: rk
     use studio_deformation_edit, only: deformation_edit,preview_deformation_edit,edit_lattice_structure, &
-        change_lattice_handles,pin_geometry_control,set_deformation_boundary_pin,preview_boundary_deformation
+        change_lattice_handles,pin_geometry_control,set_deformation_boundary_pin,preview_validated_deformation
     use studio_selection, only: selection_patch,pick_face
     use studio_state, only: studio_t
     use studio_theme, only: build_opaque_panel,studio_viewport_controls_fill,studio_style_primary
@@ -14,11 +14,12 @@ module studio_viewport_deformation
     use studio_presentation_text, only: integer_text,number_text
     use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex,fit_viewport_bounds
     use studio_viewport_primitives, only: paint_tensor_lines,draw_dot
+    use studio_viewport_scene, only: pick_deformation_surface
     implicit none(type,external)
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
 
-    public :: sync_lattice_preview
+    public :: sync_lattice_preview,finish_lattice_drag
 
     abstract interface
         subroutine canvas_layout_handler(s)
@@ -112,6 +113,14 @@ contains
             call e%pin_boundary%clicked%connect(toggle_boundary_pin,s)
             call grid%addWidget(e%pin_boundary,4,0,1,2)
             call e%pin_boundary%hide()
+            e%grab_mode=QComboBox()
+            call e%grab_mode%setObjectName('studioDeformationGrabMode')
+            call e%grab_mode%setAccessibleName('Deformation drag mode')
+            call e%grab_mode%addItem('Lattice handles')
+            call e%grab_mode%addItem('Grab surface · Local')
+            call e%grab_mode%addItem('Grab surface · Wide')
+            call e%grab_mode%currentIndexChanged%connect(grab_mode_changed,s)
+            call grid%addWidget(e%grab_mode,5,0,1,2)
             e%sections(1)=page
             call body%addWidget(page)
 
@@ -218,6 +227,8 @@ contains
             call e%axis%hide()
             call e%mode%setCurrentIndex(0)
             call e%pin%setChecked(.false.)
+            call e%grab_mode%setCurrentIndex(0)
+            call e%grab_mode%setVisible(e%draft%kind>1)
             call sync_boundary_button(s)
             call e%tolerance%setText(number_text(display_length(1.0e-10_rk,s%document%model_unit,unit)))
             call e%tolerance%setAccessibleName(length_caption('Removal and reduction tolerance',unit))
@@ -255,6 +266,7 @@ contains
             e%drag=.false.
             e%revision=e%revision+1
             deallocate(e%draft,e%target)
+            if(allocated(e%grab_weights))deallocate(e%grab_weights,e%grab_baseline)
             if(allocated(e%handles))deallocate(e%handles,e%weights)
             if(allocated(e%knot_values))deallocate(e%knot_values)
             call e%panel%hide()
@@ -334,7 +346,7 @@ contains
                 allocate(staged,source=e%draft)
                 patch_id=staged%ids(member)
                 call set_deformation_boundary_pin(s%document,staged,patch_id,side,pin,error)
-                if(len(error)==0)call preview_boundary_deformation(s%document,staged,error)
+                if(len(error)==0)call preview_validated_deformation(s%document,staged,error)
                 if(len(error)>0)then
                     call s%status%showMessage(error,5000,warning=.true.)
                     return
@@ -644,7 +656,7 @@ contains
         type(studio_t),intent(in) :: s
         type(viewport_camera) :: camera
         real(rk),allocatable :: xy(:,:)
-        real(rk) :: q(3)
+        real(rk) :: q(3),r
         integer :: i,j
         logical :: choose_controls
         type(QColor) :: free_marker,fixed_marker
@@ -667,6 +679,17 @@ contains
             end do
             call p%setBrush(QColor(255,244,197))
             call draw_dot(p,xy(:2,e%active),5.0_rk)
+            if(allocated(e%grab_weights))then
+                q=project_vertex(camera,e%grab_anchor+e%grab_delta)
+                r=e%grab_radius*camera%scale
+                if(r<2.0_rk*real(s%surface%width(),rk))then
+                    call p%setPen(QPen(QColor(144,213,225),1.2_rk))
+                    call p%setBrush(QColor(46,102,114,34))
+                    call draw_dot(p,q(:2),r)
+                end if
+                call p%setBrush(QColor(255,244,197))
+                call draw_dot(p,q(:2),5.0_rk)
+            end if
             choose_controls=e%pin%isChecked()
             if(choose_controls.or.any(e%draft%pinned))then
                 free_marker=QColor(70,174,205)
@@ -699,18 +722,55 @@ contains
         end select
     end subroutine
 
+    subroutine grab_mode_changed(i,data)
+        integer,intent(in) :: i
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(s%deformation%sync.or..not.allocated(s%deformation%draft).or.i==0)return
+            call s%deformation%pin%setChecked(.false.)
+            call s%status%showMessage('Drag anywhere on the preview surface. Pinned controls stay fixed.',4500)
+        end select
+    end subroutine grab_mode_changed
+
     subroutine press_lattice(s,event)
         type(studio_t),intent(inout) :: s
         type(QMouseEvent),intent(in) :: event
         type(viewport_camera) :: camera
         real(rk) :: q(3),dist,best,depth
-        integer :: i,hit,n
+        integer :: i,hit,n,member,side,mode
         logical :: pin,state
+        character(:),allocatable :: error
+        if(allocated(s%deformation%grab_weights))return
         if(.not.prepare_camera(s,camera))return
         associate(e=>s%deformation)
             e%last=[event%x(),event%y()]
             e%drag=.false.
             pin=e%pin%isChecked()
+            mode=e%grab_mode%currentIndex()
+            if(.not.pin.and.mode>0)then
+                if(.not.any(e%draft%movable.and..not.e%draft%pinned))return
+                call pick_deformation_surface(s,camera,e%last,e%grab_anchor,member,side)
+                if(member==0)return
+                if(allocated(e%draft%boundary_pins))then
+                    if(e%draft%boundary_pins(side,member))then
+                        call s%status%showMessage('That face is pinned. Grab an unpinned face.',4000)
+                        return
+                    end if
+                end if
+                e%grab_radius=merge(0.7_rk,1.3_rk,mode==1)*maxval(maxval(e%handles,dim=1)-minval(e%handles,dim=1))
+                call e%draft%lattice%grab_influence(e%grab_anchor,e%grab_radius,e%grab_weights,error)
+                if(len(error)>0)then
+                    call s%status%showMessage(error,5000,warning=.true.)
+                    return
+                end if
+                e%grab_baseline=e%handles
+                e%grab_start=e%last
+                e%grab_delta=0.0_rk
+                e%drag=.true.
+                call s%surface%QtfWidget%update()
+                return
+            end if
             n=merge(size(e%draft%mapped,1),size(e%handles,1),pin)
             hit=0
             best=10.0_rk
@@ -749,16 +809,49 @@ contains
         type(QMouseEvent),intent(in) :: event
         type(viewport_camera) :: c
         real(rk) :: pos(2),d(2),delta(3)
+        character(:),allocatable :: error
         if(.not.prepare_camera(s,c))return
         pos=[event%x(),event%y()]
         d=pos-s%deformation%last
         if(all(d==0.0_rk))return
         s%deformation%last=pos
+        if(allocated(s%deformation%grab_weights))d=pos-s%deformation%grab_start
         delta=[c%yaw_cos*d(1)-c%pitch_sin*c%yaw_sin*d(2), &
             -c%yaw_sin*d(1)-c%pitch_sin*c%yaw_cos*d(2),-c%pitch_cos*d(2)]/c%scale
-        call change_handles(s,delta,1.0_rk,.false.)
+        if(allocated(s%deformation%grab_weights))then
+            associate(e=>s%deformation)
+                call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,delta,error)
+                if(len(error)>0)return
+                e%grab_delta=delta
+                e%handles=e%draft%lattice%volume%get_Xc()
+            end associate
+            call refresh(s)
+        else
+            call change_handles(s,delta,1.0_rk,.false.)
+        end if
         call sync_fields(s)
     end subroutine
+
+    subroutine finish_lattice_drag(s)
+        type(studio_t),intent(inout) :: s
+        character(:),allocatable :: error,recovery
+        associate(e=>s%deformation)
+            e%drag=.false.
+            if(.not.allocated(e%grab_weights))return
+            call preview_validated_deformation(s%document,e%draft,error)
+            if(len(error)>0)then
+                call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,[0.0_rk,0.0_rk,0.0_rk],recovery)
+                if(len(recovery)==0)call preview_deformation_edit(e%draft,recovery)
+                call e%apply%setEnabled(len(recovery)==0)
+                call s%status%showMessage(error,6000,warning=.true.)
+            else
+                call e%apply%setEnabled(.true.)
+            end if
+            deallocate(e%grab_weights,e%grab_baseline)
+        end associate
+        call sync_lattice_preview(s)
+        call sync_fields(s)
+    end subroutine finish_lattice_drag
 
     subroutine cancel(data)
         class(*),optional,intent(inout) :: data

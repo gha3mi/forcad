@@ -30,7 +30,7 @@ module studio_viewport_scene
     public :: shared_control_position,viewport_control_position, project_control_dependencies
     public :: projected_edge, projected_face_axes
     public :: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points
-    public :: visible_knot_candidates
+    public :: visible_knot_candidates, pick_deformation_surface
 
     real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
     real(dp), parameter :: edge_pick_radius=7.0_dp, vertex_pick_radius=9.0_dp, snap_pick_radius=14.0_dp
@@ -1400,6 +1400,54 @@ contains
             end do
         end do
     end subroutine nearest_patch_edge
+
+    ! Reuse the already sampled preview and existing face picker. No new spline evaluation in picking.
+    subroutine pick_deformation_surface(s,camera,click,anchor,member,side)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: click(2)
+        real(dp),intent(out) :: anchor(3)
+        integer,intent(out) :: member,side
+        type(projected_patch) :: object
+        real(dp) :: distance,depth,best,parameters(3),xy(2),ahead
+        integer :: i,j,f
+        logical :: hit
+
+        member=0
+        side=0
+        anchor=0.0_dp
+        if(.not.allocated(s%deformation%draft).or.camera%scale<=0.0_dp)return
+        if(.not.workspace_view_hit(s,click(1),click(2)))return
+        best=-huge(best)
+        associate(edit=>s%deformation%draft)
+            if(edit%kind<2)return
+            object%kind=edit%kind
+            object%counts=edit%resolution
+            object%boundary_counts=edit%resolution
+            do i=1,size(edit%ids)
+                associate(wire=>edit%members(i)%wire)
+                    if(.not.allocated(wire))cycle
+                    if(size(wire,1)/=product(object%counts))cycle
+                    object%points=reshape([(project_vertex(camera,wire(j,:)),j=1,size(wire,1))],[3,size(wire,1)])
+                end associate
+                if(object%kind==3)then
+                    do f=1,6
+                        call copy_coarse_volume_face(object%points,object%counts,f,object%boundary(f)%points)
+                    end do
+                end if
+                call nearest_patch_face(object,click,hit,distance,depth,f,parameters)
+                if(.not.hit.or.distance>0.0_dp.or.depth<=best)cycle
+                best=depth
+                member=i
+                side=f
+            end do
+        end associate
+        if(member==0)return
+        xy=(click-camera%screen)/camera%scale
+        ahead=-camera%pitch_sin*xy(2)-camera%pitch_cos*best
+        anchor=camera%center+[camera%yaw_cos*xy(1)+camera%yaw_sin*ahead, &
+            -camera%yaw_sin*xy(1)+camera%yaw_cos*ahead,-camera%pitch_cos*xy(2)+camera%pitch_sin*best]
+    end subroutine pick_deformation_surface
 
     subroutine nearest_patch_face(object,click,hit,distance,depth,face,normalized)
         type(projected_patch), intent(in) :: object
