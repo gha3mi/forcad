@@ -5,7 +5,6 @@ submodule(studio_ui) studio_ui_commands
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t,pick_face,pick_edge
-    use studio_viewport_scene, only: pick_automatic
     use studio_document, only: set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
