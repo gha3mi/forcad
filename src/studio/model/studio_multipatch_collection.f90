@@ -6,7 +6,8 @@ module studio_multipatch_collection
     use studio_multipatch, only: multipatch_draft, multipatch_join, multipatch_result, inspect_multipatch
     use studio_single_patch, only: single_patch_revision, single_patch_mesh_revision, next_patch_revision, usable_undo_stamp, &
         studio_native_patch, publish_native_patches, single_patch_undo_stamp, undo_single_patch, studio_patch_catalog, &
-        studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project
+        studio_patch_replay,redo_single_patch,release_patch_replay,commit_native_patch_edits,patch_history_project, &
+        staged_patch_view,staged_patch_validator
     use studio_presentation_text, only: integer_text
     use studio_forcad, only: joined_cells_match,native_patch_kind
     use studio_mesh, only: studio_mesh_t, build_planned_volume_mesh
@@ -40,6 +41,19 @@ module studio_multipatch_collection
         type(multipatch_edit), allocatable, private :: history(:)
     end type multipatch_collection
 
+    type :: staged_group_check
+        type(multipatch_result) :: validation
+        class(*),allocatable :: native
+    end type staged_group_check
+
+    type,extends(staged_patch_validator) :: assembly_edit_validator
+        type(multipatch_collection),pointer :: collection=>null()
+        type(staged_group_check),allocatable :: groups(:)
+        integer :: primary=0
+    contains
+        procedure :: check=>check_staged_assembly_edits
+    end type assembly_edit_validator
+
     public :: append_staged_groups
     public :: extend_assembly_face,publish_assembly_extension,attach_multipatch_revision,split_assembly_member
     public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch, multipatch_validation_current
@@ -55,7 +69,7 @@ module studio_multipatch_collection
     public :: commit_multipatch_patch_edits, validate_multipatch_patch_edits
 contains
     subroutine commit_multipatch_patch_edits(collection,id,kind,targets,candidates,operation,catalog,changed,error,preserve_mesh)
-        type(multipatch_collection), intent(inout) :: collection
+        type(multipatch_collection),target,intent(inout) :: collection
         integer, intent(in) :: id,kind,targets(:)
         type(studio_native_patch), intent(inout) :: candidates(:)
         character(*), intent(in) :: operation
@@ -63,21 +77,56 @@ contains
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
         logical, intent(in), optional :: preserve_mesh
+        type(assembly_edit_validator) :: validator
         integer :: group,i
 
-        changed=.false.
-        call validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
-        if(len(error)>0)return
-        call commit_native_patch_edits(kind,targets,candidates,id,changed,error,catalog,operation,preserve_mesh)
+        validator%collection=>collection
+        validator%primary=id
+        call commit_native_patch_edits(kind,targets,candidates,id,changed,error,catalog,operation,preserve_mesh,validator)
         if(.not.changed)return
-        do group=1,count_multipatches(collection)
-            associate(definition=>collection%groups(group)%definition)
-                if(definition%kind/=kind)cycle
-                if(.not.any([(any(definition%members==targets(i)),i=1,size(targets))]))cycle
+        do group=1,size(validator%groups)
+            if(.not.allocated(validator%groups(group)%native))cycle
+            associate(entry=>collection%groups(group),checked=>validator%groups(group))
+                entry%validation=checked%validation
+                call move_alloc(checked%native,entry%native)
+                entry%revisions=[(single_patch_revision(entry%definition%kind,entry%definition%members(i),catalog), &
+                    i=1,size(entry%definition%members))]
             end associate
-            call refresh_multipatch(collection,group,.false.,catalog=catalog)
         end do
     end subroutine commit_multipatch_patch_edits
+
+    subroutine check_staged_assembly_edits(self,catalog,patches,error)
+        class(assembly_edit_validator),intent(inout) :: self
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(staged_patch_view),intent(in) :: patches(:)
+        character(:),allocatable,intent(out) :: error
+        integer :: group,i,rank
+        logical :: affected
+
+        error=''
+        allocate(self%groups(count_multipatches(self%collection)))
+        do group=1,size(self%groups)
+            associate(definition=>self%collection%groups(group)%definition,checked=>self%groups(group))
+                rank=definition%kind
+                affected=group==self%primary
+                if(.not.affected.and.allocated(definition%joins))then
+                    do i=1,size(definition%joins)
+                        associate(join=>definition%joins(i))
+                            if(join%continuity<0)cycle
+                            if(.not.any(patches%kind==rank.and.(patches%id==join%patch_a.or.patches%id==join%patch_b)))cycle
+                        end associate
+                        affected=.true.
+                        exit
+                    end do
+                end if
+                if(.not.affected)cycle
+                call inspect_multipatch(definition,checked%validation,checked%native,catalog=catalog,staged=patches)
+                if(checked%validation%valid)cycle
+                error=rejected_join_edit(definition,checked%validation)
+                return
+            end associate
+        end do
+    end subroutine check_staged_assembly_edits
 
     subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
         type(multipatch_collection), intent(in) :: collection
@@ -97,12 +146,7 @@ contains
                 end if
                 call inspect_multipatch(definition,checked,patches=candidates,catalog=catalog,patch_ids=targets)
                 if(.not.checked%valid)then
-                    error='The edit would violate a join in '//definition%name//'.'
-                    do join=1,size(checked%joins)
-                        if(checked%joins(join)%valid)cycle
-                        error=error//' Join '//integer_text(join)//' · '//checked%joins(join)%message
-                        exit
-                    end do
+                    error=rejected_join_edit(definition,checked)
                     return
                 end if
             end associate
@@ -110,6 +154,20 @@ contains
 
         error=''
     end subroutine validate_multipatch_patch_edits
+
+    function rejected_join_edit(definition,checked) result(error)
+        type(multipatch_draft),intent(in) :: definition
+        type(multipatch_result),intent(in) :: checked
+        character(:),allocatable :: error
+        integer :: join
+
+        error='The edit would violate a join in '//definition%name//'.'
+        do join=1,size(checked%joins)
+            if(checked%joins(join)%valid)cycle
+            error=error//' Join '//integer_text(join)//' · '//checked%joins(join)%message
+            exit
+        end do
+    end function rejected_join_edit
 
     logical function touches_join(join,targets) result(touches)
         type(multipatch_join), intent(in) :: join

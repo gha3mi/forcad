@@ -50,7 +50,7 @@ contains
 
     module procedure commit_native_patch_edits
         type(patch_entry), allocatable :: candidates(:)
-        integer :: i
+        integer :: i,j
 
         changed=.false.
         error='The staged edit does not match the member patches.'
@@ -60,14 +60,26 @@ contains
             if(any(variants(:i-1)==variants(i)))return
             if(.not.allocated(patches(i)%geometry))return
             if(.not.copy_patch_snapshot(kind,variants(i),candidates(i),catalog))return
+        end do
+        do i=1,size(variants)
             call move_alloc(patches(i)%geometry,candidates(i)%geometry)
             error='ForCAD could not read the edited patch parameters.'
-            if(.not.refresh_patch_metadata(candidates(i)))return
+            if(refresh_patch_metadata(candidates(i)))cycle
+            do j=1,i
+                call move_alloc(candidates(j)%geometry,patches(j)%geometry)
+            end do
+            return
         end do
-        call publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog,preserve_mesh)
+        call publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog,preserve_mesh,validator)
+        if(.not.changed)then
+            do i=1,size(variants)
+                call move_alloc(candidates(i)%geometry,patches(i)%geometry)
+            end do
+        end if
     end procedure commit_native_patch_edits
 
-    subroutine publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog,preserve_mesh)
+    subroutine publish_patch_set_edit(kind,variants,candidates,operation,changed,error,multipatch_id,catalog, &
+        preserve_mesh,validator)
         integer, intent(in) :: kind,variants(:)
         type(patch_entry), intent(inout) :: candidates(:)
         character(*), intent(in) :: operation
@@ -76,8 +88,10 @@ contains
         integer, intent(in), optional :: multipatch_id
         type(studio_patch_catalog), intent(inout), optional :: catalog
         logical, intent(in), optional :: preserve_mesh
+        class(staged_patch_validator),optional,intent(inout) :: validator
         type(patch_edit) :: edit,stored
-        type(patch_entry),allocatable :: staged(:)
+        type(patch_entry),allocatable,target :: staged(:)
+        type(staged_patch_view),allocatable :: views(:)
         integer,allocatable :: targets(:,:)
         integer :: i,rank,id
         integer(int64) :: mesh_revision
@@ -119,6 +133,17 @@ contains
                 end if
             end do
             call stage_linked_dependents(owner,staged)
+            if(present(validator))then
+                allocate(views(size(staged)))
+                do i=1,size(staged)
+                    views(i)%kind=staged(i)%dimension
+                    views(i)%id=staged(i)%patch_id
+                    views(i)%geometry=>staged(i)%geometry
+                end do
+                call validator%check(owner,views,error)
+                deallocate(views)
+                if(len(error)>0)return
+            end if
             allocate(targets(2,size(staged)))
             do i=1,size(staged)
                 targets(:,i)=[staged(i)%dimension,staged(i)%patch_id]

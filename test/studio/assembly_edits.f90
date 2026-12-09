@@ -73,6 +73,7 @@ program assembly_edits
     call check_linked_loft_source()
     call check_linked_sections()
     call check_stale_upstream_loft()
+    call check_linked_assembly_publication()
     call check_mesh_split()
 
     selected = [selection_target_t(category=selection_assembly,id=first),selection_target_t(category=selection_assembly,id=second)]
@@ -863,6 +864,90 @@ contains
             error stop 'Missing linked block after rotating its source'
         end select
     end subroutine check_linked_extrusion_fixed_direction
+
+    subroutine check_linked_assembly_publication()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use, intrinsic :: iso_c_binding, only: c_double
+        use studio_geometry_operations, only: commit_patch_section
+        use studio_single_patch, only: single_patch_revision,single_patch_controls,read_single_patch_controls, &
+            copy_single_patch_geometry,studio_native_patch
+        use studio_forcad, only: replace_native_controls
+        use studio_multipatch_collection, only: commit_multipatch_patch_edits,multipatch_validation_current
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project
+        type(multipatch_draft) :: built
+        type(document_undo_result_t) :: restored
+        type(studio_native_patch) :: candidate(1)
+        type(single_patch_controls) :: controls
+        integer :: kind,source_id,below_id,other_id,section_id,sheet_id,volumes,surfaces,i,mode
+        integer(int64) :: stamp,source_revision,section_revision
+        real(c_double) :: edge
+        logical :: changed
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'Source block',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,source_id,error,catalog=project%patches)
+        call check_error()
+        call construct_studio_primitive(box_shape,'Below',[0.0_rk,0.0_rk,-1.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,below_id,error,catalog=project%patches)
+        call check_error()
+        call construct_studio_primitive(box_shape,'Next to source',[1.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,other_id,error,catalog=project%patches)
+        call check_error()
+        built%kind=3
+        built%name='Volume assembly'
+        built%members=[below_id,source_id]
+        built%joins=[multipatch_join(patch_a=below_id,side_a=6,patch_b=source_id,side_b=5)]
+        volumes=0
+        call save_multipatch(project%multipatches,volumes,built,error,catalog=project%patches)
+        call check_error()
+        call commit_patch_section(project,3,source_id,3,0.5_c_double,section_id,error,linked=.true.)
+        call check_error()
+        call commit_patch_section(project,3,other_id,3,0.5_c_double,sheet_id,error)
+        call check_error()
+        built%kind=2
+        built%name='Downstream surface assembly'
+        built%members=[section_id,sheet_id]
+        built%joins=[multipatch_join(patch_a=section_id,side_a=2,patch_b=sheet_id,side_b=1)]
+        surfaces=0
+        call save_multipatch(project%multipatches,surfaces,built,error,catalog=project%patches)
+        call check_error()
+        if(.not.project%multipatches%groups(volumes)%validation%valid)error stop 'Volume fixture did not join'
+        if(.not.project%multipatches%groups(surfaces)%validation%valid)error stop 'Section fixture did not join'
+        stamp=document_undo_stamp(project)
+        source_revision=single_patch_revision(3,source_id,project%patches)
+        section_revision=single_patch_revision(2,section_id,project%patches)
+
+        do mode=1,2
+            ! Moving a top control leaves the volume's bottom seam unchanged.
+            ! The U-max control breaks the downstream join; the U-min control does not.
+            edge=merge(1.0_c_double,0.0_c_double,mode==1)
+            call read_single_patch_controls(3,controls,source_id,project%patches)
+            i=findloc(controls%points(:,1)==edge.and.controls%points(:,3)==1.0_c_double,.true.,dim=1)
+            if(i==0)error stop 'Could not identify linked assembly fixture control'
+            controls%points(i,3)=controls%points(i,3)+0.25_c_double
+            call copy_single_patch_geometry(3,source_id,candidate(1)%geometry,catalog=project%patches)
+            if(.not.replace_native_controls(candidate(1)%geometry,transpose(real(controls%points,rk)), &
+                real(controls%weights,rk),.true.,.false.))error stop 'Could not stage linked assembly fixture'
+            call commit_multipatch_patch_edits(project%multipatches,volumes,3,[source_id],candidate, &
+                'test linked volume edit',project%patches,changed,error)
+            if(mode==1)then
+                if(changed.or.index(error,'Downstream surface assembly')==0)error stop 'A derived join violation was published'
+                if(.not.allocated(candidate(1)%geometry))error stop 'Rejected preview could not be adjusted and retried'
+                if(document_undo_stamp(project)/=stamp)error stop 'Rejected derived edit changed Undo'
+                if(single_patch_revision(3,source_id,project%patches)/=source_revision)error stop 'Rejected source was written'
+                if(single_patch_revision(2,section_id,project%patches)/=section_revision)error stop 'Rejected section was written'
+            else
+                call check_error()
+                if(.not.changed)error stop 'The compatible edit did not publish'
+                if(single_patch_revision(2,section_id,project%patches)==section_revision)error stop 'Section did not update'
+                if(.not.multipatch_validation_current(project%multipatches,surfaces,project%patches)) &
+                    error stop 'The validated native assembly was not retained'
+            end if
+        end do
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=stamp)error stop 'Derived edit required more than one Undo'
+    end subroutine check_linked_assembly_publication
 
     subroutine check_stale_upstream_loft()
         use, intrinsic :: iso_fortran_env, only: int64

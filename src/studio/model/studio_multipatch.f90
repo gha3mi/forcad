@@ -2,7 +2,8 @@
 module studio_multipatch
     use studio_forcad, only: multipatch_join, multipatch_side_label, initialize_assembly, &
         append_assembly_patch, append_assembly_join, inspect_native_assembly
-    use studio_single_patch, only: copy_single_patch_geometry, single_patch_name, studio_native_patch, studio_patch_catalog
+    use studio_single_patch, only: staged_patch_view,copy_single_patch_geometry,single_patch_name,studio_native_patch, &
+        studio_patch_catalog
     implicit none(type, external)
     private
 
@@ -45,15 +46,16 @@ contains
         same=.true.
     end function same_join
 
-    subroutine inspect_multipatch(draft,result,native,patches,catalog,patch_ids)
+    subroutine inspect_multipatch(draft,result,native,patches,catalog,patch_ids,staged)
         type(multipatch_draft), intent(in) :: draft
         type(multipatch_result), intent(out) :: result
         class(*), allocatable, intent(out), optional :: native
         type(studio_native_patch), optional, intent(in) :: patches(:)
         integer, optional, intent(in) :: patch_ids(:)
         type(studio_patch_catalog), intent(in), optional :: catalog
+        type(staged_patch_view),optional,intent(in) :: staged(:)
         class(*), allocatable :: group,geometry
-        integer :: member,variant,id,i,a,b,join_count,override
+        integer :: member,variant,id,i,a,b,join_count,override,slot
 
         join_count=0
         if(allocated(draft%joins))join_count=size(draft%joins)
@@ -77,6 +79,17 @@ contains
             if(present(patches))then
                 override=variant
                 if(present(patch_ids))override=findloc(patch_ids,variant,dim=1)
+            end if
+            if(present(staged))then
+                slot=findloc(staged%kind==draft%kind.and.staged%id==variant,.true.,dim=1)
+                if(slot>0)then
+                    if(.not.associated(staged(slot)%geometry))return
+                    call append_assembly_patch(group,staged(slot)%geometry,id)
+                    result%message='The kernel rejected a supplied patch.'
+                    if(id/=member)return
+                    result%patches=id
+                    cycle
+                end if
             end if
             if(override/=0)then
                 if(override<1.or.override>size(patches))return

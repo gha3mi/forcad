@@ -24,7 +24,7 @@ module studio_single_patch
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: single_patch_lineage, single_patch_link, stage_catalog_link,commit_link_replacement,link_would_cycle
-    public :: read_patch_link_health
+    public :: read_patch_link_health,staged_patch_view,staged_patch_validator
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -144,6 +144,28 @@ module studio_single_patch
         procedure :: patch_name => catalog_patch_name
         procedure :: set_history_project
     end type studio_patch_catalog
+
+    ! Non-owning views are valid only for the synchronous pre-publication check.
+    type :: staged_patch_view
+        integer :: kind=0,id=0
+        class(*),pointer :: geometry=>null()
+    end type staged_patch_view
+
+    type,abstract :: staged_patch_validator
+    contains
+        procedure(validate_staged_patches),deferred :: check
+    end type staged_patch_validator
+
+    abstract interface
+        subroutine validate_staged_patches(self,catalog,patches,error)
+            import :: staged_patch_validator,studio_patch_catalog,staged_patch_view
+            implicit none(type,external)
+            class(staged_patch_validator),intent(inout) :: self
+            type(studio_patch_catalog),intent(in) :: catalog
+            type(staged_patch_view),intent(in) :: patches(:)
+            character(:),allocatable,intent(out) :: error
+        end subroutine validate_staged_patches
+    end interface
 
     type(studio_patch_catalog) :: default_catalog
     integer(int64) :: revision_clock=0_int64
@@ -599,7 +621,8 @@ module studio_single_patch
             real(rk), intent(inout), optional :: knot_values(3)
         end subroutine stage_native_patch_refinement
 
-        module subroutine commit_native_patch_edits(kind,variants,patches,multipatch_id,changed,error,catalog,operation,preserve_mesh)
+        module subroutine commit_native_patch_edits(kind,variants,patches,multipatch_id,changed,error,catalog,operation, &
+            preserve_mesh,validator)
             implicit none(type, external)
             integer, intent(in) :: kind,variants(:),multipatch_id
             type(studio_native_patch), intent(inout) :: patches(:)
@@ -608,6 +631,7 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout) :: catalog
             character(*), intent(in) :: operation
             logical, intent(in), optional :: preserve_mesh
+            class(staged_patch_validator),optional,intent(inout) :: validator
         end subroutine commit_native_patch_edits
 
         module subroutine commit_scene_transforms(targets,steps,model_unit,changed,error,catalog)
