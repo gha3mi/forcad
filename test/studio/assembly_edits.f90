@@ -64,6 +64,7 @@ program assembly_edits
     call check_canvas_mesh_plan()
     call check_fixed_grid_update()
     call check_independent_viewport_layers()
+    call check_presentation_preserves_workspace()
     call check_knot_cache_idle_lookup()
     call check_navigation_mesh_budget()
     call check_connected_extension()
@@ -1345,6 +1346,40 @@ contains
         if(index(error,'circular link')==0.or.allocated(candidate%geometry))error stop 'Circular repair was previewed'
         if(document_undo_stamp(loaded)/=checkpoint)error stop 'Rejected repair changed undo history'
     end subroutine check_linked_sections
+
+    subroutine check_presentation_preserves_workspace()
+        use studio_state, only: studio_t,set_presentation_mode
+        use studio_edit_history, only: document_undo_stamp
+        use studio_commands, only: quality_fine,viewport_layer_count
+        use studio_selection, only: selection_patch,selection_replace
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(studio_t) :: workspace
+        integer(int64) :: before
+        logical :: original_layers(viewport_layer_count)
+
+        call reset_project_document(workspace%document,.false.)
+        workspace%world_grid=.true.
+        workspace%physical_knots=.true.
+        workspace%viewport_quality=quality_fine
+        workspace%pan_x=22.0_rk
+        workspace%pan_y=-4.0_rk
+        call workspace%selection%change(selection_target_t(selection_patch,1,1),selection_replace)
+        before=document_undo_stamp(workspace%document)
+        original_layers=workspace%layers
+        workspace%dragging=.true.
+        if(set_presentation_mode(workspace,.true.))error stop 'Presentation interrupted an active drag'
+        workspace%dragging=.false.
+        if(.not.set_presentation_mode(workspace,.true.))error stop 'Presentation did not open'
+        if(.not.workspace%presenting)error stop 'Presentation mode was not recorded'
+        if(set_presentation_mode(workspace,.true.))error stop 'Same presentation mode invalidated the frame'
+        if(.not.set_presentation_mode(workspace,.false.))error stop 'Presentation did not exit'
+        if(workspace%presenting.or.any(workspace%layers.neqv.original_layers))error stop 'Presentation changed display layers'
+        if(.not.workspace%world_grid.or..not.workspace%physical_knots)error stop 'Presentation overwrote guide settings'
+        if(workspace%viewport_quality/=quality_fine)error stop 'Presentation overwrote display quality'
+        if(workspace%pan_x/=22.0_rk.or.workspace%pan_y/=-4.0_rk)error stop 'Presentation moved the camera'
+        if(workspace%selection%count()/=1)error stop 'Presentation modified the selection'
+        if(document_undo_stamp(workspace%document)/=before)error stop 'Presentation modified the model history'
+    end subroutine check_presentation_preserves_workspace
 
     subroutine check_canvas_profile_construction()
         use, intrinsic :: iso_fortran_env, only: int64

@@ -1,5 +1,6 @@
 module studio_canvas_input
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use studio_state, only: set_presentation_mode
     use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, &
         clear_control_dependency_preview,viewport_face_pull_t
     use studio_presentation_text, only: integer_text
@@ -210,6 +211,7 @@ contains
         end if
         if(s%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
+        if(s%presenting.and.event%button()==Qt_LeftButton)return
         call clear_viewport_hover(s)
         if(allocated(s%mesh_plan))then
             if(event%button()==Qt_LeftButton)then
@@ -242,6 +244,7 @@ contains
         s%last_x=event%x()
         s%last_y=event%y()
         call s%surface%setFocus()
+        if(s%presenting)return
         if(event%button()==Qt_LeftButton.and.s%area_selection_tool/=area_click.and.s%transform_mode==0.and. &
             associated(notify_region_selection))then
             call begin_area_drag(s,event%x(),event%y())
@@ -298,7 +301,7 @@ contains
             return
         end if
         if(.not.s%dragging)then
-            if(viewport_zoom_active(s))return
+            if(s%presenting.or.viewport_zoom_active(s))return
             if(s%canvas_gesture%frame_time_ms>24.0_dp)then
                 s%canvas_gesture%hover_position=[event%x(),event%y()]
                 call s%viewport_hover_timer%start(42)
@@ -406,7 +409,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%dragging.or.viewport_zoom_active(s))return
+        if(s%presenting.or.s%dragging.or.viewport_zoom_active(s))return
         associate(position=>s%canvas_gesture%hover_position)
             call update_viewport_hover(s,position(1),position(2))
         end associate
@@ -484,6 +487,7 @@ contains
             return
         end if
         call s%surface%update()
+        if(s%presenting)return
         if(s%face_pull%dragging)then
             call move_face_pull(s,event%x(),event%y())
             call submit_face_pull(s)
@@ -578,6 +582,7 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%presenting)return
         if(allocated(s%deformation%draft).or.s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan))return
         if(event%button()==Qt_RightButton)return
         if(shifted_middle_button(event))then
@@ -706,6 +711,12 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%presenting)then
+            if(event%key()==Qt_Key_Escape.and.s%surface%hasFocus())then
+                if(set_presentation_mode(s,.false.))call event%accept()
+            end if
+            return
+        end if
         if(allocated(s%mesh_plan).and.s%surface%hasFocus())then
             select case(event%key())
             case(Qt_Key_Escape)

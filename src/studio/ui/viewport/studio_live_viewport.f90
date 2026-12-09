@@ -181,7 +181,7 @@ contains
 
         call painter%save()
         call painter%setClipRect(0.0_dp,0.0_dp,width,height)
-        if(s%world_grid)call paint_ground_grid(painter,s,camera,width)
+        if(s%world_grid.and..not.s%presenting)call paint_ground_grid(painter,s,camera,width)
         call painter%save()
         if(s%viewport_style==viewport_wireframe.or..not.viewport_multisampling(s))then
             call painter%setRenderHint(QPainter_Antialiasing,.false.)
@@ -190,16 +190,24 @@ contains
         if(s%geometry_layer_on)then
             call paint_viewport_geometry(painter,s,camera,objects,mesh_parts,nint(width),nint(height),mesh_coverage,navigating)
             do object=1,size(objects)
-                if(show_guides(object))call paint_scene_lines(painter,s,objects(object))
+                if(show_guides(object).and..not.s%presenting)call paint_scene_lines(painter,s,objects(object))
             end do
         else
             call paint_viewport_geometry(painter,s,camera,objects(:0),mesh_parts,nint(width),nint(height),mesh_coverage,navigating)
         end if
-        if(s%physical_knots.and..not.s%mesh_only)call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
+        if(s%physical_knots.and..not.s%mesh_only.and..not.s%presenting)then
+            call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
+        end if
         call paint_mesh_details(painter,s,mesh_parts,navigating=navigating,source_selected=mesh_sources_selected)
-        if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_multipatch_interfaces(painter,s,objects,show_guides)
-        if(allocated(s%refinement_preview_patches))call paint_refinement_preview(painter,s,objects,show_guides)
+        if(.not.s%presenting)then
+            if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_multipatch_interfaces(painter,s,objects,show_guides)
+            if(allocated(s%refinement_preview_patches))call paint_refinement_preview(painter,s,objects,show_guides)
+        end if
         call painter%restore()
+        if(s%presenting)then
+            call painter%restore()
+            return
+        end if
 
         if (active_visible.and.dimension==3.and.has_slice(s,counts).and.show_volume_slice(s)) then
             slice=project_points(s,camera,s%live_slice,preview)

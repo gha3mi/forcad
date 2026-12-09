@@ -8,6 +8,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_bow, only: commit_bow
     use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw
     use studio_state, only: viewport_face_pull_t
+    use studio_commands, only: presentation_mode_command
     use studio_construction_draft, only: construction_draft
     use studio_link_repair_dialog, only: choose_link_replacements
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
@@ -967,6 +968,7 @@ contains
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target::s
         type(QMenu)::menu,advanced,review,responsiveness
+        type(QAction)::presentation_action
         type(QActionGroup) :: styles
         integer::i
 
@@ -999,6 +1001,8 @@ contains
         do i=1,size(s%viewport_presets)
             call menu%addAction(s%viewport_presets(i))
         end do
+        call make_command(parent,'Toggle presentation','',s,presentation_mode_command,18,presentation_action)
+        call menu%addAction(presentation_action)
         review=menu%addMenu('Saved views')
         call saved_views_action(review,'Save current view…',save_review_view_clicked,s)
         call saved_views_action(review,'Restore saved view…',restore_review_view_clicked,s)

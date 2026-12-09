@@ -80,13 +80,17 @@ contains
         if(present(display))rendering=display
         mark_selection=.true.
         if(present(highlights))mark_selection=highlights
+        if(rendering.and.s%presenting)mark_selection=.false.
         light=rendering.and.(viewport_preview_raster(s).or.(s%viewport_style==viewport_wireframe.and.s%viewport_quality<=quality_balanced))
         spacing=6.0_dp
         if(s%viewport_quality==quality_fine)spacing=3.0_dp
         if(s%viewport_quality==quality_presentation)spacing=1.5_dp
         if(light)spacing=13.0_dp
         if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
-        if(present(source_selected))source_selected=selection%patch.or.selection%member
+        if(present(source_selected))then
+            source_selected=selection%patch.or.selection%member
+            if(rendering.and.s%presenting)source_selected=.false.
+        end if
         allocate(targets(2,scene_drawn_patch_count(s)))
         allocate(screen_spans(size(targets,2)))
         n=0
@@ -140,9 +144,10 @@ contains
                 object%variant=variant
                 object%selected=s%selected_multipatch==0.and.s%live_scene%valid.and.s%live_scene%dimension==kind.and. &
                     s%live_scene%variant==variant
+                if(rendering.and.s%presenting)object%selected=.false.
                 object%selection_marked=.false.
                 object%group_member=.false.
-                if(allocated(selection))then
+                if(allocated(selection).and..not.(rendering.and.s%presenting))then
                     object%selection_marked=selection(variant,kind)%patch
                     object%group_member=selection(variant,kind)%member
                     object%selected_features=selection(variant,kind)%features

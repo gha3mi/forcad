@@ -35,7 +35,7 @@ module studio_state
     public :: studio_mesh_count, append_studio_mesh, adjust_mesh_selection_after_removal
     public :: studio_mesh_source_group, studio_mesh_valid, studio_mesh_cell_label, clear_mesh_selection
     public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
-    public :: initialize_state, repaint_all, clear_control_dependency_preview
+    public :: initialize_state, repaint_all, clear_control_dependency_preview, set_presentation_mode
     public :: area_click, area_box, area_lasso
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
@@ -171,7 +171,7 @@ module studio_state
         type(QWidget) :: home_page
         type(studio_canvas_t) :: surface
         type(QtfWidget) :: domain, basis, workspace
-        logical :: viewport_frame_is_preview=.false.
+        logical :: viewport_frame_is_preview=.false., presenting=.false.
         type(QImage) :: viewport_frame
         real(dp) :: viewport_frame_scale=0.0_dp, viewport_frame_camera(3)=0.0_dp
         type(studio_status_t) :: status
@@ -441,6 +441,7 @@ contains
         s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
+        s%presenting=.false.
         s%geometry_layer_on=.true.
         s%mesh_layer_on=.true.
         s%viewport_quality=quality_balanced
@@ -468,6 +469,28 @@ contains
         call self%setProperty('studioSceneNeedsPaint',.true.)
         call self%QWidget%update()
     end subroutine invalidate_canvas
+
+    logical function set_presentation_mode(s,enabled) result(changed)
+        type(studio_t),intent(inout) :: s
+        logical,intent(in) :: enabled
+
+        changed=.false.
+        if(enabled.eqv.s%presenting)return
+        if(enabled)then
+            if(s%dragging.or.s%control_dragging.or.s%face_pull%dragging.or.s%box_draw%phase>0.or.s%transform_mode>0)return
+            if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%mesh_plan).or.allocated(s%bow))return
+        end if
+        s%presenting=enabled
+        if(enabled)then
+            if(.not.s%viewport_hover_timer%isNull())call s%viewport_hover_timer%stop()
+            s%canvas_gesture%viewport_hover=0
+            s%canvas_gesture%viewport_mesh_hover=0
+            s%canvas_gesture%viewport_shared_hover=0
+        end if
+        changed=.true.
+        if(s%surface%isNull())return
+        call s%surface%update()
+    end function set_presentation_mode
 
     subroutine repaint_all(s)
         type(studio_t), intent(inout) :: s

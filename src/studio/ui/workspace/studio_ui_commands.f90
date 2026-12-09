@@ -10,7 +10,8 @@ submodule(studio_ui) studio_ui_commands
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles
-    use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command
+    use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,presentation_mode_command
+    use studio_state, only: set_presentation_mode
     use studio_boundary_dialog, only: edit_boundary_feature
     use studio_boundary_operations, only: boundary_input_rank
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
@@ -745,6 +746,18 @@ contains
             return
         case(inspector_section_command_base+1:inspector_section_command_base+2)
             call update_inspector_section(s%inspector,command-inspector_section_command_base)
+            return
+        case(presentation_mode_command)
+            if(set_presentation_mode(s,.not.s%presenting))then
+                if(s%presenting)then
+                    call s%surface%setFocus()
+                    call s%status%showMessage('Presentation · Right-drag to orbit · Esc to return to editing',5000)
+                else
+                    call s%status%showMessage('Editing view restored',2500)
+                end if
+            else
+                call s%status%showMessage('Apply or discard the active edit before presenting',4500)
+            end if
             return
         case(clean_display_command,control_structure_command)
             i=command-clean_display_command+1

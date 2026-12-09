@@ -105,6 +105,8 @@ module studio_mcp_schema
         'inspect_view. Use review_view alone to save, restore, or annotate a named review view.",'// &
         '"inputSchema":{"type":"object","properties":{"tab":{"type":"string","enum":["project",'// &
         '"create","model","patch","multipatch","mesh","view"]},"canvas_only":{"type":"boolean"},'// &
+        '"presentation_mode":{"type":"boolean","description":"Use alone to hide editing overlays '// &
+        'without changing view settings."},'// &
         '"review_view":{"type":"object","properties":{"action":{"enum":["save","restore","annotate"]},'// &
         '"name":{"type":"string","minLength":1,"maxLength":48},"note":{"type":"string","maxLength":512}},'// &
         '"required":["action","name"],"additionalProperties":false},'// &
@@ -130,7 +132,8 @@ module studio_mcp_schema
         '"selected_element":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &
         '"basis":{"type":"object","properties":{"derivative":{"type":"boolean"},"legend":{"type":"boolean"},'// &
         '"probe":{"type":"boolean"}},"required":[],"additionalProperties":false}},"required":[],'// &
-        '"allOf":[{"if":{"required":["review_view"]},"then":{"maxProperties":1}}],'// &
+        '"allOf":[{"if":{"required":["review_view"]},"then":{"maxProperties":1}},'// &
+        '{"if":{"required":["presentation_mode"]},"then":{"maxProperties":1}}],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_project_units = &

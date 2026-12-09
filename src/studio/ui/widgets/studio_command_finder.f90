@@ -39,7 +39,8 @@ module studio_command_finder
         open_mesh_dialog_command, fit_around_panels_command, domain_details_command, &
         scene_reveal_command, scene_exit_isolation_command, scene_select_mesh_source_command, &
         viewport_layer_base, parameter_lines_layer, world_grid_command
-    use studio_commands, only: deform_command,canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command
+    use studio_commands, only: deform_command,canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command, &
+        presentation_mode_command
     implicit none(type, external)
     private
     public :: find_studio_command
@@ -170,6 +171,7 @@ module studio_command_finder
         command_entry(basis_support_command,'Toggle basis support','domain overlay'), &
         command_entry(interactive_quality_command,'Fast navigation','viewport display antialiasing zoom performance'), &
         command_entry(clean_display_command,'Clean preview','display preset shaded'), &
+        command_entry(presentation_mode_command,'Toggle presentation','clean canvas review display hide editing overlays'), &
         command_entry(control_structure_command,'Control structure','display preset net lattice polygon'), &
         command_entry(shaded_display_command,'Shaded','display geometry faces'), &
         command_entry(geometry_edges_command,'Edges','show hide boundary outlines on shaded geometry'), &

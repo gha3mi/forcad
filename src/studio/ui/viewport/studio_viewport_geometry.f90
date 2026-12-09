@@ -162,7 +162,7 @@ contains
             allocate(selected_mesh(studio_mesh_count(s)))
             allocate(mesh_batch(size(parts)),source=0)
             do part=1,size(selected_mesh)
-                selected_mesh(part)=mesh_in_selection(s,part)
+                selected_mesh(part)=.not.s%presenting.and.mesh_in_selection(s,part)
             end do
             do part=1,size(parts)
                 associate(piece=>parts(part))
@@ -493,7 +493,7 @@ contains
             do part=1,size(parts)
                 if(.not.allocated(parts(part)%section_faces))cycle
                 associate(piece=>parts(part))
-                    selected=piece%mesh==s%selected_mesh
+                    selected=.not.s%presenting.and.piece%mesh==s%selected_mesh
                     do face=1,size(piece%section_faces)
                         associate(poly=>piece%section_faces(face))
                             if(.not.poly%front.and..not.wireframe)cycle
@@ -554,7 +554,7 @@ contains
         integer,allocatable :: mesh_ranges(:,:)
         integer :: i,mesh
 
-        if(size(parts)==0)return
+        if(size(parts)==0.or.s%presenting)return
         allocate(mesh_ranges(2,maxval(parts%mesh)),source=0)
         do i=1,size(parts)
             mesh=parts(i)%mesh
@@ -681,7 +681,8 @@ contains
         if(patch%kind==3)base=[108.0_dp,130.0_dp,155.0_dp]
         if(all(patch%rgb>=0))base=real(patch%rgb,dp)
         selected=feature_selected(patch,pick_face,side)
-        hovered=all(s%canvas_gesture%viewport_hover==[patch%kind,patch%variant,pick_face,side]).and..not.selected
+        hovered=.not.s%presenting.and..not.selected.and. &
+            all(s%canvas_gesture%viewport_hover==[patch%kind,patch%variant,pick_face,side])
         do j=1,counts(2)
             sa=merge(width,0,j>1)
             sb=merge(width,0,j<counts(2))

@@ -3,7 +3,7 @@ module studio_mcp_view
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
-        area_click, area_box, area_lasso
+        area_click, area_box, area_lasso, set_presentation_mode
     use studio_ribbon, only: set_viewport_quality
     use studio_commands, only: fast_shaded_display_command,shaded_edges_display_command,geometry_edges_command
     use studio_assistant, only: studio_assistant_is_visible
@@ -457,6 +457,17 @@ contains
 
         error='Open a ForCAD Studio project before changing its workspace.'
         if(s%home_active.or.s%surface%isNull())return
+        if(args%contains('presentation_mode'))then
+            error='Use presentation_mode alone with true or false.'
+            if(.not.only_fields(args,'|presentation_mode|').or..not.optional_boolean(args,'presentation_mode'))return
+            if(args%boolValue('presentation_mode').neqv.s%presenting)then
+                error='Apply or discard the active edit before presenting.'
+                if(.not.set_presentation_mode(s,args%boolValue('presentation_mode')))return
+            end if
+            call describe_view(s,result)
+            error=''
+            return
+        end if
         if(args%contains('review_view'))then
             error='Use review_view alone with an action, name, and optional note.'
             if(.not.only_fields(args,'|review_view|').or.args%valueType('review_view')/=QJsonValue_Object)return
@@ -711,6 +722,7 @@ contains
             if(tab>0)call workspace%insert('tab',trim(tab_names(tab)))
         end if
         call workspace%insert('canvas_only',s%canvas_only)
+        call workspace%insert('presentation_mode',s%presenting)
         call workspace%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
         call workspace%insert('display_style',trim(display_styles(s%viewport_style)))
         call workspace%insert('viewport_tool',trim(viewport_tools(s%surface_tool)))

@@ -133,10 +133,12 @@ contains
             call paint_viewport_frame(painter,s,w,h,scene_painted,settled_scene)
             call painter%setRenderHint(QPainter_Antialiasing)
             call painter%setRenderHint(QPainter_TextAntialiasing)
-            call paint_viewport_hud(painter,s)
-            call paint_viewport_selection(painter,s)
-            if(allocated(s%deformation%draft))call paint_lattice(painter,s)
-            call paint_studio_ai_cursor(painter,s,4)
+            if(.not.s%presenting)then
+                call paint_viewport_hud(painter,s)
+                call paint_viewport_selection(painter,s)
+                if(allocated(s%deformation%draft))call paint_lattice(painter,s)
+                call paint_studio_ai_cursor(painter,s,4)
+            end if
             call observe_latency_paint(s%viewport_latency,scene_painted,settled_scene)
         end select
     end subroutine paint_surface

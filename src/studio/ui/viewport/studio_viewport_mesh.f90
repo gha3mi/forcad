@@ -330,7 +330,7 @@ contains
                 new_mesh=part%mesh/=mesh_id
                 if(new_mesh)then
                     mesh_id=part%mesh
-                    selected=mesh_in_selection(s,mesh_id)
+                    selected=.not.s%presenting.and.mesh_in_selection(s,mesh_id)
                     alpha=merge(245,190,selected)
                     wire=QPen(QColor(255,213,139,alpha),merge(1.5_dp,1.0_dp,selected))
                     shared_edge=QPen(QColor(255,213,139,alpha+(alpha*(255-alpha)+127)/255),wire%width)

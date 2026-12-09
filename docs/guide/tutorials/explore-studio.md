@@ -66,3 +66,19 @@ the joined volume as one undoable edit; **Esc** cancels an active pull before
 the construction preview opens, and **Discard** closes that preview.
 
 To inspect one physical boundary next, [select a volume face](../how-to/select-objects.html) and [measure it](../how-to/measure-geometry.html). To work from a blank project, [create your first box](../how-to/create-a-box.html).
+
+## Build from canvas picks
+
+Click the first section, then Shift-click the rest in loft order. In **Create →
+From canvas picks**, choose **Loft picks**. Use **Flip last** to reverse the
+last section’s U direction in the preview without modifying the source.
+For **Sweep picks**, select a curve or surface first, then Shift-click the
+path curve or edge. Review the preview before choosing **Apply**.
+The original Loft and Sweep dialogs remain available for advanced settings.
+
+## Present the model
+
+Choose **Toggle presentation** in the viewport display menu or Command
+Finder. Editing guides and handles are hidden; the camera, selected objects,
+and layer settings are not changed. Right-drag to orbit, middle-drag to pan,
+and scroll to zoom. Press **Esc** in the viewport to return to editing.
