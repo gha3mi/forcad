@@ -2581,12 +2581,15 @@ contains
         trace=curve_trace(side)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(Xt)
-#else
-        do concurrent (integer :: point = 1:size(Xt))
-#endif
             call evaluate_basis_order(this,Xt(point),order,Dgc(:,point),trace, &
                 first_active=first_active(point))
         end do
+#else
+        do concurrent (integer :: point = 1:size(Xt))
+            call evaluate_basis_order(this,Xt(point),order,Dgc(:,point),trace, &
+                first_active=first_active(point))
+        end do
+#endif
     end subroutine
     !===============================================================================
 
@@ -2690,11 +2693,13 @@ contains
         trace=curve_trace(side)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(parameters)
-#else
-        do concurrent (integer :: point = 1:size(parameters))
-#endif
             call evaluate_basis_order(this,parameters(point),order,Dgc(point,:),trace)
         end do
+#else
+        do concurrent (integer :: point = 1:size(parameters))
+            call evaluate_basis_order(this,parameters(point),order,Dgc(point,:),trace)
+        end do
+#endif
     end subroutine
     !===============================================================================
 
@@ -3687,11 +3692,6 @@ contains
         invalid_points = 0
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do span = this%degree+1, this%nc
-#else
-        do concurrent (integer :: span = this%degree+1:this%nc) &
-            local(basis,gradient,unused_hessian,tangent,parameter,width,speed,contribution,valid,cell_sum,point,first) &
-            reduce(+:length) reduce(max:invalid_points) reduce(max:partial)
-#endif
             width = this%knot(span+1)-this%knot(span)
             if (width<=0.0_rk) cycle
             cell_sum = 0.0_rk
@@ -3722,6 +3722,41 @@ contains
             length = length+cell_sum
             partial = max(partial,cell_sum)
         end do
+#else
+        do concurrent (integer :: span = this%degree+1:this%nc) &
+            local(basis,gradient,unused_hessian,tangent,parameter,width,speed,contribution,valid,cell_sum,point,first) &
+            reduce(+:length) reduce(max:invalid_points) reduce(max:partial)
+            width = this%knot(span+1)-this%knot(span)
+            if (width<=0.0_rk) cycle
+            cell_sum = 0.0_rk
+            do point = 1, nq
+                parameter = this%knot(span)+Xksi(point)*width
+                if (.not. ieee_is_finite(parameter) .or. parameter<=this%knot(span) .or. &
+                    parameter>=this%knot(span+1)) then
+                    invalid_points = max(invalid_points,107)
+                    cycle
+                end if
+                if (this%rational) then
+                    call compute_basis_jet(parameter,this%knot,this%degree,this%nc,1,first,basis,gradient,unused_hessian,Wc=this%Wc)
+                else
+                    call compute_basis_jet(parameter,this%knot,this%degree,this%nc,1,first,basis,gradient,unused_hessian)
+                end if
+                call curve_frame(this%Xc(first:first+this%degree,:),gradient,width,Wksi(point),strict_, &
+                    tangent,speed,contribution,valid)
+                if (.not.valid) then
+                    invalid_points = max(invalid_points,108)
+                    cycle
+                end if
+                if (cell_sum>huge(cell_sum)-contribution) then
+                    invalid_points = max(invalid_points,108)
+                    cycle
+                end if
+                cell_sum = cell_sum+contribution
+            end do
+            length = length+cell_sum
+            partial = max(partial,cell_sum)
+        end do
+#endif
         if (.not. ieee_is_finite(length)) then
             length = partial
             invalid_points = max(invalid_points,108)
@@ -3803,9 +3838,6 @@ contains
         if (present(d2Tgc)) allocate(d2Tgc(npoint,nc), source=0.0_rk)
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do point = 1, npoint
-#else
-        do concurrent (integer :: point = 1:npoint) local(basis,gradient,hessian,first,local,global)
-#endif
             call compute_basis_jet(Xt(point),knot,degree,nc,order,first,basis,gradient,hessian,wrap,Wc,trace)
             do local = max(0,1-first), min(degree,nc-first)
                 global = first+local
@@ -3814,6 +3846,17 @@ contains
                 if (present(d2Tgc)) d2Tgc(point,global) = hessian(local,1,1)
             end do
         end do
+#else
+        do concurrent (integer :: point = 1:npoint) local(basis,gradient,hessian,first,local,global)
+            call compute_basis_jet(Xt(point),knot,degree,nc,order,first,basis,gradient,hessian,wrap,Wc,trace)
+            do local = max(0,1-first), min(degree,nc-first)
+                global = first+local
+                if (present(Tgc)) Tgc(point,global) = basis(local)
+                if (present(dTgc)) dTgc(point,global) = gradient(local,1)
+                if (present(d2Tgc)) d2Tgc(point,global) = hessian(local,1,1)
+            end do
+        end do
+#endif
     end subroutine compute_basis_data_vector
 
 
@@ -3881,11 +3924,13 @@ contains
         allocate(Xg(ng,size(Xc,2)),source=0.0_rk)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,ng
-#else
-        do concurrent (integer :: point=1:ng)
-#endif
             Xg(point,:)=compute_Xg_scalar(Xt(point),knot,degree,nc,Xc,Wc,wrap,trace)
         end do
+#else
+        do concurrent (integer :: point=1:ng)
+            Xg(point,:)=compute_Xg_scalar(Xt(point),knot,degree,nc,Xc,Wc,wrap,trace)
+        end do
+#endif
     end function compute_Xg_vector
 
 
