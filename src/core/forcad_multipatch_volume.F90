@@ -81,7 +81,7 @@ module forcad_multipatch_volume
 
         type(debug) :: err !! Recoverable diagnostic state for the most recent failed operation.
     contains
-        procedure :: extend_face,prepare_face_extension
+        procedure :: extend_face,prepare_face_extension,prepare_joined_face_update
         procedure :: split_member,split_member_copy
         procedure :: add_patch => add_patch_volume !!> Append a validated patch copy and optionally return its identifier.
         procedure :: connect => connect_volume !!> Validate metadata and trace-space shape, then record a face interface.
@@ -217,13 +217,9 @@ contains
         integer, intent(in) :: member,side
         real(rk), contiguous, intent(in) :: vector(:)
         type(debug), intent(out) :: err
-        type(nurbs_surface) :: face,oriented
         type(nurbs_volume), intent(out) :: solid
         type(multipatch_connection), intent(out) :: join
-        real(rk), allocatable :: knot(:),derivative(:)
-        real(rk) :: t(3),tangent(3,3),normal(3),offset,along,outward
-        integer :: i,j,d,axis,axes(3),order(3)
-        logical :: flip_first
+        integer :: i,axis
 
         err=this%err
         if (.not.err%ok) return
@@ -247,41 +243,118 @@ contains
                 end if
             end associate
         end do
+        call stage_face_extension(this%patches(member),side,vector,solid,err)
+        if (.not.err%ok) return
+        call join%set(member,side,this%npatch+1,5,0,flip=[face_extension_flip(side),.false.])
+    end subroutine prepare_face_extension
+
+    !> Recompute the native geometry of an existing face extension without publishing a patch or join.
+    !! Source and target must still have the original orientation-preserving C0 face map.
+    !! Callers must preserve or explicitly map the native side and validate every affected connection before publication.
+    pure subroutine prepare_joined_face_update(this,member,side,result_member,source,vector,solid,err)
+        class(nurbs_multipatch_volume), intent(in) :: this
+        integer, intent(in) :: member,side,result_member
+        type(nurbs_volume), intent(in) :: source
+        real(rk), contiguous, intent(in) :: vector(:)
+        type(nurbs_volume), intent(out) :: solid
+        type(debug), intent(out) :: err
+        integer :: i,axis
+        logical :: found,source_face,result_face
+
+        err=this%err
+        if (.not.err%ok) return
+        if (min(member,result_member)<1.or.max(member,result_member)>this%npatch.or. &
+            member==result_member.or.side<1.or.side>6.or.size(vector)/=3) then
+            call err%set(code=201,severity=1,category="forcad_multipatch_volume",location="prepare_joined_face_update", &
+                message="Invalid source, result, face or displacement.",suggestion="Select the original face extension.")
+            return
+        end if
+        if (.not.source%is_valid()) then
+            call err%set(code=205,severity=1,category="forcad_multipatch_volume",location="prepare_joined_face_update", &
+                message="The source candidate is not a valid NURBS volume.",suggestion="Fix the source edit before updating.")
+            return
+        end if
+        axis=(side+1)/2
+        if (source%get_parameter_wrapping(axis)) then
+            call err%set(code=202,severity=1,category="forcad_multipatch_volume",location="prepare_joined_face_update", &
+                message="The source face became a wrapped seam.",suggestion="Keep the original open face for this extension.")
+            return
+        end if
+        found=.false.
+        do i=1,this%nconnection
+            associate(c=>this%connections(i))
+                source_face=(c%get_patch_a()==member.and.c%get_side_a()==side).or. &
+                    (c%get_patch_b()==member.and.c%get_side_b()==side)
+                result_face=(c%get_patch_a()==result_member.and.c%get_side_a()==5).or. &
+                    (c%get_patch_b()==result_member.and.c%get_side_b()==5)
+                if (.not.(source_face.or.result_face)) cycle
+                if (found.or..not.(source_face.and.result_face)) exit
+                if (c%get_patch_a()/=member.or.c%get_continuity()/=0) exit
+                if (c%is_swapped().or.c%is_reversed().or.c%is_geometric()) exit
+                if (c%is_flipped(1).neqv.face_extension_flip(side)) exit
+                if (c%is_flipped(2)) exit
+                found=.true.
+            end associate
+        end do
+        if (.not.found.or.i<=this%nconnection) then
+            call err%set(code=202,severity=1,category="forcad_multipatch_volume",location="prepare_joined_face_update", &
+                message="The original extension connection is not intact.",suggestion="Review the exact source and result faces.")
+            return
+        end if
+        call stage_face_extension(source,side,vector,solid,err)
+    end subroutine prepare_joined_face_update
+
+    pure logical function face_extension_flip(side) result(flipped)
+        integer, intent(in) :: side
+        flipped=any(side==[1,4,5])
+    end function face_extension_flip
+
+    pure subroutine stage_face_extension(patch,side,vector,solid,err)
+        type(nurbs_volume), intent(in) :: patch
+        integer, intent(in) :: side
+        real(rk), contiguous, intent(in) :: vector(:)
+        type(nurbs_volume), intent(out) :: solid
+        type(debug), intent(inout) :: err
+        type(nurbs_surface) :: face,oriented
+        real(rk), allocatable :: knot(:),derivative(:)
+        real(rk) :: t(3),tangent(3,3),normal(3),offset,along,outward
+        integer :: i,j,d,axis,axes(3),order(3)
+        logical :: flip_first
+
+        axis=(side+1)/2
         axes=boundary_axes(side)
-        associate(patch=>this%patches(member))
-            do d=1,3
-                knot=patch%get_knot(d)
-                i=patch%get_degree(d)+1
-                j=patch%get_nc(d)+1
-                t(d)=0.5_rk*knot(i)+0.5_rk*knot(j)
-                if (d==axis) t(d)=knot(merge(i,j,mod(side,2)==1))
-            end do
-            do d=1,3
-                order=0
-                order(axes(d))=1
-                derivative=patch%cmp_Xg(t,order)
-                if (size(derivative)/=3) then
-                    call err%set(code=205,severity=1,category="forcad_multipatch_volume",location="extend_face", &
-                        message="The volume requires three physical coordinates.",suggestion="Select a three-dimensional volume.")
-                    return
-                end if
-                tangent(:,d)=derivative
-                if (maxval(abs(derivative))>0.0_rk) tangent(:,d)=derivative/maxval(abs(derivative))
-            end do
-            normal=tangent([2,3,1],1)*tangent([3,1,2],2)-tangent([3,1,2],1)*tangent([2,3,1],2)
-            along=dot_product(normal,tangent(:,3))
-            offset=0.0_rk
-            if(maxval(abs(vector))>0.0_rk)offset=dot_product(normal,vector/maxval(abs(vector)))
-            outward=merge(-1.0_rk,1.0_rk,mod(side,2)==1)
-            if (.not.(abs(along)>0.0_rk.and.offset*sign(1.0_rk,along)*outward>0.0_rk)) then
-                call err%set(code=207,severity=1,category="forcad_multipatch_volume",location="extend_face", &
-                    message="The displacement must point outside the volume at the face centre.", &
-                    suggestion="Choose an outward, non-tangent extrusion direction on a regular face.")
+        do d=1,3
+            knot=patch%get_knot(d)
+            i=patch%get_degree(d)+1
+            j=patch%get_nc(d)+1
+            t(d)=0.5_rk*knot(i)+0.5_rk*knot(j)
+            if (d==axis) t(d)=knot(merge(i,j,mod(side,2)==1))
+        end do
+        do d=1,3
+            order=0
+            order(axes(d))=1
+            derivative=patch%cmp_Xg(t,order)
+            if (size(derivative)/=3) then
+                call err%set(code=205,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+                    message="The volume requires three physical coordinates.",suggestion="Select a three-dimensional volume.")
                 return
             end if
-            face=patch%slice(axis,t(axis))
-        end associate
-        flip_first=any(side==[1,4,5])
+            tangent(:,d)=derivative
+            if (maxval(abs(derivative))>0.0_rk) tangent(:,d)=derivative/maxval(abs(derivative))
+        end do
+        normal=tangent([2,3,1],1)*tangent([3,1,2],2)-tangent([3,1,2],1)*tangent([2,3,1],2)
+        along=dot_product(normal,tangent(:,3))
+        offset=0.0_rk
+        if(maxval(abs(vector))>0.0_rk)offset=dot_product(normal,vector/maxval(abs(vector)))
+        outward=merge(-1.0_rk,1.0_rk,mod(side,2)==1)
+        if (.not.(abs(along)>0.0_rk.and.offset*sign(1.0_rk,along)*outward>0.0_rk)) then
+            call err%set(code=207,severity=1,category="forcad_multipatch_volume",location="extend_face", &
+                message="The displacement must point outside the volume at the face centre.", &
+                suggestion="Choose an outward, non-tangent extrusion direction on a regular face.")
+            return
+        end if
+        face=patch%slice(axis,t(axis))
+        flip_first=face_extension_flip(side)
         if (flip_first) then
             oriented=face%reverse(1)
             solid=extrude(oriented,vector)
@@ -289,9 +362,7 @@ contains
             solid=extrude(face,vector)
         end if
         err=solid%err
-        if (.not.err%ok) return
-        call join%set(member,side,this%npatch+1,5,0,flip=[flip_first,.false.])
-    end subroutine prepare_face_extension
+    end subroutine stage_face_extension
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi

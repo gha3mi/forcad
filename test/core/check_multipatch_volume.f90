@@ -3111,7 +3111,8 @@ contains
         use forcad_nurbs_surface, only: nurbs_surface
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(nurbs_volume) :: box,filled,second
+        type(nurbs_volume) :: box,filled,second,staged
+        type(debug) :: status
         type(nurbs_surface) :: face(6),surface,original
         type(nurbs_curve) :: edge(4)
         type(nurbs_multipatch_volume) :: mp,split,failed
@@ -3187,6 +3188,28 @@ contains
         call failed%extend_face(1,6,[0.0_rk,0.0_rk,1.0_rk],id)
         ok=id==0.and.failed%get_npatch()==2.and.failed%get_nconnection()==1
         call ut%test(ti)%check(name="Occupied face extension is atomic",res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        second=box
+        call second%translate_Xc([0.25_rk,0.0_rk,0.0_rk])
+        call mp%prepare_joined_face_update(1,6,2,second,[0.0_rk,0.0_rk,1.0_rk],staged,status)
+        ok=status%ok.and.mp%get_npatch()==2.and.mp%get_nconnection()==1
+        if(ok)then
+            ok=maxval(abs(staged%cmp_Xg([0.25_rk,0.25_rk,0.0_rk])- &
+                second%cmp_Xg([0.25_rk,0.25_rk,1.0_rk])))<1.0e-10_rk
+            associate(existing=>mp%get_patch(2))
+                ok=ok.and.maxval(abs(existing%cmp_Xg([0.25_rk,0.25_rk,0.0_rk])- &
+                    box%cmp_Xg([0.25_rk,0.25_rk,1.0_rk])))<1.0e-10_rk
+            end associate
+        end if
+        call ut%test(ti)%check(name="Joined face update stages the new trace without changing the existing join", &
+            res=ok,expected=.true.,group="forcad_multipatch_volume")
+        ti=ti+1
+        call mp%prepare_joined_face_update(1,2,2,second,[1.0_rk,0.0_rk,0.0_rk],staged,status)
+        ok=.not.status%ok
+        call mp%prepare_joined_face_update(1,6,2,second,[0.0_rk,0.0_rk,-1.0_rk],staged,status)
+        ok=ok.and..not.status%ok.and.mp%is_valid()
+        call ut%test(ti)%check(name="Joined face update refuses a different seam or an inward vector", &
+            res=ok,expected=.true.,group="forcad_multipatch_volume")
         ti=ti+1
         second=box%reparameterize([1,-3,2])
         call second%translate_Xc([1.0_rk,0.0_rk,0.0_rk])
