@@ -113,7 +113,6 @@ contains
         s%canvas_control_active=.true.
         call sync_canvas_actions(s)
         call s%canvas_control_field(1)%setFocus()
-        call s%canvas_control_field(1)%selectAll()
     end subroutine open_exact_canvas_control
 
     module procedure apply_exact_canvas_control
