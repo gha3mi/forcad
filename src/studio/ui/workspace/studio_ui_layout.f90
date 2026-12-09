@@ -10,6 +10,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_construction_draft, only: construction_draft
     use studio_link_repair_dialog, only: choose_link_replacements
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
+    use studio_link_report, only: studio_link_row,scan_patch_links,link_state_label,link_operation_label,linked_current
     use studio_construction_transaction, only: prepare_repair_draft
     use studio_viewport_face_pull, only: prepare_face_pull_draft
     use studio_signals, only: connect_notification
@@ -2192,7 +2193,97 @@ contains
         call connect_button(s%inspector%repair_diagnostic,s,diagnose_with_ai_command)
         call s%inspector%replace_link_source%clicked%connect(on_replace_link_sources,s%callback)
         call s%inspector%find_problems%clicked%connect(on_find_problems,s%callback)
+        call s%inspector%trace_links%clicked%connect(on_trace_links,s%callback)
     end subroutine build_inspector
+
+    subroutine on_trace_links(data)
+        use studio_single_patch, only: single_patch_lineage
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        integer,parameter :: capacity=24
+        type(studio_link_row) :: rows(capacity)
+        type(selection_target_t) :: target
+        character(180) :: labels(capacity+2)
+        character(:),allocatable :: choice,role,name
+        integer :: i,offset,used,total,n,next,previous
+        integer(int64) :: rev,stamp
+        logical :: accepted
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%control_dragging.or.s%updating.or.s%selection%count()>1)return
+        if(allocated(s%construction).or.allocated(s%deformation%draft))then
+            call s%status%showMessage('Apply or discard the current preview first.',5000)
+            return
+        end if
+        target=primary_workspace_target(s)
+        if(target%category/=selection_patch)return
+        offset=0
+        rev=s%document%document_revision
+        stamp=document_undo_stamp(s%document)
+        do
+            call scan_patch_links(s%document,target%rank,target%id,offset,rows,total,used)
+            if(total==0)then
+                call s%status%showMessage('This patch has no linked construction sources or results.',5000)
+                return
+            end if
+            do i=1,used
+                role='Used by'
+                if(rows(i)%source)role='Source'
+                name=rows(i)%name
+                if(rows(i)%target%id==0)name='Profile slot '//integer_text(rows(i)%slot)
+                labels(i)=integer_text(offset+i)//'. '//role//' · '//name//' · '//link_operation_label(rows(i)%operation)
+                if(rows(i)%state/=linked_current)labels(i)=trim(labels(i))//' ('//link_state_label(rows(i)%state)//')'
+            end do
+            n=used
+            previous=0
+            next=0
+            if(offset>0)then
+                n=n+1
+                previous=n
+                labels(n)='Previous page'
+            end if
+            if(offset+used<total)then
+                n=n+1
+                next=n
+                labels(n)='Next page'
+            end if
+            choice=QInputDialog_getItem('Trace links','Choose a source or a result to inspect',labels(:n), &
+                editable=.false.,ok=accepted,parent=s%window)
+            if(.not.accepted)return
+            if(s%document%document_revision/=rev.or.document_undo_stamp(s%document)/=stamp)then
+                call s%status%showMessage('The project changed. Trace links again.',5000)
+                return
+            end if
+            i=findloc(labels(:n),choice,dim=1)
+            if(i==0)return
+            if(i==previous)then
+                offset=max(0,offset-capacity)
+                cycle
+            end if
+            if(i==next)then
+                offset=offset+used
+                cycle
+            end if
+            associate(row=>rows(i))
+                if(row%target%id==0)then
+                    call s%status%showMessage('That profile is unavailable. Use Replace source on the linked result.',6500)
+                    return
+                end if
+                if(single_patch_lineage(s%document%patches,row%target%rank,row%target%id)/=row%lineage)then
+                    call s%status%showMessage('The linked object changed. Trace links again.',5000)
+                    return
+                end if
+                call select_patch(s,row%target%rank,row%target%id,reveal=.false.)
+                if(row%source)then
+                    call s%status%showMessage('Selected the recorded source of this '//link_operation_label(row%operation),5000)
+                else
+                    call s%status%showMessage('Selected the result that uses this profile.',5000)
+                end if
+            end associate
+            return
+        end do
+    end subroutine on_trace_links
 
     subroutine on_find_problems(data)
         class(*),intent(inout),optional :: data

@@ -73,8 +73,11 @@ module studio_mcp_schema
     character(*), parameter :: tool_inspect_patch = &
         '{"name":"inspect_patch","description":"Default summary returns degrees, parameter ranges, control and knot counts. '// &
         'For a local edit request knots or controls for the relevant page. Full returns both. Offsets are zero-based. '// &
+        'Use links for recorded sources and dependent results. For later link pages pass links_revision and next_offset. '// &
         'Explicit pagination without detail retains full detail.","inputSchema":{"type":"object",'// &
-        '"properties":{"detail":{"type":"string","enum":["summary","knots","controls","full"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
+        '"properties":{"detail":{"type":"string","enum":["summary","knots","controls","full","links"]},'// &
+        '"links_revision":{"type":"string","maxLength":80},'// &
+        '"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
         '"minimum":1,"maximum":2147483647},"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128},"knot_offset":{"type":"integer","minimum":0,'// &
         '"maximum":2147483647},"knot_limit":{"type":"integer","minimum":1,"maximum":128}},"required":["kind","id"],'// &

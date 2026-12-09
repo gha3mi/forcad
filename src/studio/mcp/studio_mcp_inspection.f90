@@ -15,6 +15,7 @@ module studio_mcp_inspection
         read_patch_inspection,patch_projection,project_single_patch,single_patch_link,single_patch_lineage
     use studio_link_recipe_types, only: linked_recipe_t
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
+    use studio_link_report, only: studio_link_row,scan_patch_links,link_state_label,link_operation_label
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_source_group
     use studio_units, only: unit_symbol
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
@@ -627,7 +628,7 @@ contains
         integer :: kind,id,offset,limit,i,upper,knot_offset,knot_limit,knot_count,lo,hi
 
         error='Use a curve, surface or volume ID with summary, knots, controls or full detail.'
-        if(.not.only_fields(args, '|kind|id|detail|offset|limit|knot_offset|knot_limit|'))return
+        if(.not.only_fields(args, '|kind|id|detail|offset|limit|knot_offset|knot_limit|links_revision|'))return
         if(s%home_active)return
         kind=patch_kind(args%stringValue('kind'))
         id=bounded_integer(args,'id',1,huge(1))
@@ -640,7 +641,12 @@ contains
         if(args%contains('offset').or.args%contains('limit').or.args%contains('knot_offset').or.args%contains('knot_limit'))detail='full'
         if(args%contains('detail'))detail=args%stringValue('detail')
         select case(detail)
+        case('links')
+            if(args%contains('knot_offset').or.args%contains('knot_limit'))return
+            call describe_patch_links(s,kind,id,offset,limit,args,result,error)
+            return
         case('summary','knots','controls','full')
+            if(args%contains('links_revision'))return
         case default
             return
         end select
@@ -707,6 +713,58 @@ contains
         call points%delete()
         error=''
     end subroutine inspect_patch
+
+    subroutine describe_patch_links(s,kind,id,offset,limit,args,result,error)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: kind,id,offset,limit
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(studio_link_row),allocatable :: rows(:)
+        type(QJsonArray) :: page
+        type(QJsonObject) :: row
+        integer :: i,total,used
+        character(:),allocatable :: revision
+
+        error='That patch is unavailable in this project.'
+        if(.not.project_patch_exists(s%document%show_templates,kind,id,patches=s%document%patches))return
+        revision=revision_text(s%document%document_revision)//'/'//revision_text(document_undo_stamp(s%document))//'/'// &
+            revision_text(single_patch_lineage(s%document%patches,kind,id))
+        if(offset>0.or.args%contains('links_revision'))then
+            error='The project changed or no links revision was supplied. Restart at offset 0.'
+            if(args%stringValue('links_revision')/=revision)return
+        end if
+        allocate(rows(limit))
+        call scan_patch_links(s%document,kind,id,offset,rows,total,used)
+        page=QJsonArray()
+        do i=1,used
+            associate(link=>rows(i))
+                row=QJsonObject()
+                if(link%source)then
+                    call row%insert('relationship','source')
+                else
+                    call row%insert('relationship','dependent')
+                end if
+                call row%insert('operation',link_operation_label(link%operation))
+                call row%insert('status',link_state_label(link%state))
+                call row%insert('slot',link%slot)
+                call row%insert('kind',trim(rank_names(link%target%rank)))
+                if(link%target%id>0)then
+                    call row%insert('id',link%target%id)
+                    call row%insert('name',link%name)
+                end if
+                call page%append(row)
+                call row%delete()
+            end associate
+        end do
+        call result%insert('links',page)
+        call page%delete()
+        call result%insert('links_revision',revision)
+        call result%insert('total',total)
+        call result%insert('next_offset',min(offset,total)+used)
+        call result%insert('has_more',min(offset,total)+used<total)
+        error=''
+    end subroutine describe_patch_links
 
     subroutine describe_linked_sources(s,kind,id,result)
         type(studio_t),intent(in) :: s

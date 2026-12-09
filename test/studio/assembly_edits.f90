@@ -355,15 +355,17 @@ contains
         use studio_edit_history, only: document_undo_stamp,redo_document_edit
         use studio_construction_transaction, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
         use studio_mcp_construction, only: preview_link_repair,discard_preview_click
-        use studio_mcp_inspection, only: revision_text
+        use studio_mcp_inspection, only: revision_text,inspect_patch
+        use studio_link_report, only: studio_link_row,scan_patch_links
         use studio_single_patch, only: single_patch_revision
         use studio_state, only: studio_t
         use qt, only: QJsonObject,QJsonArray
         use, intrinsic :: iso_fortran_env, only: int64
         type(studio_t),target :: workspace
         type(studio_document_t) :: loaded
-        type(QJsonObject) :: args,target,replacement,response
-        type(QJsonArray) :: slots,replacements
+        type(QJsonObject) :: args,target,replacement,response,row
+        type(QJsonArray) :: slots,replacements,link_page
+        type(studio_link_row) :: link_rows(1)
         type(nurbs_curve) :: curve
         type(studio_native_patch) :: source(1),result
         type(single_patch_controls) :: controls
@@ -372,9 +374,9 @@ contains
         type(affine_transform_t) :: transform
         type(document_undo_result_t) :: reverted
         class(*),allocatable :: native
-        integer :: kind,id,rank,upper,other,output
+        integer :: kind,id,rank,upper,other,output,total,used
         integer(int64) :: before,output_lineage,split_stamp
-        character(:),allocatable :: linked_path
+        character(:),allocatable :: linked_path,links_revision
         logical :: changed
         real(rk),allocatable :: xyz(:)
 
@@ -398,6 +400,33 @@ contains
         call check_error()
         output_lineage=single_patch_lineage(project%patches,rank,output)
         if(rank/=2.or.output_lineage<=0_int64)error stop 'Link did not publish its output'
+        before=document_undo_stamp(project)
+        call scan_patch_links(project,rank,output,0,link_rows,total,used)
+        if(total/=1.or.used/=1)error stop 'Trace result did not find its source'
+        if(.not.link_rows(1)%source.or.link_rows(1)%target%id/=id)error stop 'Trace result chose a different profile'
+        call scan_patch_links(project,kind,id,0,link_rows,total,used)
+        if(total/=1.or.used/=1)error stop 'Trace source did not find its dependent'
+        if(link_rows(1)%source.or.link_rows(1)%target%id/=output)error stop 'Trace source chose a different result'
+        workspace%home_active=.false.
+        args=QJsonObject()
+        response=QJsonObject()
+        call args%insert('kind','curve')
+        call args%insert('id',id)
+        call args%insert('detail','links')
+        call args%insert('limit',1)
+        call inspect_patch(workspace,args,response,error)
+        call check_error()
+        link_page=response%arrayValue('links')
+        if(link_page%size()/=1)error stop 'Assistant trace has the wrong count'
+        row=link_page%objectAt(0)
+        if(row%intValue('id')/=link_rows(1)%target%id.or.row%stringValue('relationship')/='dependent') &
+            error stop 'Assistant and shared link trace disagree'
+        links_revision=response%stringValue('links_revision')
+        call row%delete()
+        call link_page%delete()
+        call args%delete()
+        call response%delete()
+        if(document_undo_stamp(project)/=before)error stop 'Link inspection changed the project'
         linked_path=folder%path()//'/linked-shapes.fcad'
         call save_project_document(project,linked_path,error)
         call check_error()
@@ -440,6 +469,22 @@ contains
         call commit_single_patch_split(kind,1,0.5_rk,upper,error,catalog=project%patches,patch_id=id)
         call check_error()
         if(upper<1.or.linked_recipe_status(project%patches,recipe)/=linked_replaced)error stop 'Split silently rebound the link'
+        call scan_patch_links(project,2,output,0,link_rows,total,used)
+        if(total/=1.or.used/=1)error stop 'Trace forgot the split slot'
+        if(link_rows(1)%target%id/=0.or.link_rows(1)%state/=linked_replaced)error stop 'Trace linked to a replacement by ID'
+        call scan_patch_links(project,kind,id,0,link_rows,total,used)
+        if(total/=0)error stop 'Split child inherited an unrelated outgoing link'
+        args=QJsonObject()
+        response=QJsonObject()
+        call args%insert('kind','curve')
+        call args%insert('id',id)
+        call args%insert('detail','links')
+        call args%insert('offset',1)
+        call args%insert('links_revision',links_revision)
+        call inspect_patch(workspace,args,response,error)
+        if(len(error)==0)error stop 'Assistant accepted a link page from before the split'
+        call args%delete()
+        call response%delete()
         call save_project_document(project,linked_path,error)
         call check_error()
         call open_project_document(loaded,linked_path,error)

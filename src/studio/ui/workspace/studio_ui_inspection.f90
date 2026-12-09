@@ -136,7 +136,11 @@ contains
         call refresh_inline_interval(s)
         call refresh_inspector_context(s,parameter_summary)
         call s%inspector%replace_link_source%hide()
+        call s%inspector%trace_links%hide()
         if(s%selection%count()<=1.and.s%selected_multipatch==0.and.s%selected_mesh==0)then
+            associate(focus=>primary_workspace_target(s))
+                if(s%live_scene%valid.and.focus%category==selection_patch)call s%inspector%trace_links%show()
+            end associate
             if(can_replace_link_source(s%document,primary_workspace_target(s)))call s%inspector%replace_link_source%show()
         end if
         call refresh_multipatch_card(s)

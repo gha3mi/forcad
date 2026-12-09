@@ -14,7 +14,7 @@ module studio_inspector
     character(len=24), parameter :: section_titles(2)=[character(len=24)::'Selection and probe','Diagnostics']
 
     type :: studio_inspector_t
-        type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic, replace_link_source,find_problems
+        type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic, replace_link_source,find_problems,trace_links
         type(QWidget) :: sections(2), bodies(2), selected_control_row
         type(QLabel) :: context_icon, context_identity, context_dimensions
         type(QLabel) :: probe_v_label, probe_w_label, selected_control_label
@@ -55,6 +55,12 @@ contains
         call set_status_hint(view%replace_link_source,'Choose replacement profiles and preview the rebuilt result')
         call identity%addWidget(view%replace_link_source)
         call view%replace_link_source%hide()
+        view%trace_links=QPushButton('Trace links…')
+        call view%trace_links%setObjectName('studioTraceLinks')
+        call view%trace_links%setAccessibleName('Trace sources and linked results')
+        call set_status_hint(view%trace_links,'See what drives this patch and which results use it')
+        call identity%addWidget(view%trace_links)
+        call view%trace_links%hide()
         call row%addLayout(identity,1)
         call outer%addWidget(card); call parent%addWidget(wrapper)
     end subroutine build_context_card
