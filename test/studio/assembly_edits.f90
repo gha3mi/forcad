@@ -727,6 +727,9 @@ contains
         nullify(grid)
         call read_physical_knot_grid(kind,left,grid,catalog=project%patches,cached_only=.true.,known=known)
         if(.not.known.or..not.associated(grid))error stop 'Paint-style lookup missed the warm knot grid'
+        if(.not.allocated(grid%parameters))error stop 'Cached knot samples lost their native parameters'
+        if(size(grid%parameters,1)/=size(grid%points,2).or.size(grid%parameters,2)/=kind) &
+            error stop 'Cached knot parameters do not correspond to their displayed points'
     end subroutine check_knot_cache_idle_lookup
 
     subroutine check_independent_viewport_layers()
@@ -1610,7 +1613,7 @@ contains
         use forcad, only: nurbs_curve,nurbs_surface
         use studio_selection, only: selection_patch,pick_face,pick_edge
         use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate,canvas_reduce, &
-            commit_canvas_parametric,nearest_editable_knot,sample_canvas_section,commit_canvas_knot_move
+            commit_canvas_parametric,nearest_editable_knot,sample_canvas_section,commit_canvas_knot_move,canvas_knot_handle
         use studio_construction_transaction, only: prepare_canvas_section,prepare_canvas_revolve,prepare_canvas_boundary, &
             publish_construction_draft
         use studio_construction_draft, only: construction_draft
@@ -1625,8 +1628,8 @@ contains
         type(document_undo_result_t) :: restored
         integer :: kind,id,created,assembly,i
         integer(int64) :: before
-        logical :: changed
-        real(rk) :: knot
+        logical :: changed,handle
+        real(rk) :: knot,anchor(3),tangent(3),neighbors(3),bounds(2)
         real(rk),allocatable :: xyz(:)
 
         call reset_project_document(project,.false.)
@@ -1639,6 +1642,12 @@ contains
         if(.not.changed)error stop 'Canvas knot insert did not commit'
         if(.not.nearest_editable_knot(project,target,1,0.46_rk,knot))error stop 'Canvas could not identify the inserted knot'
         if(abs(knot-0.5_rk)>1.0e-8_rk)error stop 'Canvas snapped to the wrong knot'
+        call canvas_knot_handle(project,selection_target_t(selection_patch,id,kind,item=3,feature=pick_face), &
+            1,0.0_rk,anchor,tangent,neighbors,bounds,handle,[0.5_rk,0.0_rk,0.25_rk])
+        if(.not.handle)error stop 'Could not grab the exact interior knot from a displayed volume boundary'
+        if(any(abs(anchor-[0.5_rk,0.0_rk,0.25_rk])>1.0e-8_rk))error stop 'Knot handle did not honor the grabbed location'
+        call canvas_knot_handle(project,target,1,0.5_rk,anchor,tangent,neighbors,bounds,handle,[0.4_rk,0.0_rk,0.25_rk])
+        if(handle)error stop 'An explicit on-model knot pick must not snap to a different knot'
         before=document_undo_stamp(project)
         call commit_canvas_knot_move(project,target,1,knot,0.55_rk,changed,error)
         call check_error()

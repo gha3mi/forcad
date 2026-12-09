@@ -17,13 +17,13 @@ module studio_canvas_input
     use studio_viewport_scene, only: collect_viewport_picks,viewport_pick_candidate,viewport_pick_limit,next_viewport_pick
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
         cancel_transform_drag, transform_dragging, transform_gizmo_hint
-    use studio_live_viewport, only: pick_mesh_cell
+    use studio_live_viewport, only: pick_mesh_cell,pick_physical_knot
     use studio_viewport_latency, only: begin_latency_input,end_latency_input,latency_drag
     use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull, &
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
     use studio_viewport_curve_sketch, only: cancel_curve_sketch,add_curve_site,drag_curve_handle,drop_curve_site
     use studio_canvas_build, only: cancel_canvas_build,pick_canvas_build,drop_canvas_build_pick
-    use studio_canvas_nurbs, only: cancel_canvas_nurbs,begin_canvas_knot_drag,move_canvas_knot_drag
+    use studio_canvas_nurbs, only: cancel_canvas_nurbs,begin_canvas_knot_drag,move_canvas_knot_drag,begin_direct_knot_drag
     use studio_canvas_workplane, only: set_picked_plane,track_drawing_cursor
     use studio_canvas_primitive, only: cancel_canvas_primitive,pick_canvas_primitive,track_canvas_primitive
     use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
@@ -235,8 +235,10 @@ contains
         type(QMouseEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
-        logical :: hit
-        integer :: kind,variant,feature,item
+        logical :: hit,ambiguous
+        integer :: kind,variant,feature,item,axis
+        real(dp) :: knot_parameters(3)
+        type(selection_target_t) :: knot_target
         character(:),allocatable :: error
         if(.not.any(event%button()==[Qt_LeftButton,Qt_MiddleButton,Qt_RightButton]))return
         s=>callback_workspace(data)
@@ -275,8 +277,11 @@ contains
         if(s%canvas_nurbs%active.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call begin_canvas_knot_drag(s,[event%x(),event%y()])
-            call event%accept()
-            return
+            if(s%canvas_nurbs%knot_drag.or..not.s%canvas_only)then
+                call event%accept()
+                return
+            end if
+            call cancel_canvas_nurbs(s)
         end if
         if(s%canvas_build%command/=0.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
@@ -347,10 +352,32 @@ contains
             end if
             return
         end if
-        if(picking_controls(s).and.s%canvas_gesture%pointer_button==Qt_LeftButton.and. &
-            pointer_selection_mode(event%modifiers())==selection_replace)then
-            hit=select_control_at_pointer(s,event%x(),event%y(),selection_replace,drag=.true.)
-            if(.not.hit.and.s%feature_pick_mode==pick_automatic.and..not.multipatch_control_scope(s))then
+        if(event%button()==Qt_LeftButton.and.pointer_selection_mode(event%modifiers())==selection_replace)then
+            if(picking_controls(s))then
+                hit=select_control_at_pointer(s,event%x(),event%y(),selection_replace,drag=.true.)
+                if(hit)then
+                    call s%surface%update()
+                    return
+                end if
+            end if
+            if(s%canvas_only.and.s%physical_knots.and.associated(commit_canvas_knot))then
+                call pick_physical_knot(s,[event%x(),event%y()],knot_target,axis,knot_parameters,ambiguous)
+                hit=.false.
+                if(axis>0.and..not.ambiguous) &
+                    hit=begin_direct_knot_drag(s,knot_target,axis,knot_parameters,[event%x(),event%y()])
+                if(axis>0)then
+                    s%dragging=.false.
+                    s%canvas_gesture%pointer_button=Qt_NoButton
+                    if(ambiguous)then
+                        call s%status%showMessage('Knots overlap here. Grab a clear part of the mark or orbit.',4500)
+                    else if(.not.hit)then
+                        call s%status%showMessage('Knot direction is edge-on here. Orbit to drag across the line.',4500)
+                    end if
+                    call event%accept()
+                    return
+                end if
+            end if
+            if(picking_controls(s).and.s%feature_pick_mode==pick_automatic.and..not.multipatch_control_scope(s))then
                 call pick_scene_patch(s,event%x(),event%y(),kind,variant)
                 s%canvas_gesture%probe_dragging=kind==s%entity_kind.and.variant==s%live_scene%variant
                 if(s%canvas_gesture%probe_dragging)call pick_live_viewport(s,event%x(),event%y())

@@ -125,13 +125,14 @@ contains
         end do
     end subroutine sample_canvas_section
 
-    subroutine canvas_knot_handle(document,target,axis,fraction,at,direction,neighbors,bounds,valid)
+    subroutine canvas_knot_handle(document,target,axis,fraction,at,direction,neighbors,bounds,valid,parameters)
         type(studio_document_t),intent(in) :: document
         type(selection_target_t),intent(in) :: target
         integer,intent(in) :: axis
         real(c_double),intent(in) :: fraction
         real(c_double),intent(out) :: at(3),direction(3),neighbors(3),bounds(2)
         logical,intent(out) :: valid
+        real(c_double),optional,intent(in) :: parameters(3)
         class(*),allocatable :: native
         type(native_knot_axis) :: axes(3)
         real(rk) :: range(2,3),t(3),value
@@ -140,8 +141,13 @@ contains
         integer :: degree(3),counts(3),order(3),normal
 
         valid=.false.
-        if(.not.canvas_native_parameter(document,target,axis,fraction,desired))return
-        if(.not.nearest_editable_knot(document,target,axis,desired,chosen))return
+        if(target%category/=selection_patch.or.axis<1.or.axis>target%rank.or.target%rank>3)return
+        if(present(parameters))then
+            chosen=parameters(axis)
+        else
+            if(.not.canvas_native_parameter(document,target,axis,fraction,desired))return
+            if(.not.nearest_editable_knot(document,target,axis,desired,chosen))return
+        end if
         call copy_single_patch_geometry(target%rank,target%id,native,document%patches)
         if(.not.allocated(native))return
         degree=0
@@ -149,14 +155,18 @@ contains
         range=0.0_rk
         if(.not.describe_patch(native,target%rank,degree,counts,axes,range))return
         value=real(chosen,rk)
+        if(value<=range(1,axis).or.value>=range(2,axis))return
         bounds=real(range(:,axis),c_double)
         associate(k=>axes(axis)%knots)
+            if(.not.any(k==value))return
             neighbors=[real(max(range(1,axis),maxval(k,mask=k<value)),c_double),chosen, &
                 real(min(range(2,axis),minval(k,mask=k>value)),c_double)]
         end associate
         t=0.5_rk*(range(1,:)+range(2,:))
         t(axis)=value
-        if(target%rank==3)then
+        if(present(parameters))then
+            t(:target%rank)=max(range(1,:target%rank),min(range(2,:target%rank),real(parameters(:target%rank),rk)))
+        else if(target%rank==3)then
             normal=mod(axis,3)+1
             if(target%feature==pick_face.and.target%item>0)then
                 if((target%item+1)/2/=axis)normal=(target%item+1)/2

@@ -136,9 +136,9 @@ module studio_state
         integer(int64) :: document=0,stamp=0
         type(selection_target_t) :: target
         real(dp),allocatable :: section_guide(:,:,:)
-        logical :: knot_handle=.false.,knot_drag=.false.
-        real(dp) :: knot_point(3),knot_tangent(3),knot_neighbors(3),knot_bounds(2)
-        real(dp) :: knot_start(2),knot_axis_screen(2),knot_parameter_per_pixel=0.0_dp,knot_value=0.0_dp
+        logical :: knot_handle=.false.,knot_drag=.false.,direct=.false.
+        real(dp) :: knot_point(3)=0.0_dp,knot_tangent(3)=0.0_dp,knot_neighbors(3)=0.0_dp,knot_bounds(2)=0.0_dp
+        real(dp) :: knot_start(2)=0.0_dp,knot_axis_screen(2)=0.0_dp,knot_parameter_per_pixel=0.0_dp,knot_value=0.0_dp
     end type canvas_nurbs_edit_t
 
     type, public :: canvas_primitive_placement_t

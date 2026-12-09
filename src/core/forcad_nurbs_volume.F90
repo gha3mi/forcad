@@ -1987,11 +1987,12 @@ contains
     !!
     !! The returned rows of `elemConn` are VTK polyline connectivities into
     !! `Xg`. No file is written.
-    impure subroutine cmp_Xth_in_Xg(this, Xg, elemConn, res)
+    impure subroutine cmp_Xth_in_Xg(this, Xg, elemConn, res, parameters)
         class(nurbs_volume), intent(inout) :: this
         real(rk), allocatable, intent(out) :: Xg(:,:)
         integer, allocatable, intent(out) :: elemConn(:,:)
         integer, intent(in), optional :: res
+        real(rk), allocatable, optional, intent(out) :: parameters(:,:)
         real(rk), allocatable :: Xt_all(:,:)
 
         if (.not.this%err%ok) return
@@ -2018,6 +2019,7 @@ contains
         end if
         call isoparametric_grid(this%knot1,this%knot2,this%nc,this%degree,Xt_all,elemConn,res,knot3=this%knot3)
         Xg=this%cmp_Xg(Xt_all)
+        if(present(parameters))call move_alloc(Xt_all,parameters)
     end subroutine cmp_Xth_in_Xg
     !===============================================================================
 

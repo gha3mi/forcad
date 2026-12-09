@@ -16,7 +16,7 @@ module studio_canvas_nurbs
     private
     public :: arm_canvas_nurbs,cancel_canvas_nurbs,update_canvas_nurbs,canvas_nurbs_current
     public :: review_canvas_nurbs_section,apply_canvas_nurbs_edit,rebuild_canvas_section_guide,paint_canvas_section_guide
-    public :: begin_canvas_knot_drag,move_canvas_knot_drag,finish_canvas_knot_drag
+    public :: begin_canvas_knot_drag,move_canvas_knot_drag,finish_canvas_knot_drag,begin_direct_knot_drag
 
 contains
 
@@ -136,6 +136,7 @@ contains
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
 
+        character(3),parameter :: axes='UVW'
         real(dp) :: points(3,17),knot(3)
         integer :: line,i,n
 
@@ -170,53 +171,91 @@ contains
                 call painter%setBrush(QColor('#f6cb84'))
                 call draw_dot(painter,knot(:2),6.0_dp)
                 call painter%setPen(QPen(QColor('#f7dda8')))
-                call painter%drawText(knot(1)+9.0_dp,knot(2)-8.0_dp,'Knot '//number_text(n%knot_value))
+                call painter%drawText(knot(1)+9.0_dp,knot(2)-8.0_dp,axes(n%axis:n%axis)//' knot '//number_text(n%knot_value))
             end if
         end associate
         call painter%restore()
     end subroutine paint_canvas_section_guide
 
+    logical function begin_direct_knot_drag(s,target,axis,parameters,screen) result(hit)
+        type(studio_t),intent(inout) :: s
+        type(selection_target_t),intent(in) :: target
+        integer,intent(in) :: axis
+        real(dp),intent(in) :: parameters(3),screen(2)
+        type(canvas_nurbs_edit_t) :: edit
+        type(viewport_camera) :: camera
+
+        hit=.false.
+        if(.not.prepare_camera(s,camera))return
+        call canvas_knot_handle(s%document,target,axis,0.0_dp,edit%knot_point,edit%knot_tangent, &
+            edit%knot_neighbors,edit%knot_bounds,edit%knot_handle,parameters)
+        if(.not.edit%knot_handle)return
+        if(norm2(rotate_for_view(camera,edit%knot_tangent)*[1.0_dp,1.0_dp,0.0_dp])*camera%scale<= &
+            12.0_dp/(edit%knot_bounds(2)-edit%knot_bounds(1)))return
+        edit%active=.true.
+        edit%direct=.true.
+        edit%target=target
+        edit%axis=axis
+        edit%document=s%document%document_revision
+        edit%stamp=document_undo_stamp(s%document)
+        call start_knot_drag(edit,camera,screen)
+        s%canvas_nurbs=edit
+        call s%surface%QWidget%update()
+        hit=.true.
+    end function begin_direct_knot_drag
+
     subroutine begin_canvas_knot_drag(s,screen)
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: screen(2)
         type(viewport_camera) :: camera
-        real(dp) :: projected(3),tangent(3),scale
+        real(dp) :: projected(3)
 
         if(.not.canvas_nurbs_current(s).or..not.s%canvas_nurbs%knot_handle)return
         if(.not.prepare_camera(s,camera))return
-        associate(n=>s%canvas_nurbs)
-            projected=project_vertex(camera,n%knot_point)
-            if(norm2(projected(:2)-screen)>12.0_dp)return
-            tangent=rotate_for_view(camera,n%knot_tangent)
-            scale=norm2(tangent(:2))*camera%scale
-            if(scale>12.0_dp/(n%knot_bounds(2)-n%knot_bounds(1)))then
-                n%knot_axis_screen=tangent(:2)/norm2(tangent(:2))
-                n%knot_parameter_per_pixel=1.0_dp/scale
-            else
-                n%knot_axis_screen=[0.0_dp,-1.0_dp]
-                n%knot_parameter_per_pixel=(n%knot_bounds(2)-n%knot_bounds(1))/150.0_dp
-            end if
-            n%knot_start=screen
-            n%knot_drag=.true.
-            n%knot_value=n%knot_neighbors(2)
-        end associate
+        projected=project_vertex(camera,s%canvas_nurbs%knot_point)
+        if(norm2(projected(:2)-screen)>12.0_dp)return
+        call start_knot_drag(s%canvas_nurbs,camera,screen)
     end subroutine begin_canvas_knot_drag
+
+    subroutine start_knot_drag(edit,camera,screen)
+        type(canvas_nurbs_edit_t),intent(inout) :: edit
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: screen(2)
+        real(dp) :: tangent(3),scale
+
+        tangent=rotate_for_view(camera,edit%knot_tangent)
+        scale=norm2(tangent(:2))*camera%scale
+        if(scale>12.0_dp/(edit%knot_bounds(2)-edit%knot_bounds(1)))then
+            edit%knot_axis_screen=tangent(:2)/norm2(tangent(:2))
+            edit%knot_parameter_per_pixel=1.0_dp/scale
+        else
+            edit%knot_axis_screen=[0.0_dp,-1.0_dp]
+            edit%knot_parameter_per_pixel=(edit%knot_bounds(2)-edit%knot_bounds(1))/150.0_dp
+        end if
+        edit%knot_start=screen
+        edit%knot_drag=.true.
+        edit%knot_value=edit%knot_neighbors(2)
+    end subroutine start_knot_drag
 
     subroutine move_canvas_knot_drag(s,screen)
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: screen(2)
-        real(dp) :: lower,upper,trial
+        real(dp) :: lower,upper,trial,displacement
 
         if(.not.canvas_nurbs_current(s).or..not.s%canvas_nurbs%knot_drag)return
         associate(n=>s%canvas_nurbs)
             lower=nearest(n%knot_neighbors(1),1.0_dp)
             upper=nearest(n%knot_neighbors(3),-1.0_dp)
-            trial=n%knot_neighbors(2)+n%knot_parameter_per_pixel*dot_product(screen-n%knot_start,n%knot_axis_screen)
+            displacement=dot_product(screen-n%knot_start,n%knot_axis_screen)
+            if(abs(displacement)<3.0_dp)displacement=0.0_dp
+            trial=n%knot_neighbors(2)+n%knot_parameter_per_pixel*displacement
             trial=max(lower,min(upper,trial))
             if(trial==n%knot_value)return
             n%knot_value=trial
         end associate
-        if(.not.s%canvas_nurbs_timer%isNull())call s%canvas_nurbs_timer%start(40)
+        if(.not.s%canvas_nurbs_timer%isNull())then
+            if(.not.s%canvas_nurbs_timer%isActive())call s%canvas_nurbs_timer%start(33)
+        end if
         call s%surface%QWidget%update()
     end subroutine move_canvas_knot_drag
 
@@ -227,12 +266,17 @@ contains
 
         changed=.false.
         error=''
-        if(.not.canvas_nurbs_current(s).or..not.s%canvas_nurbs%knot_drag)return
+        if(.not.s%canvas_nurbs%knot_drag)return
+        if(.not.canvas_nurbs_current(s))then
+            call cancel_canvas_nurbs(s)
+            error='The model changed during the knot drag. Grab the knot again.'
+            return
+        end if
         associate(n=>s%canvas_nurbs)
             n%knot_drag=.false.
             call commit_canvas_knot_move(s%document,n%target,n%axis,n%knot_neighbors(2),n%knot_value,changed,error)
         end associate
-        if(changed)then
+        if(changed.or.s%canvas_nurbs%direct)then
             call cancel_canvas_nurbs(s)
         else
             call update_canvas_nurbs(s)

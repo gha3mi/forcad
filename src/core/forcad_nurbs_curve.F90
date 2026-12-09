@@ -647,11 +647,12 @@ contains
     !!
     !! `Xg` contains the evaluated line points and the single row of `elemConn`
     !! is VTK polyline connectivity. No file is written.
-    impure subroutine cmp_Xth_in_Xg(this, Xg, elemConn, res)
+    impure subroutine cmp_Xth_in_Xg(this, Xg, elemConn, res, parameters)
         class(nurbs_curve), intent(inout) :: this
         real(rk), allocatable, intent(out) :: Xg(:,:)
         integer, allocatable, intent(out) :: elemConn(:,:)
         integer, intent(in), optional :: res
+        real(rk), allocatable, optional, intent(out) :: parameters(:,:)
         real(rk), allocatable :: U(:), Ur(:), Ur_eval(:)
         integer :: nspan, res_min, n, o, ncoord
 
@@ -726,6 +727,7 @@ contains
         do concurrent (integer :: r = 1:n)
             elemConn(1,r) = r
         end do
+        if(present(parameters))parameters=reshape(Ur,[n,1])
     end subroutine
     !===============================================================================
 

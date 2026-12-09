@@ -1814,6 +1814,8 @@ contains
             call add_button(s%canvas_direct_layer(i),trim(names(i)),'studioCanvasView'//trim(names(i)),commands(i))
             call s%canvas_direct_layer(i)%setCheckable(.true.)
         end do
+        call set_status_hint(s%canvas_direct_layer(2),'Select a shape, then drag an interior knot mark on the model')
+        call set_status_hint(s%canvas_direct_layer(3),'Select a shape, then drag its square control handles')
         call stack%addWidget(s%canvas_direct_view)
         call s%canvas_direct_view%hide()
     contains

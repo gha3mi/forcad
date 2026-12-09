@@ -115,6 +115,7 @@ contains
 
         bytes=0_int64
         if(allocated(grid%points))bytes=bytes+size(grid%points,kind=int64)*int(storage_size(grid%points)/8,int64)
+        if(allocated(grid%parameters))bytes=bytes+size(grid%parameters,kind=int64)*int(storage_size(grid%parameters)/8,int64)
         if(allocated(grid%lines))bytes=bytes+size(grid%lines,kind=int64)*int(storage_size(grid%lines)/8,int64)
         if(allocated(grid%faces))bytes=bytes+size(grid%faces,kind=int64)*int(storage_size(grid%faces)/8,int64)
     end function grid_bytes
@@ -124,6 +125,7 @@ contains
         type(physical_knot_grid), intent(out) :: destination
 
         call move_alloc(source%points,destination%points)
+        call move_alloc(source%parameters,destination%parameters)
         call move_alloc(source%lines,destination%lines)
         call move_alloc(source%faces,destination%faces)
     end subroutine move_grid

@@ -14,6 +14,7 @@ module studio_forcad_queries
     integer(int64), parameter :: point_budget=60000_int64
 
     type :: physical_knot_grid
+        real(rk), allocatable :: parameters(:,:) ! Native [point, direction], paired with points
         real(rk), allocatable :: points(:,:) ! [coordinate, point]
         integer, allocatable :: lines(:,:)   ! Native [polyline, point on line]
         integer, allocatable :: faces(:,:)   ! For volumes, exterior faces incident to each polyline
@@ -102,7 +103,7 @@ contains
     subroutine sample_physical_knots(native,grid)
         class(*),intent(inout) :: native
         type(physical_knot_grid),intent(out) :: grid
-        real(rk),allocatable :: points(:,:)
+        real(rk),allocatable :: points(:,:),parameters(:,:)
         integer,allocatable :: lines(:,:)
         integer :: spans(3),axis,samples,ncoords
         logical :: volume
@@ -113,14 +114,14 @@ contains
             spans(1)=active_span_count(native%get_knot(),native%get_nc(),native%get_degree())
             if(spans(1)<1.or.int(spans(1),int64)>=point_budget)return
             ! Two native samples per span return exactly the distinct knot locations.
-            call native%cmp_Xth_in_Xg(points,lines,res=2)
+            call native%cmp_Xth_in_Xg(points,lines,res=2,parameters=parameters)
         type is(nurbs_surface)
             do axis=1,2
                 spans(axis)=active_span_count(native%get_knot(axis),native%get_nc(axis),native%get_degree(axis))
             end do
             samples=bounded_sampling(spans(:2))
             if(samples<2)return
-            call native%cmp_Xth_in_Xg(points,lines,res=samples)
+            call native%cmp_Xth_in_Xg(points,lines,res=samples,parameters=parameters)
         type is(nurbs_volume)
             volume=.true.
             do axis=1,3
@@ -128,7 +129,7 @@ contains
             end do
             samples=bounded_sampling(spans)
             if(samples<2)return
-            call native%cmp_Xth_in_Xg(points,lines,res=samples)
+            call native%cmp_Xth_in_Xg(points,lines,res=samples,parameters=parameters)
         class default
             return
         end select
@@ -143,6 +144,7 @@ contains
         end if
         allocate(grid%points(3,size(points,1)),source=0.0_rk)
         grid%points(:ncoords,:)=transpose(points)
+        call move_alloc(parameters,grid%parameters)
         call move_alloc(lines,grid%lines)
     end subroutine sample_physical_knots
 

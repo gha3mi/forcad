@@ -1,7 +1,8 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_single_patch, only: single_patch_revision
+    use forcad, only: rk
+    use studio_single_patch, only: single_patch_revision,read_single_patch_bounds
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine, QTimer
     use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,callback_workspace
@@ -17,7 +18,7 @@ module studio_live_viewport
     use studio_viewport_mesh_sizing, only: paint_canvas_mesh
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
-    use studio_selection, only: patch_edge_boundaries,selection_control
+    use studio_selection, only: patch_edge_boundaries,selection_control,selection_target_t,selection_patch
     use studio_workspace_selection, only: control_in_selection
     use studio_physical_knots, only: physical_knot_grid, read_physical_knot_grid
     use studio_viewport_camera, only: viewport_camera, live_yaw_offset, live_pitch_offset, workspace_view_bounds, &
@@ -43,7 +44,7 @@ module studio_live_viewport
     public :: begin_live_control_drag, update_live_control_drag
     public :: pick_scene_patch, zoom_live_viewport, reset_live_viewport_zoom, viewport_feature_text, frame_workspace_scene
     public :: workspace_view_bounds, workspace_view_hit, fit_around_panels, fit_framed_scene_in_clear_area
-    public :: pick_mesh_cell, fit_mesh_selection
+    public :: pick_mesh_cell, fit_mesh_selection,pick_physical_knot
     public :: transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, transform_gizmo_hint
     public :: begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, transform_dragging
     public :: pick_automatic, pick_face, pick_edge, pick_vertex
@@ -97,6 +98,115 @@ contains
             exit
         end do
     end subroutine warm_one_knot_grid
+
+    ! Reuse the displayed Core samples, including their native parameters.
+    subroutine pick_physical_knot(s,screen,target,axis,parameters,ambiguous)
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: screen(2)
+        type(selection_target_t),intent(out) :: target
+        integer,intent(out) :: axis
+        real(dp),intent(out) :: parameters(3)
+        logical,intent(out) :: ambiguous
+        type(viewport_camera) :: camera
+        type(physical_knot_grid),pointer :: grid
+        integer,allocatable :: keys(:,:)
+        real(rk) :: bounds(2,3)
+        real(dp) :: depth_limit,best,best_depth,p(3),q(3),segment(2),t,denom,aim(3),depth_slop
+        real(dp) :: native(3),distance
+        integer :: i,kind,id,line,j,a,b,d,varying,normal,face,point
+        logical :: better,tied,same,depth_checked
+
+        target=selection_target_t()
+        axis=0
+        parameters=0.0_dp
+        ambiguous=.false.
+        if(.not.s%physical_knots.or.s%mesh_only.or.s%mesh_pick)return
+        if(.not.prepare_camera(s,camera))return
+        call visible_knot_candidates(s,keys)
+        best=7.0_dp
+        best_depth=-huge(1.0_dp)
+        depth_limit=-huge(1.0_dp)
+        depth_checked=.false.
+        depth_slop=1.5_dp/camera%scale
+        do i=1,size(keys,2)
+            kind=keys(1,i)
+            id=keys(2,i)
+            call read_physical_knot_grid(kind,id,grid,catalog=s%document%patches,cached_only=.true.)
+            if(.not.associated(grid))cycle
+            if(.not.allocated(grid%parameters))cycle
+            if(.not.read_single_patch_bounds(kind,id,s%document%patches,bounds))cycle
+            native=0.0_dp
+            if(kind==1)then
+                do point=2,size(grid%points,2)-1
+                    native(1)=real(grid%parameters(point,1),dp)
+                    aim=project_vertex(camera,real(grid%points(:,point),dp))
+                    call consider(1,0)
+                end do
+                cycle
+            end if
+            do line=1,size(grid%lines,1)
+                face=0
+                if(kind==3)then
+                    if(count(grid%faces(:,line)>0)/=1)cycle
+                    face=maxval(grid%faces(:,line))
+                end if
+                a=grid%lines(line,1)
+                b=grid%lines(line,size(grid%lines,2))
+                varying=0
+                do d=1,kind
+                    if(grid%parameters(a,d)/=grid%parameters(b,d))varying=d
+                end do
+                if(varying==0)cycle
+                normal=(face+1)/2
+                d=kind*(kind+1)/2-varying-normal
+                if(d<1.or.d>kind)cycle
+                native(d)=real(grid%parameters(a,d),dp)
+                if(native(d)<=real(bounds(1,d),dp).or.native(d)>=real(bounds(2,d),dp))cycle
+                p=project_vertex(camera,real(grid%points(:,a),dp))
+                do j=2,size(grid%lines,2)
+                    b=grid%lines(line,j)
+                    q=project_vertex(camera,real(grid%points(:,b),dp))
+                    segment=q(:2)-p(:2)
+                    denom=dot_product(segment,segment)
+                    if(denom>tiny(denom))then
+                        t=max(0.0_dp,min(1.0_dp,dot_product(screen-p(:2),segment)/denom))
+                        aim=p+t*(q-p)
+                        if(norm2(aim(:2)-screen)<=best+0.2_dp)then
+                            a=grid%lines(line,j-1)
+                            native(:kind)=real(grid%parameters(a,:),dp)+ &
+                                t*real(grid%parameters(b,:)-grid%parameters(a,:),dp)
+                            call consider(d,face)
+                        end if
+                    end if
+                    p=q
+                end do
+            end do
+        end do
+    contains
+        subroutine consider(direction,side)
+            integer,intent(in) :: direction,side
+            distance=norm2(aim(:2)-screen)
+            if(distance>7.0_dp.or.distance>best+0.2_dp)return
+            if(.not.depth_checked)then
+                if(s%geometry_layer_on)depth_limit=opaque_patch_depth(s,screen(1),screen(2))
+                depth_checked=.true.
+            end if
+            if(aim(3)<depth_limit-depth_slop)return
+            tied=axis>0.and.abs(distance-best)<=0.2_dp.and.abs(aim(3)-best_depth)<=depth_slop
+            same=target%rank==kind.and.target%id==id.and.axis==direction.and.parameters(direction)==native(direction)
+            better=axis==0.or.distance<best-0.2_dp.or. &
+                (abs(distance-best)<=0.2_dp.and.aim(3)>best_depth+depth_slop)
+            if(tied.and..not.same)ambiguous=.true.
+            if(.not.better.and..not.(tied.and.same.and.distance<best))return
+            if(better)ambiguous=.false.
+            best=distance
+            best_depth=aim(3)
+            axis=direction
+            parameters=native
+            target=selection_target_t(selection_patch,id,kind)
+            if(side>0)target=selection_target_t(selection_patch,id,kind,item=side,feature=pick_face)
+        end subroutine consider
+    end subroutine pick_physical_knot
 
     subroutine pick_mesh_cell(s,x,y,mesh,part,cell,face)
         type(studio_t),intent(in) :: s
