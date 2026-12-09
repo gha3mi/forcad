@@ -77,6 +77,7 @@ program assembly_edits
     call check_linked_extrusion_fixed_direction()
     call check_linked_loft_source()
     call check_canvas_profile_construction()
+    call check_canvas_join_existing()
     call check_curve_sketch_preview_parity()
     call check_linked_sections()
     call check_stale_upstream_loft()
@@ -158,12 +159,15 @@ contains
 
     subroutine check_quality_report()
         use studio_mcp_mesh, only: inspect_mesh_quality,mesh_finding_revision
+        use studio_mesh_quality_scan, only: mesh_quality_page,scan_mesh_quality
+        use studio_mesh_operations, only: mesh_quality_floor
         use studio_state, only: studio_t
         use qt, only: QJsonObject
         type(studio_t) :: state
         type(QJsonObject) :: args,result
         type(mesh_source_t) :: target
         type(mesh_publication_t) :: generated
+        type(mesh_quality_page) :: page
         character(:),allocatable :: ticket
         integer :: prior_mesh
         call open_project_document(state%document,path,error)
@@ -180,6 +184,9 @@ contains
         call check_error()
         if(result%intValue('inspected_cells')/=3.or.result%intValue('next_offset')/=10)error stop 'Cell quality page'
         if(result%intValue('inverted')/=0.or.result%intValue('near_degenerate')/=0)error stop 'Regular cells flagged'
+        call scan_mesh_quality(state%document,generated%id,7,3,mesh_quality_floor,page,error)
+        call check_error()
+        if(page%last/=result%intValue('next_offset').or.page%used/=0)error stop 'Canvas and Assistant checks disagree'
         ticket=result%stringValue('finding_revision')
         if(len(ticket)==0.or.ticket/=mesh_finding_revision(state,generated%id))error stop 'Quality report revision'
         prior_mesh=generated%id
@@ -1521,6 +1528,57 @@ contains
         if(workspace%selection%count()/=1)error stop 'Presentation modified the selection'
         if(document_undo_stamp(workspace%document)/=before)error stop 'Presentation modified the model history'
     end subroutine check_presentation_preserves_workspace
+
+    subroutine check_canvas_join_existing()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_commands, only: canvas_join_command,canvas_sweep_command
+        use studio_canvas_build, only: canvas_build_target_valid
+        use studio_construction_transaction, only: prepare_canvas_join,publish_construction_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_edit_history, only: document_undo_stamp
+        use studio_selection, only: selection_patch
+        use studio_single_patch, only: single_patch_count,single_patch_lineage
+        type(studio_document_t) :: project
+        type(selection_target_t) :: pair(2)
+        type(construction_draft),allocatable :: draft
+        type(document_undo_result_t) :: restored
+        integer :: kind,source,left,right,group,id,rank,count
+        integer(int64) :: before,identity(2)
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'Unrelated',[10.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,source,error,catalog=project%patches)
+        call check_error()
+        call construct_studio_primitive(box_shape,'Join fixture',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
+            kind,left,error,catalog=project%patches)
+        call check_error()
+        if(source==left)error stop 'Expected different original patch IDs'
+        call commit_single_patch_split(kind,1,0.5_rk,right,error,catalog=project%patches,patch_id=left)
+        call check_error()
+        pair=[selection_target_t(selection_patch,left,kind),selection_target_t(selection_patch,right,kind)]
+        if(.not.canvas_build_target_valid(canvas_join_command,pair(:1),pair(2)))error stop 'Join rejected a second patch'
+        if(canvas_build_target_valid(canvas_join_command,pair(:1),pair(1)))error stop 'Join accepted a duplicate patch'
+        if(canvas_build_target_valid(canvas_sweep_command,pair(:1),pair(2)))error stop 'Sweep accepted a volume path'
+        before=document_undo_stamp(project)
+        identity=[single_patch_lineage(project%patches,kind,left),single_patch_lineage(project%patches,kind,right)]
+        count=single_patch_count(kind,catalog=project%patches)
+        call prepare_canvas_join(project,pair,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Could not preview the existing join'
+        if(.not.draft%ready.or.size(draft%joins)/=1)error stop 'Matching pair did not offer exactly one join'
+        if(document_undo_stamp(project)/=before)error stop 'Join preview edited the project'
+        call publish_construction_draft(project,draft,group,rank,id,error)
+        call check_error()
+        if(group<=0.or.rank/=kind.or.id/=0)error stop 'Join did not create an assembly using existing parts'
+        if(single_patch_count(kind,catalog=project%patches)/=count)error stop 'Join duplicated geometry'
+        if(any(project%multipatches%groups(group)%definition%members/=[left,right]))error stop 'Join lost actual patch IDs'
+        if(any([single_patch_lineage(project%patches,kind,left),single_patch_lineage(project%patches,kind,right)]/=identity))then
+            error stop 'Join changed the identity of an input'
+        end if
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=before)error stop 'Join took more than one Undo'
+        if(count_multipatches(project%multipatches)/=0)error stop 'Undo did not remove the new assembly'
+    end subroutine check_canvas_join_existing
 
     subroutine check_canvas_profile_construction()
         use, intrinsic :: iso_fortran_env, only: int64

@@ -25,7 +25,8 @@ module studio_mcp_construction
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
     use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft, &
-        prepare_curve_sketch,curve_sketch_max_sites,prepare_detach_draft,revise_canvas_loft
+        prepare_curve_sketch,curve_sketch_max_sites,prepare_detach_draft,revise_canvas_loft, &
+        prepare_canvas_profiles,prepare_canvas_join
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created,on_assistant_geometry_changed
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -36,7 +37,7 @@ module studio_mcp_construction
 
     public :: apply_preview_click,apply_linked_preview_click,discard_preview_click,display_construction_draft
     public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair,preview_curve_sketch
-    public :: preview_detach_link,flip_canvas_loft_preview
+    public :: preview_detach_link,flip_canvas_loft_preview,preview_canvas_build
 
 contains
 
@@ -85,6 +86,37 @@ contains
         call display_construction_draft(s,draft)
         call describe_draft(s%construction,0,default_scene_page,result)
     end subroutine preview_curve_sketch
+
+    subroutine preview_canvas_build(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(selection_target_t),allocatable :: targets(:)
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: operation
+
+        error='Finish the active canvas tool or preview before starting another construction.'
+        if(s%presenting.or.s%curve_sketch%active.or.s%canvas_build%command/=0.or.allocated(s%construction))return
+        if(allocated(s%mesh_plan).or.allocated(s%bow).or.allocated(s%deformation%draft).or.s%face_pull%group>0)return
+        if(s%transform_mode>0.or.s%box_draw%phase>0)return
+        error='Choose loft, sweep or join and supply distinct live targets in pick order.'
+        if(.not.only_fields(args,'|operation|targets|'))return
+        operation=args%stringValue('operation')
+        if(.not.construction_targets(s,args,'targets',targets,error))return
+        if(size(targets)<2.or.size(targets)>24)return
+        select case(operation)
+        case('loft','sweep')
+            call prepare_canvas_profiles(s%document,targets,operation=='sweep',.false.,draft,error)
+        case('join')
+            call prepare_canvas_join(s%document,targets,draft,error)
+        case default
+            return
+        end select
+        if(len(error)>0)return
+        call display_construction_draft(s,draft)
+        call describe_draft(s%construction,0,default_scene_page,result)
+    end subroutine preview_canvas_build
 
     subroutine preview_detach_link(s,args,result,error)
         type(studio_t),intent(inout),target :: s
@@ -402,6 +434,7 @@ contains
                 call s%construction_flip%setText('Flip last section')
                 if(s%construction%loft_flipped)call s%construction_flip%setText('Restore last direction')
             end if
+            if(allocated(s%construction%existing_members))call s%construction_apply%setText('Join patches')
             if(.not.s%construction_apply_linked%isNull())then
                 call s%construction_apply_linked%setEnabled(s%construction%ready)
                 call s%construction_apply_linked%setVisible(allocated(s%construction%extension_link_option%profiles))
@@ -422,9 +455,15 @@ contains
         call result%insert('preview_revision',draft%ticket)
         call result%insert('can_apply',draft%ready)
         call result%insert('summary',draft%summary)
-        call result%insert('output_count',size(draft%patches))
         items=QJsonArray()
-        members=[(i,i=1,size(draft%patches))]
+        if(allocated(draft%existing_members))then
+            members=draft%existing_members
+            call result%insert('output_count',0)
+            call result%insert('existing_member_count',size(members))
+        else
+            members=[(i,i=1,size(draft%patches))]
+            call result%insert('output_count',size(draft%patches))
+        end if
         total=0
         do i=1,draft%interfaces%count
             if(draft%interfaces%rows(i)%b==0)cycle

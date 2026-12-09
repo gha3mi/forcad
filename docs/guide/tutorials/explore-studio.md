@@ -95,6 +95,19 @@ and **Apply** to create the curve. Press **Esc** to leave the sketch unchanged.
 
 ## Build from canvas picks
 
+Select one piece, choose **Loft**, **Sweep**, or **Join**, then click the
+remaining inputs. Studio marks their roles on the canvas. **Review** shows
+the proposed result before any edit. **Join** connects matching boundaries
+of the original patches; it does not create duplicates. Select an assembly and
+choose **Check joins** to see whether its seam constraints hold. **Cancel** preserves
+the original model and its prior selection.
+
+Use **Isolate** to see a selection without its surroundings and **Exit isolate**
+to return to the previous view. **Export** reviews selected geometry for IGES, or exports
+a selected mesh as VTK. On a selected mesh, **Check mesh** locates an
+inverted or near-degenerate cell and shows its source patch. **Next check**
+continues through the cells without checking the whole mesh at once.
+
 Click the first section, then Shift-click the rest in loft order. In **Create →
 From canvas picks**, choose **Loft picks**. Use **Flip last** to reverse the
 last section’s U direction in the preview without modifying the source.

@@ -34,6 +34,7 @@ module studio_construction_draft
         integer :: repaired_id=0, detached_id=0
         integer(int64) :: detached_lineage=0_int64
         type(selection_target_t),allocatable :: loft_targets(:)
+        integer,allocatable :: existing_members(:)
         logical :: loft_flipped=.false.
         logical :: ready=.false.
     end type

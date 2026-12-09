@@ -636,6 +636,14 @@ module studio_mcp_schema
         '"additionalProperties":false}'
     character(*), parameter :: sketch_xyz = &
         '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*), parameter :: tool_preview_canvas_build = &
+        '{"name":"preview_canvas_build","description":"Use the canvas Loft, Sweep or Join preview with exact picks. '// &
+        'Loft takes ordered sections; Sweep takes the profile then path; Join previews matching seams on existing patches. '// &
+        'Apply only the reviewed preview_revision through build_model.","inputSchema":{"type":"object","properties":{'// &
+        '"operation":{"enum":["loft","sweep","join"]},"targets":{"type":"array","minItems":2,"maxItems":24,"items":'// &
+        construction_target//'}},"required":["operation","targets"],"additionalProperties":false},'// &
+        '"annotations":{"openWorldHint":false}}'
+
     character(*), parameter :: tool_preview_curve_sketch = &
         '{"name":"preview_curve_sketch","description":"Preview a smooth NURBS curve through model-space XYZ points. '// &
         'Optional start and end handles are absolute model-space Bézier control positions. Review the curve on the canvas '// &
@@ -858,6 +866,7 @@ contains
         call add_tool(tool_preview_link_repair)
         call add_tool(tool_preview_detach_link)
         call add_tool(tool_preview_curve_sketch)
+        call add_tool(tool_preview_canvas_build)
         call add_tool(tool_delete)
         call add_tool(tool_set_material)
         call add_tool(tool_set_visibility)

@@ -3,23 +3,65 @@ module studio_construction_transaction
     use forcad, only: rk,nurbs_curve,interpolate_curve,curve_interpolation_parameters
     use studio_document, only: studio_document_t
     use studio_document_link_repair, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
-    use studio_selection, only: selection_target_t
+    use studio_selection, only: selection_target_t,selection_patch
     use studio_presentation_text, only: integer_text
     use studio_forcad, only: studio_native_patch,multipatch_join,loft_operation,sweep_operation
     use studio_construction, only: profile_dimension,publish_selected_construction
     use studio_edit_history, only: document_undo_stamp
-    use studio_construction_draft, only: construction_draft,prepare_single_draft
-    use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension
+    use studio_construction_draft, only: construction_draft,prepare_single_draft,prepare_draft
+    use studio_multipatch, only: multipatch_draft
+    use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension,save_multipatch
     use studio_single_patch, only: publish_native_patches,single_patch_name,single_patch_lineage, &
-        patch_has_source_link,commit_link_detach
+        patch_has_source_link,commit_link_detach,copy_single_patch_geometry
     use studio_linked_construction, only: linked_recipe_status,linked_current
     implicit none(type, external)
     private
     public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
-    integer,parameter,public :: curve_sketch_max_sites=128
+    integer,parameter,public :: curve_sketch_max_sites=128,canvas_join_max_members=12,canvas_loft_max_sections=24
+    public :: prepare_canvas_join
     public :: document_link_repair,stage_document_link_repair,apply_document_link_repair,prepare_detach_draft,revise_canvas_loft
 
 contains
+
+    subroutine prepare_canvas_join(document,targets,draft,error)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        integer :: i,n,rank,id
+
+        n=size(targets)
+        error='Choose two to twelve distinct whole patches of the same type.'
+        if(n<2.or.n>canvas_join_max_members)return
+        rank=targets(1)%rank
+        if(rank<1.or.rank>3.or.any(targets%rank/=rank).or.any(targets%category/=selection_patch))return
+        if(any(targets%feature/=0).or.any(targets%item/=0).or.any(targets%id<1))return
+        do i=2,n
+            if(any(targets(:i-1)%id==targets(i)%id))return
+        end do
+        allocate(draft)
+        allocate(draft%patches(n),draft%names(n))
+        draft%existing_members=targets%id
+        draft%assembly='Joined assembly'
+        do i=1,n
+            id=targets(i)%id
+            call copy_single_patch_geometry(rank,id,draft%patches(i)%geometry,document%patches)
+            if(.not.allocated(draft%patches(i)%geometry))then
+                error='A selected patch is no longer available.'
+                deallocate(draft)
+                return
+            end if
+            draft%names(i)=single_patch_name(rank,id,document%patches)
+        end do
+        call prepare_draft(draft,[multipatch_join::],[logical::],error)
+        if(len(error)>0)then
+            deallocate(draft)
+            return
+        end if
+        draft%stamp=document_undo_stamp(document)
+        if(draft%ready)draft%summary='Join '//integer_text(n)//' existing patches · '// &
+            integer_text(size(draft%joins))//' verified interfaces · Keeps the original patches'
+    end subroutine prepare_canvas_join
 
     subroutine prepare_curve_sketch(document,points,draft,error,start_handle,end_handle)
         type(studio_document_t),intent(in) :: document
@@ -80,8 +122,8 @@ contains
             call publish_selected_construction(sweep_operation,targets(:1),name,kind,error,spine=targets(2), &
                 catalog=document%patches,candidate=candidate)
         else
-            error='Click a section, then Shift-click more curves or faces in loft order.'
-            if(n<2)return
+            error='Pick two to twenty-four curves or faces in loft order.'
+            if(n<2.or.n>canvas_loft_max_sections)return
             rank=profile_dimension(targets(1))
             error='Choose all curves or all surfaces or faces, in their loft order.'
             if(rank<1.or.rank>2)return
@@ -176,6 +218,8 @@ contains
         type(construction_draft),intent(in) :: draft
         integer,intent(out) :: group,kind,id
         character(:),allocatable,intent(out) :: error
+        type(multipatch_draft) :: joined
+        integer :: i
 
         group=0
         kind=0
@@ -196,6 +240,17 @@ contains
                 kind=draft%kind
                 id=draft%detached_id
             end if
+        else if(allocated(draft%existing_members))then
+            joined%kind=draft%kind
+            joined%name=draft%assembly
+            joined%members=draft%existing_members
+            joined%joins=draft%joins
+            do i=1,size(joined%joins)
+                joined%joins(i)%patch_a=joined%members(joined%joins(i)%patch_a)
+                joined%joins(i)%patch_b=joined%members(joined%joins(i)%patch_b)
+            end do
+            call save_multipatch(document%multipatches,group,joined,error,catalog=document%patches,meshes=document%meshes)
+            if(len(error)==0)kind=draft%kind
         else if(draft%extension_group>0)then
             group=draft%extension_group
             if(allocated(draft%link%profiles))then

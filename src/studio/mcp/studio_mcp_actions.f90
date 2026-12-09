@@ -14,7 +14,7 @@ module studio_mcp_actions
     use studio_mcp_inspection, only: inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
     use studio_mcp_construction, only: preview_model,build_model,construct_existing,build_curved_volume,preview_link_repair, &
-        preview_curve_sketch,preview_detach_link
+        preview_curve_sketch,preview_detach_link,preview_canvas_build
     use studio_mcp_transforms, only: pattern_selected
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
@@ -167,6 +167,8 @@ contains
             if(.not.modal%isNull().or.s%updating.or.s%dragging.or.s%control_dragging.or. &
                 s%deformation%drag.or.transform_dragging(s).or.knot_edit_in_progress(s))then
                 error='ForCAD Studio is handling an active edit or dialog. Finish it before issuing a command.'
+            else if(s%canvas_build%command/=0.and.tool/='set_camera')then
+                error='Review or cancel the live construction picks before starting another action.'
             else if(s%curve_sketch%active.and.tool/='set_camera')then
                 error='Preview or cancel the curve sketch in the viewport before starting another action.'
             else if(allocated(s%deformation%draft).and.tool/='set_camera'.and.tool/='deform_selection')then
@@ -196,6 +198,8 @@ contains
                     call pattern_selected(s,arguments,result,error)
                 case('transform_selection')
                     call transform_selection(s,arguments,result,error)
+                case('preview_canvas_build')
+                    call preview_canvas_build(s,arguments,result,error)
                 case('preview_curve_sketch')
                     call preview_curve_sketch(s,arguments,result,error)
                 case('preview_detach_link')

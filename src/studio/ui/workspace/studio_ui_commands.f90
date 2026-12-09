@@ -9,10 +9,16 @@ submodule(studio_ui) studio_ui_commands
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
-    use studio_construction_transaction, only: prepare_canvas_profiles
+    use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join
+    use studio_canvas_build, only: arm_canvas_build
+    use studio_commands, only: canvas_export_command,canvas_isolate_command,canvas_check_mesh_command
+    use studio_commands, only: canvas_check_joins_command
+    use studio_problem_navigation, only: focus_problem_interface
+    use studio_mesh_quality_scan, only: scan_mesh_quality,mesh_quality_page
+    use studio_mesh_operations, only: mesh_quality_floor
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,presentation_mode_command
-    use studio_state, only: set_presentation_mode,sync_canvas_actions
-    use studio_commands, only: curve_sketch_command,canvas_box_command,canvas_pull_command,canvas_mesh_command
+    use studio_state, only: set_presentation_mode,sync_canvas_actions,canvas_profile_target,scene_mesh_drawn
+    use studio_commands, only: curve_sketch_command,canvas_box_command,canvas_pull_command,canvas_mesh_command,canvas_join_command
     use studio_viewport_mesh_sizing, only: arm_canvas_mesh
     use studio_viewport_box_draw, only: arm_box_draw
     use studio_viewport_face_pull, only: arm_face_pull
@@ -90,6 +96,93 @@ contains
             call s%status%showMessage('Could not save screenshot',6500,warning=.true.,detail=folder)
         end if
     end subroutine save_workspace_screenshot
+
+    subroutine check_canvas_joins(s)
+        type(studio_t),intent(inout),target :: s
+        integer :: group,i,unconstrained
+        logical :: framed
+        character(:),allocatable :: error,detail
+
+        group=s%selected_multipatch
+        if(group<=0.or.group>count_multipatches(s%document%multipatches))return
+        call select_multipatch_group(s,group,reveal=.false.)
+        associate(assembly=>s%document%multipatches%groups(group))
+            if(allocated(assembly%validation%joins))then
+                do i=1,size(assembly%validation%joins)
+                    associate(join=>assembly%validation%joins(i))
+                        if(join%valid.or..not.allocated(join%message))cycle
+                        detail=join%message
+                        call focus_problem_interface(s,group,i,error,framed,detail=detail)
+                        if(len(error)>0)call s%status%showMessage(detail,6500,warning=.true.)
+                        return
+                    end associate
+                end do
+            end if
+            if(.not.assembly%validation%valid)then
+                if(allocated(assembly%validation%message))call s%status%showMessage(assembly%validation%message,6500,warning=.true.)
+            else if(assembly%validation%connections==0)then
+                call s%status%showMessage('No joined interfaces to check in this assembly.',5500)
+            else
+                unconstrained=count(assembly%definition%joins%continuity<0)
+                if(unconstrained>0)then
+                    call s%status%showMessage('Checked the constrained joins. '//integer_text(unconstrained)// &
+                        ' interfaces are unconstrained.',6500)
+                else
+                    call s%status%showMessage('All joined boundaries meet their requested continuity.',6000)
+                end if
+            end if
+        end associate
+    end subroutine check_canvas_joins
+
+    subroutine check_canvas_mesh_quality(s)
+        type(studio_t),intent(inout),target :: s
+        type(mesh_quality_page) :: page
+        character(:),allocatable :: error,issue
+        integer :: id,offset,part,cell,number
+        integer(int64) :: revision
+
+        id=s%selected_mesh
+        if(.not.studio_mesh_valid(s,id))then
+            call s%status%showMessage('Select a current mesh or regenerate this one before checking it.',5000)
+            return
+        end if
+        if(.not.scene_mesh_drawn(s,id))then
+            call s%status%showMessage('Show the mesh before locating a problem cell.',5000)
+            return
+        end if
+        revision=s%document%meshes(id)%content_revision
+        offset=0
+        if(s%quality_mesh==id.and.s%quality_document==s%document%document_revision.and.s%quality_revision==revision)then
+            offset=s%quality_offset
+        end if
+        call scan_mesh_quality(s%document,id,offset,512,mesh_quality_floor,page,error)
+        if(len(error)>0)then
+            call s%status%showMessage(error,5500)
+            return
+        end if
+        s%quality_mesh=id
+        s%quality_document=s%document%document_revision
+        s%quality_revision=revision
+        s%quality_offset=page%last
+        if(page%used>0)then
+            number=page%findings(1)%number
+            s%quality_offset=number
+            call select_workspace_mesh_cell(s,id,number,part,cell,error)
+            if(len(error)>0)then
+                call s%status%showMessage(error,5500)
+            else
+                issue='Near-degenerate cell '
+                if(page%findings(1)%inverted)issue='Inverted cell '
+                call s%status%showMessage(issue//integer_text(number)//' · Patch '// &
+                    integer_text(page%findings(1)%patch),7500,warning=.true.)
+            end if
+        else
+            call s%status%showMessage('No problem cells from '//integer_text(offset+1)//' to '// &
+                integer_text(page%last)//' of '//integer_text(page%total)//'.',5500)
+        end if
+        if(s%quality_offset>=page%total)s%quality_offset=0
+        call sync_canvas_actions(s)
+    end subroutine check_canvas_mesh_quality
 
     module procedure invoke_command
         character(len=:),allocatable::text
@@ -570,6 +663,32 @@ contains
             i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s),catalog=s%document%patches)
             if(i>0)call show_created_patch(s,i)
             return
+        case(canvas_export_command)
+            if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%canvas_build%command/=0)then
+                call s%status%showMessage('Apply or discard the active preview before exporting.',5000)
+                return
+            end if
+            focused=primary_workspace_target(s)
+            if(focused%category==selection_mesh)then
+                call save_selected_mesh(s)
+            else
+                call run_geometry_export(s,.false.)
+            end if
+            return
+        case(canvas_isolate_command)
+            if(s%isolation%count()>0)then
+                call exit_scene_isolation(s)
+            else
+                call update_project_visibility(s,show_all=.false.)
+            end if
+            call sync_canvas_actions(s)
+            return
+        case(canvas_check_joins_command)
+            call check_canvas_joins(s)
+            return
+        case(canvas_check_mesh_command)
+            call check_canvas_mesh_quality(s)
+            return
         case(canvas_mesh_command)
             focused=primary_workspace_target(s)
             text='Select one patch, assembly or mesh to size its mesh.'
@@ -619,13 +738,24 @@ contains
             end if
             call sync_canvas_actions(s)
             return
-        case(canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command)
-            if(.not.allocated(s%selection%items))then
-                call s%status%showMessage('Click a profile, then Shift-click the next profile or sweep path.',5000)
+        case(canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,canvas_join_command)
+            if(s%selection%count()<2.and.command/=canvas_loft_flip_command)then
+                focused=primary_workspace_target(s)
+                if(command/=canvas_join_command)focused=canvas_profile_target(s,focused)
+                call arm_canvas_build(s,command,focused,text)
+                if(len(text)>0)call s%status%showMessage(text,5200)
                 return
             end if
-            call prepare_canvas_profiles(s%document,s%selection%items,command==canvas_sweep_command, &
-                command==canvas_loft_flip_command,preview,text)
+            if(s%selection%count()<2)then
+                call s%status%showMessage('Pick at least two sections before reversing the last one.',5000)
+                return
+            end if
+            if(command==canvas_join_command)then
+                call prepare_canvas_join(s%document,s%selection%items,preview,text)
+            else
+                call prepare_canvas_profiles(s%document,s%selection%items,command==canvas_sweep_command, &
+                    command==canvas_loft_flip_command,preview,text)
+            end if
             if(allocated(preview))then
                 call display_construction_draft(s,preview)
             else

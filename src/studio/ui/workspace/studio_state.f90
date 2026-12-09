@@ -7,7 +7,7 @@ module studio_state
     use studio_viewport_latency, only: viewport_latency_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
-        viewport_shaded,viewport_wireframe,quality_balanced
+        viewport_shaded,viewport_wireframe,quality_balanced,canvas_loft_command,canvas_sweep_command,canvas_join_command
     use qt, only: QAction, QDoubleSpinBox, QImage, QLabel, QMainWindow, QPushButton, QSplitter, &
         QStackedWidget, QTableWidget, QTimer, QToolButton, QWidget, Qt_NoButton, QtfWidget, qt_string
     use, intrinsic :: iso_c_binding, only: c_double
@@ -19,6 +19,8 @@ module studio_state
     use studio_mesh, only: studio_mesh_t
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_t
     use studio_construction, only: profile_dimension
+    use studio_construction_transaction, only: canvas_join_max_members,canvas_loft_max_sections
+    use studio_presentation_text, only: integer_text
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,selection_mesh,pick_face
@@ -38,7 +40,7 @@ module studio_state
     public :: studio_mesh_source_group, studio_mesh_valid, studio_mesh_cell_label, clear_mesh_selection
     public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
     public :: initialize_state, repaint_all, clear_control_dependency_preview, set_presentation_mode,sync_canvas_actions
-    public :: area_click, area_box, area_lasso, canvas_face_pull_group
+    public :: area_click, area_box, area_lasso, canvas_face_pull_group,canvas_profile_target
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
     integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2
@@ -105,6 +107,12 @@ module studio_state
         real(dp) :: handles(3,2)=0.0_dp
     end type viewport_curve_sketch_t
 
+    type, public :: canvas_build_intent_t
+        integer :: command=0
+        integer(int64) :: document=0,stamp=0
+        type(selection_set_t) :: picks
+    end type canvas_build_intent_t
+
     type, public :: viewport_bow_t
         type(bow_edit_t) :: edit
         integer(int64) :: stamp=0_int64,document=0_int64
@@ -160,7 +168,8 @@ module studio_state
         type(QLabel) :: construction_summary,canvas_action_hint
         type(QWidget) :: canvas_action_strip,canvas_direct_view,canvas_expert_view
         type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel
-        type(QPushButton) :: canvas_mesh,canvas_loft,canvas_sweep,canvas_focus,canvas_mesh_lock
+        type(QPushButton) :: canvas_mesh,canvas_loft,canvas_sweep,canvas_join,canvas_focus,canvas_mesh_lock,canvas_isolate
+        type(QPushButton) :: canvas_check_mesh,canvas_check_joins
         type(QSlider) :: canvas_mesh_slider
         type(QLabel) :: canvas_mesh_size
         type(QPushButton) :: canvas_direct_layer(4)
@@ -173,7 +182,7 @@ module studio_state
         type(qt_string), allocatable :: isolation_mesh_names(:)
         logical :: applying_selection=.false.
         type(workspace_widgets_t) :: widgets
-        type(studio_action_binding_t) :: action_bindings(384)
+        type(studio_action_binding_t) :: action_bindings(512)
         integer :: action_count=0
         type(studio_document_t) :: document
         type(studio_document_tabs_t) :: project_tabs
@@ -221,6 +230,9 @@ module studio_state
         type(viewport_face_pull_t) :: face_pull
         type(viewport_box_draw_t) :: box_draw
         type(viewport_curve_sketch_t) :: curve_sketch
+        type(canvas_build_intent_t) :: canvas_build
+        integer :: quality_mesh=0,quality_offset=0
+        integer(int64) :: quality_document=0,quality_revision=0
         type(viewport_bow_t),allocatable :: bow
         type(canvas_mesh_plan_t),allocatable :: mesh_plan
         type(canvas_gesture_t) :: canvas_gesture
@@ -448,6 +460,9 @@ contains
         s%face_pull=viewport_face_pull_t()
         s%box_draw=viewport_box_draw_t()
         s%curve_sketch=viewport_curve_sketch_t()
+        s%canvas_build=canvas_build_intent_t()
+        s%quality_mesh=0
+        s%quality_offset=0
         if(allocated(s%bow))deallocate(s%bow)
         if(allocated(s%mesh_plan))deallocate(s%mesh_plan)
         if(allocated(s%knot_cache_plan))deallocate(s%knot_cache_plan)
@@ -519,10 +534,23 @@ contains
         end associate
     end function canvas_face_pull_group
 
+    pure function canvas_profile_target(s,selected) result(target)
+        type(studio_t),intent(in) :: s
+        type(selection_target_t),intent(in) :: selected
+        type(selection_target_t) :: target
+
+        target=selected
+        if(target%category/=selection_patch.or.target%rank/=3.or.target%feature/=0)return
+        if(any(s%viewport_feature(:2)/=[3,target%id]).or.s%viewport_feature(3)/=pick_face)return
+        target%feature=pick_face
+        target%item=s%viewport_feature(4)
+    end function canvas_profile_target
+
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
         logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
-        integer :: side,n,i,rank
+        integer :: side,n,i,rank,taken
+        logical :: join,guided
         character(:),allocatable :: hint,review_label
 
         if(s%canvas_action_strip%isNull())return
@@ -539,7 +567,8 @@ contains
             allocated(s%bow).or.s%transform_mode>0
         call s%canvas_action_strip%setVisible(.not.hidden)
         if(hidden)return
-        gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.mesh_stage
+        guided=s%canvas_build%command/=0
+        gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.mesh_stage.or.guided
         ready=.false.
         review_label='Review'
         if(mesh_stage)then
@@ -547,6 +576,22 @@ contains
             ready=.true.
             review_label='Estimate'
             if(allocated(s%mesh_plan%cells))review_label='Generate'
+        else if(guided)then
+            taken=s%canvas_build%picks%count()
+            ready=taken>=2
+            select case(s%canvas_build%command)
+            case(canvas_loft_command)
+                hint='Loft · Click section '//integer_text(taken+1)
+            case(canvas_sweep_command)
+                hint='Sweep · Click the path'
+                if(taken==0)hint='Sweep · Click the profile'
+                if(ready)hint='Sweep · Profile and path set'
+            case(canvas_join_command)
+                hint='Join · Click patch '//integer_text(taken+1)
+                if(taken>=canvas_join_max_members)hint='Join · Review the selected patches'
+            case default
+                hint='Review selected geometry'
+            end select
         else if(s%curve_sketch%active)then
             if(allocated(s%curve_sketch%sites))ready=size(s%curve_sketch%sites,2)>=2
             hint='Sketch · Click points'
@@ -564,6 +609,7 @@ contains
         face=.false.
         loft=.false.
         sweep=.false.
+        join=.false.
         mesh_available=.false.
         n=s%selection%count()
         if(.not.gesture.and.n==1)then
@@ -588,18 +634,23 @@ contains
                     end if
                 end associate
             end if
-            if(n>=2)then
+            if(n>=1)then
                 rank=profile_dimension(s%selection%items(1))
-                loft=rank>=1.and.rank<=2
+                if(n==1)rank=profile_dimension(canvas_profile_target(s,s%selection%items(1)))
+                loft=rank>=1.and.rank<=2.and.n<=canvas_loft_max_sections
+                sweep=n==1.and.loft
                 if(n==2.and.loft)sweep=profile_dimension(s%selection%items(2))==1
+                join=n<=canvas_join_max_members.and.all(s%selection%items%category==selection_patch)
+                join=join.and.all(s%selection%items%feature==0)
+                join=join.and.all(s%selection%items%rank==s%selection%items(1)%rank)
                 do i=2,n
                     if(.not.loft)exit
                     loft=profile_dimension(s%selection%items(i))==rank
                 end do
             end if
             if(simple_edit)hint='Modify'
-            if(loft.or.sweep)hint='Build from picks'
-            if(sweep.and..not.loft)hint='Profile → Path'
+            if(n>1.and.(loft.or.sweep.or.join))hint='Build from picks'
+            if(n==2.and.sweep.and..not.loft.and..not.join)hint='Profile → Path'
         end if
         if(s%canvas_action_hint%text()/=hint)call s%canvas_action_hint%setText(hint)
         call s%canvas_sketch%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.sweep.and..not.s%mesh_only)
@@ -613,7 +664,21 @@ contains
         call s%canvas_cancel%setVisible(gesture)
         if(.not.s%canvas_loft%isNull())call s%canvas_loft%setVisible(loft)
         if(.not.s%canvas_sweep%isNull())call s%canvas_sweep%setVisible(sweep)
+        if(.not.s%canvas_join%isNull())call s%canvas_join%setVisible(join)
+        if(.not.s%canvas_isolate%isNull())then
+            call s%canvas_isolate%setVisible(.not.gesture.and.(n>0.or.s%isolation%count()>0))
+            call s%canvas_isolate%setText(trim(merge('Exit isolate','Isolate     ',s%isolation%count()>0)))
+        end if
         if(.not.s%canvas_mesh%isNull())call s%canvas_mesh%setVisible(mesh_available)
+        if(.not.s%canvas_check_joins%isNull())call s%canvas_check_joins%setVisible(.not.gesture.and.s%selected_multipatch>0)
+        if(.not.s%canvas_check_mesh%isNull())then
+            call s%canvas_check_mesh%setVisible(.not.gesture.and.s%selected_mesh>0)
+            if(s%quality_mesh==s%selected_mesh.and.s%quality_offset>0)then
+                call s%canvas_check_mesh%setText('Next check')
+            else
+                call s%canvas_check_mesh%setText('Check mesh')
+            end if
+        end if
         if(.not.s%canvas_focus%isNull())then
             call s%canvas_focus%setVisible(.not.gesture.and..not.s%canvas_only)
         end if
@@ -637,7 +702,7 @@ contains
         if(enabled.eqv.s%presenting)return
         if(enabled)then
             if(s%dragging.or.s%control_dragging.or.s%face_pull%dragging.or.s%box_draw%phase>0.or.s%transform_mode>0)return
-            if(s%curve_sketch%active)return
+            if(s%curve_sketch%active.or.s%canvas_build%command/=0)return
             if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%mesh_plan).or.allocated(s%bow))return
         end if
         s%presenting=enabled

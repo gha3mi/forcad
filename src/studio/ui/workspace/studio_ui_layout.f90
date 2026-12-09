@@ -1,8 +1,11 @@
 submodule(studio_ui) studio_ui_layout
     use studio_mcp_construction, only: apply_preview_click,apply_linked_preview_click,discard_preview_click, &
         display_construction_draft,flip_canvas_loft_preview
+    use studio_canvas_build, only: review_canvas_build,cancel_canvas_build
+    use studio_commands, only: canvas_join_command,canvas_export_command,canvas_isolate_command, &
+        canvas_check_mesh_command,canvas_check_joins_command
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
-        register_canvas_mesh_handler, register_curve_sketch_handler
+        register_canvas_mesh_handler, register_curve_sketch_handler,register_canvas_build_handler
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,review_canvas_mesh_plan,adjust_canvas_mesh_plan, &
         canvas_mesh_min_step,canvas_mesh_max_step
     use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,canvas_mesh_feedback,toggle_canvas_mesh_lock
@@ -337,6 +340,7 @@ contains
         call register_face_pull_handler(on_face_pull_released)
         call register_box_draw_handler(on_box_drawn)
         call register_curve_sketch_handler(on_curve_sketched)
+        call register_canvas_build_handler(on_canvas_build_review)
         call register_bow_handler(on_bow_applied)
         call register_canvas_mesh_handler(on_canvas_mesh_confirmed)
         delete_selection=QShortcut('Del',s%surface)
@@ -1736,6 +1740,9 @@ contains
         call add_button(button,'Open','studioCanvasOpen',open_project_command)
         call add_button(button,'Save','studioCanvasSave',save_project_command)
         call add_button(button,'Undo','studioCanvasUndo',undo_patch_command)
+        call add_button(button,'Redo','studioCanvasRedo',redo_patch_command)
+        call add_button(button,'Export','studioCanvasExport',canvas_export_command)
+        call set_status_hint(button,'Review IGES geometry or export the selected mesh as VTK')
         call add_button(button,'Fit','studioCanvasFit',fit_scene_command)
         do i=1,size(names)
             call add_button(s%canvas_direct_layer(i),trim(names(i)),'studioCanvasView'//trim(names(i)),commands(i))
@@ -1778,7 +1785,14 @@ contains
         call set_status_hint(s%canvas_loft,'Build through the selected sections in pick order')
         call action(s%canvas_sweep,'Sweep','studioCanvasQuickSweep',canvas_sweep_command)
         call set_status_hint(s%canvas_sweep,'First pick is the profile; second pick is the path')
+        call action(s%canvas_join,'Join','studioCanvasQuickJoin',canvas_join_command)
+        call set_status_hint(s%canvas_join,'Preview matching seams between existing patches without copying geometry')
         call action(s%canvas_mesh,'Mesh','studioCanvasQuickMesh',canvas_mesh_command)
+        call action(s%canvas_check_mesh,'Check mesh','studioCanvasQuickCheckMesh',canvas_check_mesh_command)
+        call set_status_hint(s%canvas_check_mesh,'Check cells in bounded groups and show each bad cell in the viewport')
+        call action(s%canvas_check_joins,'Check joins','studioCanvasQuickCheckJoins',canvas_check_joins_command)
+        call set_status_hint(s%canvas_check_joins,'Check the assembly and select both boundaries of a failed join')
+        call action(s%canvas_isolate,'Isolate','studioCanvasQuickIsolate',canvas_isolate_command)
         call action(s%canvas_focus,'Focus','studioCanvasQuickFocus',canvas_command)
         call set_status_hint(s%canvas_focus,'Hide panels and menus; Ctrl+Shift+F restores expert tools')
         s%canvas_mesh_size=QLabel('',s%canvas_action_strip)
@@ -1844,6 +1858,19 @@ contains
         if(len(error)>0)call s%status%showMessage(error,5000)
     end subroutine on_flip_loft_preview
 
+    subroutine on_canvas_build_review(s)
+        type(studio_t),intent(inout),target :: s
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: error
+
+        call review_canvas_build(s,draft,error)
+        if(allocated(draft))then
+            call display_construction_draft(s,draft)
+        else if(len(error)>0)then
+            call s%status%showMessage(error,5500)
+        end if
+    end subroutine on_canvas_build_review
+
     subroutine on_canvas_review(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
@@ -1851,7 +1878,9 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(allocated(s%mesh_plan))then
+        if(s%canvas_build%command/=0)then
+            call on_canvas_build_review(s)
+        else if(allocated(s%mesh_plan))then
             call on_canvas_mesh_confirmed(s)
         else if(s%curve_sketch%active)then
             call on_curve_sketched(s)
@@ -1871,6 +1900,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%canvas_build%command/=0)call cancel_canvas_build(s)
         if(allocated(s%mesh_plan))call cancel_canvas_mesh(s)
         if(s%curve_sketch%active)call cancel_curve_sketch(s)
         if(s%box_draw%phase>0)call cancel_box_draw(s)

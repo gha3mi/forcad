@@ -1,0 +1,204 @@
+! Guided construction picks are view state. The Core is only asked to build on Review.
+module studio_canvas_build
+    use qt, only: QColor,QPainter,QPen
+    use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_join_command
+    use studio_state, only: studio_t,canvas_build_intent_t,dp,scene_patch_drawn,sync_canvas_actions
+    use studio_selection, only: selection_target_t,selection_patch,selection_add,pick_face,pick_edge
+    use studio_construction, only: profile_dimension
+    use studio_construction_draft, only: construction_draft
+    use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join, &
+        canvas_join_max_members,canvas_loft_max_sections
+    use studio_edit_history, only: document_undo_stamp
+    use studio_viewport_scene, only: pick_scene_patch
+    use studio_viewport_camera, only: viewport_camera,project_vertex
+    use studio_viewport_primitives, only: draw_dot
+    use studio_presentation_text, only: integer_text
+    implicit none(type,external)
+    private
+    public :: arm_canvas_build,cancel_canvas_build,pick_canvas_build,drop_canvas_build_pick
+    public :: review_canvas_build,paint_canvas_build,canvas_build_target_valid
+
+contains
+
+    pure logical function canvas_build_target_valid(command,picks,target) result(valid)
+        integer,intent(in) :: command
+        type(selection_target_t),intent(in) :: picks(:),target
+        integer :: n,rank
+
+        valid=.false.
+        if(target%category/=selection_patch.or.target%id<1)return
+        n=size(picks)
+        rank=profile_dimension(target)
+        select case(command)
+        case(canvas_join_command)
+            if(n>=canvas_join_max_members.or.target%rank<1.or.target%rank>3.or.target%feature/=0.or.target%item/=0)return
+            valid=all(picks%rank==target%rank).and..not.any(picks%id==target%id)
+        case(canvas_sweep_command)
+            if(n>1)return
+            if(n==0)then
+                valid=rank>=1.and.rank<=2
+            else
+                valid=rank==1
+            end if
+        case(canvas_loft_command)
+            if(n>=canvas_loft_max_sections.or.rank<1.or.rank>2)return
+            valid=.true.
+            if(n>0)valid=profile_dimension(picks(1))==rank
+        case default
+            return
+        end select
+        if(any(picks%id==target%id.and.picks%rank==target%rank.and.picks%feature==target%feature.and.picks%item==target%item))then
+            valid=.false.
+        end if
+    end function canvas_build_target_valid
+
+    subroutine arm_canvas_build(s,command,first,error)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: command
+        type(selection_target_t),intent(in) :: first
+        character(:),allocatable,intent(out) :: error
+
+        error='Finish the active tool or preview before choosing construction inputs.'
+        if(s%presenting.or.s%dragging.or.s%control_dragging.or.s%transform_mode>0.or.s%mesh_only.or.s%mesh_pick)return
+        if(s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.s%canvas_build%command/=0)return
+        if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%bow).or.allocated(s%mesh_plan))return
+        error='Choose a visible first patch or profile.'
+        if(.not.canvas_build_target_valid(command,[selection_target_t::],first))return
+        if(.not.scene_patch_drawn(s,first%rank,first%id))return
+        s%canvas_build=canvas_build_intent_t()
+        s%canvas_build%command=command
+        s%canvas_build%document=s%document%document_revision
+        s%canvas_build%stamp=document_undo_stamp(s%document)
+        call s%canvas_build%picks%change(first,selection_add)
+        call s%surface%setFocus()
+        call update_canvas_build(s)
+        error=''
+    end subroutine arm_canvas_build
+
+    logical function canvas_build_current(s) result(current)
+        type(studio_t),intent(in) :: s
+        current=s%canvas_build%command/=0.and.s%canvas_build%document==s%document%document_revision.and. &
+            s%canvas_build%stamp==document_undo_stamp(s%document)
+    end function canvas_build_current
+
+    subroutine cancel_canvas_build(s)
+        type(studio_t),intent(inout) :: s
+        s%canvas_build=canvas_build_intent_t()
+        call s%status%setActivity('')
+        call sync_canvas_actions(s)
+        call s%surface%update()
+    end subroutine cancel_canvas_build
+
+    subroutine update_canvas_build(s)
+        type(studio_t),intent(inout) :: s
+        call sync_canvas_actions(s)
+        call s%surface%update()
+    end subroutine update_canvas_build
+
+    subroutine pick_canvas_build(s,x,y)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: x,y
+        type(selection_target_t) :: target
+        integer :: kind,id,feature,item,command,n
+
+        if(.not.canvas_build_current(s))then
+            call cancel_canvas_build(s)
+            return
+        end if
+        command=s%canvas_build%command
+        n=s%canvas_build%picks%count()
+        if(command==canvas_sweep_command.and.n>=2)return
+        call pick_scene_patch(s,x,y,kind,id,feature,item)
+        if(id<=0)return
+        target=selection_target_t(selection_patch,id,kind)
+        if(command/=canvas_join_command)then
+            if((command/=canvas_sweep_command.or.n==0).and.kind==3.and.feature==pick_face)then
+                target%feature=feature
+                target%item=item
+            else if(command==canvas_sweep_command.and.n==1.and.kind>1.and.feature==pick_edge)then
+                target%feature=feature
+                target%item=item
+            end if
+        end if
+        if(.not.canvas_build_target_valid(command,s%canvas_build%picks%items,target))then
+            select case(command)
+            case(canvas_join_command)
+                call s%status%showMessage('Choose another whole patch of the same type.',4000)
+            case(canvas_sweep_command)
+                call s%status%showMessage('Pick a distinct curve or edge for the path.',4000)
+            case default
+                call s%status%showMessage('Pick a distinct section of the same type.',4000)
+            end select
+            return
+        end if
+        call s%canvas_build%picks%change(target,selection_add)
+        call update_canvas_build(s)
+    end subroutine pick_canvas_build
+
+    subroutine drop_canvas_build_pick(s)
+        type(studio_t),intent(inout) :: s
+        integer :: n
+        if(.not.canvas_build_current(s))then
+            call cancel_canvas_build(s)
+            return
+        end if
+        n=s%canvas_build%picks%count()
+        if(n<=1)then
+            call cancel_canvas_build(s)
+            return
+        end if
+        s%canvas_build%picks%items=s%canvas_build%picks%items(:n-1)
+        call update_canvas_build(s)
+    end subroutine drop_canvas_build_pick
+
+    subroutine review_canvas_build(s,draft,error)
+        type(studio_t),intent(inout) :: s
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        integer :: command
+
+        error='The project changed. Start the construction picks again.'
+        if(.not.canvas_build_current(s))then
+            call cancel_canvas_build(s)
+            return
+        end if
+        error='Pick at least two inputs before Review.'
+        if(s%canvas_build%picks%count()<2)return
+        command=s%canvas_build%command
+        if(command==canvas_join_command)then
+            call prepare_canvas_join(s%document,s%canvas_build%picks%items,draft,error)
+        else
+            call prepare_canvas_profiles(s%document,s%canvas_build%picks%items,command==canvas_sweep_command,.false.,draft,error)
+        end if
+        if(len(error)==0)call cancel_canvas_build(s)
+    end subroutine review_canvas_build
+
+    subroutine paint_canvas_build(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp) :: point(3)
+        integer :: i
+        character(:),allocatable :: role
+
+        if(.not.canvas_build_current(s))return
+        call painter%save()
+        call painter%setPen(QPen(QColor('#d2fff9'),1.4_dp))
+        call painter%setBrush(QColor('#22505b'))
+        do i=1,s%canvas_build%picks%count()
+            associate(t=>s%canvas_build%picks%items(i))
+                if(.not.scene_patch_drawn(s,t%rank,t%id))cycle
+                associate(c=>s%document%scene%catalog(t%rank)%entries(t%id)%patch%controls)
+                    if(.not.allocated(c))cycle
+                    if(size(c,2)==0)cycle
+                    point=project_vertex(camera,0.5_dp*(minval(c,dim=2)+maxval(c,dim=2)))
+                end associate
+            end associate
+            role=integer_text(i)
+            if(s%canvas_build%command==canvas_sweep_command)role=trim(merge('Profile','Path   ',i==1))
+            call draw_dot(painter,point(:2),5.0_dp)
+            call painter%drawText(point(1)+8.0_dp,point(2)-6.0_dp,role)
+        end do
+        call painter%restore()
+    end subroutine paint_canvas_build
+end module studio_canvas_build
