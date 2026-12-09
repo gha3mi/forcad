@@ -1,4 +1,4 @@
-! Guided construction picks are view state. The Core is only asked to build on Review.
+! Guided construction keeps the working shape and exact boundary picks on the canvas.
 module studio_canvas_build
     use qt, only: QColor,QPainter,QPen,Qt_DashLine
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_join_command,canvas_revolve_command
@@ -8,9 +8,10 @@ module studio_canvas_build
     use studio_construction, only: profile_dimension,construction_axis
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join, &
-        canvas_join_max_members,canvas_loft_max_sections,prepare_canvas_revolve
+        canvas_join_max_members,canvas_loft_max_sections,prepare_canvas_revolve,canvas_join_side,prepare_canvas_boundary_join
+    use studio_canvas_parametric, only: sample_canvas_section
     use studio_edit_history, only: document_undo_stamp
-    use studio_viewport_scene, only: pick_scene_patch
+    use studio_viewport_scene, only: pick_scene_patch,pick_scene_boundary
     use studio_viewport_camera, only: viewport_camera,project_vertex
     use studio_viewport_primitives, only: draw_dot
     use studio_presentation_text, only: integer_text
@@ -32,7 +33,15 @@ contains
         rank=profile_dimension(target)
         select case(command)
         case(canvas_join_command)
-            if(n>=canvas_join_max_members.or.target%rank<1.or.target%rank>3.or.target%feature/=0.or.target%item/=0)return
+            if(n>=canvas_join_max_members.or.target%rank<1.or.target%rank>3)return
+            if(n==1)then
+                if((canvas_join_side(picks(1))>0).neqv.(canvas_join_side(target)>0))return
+            end if
+            if(canvas_join_side(target)>0)then
+                if(n>1)return
+            else if(target%feature/=0.or.target%item/=0)then
+                return
+            end if
             valid=all(picks%rank==target%rank).and..not.any(picks%id==target%id)
         case(canvas_sweep_command)
             if(n>1)return
@@ -142,6 +151,7 @@ contains
                 call s%status%setActivity(s%canvas_build_live%summary)
             end if
         end if
+        call sync_canvas_actions(s)
         call s%surface%QWidget%update()
     end subroutine refresh_canvas_build_geometry
 
@@ -159,6 +169,23 @@ contains
         command=s%canvas_build%command
         n=s%canvas_build%picks%count()
         if(command==canvas_sweep_command.and.n>=2)return
+        if(command==canvas_join_command.and.n>0)then
+            associate(first=>s%canvas_build%picks%items(1))
+                if(canvas_join_side(first)>0)then
+                    if(n>=2)return
+                    call pick_scene_boundary(s,x,y,first%rank,first%id,canvas_join_side(first),id,item)
+                    if(id<=0)return
+                    kind=first%rank
+                    feature=pick_face
+                    if(kind==1)feature=pick_vertex
+                    if(kind==2)feature=pick_edge
+                    target=selection_target_t(selection_patch,id,kind,item=item,feature=feature)
+                    call append_build_pick(s,target)
+                    call update_canvas_build(s)
+                    return
+                end if
+            end associate
+        end if
         call pick_scene_patch(s,x,y,kind,id,feature,item)
         if(id<=0)return
         target=selection_target_t(selection_patch,id,kind)
@@ -204,7 +231,7 @@ contains
         type(studio_t),intent(inout) :: s
         type(selection_target_t),intent(in) :: target
         real(dp),allocatable :: anchors(:,:)
-        integer :: n
+        integer :: n,side
 
         n=s%canvas_build%picks%count()
         allocate(anchors(3,n+1),source=0.0_dp)
@@ -215,6 +242,15 @@ contains
                     anchors(:,n+1)=0.5_dp*(minval(patch%controls,dim=2)+maxval(patch%controls,dim=2))
             end if
         end associate
+        if(s%canvas_build%command==canvas_join_command.and.n<2)then
+            side=canvas_join_side(target)
+            if(side>0)then
+                associate(guide=>s%canvas_build%join_guide(n+1))
+                    call sample_canvas_section(s%document,target,(side+1)/2,real(mod(side+1,2),dp),guide%wire)
+                    if(allocated(guide%wire))anchors(:,n+1)=guide%wire(:,(size(guide%wire,2)+1)/2,(size(guide%wire,3)+1)/2)
+                end associate
+            end if
+        end if
         call move_alloc(anchors,s%canvas_build%anchors)
         call s%canvas_build%picks%change(target,selection_add)
     end subroutine append_build_pick
@@ -285,8 +321,13 @@ contains
         integer :: command
 
         command=s%canvas_build%command
+
         if(command==canvas_join_command)then
-            call prepare_canvas_join(s%document,s%canvas_build%picks%items,draft,error)
+            if(canvas_join_side(s%canvas_build%picks%items(1))>0)then
+                call prepare_canvas_boundary_join(s%document,s%canvas_build%picks%items,s%canvas_build%smooth_join,draft,error)
+            else
+                call prepare_canvas_join(s%document,s%canvas_build%picks%items,draft,error)
+            end if
         else if(command==canvas_revolve_command)then
             call prepare_canvas_revolve(s%document,s%canvas_build%picks%items,real(s%canvas_build%sweep_angle,dp),draft,error)
         else
@@ -326,11 +367,43 @@ contains
                 point=project_vertex(camera,s%canvas_build%anchors(:,i))
             end associate
             role=integer_text(i)
+            if(s%canvas_build%command==canvas_join_command.and.i<=2)then
+                call paint_join_pick(painter,s,camera,i,role)
+            end if
             if(s%canvas_build%command==canvas_sweep_command)role=trim(merge('Profile','Path   ',i==1))
             if(s%canvas_build%command==canvas_revolve_command)role=trim(merge('Profile','Axis   ',i==1))
             call draw_dot(painter,point(:2),5.0_dp)
-            call painter%drawText(point(1)+8.0_dp,point(2)-6.0_dp,role)
+            if(role=='B'.and.s%canvas_build%command==canvas_join_command)then
+                call painter%drawText(point(1)+8.0_dp,point(2)+14.0_dp,role)
+            else
+                call painter%drawText(point(1)+8.0_dp,point(2)-6.0_dp,role)
+            end if
         end do
         call painter%restore()
     end subroutine paint_canvas_build
+    subroutine paint_join_pick(painter,s,camera,index,role)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        integer,intent(in) :: index
+        character(:),allocatable,intent(inout) :: role
+        real(dp) :: points(3,17)
+        integer :: line,i,n
+
+        associate(guide=>s%canvas_build%join_guide(index))
+            if(.not.allocated(guide%wire))return
+            role=merge('A','B',index==1)
+            call painter%setPen(QPen(QColor(merge('#9cdfff','#ffd494',index==1)),2.0_dp))
+            if(allocated(s%canvas_build_live))return
+            n=size(guide%wire,2)
+            if(n<=1)return
+            do line=1,size(guide%wire,3)
+                if(size(guide%wire,3)==6.and.any(line==[2,5]))cycle
+                do i=1,n
+                    points(:,i)=project_vertex(camera,guide%wire(:,i,line))
+                end do
+                call painter%drawPolyline(points(1,:n),points(2,:n))
+            end do
+        end associate
+    end subroutine paint_join_pick
 end module studio_canvas_build

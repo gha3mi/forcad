@@ -3,8 +3,9 @@ module studio_construction_transaction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: rk,nurbs_curve,interpolate_curve,curve_interpolation_parameters
     use studio_document, only: studio_document_t
+    use studio_interface_preview, only: continuity_mismatch,missing
     use studio_document_link_repair, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
-    use studio_selection, only: selection_target_t,selection_patch,pick_face,pick_edge
+    use studio_selection, only: selection_target_t,selection_patch,pick_face,pick_edge,pick_vertex
     use studio_presentation_text, only: integer_text,number_text
     use studio_forcad_parameter_parts, only: extract_native_slice
     use studio_forcad, only: studio_native_patch,multipatch_join,loft_operation,sweep_operation,revolve_operation
@@ -12,8 +13,9 @@ module studio_construction_transaction
         resolve_construction_profile
     use studio_edit_history, only: document_undo_stamp
     use studio_construction_draft, only: construction_draft,prepare_single_draft,prepare_draft
-    use studio_multipatch, only: multipatch_draft
-    use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension,save_multipatch
+    use studio_multipatch, only: multipatch_draft,multipatch_result,inspect_multipatch
+    use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension,save_multipatch, &
+        count_multipatches,multipatch_contains
     use studio_single_patch, only: publish_native_patches,single_patch_name,single_patch_lineage, &
         patch_has_source_link,commit_link_detach,copy_single_patch_geometry,read_single_patch_bounds
     use studio_linked_construction, only: linked_recipe_status,linked_current,linked_recipe_t, &
@@ -23,6 +25,7 @@ module studio_construction_transaction
     public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
     integer,parameter,public :: curve_sketch_max_sites=128,canvas_join_max_members=12,canvas_loft_max_sections=24
     public :: prepare_canvas_join,prepare_canvas_revolve,prepare_canvas_section,prepare_canvas_boundary
+    public :: canvas_join_side,prepare_canvas_boundary_join,canvas_existing_seam,disconnect_canvas_boundary
     public :: document_link_repair,stage_document_link_repair,apply_document_link_repair,prepare_detach_draft,revise_canvas_loft
 
 contains
@@ -118,6 +121,199 @@ contains
         draft%summary=name//' · Independent exact NURBS geometry'
     end subroutine prepare_canvas_boundary
 
+    pure integer function canvas_join_side(target) result(side)
+        type(selection_target_t),intent(in) :: target
+
+        side=0
+        if(target%category/=selection_patch.or.target%id<1.or.target%rank<1.or.target%rank>3)return
+        if(target%item<1.or.target%item>2*target%rank)return
+        select case(target%rank)
+        case(1)
+            if(target%feature==pick_vertex)side=target%item
+        case(2)
+            if(target%feature==pick_edge)side=target%item
+        case(3)
+            if(target%feature==pick_face)side=target%item
+        end select
+    end function canvas_join_side
+
+    integer function canvas_member_group(document,target) result(group)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: target
+        integer :: i
+
+        group=0
+        do i=1,count_multipatches(document%multipatches)
+            if(.not.multipatch_contains(document%multipatches,i,target%rank,target%id))cycle
+            if(group>0)then
+                group=-1
+                return
+            end if
+            group=i
+        end do
+    end function canvas_member_group
+
+    subroutine canvas_existing_seam(document,target,group,index)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: target
+        integer,intent(out) :: group,index
+        integer :: side,i
+
+        group=0
+        index=0
+        side=canvas_join_side(target)
+        if(side==0)return
+        group=canvas_member_group(document,target)
+        if(group<=0)return
+        associate(definition=>document%multipatches%groups(group)%definition)
+            if(.not.allocated(definition%joins))return
+            do i=1,size(definition%joins)
+                associate(seam=>definition%joins(i))
+                    if(.not.((seam%patch_a==target%id.and.seam%side_a==side).or. &
+                        (seam%patch_b==target%id.and.seam%side_b==side)))cycle
+                    if(index>0)then
+                        index=-1
+                        return
+                    end if
+                    index=i
+                end associate
+            end do
+        end associate
+    end subroutine canvas_existing_seam
+
+    subroutine disconnect_canvas_boundary(document,target,group,error)
+        type(studio_document_t),intent(inout) :: document
+        type(selection_target_t),intent(in) :: target
+        integer,intent(out) :: group
+        character(:),allocatable,intent(out) :: error
+        type(multipatch_draft) :: definition
+        integer :: seam,n
+
+        error='Choose a boundary with one unambiguous seam.'
+        call canvas_existing_seam(document,target,group,seam)
+        if(group<=0.or.seam<=0)return
+        definition=document%multipatches%groups(group)%definition
+        n=size(definition%joins)
+        definition%joins=[definition%joins(:seam-1),definition%joins(seam+1:n)]
+        call save_multipatch(document%multipatches,group,definition,error,catalog=document%patches,meshes=document%meshes)
+    end subroutine disconnect_canvas_boundary
+
+    function next_canvas_assembly_name(document) result(name)
+        type(studio_document_t),intent(in) :: document
+        character(:),allocatable :: name
+        integer :: i,n,number
+
+        n=count_multipatches(document%multipatches)
+        do number=1,n+1
+            name='Joined assembly'
+            if(number>1)name=name//' '//integer_text(number)
+            do i=1,n
+                if(document%multipatches%groups(i)%definition%name==name)exit
+            end do
+            if(i>n)return
+        end do
+    end function next_canvas_assembly_name
+
+    subroutine stage_boundary_assembly(document,draft,joined)
+        type(studio_document_t),intent(in) :: document
+        type(construction_draft),intent(in) :: draft
+        type(multipatch_draft),intent(out) :: joined
+        type(multipatch_join) :: seam
+        integer :: i,group
+
+        group=draft%boundary_join_group
+        if(group>0)then
+            joined=document%multipatches%groups(group)%definition
+        else
+            joined%kind=draft%kind
+            joined%name=draft%assembly
+            allocate(joined%members(0),joined%joins(0))
+        end if
+        do i=1,size(draft%existing_members)
+            if(.not.any(joined%members==draft%existing_members(i)))joined%members=[joined%members,draft%existing_members(i)]
+        end do
+        if(.not.allocated(joined%joins))allocate(joined%joins(0))
+        do i=1,size(draft%joins)
+            seam=draft%joins(i)
+            seam%patch_a=draft%existing_members(seam%patch_a)
+            seam%patch_b=draft%existing_members(seam%patch_b)
+            joined%joins=[joined%joins,seam]
+        end do
+    end subroutine stage_boundary_assembly
+
+    subroutine prepare_canvas_boundary_join(document,targets,smooth,draft,error)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+        logical,intent(in) :: smooth
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(multipatch_join) :: seam
+        type(multipatch_draft) :: joined
+        type(multipatch_result) :: checked
+        integer :: i,rank,groups(2),indices(2),sides(2)
+
+        error='Choose two matching endpoints, edges or faces on different patches of the same type.'
+        if(size(targets)/=2)return
+        rank=targets(1)%rank
+        if(targets(2)%rank/=rank.or.targets(1)%id==targets(2)%id)return
+        sides=[canvas_join_side(targets(1)),canvas_join_side(targets(2))]
+        if(any(sides<1))return
+        do i=1,2
+            call canvas_existing_seam(document,targets(i),groups(i),indices(i))
+        end do
+        error='A picked patch belongs to several assemblies. Pick it in a single assembly context first.'
+        if(any(groups<0))return
+        error='A picked boundary is already joined. Disconnect that seam before joining a different pair.'
+        if(any(indices/=0))return
+        error='These patches belong to different assemblies. This action will not merge two assemblies.'
+        if(minval(groups)>0.and.groups(1)/=groups(2))return
+
+        allocate(draft)
+        allocate(draft%patches(2),draft%names(2))
+        draft%existing_members=targets%id
+        draft%boundary_join_group=maxval(groups)
+        draft%assembly=next_canvas_assembly_name(document)
+        if(draft%boundary_join_group>0)draft%assembly=document%multipatches%groups(draft%boundary_join_group)%definition%name
+        do i=1,2
+            call copy_single_patch_geometry(rank,targets(i)%id,draft%patches(i)%geometry,document%patches)
+            if(.not.allocated(draft%patches(i)%geometry))then
+                error='A picked boundary is no longer available.'
+                deallocate(draft)
+                return
+            end if
+            draft%names(i)=single_patch_name(rank,targets(i)%id,document%patches)
+        end do
+        seam=multipatch_join(patch_a=1,side_a=sides(1),patch_b=2,side_b=sides(2),continuity=merge(1,0,smooth))
+        call prepare_draft(draft,[seam],[.false.],error)
+        if(len(error)>0)then
+            deallocate(draft)
+            return
+        end if
+        draft%stamp=document_undo_stamp(document)
+        if(.not.draft%ready)then
+            if(draft%interfaces%totals(continuity_mismatch)>0)then
+                draft%summary='These boundaries meet, but their tangents do not match. Turn off Smooth or reshape them.'
+            else if(draft%interfaces%totals(missing)>0)then
+                draft%summary='The two boundaries do not match. Pick a different boundary or align them first.'
+            else
+                draft%summary='Studio cannot choose a unique direction for this seam. Pick another pair.'
+            end if
+            return
+        end if
+        if(draft%boundary_join_group>0)then
+            call stage_boundary_assembly(document,draft,joined)
+            call inspect_multipatch(joined,checked,catalog=document%patches)
+            if(.not.checked%valid)then
+                draft%ready=.false.
+                draft%summary='The new seam does not fit the constraints of the existing assembly.'
+                if(allocated(checked%message))draft%summary=checked%message
+                return
+            end if
+        end if
+        draft%summary='Join these boundaries · Shapes stay unchanged'
+        if(smooth)draft%summary='Join these boundaries smoothly · Shapes stay unchanged'
+    end subroutine prepare_canvas_boundary_join
+
     subroutine prepare_canvas_join(document,targets,draft,error)
         type(studio_document_t),intent(in) :: document
         type(selection_target_t),intent(in) :: targets(:)
@@ -137,7 +333,7 @@ contains
         allocate(draft)
         allocate(draft%patches(n),draft%names(n))
         draft%existing_members=targets%id
-        draft%assembly='Joined assembly'
+        draft%assembly=next_canvas_assembly_name(document)
         do i=1,n
             id=targets(i)%id
             call copy_single_patch_geometry(rank,id,draft%patches(i)%geometry,document%patches)
@@ -314,7 +510,6 @@ contains
         integer,intent(out) :: group,kind,id
         character(:),allocatable,intent(out) :: error
         type(multipatch_draft) :: joined
-        integer :: i
 
         group=0
         kind=0
@@ -336,14 +531,9 @@ contains
                 id=draft%detached_id
             end if
         else if(allocated(draft%existing_members))then
-            joined%kind=draft%kind
-            joined%name=draft%assembly
-            joined%members=draft%existing_members
-            joined%joins=draft%joins
-            do i=1,size(joined%joins)
-                joined%joins(i)%patch_a=joined%members(joined%joins(i)%patch_a)
-                joined%joins(i)%patch_b=joined%members(joined%joins(i)%patch_b)
-            end do
+
+            call stage_boundary_assembly(document,draft,joined)
+            group=draft%boundary_join_group
             call save_multipatch(document%multipatches,group,joined,error,catalog=document%patches,meshes=document%meshes)
             if(len(error)==0)kind=draft%kind
         else if(draft%extension_group>0)then

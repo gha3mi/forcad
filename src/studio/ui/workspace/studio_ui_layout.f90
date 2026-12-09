@@ -4,7 +4,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_canvas_build, only: review_canvas_build,cancel_canvas_build,drop_canvas_build_pick, &
         update_canvas_build,refresh_canvas_build_geometry
     use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command, &
-        canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command
+        canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command,canvas_disconnect_command
     use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive
     use studio_forcad_primitives, only: point_shape,line_shape,rectangle_shape,circle_shape,arc_shape,cylinder_shape,tube_shape
     use studio_canvas_nurbs, only: update_canvas_nurbs,cancel_canvas_nurbs,review_canvas_nurbs_section,apply_canvas_nurbs_edit, &
@@ -1854,6 +1854,12 @@ contains
         call set_status_hint(s%canvas_nurbs_open,'Edit knots, refine the spline, split it, or extract a section')
         call set_status_hint(s%canvas_revolve,'Pick a straight axis and drag an angle before reviewing')
         call action(s%canvas_join,'Join','studioCanvasQuickJoin',canvas_join_command)
+        call action(s%canvas_disconnect,'Disconnect seam','studioCanvasDisconnectSeam',canvas_disconnect_command)
+        call set_status_hint(s%canvas_disconnect,'Remove the connection at this boundary, leaving both shapes in place')
+        call action(s%canvas_join_smooth,'Smooth','studioCanvasSmoothJoin',0)
+        call s%canvas_join_smooth%setCheckable(.true.)
+        call set_status_hint(s%canvas_join_smooth,'Require matching tangents as well as a shared boundary')
+        call s%canvas_join_smooth%clicked%connect(on_canvas_smooth_join,s%callback)
         call set_status_hint(s%canvas_join,'Preview matching seams between existing patches without copying geometry')
         call action(s%canvas_mesh,'Mesh','studioCanvasQuickMesh',canvas_mesh_command)
         call action(s%canvas_mesh_connected,'Mesh joined shape','studioCanvasMeshConnected',canvas_mesh_connected_command)
@@ -2293,6 +2299,17 @@ contains
         end if
         call sync_canvas_actions(s)
     end subroutine on_canvas_review
+
+    subroutine on_canvas_smooth_join(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%canvas_build%command/=canvas_join_command)return
+        s%canvas_build%smooth_join=s%canvas_join_smooth%isChecked()
+        call update_canvas_build(s)
+    end subroutine on_canvas_smooth_join
 
     subroutine on_canvas_live_flip(data)
         class(*),intent(inout),optional :: data

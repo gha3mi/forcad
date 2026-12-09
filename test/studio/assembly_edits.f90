@@ -78,6 +78,7 @@ program assembly_edits
     call check_linked_loft_source()
     call check_canvas_profile_construction()
     call check_canvas_join_existing()
+    call check_canvas_boundary_join()
     call check_canvas_nurbs_operations()
     call check_curve_sketch_preview_parity()
     call check_linked_sections()
@@ -1529,6 +1530,78 @@ contains
         if(workspace%selection%count()/=1)error stop 'Presentation modified the selection'
         if(document_undo_stamp(workspace%document)/=before)error stop 'Presentation modified the model history'
     end subroutine check_presentation_preserves_workspace
+
+    subroutine check_canvas_boundary_join()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_selection, only: selection_patch,pick_face
+        use studio_construction_transaction, only: prepare_canvas_boundary_join,publish_construction_draft, &
+            disconnect_canvas_boundary
+        use studio_construction_draft, only: construction_draft
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project
+        type(construction_draft),allocatable :: draft
+        type(selection_target_t) :: face(2)
+        type(document_undo_result_t) :: undo
+        type(mesh_source_t) :: target
+        type(mesh_publication_t) :: mesh
+        integer :: i,rank,ids(3),group,initial_group,id
+        character(8),parameter :: names(3)=[character(8)::'Block A','Block B','Block C']
+        integer(int64) :: before
+
+        call reset_project_document(project,.false.)
+        do i=1,3
+            call construct_studio_primitive(box_shape,trim(names(i)),[real(i-1,rk),0.0_rk,0.0_rk], &
+                [1.0_rk,1.0_rk,1.0_rk],rank,ids(i),error,catalog=project%patches)
+            call check_error()
+        end do
+        face=[selection_target_t(selection_patch,ids(1),3,item=2,feature=pick_face), &
+            selection_target_t(selection_patch,ids(2),3,item=2,feature=pick_face)]
+        before=document_undo_stamp(project)
+        call prepare_canvas_boundary_join(project,face,.false.,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'The mismatched boundaries should show a diagnosis'
+        if(draft%ready.or.document_undo_stamp(project)/=before)error stop 'The picker must not discover a different touching side'
+
+        face(2)%item=1
+        call prepare_canvas_boundary_join(project,face,.false.,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'The chosen boundaries did not stage'
+        if(.not.draft%ready)error stop 'Matching picked faces must be joinable'
+        call publish_construction_draft(project,draft,group,rank,id,error)
+        call check_error()
+        initial_group=group
+        associate(seams=>project%multipatches%groups(group)%definition%joins)
+            if(size(seams)/=1)error stop 'Only the picked seam may be joined'
+            if(seams(1)%side_a/=2.or.seams(1)%side_b/=1)error stop 'The join must use the exact picked boundaries'
+        end associate
+
+        face(1)%id=ids(2)
+        face(2)%id=ids(3)
+        before=document_undo_stamp(project)
+        call prepare_canvas_boundary_join(project,face,.false.,draft,error)
+        call check_error()
+        call publish_construction_draft(project,draft,group,rank,id,error)
+        call check_error()
+        if(group/=initial_group.or.count_multipatches(project%multipatches)/=1)error stop 'Attach must keep the original assembly'
+        if(size(project%multipatches%groups(group)%definition%members)/=3)error stop 'Attach must keep all original members'
+        if(size(project%multipatches%groups(group)%definition%joins)/=2)error stop 'Attach must keep the first join'
+        call undo_document_edit(project,undo)
+        if(.not.undo%changed.or.document_undo_stamp(project)/=before)error stop 'Attach must take one Undo'
+        if(.not.redo_document_edit(project))error stop 'Attached boundary could not be redone'
+
+        target=read_document_mesh_source(project,0,0,group,0)
+        call generate_document_mesh(project,target,[2,2,2],.true.,1,.false.,mesh,error)
+        call check_error()
+        if(.not.document_mesh_valid(project,1))error stop 'The connected shape must generate a current mesh'
+        before=document_undo_stamp(project)
+        call disconnect_canvas_boundary(project,face(2),group,error)
+        call check_error()
+        if(size(project%multipatches%groups(group)%definition%joins)/=1)error stop 'Disconnect must leave the other seam intact'
+        if(document_mesh_freshness(project,1)/=mesh_interfaces_changed)error stop 'Removing a seam must age the connected mesh'
+        call undo_document_edit(project,undo)
+        if(.not.undo%changed.or.document_undo_stamp(project)/=before.or..not.document_mesh_valid(project,1)) &
+            error stop 'Undo must restore the seam and the current mesh'
+    end subroutine check_canvas_boundary_join
 
     subroutine check_canvas_nurbs_operations()
         use, intrinsic :: iso_fortran_env, only: int64

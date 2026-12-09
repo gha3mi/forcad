@@ -20,7 +20,8 @@ module studio_state
     use studio_mesh, only: studio_mesh_t
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_t
     use studio_construction, only: profile_dimension
-    use studio_construction_transaction, only: canvas_join_max_members,canvas_loft_max_sections
+    use studio_construction_transaction, only: canvas_join_max_members,canvas_loft_max_sections, &
+        canvas_join_side,canvas_existing_seam
     use studio_presentation_text, only: integer_text
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
@@ -110,9 +111,14 @@ module studio_state
         real(dp) :: handles(3,2)=0.0_dp
     end type viewport_curve_sketch_t
 
+    type :: canvas_join_guide
+        real(dp),allocatable :: wire(:,:,:)
+    end type canvas_join_guide
+
     type, public :: canvas_build_intent_t
         integer :: command=0,sweep_angle=180
-        logical :: flip_last=.false.
+        logical :: flip_last=.false.,smooth_join=.false.
+        type(canvas_join_guide) :: join_guide(2)=canvas_join_guide()
         integer(int64) :: document=0,stamp=0
         type(selection_set_t) :: picks
         real(dp),allocatable :: anchors(:,:)
@@ -200,6 +206,7 @@ module studio_state
         type(QLabel) :: canvas_nurbs_readout
         type(QWidget) :: canvas_nurbs_panel
         type(QPushButton) :: canvas_control_edit,canvas_rotate,canvas_scale,canvas_extract_boundary,canvas_build_flip
+        type(QPushButton) :: canvas_join_smooth,canvas_disconnect
         type(QWidget) :: canvas_control_panel
         type(QLineEdit) :: canvas_control_field(4)
         type(QLabel) :: canvas_control_title
@@ -631,7 +638,7 @@ contains
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
         logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
-        integer :: side,n,i,rank,taken,connected
+        integer :: side,n,i,rank,taken,connected,seam_group,seam_index
         logical :: join,guided,revolve,angle_stage
         character(:),allocatable :: hint,review_label
 
@@ -688,9 +695,21 @@ contains
                     if(s%canvas_build%picks%items(2)%feature==pick_vertex)hint='Revolve · Click the second axis point'
                 end if
                 if(s%canvas_build%axis_valid)hint='Revolve · Set angle'
+
             case(canvas_join_command)
                 hint='Join · Click patch '//integer_text(taken+1)
                 if(taken>=canvas_join_max_members)hint='Join · Finish with the selected patches'
+                if(taken>0)then
+                    if(canvas_join_side(s%canvas_build%picks%items(1))>0)then
+                        hint='Join · Pick the matching boundary'
+                        if(taken==2)hint='Join these boundaries'
+                        review_label='Join'
+                        if(s%canvas_only.and.taken==2)then
+                            ready=allocated(s%canvas_build_live)
+                            if(ready)ready=s%canvas_build_live%ready
+                        end if
+                    end if
+                end if
             case default
                 hint='Finish with the selected geometry'
             end select
@@ -716,8 +735,11 @@ contains
         mesh_available=.false.
         n=s%selection%count()
         connected=0
+        seam_group=0
+        seam_index=0
         if(.not.gesture.and.n==1)then
             connected=canvas_connected_group(s,s%selection%items(1))
+            call canvas_existing_seam(s%document,s%selection%items(1),seam_group,seam_index)
             select case(s%selection%items(1)%category)
             case(selection_patch,selection_assembly,selection_mesh)
                 mesh_available=.true.
@@ -749,6 +771,11 @@ contains
                 join=n<=canvas_join_max_members.and.all(s%selection%items%category==selection_patch)
                 join=join.and.all(s%selection%items%feature==0)
                 join=join.and.all(s%selection%items%rank==s%selection%items(1)%rank)
+                if(n==1.and.s%canvas_only)then
+                    if(canvas_join_side(s%selection%items(1))>0)join=seam_index==0.and.seam_group>=0
+                else if(n==2.and.s%canvas_only)then
+                    if(canvas_join_side(s%selection%items(1))>0.and.canvas_join_side(s%selection%items(2))>0)join=.true.
+                end if
                 do i=2,n
                     if(.not.loft)exit
                     loft=profile_dimension(s%selection%items(i))==rank
@@ -780,7 +807,21 @@ contains
         end if
         if(.not.s%canvas_loft%isNull())call s%canvas_loft%setVisible(loft)
         if(.not.s%canvas_sweep%isNull())call s%canvas_sweep%setVisible(sweep)
-        if(.not.s%canvas_join%isNull())call s%canvas_join%setVisible(join)
+        if(.not.s%canvas_join%isNull())then
+            call s%canvas_join%setVisible(join)
+            call s%canvas_join%setText('Join patches')
+            if(join.and.n>0)then
+                if(canvas_join_side(s%selection%items(1))>0)call s%canvas_join%setText('Join boundary')
+            end if
+        end if
+        if(.not.s%canvas_disconnect%isNull())call s%canvas_disconnect%setVisible(s%canvas_only.and.seam_index>0)
+        if(.not.s%canvas_join_smooth%isNull())then
+            call s%canvas_join_smooth%hide()
+            if(guided.and.s%canvas_build%command==canvas_join_command.and.s%canvas_build%picks%count()>0)then
+                call s%canvas_join_smooth%setVisible(canvas_join_side(s%canvas_build%picks%items(1))>0)
+            end if
+            call s%canvas_join_smooth%setChecked(s%canvas_build%smooth_join)
+        end if
         if(.not.s%canvas_nurbs_open%isNull())then
             call s%canvas_nurbs_open%hide()
             if(n==1.and..not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick)then

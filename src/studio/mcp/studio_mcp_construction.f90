@@ -26,7 +26,7 @@ module studio_mcp_construction
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
     use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft, &
         prepare_curve_sketch,curve_sketch_max_sites,prepare_detach_draft,revise_canvas_loft, &
-        prepare_canvas_profiles,prepare_canvas_join,prepare_canvas_revolve,prepare_canvas_section
+        prepare_canvas_profiles,prepare_canvas_join,prepare_canvas_revolve,prepare_canvas_section,prepare_canvas_boundary_join
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created,on_assistant_geometry_changed
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -101,12 +101,14 @@ contains
         if(s%presenting.or.s%curve_sketch%active.or.s%canvas_build%command/=0.or.allocated(s%construction))return
         if(allocated(s%mesh_plan).or.allocated(s%bow).or.allocated(s%deformation%draft).or.s%face_pull%group>0)return
         if(s%transform_mode>0.or.s%box_draw%phase>0)return
-        error='Choose loft, sweep, revolve or join and supply distinct live targets in pick order.'
-        if(.not.only_fields(args,'|operation|targets|angle_degrees|'))return
+        error='Choose loft, sweep, revolve, join or join_boundaries and supply live targets in pick order.'
+        if(.not.only_fields(args,'|operation|targets|angle_degrees|smooth|'))return
         operation=args%stringValue('operation')
         if(.not.construction_targets(s,args,'targets',targets,error))return
         if(size(targets)<2.or.size(targets)>24)return
         if(args%contains('angle_degrees').and.operation/='revolve')return
+        if(args%contains('smooth').and.operation/='join_boundaries')return
+        if(.not.optional_boolean(args,'smooth'))return
         select case(operation)
         case('revolve')
             if(.not.number_arg(args,'angle_degrees',angle))return
@@ -115,6 +117,8 @@ contains
             call prepare_canvas_profiles(s%document,targets,operation=='sweep',.false.,draft,error)
         case('join')
             call prepare_canvas_join(s%document,targets,draft,error)
+        case('join_boundaries')
+            call prepare_canvas_boundary_join(s%document,targets,args%boolValue('smooth',.false.),draft,error)
         case default
             return
         end select

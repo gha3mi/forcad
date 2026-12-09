@@ -649,9 +649,11 @@ module studio_mcp_schema
     character(*), parameter :: tool_preview_canvas_build = &
         '{"name":"preview_canvas_build","description":"Use the canvas Loft, Sweep, Revolve or Join preview with exact picks. '// &
         'Loft takes ordered sections, Sweep the profile then path, Revolve the profile then axis with angle_degrees, '// &
-        'and Join previews matching seams on existing patches. '// &
+        'and Join can find seams on whole patches or take exactly two picked boundaries using join_boundaries. '// &
+        'Set smooth to require matching tangents. '// &
         'Apply only the reviewed preview_revision through build_model.","inputSchema":{"type":"object","properties":{'// &
-        '"operation":{"enum":["loft","sweep","revolve","join"]},"angle_degrees":{"type":"number","minimum":-360,"maximum":360},'// &
+        '"operation":{"enum":["loft","sweep","revolve","join","join_boundaries"]},"smooth":{"type":"boolean"},'// &
+        '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},'// &
         '"targets":{"type":"array","minItems":2,"maxItems":24,"items":'// &
         construction_target//'}},"required":["operation","targets"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'

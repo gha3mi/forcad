@@ -9,12 +9,14 @@ submodule(studio_ui) studio_ui_commands
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
-    use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join,prepare_canvas_boundary
+    use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join,prepare_canvas_boundary, &
+        prepare_canvas_boundary_join,canvas_join_side,disconnect_canvas_boundary
     use studio_canvas_build, only: arm_canvas_build
     use studio_canvas_nurbs, only: arm_canvas_nurbs
     use studio_canvas_primitive, only: arm_canvas_primitive
     use studio_commands, only: canvas_primitive_draw_command,canvas_grab_surface_command
-    use studio_commands, only: canvas_nurbs_command,canvas_extract_boundary_command,canvas_mesh_connected_command
+    use studio_commands, only: canvas_nurbs_command,canvas_extract_boundary_command, &
+        canvas_mesh_connected_command,canvas_disconnect_command
     use studio_commands, only: canvas_export_command,canvas_isolate_command,canvas_check_mesh_command,canvas_revolve_command
     use studio_commands, only: canvas_check_joins_command
     use studio_problem_navigation, only: focus_problem_interface
@@ -800,6 +802,18 @@ contains
             call arm_canvas_primitive(s,text)
             if(len(text)>0)call s%status%showMessage(text,5200)
             return
+        case(canvas_disconnect_command)
+            if(s%selection%count()/=1.or.allocated(s%construction).or.allocated(s%mesh_plan))return
+            focused=primary_workspace_target(s)
+            call disconnect_canvas_boundary(s%document,focused,i,text)
+            if(len(text)>0)then
+                call s%status%showMessage(text,6000,warning=.true.)
+            else
+                call rebuild_project_tree(s)
+                call select_multipatch_group(s,i,reveal=.false.)
+                call s%status%showMessage('Seam disconnected · Both shapes kept · Undo with Ctrl+Z',5500)
+            end if
+            return
         case(canvas_extract_boundary_command)
             if(s%selection%count()/=1.or.allocated(s%construction))return
             focused=primary_workspace_target(s)
@@ -824,7 +838,12 @@ contains
         case(canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,canvas_join_command)
             if(s%selection%count()<2.and.command/=canvas_loft_flip_command)then
                 focused=primary_workspace_target(s)
-                if(command/=canvas_join_command)focused=canvas_profile_target(s,focused)
+                if(command/=canvas_join_command)then
+                    focused=canvas_profile_target(s,focused)
+                else if(canvas_join_side(focused)==0)then
+                    focused%item=0
+                    focused%feature=0
+                end if
                 call arm_canvas_build(s,command,focused,text)
                 if(len(text)>0)call s%status%showMessage(text,5200)
                 return
@@ -833,8 +852,13 @@ contains
                 call s%status%showMessage('Pick at least two sections before reversing the last one.',5000)
                 return
             end if
+
             if(command==canvas_join_command)then
-                call prepare_canvas_join(s%document,s%selection%items,preview,text)
+                if(s%selection%count()==2.and.all([(canvas_join_side(s%selection%items(i))>0,i=1,2)]))then
+                    call prepare_canvas_boundary_join(s%document,s%selection%items,.false.,preview,text)
+                else
+                    call prepare_canvas_join(s%document,s%selection%items,preview,text)
+                end if
             else
                 call prepare_canvas_profiles(s%document,s%selection%items,command==canvas_sweep_command, &
                     command==canvas_loft_flip_command,preview,text)

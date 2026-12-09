@@ -23,7 +23,8 @@ module studio_viewport_scene
     private
 
     public :: projected_patch, project_scene, active_patch_visible, has_controls, has_slice, show_volume_slice
-    public :: pick_scene_patch, pick_live_viewport, begin_live_control_drag, update_live_control_drag, viewport_feature_text
+    public :: pick_scene_patch, pick_scene_boundary, pick_live_viewport, begin_live_control_drag, update_live_control_drag
+    public :: viewport_feature_text
     public :: corner_sample, edge_total, edge_samples, pick_control_point, opaque_patch_depth
     public :: projected_control_patch, project_selected_controls, pick_selected_control, selected_controls_available
     public :: viewport_patch_target, multipatch_control_scope, project_shared_controls, pick_shared_control
@@ -1181,6 +1182,63 @@ contains
         end do
     end subroutine snap_native_closest
 
+    subroutine pick_scene_boundary(s,x,y,rank,source,source_side,member,side)
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: x,y
+        integer,intent(in) :: rank,source,source_side
+        integer,intent(out) :: member,side
+        type(viewport_camera) :: camera
+        type(projected_patch),allocatable :: objects(:)
+        real(dp) :: distance,depth,best_distance,best_score,score,reference
+        integer :: i,candidate
+        logical :: hit,has_reference
+
+        member=0
+        side=0
+        if(rank<1.or.rank>3.or..not.s%geometry_layer_on.or.s%mesh_only)return
+        if(.not.workspace_view_hit(s,x,y))return
+        if(.not.prepare_camera(s,camera))return
+        call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
+        has_reference=.false.
+        if(rank==3)then
+            do i=1,size(objects)
+                if(objects(i)%kind/=rank.or.objects(i)%variant/=source)cycle
+                call nearest_patch_face(objects(i),[x,y],has_reference,distance,reference,candidate,only_side=source_side)
+                exit
+            end do
+        end if
+        best_distance=huge(1.0_dp)
+        best_score=huge(1.0_dp)
+        do i=1,size(objects)
+            associate(object=>objects(i))
+                if(object%kind/=rank.or.object%variant==source)cycle
+                if(.not.pickable_object(s,object))cycle
+                select case(rank)
+                case(1)
+                    call nearest_patch_vertex(object,[x,y],-huge(1.0_dp),candidate,distance,depth)
+                    hit=candidate>0
+                case(2)
+                    call nearest_patch_edge(object,[x,y],-huge(1.0_dp),candidate,distance,depth)
+                    hit=candidate>0
+                case default
+                    if(has_reference)then
+                        call nearest_patch_face(object,[x,y],hit,distance,depth,candidate,reference_depth=reference)
+                    else
+                        call nearest_patch_face(object,[x,y],hit,distance,depth,candidate)
+                    end if
+                end select
+                if(.not.hit.or.candidate<1.or.candidate>2*rank)cycle
+                score=-depth
+                if(has_reference)score=abs(depth-reference)
+                if(distance>best_distance.or.(distance==best_distance.and.score>=best_score))cycle
+                best_distance=distance
+                best_score=score
+                member=object%variant
+                side=candidate
+            end associate
+        end do
+    end subroutine pick_scene_boundary
+
     subroutine collect_viewport_picks(s,x,y,picks,n,truncated)
         type(studio_t),intent(in) :: s
         real(dp),intent(in) :: x,y
@@ -1542,13 +1600,15 @@ contains
             -camera%yaw_sin*xy(1)+camera%yaw_cos*ahead,-camera%pitch_cos*xy(2)+camera%pitch_sin*best]
     end subroutine pick_deformation_surface
 
-    subroutine nearest_patch_face(object,click,hit,distance,depth,face,normalized)
+    subroutine nearest_patch_face(object,click,hit,distance,depth,face,normalized,only_side,reference_depth)
         type(projected_patch), intent(in) :: object
         real(dp), intent(in) :: click(2)
         logical, intent(out) :: hit
         real(dp), intent(out) :: distance,depth
         integer,intent(out) :: face
         real(dp),intent(out),optional :: normalized(3)
+        integer,intent(in),optional :: only_side
+        real(dp),intent(in),optional :: reference_depth
         integer :: side,axes(2),counts(2)
         real(dp) :: padding
 
@@ -1561,6 +1621,9 @@ contains
         end if
         if(object%kind==3)then
             do side=1,6
+                if(present(only_side))then
+                    if(side/=only_side)cycle
+                end if
                 call projected_face_axes(object,side,axes,counts)
                 call test_face(object%boundary(side)%points,side,axes,counts)
             end do
@@ -1568,7 +1631,7 @@ contains
             call projected_face_axes(object,1,axes,counts)
             call test_face(object%points,1,axes,counts)
         end if
-        if(hit.or.present(normalized))return
+        if(hit.or.present(normalized).or.present(only_side).or.present(reference_depth))return
         if(object%kind==3)then
             do side=1,6
                 call test_vertices(object%boundary(side)%points)
@@ -1608,7 +1671,13 @@ contains
                             if(.not.screen_triangle(corners(:,triangles(:,trial)),click,weight))cycle
                         end if
                         d=dot_product(weight,points(3,rows))
-                        if(screen_distance==distance.and.d<depth)cycle
+                        if(screen_distance==distance)then
+                            if(present(reference_depth))then
+                                if(abs(d-reference_depth)>=abs(depth-reference_depth))cycle
+                            else
+                                if(d<depth)cycle
+                            end if
+                        end if
                         distance=screen_distance
                         depth=d; face=side
                         hit=.true.

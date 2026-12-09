@@ -27,7 +27,7 @@ module studio_construction_draft
         character(:),allocatable :: assembly,ticket,summary
         real(rk) :: lower(3),upper(3)
         integer(int64) :: stamp=0
-        integer :: kind=0, extension_group=0
+        integer :: kind=0, extension_group=0, boundary_join_group=0
         type(multipatch_join) :: extension_join
         type(linked_recipe_t) :: link=linked_recipe_t(),extension_link_option=linked_recipe_t()
         type(document_link_repair),allocatable :: repair
