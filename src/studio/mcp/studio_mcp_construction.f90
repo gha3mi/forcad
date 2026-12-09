@@ -13,7 +13,8 @@ module studio_mcp_construction
     use studio_mcp_inspection, only: revision_text,default_scene_page,max_scene_page
     use studio_state, only: callback_workspace, repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
     use studio_scene, only: project_patch_exists
-    use studio_single_patch, only: studio_native_patch, single_patch_count, active_patch_id, publish_native_patches
+    use studio_single_patch, only: studio_native_patch,single_patch_count,active_patch_id,publish_native_patches, &
+        single_patch_revision
     use studio_model_plan, only: model_step, build_model_plan, model_plan_max_steps
     use studio_construction, only: construction_actions, publish_selected_construction,construction_axis,profile_dimension,construction_normal
     use studio_selection, only: selection_target_t, selection_patch,pick_face
@@ -23,9 +24,9 @@ module studio_mcp_construction
     use studio_forcad, only: native_patch_kind,primitive_actions
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
-    use studio_construction_transaction, only: publish_construction_draft
+    use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft
     use studio_mesh, only: studio_mesh_t
-    use studio_ui, only: on_assistant_model_created
+    use studio_ui, only: on_assistant_model_created,on_assistant_geometry_changed
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
     use studio_mcp_inspection, only: describe_selection, patch_identity, assembly_identity, mesh_identity, patch_kind
     use studio_presentation_text, only: integer_text
@@ -33,9 +34,49 @@ module studio_mcp_construction
     private
 
     public :: apply_preview_click,discard_preview_click,display_construction_draft
-    public :: preview_model,build_model, construct_existing, build_curved_volume
+    public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair
 
 contains
+
+    subroutine preview_link_repair(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: item
+        type(selection_target_t) :: target
+        type(selection_target_t),allocatable :: replacements(:)
+        type(construction_draft),allocatable :: draft
+        integer,allocatable :: slots(:)
+        logical :: valid
+
+        error='Use a linked result ID, its inspected revision and exact whole profiles for the missing slots.'
+        if(.not.only_fields(args,'|target|revision|slots|replacements|'))return
+        if(allocated(s%construction))then
+            error='Apply or discard the current construction preview before replacing a source.'
+            return
+        end if
+        if(args%valueType('target')/=QJsonValue_Object)return
+        item=args%objectValue('target')
+        valid=read_target(s,item,target)
+        call item%delete()
+        if(.not.valid.or.target%category/=selection_patch.or.target%feature/=0.or.target%item/=0)return
+        if(.not.integer_array_arg(args,'slots',slots,1,128,huge(1)))return
+        if(args%stringValue('revision')/= &
+            revision_text(single_patch_revision(target%rank,target%id,catalog=s%document%patches)))then
+            error='The linked result changed. Inspect it again before previewing replacement profiles.'
+            return
+        end if
+        if(.not.construction_targets(s,args,'replacements',replacements,error))return
+        if(any(replacements%category/=selection_patch).or.any(replacements%feature/=0).or.any(replacements%item/=0))return
+        call prepare_repair_draft(s%document,target%rank,target%id,slots,replacements,draft,error)
+        if(len(error)>0)return
+        call display_construction_draft(s,draft)
+        call describe_draft(s%construction,0,default_scene_page,result)
+        item=patch_identity(s,target%rank,target%id)
+        call result%insert('target',item)
+        call item%delete()
+    end subroutine preview_link_repair
 
     subroutine build_model(s,args,result,error)
         type(studio_t),intent(inout),target :: s
@@ -280,10 +321,12 @@ contains
         type(QJsonArray) :: list
         type(QJsonObject) :: item
         integer :: group,kind,id,i,before(3)
+        logical :: repair
         error='The construction preview changed. Preview the intended design again before Apply.'
         if(.not.only_fields(args,'|preview_revision|').or..not.allocated(s%construction))return
         if(args%stringValue('preview_revision')/=s%construction%ticket)return
         before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
+        repair=allocated(s%construction%repair)
         call publish_construction_draft(s%document,s%construction,group,kind,id,error)
         if(len(error)>0)return
         if(group>0)then
@@ -292,7 +335,15 @@ contains
             call item%delete()
         end if
         call discard_draft(s)
-        call on_assistant_model_created(s,group,kind,id,0)
+        if(repair)then
+            call on_assistant_geometry_changed(s,kind,id)
+            item=patch_identity(s,kind,id)
+            call result%insert('updated',item)
+            call item%delete()
+            if(.not.s%surface%isNull())call s%status%showMessage('Linked sources replaced · Undo with Ctrl+Z',5000)
+        else
+            call on_assistant_model_created(s,group,kind,id,0)
+        end if
         list=QJsonArray()
         do kind=1,3
             do i=before(kind)+1,single_patch_count(kind,catalog=s%document%patches)
@@ -518,6 +569,7 @@ contains
             if(linked)then
                 draft%link=recipe
                 draft%summary=draft%summary//' · Linked to its source profiles'
+                if(operation==1)draft%summary=draft%summary//' · Extrusion direction and distance stay fixed'
             end if
             call display_construction_draft(s,draft)
             call describe_draft(s%construction,0,default_scene_page,result)

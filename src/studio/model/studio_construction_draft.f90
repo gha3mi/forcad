@@ -7,6 +7,7 @@ module studio_construction_draft
         matched,unjoined,missing,continuity_mismatch,unconstrained
     use studio_presentation_text, only: integer_text
     use studio_link_recipe_types, only: linked_recipe_t
+    use studio_document_link_repair, only: document_link_repair
     implicit none(type,external)
     private
     public :: construction_draft,draft_outline,prepare_draft,prepare_single_draft
@@ -28,6 +29,8 @@ module studio_construction_draft
         integer :: kind=0, extension_group=0
         type(multipatch_join) :: extension_join
         type(linked_recipe_t) :: link=linked_recipe_t()
+        type(document_link_repair),allocatable :: repair
+        integer :: repaired_id=0
         logical :: ready=.false.
     end type
 

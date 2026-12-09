@@ -69,6 +69,7 @@ program assembly_edits
     call check_shared_partition_volume()
     call check_bow_partition_starter()
     call check_linked_construction_sources()
+    call check_linked_extrusion_fixed_direction()
     call check_linked_loft_source()
     call check_mesh_split()
 
@@ -349,22 +350,33 @@ contains
             scene_transform_step,scene_translate
         use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,stage_linked_result,linked_recipe_status, &
             publish_linked_result,linked_current,linked_changed,linked_replaced
-        use studio_edit_history, only: document_undo_stamp
+        use studio_edit_history, only: document_undo_stamp,redo_document_edit
+        use studio_construction_transaction, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
+        use studio_mcp_construction, only: preview_link_repair,discard_preview_click
+        use studio_mcp_inspection, only: revision_text
+        use studio_single_patch, only: single_patch_revision
+        use studio_state, only: studio_t
+        use qt, only: QJsonObject,QJsonArray
         use, intrinsic :: iso_fortran_env, only: int64
-        type(studio_document_t) :: project,loaded
+        type(studio_t),target :: workspace
+        type(studio_document_t) :: loaded
+        type(QJsonObject) :: args,target,replacement,response
+        type(QJsonArray) :: slots,replacements
         type(nurbs_curve) :: curve
         type(studio_native_patch) :: source(1),result
         type(single_patch_controls) :: controls
         type(linked_recipe_t) :: recipe,attached
+        type(document_link_repair) :: repair
         type(affine_transform_t) :: transform
         type(document_undo_result_t) :: reverted
         class(*),allocatable :: native
         integer :: kind,id,rank,upper,other,output
-        integer(int64) :: before,output_lineage
+        integer(int64) :: before,output_lineage,split_stamp
         character(:),allocatable :: linked_path
         logical :: changed
         real(rk),allocatable :: xyz(:)
 
+        associate(project=>workspace%document)
         call reset_project_document(project,.false.)
         call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
             Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
@@ -434,6 +446,62 @@ contains
         if(linked_recipe_status(loaded%patches,attached)/=linked_replaced)error stop 'Reopen quietly rebound the split source'
         call stage_linked_result(project%patches,recipe,'Linked extrusion',result,rank,error)
         if(len(error)==0.or.allocated(result%geometry))error stop 'Ambiguous link rebuilt without asking'
+
+        split_stamp=document_undo_stamp(project)
+        args=QJsonObject()
+        target=QJsonObject()
+        replacement=QJsonObject()
+        response=QJsonObject()
+        slots=QJsonArray()
+        replacements=QJsonArray()
+        call target%insert('kind','surface')
+        call target%insert('id',output)
+        call args%insert('target',target)
+        call replacement%insert('kind','curve')
+        call replacement%insert('id',other)
+        call replacements%append(replacement)
+        call args%insert('replacements',replacements)
+        call slots%appendInts([1])
+        call args%insert('slots',slots)
+        call args%insert('revision','0')
+        call preview_link_repair(workspace,args,response,error)
+        if(len(error)==0.or.allocated(workspace%construction))error stop 'Relink accepted a stale result revision'
+        call args%insert('revision',revision_text(single_patch_revision(2,output,project%patches)))
+        call preview_link_repair(workspace,args,response,error)
+        call check_error()
+        if(.not.allocated(workspace%construction))error stop 'No common canvas preview for link repair'
+        if(.not.response%boolValue('can_apply',.false.))error stop 'A valid source repair could not be applied'
+        if(document_undo_stamp(project)/=split_stamp)error stop 'Relink preview changed project history'
+        call discard_preview_click(workspace)
+        if(allocated(workspace%construction))error stop 'Relink discard did not clear the preview'
+        if(document_undo_stamp(project)/=split_stamp)error stop 'Relink discard changed project history'
+        call args%delete()
+        call target%delete()
+        call replacement%delete()
+        call response%delete()
+        call slots%delete()
+        call replacements%delete()
+        call stage_document_link_repair(project,2,output,[1],[selection_target_t(selection_patch,output,2)],repair,result,error)
+        if(len(error)==0)error stop 'Relink accepted the result itself as a profile'
+        call stage_document_link_repair(project,2,output,[1],[selection_target_t(selection_patch,other,kind)],repair,result,error)
+        call check_error()
+        if(document_undo_stamp(project)/=split_stamp)error stop 'Relink preview changed project history'
+        call apply_document_link_repair(project,repair,error)
+        call check_error()
+        if(single_patch_lineage(project%patches,2,output)/=output_lineage)error stop 'Relink changed output identity'
+        call single_patch_link(project%patches,2,output,attached)
+        if(attached%profiles(1)%target%id/=other)error stop 'Relink did not use explicitly chosen profile'
+        call check_linked_endpoint(project,output,[2.0_rk,0.0_rk,1.0_rk])
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed.or.document_undo_stamp(project)/=split_stamp)error stop 'Relink took more than one Undo'
+        call single_patch_link(project%patches,2,output,attached)
+        if(linked_recipe_status(project%patches,attached)/=linked_replaced)error stop 'Undo lost the stale recipe'
+        changed=redo_document_edit(project,error)
+        call check_error()
+        if(.not.changed)error stop 'Could not redo relink'
+        call check_linked_endpoint(project,output,[2.0_rk,0.0_rk,1.0_rk])
+        call undo_document_edit(project,reverted)
+        if(.not.reverted%changed.or.document_undo_stamp(project)/=split_stamp)error stop 'Redone relink did not undo'
         call undo_document_edit(project,reverted)
         if(.not.reverted%changed.or.linked_recipe_status(project%patches,recipe)/=linked_changed)then
             error stop 'Undo did not restore the linked source lineage'
@@ -472,6 +540,7 @@ contains
         call undo_document_edit(project,reverted)
         if(.not.reverted%changed.or.document_undo_stamp(project)/=before)error stop 'Linked sequence Undo lost its source'
         call check_linked_endpoint(project,output,[1.0_rk,0.0_rk,1.0_rk])
+        end associate
     end subroutine check_linked_construction_sources
 
     subroutine check_linked_endpoint(project,output,expected)
@@ -694,6 +763,54 @@ contains
         if(len(error)==0.or.document_undo_stamp(project)/=before)error stop 'Bad element quality replaced the old mesh'
         if(any(project%meshes(id)%parts(1)%points/=original%parts(1)%points))error stop 'Failed update changed the old nodes'
     end subroutine check_fixed_grid_update
+
+    subroutine check_linked_extrusion_fixed_direction()
+        use forcad, only: nurbs_curve,nurbs_surface,nurbs_volume,extrude
+        use studio_forcad, only: extrude_operation
+        use studio_selection, only: selection_patch
+        use studio_single_patch, only: single_patch_controls,studio_native_patch,publish_native_patches, &
+            read_single_patch_controls,commit_single_patch_controls,copy_single_patch_geometry
+        use studio_linked_construction, only: linked_recipe_t,capture_linked_recipe,publish_linked_result
+        type(studio_document_t) :: project
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: surface
+        type(studio_native_patch) :: source(1)
+        type(single_patch_controls) :: controls
+        type(linked_recipe_t) :: recipe
+        class(*),allocatable :: native
+        real(rk),allocatable :: bottom(:),top(:)
+        integer :: kind,id,rank,output
+        logical :: changed
+
+        call reset_project_document(project,.false.)
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
+        surface=extrude(curve,[0.0_rk,1.0_rk,0.0_rk])
+        allocate(source(1)%geometry,source=surface)
+        call publish_native_patches(source,['XY profile'],kind,id,error,catalog=project%patches)
+        call check_error()
+        call capture_linked_recipe(project%patches,extrude_operation,[selection_target_t(selection_patch,id,kind)], &
+            recipe,error,vector=[0.0_rk,0.0_rk,2.0_rk])
+        call check_error()
+        call publish_linked_result(project%patches,recipe,'Linked block',rank,output,error)
+        call check_error()
+        call read_single_patch_controls(kind,controls,id,project%patches)
+        controls%points(3,:)=0.5_rk*controls%points(2,:)
+        controls%points(2,:)=0.5_rk*sqrt(3.0_rk)*controls%points(2,:)
+        call commit_single_patch_controls(kind,controls,changed,error,patch_id=id,catalog=project%patches)
+        call check_error()
+        if(.not.changed.or.rank/=3)error stop 'Could not rotate linked extrusion source'
+        call copy_single_patch_geometry(rank,output,native,catalog=project%patches)
+        select type(volume=>native)
+        type is(nurbs_volume)
+            bottom=volume%cmp_Xg([0.5_rk,0.5_rk,0.0_rk])
+            top=volume%cmp_Xg([0.5_rk,0.5_rk,1.0_rk])
+            if(abs(bottom(3)-0.25_rk)>1.0e-8_rk)error stop 'Linked block did not follow its rotated source'
+            if(any(abs(top-bottom-[0.0_rk,0.0_rk,2.0_rk])>1.0e-8_rk))error stop 'Linked extrusion vector changed'
+        class default
+            error stop 'Missing linked block after rotating its source'
+        end select
+    end subroutine check_linked_extrusion_fixed_direction
 
     subroutine check_linked_loft_source()
         use forcad, only: nurbs_curve,nurbs_surface

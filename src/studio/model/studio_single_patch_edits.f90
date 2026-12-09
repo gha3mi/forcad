@@ -1,5 +1,6 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use studio_selection, only: selection_patch
     use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
         edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch, &
         stage_studio_construction,extrude_operation,loft_operation
@@ -634,11 +635,76 @@ contains
         end subroutine publish
     end function publish_edit
 
+    module procedure commit_link_replacement
+        type(patch_entry) :: previous,output
+        type(patch_entry),allocatable :: staged(:)
+        type(patch_edit) :: stored
+        integer,allocatable :: targets(:,:)
+        integer :: i,rank,variant
+        logical :: all_rebuilt,sources_changed
+
+        error='The linked result changed. Review the replacement again.'
+        if(.not.read_catalog_patch(kind,id,previous,catalog))return
+        if(previous%lineage/=lineage.or.previous%revision/=revision)return
+        if(.not.allocated(previous%link%profiles).or..not.allocated(recipe%profiles))return
+        if(size(previous%link%profiles)/=size(recipe%profiles).or.size(recipe%profiles)==0)return
+        if(previous%link%operation/=recipe%operation.or.previous%link%degree/=recipe%degree)return
+        if(any(previous%link%vector/=recipe%vector))return
+        error='Use a current, distinct whole profile for each replacement.'
+        sources_changed=.false.
+        do i=1,size(recipe%profiles)
+            associate(ref=>recipe%profiles(i),old=>previous%link%profiles(i))
+                if(ref%target%category/=selection_patch.or.ref%target%rank/=kind-1)return
+                if(ref%target%item/=0.or.ref%target%feature/=0.or.ref%target%part/=0.or.ref%lineage<=0)return
+                if(any(recipe%profiles(:i-1)%target%id==ref%target%id))return
+                if(single_patch_lineage(catalog,kind-1,ref%target%id)/=ref%lineage)return
+                if(single_patch_revision(kind-1,ref%target%id,catalog)/=ref%revision)return
+                sources_changed=sources_changed.or.ref%lineage/=old%lineage.or.ref%target%id/=old%target%id
+            end associate
+        end do
+        error='Choose a different source profile.'
+        if(.not.sources_changed)return
+        if(size(protected,1)/=2)then
+            error='Could not check the assembly membership of edited patches.'
+            return
+        end if
+
+        error='The reviewed geometry is unavailable. Preview the replacement again.'
+        if(.not.allocated(candidate%geometry))return
+        if(native_patch_kind(candidate%geometry)/=kind)return
+        if(allocated(previous%geometry))deallocate(previous%geometry)
+        output=previous
+        allocate(output%geometry,source=candidate%geometry)
+        output%link=recipe
+        if(.not.refresh_patch_metadata(output))return
+        if(.not.can_sample_patch(output))return
+        call advance_patch_revision(output)
+        staged=[output]
+        call stage_linked_dependents(catalog,staged,all_rebuilt)
+        error='A downstream linked result cannot rebuild with this replacement. Repair its sources first.'
+        if(.not.all_rebuilt)return
+        allocate(targets(2,size(staged)))
+        error='The replacement affects an assembly member. Repair its joins in an assembly-aware transaction.'
+        do i=1,size(staged)
+            targets(:,i)=[staged(i)%dimension,staged(i)%patch_id]
+            if(any(protected(1,:)==targets(1,i).and.protected(2,:)==targets(2,i)))return
+        end do
+        call prepare_patch_set_undo(patch_edit(kind=kind,axis=0,operation='replace linked source'),catalog,targets,stored,error)
+        if(len(error)>0)return
+        call append_patch_undo(catalog,stored)
+        do i=1,size(staged)
+            rank=targets(1,i)
+            variant=targets(2,i)
+            call move_patch_entry(staged(i),catalog%catalogs(rank)%entries(variant))
+        end do
+    end procedure commit_link_replacement
+
     module procedure stage_linked_dependents
         type(patch_entry) :: output
         integer :: rank,id,rank_id
         logical :: ready
 
+        if(present(all_rebuilt))all_rebuilt=.true.
         ! An extrusion or loft always raises rank by one. A rank-ordered pass
         ! sees changed profiles from the same transaction before building their children.
         do rank=2,3
@@ -649,7 +715,10 @@ contains
                     if(.not.any([(depends(entry,staged(rank_id)),rank_id=1,size(staged))]))cycle
                     call rebuild_link(owner,entry,staged,output,ready)
                 end associate
-                if(.not.ready)cycle
+                if(.not.ready)then
+                    if(present(all_rebuilt))all_rebuilt=.false.
+                    cycle
+                end if
                 if(any(staged%dimension==rank.and.staged%patch_id==id))cycle
                 call advance_patch_revision(output)
                 staged=[staged,output]

@@ -12,7 +12,8 @@ module studio_mcp_inspection
     use studio_scene, only: project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
-        read_patch_inspection, patch_projection, project_single_patch
+        read_patch_inspection,patch_projection,project_single_patch,single_patch_link,single_patch_lineage
+    use studio_link_recipe_types, only: linked_recipe_t
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_source_group
     use studio_units, only: unit_symbol
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
@@ -592,6 +593,7 @@ contains
         item=patch_identity(s,kind,id)
         call result%insert('patch',item)
         call item%delete()
+        call describe_linked_sources(s,kind,id,result)
         call result%insert('unit',unit_name(s%document%model_unit))
         degree=QJsonArray()
         call degree%appendInts(data%degree(:kind))
@@ -645,6 +647,45 @@ contains
         call points%delete()
         error=''
     end subroutine inspect_patch
+
+    subroutine describe_linked_sources(s,kind,id,result)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: kind,id
+        type(QJsonObject),intent(inout) :: result
+        type(linked_recipe_t) :: recipe
+        type(QJsonArray) :: sources
+        type(QJsonObject) :: row
+        integer(int64) :: lineage
+        integer :: i,rank,source_id
+        character(:),allocatable :: status
+
+        call single_patch_link(s%document%patches,kind,id,recipe)
+        if(.not.allocated(recipe%profiles))return
+        sources=QJsonArray()
+        do i=1,size(recipe%profiles)
+            rank=recipe%profiles(i)%target%rank
+            if(rank<1.or.rank>size(rank_names))cycle
+            source_id=recipe%profiles(i)%target%id
+            lineage=single_patch_lineage(s%document%patches,rank,source_id)
+            row=QJsonObject()
+            call row%insert('slot',i)
+            call row%insert('kind',trim(rank_names(rank)))
+            status='missing'
+            if(lineage==recipe%profiles(i)%lineage.and.lineage>0_int64)then
+                status='current'
+                if(single_patch_revision(rank,source_id,s%document%patches)/=recipe%profiles(i)%revision)status='changed'
+                call row%insert('id',source_id)
+                call row%insert('name',single_patch_name(rank,source_id,s%document%patches))
+            else if(lineage>0_int64)then
+                status='replaced'
+            end if
+            call row%insert('status',status)
+            call sources%append(row)
+            call row%delete()
+        end do
+        call result%insert('linked_sources',sources)
+        call sources%delete()
+    end subroutine describe_linked_sources
 
     subroutine query_closest_point(s,args,result,error)
         type(studio_t),intent(inout) :: s

@@ -988,6 +988,9 @@ contains
                     if(linked)then
                         editor%draft%link=recipe
                         editor%draft%summary=editor%draft%summary//' · Linked to its source profiles'
+                        if(editor%operation==extrude_operation)then
+                            editor%draft%summary=editor%draft%summary//' · Extrusion direction and distance stay fixed'
+                        end if
                     end if
                     call editor%dialog%accept()
                     return

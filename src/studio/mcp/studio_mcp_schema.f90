@@ -564,6 +564,7 @@ module studio_mcp_schema
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview extrude, revolve, sweep or loft with preview:true, then apply its revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
         'With linked:true and preview:true, a whole-profile extrusion or unmatched loft follows edits to its source profiles. '// &
+        'A linked extrusion keeps its original world-space direction and distance, even when chosen from a normal or axis. '// &
         'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
         'for a moving frame. Loft accepts optional degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces as profiles or targets ordered U min/max, V min/max, then W min/max. Fillet/chamfer takes a polyline profile ID, corner index and size (radius/setback). One Undo removes the edit.",'// &
         '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"linked":{"type":"boolean"},'// &
@@ -576,6 +577,22 @@ module studio_mcp_schema
         '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//loft_axes_schema//'},'// &
         '"required":["op","name"],"allOf":'//existing_construction_rules//',"dependentRequired":{"kind":["profiles"],"profiles":["kind"]},"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+
+    character(*), parameter :: repair_object = &
+        '{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],'// &
+        '"additionalProperties":false}'
+    character(*), parameter :: tool_preview_link_repair = &
+        '{"name":"preview_link_repair","description":"Preview explicit replacement of missing linked source profiles. '// &
+        'Use inspect_patch for the result revision and missing slots. Provide one whole replacement per slot, in matching '// &
+        'order. Review the rebuilt shape before applying its preview_revision with build_model.",'// &
+        '"inputSchema":{"type":"object","properties":{"target":'//repair_object//','// &
+        '"revision":{"type":"string","pattern":"^[0-9]+$","maxLength":20},'// &
+        '"slots":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,'// &
+        '"items":{"type":"integer","minimum":1,"maximum":2147483647}},'// &
+        '"replacements":{"type":"array","minItems":1,"maxItems":128,"items":'//repair_object//'}},'// &
+        '"required":["target","revision","slots","replacements"],"additionalProperties":false},'// &
+        '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: deletion_target_properties = &
         '"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
@@ -759,6 +776,7 @@ contains
         call add_tool(tool_pattern_selection)
         call add_tool(tool_transform_selection)
         call add_tool(tool_construct)
+        call add_tool(tool_preview_link_repair)
         call add_tool(tool_delete)
         call add_tool(tool_set_material)
         call add_tool(tool_set_visibility)

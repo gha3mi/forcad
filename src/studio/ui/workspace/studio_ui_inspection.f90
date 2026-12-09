@@ -2,6 +2,7 @@ submodule(studio_ui) studio_ui_inspection
     use qt, only: QHeaderView, Qt_NoButton
     use studio_viewport_scene, only: selected_controls_available
     use studio_selection_status, only: probe_status_text,knot_status_text
+    use studio_link_repair_dialog, only: can_replace_link_source
     implicit none(type, external)
 contains
     function fixed(value,places) result(text)
@@ -134,6 +135,10 @@ contains
         call refresh_live_data(s)
         call refresh_inline_interval(s)
         call refresh_inspector_context(s,parameter_summary)
+        call s%inspector%replace_link_source%hide()
+        if(s%selection%count()<=1.and.s%selected_multipatch==0.and.s%selected_mesh==0)then
+            if(can_replace_link_source(s%document,primary_workspace_target(s)))call s%inspector%replace_link_source%show()
+        end if
         call refresh_multipatch_card(s)
         call refresh_shared_controls(s)
         call update_control_inspector(s)

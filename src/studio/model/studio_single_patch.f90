@@ -23,7 +23,7 @@ module studio_single_patch
     public :: studio_patch_replay, redo_single_patch, release_patch_replay, clear_patch_history, get_patch_undo_targets
     public :: usable_undo_stamp, discard_undo_through
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
-    public :: single_patch_lineage, single_patch_link, stage_catalog_link
+    public :: single_patch_lineage, single_patch_link, stage_catalog_link,commit_link_replacement
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
     public :: read_patch_inspection, project_single_patch
@@ -673,10 +673,21 @@ module studio_single_patch
             type(patch_entry), intent(in), optional :: previous
         end subroutine record_undo
 
-        module subroutine stage_linked_dependents(owner,staged)
+        module subroutine commit_link_replacement(catalog,kind,id,lineage,revision,recipe,candidate,protected,error)
+            implicit none(type,external)
+            type(studio_patch_catalog),intent(inout) :: catalog
+            integer,intent(in) :: kind,id,protected(:,:)
+            integer(int64),intent(in) :: lineage,revision
+            type(linked_recipe_t),intent(in) :: recipe
+            type(studio_native_patch),intent(in) :: candidate
+            character(:),allocatable,intent(out) :: error
+        end subroutine commit_link_replacement
+
+        module subroutine stage_linked_dependents(owner,staged,all_rebuilt)
             implicit none(type, external)
             type(studio_patch_catalog), intent(in) :: owner
             type(patch_entry), allocatable, intent(inout) :: staged(:)
+            logical,intent(out),optional :: all_rebuilt
         end subroutine stage_linked_dependents
 
         module subroutine prepare_patch_set_undo(edit,catalog,targets,stored,error)
