@@ -51,7 +51,7 @@ contains
     end subroutine prepare_canvas_revolve
 
     subroutine prepare_canvas_section(document,target,axis,fraction,linked,draft,error)
-        type(studio_document_t),intent(in) :: document
+        type(studio_document_t),intent(inout) :: document
         type(selection_target_t),intent(in) :: target
         integer,intent(in) :: axis
         real(rk),intent(in) :: fraction
