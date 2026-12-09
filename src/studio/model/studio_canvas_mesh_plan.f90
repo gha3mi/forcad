@@ -14,10 +14,16 @@ module studio_canvas_mesh_plan
     public :: canvas_mesh_plan_t,begin_canvas_mesh_plan,adjust_canvas_mesh_plan,review_canvas_mesh_plan,canvas_mesh_plan_current
     public :: lock_canvas_mesh_interfaces
     integer,parameter,public :: canvas_mesh_min_step=-6,canvas_mesh_max_step=6
+    type :: mesh_step_result
+        integer,allocatable :: cells(:,:)
+        integer(int64) :: total=0_int64
+    end type mesh_step_result
+
     type :: canvas_mesh_plan_t
         type(mesh_source_t) :: source
         integer(int64),allocatable :: revisions(:)
         integer,allocatable :: cells(:,:)
+        type(mesh_step_result) :: estimates(canvas_mesh_min_step:canvas_mesh_max_step,0:1)
         integer(int64) :: document=0_int64,stamp=0_int64,total=0_int64
         real(c_double) :: base=1.0_c_double,target=1.0_c_double
         integer :: step=0
@@ -57,22 +63,38 @@ contains
         integer :: step
         step=max(canvas_mesh_min_step,min(canvas_mesh_max_step,requested_step))
         if(step==plan%step)return
+        call store_mesh_estimate(plan)
         plan%step=step
         plan%target=plan%base*(sqrt(2.0_c_double)**step)
-        call invalidate_estimate(plan)
+        call restore_mesh_estimate(plan)
     end subroutine adjust_canvas_mesh_plan
 
-    subroutine invalidate_estimate(plan)
+    subroutine store_mesh_estimate(plan)
         type(canvas_mesh_plan_t),intent(inout) :: plan
+        integer :: lock_index
+
+        if(.not.allocated(plan%cells))return
+        lock_index=merge(1,0,plan%locked)
+        call move_alloc(plan%cells,plan%estimates(plan%step,lock_index)%cells)
+        plan%estimates(plan%step,lock_index)%total=plan%total
+    end subroutine store_mesh_estimate
+
+    subroutine restore_mesh_estimate(plan)
+        type(canvas_mesh_plan_t),intent(inout) :: plan
+        integer :: lock_index
+
+        lock_index=merge(1,0,plan%locked)
+        call move_alloc(plan%estimates(plan%step,lock_index)%cells,plan%cells)
         plan%total=0_int64
-        if(allocated(plan%cells))deallocate(plan%cells)
-    end subroutine invalidate_estimate
+        if(allocated(plan%cells))plan%total=plan%estimates(plan%step,lock_index)%total
+    end subroutine restore_mesh_estimate
 
     subroutine lock_canvas_mesh_interfaces(plan)
         type(canvas_mesh_plan_t),intent(inout) :: plan
         if(.not.plan%can_lock)return
+        call store_mesh_estimate(plan)
         plan%locked=.not.plan%locked
-        call invalidate_estimate(plan)
+        call restore_mesh_estimate(plan)
     end subroutine lock_canvas_mesh_interfaces
 
     logical function canvas_mesh_plan_current(document,plan) result(current)

@@ -29,7 +29,7 @@ module studio_canvas_input
         start_box_draw, move_box_draw, finish_box_footprint,choose_box_dimension,edit_box_dimension
     use studio_viewport_bow, only: cancel_bow,begin_bow_drag,move_bow_drag,finish_bow_drag,nudge_bow
     use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,press_canvas_mesh,move_canvas_mesh, &
-        finish_canvas_mesh,nudge_canvas_mesh,toggle_canvas_mesh_lock
+        finish_canvas_mesh,nudge_canvas_mesh,toggle_canvas_mesh_lock,canvas_mesh_feedback
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
@@ -45,7 +45,7 @@ module studio_canvas_input
     public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit, register_face_pull_handler, register_box_draw_handler
     public :: control_move_handler, control_selection_handler, selection_handler, transform_handler, viewport_context_handler
     public :: region_selection_handler, change_shared_selection, picking_shared_controls, register_bow_handler
-    public :: register_canvas_mesh_handler
+    public :: register_canvas_mesh_handler,register_live_grab_handler
 
     integer, parameter :: volume_orbit=-1, domain_pan=-2, domain_interior=4
     real(dp), parameter :: min_domain_zoom=0.65_dp, max_domain_zoom=24.0_dp, domain_zoom_step=1.16_dp
@@ -114,7 +114,7 @@ module studio_canvas_input
     procedure(face_pull_handler), pointer :: stage_face_pull=>null()
     procedure(box_draw_handler), pointer :: stage_box_draw=>null(), apply_bow_handler=>null()
     procedure(box_draw_handler), pointer :: confirm_mesh_plan=>null(),stage_curve_sketch=>null()
-    procedure(box_draw_handler), pointer :: stage_canvas_build=>null(),stage_canvas_primitive=>null()
+    procedure(box_draw_handler), pointer :: stage_canvas_build=>null(),stage_canvas_primitive=>null(),commit_live_grab=>null()
     public :: register_canvas_primitive_handler
     public :: register_curve_sketch_handler,register_canvas_build_handler
     procedure(control_move_handler), pointer :: commit_control_move=>null()
@@ -158,6 +158,11 @@ contains
         procedure(box_draw_handler) :: handler
         apply_bow_handler=>handler
     end subroutine register_bow_handler
+
+    subroutine register_live_grab_handler(handler)
+        procedure(box_draw_handler) :: handler
+        commit_live_grab=>handler
+    end subroutine register_live_grab_handler
 
     subroutine register_canvas_mesh_handler(handler)
         procedure(box_draw_handler) :: handler
@@ -517,7 +522,7 @@ contains
         type(studio_t), pointer :: s
         integer :: point,kind,variant,element,number,mesh,part,cell,face,mode
         real(dp) :: position(3),linear(3,3),pivot(3),origin(3)
-        logical :: changed,camera_drag,cycle_pick
+        logical :: changed,camera_drag,cycle_pick,accepted_grab
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -541,7 +546,8 @@ contains
         end if
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             if(s%deformation%drag)call drag_lattice(s,event)
-            call finish_lattice_drag(s)
+            call finish_lattice_drag(s,accepted_grab)
+            if(accepted_grab.and.s%deformation%commit_on_release.and.associated(commit_live_grab))call commit_live_grab(s)
             return
         end if
         if(.not.s%dragging.or.event%button()/=s%canvas_gesture%pointer_button)return
@@ -551,6 +557,7 @@ contains
         s%canvas_gesture%pointer_button=Qt_NoButton
         s%canvas_gesture%middle_orbit=.false.
         s%dragging=.false.
+        if(allocated(s%mesh_plan))call canvas_mesh_feedback(s)
         call s%status%setActivity('')
         if(s%canvas_gesture%area_count>0)then
             if(finish_area_drag(s,event))return

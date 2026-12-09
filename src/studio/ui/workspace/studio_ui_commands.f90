@@ -469,10 +469,17 @@ contains
         case(canvas_grab_surface_command)
             focused=primary_workspace_target(s)
             if(focused%category/=selection_patch.or.focused%rank<2.or.s%selection%count()/=1)return
+            s%deformation%commit_on_release=s%canvas_only
             call run_deformation_editor(s)
             if(allocated(s%deformation%draft))then
                 call s%deformation%grab_mode%setCurrentIndex(1)
-                call s%status%showMessage('Drag on the surface to reshape it. Review before applying.',6500)
+                if(s%deformation%commit_on_release)then
+                    call s%status%showMessage('Drag to reshape the surface. Release to keep it · Esc cancels.',6500)
+                else
+                    call s%status%showMessage('Drag on the surface to reshape it. Review before applying.',6500)
+                end if
+            else
+                s%deformation%commit_on_release=.false.
             end if
             call sync_canvas_actions(s)
             return
@@ -800,7 +807,7 @@ contains
             if(len(text)>0)then
                 call s%status%showMessage(text,5200,warning=.true.)
             else
-                call display_construction_draft(s,preview)
+                call finish_canvas_construction(s,preview)
             end if
             return
         case(canvas_nurbs_command)
@@ -833,7 +840,7 @@ contains
                     command==canvas_loft_flip_command,preview,text)
             end if
             if(allocated(preview))then
-                call display_construction_draft(s,preview)
+                call finish_canvas_construction(s,preview)
             else
                 call s%status%showMessage(text,6000,warning=.true.)
             end if

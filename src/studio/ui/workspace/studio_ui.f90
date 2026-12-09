@@ -920,6 +920,11 @@ module studio_ui
         module subroutine apply_exact_canvas_control(s)
             type(studio_t),intent(inout),target :: s
         end subroutine apply_exact_canvas_control
+        module subroutine finish_canvas_construction(s,draft)
+            use studio_construction_draft, only: construction_draft
+            type(studio_t),intent(inout),target :: s
+            type(construction_draft),allocatable,intent(inout) :: draft
+        end subroutine finish_canvas_construction
 
         module subroutine on_control_open(s)
             implicit none(type, external)

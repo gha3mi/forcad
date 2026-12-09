@@ -1,8 +1,8 @@
 module studio_viewport_mesh_sizing
     use qt, only: QColor,QPainter,QPen
-    use studio_state, only: studio_t,dp,scene_patch_drawn,sync_canvas_actions
+    use studio_state, only: studio_t,dp,scene_patch_drawn,sync_canvas_actions,callback_workspace
     use studio_canvas_mesh_plan, only: begin_canvas_mesh_plan,adjust_canvas_mesh_plan,canvas_mesh_plan_current, &
-        canvas_mesh_min_step,canvas_mesh_max_step,lock_canvas_mesh_interfaces
+        canvas_mesh_min_step,canvas_mesh_max_step,lock_canvas_mesh_interfaces,review_canvas_mesh_plan
     use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source
     use studio_viewport_camera, only: workspace_view_bounds,workspace_view_hit,viewport_camera,prepare_camera,project_vertex
     use studio_viewport_primitives, only: draw_dot
@@ -12,7 +12,9 @@ module studio_viewport_mesh_sizing
     private
     public :: arm_canvas_mesh,cancel_canvas_mesh,press_canvas_mesh,move_canvas_mesh,finish_canvas_mesh,nudge_canvas_mesh
     public :: paint_canvas_mesh,canvas_mesh_feedback,toggle_canvas_mesh_lock,mesh_ruler_geometry
+    public :: schedule_canvas_mesh_estimate,refresh_live_mesh_estimate
     real(dp),parameter :: panel_width=248.0_dp,panel_height=110.0_dp
+    integer,parameter :: mesh_estimate_pause_ms=130
 contains
 
     subroutine arm_canvas_mesh(s,kind,patch_id,assembly_id,mesh_id,error)
@@ -58,13 +60,16 @@ contains
             return
         end if
         call s%surface%setFocus()
-        call canvas_mesh_feedback(s)
+        call schedule_canvas_mesh_estimate(s)
     end subroutine arm_canvas_mesh
 
     subroutine cancel_canvas_mesh(s)
         type(studio_t),intent(inout) :: s
         if(allocated(s%mesh_plan))deallocate(s%mesh_plan)
         s%mesh_ruler_anchored=.false.
+        s%mesh_ruler_visible=.false.
+        if(allocated(s%mesh_estimate_error))deallocate(s%mesh_estimate_error)
+        if(.not.s%mesh_estimate_timer%isNull())call s%mesh_estimate_timer%stop()
         call sync_canvas_actions(s)
         call s%status%setActivity('')
         call s%surface%update()
@@ -116,16 +121,59 @@ contains
         if(len_trim(unit)>0)label=label//' '//trim(unit)
     end function size_caption
 
+    subroutine schedule_canvas_mesh_estimate(s)
+        type(studio_t),intent(inout) :: s
+
+        if(.not.allocated(s%mesh_plan))return
+        if(allocated(s%mesh_estimate_error))deallocate(s%mesh_estimate_error)
+        if(.not.s%mesh_estimate_timer%isNull())then
+            if(allocated(s%mesh_plan%cells))then
+                call s%mesh_estimate_timer%stop()
+            else
+                call s%mesh_estimate_timer%start(mesh_estimate_pause_ms)
+            end if
+        end if
+        call canvas_mesh_feedback(s)
+    end subroutine schedule_canvas_mesh_estimate
+
+    subroutine refresh_live_mesh_estimate(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.allocated(s%mesh_plan))return
+        if(.not.canvas_mesh_plan_current(s%document,s%mesh_plan))then
+            call cancel_canvas_mesh(s)
+            return
+        end if
+        if(allocated(s%mesh_plan%cells))return
+        if(s%dragging.or.s%updating)then
+            if(.not.s%mesh_estimate_timer%isNull())call s%mesh_estimate_timer%start(mesh_estimate_pause_ms)
+            return
+        end if
+        call review_canvas_mesh_plan(s%document,s%mesh_plan,error)
+        if(len(error)>0)s%mesh_estimate_error=error
+        call canvas_mesh_feedback(s)
+    end subroutine refresh_live_mesh_estimate
+
     subroutine canvas_mesh_feedback(s)
         type(studio_t),intent(inout) :: s
         character(24) :: total
         character(:),allocatable :: feedback
+        real(dp) :: origin(2),anchor(2)
+        logical :: fits,linked
+
         if(.not.allocated(s%mesh_plan))return
+        call mesh_ruler_geometry(s,origin,anchor,fits,linked)
+        s%mesh_ruler_visible=fits
         if(allocated(s%mesh_plan%cells))then
             write(total,'(i0)')s%mesh_plan%total
             feedback=trim(total)//' estimated cells · Generate when ready'
         else
-            feedback=size_caption(s)//' · Finer or coarser; estimate before generating'
+            feedback=size_caption(s)//' · Counting cells…'
+            if(allocated(s%mesh_estimate_error))feedback=s%mesh_estimate_error
         end if
         if(s%mesh_plan%can_lock)then
             if(s%mesh_plan%locked)then
@@ -153,9 +201,19 @@ contains
         call mesh_ruler_geometry(s,origin,anchor,ready,linked)
         if(.not.ready)return
         at=[x,y]-origin
+        if(at(2)>=1.0_dp.and.at(2)<=24.0_dp.and.at(1)>=panel_width-29.0_dp.and.at(1)<=panel_width-1.0_dp)then
+            call cancel_canvas_mesh(s)
+            return
+        end if
+        if(at(2)>=22.0_dp.and.at(2)<=42.0_dp.and.at(1)>=panel_width-63.0_dp.and.at(1)<=panel_width-8.0_dp)then
+            if(s%mesh_plan%can_lock)then
+                call toggle_canvas_mesh_lock(s)
+                return
+            end if
+        end if
         if(at(1)<16.0_dp.or.at(1)>panel_width-16.0_dp)return
         if(at(2)>=76.0_dp.and.at(2)<=104.0_dp)then
-            confirm=.true.
+            confirm=allocated(s%mesh_plan%cells)
         else if(at(2)>=46.0_dp.and.at(2)<=74.0_dp)then
             s%mesh_plan%dragging=.true.
             s%mesh_ruler_drag_x=origin(1)
@@ -176,7 +234,7 @@ contains
         step=canvas_mesh_min_step+nint(fraction*real(canvas_mesh_max_step-canvas_mesh_min_step,dp))
         if(step==s%mesh_plan%step)return
         call adjust_canvas_mesh_plan(s%mesh_plan,step)
-        call canvas_mesh_feedback(s)
+        call schedule_canvas_mesh_estimate(s)
     end subroutine move_canvas_mesh
 
     subroutine finish_canvas_mesh(s,x)
@@ -191,14 +249,15 @@ contains
         integer,intent(in) :: direction
         if(.not.allocated(s%mesh_plan))return
         call adjust_canvas_mesh_plan(s%mesh_plan,s%mesh_plan%step+direction)
-        call canvas_mesh_feedback(s)
+        call schedule_canvas_mesh_estimate(s)
     end subroutine nudge_canvas_mesh
 
     subroutine toggle_canvas_mesh_lock(s)
         type(studio_t),intent(inout) :: s
         if(.not.allocated(s%mesh_plan))return
+        if(.not.s%mesh_plan%can_lock)return
         call lock_canvas_mesh_interfaces(s%mesh_plan)
-        call canvas_mesh_feedback(s)
+        call schedule_canvas_mesh_estimate(s)
     end subroutine toggle_canvas_mesh_lock
 
     subroutine paint_canvas_mesh(painter,s)
@@ -232,6 +291,12 @@ contains
             caption='Size joined mesh · '//integer_text(size(s%mesh_plan%source%members))//' patches'
         if(s%mesh_plan%locked)caption='Size joined mesh · Seams locked'
         call painter%drawText(x+12.0_dp,y+18.0_dp,caption)
+        call painter%drawText(x+panel_width-23.0_dp,y+18.0_dp,'×')
+        if(s%mesh_plan%can_lock)then
+            caption='Lock'
+            if(s%mesh_plan%locked)caption='Unlock'
+            call painter%drawText(x+panel_width-57.0_dp,y+36.0_dp,caption)
+        end if
         call painter%setPen(QPen(QColor('#c1d9e3')))
         call painter%drawText(x+12.0_dp,y+36.0_dp,size_caption(s))
         call painter%drawText(x+20.0_dp,y+53.0_dp,'Finer')
@@ -245,7 +310,8 @@ contains
         call draw_dot(painter,[mark,y+64.0_dp],7.0_dp)
         call painter%setBrush(QColor('#24505b'))
         call painter%drawRoundedRect(x+16.0_dp,y+76.0_dp,panel_width-32.0_dp,28.0_dp,5.0_dp,5.0_dp)
-        caption='Estimate cells'
+        caption='Counting cells…'
+        if(allocated(s%mesh_estimate_error))caption='Change size to retry'
         if(allocated(s%mesh_plan%cells))then
             write(total,'(i0)')s%mesh_plan%total
             caption='Generate · '//trim(total)//' cells'

@@ -2,7 +2,8 @@
 module studio_canvas_build
     use qt, only: QColor,QPainter,QPen,Qt_DashLine
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_join_command,canvas_revolve_command
-    use studio_state, only: studio_t,canvas_build_intent_t,dp,scene_patch_drawn,sync_canvas_actions,canvas_build_ready
+    use studio_state, only: studio_t,canvas_build_intent_t,dp,scene_patch_drawn,sync_canvas_actions,canvas_build_ready, &
+        callback_workspace
     use studio_selection, only: selection_target_t,selection_patch,selection_add,pick_face,pick_edge,pick_vertex
     use studio_construction, only: profile_dimension,construction_axis
     use studio_construction_draft, only: construction_draft
@@ -16,7 +17,7 @@ module studio_canvas_build
     implicit none(type,external)
     private
     public :: arm_canvas_build,cancel_canvas_build,pick_canvas_build,drop_canvas_build_pick
-    public :: review_canvas_build,paint_canvas_build,canvas_build_target_valid
+    public :: review_canvas_build,paint_canvas_build,canvas_build_target_valid,update_canvas_build,refresh_canvas_build_geometry
 
 contains
 
@@ -95,6 +96,8 @@ contains
     subroutine cancel_canvas_build(s)
         type(studio_t),intent(inout) :: s
         s%canvas_build=canvas_build_intent_t()
+        if(allocated(s%canvas_build_live))deallocate(s%canvas_build_live)
+        if(.not.s%canvas_build_timer%isNull())call s%canvas_build_timer%stop()
         call s%status%setActivity('')
         call sync_canvas_actions(s)
         call s%surface%update()
@@ -102,9 +105,45 @@ contains
 
     subroutine update_canvas_build(s)
         type(studio_t),intent(inout) :: s
+
+        if(allocated(s%canvas_build_live))deallocate(s%canvas_build_live)
+        if(s%canvas_only.and..not.s%canvas_build_timer%isNull())then
+            call s%canvas_build_timer%stop()
+            if(canvas_build_ready(s%canvas_build))call s%canvas_build_timer%start(110)
+        end if
         call sync_canvas_actions(s)
         call s%surface%QWidget%update()
     end subroutine update_canvas_build
+
+    subroutine refresh_canvas_build_geometry(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.s%canvas_only.or..not.canvas_build_current(s))return
+        if(.not.canvas_build_ready(s%canvas_build))return
+        if(s%dragging.or.s%updating)then
+            if(.not.s%canvas_build_timer%isNull())call s%canvas_build_timer%start(110)
+            return
+        end if
+        block
+            type(construction_draft),allocatable :: live
+            call compute_canvas_build(s,live,error)
+            if(allocated(live))call move_alloc(live,s%canvas_build_live)
+        end block
+        if(len(error)>0)then
+            call s%status%setActivity(error)
+        else if(allocated(s%canvas_build_live))then
+            if(s%canvas_build_live%ready)then
+                call s%status%setActivity('')
+            else
+                call s%status%setActivity(s%canvas_build_live%summary)
+            end if
+        end if
+        call s%surface%QWidget%update()
+    end subroutine refresh_canvas_build_geometry
 
     subroutine pick_canvas_build(s,x,y)
         type(studio_t),intent(inout) :: s
@@ -157,6 +196,7 @@ contains
             end if
         end if
         call append_build_pick(s,target)
+        s%canvas_build%flip_last=.false.
         call update_canvas_build(s)
     end subroutine pick_canvas_build
 
@@ -207,6 +247,7 @@ contains
         s%canvas_build%picks%items=s%canvas_build%picks%items(:n-1)
         s%canvas_build%anchors=s%canvas_build%anchors(:,:n-1)
         s%canvas_build%axis_valid=.false.
+        s%canvas_build%flip_last=.false.
         call update_canvas_build(s)
     end subroutine drop_canvas_build_pick
 
@@ -214,25 +255,45 @@ contains
         type(studio_t),intent(inout) :: s
         type(construction_draft),allocatable,intent(out) :: draft
         character(:),allocatable,intent(out) :: error
-        integer :: command
 
         error='The project changed. Start the construction picks again.'
         if(.not.canvas_build_current(s))then
             call cancel_canvas_build(s)
             return
         end if
-        error='Pick at least two inputs before Review.'
+        error='Pick the required inputs before finishing.'
         if(.not.canvas_build_ready(s%canvas_build))return
+        if(allocated(s%canvas_build_live))then
+            call move_alloc(s%canvas_build_live,draft)
+            error=''
+        else
+            call compute_canvas_build(s,draft,error)
+        end if
+        if(len(error)>0.or..not.allocated(draft))return
+        if(s%canvas_only.and..not.draft%ready)then
+            error=draft%summary
+            deallocate(draft)
+            return
+        end if
+        call cancel_canvas_build(s)
+    end subroutine review_canvas_build
+
+    subroutine compute_canvas_build(s,draft,error)
+        type(studio_t),intent(inout) :: s
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        integer :: command
+
         command=s%canvas_build%command
         if(command==canvas_join_command)then
             call prepare_canvas_join(s%document,s%canvas_build%picks%items,draft,error)
         else if(command==canvas_revolve_command)then
             call prepare_canvas_revolve(s%document,s%canvas_build%picks%items,real(s%canvas_build%sweep_angle,dp),draft,error)
         else
-            call prepare_canvas_profiles(s%document,s%canvas_build%picks%items,command==canvas_sweep_command,.false.,draft,error)
+            call prepare_canvas_profiles(s%document,s%canvas_build%picks%items,command==canvas_sweep_command, &
+                s%canvas_build%flip_last,draft,error)
         end if
-        if(len(error)==0)call cancel_canvas_build(s)
-    end subroutine review_canvas_build
+    end subroutine compute_canvas_build
 
     subroutine paint_canvas_build(painter,s,camera)
         type(QPainter),intent(inout) :: painter

@@ -233,6 +233,7 @@ contains
             call e%tolerance%setText(number_text(display_length(1.0e-10_rk,s%document%model_unit,unit)))
             call e%tolerance%setAccessibleName(length_caption('Removal and reduction tolerance',unit))
             call e%apply%setEnabled(.true.)
+            call e%apply%setVisible(.not.e%commit_on_release)
             call load_handles(s)
             call sync_structure(s,.true.)
             e%restore_canvas=.not.s%canvas_only.and.s%viewport_aperture%width()<2*e%panel%width()
@@ -241,7 +242,7 @@ contains
                 call switch_canvas(s)
             end if
             call e%panel%show()
-            call QTimer_singleShot(0,frame_lattice,s)
+            if(.not.e%commit_on_release)call QTimer_singleShot(0,frame_lattice,s)
             call s%surface%setFocus()
             call s%surface%QtfWidget%update()
             call s%status%showMessage('Deform · '//name//' · Drag a gold handle or choose a property.',4500)
@@ -264,6 +265,7 @@ contains
             if(.not.allocated(e%draft))return
             e%sync=.true.
             e%drag=.false.
+            e%commit_on_release=.false.
             e%revision=e%revision+1
             deallocate(e%draft,e%target)
             if(allocated(e%grab_weights))deallocate(e%grab_weights,e%grab_baseline)
@@ -833,9 +835,12 @@ contains
         call sync_fields(s)
     end subroutine
 
-    subroutine finish_lattice_drag(s)
+    subroutine finish_lattice_drag(s,accepted_grab)
         type(studio_t),intent(inout) :: s
+        logical,intent(out),optional :: accepted_grab
         character(:),allocatable :: error,recovery
+
+        if(present(accepted_grab))accepted_grab=.false.
         associate(e=>s%deformation)
             e%drag=.false.
             if(.not.allocated(e%grab_weights))return
@@ -847,6 +852,7 @@ contains
                 call s%status%showMessage(error,6000,warning=.true.)
             else
                 call e%apply%setEnabled(.true.)
+                if(present(accepted_grab))accepted_grab=any(e%grab_delta/=0.0_rk)
             end if
             deallocate(e%grab_weights,e%grab_baseline)
         end associate

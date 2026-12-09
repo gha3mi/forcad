@@ -112,6 +112,7 @@ module studio_state
 
     type, public :: canvas_build_intent_t
         integer :: command=0,sweep_angle=180
+        logical :: flip_last=.false.
         integer(int64) :: document=0,stamp=0
         type(selection_set_t) :: picks
         real(dp),allocatable :: anchors(:,:)
@@ -179,7 +180,7 @@ module studio_state
         real(dp) :: grab_start(2),grab_anchor(3),grab_delta(3),grab_radius,drag_basis(3,2)
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
-        logical :: sync=.false.,drag=.false.,restore_canvas=.false.
+        logical :: sync=.false.,drag=.false.,restore_canvas=.false.,commit_on_release=.false.
     end type
 
     type :: studio_t
@@ -198,7 +199,7 @@ module studio_state
         type(QLabel) :: canvas_primitive_hint
         type(QLabel) :: canvas_nurbs_readout
         type(QWidget) :: canvas_nurbs_panel
-        type(QPushButton) :: canvas_control_edit,canvas_rotate,canvas_scale,canvas_extract_boundary
+        type(QPushButton) :: canvas_control_edit,canvas_rotate,canvas_scale,canvas_extract_boundary,canvas_build_flip
         type(QWidget) :: canvas_control_panel
         type(QLineEdit) :: canvas_control_field(4)
         type(QLabel) :: canvas_control_title
@@ -271,13 +272,15 @@ module studio_state
         type(viewport_box_draw_t) :: box_draw
         type(viewport_curve_sketch_t) :: curve_sketch
         type(canvas_build_intent_t) :: canvas_build
+        type(construction_draft),allocatable :: canvas_build_live
         type(canvas_nurbs_edit_t) :: canvas_nurbs
         type(canvas_primitive_placement_t) :: canvas_primitive
         integer :: quality_mesh=0,quality_offset=0
         integer(int64) :: quality_document=0,quality_revision=0
         type(viewport_bow_t),allocatable :: bow
         type(canvas_mesh_plan_t),allocatable :: mesh_plan
-        logical :: mesh_ruler_anchored=.false.
+        logical :: mesh_ruler_anchored=.false.,mesh_ruler_visible=.false.
+        character(:),allocatable :: mesh_estimate_error
         real(dp) :: mesh_ruler_anchor(3)=0.0_dp,mesh_ruler_drag_x=0.0_dp
         type(canvas_gesture_t) :: canvas_gesture
         type(viewport_latency_t) :: viewport_latency
@@ -305,7 +308,7 @@ module studio_state
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
         logical :: world_grid=.true., interactive_quality=.true.
         type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer,knot_cache_timer,recovery_timer
-        type(QTimer) :: canvas_nurbs_timer
+        type(QTimer) :: canvas_nurbs_timer,mesh_estimate_timer,canvas_build_timer
         integer :: recovery_tab=0
         logical :: recovery_warning=.false.
         integer(int64),allocatable :: knot_cache_plan(:,:)
@@ -655,6 +658,8 @@ contains
                 s%canvas_control_active=.false.
             call s%canvas_control_panel%setVisible(s%canvas_control_active)
         end if
+
+        hidden=hidden.or.(mesh_stage.and.s%canvas_only.and.s%mesh_ruler_visible)
         call s%canvas_action_strip%setVisible(.not.hidden.and..not.s%canvas_nurbs%active.and..not.s%canvas_primitive%active.and. &
             .not.s%canvas_control_active)
         if(hidden.or.s%canvas_nurbs%active.or.s%canvas_primitive%active.or.s%canvas_control_active)return
@@ -662,11 +667,11 @@ contains
         gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.mesh_stage.or.guided
         ready=.false.
         review_label='Review'
+        if(s%canvas_only)review_label='Finish'
         if(mesh_stage)then
             hint='Mesh'
-            ready=.true.
-            review_label='Estimate'
-            if(allocated(s%mesh_plan%cells))review_label='Generate'
+            ready=allocated(s%mesh_plan%cells)
+            review_label='Generate'
         else if(guided)then
             taken=s%canvas_build%picks%count()
             ready=canvas_build_ready(s%canvas_build)
@@ -685,9 +690,9 @@ contains
                 if(s%canvas_build%axis_valid)hint='Revolve · Set angle'
             case(canvas_join_command)
                 hint='Join · Click patch '//integer_text(taken+1)
-                if(taken>=canvas_join_max_members)hint='Join · Review the selected patches'
+                if(taken>=canvas_join_max_members)hint='Join · Finish with the selected patches'
             case default
-                hint='Review selected geometry'
+                hint='Finish with the selected geometry'
             end select
         else if(s%curve_sketch%active)then
             if(allocated(s%curve_sketch%sites))ready=size(s%curve_sketch%sites,2)>=2
@@ -768,6 +773,11 @@ contains
         call s%canvas_review%setText(review_label)
         call s%canvas_cancel%setVisible(gesture)
         if(.not.s%canvas_back%isNull())call s%canvas_back%setVisible(guided.and.s%canvas_build%picks%count()>1)
+        if(.not.s%canvas_build_flip%isNull())then
+            call s%canvas_build_flip%setVisible( &
+                s%canvas_only.and.s%canvas_build%command==canvas_loft_command.and.s%canvas_build%picks%count()>1)
+            call s%canvas_build_flip%setChecked(s%canvas_build%flip_last)
+        end if
         if(.not.s%canvas_loft%isNull())call s%canvas_loft%setVisible(loft)
         if(.not.s%canvas_sweep%isNull())call s%canvas_sweep%setVisible(sweep)
         if(.not.s%canvas_join%isNull())call s%canvas_join%setVisible(join)

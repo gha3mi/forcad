@@ -5,7 +5,7 @@ module studio_live_viewport
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine, QTimer
     use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe,callback_workspace
-    use studio_construction_draft, only: draft_outline
+    use studio_construction_draft, only: draft_outline,construction_draft
     use studio_viewport_face_pull, only: paint_face_pull
     use studio_viewport_box_draw, only: paint_box_draw
     use studio_viewport_curve_sketch, only: paint_curve_sketch
@@ -273,13 +273,19 @@ contains
         call painter%save()
         if(prepare_camera(s,camera))then
             if(allocated(s%construction))then
-                if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera)
+                if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera,s%construction)
             end if
             call paint_triad(painter,camera,bounds)
             call paint_face_pull(painter,s,camera)
             call paint_box_draw(painter,s,camera)
             if(s%curve_sketch%active)call paint_curve_sketch(painter,s,camera)
-            if(s%canvas_build%command/=0)call paint_canvas_build(painter,s,camera)
+            if(s%canvas_build%command/=0)then
+                if(allocated(s%canvas_build_live))then
+                    if(s%canvas_build_live%stamp==document_undo_stamp(s%document)) &
+                        call paint_construction(painter,s,camera,s%canvas_build_live)
+                end if
+                call paint_canvas_build(painter,s,camera)
+            end if
             if(s%canvas_primitive%active)call paint_canvas_primitive(painter,s,camera)
             if(s%canvas_nurbs%active)call paint_canvas_section_guide(painter,s,camera)
             call paint_bow(painter,s,camera)
@@ -296,24 +302,25 @@ contains
         call painter%restore()
     end subroutine paint_viewport_hud
 
-    subroutine paint_construction(painter,s,camera)
+    subroutine paint_construction(painter,s,camera,draft)
         use studio_interface_preview, only: ambiguous,missing,wrong_orientation,continuity_mismatch,unconstrained,interface_status
         use studio_forcad, only: multipatch_side_label
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
+        type(construction_draft),intent(in) :: draft
         real(dp),allocatable :: p(:,:)
         integer :: i,side,axis,stride(3),pos(3),j,k,n,d,tag,rank,mid
         character(:),allocatable :: label
-        do i=1,size(s%construction%outlines)
-            associate(o=>s%construction%outlines(i))
+        do i=1,size(draft%outlines)
+            associate(o=>draft%outlines(i))
                 p=project_points(s,camera,o%points)
                 rank=count(o%counts>1)
                 stride=[1,o%counts(1),product(o%counts(:2))]
                 call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
                 call paint_tensor_lines(painter,p,o%counts,o%counts>1,3,.true.)
                 mid=1+sum((o%counts/2)*stride)
-                call painter%drawText(p(1,mid),p(2,mid)-5,trim(s%construction%names(i)))
+                call painter%drawText(p(1,mid),p(2,mid)-5,trim(draft%names(i)))
                 do side=1,2*rank
                     tag=o%status(side)
                     if(tag==0)cycle
@@ -345,7 +352,7 @@ contains
                     pos(axis)=n
                     j=1+sum((pos-1)*stride)
                     call draw_dot(painter,p(:2,j),3.0_dp)
-                    label=trim(s%construction%names(i))//' '//multipatch_side_label(rank,side)
+                    label=trim(draft%names(i))//' '//multipatch_side_label(rank,side)
                     if(tag>=ambiguous)label=label//' · '//trim(interface_status(tag))
                     call painter%drawText(p(1,j)+4,p(2,j)+merge(13,-6,mod(side,2)==0),label)
                 end do

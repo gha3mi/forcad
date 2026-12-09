@@ -1,7 +1,8 @@
 submodule(studio_ui) studio_ui_layout
     use studio_mcp_construction, only: apply_preview_click,apply_linked_preview_click,discard_preview_click, &
         display_construction_draft,flip_canvas_loft_preview
-    use studio_canvas_build, only: review_canvas_build,cancel_canvas_build,drop_canvas_build_pick
+    use studio_canvas_build, only: review_canvas_build,cancel_canvas_build,drop_canvas_build_pick, &
+        update_canvas_build,refresh_canvas_build_geometry
     use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command, &
         canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command
     use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive
@@ -12,10 +13,12 @@ submodule(studio_ui) studio_ui_layout
     use studio_commands, only: canvas_join_command,canvas_export_command,canvas_isolate_command, &
         canvas_check_mesh_command,canvas_check_joins_command
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
-        register_canvas_mesh_handler, register_curve_sketch_handler,register_canvas_build_handler,register_canvas_primitive_handler
-    use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,review_canvas_mesh_plan,adjust_canvas_mesh_plan, &
+        register_canvas_mesh_handler,register_curve_sketch_handler,register_canvas_build_handler, &
+        register_canvas_primitive_handler,register_live_grab_handler
+    use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,adjust_canvas_mesh_plan, &
         canvas_mesh_min_step,canvas_mesh_max_step
-    use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,canvas_mesh_feedback,toggle_canvas_mesh_lock
+    use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,canvas_mesh_feedback,toggle_canvas_mesh_lock, &
+        schedule_canvas_mesh_estimate,refresh_live_mesh_estimate
     use studio_viewport_bow, only: commit_bow
     use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw
     use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch
@@ -28,7 +31,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_link_repair_dialog, only: choose_link_replacements
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
     use studio_link_report, only: studio_link_row,scan_patch_links,link_state_label,link_operation_label,linked_current
-    use studio_construction_transaction, only: prepare_repair_draft,prepare_detach_draft
+    use studio_construction_transaction, only: prepare_repair_draft,prepare_detach_draft,publish_construction_draft
     use studio_viewport_face_pull, only: prepare_face_pull_draft,cancel_face_pull
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
@@ -71,6 +74,40 @@ submodule(studio_ui) studio_ui_layout
     end interface
 contains
 
+    module procedure finish_canvas_construction
+        character(:),allocatable :: error
+        integer :: group,kind,id
+
+        if(.not.allocated(draft))return
+        if(.not.s%canvas_only)then
+            call display_construction_draft(s,draft)
+            return
+        end if
+        call publish_construction_draft(s%document,draft,group,kind,id,error)
+        if(len(error)>0)then
+            call s%status%showMessage(error,6500,warning=.true.)
+            call sync_canvas_actions(s)
+            return
+        end if
+        deallocate(draft)
+        call rebuild_project_tree(s)
+        if(group>0)then
+            call select_multipatch_group(s,group,reveal=.false.)
+        else if(kind>0.and.id>0)then
+            call select_patch(s,kind,id,reveal=.false.)
+        end if
+        call s%surface%setFocus()
+        call repaint_all(s)
+        call s%status%showMessage('Done · Undo with Ctrl+Z',3500)
+    end procedure finish_canvas_construction
+
+    subroutine on_live_grab_released(s)
+        type(studio_t),intent(inout) :: s
+
+        call finish_workspace_deformation(s%callback)
+        call sync_canvas_actions(s)
+    end subroutine on_live_grab_released
+
     subroutine on_face_pull_released(s,pull)
         type(studio_t), intent(inout), target :: s
         type(viewport_face_pull_t), intent(in) :: pull
@@ -81,7 +118,10 @@ contains
             call s%status%showMessage(error,5000)
             return
         end if
-        call display_construction_draft(s,draft)
+        if(s%canvas_only.and.allocated(draft))then
+            if(allocated(draft%extension_link_option%profiles))draft%link=draft%extension_link_option
+        end if
+        call finish_canvas_construction(s,draft)
     end subroutine on_face_pull_released
 
     subroutine on_box_drawn(s)
@@ -94,7 +134,7 @@ contains
             return
         end if
         call cancel_box_draw(s)
-        call display_construction_draft(s,draft)
+        call finish_canvas_construction(s,draft)
     end subroutine on_box_drawn
 
     subroutine on_curve_sketched(s)
@@ -108,7 +148,7 @@ contains
             return
         end if
         call cancel_curve_sketch(s)
-        call display_construction_draft(s,draft)
+        call finish_canvas_construction(s,draft)
     end subroutine on_curve_sketched
 
     subroutine on_bow_applied(s)
@@ -135,12 +175,7 @@ contains
             call s%status%showMessage('The mesh source changed. Start another sizing preview.',5000)
             return
         end if
-        if(.not.allocated(s%mesh_plan%cells))then
-            call review_canvas_mesh_plan(s%document,s%mesh_plan,error)
-            if(len(error)>0)call s%status%showMessage(error,5000)
-            call canvas_mesh_feedback(s)
-            return
-        end if
+        if(.not.allocated(s%mesh_plan%cells))return
         sizing%cells=s%mesh_plan%cells
         sizing%preview_revisions=s%mesh_plan%revisions
         sizing%target_size=s%mesh_plan%target
@@ -352,6 +387,7 @@ contains
         call register_canvas_primitive_handler(on_canvas_primitive_review)
         call register_bow_handler(on_bow_applied)
         call register_canvas_mesh_handler(on_canvas_mesh_confirmed)
+        call register_live_grab_handler(on_live_grab_released)
         delete_selection=QShortcut('Del',s%surface)
         call delete_selection%setContext(Qt_WidgetShortcut)
         call delete_selection%setAutoRepeat(.false.)
@@ -503,6 +539,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             call sync_assistant_layout(s)
+            if(allocated(s%mesh_plan))call canvas_mesh_feedback(s)
         end select
     end subroutine on_workspace_resize
 
@@ -1782,6 +1819,12 @@ contains
 
         s%canvas_action_strip=QWidget(parent)
         call s%canvas_action_strip%setObjectName('studioCanvasActions')
+        s%mesh_estimate_timer=QTimer(parent)
+        call s%mesh_estimate_timer%setSingleShot(.true.)
+        call s%mesh_estimate_timer%timeout%connect(refresh_live_mesh_estimate,s%callback)
+        s%canvas_build_timer=QTimer(parent)
+        call s%canvas_build_timer%setSingleShot(.true.)
+        call s%canvas_build_timer%timeout%connect(refresh_canvas_build_geometry,s%callback)
         row=QHBoxLayout(s%canvas_action_strip)
         call row%setContentsMargins(0,2,0,0)
         call row%setSpacing(4)
@@ -1845,6 +1888,9 @@ contains
         call s%canvas_mesh_lock%clicked%connect(on_canvas_mesh_lock,s%callback)
         call action(s%canvas_control_edit,'Coordinates & weight','studioCanvasExactControl',edit_controls_command)
         call set_status_hint(s%canvas_control_edit,'Edit the selected control point without leaving the canvas')
+        call action(s%canvas_build_flip,'Flip last','studioCanvasLiveFlip',0)
+        call s%canvas_build_flip%setCheckable(.true.)
+        call s%canvas_build_flip%clicked%connect(on_canvas_live_flip,s%callback)
         call action(s%canvas_back,'Back','studioCanvasBuildBack',0)
         call set_status_hint(s%canvas_back,'Remove the last construction pick · Backspace')
         call s%canvas_back%clicked%connect(on_canvas_build_back,s%callback)
@@ -1925,7 +1971,7 @@ contains
 
         call prepare_canvas_primitive(s,draft,error)
         if(allocated(draft))then
-            call display_construction_draft(s,draft)
+            call finish_canvas_construction(s,draft)
         else if(len(error)>0)then
             call s%status%showMessage(error,5500)
         end if
@@ -2154,7 +2200,7 @@ contains
         if(len(error)>0)then
             call s%status%showMessage(error,6500,warning=.true.)
         else
-            call display_construction_draft(s,draft)
+            call finish_canvas_construction(s,draft)
         end if
     end subroutine on_canvas_nurbs_extract
 
@@ -2175,7 +2221,7 @@ contains
         if(.not.associated(s))return
         if(s%canvas_build%command/=canvas_revolve_command.or.value==s%canvas_build%sweep_angle)return
         s%canvas_build%sweep_angle=value
-        call sync_canvas_actions(s)
+        call update_canvas_build(s)
     end subroutine on_canvas_revolve_angle
 
     subroutine on_canvas_mesh_size(value,data)
@@ -2188,7 +2234,7 @@ contains
         if(.not.allocated(s%mesh_plan))return
         if(value==s%mesh_plan%step)return
         call adjust_canvas_mesh_plan(s%mesh_plan,value)
-        call canvas_mesh_feedback(s)
+        call schedule_canvas_mesh_estimate(s)
     end subroutine on_canvas_mesh_size
 
     subroutine on_canvas_mesh_lock(data)
@@ -2219,7 +2265,7 @@ contains
 
         call review_canvas_build(s,draft,error)
         if(allocated(draft))then
-            call display_construction_draft(s,draft)
+            call finish_canvas_construction(s,draft)
         else if(len(error)>0)then
             call s%status%showMessage(error,5500)
         end if
@@ -2247,6 +2293,17 @@ contains
         end if
         call sync_canvas_actions(s)
     end subroutine on_canvas_review
+
+    subroutine on_canvas_live_flip(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%canvas_build%command/=canvas_loft_command.or.s%canvas_build%picks%count()<2)return
+        s%canvas_build%flip_last=s%canvas_build_flip%isChecked()
+        call update_canvas_build(s)
+    end subroutine on_canvas_live_flip
 
     subroutine on_canvas_build_back(data)
         class(*),intent(inout),optional :: data

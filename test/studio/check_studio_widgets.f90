@@ -138,7 +138,8 @@ contains
         use studio_single_patch, only: single_patch_count,read_single_patch_controls,single_patch_controls
         use studio_ui, only: build_ui,show_home,new_studio_project,apply_workspace_selection
         use studio_selection, only: selection_target_t,selection_control,selection_patch,selection_replace
-        use studio_viewport_mesh_sizing, only: mesh_ruler_geometry,cancel_canvas_mesh
+        use studio_viewport_mesh_sizing, only: mesh_ruler_geometry,cancel_canvas_mesh,refresh_live_mesh_estimate
+        use, intrinsic :: iso_fortran_env, only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),target :: s
@@ -179,12 +180,9 @@ contains
             ready=s%canvas_review%isVisible().and.s%canvas_review%isEnabled()
         end if
         if(ready)then
+
             call s%canvas_review%click()
-            ready=allocated(s%construction)
-        end if
-        if(ready)then
-            call s%construction_apply%click()
-            ready=single_patch_count(1,catalog=s%document%patches)==before+1
+            ready=single_patch_count(1,catalog=s%document%patches)==before+1.and..not.allocated(s%construction)
         end if
         if(ready)then
             call s%window%findChild('studioCanvasUndo',undo)
@@ -206,18 +204,16 @@ contains
         if(ready)then
             call click_world([0.0_dp,0.0_dp,0.0_dp])
             call click_world([1.0_dp,0.0_dp,0.0_dp])
-            ready=allocated(s%construction)
-            if(ready)ready=index(s%construction%summary,'Circle')>0
+
+            ready=single_patch_count(1,catalog=s%document%patches)==before+1.and..not.allocated(s%construction)
         end if
         if(ready)then
-            call s%construction_apply%click()
-            ready=single_patch_count(1,catalog=s%document%patches)==before+1
-            if(ready)call check_live_mesh_ruler()
+            call check_live_mesh_ruler()
             if(ready)call undo%click()
             ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
         end if
         ready=ready.and.s%canvas_only.and..not.s%command_ribbon%isVisible().and..not.s%canvas_expert_view%isVisible()
-        call ut%test(ti)%check(name='Canvas sketches, edits controls, places a circle and estimates mesh size directly', &
+        call ut%test(ti)%check(name='Live canvas commits shapes directly and automatically estimates cells on the model', &
             res=ready,expected=.true.,group='studio_widgets')
         ti=ti+1
         call s%window%delete()
@@ -255,6 +251,8 @@ contains
         subroutine check_live_mesh_ruler()
             real(dp) :: origin(2),anchor(2)
             logical :: fits,linked
+            integer(int64) :: first_count
+            integer :: first_step
 
             patch_id=s%live_scene%variant
             call apply_workspace_selection(s,selection_target_t(selection_patch,patch_id,1),selection_replace)
@@ -275,9 +273,20 @@ contains
                 call mesh_ruler_geometry(s,origin,anchor,fits,linked)
                 ready=ready.and.fits.and.linked
             end if
+
             if(ready)then
-                call click_screen(origin+[65.0_dp,91.0_dp])
+                call refresh_live_mesh_estimate(s%callback)
                 ready=allocated(s%mesh_plan%cells)
+                if(ready)then
+                    ready=s%mesh_plan%total>0.and..not.s%canvas_action_strip%isVisible()
+                    first_count=s%mesh_plan%total
+                    first_step=s%mesh_plan%step
+                    call click_screen(origin+[53.0_dp,64.0_dp])
+                    ready=ready.and.s%mesh_plan%step/=first_step.and..not.allocated(s%mesh_plan%cells)
+                    call click_screen(origin+[195.0_dp,64.0_dp])
+                    ready=ready.and.s%mesh_plan%step==first_step.and.allocated(s%mesh_plan%cells).and. &
+                        s%mesh_plan%total==first_count
+                end if
             end if
             call cancel_canvas_mesh(s)
         end subroutine check_live_mesh_ruler
