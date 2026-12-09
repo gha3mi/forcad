@@ -7,7 +7,8 @@ module studio_state
     use studio_viewport_latency, only: viewport_latency_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
-        viewport_shaded,viewport_wireframe,quality_balanced,canvas_loft_command,canvas_sweep_command,canvas_join_command
+        viewport_shaded,viewport_wireframe,quality_balanced,canvas_loft_command,canvas_sweep_command, &
+        canvas_join_command,canvas_revolve_command
     use qt, only: QAction, QDoubleSpinBox, QImage, QLabel, QMainWindow, QPushButton, QSplitter, &
         QStackedWidget, QTableWidget, QTimer, QToolButton, QWidget, Qt_NoButton, QtfWidget, qt_string
     use, intrinsic :: iso_c_binding, only: c_double
@@ -23,7 +24,8 @@ module studio_state
     use studio_presentation_text, only: integer_text
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
-    use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,selection_mesh,pick_face
+    use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,selection_mesh, &
+        pick_face,pick_vertex
     use studio_status_bar, only: studio_status_t
     use studio_bow_partition, only: bow_edit_t
     use studio_inspector, only: studio_inspector_t
@@ -40,7 +42,7 @@ module studio_state
     public :: studio_mesh_source_group, studio_mesh_valid, studio_mesh_cell_label, clear_mesh_selection
     public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
     public :: initialize_state, repaint_all, clear_control_dependency_preview, set_presentation_mode,sync_canvas_actions
-    public :: area_click, area_box, area_lasso, canvas_face_pull_group,canvas_profile_target
+    public :: area_click, area_box, area_lasso, canvas_face_pull_group,canvas_profile_target,canvas_build_ready
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
     integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2
@@ -108,10 +110,25 @@ module studio_state
     end type viewport_curve_sketch_t
 
     type, public :: canvas_build_intent_t
-        integer :: command=0
+        integer :: command=0,sweep_angle=180
         integer(int64) :: document=0,stamp=0
         type(selection_set_t) :: picks
     end type canvas_build_intent_t
+
+    type, public :: canvas_nurbs_edit_t
+        logical :: active=.false.,linked=.false.
+        integer :: axis=1,step=500
+        integer(int64) :: document=0,stamp=0
+        type(selection_target_t) :: target
+    end type canvas_nurbs_edit_t
+
+    type, public :: canvas_primitive_placement_t
+        logical :: active=.false.,valid=.false.
+        integer :: kind=0,stage=0
+        integer(int64) :: document=0,stamp=0
+        real(dp) :: first(3)=0.0_dp,pointer(3)=0.0_dp,origin(3)=0.0_dp,values(3)=0.0_dp
+        real(dp) :: radial(3)=0.0_dp,reference(2)=0.0_dp,radius=0.0_dp,inner=0.0_dp
+    end type canvas_primitive_placement_t
 
     type, public :: viewport_bow_t
         type(bow_edit_t) :: edit
@@ -170,6 +187,16 @@ module studio_state
         type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel
         type(QPushButton) :: canvas_mesh,canvas_loft,canvas_sweep,canvas_join,canvas_focus,canvas_mesh_lock,canvas_isolate
         type(QPushButton) :: canvas_check_mesh,canvas_check_joins
+        type(QPushButton) :: canvas_nurbs_open,canvas_nurbs_axis(3),canvas_nurbs_extract,canvas_nurbs_link
+        type(QPushButton) :: canvas_primitive_open,canvas_grab
+        type(QWidget) :: canvas_primitive_panel
+        type(QLabel) :: canvas_primitive_hint
+        type(QLabel) :: canvas_nurbs_readout
+        type(QWidget) :: canvas_nurbs_panel
+        type(QSlider) :: canvas_nurbs_position
+        type(QPushButton) :: canvas_revolve
+        type(QSlider) :: canvas_revolve_angle
+        type(QLabel) :: canvas_revolve_value
         type(QSlider) :: canvas_mesh_slider
         type(QLabel) :: canvas_mesh_size
         type(QPushButton) :: canvas_direct_layer(4)
@@ -231,6 +258,8 @@ module studio_state
         type(viewport_box_draw_t) :: box_draw
         type(viewport_curve_sketch_t) :: curve_sketch
         type(canvas_build_intent_t) :: canvas_build
+        type(canvas_nurbs_edit_t) :: canvas_nurbs
+        type(canvas_primitive_placement_t) :: canvas_primitive
         integer :: quality_mesh=0,quality_offset=0
         integer(int64) :: quality_document=0,quality_revision=0
         type(viewport_bow_t),allocatable :: bow
@@ -461,6 +490,8 @@ contains
         s%box_draw=viewport_box_draw_t()
         s%curve_sketch=viewport_curve_sketch_t()
         s%canvas_build=canvas_build_intent_t()
+        s%canvas_nurbs=canvas_nurbs_edit_t()
+        s%canvas_primitive=canvas_primitive_placement_t()
         s%quality_mesh=0
         s%quality_offset=0
         if(allocated(s%bow))deallocate(s%bow)
@@ -546,11 +577,23 @@ contains
         target%item=s%viewport_feature(4)
     end function canvas_profile_target
 
+    logical function canvas_build_ready(intent) result(ready)
+        type(canvas_build_intent_t),intent(in) :: intent
+        integer :: n
+
+        n=intent%picks%count()
+        ready=n>=2
+        if(ready.and.intent%command==canvas_revolve_command)then
+            if(intent%picks%items(2)%feature==pick_vertex)ready=n==3
+            ready=ready.and.intent%sweep_angle/=0
+        end if
+    end function canvas_build_ready
+
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
         logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
         integer :: side,n,i,rank,taken
-        logical :: join,guided
+        logical :: join,guided,revolve,angle_stage
         character(:),allocatable :: hint,review_label
 
         if(s%canvas_action_strip%isNull())return
@@ -565,8 +608,14 @@ contains
         mesh_stage=allocated(s%mesh_plan)
         hidden=s%presenting.or.s%home_active.or.allocated(s%construction).or.allocated(s%deformation%draft).or. &
             allocated(s%bow).or.s%transform_mode>0
-        call s%canvas_action_strip%setVisible(.not.hidden)
-        if(hidden)return
+        if(.not.s%canvas_nurbs_panel%isNull())then
+            call s%canvas_nurbs_panel%setVisible(.not.hidden.and.s%canvas_nurbs%active)
+        end if
+        if(.not.s%canvas_primitive_panel%isNull())then
+            call s%canvas_primitive_panel%setVisible(.not.hidden.and.s%canvas_primitive%active)
+        end if
+        call s%canvas_action_strip%setVisible(.not.hidden.and..not.s%canvas_nurbs%active.and..not.s%canvas_primitive%active)
+        if(hidden.or.s%canvas_nurbs%active.or.s%canvas_primitive%active)return
         guided=s%canvas_build%command/=0
         gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.mesh_stage.or.guided
         ready=.false.
@@ -578,7 +627,7 @@ contains
             if(allocated(s%mesh_plan%cells))review_label='Generate'
         else if(guided)then
             taken=s%canvas_build%picks%count()
-            ready=taken>=2
+            ready=canvas_build_ready(s%canvas_build)
             select case(s%canvas_build%command)
             case(canvas_loft_command)
                 hint='Loft · Click section '//integer_text(taken+1)
@@ -586,6 +635,12 @@ contains
                 hint='Sweep · Click the path'
                 if(taken==0)hint='Sweep · Click the profile'
                 if(ready)hint='Sweep · Profile and path set'
+            case(canvas_revolve_command)
+                hint='Revolve · Click a straight axis'
+                if(taken==2)then
+                    if(s%canvas_build%picks%items(2)%feature==pick_vertex)hint='Revolve · Click the second axis point'
+                end if
+                if(ready.or.taken==3)hint='Revolve · Set angle'
             case(canvas_join_command)
                 hint='Join · Click patch '//integer_text(taken+1)
                 if(taken>=canvas_join_max_members)hint='Join · Review the selected patches'
@@ -610,6 +665,7 @@ contains
         loft=.false.
         sweep=.false.
         join=.false.
+        revolve=.false.
         mesh_available=.false.
         n=s%selection%count()
         if(.not.gesture.and.n==1)then
@@ -639,6 +695,7 @@ contains
                 if(n==1)rank=profile_dimension(canvas_profile_target(s,s%selection%items(1)))
                 loft=rank>=1.and.rank<=2.and.n<=canvas_loft_max_sections
                 sweep=n==1.and.loft
+                revolve=n==1.and.loft
                 if(n==2.and.loft)sweep=profile_dimension(s%selection%items(2))==1
                 join=n<=canvas_join_max_members.and.all(s%selection%items%category==selection_patch)
                 join=join.and.all(s%selection%items%feature==0)
@@ -665,11 +722,30 @@ contains
         if(.not.s%canvas_loft%isNull())call s%canvas_loft%setVisible(loft)
         if(.not.s%canvas_sweep%isNull())call s%canvas_sweep%setVisible(sweep)
         if(.not.s%canvas_join%isNull())call s%canvas_join%setVisible(join)
+        if(.not.s%canvas_nurbs_open%isNull())then
+            call s%canvas_nurbs_open%hide()
+            if(n==1.and..not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick)then
+                call s%canvas_nurbs_open%setVisible(s%selection%items(1)%category==selection_patch)
+            end if
+        end if
+        if(.not.s%canvas_revolve%isNull())call s%canvas_revolve%setVisible(revolve)
         if(.not.s%canvas_isolate%isNull())then
             call s%canvas_isolate%setVisible(.not.gesture.and.(n>0.or.s%isolation%count()>0))
             call s%canvas_isolate%setText(trim(merge('Exit isolate','Isolate     ',s%isolation%count()>0)))
         end if
         if(.not.s%canvas_mesh%isNull())call s%canvas_mesh%setVisible(mesh_available)
+        if(.not.s%canvas_primitive_open%isNull())then
+            call s%canvas_primitive_open%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.sweep.and. &
+                .not.s%mesh_only)
+        end if
+        if(.not.s%canvas_grab%isNull())then
+            call s%canvas_grab%hide()
+            if(n==1.and..not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick)then
+                associate(target=>s%selection%items(1))
+                    if(target%category==selection_patch.and.target%rank>=2)call s%canvas_grab%show()
+                end associate
+            end if
+        end if
         if(.not.s%canvas_check_joins%isNull())call s%canvas_check_joins%setVisible(.not.gesture.and.s%selected_multipatch>0)
         if(.not.s%canvas_check_mesh%isNull())then
             call s%canvas_check_mesh%setVisible(.not.gesture.and.s%selected_mesh>0)
@@ -681,6 +757,20 @@ contains
         end if
         if(.not.s%canvas_focus%isNull())then
             call s%canvas_focus%setVisible(.not.gesture.and..not.s%canvas_only)
+        end if
+        if(.not.s%canvas_revolve_angle%isNull())then
+            angle_stage=.false.
+            if(s%canvas_build%command==canvas_revolve_command.and.s%canvas_build%picks%count()>=2)then
+                angle_stage=s%canvas_build%picks%items(2)%feature/=pick_vertex.or.s%canvas_build%picks%count()==3
+            end if
+            call s%canvas_revolve_angle%setVisible(angle_stage)
+            call s%canvas_revolve_value%setVisible(angle_stage)
+            if(angle_stage)then
+                if(s%canvas_revolve_angle%value()/=s%canvas_build%sweep_angle)then
+                    call s%canvas_revolve_angle%setValue(s%canvas_build%sweep_angle)
+                end if
+                call s%canvas_revolve_value%setText(integer_text(s%canvas_build%sweep_angle)//'°')
+            end if
         end if
         if(.not.s%canvas_mesh_slider%isNull())then
             call s%canvas_mesh_slider%setVisible(mesh_stage)
@@ -702,7 +792,7 @@ contains
         if(enabled.eqv.s%presenting)return
         if(enabled)then
             if(s%dragging.or.s%control_dragging.or.s%face_pull%dragging.or.s%box_draw%phase>0.or.s%transform_mode>0)return
-            if(s%curve_sketch%active.or.s%canvas_build%command/=0)return
+            if(s%curve_sketch%active.or.s%canvas_build%command/=0.or.s%canvas_nurbs%active.or.s%canvas_primitive%active)return
             if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%mesh_plan).or.allocated(s%bow))return
         end if
         s%presenting=enabled

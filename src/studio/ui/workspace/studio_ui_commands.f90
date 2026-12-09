@@ -11,7 +11,11 @@ submodule(studio_ui) studio_ui_commands
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join
     use studio_canvas_build, only: arm_canvas_build
-    use studio_commands, only: canvas_export_command,canvas_isolate_command,canvas_check_mesh_command
+    use studio_canvas_nurbs, only: arm_canvas_nurbs
+    use studio_canvas_primitive, only: arm_canvas_primitive
+    use studio_commands, only: canvas_primitive_draw_command,canvas_grab_surface_command
+    use studio_commands, only: canvas_nurbs_command
+    use studio_commands, only: canvas_export_command,canvas_isolate_command,canvas_check_mesh_command,canvas_revolve_command
     use studio_commands, only: canvas_check_joins_command
     use studio_problem_navigation, only: focus_problem_interface
     use studio_mesh_quality_scan, only: scan_mesh_quality,mesh_quality_page
@@ -434,6 +438,16 @@ contains
         case(export_mesh_command)
             call save_selected_mesh(s)
             return
+        case(canvas_grab_surface_command)
+            focused=primary_workspace_target(s)
+            if(focused%category/=selection_patch.or.focused%rank<2.or.s%selection%count()/=1)return
+            call run_deformation_editor(s)
+            if(allocated(s%deformation%draft))then
+                call s%deformation%grab_mode%setCurrentIndex(1)
+                call s%status%showMessage('Drag on the surface to reshape it. Review before applying.',6500)
+            end if
+            call sync_canvas_actions(s)
+            return
         case(deform_command)
             call run_deformation_editor(s)
             call sync_canvas_actions(s)
@@ -737,6 +751,21 @@ contains
                 if(len(text)>0)call s%status%showMessage(text,4500)
             end if
             call sync_canvas_actions(s)
+            return
+        case(canvas_primitive_draw_command)
+            call arm_canvas_primitive(s,text)
+            if(len(text)>0)call s%status%showMessage(text,5200)
+            return
+        case(canvas_nurbs_command)
+            if(s%selection%count()/=1)return
+            focused=canvas_profile_target(s,primary_workspace_target(s))
+            call arm_canvas_nurbs(s,focused,text)
+            if(len(text)>0)call s%status%showMessage(text,5200)
+            return
+        case(canvas_revolve_command)
+            focused=canvas_profile_target(s,primary_workspace_target(s))
+            call arm_canvas_build(s,command,focused,text)
+            if(len(text)>0)call s%status%showMessage(text,5200)
             return
         case(canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,canvas_join_command)
             if(s%selection%count()<2.and.command/=canvas_loft_flip_command)then

@@ -23,6 +23,8 @@ module studio_canvas_input
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
     use studio_viewport_curve_sketch, only: cancel_curve_sketch,add_curve_site,drag_curve_handle,drop_curve_site
     use studio_canvas_build, only: cancel_canvas_build,pick_canvas_build,drop_canvas_build_pick
+    use studio_canvas_nurbs, only: cancel_canvas_nurbs
+    use studio_canvas_primitive, only: cancel_canvas_primitive,pick_canvas_primitive,track_canvas_primitive
     use studio_viewport_box_draw, only: box_waiting, box_footprint, box_height, cancel_box_draw, &
         start_box_draw, move_box_draw, finish_box_footprint,choose_box_dimension,edit_box_dimension
     use studio_viewport_bow, only: cancel_bow,begin_bow_drag,move_bow_drag,finish_bow_drag,nudge_bow
@@ -112,7 +114,8 @@ module studio_canvas_input
     procedure(face_pull_handler), pointer :: stage_face_pull=>null()
     procedure(box_draw_handler), pointer :: stage_box_draw=>null(), apply_bow_handler=>null()
     procedure(box_draw_handler), pointer :: confirm_mesh_plan=>null(),stage_curve_sketch=>null()
-    procedure(box_draw_handler), pointer :: stage_canvas_build=>null()
+    procedure(box_draw_handler), pointer :: stage_canvas_build=>null(),stage_canvas_primitive=>null()
+    public :: register_canvas_primitive_handler
     public :: register_curve_sketch_handler,register_canvas_build_handler
     procedure(control_move_handler), pointer :: commit_control_move=>null()
     procedure(control_selection_handler), pointer :: notify_control_selection=>null(), open_selected_control=>null()
@@ -129,6 +132,11 @@ contains
         nullify(stage_face_pull)
         if(present(handler))stage_face_pull=>handler
     end subroutine register_face_pull_handler
+
+    subroutine register_canvas_primitive_handler(handler)
+        procedure(box_draw_handler) :: handler
+        stage_canvas_primitive=>handler
+    end subroutine register_canvas_primitive_handler
 
     subroutine register_canvas_build_handler(handler)
         procedure(box_draw_handler) :: handler
@@ -228,6 +236,18 @@ contains
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         if(s%presenting.and.event%button()==Qt_LeftButton)return
         call clear_viewport_hover(s)
+        if(s%canvas_primitive%active.and.event%button()==Qt_LeftButton)then
+            call s%surface%setFocus()
+            call pick_canvas_primitive(s,[event%x(),event%y()],hit)
+            if(hit.and.associated(stage_canvas_primitive))call stage_canvas_primitive(s)
+            call event%accept()
+            return
+        end if
+        if(s%canvas_nurbs%active.and.event%button()==Qt_LeftButton)then
+            call s%surface%setFocus()
+            call event%accept()
+            return
+        end if
         if(s%canvas_build%command/=0.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call pick_canvas_build(s,event%x(),event%y())
@@ -316,6 +336,10 @@ contains
         real(dp) :: dx,dy
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%canvas_primitive%active.and..not.s%dragging)then
+            call track_canvas_primitive(s,[event%x(),event%y()])
+            return
+        end if
         if(s%curve_sketch%active)then
             if(s%curve_sketch%handle_drag>0)call drag_curve_handle(s,[event%x(),event%y()])
             return
@@ -658,7 +682,8 @@ contains
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%presenting.or.s%curve_sketch%active.or.s%canvas_build%command/=0)return
+        if(s%presenting.or.s%curve_sketch%active.or.s%canvas_build%command/=0.or.s%canvas_nurbs%active)return
+        if(s%canvas_primitive%active)return
         if(iand(event%modifiers(),Qt_AltModifier)/=0)return
         if(allocated(s%deformation%draft).or.s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan))return
         if(event%button()==Qt_RightButton)return
@@ -826,6 +851,16 @@ contains
             case default
                 return
             end select
+            call event%accept()
+            return
+        end if
+        if(s%canvas_primitive%active.and.s%surface%hasFocus().and.event%key()==Qt_Key_Escape)then
+            call cancel_canvas_primitive(s)
+            call event%accept()
+            return
+        end if
+        if(s%canvas_nurbs%active.and.s%surface%hasFocus().and.event%key()==Qt_Key_Escape)then
+            call cancel_canvas_nurbs(s)
             call event%accept()
             return
         end if

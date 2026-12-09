@@ -1,13 +1,13 @@
 ! Guided construction picks are view state. The Core is only asked to build on Review.
 module studio_canvas_build
     use qt, only: QColor,QPainter,QPen
-    use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_join_command
-    use studio_state, only: studio_t,canvas_build_intent_t,dp,scene_patch_drawn,sync_canvas_actions
-    use studio_selection, only: selection_target_t,selection_patch,selection_add,pick_face,pick_edge
+    use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_join_command,canvas_revolve_command
+    use studio_state, only: studio_t,canvas_build_intent_t,dp,scene_patch_drawn,sync_canvas_actions,canvas_build_ready
+    use studio_selection, only: selection_target_t,selection_patch,selection_add,pick_face,pick_edge,pick_vertex
     use studio_construction, only: profile_dimension
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join, &
-        canvas_join_max_members,canvas_loft_max_sections
+        canvas_join_max_members,canvas_loft_max_sections,prepare_canvas_revolve
     use studio_edit_history, only: document_undo_stamp
     use studio_viewport_scene, only: pick_scene_patch
     use studio_viewport_camera, only: viewport_camera,project_vertex
@@ -40,6 +40,17 @@ contains
             else
                 valid=rank==1
             end if
+        case(canvas_revolve_command)
+            select case(n)
+            case(0)
+                valid=rank>=1.and.rank<=2
+            case(1)
+                valid=rank==1.or.target%feature==pick_vertex
+            case(2)
+                valid=picks(2)%feature==pick_vertex.and.target%feature==pick_vertex
+            case default
+                return
+            end select
         case(canvas_loft_command)
             if(n>=canvas_loft_max_sections.or.rank<1.or.rank>2)return
             valid=.true.
@@ -111,7 +122,12 @@ contains
         call pick_scene_patch(s,x,y,kind,id,feature,item)
         if(id<=0)return
         target=selection_target_t(selection_patch,id,kind)
-        if(command/=canvas_join_command)then
+        if(command==canvas_revolve_command.and.n>=1)then
+            if(any(feature==[pick_edge,pick_vertex]))then
+                target%feature=feature
+                target%item=item
+            end if
+        else if(command/=canvas_join_command)then
             if((command/=canvas_sweep_command.or.n==0).and.kind==3.and.feature==pick_face)then
                 target%feature=feature
                 target%item=item
@@ -126,6 +142,8 @@ contains
                 call s%status%showMessage('Choose another whole patch of the same type.',4000)
             case(canvas_sweep_command)
                 call s%status%showMessage('Pick a distinct curve or edge for the path.',4000)
+            case(canvas_revolve_command)
+                call s%status%showMessage('Pick a straight curve or edge, or two distinct vertices for the axis.',4700)
             case default
                 call s%status%showMessage('Pick a distinct section of the same type.',4000)
             end select
@@ -163,10 +181,12 @@ contains
             return
         end if
         error='Pick at least two inputs before Review.'
-        if(s%canvas_build%picks%count()<2)return
+        if(.not.canvas_build_ready(s%canvas_build))return
         command=s%canvas_build%command
         if(command==canvas_join_command)then
             call prepare_canvas_join(s%document,s%canvas_build%picks%items,draft,error)
+        else if(command==canvas_revolve_command)then
+            call prepare_canvas_revolve(s%document,s%canvas_build%picks%items,real(s%canvas_build%sweep_angle,dp),draft,error)
         else
             call prepare_canvas_profiles(s%document,s%canvas_build%picks%items,command==canvas_sweep_command,.false.,draft,error)
         end if
@@ -196,6 +216,7 @@ contains
             end associate
             role=integer_text(i)
             if(s%canvas_build%command==canvas_sweep_command)role=trim(merge('Profile','Path   ',i==1))
+            if(s%canvas_build%command==canvas_revolve_command)role=trim(merge('Profile','Axis   ',i==1))
             call draw_dot(painter,point(:2),5.0_dp)
             call painter%drawText(point(1)+8.0_dp,point(2)-6.0_dp,role)
         end do

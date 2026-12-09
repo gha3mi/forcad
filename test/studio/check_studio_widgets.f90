@@ -140,7 +140,7 @@ contains
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),target :: s
-        type(QPushButton) :: create,undo
+        type(QPushButton) :: create,undo,circle
         type(viewport_camera) :: camera
         logical :: ready,navigable
         integer :: before
@@ -188,8 +188,29 @@ contains
             if(ready)call undo%click()
             ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
         end if
+        if(ready)then
+            call s%canvas_primitive_open%click()
+            call s%window%findChild('studioCanvasPrimitiveCircle',circle)
+            ready=s%canvas_primitive_panel%isVisible().and..not.circle%isNull()
+        end if
+        if(ready)then
+            call circle%click()
+            ready=prepare_camera(s,camera)
+        end if
+        if(ready)then
+            call click_world([0.0_dp,0.0_dp,0.0_dp])
+            call click_world([1.0_dp,0.0_dp,0.0_dp])
+            ready=allocated(s%construction)
+            if(ready)ready=index(s%construction%summary,'Circle')>0
+        end if
+        if(ready)then
+            call s%construction_apply%click()
+            ready=single_patch_count(1,catalog=s%document%patches)==before+1
+            call undo%click()
+            ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
+        end if
         ready=ready.and.s%canvas_only.and..not.s%command_ribbon%isVisible().and..not.s%canvas_expert_view%isVisible()
-        call ut%test(ti)%check(name='Normal canvas opens an untitled tab, sketches, applies and undoes without menus', &
+        call ut%test(ti)%check(name='Canvas opens an untitled tab, sketches and places a circle with Undo and no menus', &
             res=ready,expected=.true.,group='studio_widgets')
         ti=ti+1
         call s%window%delete()

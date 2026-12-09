@@ -26,7 +26,7 @@ module studio_mcp_construction
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
     use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft, &
         prepare_curve_sketch,curve_sketch_max_sites,prepare_detach_draft,revise_canvas_loft, &
-        prepare_canvas_profiles,prepare_canvas_join
+        prepare_canvas_profiles,prepare_canvas_join,prepare_canvas_revolve,prepare_canvas_section
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created,on_assistant_geometry_changed
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -37,7 +37,7 @@ module studio_mcp_construction
 
     public :: apply_preview_click,apply_linked_preview_click,discard_preview_click,display_construction_draft
     public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair,preview_curve_sketch
-    public :: preview_detach_link,flip_canvas_loft_preview,preview_canvas_build
+    public :: preview_detach_link,flip_canvas_loft_preview,preview_canvas_build,preview_canvas_section
 
 contains
 
@@ -95,17 +95,22 @@ contains
         type(selection_target_t),allocatable :: targets(:)
         type(construction_draft),allocatable :: draft
         character(:),allocatable :: operation
+        real(dp) :: angle
 
         error='Finish the active canvas tool or preview before starting another construction.'
         if(s%presenting.or.s%curve_sketch%active.or.s%canvas_build%command/=0.or.allocated(s%construction))return
         if(allocated(s%mesh_plan).or.allocated(s%bow).or.allocated(s%deformation%draft).or.s%face_pull%group>0)return
         if(s%transform_mode>0.or.s%box_draw%phase>0)return
-        error='Choose loft, sweep or join and supply distinct live targets in pick order.'
-        if(.not.only_fields(args,'|operation|targets|'))return
+        error='Choose loft, sweep, revolve or join and supply distinct live targets in pick order.'
+        if(.not.only_fields(args,'|operation|targets|angle_degrees|'))return
         operation=args%stringValue('operation')
         if(.not.construction_targets(s,args,'targets',targets,error))return
         if(size(targets)<2.or.size(targets)>24)return
+        if(args%contains('angle_degrees').and.operation/='revolve')return
         select case(operation)
+        case('revolve')
+            if(.not.number_arg(args,'angle_degrees',angle))return
+            call prepare_canvas_revolve(s%document,targets,angle,draft,error)
         case('loft','sweep')
             call prepare_canvas_profiles(s%document,targets,operation=='sweep',.false.,draft,error)
         case('join')
@@ -117,6 +122,37 @@ contains
         call display_construction_draft(s,draft)
         call describe_draft(s%construction,0,default_scene_page,result)
     end subroutine preview_canvas_build
+
+    subroutine preview_canvas_section(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        type(selection_target_t) :: target
+        type(construction_draft),allocatable :: draft
+        type(QJsonObject) :: item
+        real(dp) :: fraction
+        integer :: axis
+        logical :: valid
+
+        error='Finish the active tool or preview before starting another section.'
+        if(s%presenting.or.s%curve_sketch%active.or.s%canvas_build%command/=0.or.s%canvas_nurbs%active)return
+        if(allocated(s%construction).or.allocated(s%mesh_plan).or.allocated(s%bow).or.allocated(s%deformation%draft))return
+        if(s%transform_mode>0.or.s%box_draw%phase>0.or.s%face_pull%group>0)return
+        error='Supply a surface or volume target, axis number and normalized position from zero to one.'
+        if(.not.only_fields(args,'|target|axis|fraction|linked|').or..not.optional_boolean(args,'linked'))return
+        if(args%valueType('target')/=QJsonValue_Object)return
+        item=args%objectValue('target')
+        valid=read_target(s,item,target)
+        call item%delete()
+        if(.not.valid)return
+        axis=bounded_integer(args,'axis',1,3)
+        if(axis<1.or..not.number_arg(args,'fraction',fraction))return
+        call prepare_canvas_section(s%document,target,axis,fraction,args%boolValue('linked',.false.),draft,error)
+        if(len(error)>0)return
+        call display_construction_draft(s,draft)
+        call describe_draft(s%construction,0,default_scene_page,result)
+    end subroutine preview_canvas_section
 
     subroutine preview_detach_link(s,args,result,error)
         type(studio_t),intent(inout),target :: s

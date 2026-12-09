@@ -1,27 +1,95 @@
 ! Publish a reviewed construction without requiring a viewport or Assistant session.
 module studio_construction_transaction
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: rk,nurbs_curve,interpolate_curve,curve_interpolation_parameters
     use studio_document, only: studio_document_t
     use studio_document_link_repair, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
     use studio_selection, only: selection_target_t,selection_patch
-    use studio_presentation_text, only: integer_text
-    use studio_forcad, only: studio_native_patch,multipatch_join,loft_operation,sweep_operation
-    use studio_construction, only: profile_dimension,publish_selected_construction
+    use studio_presentation_text, only: integer_text,number_text
+    use studio_forcad_parameter_parts, only: extract_native_slice
+    use studio_forcad, only: studio_native_patch,multipatch_join,loft_operation,sweep_operation,revolve_operation
+    use studio_construction, only: profile_dimension,publish_selected_construction,construction_axis
     use studio_edit_history, only: document_undo_stamp
     use studio_construction_draft, only: construction_draft,prepare_single_draft,prepare_draft
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_collection, only: publish_constructed_assembly,publish_assembly_extension,save_multipatch
     use studio_single_patch, only: publish_native_patches,single_patch_name,single_patch_lineage, &
-        patch_has_source_link,commit_link_detach,copy_single_patch_geometry
-    use studio_linked_construction, only: linked_recipe_status,linked_current
+        patch_has_source_link,commit_link_detach,copy_single_patch_geometry,read_single_patch_bounds
+    use studio_linked_construction, only: linked_recipe_status,linked_current,linked_recipe_t, &
+        capture_linked_recipe,stage_linked_result,section_operation
     implicit none(type, external)
     private
     public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
     integer,parameter,public :: curve_sketch_max_sites=128,canvas_join_max_members=12,canvas_loft_max_sections=24
-    public :: prepare_canvas_join
+    public :: prepare_canvas_join,prepare_canvas_revolve,prepare_canvas_section
     public :: document_link_repair,stage_document_link_repair,apply_document_link_repair,prepare_detach_draft,revise_canvas_loft
 
 contains
+
+    subroutine prepare_canvas_revolve(document,targets,angle,draft,error)
+        type(studio_document_t),intent(inout) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+        real(rk),intent(in) :: angle
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(studio_native_patch) :: candidate
+        real(rk) :: origin(3),direction(3)
+        integer :: kind
+
+        error='Choose a curve or surface profile and one straight axis, or two axis vertices.'
+        if(size(targets)<2.or.size(targets)>3)return
+        if(profile_dimension(targets(1))<1.or.profile_dimension(targets(1))>2)return
+        call construction_axis(targets(2:),origin,direction,error,document%patches)
+        if(len(error)>0)return
+        call publish_selected_construction(revolve_operation,targets(:1),'Revolved shape',kind,error, &
+            vector=direction,axis_point=origin,angle_degrees=angle,catalog=document%patches,candidate=candidate)
+        if(len(error)>0)return
+        call prepare_single_draft(draft,candidate,'Revolved shape',0,multipatch_join(),error)
+        if(len(error)>0)return
+        draft%stamp=document_undo_stamp(document)
+        draft%summary='Revolve · '//number_text(angle)//'° around the picked axis'
+    end subroutine prepare_canvas_revolve
+
+    subroutine prepare_canvas_section(document,target,axis,fraction,linked,draft,error)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: target
+        integer,intent(in) :: axis
+        real(rk),intent(in) :: fraction
+        logical,intent(in) :: linked
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(studio_native_patch) :: candidate
+        type(linked_recipe_t) :: recipe
+        class(*),allocatable :: source
+        real(rk) :: bounds(2,3),parameter
+        integer :: result_kind
+
+        error='Choose a surface or volume, an available parameter direction, and a position from zero to one.'
+        if(target%category/=selection_patch.or.target%rank<2.or.target%rank>3)return
+        if(axis<1.or.axis>target%rank.or..not.ieee_is_finite(fraction))return
+        if(fraction<0.0_rk.or.fraction>1.0_rk)return
+        if(.not.read_single_patch_bounds(target%rank,target%id,document%patches,bounds))return
+        parameter=(1.0_rk-fraction)*bounds(1,axis)+fraction*bounds(2,axis)
+        if(linked)then
+            call capture_linked_recipe(document%patches,section_operation, &
+                [selection_target_t(selection_patch,target%id,target%rank)],recipe,error,axis=axis,parameter=parameter)
+            if(len(error)>0)return
+            call stage_linked_result(document%patches,recipe,'Section',candidate,result_kind,error)
+        else
+            call copy_single_patch_geometry(target%rank,target%id,source,document%patches)
+            if(.not.allocated(source))return
+            call extract_native_slice(source,axis,parameter,candidate%geometry,error)
+        end if
+        if(len(error)>0)return
+        call prepare_single_draft(draft,candidate,'Section',0,multipatch_join(),error)
+        if(len(error)>0)return
+        draft%stamp=document_undo_stamp(document)
+        draft%summary='Section · '//integer_text(nint(100.0_rk*fraction))//'% along the selected direction'
+        if(linked)then
+            draft%link=recipe
+            draft%summary=draft%summary//' · Follows its source'
+        end if
+    end subroutine prepare_canvas_section
 
     subroutine prepare_canvas_join(document,targets,draft,error)
         type(studio_document_t),intent(in) :: document

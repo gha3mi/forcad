@@ -78,6 +78,7 @@ program assembly_edits
     call check_linked_loft_source()
     call check_canvas_profile_construction()
     call check_canvas_join_existing()
+    call check_canvas_nurbs_operations()
     call check_curve_sketch_preview_parity()
     call check_linked_sections()
     call check_stale_upstream_loft()
@@ -1528,6 +1529,86 @@ contains
         if(workspace%selection%count()/=1)error stop 'Presentation modified the selection'
         if(document_undo_stamp(workspace%document)/=before)error stop 'Presentation modified the model history'
     end subroutine check_presentation_preserves_workspace
+
+    subroutine check_canvas_nurbs_operations()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_curve,nurbs_surface
+        use studio_selection, only: selection_patch
+        use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate, &
+            commit_canvas_parametric,nearest_editable_knot
+        use studio_construction_transaction, only: prepare_canvas_section,prepare_canvas_revolve,publish_construction_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_single_patch, only: studio_native_patch,publish_native_patches,patch_has_source_link
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project
+        type(nurbs_curve) :: curve
+        type(studio_native_patch) :: source(1)
+        type(selection_target_t) :: target,profiles(2)
+        type(construction_draft),allocatable :: draft
+        type(document_undo_result_t) :: restored
+        integer :: kind,id,created,assembly,i
+        integer(int64) :: before
+        logical :: changed
+        real(rk) :: knot
+        real(rk),allocatable :: xyz(:)
+
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'NURBS fixture',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,id,error,catalog=project%patches)
+        call check_error()
+        target=selection_target_t(selection_patch,id,kind)
+        call commit_canvas_parametric(project,target,1,canvas_insert,0.5_rk,created,assembly,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'Canvas knot insert did not commit'
+        if(.not.nearest_editable_knot(project,target,1,0.46_rk,knot))error stop 'Canvas could not identify the inserted knot'
+        if(abs(knot-0.5_rk)>1.0e-8_rk)error stop 'Canvas snapped to the wrong knot'
+        call commit_canvas_parametric(project,target,1,canvas_remove,0.46_rk,created,assembly,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'Canvas knot removal did not commit'
+        if(nearest_editable_knot(project,target,1,0.46_rk,knot))error stop 'Canvas left the interior knot'
+        call commit_canvas_parametric(project,target,2,canvas_elevate,0.5_rk,created,assembly,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'Canvas degree elevation did not commit'
+        before=document_undo_stamp(project)
+        call prepare_canvas_section(project,target,3,0.4_rk,.true.,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Exact section did not reach preview'
+        if(document_undo_stamp(project)/=before)error stop 'Section preview modified the document'
+        select type(surface=>draft%patches(1)%geometry)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([0.5_rk,0.5_rk])
+            if(any(abs(xyz-[0.5_rk,0.5_rk,0.4_rk])>1.0e-8_rk))error stop 'Section preview was not exact'
+        class default
+            error stop 'Volume section must be a surface'
+        end select
+        call publish_construction_draft(project,draft,assembly,kind,id,error)
+        call check_error()
+        if(.not.patch_has_source_link(project%patches,kind,id))error stop 'Linked section did not retain its source'
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=before)error stop 'Section required more than one Undo'
+
+        do i=1,2
+            call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+                Xc=reshape([real(2-i,rk),real(2-i,rk),0.0_rk,0.0_rk,0.0_rk,1.0_rk],[2,3]))
+            allocate(source(1)%geometry,source=curve)
+            call publish_native_patches(source,['Revolve fixture'],kind,id,error,catalog=project%patches)
+            call check_error()
+            deallocate(source(1)%geometry)
+            profiles(i)=selection_target_t(selection_patch,id,kind)
+        end do
+        before=document_undo_stamp(project)
+        call prepare_canvas_revolve(project,profiles,180.0_rk,draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Canvas Revolve did not give a preview'
+        if(document_undo_stamp(project)/=before)error stop 'Revolve preview modified the document'
+        select type(surface=>draft%patches(1)%geometry)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([0.5_rk,1.0_rk])
+            if(any(abs(xyz-[-1.0_rk,0.0_rk,0.5_rk])>1.0e-8_rk))error stop 'Revolve did not reach the picked angle'
+        class default
+            error stop 'Revolved curve must produce a surface'
+        end select
+    end subroutine check_canvas_nurbs_operations
 
     subroutine check_canvas_join_existing()
         use, intrinsic :: iso_fortran_env, only: int64

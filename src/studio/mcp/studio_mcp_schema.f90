@@ -337,10 +337,12 @@ module studio_mcp_schema
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","weight","controls"]},'// &
         control_forms//','// &
         '"description":"Use point and position (XYZ), weight, or both. For several points send only controls rows."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value","count","member"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["axis","value"],'// &
+        '"propertyNames":{"enum":["op","target","axis","value","count","member"]},'// &
         '"properties":{"axis":{"enum":["U","V","W"]}},'// &
         '"description":"Use an active axis and a knot value in its native interval. An assembly also needs the starting member ID."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["remove_knot"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value","count"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["remove_knot"]}}},"then":{"required":["axis","value"],'// &
+        '"propertyNames":{"enum":["op","target","axis","value","count","member"]},'// &
         '"properties":{"axis":{"enum":["U","V","W"]}},'// &
         '"description":"Use an active axis and an existing knot value. Count is the multiplicity to remove."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["move_knot"]}}},"then":{"required":["axis","value","to"],"propertyNames":{"enum":["op","target","axis","value","to"]},'// &
@@ -379,7 +381,7 @@ module studio_mcp_schema
         'selection. Control edits use a one-based point ID and exact position and/or weight. Use a global point '// &
         'from inspect_assembly with kind assembly or multipatch. Linked member IDs use patch-local numbering. '// &
         'Pass controls for several point and weight edits in one Undo. Call preview_controls before applying them. '// &
-        'On an assembly, insert_knot or elevate_degree take the starting member patch ID in member, its axis and optional count. '// &
+        'On an assembly, pass the starting member patch ID, axis and optional count for knot edits or degree elevation. '// &
         'Call preview_refinement with those same arguments before an assembly refinement. '// &
         'Split returns split_members with the retained lower and new upper patch IDs for every affected member. '// &
         'Parameter edits use U, V or W. Move a knot group with value and to, or use set_knot_values with the full values array. Extract '// &
@@ -426,16 +428,18 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: refinement_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["value"],"propertyNames":{"enum":["op","member","axis","target","count","value","offset","limit"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot","remove_knot"]}}},"then":{"required":["value"],'// &
+        '"propertyNames":{"enum":["op","member","axis","target","count","value","offset","limit"]},'// &
         '"description":"Give the knot value in the starting member parameter interval."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["elevate_degree"]}}},"then":{"required":[],"propertyNames":{"enum":["op","member","axis","target","count","offset","limit"]},'// &
         '"description":"Count is the degree increase on the starting member axis."}}]'
     character(*), parameter :: tool_preview_refinement = &
-        '{"name":"preview_refinement","description":"Validate an assembly knot insertion or degree elevation without editing. '// &
+        '{"name":"preview_refinement","description":"Preview insertion, removal or degree elevation across an assembly. '// &
         'Returns affected member IDs, mapped parameter directions and exact knot values. Use the same op, target, member, '// &
-        'axis, count and value as edit_patch. Supply value for insert_knot. Omit target to use the selected multipatch. '// &
+        'axis, count and value as edit_patch. Supply value for knot edits. Omit target to use the selected assembly. '// &
         'Use next_offset for additional rows.",'// &
-        '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["insert_knot","elevate_degree"]},'// &
+        '"inputSchema":{"type":"object","properties":{'// &
+        '"op":{"type":"string","enum":["insert_knot","remove_knot","elevate_degree"]},'// &
         '"target":{"type":"object","properties":{"kind":{"type":"string","enum":["assembly","multipatch"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],"additionalProperties":false},'// &
         '"member":{"type":"integer","minimum":1,"maximum":2147483647},"axis":{"type":"string","enum":["U","V","W"]},'// &
@@ -637,12 +641,22 @@ module studio_mcp_schema
     character(*), parameter :: sketch_xyz = &
         '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
     character(*), parameter :: tool_preview_canvas_build = &
-        '{"name":"preview_canvas_build","description":"Use the canvas Loft, Sweep or Join preview with exact picks. '// &
-        'Loft takes ordered sections; Sweep takes the profile then path; Join previews matching seams on existing patches. '// &
+        '{"name":"preview_canvas_build","description":"Use the canvas Loft, Sweep, Revolve or Join preview with exact picks. '// &
+        'Loft takes ordered sections, Sweep the profile then path, Revolve the profile then axis with angle_degrees, '// &
+        'and Join previews matching seams on existing patches. '// &
         'Apply only the reviewed preview_revision through build_model.","inputSchema":{"type":"object","properties":{'// &
-        '"operation":{"enum":["loft","sweep","join"]},"targets":{"type":"array","minItems":2,"maxItems":24,"items":'// &
+        '"operation":{"enum":["loft","sweep","revolve","join"]},"angle_degrees":{"type":"number","minimum":-360,"maximum":360},'// &
+        '"targets":{"type":"array","minItems":2,"maxItems":24,"items":'// &
         construction_target//'}},"required":["operation","targets"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
+
+    character(*), parameter :: tool_preview_canvas_section = &
+        '{"name":"preview_canvas_section","description":"Preview an exact section or boundary of a surface or volume. '// &
+        'Fraction is normalized along native U, V or W (axis 1, 2, 3); 0 and 1 choose the ends. Linked sections follow the '// &
+        'same native coordinate. Review and apply through build_model.","inputSchema":{"type":"object","properties":{'// &
+        '"target":'//construction_target//',"axis":{"type":"integer","minimum":1,"maximum":3},'// &
+        '"fraction":{"type":"number","minimum":0,"maximum":1},"linked":{"type":"boolean"}},'// &
+        '"required":["target","axis","fraction"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_preview_curve_sketch = &
         '{"name":"preview_curve_sketch","description":"Preview a smooth NURBS curve through model-space XYZ points. '// &
@@ -867,6 +881,7 @@ contains
         call add_tool(tool_preview_detach_link)
         call add_tool(tool_preview_curve_sketch)
         call add_tool(tool_preview_canvas_build)
+        call add_tool(tool_preview_canvas_section)
         call add_tool(tool_delete)
         call add_tool(tool_set_material)
         call add_tool(tool_set_visibility)

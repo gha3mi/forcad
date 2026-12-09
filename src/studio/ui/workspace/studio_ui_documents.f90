@@ -1,6 +1,8 @@
 submodule(studio_ui) studio_ui_documents
     use studio_viewport_curve_sketch, only: cancel_curve_sketch
     use studio_canvas_build, only: cancel_canvas_build
+    use studio_canvas_nurbs, only: cancel_canvas_nurbs
+    use studio_canvas_primitive, only: cancel_canvas_primitive
     use studio_viewport_deformation, only: close_deformation_controls
     use qt, only: QShortcut,QTabBar,Qt_ElideMiddle,QTimer,QApplication_activeModalWidget
     use studio_document, only: move_studio_document,set_document_project_directory
@@ -336,6 +338,8 @@ contains
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
         if(s%curve_sketch%active)call cancel_curve_sketch(s)
         if(s%canvas_build%command/=0)call cancel_canvas_build(s)
+        if(s%canvas_nurbs%active)call cancel_canvas_nurbs(s)
+        if(s%canvas_primitive%active)call cancel_canvas_primitive(s)
         associate(tab=>s%project_tabs%items(s%project_tabs%active))
             allocate(tab%document)
             associate(view=>tab%view)

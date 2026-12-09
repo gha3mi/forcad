@@ -8,7 +8,7 @@ module studio_mcp_geometry_edits
         commit_single_patch_knot, commit_single_patch_degree, commit_single_patch_refinement, commit_single_patch_interval, &
         commit_single_patch_reverse
     use studio_multipatch, only: multipatch_draft
-    use studio_multipatch_refinement, only: commit_multipatch_refinement
+    use studio_multipatch_refinement, only: commit_multipatch_refinement,commit_multipatch_knot_removal
     use studio_mcp_mesh, only: mesh_plan,prepare_mesh
     use studio_mcp_refinement, only: read_mcp_refinement
     use studio_multipatch_collection, only: count_multipatches, save_multipatch
@@ -260,6 +260,8 @@ contains
         if(len(error)>0)return
         if(op=='insert_knot')then
             call commit_multipatch_refinement(s%document,id,member,axis,steps,error,changed,knot=knot)
+        else if(op=='remove_knot')then
+            call commit_multipatch_knot_removal(s%document,id,member,axis,steps,knot,error,changed)
         else
             call commit_multipatch_refinement(s%document,id,member,axis,steps,error,changed)
         end if

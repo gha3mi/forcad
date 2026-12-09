@@ -3,14 +3,16 @@ module studio_multipatch_refinement
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t
-    use studio_forcad, only: rk,studio_native_patch,multipatch_join_directions
+    use studio_forcad, only: rk,studio_native_patch,multipatch_join_directions,edit_native_knots
     use studio_multipatch, only: multipatch_draft,multipatch_result,inspect_multipatch
     use studio_multipatch_collection, only: count_multipatches,commit_multipatch_patch_edits,validate_multipatch_patch_edits
-    use studio_single_patch, only: read_single_patch_bounds,stage_native_patch_refinement,single_patch_name,single_patch_revision
+    use studio_single_patch, only: read_single_patch_bounds,stage_native_patch_refinement,single_patch_name,single_patch_revision, &
+        patch_inspection,read_patch_inspection,copy_single_patch_geometry
     implicit none(type, external)
     private
 
     public :: commit_multipatch_refinement,multipatch_refinement_bounds,plan_multipatch_refinement
+    public :: commit_multipatch_knot_removal,plan_multipatch_knot_removal
 
     type, public :: multipatch_refinement_row_t
         integer :: member=0,axis=0
@@ -19,7 +21,7 @@ module studio_multipatch_refinement
 
     type, public :: multipatch_refinement_plan_t
         integer :: kind=0,assembly=0,steps=0
-        logical :: inserting=.false.
+        logical :: inserting=.false.,removing=.false.
         type(multipatch_refinement_row_t), allocatable :: rows(:)
     end type multipatch_refinement_plan_t
 
@@ -77,7 +79,40 @@ contains
             document%patches,changed,error,preserve_mesh=.true.)
     end subroutine commit_multipatch_refinement
 
-    subroutine stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot)
+    subroutine plan_multipatch_knot_removal(document,assembly,member,axis,steps,knot,plan,error)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: assembly,member,axis,steps
+        real(c_double),intent(in) :: knot
+        type(multipatch_refinement_plan_t),intent(out) :: plan
+        character(:),allocatable,intent(out) :: error
+        type(multipatch_refinement_plan_t) :: staged
+        type(studio_native_patch),allocatable :: candidates(:)
+        integer,allocatable :: targets(:)
+
+        call stage_multipatch_refinement(document,assembly,member,axis,steps,staged,targets,candidates,error,knot,removing=.true.)
+        if(len(error)>0)return
+        call validate_multipatch_patch_edits(document%multipatches,assembly,staged%kind,targets,candidates,document%patches,error)
+        if(len(error)==0)plan=staged
+    end subroutine plan_multipatch_knot_removal
+
+    subroutine commit_multipatch_knot_removal(document,assembly,member,axis,steps,knot,error,changed)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: assembly,member,axis,steps
+        real(c_double),intent(in) :: knot
+        character(:),allocatable,intent(out) :: error
+        logical,intent(out) :: changed
+        type(multipatch_refinement_plan_t) :: plan
+        type(studio_native_patch),allocatable :: candidates(:)
+        integer,allocatable :: targets(:)
+
+        changed=.false.
+        call stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot,removing=.true.)
+        if(len(error)>0)return
+        call commit_multipatch_patch_edits(document%multipatches,assembly,plan%kind,targets,candidates, &
+            'multipatch knot removal',document%patches,changed,error,preserve_mesh=.true.)
+    end subroutine commit_multipatch_knot_removal
+
+    subroutine stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot,removing)
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: assembly,member,axis,steps
         type(multipatch_refinement_plan_t), intent(out) :: plan
@@ -85,10 +120,14 @@ contains
         type(studio_native_patch), allocatable, intent(out) :: candidates(:)
         character(:), allocatable, intent(out) :: error
         real(c_double), intent(in), optional :: knot
+        logical,intent(in),optional :: removing
         integer, allocatable :: orientations(:,:)
         integer :: kind,i,j,first,index,row
         real(rk) :: fraction,value,width,bounds(2,3),mapped_fraction,knot_values(3)
-        logical :: directions(3),mapped(3),check_orientation
+        logical :: directions(3),mapped(3),check_orientation,remove
+
+        remove=.false.
+        if(present(removing))remove=removing
 
         error='Select a multipatch member and one of its parameter directions.'
         if(assembly<1.or.assembly>count_multipatches(document%multipatches))return
@@ -121,7 +160,8 @@ contains
         plan%assembly=assembly
         plan%kind=kind
         plan%steps=steps
-        plan%inserting=present(knot)
+        plan%inserting=present(knot).and..not.remove
+        plan%removing=remove
 
         associate(definition=>document%multipatches%groups(assembly)%definition)
             if(.not.refinement_directions(definition,first,axis,check_orientation,orientations,error))return
@@ -134,7 +174,7 @@ contains
                 if(.not.any(directions))cycle
                 index=index+1
                 knot_values=0.0_rk
-                if(plan%inserting)then
+                if(present(knot))then
                     error='Could not read the parameter interval of '//single_patch_name(kind,targets(index),catalog=document%patches)//'.'
                     if(.not.read_single_patch_bounds(kind,targets(index),document%patches,bounds))return
                     mapped=directions
@@ -149,8 +189,12 @@ contains
                         knot_values(axis)=value
                         mapped(axis)=.false.
                     end if
-                    call stage_native_patch_refinement(kind,targets(index),directions,steps,document%patches, &
-                        candidates(index),error,knot_values,mapped)
+                    if(remove)then
+                        call stage_joined_removal(document,kind,targets(index),directions,steps,knot_values,candidates(index),error)
+                    else
+                        call stage_native_patch_refinement(kind,targets(index),directions,steps,document%patches, &
+                            candidates(index),error,knot_values,mapped)
+                    end if
                 else
                     call stage_native_patch_refinement(kind,targets(index),directions,steps,document%patches, &
                         candidates(index),error,mapped=directions)
@@ -167,6 +211,52 @@ contains
             end do
         end associate
     end subroutine stage_multipatch_refinement
+
+    subroutine stage_joined_removal(document,kind,id,directions,steps,values,candidate,error)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: kind,id,steps
+        logical,intent(in) :: directions(3)
+        real(rk),intent(inout) :: values(3)
+        type(studio_native_patch),intent(out) :: candidate
+        character(:),allocatable,intent(out) :: error
+        type(patch_inspection) :: data
+        integer :: axis,i,accepted
+        real(rk) :: exact,knot,scale,tolerance
+        logical :: found
+
+        error='Could not read the knots on this connected patch.'
+        call read_patch_inspection(kind,id,document%patches,data,0,huge(1),0,0)
+        if(.not.data%valid)return
+        call copy_single_patch_geometry(kind,id,candidate%geometry,document%patches)
+        if(.not.allocated(candidate%geometry))return
+        do axis=1,kind
+            if(.not.directions(axis))cycle
+            if(.not.allocated(data%axes(axis)%knots))return
+            scale=max(abs(values(axis)),maxval(abs(real(data%bounds(:,axis),rk))),tiny(1.0_rk))
+            tolerance=64.0_rk*epsilon(1.0_rk)*scale
+            found=.false.
+            exact=0.0_rk
+            do i=1,size(data%axes(axis)%knots)
+                knot=real(data%axes(axis)%knots(i),rk)
+                if(knot<=data%bounds(1,axis).or.knot>=data%bounds(2,axis))cycle
+                if(abs(knot-values(axis))>tolerance)cycle
+                if(found.and.exact/=knot)then
+                    error='Two different knots match the mapped position. Nothing was changed.'
+                    return
+                end if
+                exact=knot
+                found=.true.
+            end do
+            error='An equivalent interior knot is missing on this connected patch.'
+            if(.not.found)return
+            error='The mapped knot cannot be removed without changing this connected patch.'
+            if(.not.edit_native_knots(candidate%geometry,axis,exact,steps,.true.,accepted))return
+            if(accepted/=steps)return
+            values(axis)=exact
+        end do
+        error=''
+    end subroutine stage_joined_removal
+
 
     logical function current_multipatch_valid(document,assembly) result(valid)
         type(studio_document_t), intent(in) :: document

@@ -115,6 +115,29 @@ For **Sweep picks**, select a curve or surface first, then Shift-click the
 path curve or edge. Review the preview before choosing **Apply**.
 The original Loft and Sweep dialogs remain available for advanced settings.
 
+## Place exact shapes without entering dimensions
+
+Choose **Place shape**, then Point, Line, Rectangle, Circle, Arc, Cylinder
+or Tube. Use the prompts to set endpoints, radii, and height by clicking in
+the canvas, and apply the exact preview. **Draw box** remains a shortcut.
+For a curved face, choose **Grab surface** and pull the material itself;
+**Pull face** is the separate exact operation for adding a joined patch.
+
+## Revolve and edit NURBS on the canvas
+
+Pick a profile and choose **Revolve**. Click a straight curve or edge for
+the axis, or click two vertices. Drag the angle to set its extent and
+direction, then **Review** and **Apply**.
+
+Pick a patch and choose **NURBS** to work in U, V or W without opening
+the expert workspace. The position slider shows the native parameter.
+Use **Insert knot**, **Remove knot**, **Elevate**, or **Split**. On a
+joined patch, insertion, removal, and elevation use connected refinement.
+If a mapped knot cannot be removed across every member, Studio keeps
+the original model and tells you why. **Extract** previews a section, or
+an exact face at an endpoint. **Linked** makes the extracted section follow
+the source at that native parameter.
+
 ## Pick through overlapping patches
 
 In **Select** mode, Alt-click where patches overlap. Repeat at the same spot

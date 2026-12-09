@@ -3,7 +3,7 @@ module studio_mcp_refinement
     use studio_state, only: studio_t, dp
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, axis_number, read_geometry_identity
     use studio_multipatch_collection, only: count_multipatches
-    use studio_multipatch_refinement, only: multipatch_refinement_plan_t, plan_multipatch_refinement
+    use studio_multipatch_refinement, only: multipatch_refinement_plan_t,plan_multipatch_refinement,plan_multipatch_knot_removal
     use studio_single_patch, only: single_patch_name
     use studio_presentation_text, only: integer_text, number_text
     implicit none(type, external)
@@ -29,10 +29,10 @@ contains
         axis=0
         steps=0
         knot=0.0_dp
-        error='Use insert_knot or elevate_degree to refine a multipatch.'
-        if(op/='insert_knot'.and.op/='elevate_degree')return
+        error='Use insert_knot, remove_knot or elevate_degree to refine a multipatch.'
+        if(op/='insert_knot'.and.op/='remove_knot'.and.op/='elevate_degree')return
         allowed='|op|target|member|axis|count|'
-        if(op=='insert_knot')allowed=allowed//'value|'
+        if(op=='insert_knot'.or.op=='remove_knot')allowed=allowed//'value|'
         if(present(paginated))then
             if(paginated)allowed=allowed//'offset|limit|'
         end if
@@ -46,7 +46,7 @@ contains
             return
         end if
         if(axis<1.or.steps<1)return
-        if(op=='insert_knot')then
+        if(op=='insert_knot'.or.op=='remove_knot')then
             error='Supply a finite interior knot value in the starting member’s interval.'
             if(.not.number_arg(args,'value',knot))return
         end if
@@ -97,7 +97,7 @@ contains
             call row%insert('member',plan%rows(i)%member)
             call row%insert('name',member_name(s,plan%kind,plan%rows(i)%member))
             call row%insert('axis',axes(axis:axis))
-            if(plan%inserting)call row%insert('knot',plan%rows(i)%knot)
+            if(plan%inserting.or.plan%removing)call row%insert('knot',plan%rows(i)%knot)
             call directions%append(row)
             call row%delete()
         end do
@@ -125,7 +125,7 @@ contains
         summary=''
         error=''
         op=args%stringValue('op')
-        if(op/='insert_knot'.and.op/='elevate_degree')return
+        if(op/='insert_knot'.and.op/='remove_knot'.and.op/='elevate_degree')return
         call refinement_target(s,args,assembly,is_assembly)
         if(.not.is_assembly)return
 
@@ -171,6 +171,8 @@ contains
         if(len(error)>0)return
         if(op=='insert_knot')then
             call plan_multipatch_refinement(s%document,assembly,member,axis,steps,plan,error,knot=knot)
+        else if(op=='remove_knot')then
+            call plan_multipatch_knot_removal(s%document,assembly,member,axis,steps,knot,plan,error)
         else
             call plan_multipatch_refinement(s%document,assembly,member,axis,steps,plan,error)
         end if
@@ -198,6 +200,7 @@ contains
 
         operation='Elevate degree by '//integer_text(plan%steps)
         if(plan%inserting)operation='Insert knot · Count '//integer_text(plan%steps)
+        if(plan%removing)operation='Remove knot · Count '//integer_text(plan%steps)
         name=summary_name(s%document%multipatches%groups(plan%assembly)%definition%name)
         n=size(plan%rows)
         summary=operation//' in '//name//newline//integer_text(affected_patches(plan))//' affected patches · '// &
@@ -206,7 +209,7 @@ contains
         do i=first,shown
             associate(row=>plan%rows(i))
                 line=summary_name(member_name(s,plan%kind,row%member))//' (#'//integer_text(row%member)//') · '//axes(row%axis:row%axis)
-                if(plan%inserting)line=line//' · Knot '//number_text(row%knot)
+                if(plan%inserting.or.plan%removing)line=line//' · Knot '//number_text(row%knot)
                 summary=summary//newline//line
             end associate
         end do
