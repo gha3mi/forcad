@@ -1,4 +1,6 @@
 submodule (studio_single_patch) studio_single_patch_edits
+    use studio_patch_dependencies, only: order_affected_patches
+    use studio_link_recipe_types, only: linked_profile_t
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_selection, only: selection_patch
     use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
@@ -700,58 +702,173 @@ contains
     end procedure commit_link_replacement
 
     module procedure stage_linked_dependents
+        type(patch_entry),allocatable :: combined(:),compact(:)
         type(patch_entry) :: output
-        integer :: rank,id,rank_id
-        logical :: ready
+        integer,allocatable :: starts(:),ends(:),roots(:),order(:),staged_index(:)
+        logical,allocatable :: blocked(:)
+        integer :: offsets(0:3),rank,id,from,to,i,j,edges,n,initial,written
+        integer(int64) :: capacity
+        logical :: ready,complete
 
         if(present(all_rebuilt))all_rebuilt=.true.
-        ! An extrusion or loft always raises rank by one. A rank-ordered pass
-        ! sees changed profiles from the same transaction before building their children.
-        do rank=2,3
+        if(size(staged)==0)return
+        offsets=0
+        capacity=0_int64
+        do rank=1,3
+            offsets(rank)=offsets(rank-1)
             if(.not.allocated(owner%catalogs(rank)%entries))cycle
+            if(size(owner%catalogs(rank)%entries)>huge(n)-offsets(rank))then
+                if(present(all_rebuilt))all_rebuilt=.false.
+                return
+            end if
+            offsets(rank)=offsets(rank)+size(owner%catalogs(rank)%entries)
             do id=1,size(owner%catalogs(rank)%entries)
                 associate(entry=>owner%catalogs(rank)%entries(id))
                     if(entry%removed.or..not.allocated(entry%link%profiles))cycle
-                    if(.not.any([(depends(entry,staged(rank_id)),rank_id=1,size(staged))]))cycle
-                    call rebuild_link(owner,entry,staged,output,ready)
+                    capacity=capacity+int(size(entry%link%profiles),int64)
                 end associate
-                if(.not.ready)then
-                    if(present(all_rebuilt))all_rebuilt=.false.
-                    cycle
-                end if
-                if(any(staged%dimension==rank.and.staged%patch_id==id))cycle
-                call advance_patch_revision(output)
-                staged=[staged,output]
             end do
         end do
+        do i=1,size(staged)
+            if(.not.allocated(staged(i)%link%profiles))cycle
+            capacity=capacity+int(size(staged(i)%link%profiles),int64)
+        end do
+        if(capacity==0_int64)return
+        if(capacity>int(huge(edges),int64))then
+            if(present(all_rebuilt))all_rebuilt=.false.
+            return
+        end if
+
+        initial=size(staged)
+        allocate(roots(initial),staged_index(offsets(3)),source=0)
+        do i=1,initial
+            from=patch_node(staged(i)%dimension,staged(i)%patch_id,offsets)
+            if(from==0)then
+                if(present(all_rebuilt))all_rebuilt=.false.
+                return
+            end if
+            roots(i)=from
+            staged_index(from)=i
+        end do
+        allocate(starts(int(capacity)),ends(int(capacity)))
+        edges=0
+        do rank=1,3
+            if(.not.allocated(owner%catalogs(rank)%entries))cycle
+            do id=1,size(owner%catalogs(rank)%entries)
+                to=offsets(rank-1)+id
+                j=staged_index(to)
+                if(j>0)then
+                    call append_refs(staged(j),to)
+                else
+                    call append_refs(owner%catalogs(rank)%entries(id),to)
+                end if
+            end do
+        end do
+        call order_affected_patches(offsets(3),starts(:edges),ends(:edges),roots,order,complete)
+        if(.not.complete)then
+            if(present(all_rebuilt))all_rebuilt=.false.
+            return
+        end if
+        n=count(staged_index(order)==0)
+        if(n==0)return
+        allocate(combined(initial+n))
+        allocate(blocked(offsets(3)),source=.false.)
+        do i=1,initial
+            call move_patch_entry(staged(i),combined(i))
+        end do
+        written=initial
+        do i=1,size(order)
+            to=order(i)
+            if(staged_index(to)>0)cycle
+            rank=findloc(to<=offsets(1:),.true.,dim=1)
+            id=to-offsets(rank-1)
+            associate(entry=>owner%catalogs(rank)%entries(id))
+                ready=.true.
+                do j=1,size(entry%link%profiles)
+                    associate(ref=>entry%link%profiles(j))
+                        from=patch_node(ref%target%rank,ref%target%id,offsets)
+                    end associate
+                    if(from==0)cycle
+                    if(.not.blocked(from))cycle
+                    ready=.false.
+                    exit
+                end do
+                if(ready)call rebuild_link(owner,entry,combined(:written),offsets,staged_index,output,ready)
+            end associate
+            if(.not.ready)then
+                blocked(to)=.true.
+                if(present(all_rebuilt))all_rebuilt=.false.
+                cycle
+            end if
+            call advance_patch_revision(output)
+            written=written+1
+            staged_index(to)=written
+            call move_patch_entry(output,combined(written))
+        end do
+        if(written==size(combined))then
+            call move_alloc(combined,staged)
+        else
+            allocate(compact(written))
+            do i=1,written
+                call move_patch_entry(combined(i),compact(i))
+            end do
+            call move_alloc(compact,staged)
+        end if
+    contains
+        subroutine append_refs(entry,node)
+            type(patch_entry),intent(in) :: entry
+            integer,intent(in) :: node
+            integer :: i,parent
+
+            if(entry%removed.or..not.allocated(entry%link%profiles))return
+            do i=1,size(entry%link%profiles)
+                parent=current_ref_node(entry%link%profiles(i),offsets)
+                if(parent==0)cycle
+                edges=edges+1
+                starts(edges)=parent
+                ends(edges)=node
+            end do
+        end subroutine append_refs
+
+        integer function current_ref_node(ref,offsets) result(node)
+            type(linked_profile_t),intent(in) :: ref
+            integer,intent(in) :: offsets(0:3)
+            integer :: at,rank,id
+
+            rank=ref%target%rank
+            id=ref%target%id
+            node=patch_node(rank,id,offsets)
+            if(node==0)return
+            at=staged_index(node)
+            if(at>0)then
+                if(staged(at)%lineage/=ref%lineage)node=0
+            else
+                associate(entry=>owner%catalogs(rank)%entries(id))
+                    if(entry%removed.or.entry%lineage/=ref%lineage)node=0
+                end associate
+            end if
+        end function current_ref_node
     end procedure stage_linked_dependents
 
-    logical function depends(output,profile) result(linked)
-        type(patch_entry),intent(in) :: output,profile
-        integer :: i
-        linked=.false.
-        if(output%dimension/=profile%dimension+1)return
-        do i=1,size(output%link%profiles)
-            associate(ref=>output%link%profiles(i))
-                if(ref%target%rank/=profile%dimension.or.ref%target%id/=profile%patch_id)cycle
-                if(ref%lineage/=profile%lineage)cycle
-                linked=.true.
-                return
-            end associate
-        end do
-    end function depends
+    pure integer function patch_node(rank,id,offsets) result(node)
+        integer,intent(in) :: rank,id,offsets(0:3)
+        node=0
+        if(rank<1.or.rank>3)return
+        if(id<1.or.id>offsets(rank)-offsets(rank-1))return
+        node=offsets(rank-1)+id
+    end function patch_node
 
-    subroutine rebuild_link(owner,entry,staged,output,ready)
+    subroutine rebuild_link(owner,entry,staged,offsets,staged_index,output,ready)
         type(studio_patch_catalog),intent(in) :: owner
         type(patch_entry),intent(in) :: entry,staged(:)
+        integer,intent(in) :: offsets(0:3),staged_index(:)
         type(patch_entry),intent(out) :: output
         logical,intent(out) :: ready
         type(studio_native_patch),allocatable :: profiles(:)
         type(studio_native_patch) :: result
         type(patch_entry) :: profile
         character(:),allocatable :: problem
-        integer :: i,j,rank,id
-        logical :: from_edit
+        integer :: i,j,rank,id,node
 
         ready=.false.
         output=entry
@@ -761,14 +878,12 @@ contains
                 rank=ref%target%rank
                 id=ref%target%id
                 if(rank/=entry%dimension-1)return
-                from_edit=.false.
-                do j=1,size(staged)
-                    if(staged(j)%dimension/=rank.or.staged(j)%patch_id/=id)cycle
+                node=patch_node(rank,id,offsets)
+                if(node==0)return
+                j=staged_index(node)
+                if(j>0)then
                     profile=staged(j)
-                    from_edit=.true.
-                    exit
-                end do
-                if(.not.from_edit)then
+                else
                     if(.not.read_catalog_patch(rank,id,profile,owner))return
                 end if
                 if(profile%lineage/=ref%lineage.or..not.allocated(profile%geometry))return

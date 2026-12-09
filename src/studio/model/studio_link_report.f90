@@ -63,21 +63,21 @@ contains
             end do
         end if
 
-        ! The current construction operations raise rank by exactly one.
-        next_kind=kind+1
-        if(next_kind>3)return
-        do i=1,single_patch_count(next_kind,document%patches)
-            if(.not.project_patch_exists(document%show_templates,next_kind,i,patches=document%patches))cycle
-            call single_patch_link(document%patches,next_kind,i,recipe)
-            if(.not.allocated(recipe%profiles))cycle
-            do j=1,size(recipe%profiles)
-                associate(profile=>recipe%profiles(j))
-                    if(profile%target%rank/=kind.or.profile%target%id/=id.or.profile%lineage/=selected)cycle
-                end associate
-                lineage=single_patch_lineage(document%patches,next_kind,i)
-                if(lineage<=0_int64)cycle
-                state=linked_recipe_status(document%patches,recipe)
-                call add(next_kind,i,lineage,j,recipe%operation,state,.false.)
+        ! Inspect the actual reference identity, independent of result rank.
+        do next_kind=1,3
+            do i=1,single_patch_count(next_kind,document%patches)
+                if(.not.project_patch_exists(document%show_templates,next_kind,i,patches=document%patches))cycle
+                call single_patch_link(document%patches,next_kind,i,recipe)
+                if(.not.allocated(recipe%profiles))cycle
+                do j=1,size(recipe%profiles)
+                    associate(profile=>recipe%profiles(j))
+                        if(profile%target%rank/=kind.or.profile%target%id/=id.or.profile%lineage/=selected)cycle
+                    end associate
+                    lineage=single_patch_lineage(document%patches,next_kind,i)
+                    if(lineage<=0_int64)cycle
+                    state=linked_recipe_status(document%patches,recipe)
+                    call add(next_kind,i,lineage,j,recipe%operation,state,.false.)
+                end do
             end do
         end do
     contains

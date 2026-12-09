@@ -46,7 +46,28 @@ contains
             res=studio_diagnostic_summary(second)=='Other operation failed', expected=.true.)
         ti = ti + 1
         call check_project_problem_pages(ut,ti)
+        call check_dependency_order(ut,ti)
     end subroutine run_studio_diagnostics_tests
+
+    subroutine check_dependency_order(ut,ti)
+        use studio_patch_dependencies, only: order_affected_patches
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        integer,allocatable :: order(:)
+        integer,parameter :: source(6)=[4,4,3,2,6,7],target(6)=[3,2,1,1,7,6]
+        logical :: ready,same
+
+        call order_affected_patches(7,source,target,[4,4],order,ready)
+        same=.false.
+        if(size(order)==4)same=all(order==[4,3,2,1])
+        call ut%test(ti)%check(name='Dependency scheduling orders only the affected diamond, not an unrelated cycle', &
+            group='studio_diagnostics',res=ready.and.same,expected=.true.)
+        ti=ti+1
+        call order_affected_patches(7,source,target,[6],order,ready)
+        call ut%test(ti)%check(name='An affected cycle produces no stage order',group='studio_diagnostics', &
+            res=.not.ready.and.size(order)==0,expected=.true.)
+        ti=ti+1
+    end subroutine check_dependency_order
 
     subroutine check_project_problem_pages(ut,ti)
         use qt, only: QJsonObject,QJsonArray
