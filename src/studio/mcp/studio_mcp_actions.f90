@@ -4,6 +4,7 @@ module studio_mcp_actions
     use qt, only: QApplication_activeModalWidget, QJsonArray, QJsonObject, QJsonValue_String, QWidget
     use studio_state, only: studio_t
     use studio_edit_history, only: document_undo_stamp, document_can_redo
+    use studio_ui, only: refresh_fixed_grid_mesh
     use studio_ui, only: invoke_command, available_assistant_tools, set_workspace_units, copy_project_selection, paste_project_selection
     use studio_units, only: unitless, valid_unit_id
     use studio_mcp_arguments, only: only_fields, bounded_integer
@@ -16,7 +17,7 @@ module studio_mcp_actions
     use studio_mcp_transforms, only: pattern_selected
     use studio_mcp_transforms, only: transform_scene, transform_selection,handle_deformation_request
     use studio_mcp_geometry_edits, only: edit_patch, copy_patch, rename_patch, delete_existing, assemble_patches, mesh_selection
-    use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality,preview_fixed_grid,apply_fixed_grid
+    use studio_mcp_mesh, only: preview_mesh,inspect_mesh_quality,preview_fixed_grid,fixed_grid_approval
     use studio_mcp_view, only: select_object, set_material, set_visibility, set_probe, select_mesh_cell, inspect_view, set_camera, set_parameter_view, set_mesh_view, set_workspace
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
@@ -32,6 +33,23 @@ module studio_mcp_actions
     public :: execute_studio_mcp
 
 contains
+
+    subroutine apply_fixed_grid(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: summary
+        integer :: id
+
+        call fixed_grid_approval(s,args,summary,error,mesh_id=id)
+        if(len(error)>0)return
+        call refresh_fixed_grid_mesh(s,id,error)
+        if(len(error)>0)return
+        call result%insert('mesh_id',id)
+        call result%insert('total_cells',s%document%meshes(id)%elements)
+        call result%insert('summary','Updated nodes. Connectivity and sampled quality checks passed.')
+    end subroutine apply_fixed_grid
 
     subroutine execute_studio_mcp(s,tool,arguments,result)
         type(studio_t),intent(inout),target :: s

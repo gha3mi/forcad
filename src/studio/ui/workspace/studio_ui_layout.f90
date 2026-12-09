@@ -43,6 +43,7 @@ submodule(studio_ui) studio_ui_layout
     integer, parameter :: viewer_button_width=27, viewport_button_width=34, viewer_button_height=26, viewer_icon_size=18
     abstract interface
         subroutine review_view_action(data)
+            implicit none(type,external)
             class(*),intent(inout),optional :: data
         end subroutine review_view_action
     end interface
