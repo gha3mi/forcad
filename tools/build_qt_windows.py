@@ -1,4 +1,4 @@
-"""Build the pinned Windows Qt shim with a targeted Qt 6.16 compatibility fix."""
+"""Build the pinned Windows Qt shim with a targeted Qt 6.12 compatibility fix."""
 
 from pathlib import Path
 import subprocess
@@ -25,7 +25,7 @@ def main():
         b"    case QEvent::DragEnter:"
     )
     after = (
-        b"#if QT_VERSION >= QT_VERSION_CHECK(6, 16, 0)\n"
+        b"#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)\n"
         b"    const QPointF p(qRound(x), qRound(y));\n"
         b"#else\n"
         b"    const QPoint p(qRound(x), qRound(y));\n"
@@ -34,7 +34,7 @@ def main():
         b"    case QEvent::DragEnter:"
     )
     if gui.count(before) != 1:
-        sys.exit("Unexpected Qt shim source. Review or remove the Qt 6.16 compatibility fix.")
+        sys.exit("Unexpected Qt shim source. Review or remove the Qt 6.12 compatibility fix.")
     for source in sorted(shim.iterdir()):
         if source.suffix in {".cpp", ".h"}:
             data = gui.replace(before, after) if source == gui_path else source.read_bytes()
