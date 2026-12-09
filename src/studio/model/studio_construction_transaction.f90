@@ -1,5 +1,6 @@
 ! Publish a reviewed construction without requiring a viewport or Assistant session.
 module studio_construction_transaction
+    use forcad, only: rk,nurbs_curve,interpolate_curve,curve_interpolation_parameters
     use studio_document, only: studio_document_t
     use studio_document_link_repair, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
     use studio_selection, only: selection_target_t
@@ -13,10 +14,39 @@ module studio_construction_transaction
     use studio_linked_construction, only: linked_recipe_status,linked_current
     implicit none(type, external)
     private
-    public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles
+    public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch
+    integer,parameter,public :: curve_sketch_max_sites=128
     public :: document_link_repair,stage_document_link_repair,apply_document_link_repair
 
 contains
+
+    subroutine prepare_curve_sketch(document,points,draft,error,start_handle,end_handle)
+        type(studio_document_t),intent(in) :: document
+        real(rk),intent(in) :: points(:,:)
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        real(rk),optional,intent(in) :: start_handle(3),end_handle(3)
+        real(rk),allocatable :: parameters(:),first(:),last(:)
+        type(nurbs_curve) :: curve
+        type(studio_native_patch) :: candidate
+        integer :: n
+
+        n=size(points,1)
+        error='Choose two to 128 distinct consecutive points in model space.'
+        if(n<2.or.n>curve_sketch_max_sites.or.size(points,2)/=3)return
+        parameters=curve_interpolation_parameters(points,centripetal=.true.)
+        if(size(parameters)/=n)return
+        if(present(start_handle))first=3.0_rk*(start_handle-points(1,:))/parameters(2)
+        if(present(end_handle))last=3.0_rk*(points(n,:)-end_handle)/(1.0_rk-parameters(n-1))
+        curve=interpolate_curve(points,first,last,centripetal=.true.)
+        error='ForCAD could not construct this curve. Try points or handles that are closer together.'
+        if(.not.curve%err%ok.or..not.curve%is_valid())return
+        allocate(candidate%geometry,source=curve)
+        call prepare_single_draft(draft,candidate,'Sketched curve',0,multipatch_join(),error)
+        if(len(error)>0)return
+        draft%stamp=document_undo_stamp(document)
+        draft%summary='Sketch · '//integer_text(n)//' points · smooth cubic NURBS'
+    end subroutine prepare_curve_sketch
 
     subroutine prepare_canvas_profiles(document,targets,sweep,flip_last,draft,error)
         type(studio_document_t),intent(inout) :: document

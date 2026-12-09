@@ -1,7 +1,7 @@
 module forcad_test_nurbs_construction
 
     use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner, &
-        interpolate_curve
+        interpolate_curve,curve_interpolation_parameters
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -4253,6 +4253,7 @@ contains
 
         call check_lattice_grab(ut,ti)
         call check_interpolated_curve(ut,ti)
+        call check_centripetal_curve(ut,ti)
     end subroutine run_nurbs_construction_tests
 
     subroutine check_interpolated_curve(ut,ti)
@@ -4277,6 +4278,32 @@ contains
             res=ready,expected=.true.,group='forcad_nurbs_construction')
         ti=ti+1
     end subroutine check_interpolated_curve
+
+    subroutine check_centripetal_curve(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: curve
+        real(rk),parameter :: sites(3,2)=reshape([0.0_rk,1.0_rk,101.0_rk,0.0_rk,0.0_rk,0.0_rk],[3,2])
+        real(rk),parameter :: finish(2)=[12.0_rk,0.0_rk],tol=4096.0_rk*epsilon(1.0_rk)
+        real(rk),allocatable :: knots(:),trace(:,:)
+        integer :: i
+        logical :: ready
+
+        knots=curve_interpolation_parameters(sites,centripetal=.true.)
+        curve=interpolate_curve(sites,end_derivative=finish,centripetal=.true.)
+        ready=size(knots)==3.and.curve%err%ok.and.curve%is_valid()
+        if(ready)then
+            ready=abs(knots(2)-1.0_rk/11.0_rk)<tol
+            ready=ready.and.maxval(abs(curve%cmp_Xg(knots)-sites))<tol
+            ready=ready.and.maxval(abs(curve%cmp_Xg(1.0_rk,order=1)-finish))<tol
+            ready=ready.and.maxval(abs(curve%cmp_Xg(knots(2),order=1,side=-1)-curve%cmp_Xg(knots(2),order=1,side=1)))<tol
+            trace=curve%cmp_Xg([(real(i,rk)/128.0_rk,i=0,128)])
+            ready=ready.and.all(trace(2:,1)>=trace(:128,1)-tol)
+        end if
+        call ut%test(ti)%check(name='Centripetal curve stays forward through uneven collinear sites and honors its end tangent', &
+            res=ready,expected=.true.,group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine check_centripetal_curve
 
     subroutine check_lattice_grab(ut,ti)
         type(unit_tests),intent(inout) :: ut

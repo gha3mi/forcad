@@ -81,7 +81,7 @@ module forcad_nurbs_construction
 
     private
     public extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
-    public interpolate_curve
+    public interpolate_curve,curve_interpolation_parameters
 
     interface loft_matched
         module procedure loft_matched_curves, loft_matched_surfaces
@@ -136,16 +136,17 @@ module forcad_nurbs_construction
 contains
 
     !> Interpolate ordered Cartesian points as an exact polynomial cubic NURBS curve.
-    !! Point rows have parameters (i-1)/(n-1). Adjacent Bézier spans share both
-    !! position and first derivative. Optional endpoint derivatives are with
-    !! respect to the normalized whole-curve parameter; zero is allowed.
-    !! Consecutive points must be distinct, and nonfinite inputs are rejected.
-    pure function interpolate_curve(points,start_derivative,end_derivative) result(curve)
+    !! By default point i has parameter (i-1)/(n-1). Set centripetal for spacing
+    !! proportional to the square root of the distance between adjacent points.
+    !! Spans share position and first derivative. Optional endpoint derivatives
+    !! are in the normalized whole-curve parameter, and may be zero.
+    pure function interpolate_curve(points,start_derivative,end_derivative,centripetal) result(curve)
         real(rk),intent(in) :: points(:,:)
         real(rk),optional,intent(in) :: start_derivative(:),end_derivative(:)
+        logical,optional,intent(in) :: centripetal
         type(nurbs_curve) :: curve
-        real(rk),allocatable :: knots(:),controls(:,:),tangents(:,:)
-        real(rk) :: step
+        real(rk),allocatable :: parameters(:),knots(:),controls(:,:),tangents(:,:),steps(:),chords(:,:)
+        real(rk) :: before,after,fraction
         integer :: n,dim,i,j,nc
 
         n=size(points,1)
@@ -175,27 +176,35 @@ contains
                 return
             end if
         end if
-        step=1.0_rk/real(n-1,rk)
+        parameters=curve_interpolation_parameters(points,centripetal)
+        if(size(parameters)/=n)then
+            call construction_error(curve%err,'interpolate_curve','Adjacent points are too close for distinct parameters.')
+            return
+        end if
+        steps=parameters(2:)-parameters(:n-1)
+        chords=points(2:,:)-points(:n-1,:)
         nc=3*n-2
         allocate(knots(nc+4),controls(nc,dim),tangents(n,dim))
-        ! Store one-span displacements rather than large derivatives in the loop.
-        tangents(1,:)=points(2,:)-points(1,:)
-        tangents(n,:)=points(n,:)-points(n-1,:)
-        if(present(start_derivative))tangents(1,:)=step*start_derivative
-        if(present(end_derivative))tangents(n,:)=step*end_derivative
+        tangents(1,:)=chords(1,:)/steps(1)
+        tangents(n,:)=chords(n-1,:)/steps(n-1)
+        if(present(start_derivative))tangents(1,:)=start_derivative
+        if(present(end_derivative))tangents(n,:)=end_derivative
         do i=2,n-1
-            tangents(i,:)=0.5_rk*(points(i+1,:)-points(i-1,:))
+            before=steps(i-1)
+            after=steps(i)
+            fraction=before/(before+after)
+            tangents(i,:)=(1.0_rk-fraction)*(chords(i-1,:)/before)+fraction*(chords(i,:)/after)
         end do
         knots(:4)=0.0_rk
         knots(nc+1:)=1.0_rk
         do i=2,n-1
-            knots(3*i-1:3*i+1)=real(i-1,rk)*step
+            knots(3*i-1:3*i+1)=parameters(i)
         end do
         do i=1,n-1
             j=3*i-2
             controls(j,:)=points(i,:)
-            controls(j+1,:)=points(i,:)+tangents(i,:)/3.0_rk
-            controls(j+2,:)=points(i+1,:)-tangents(i+1,:)/3.0_rk
+            controls(j+1,:)=points(i,:)+(steps(i)/3.0_rk)*tangents(i,:)
+            controls(j+2,:)=points(i+1,:)-(steps(i)/3.0_rk)*tangents(i+1,:)
         end do
         controls(nc,:)=points(n,:)
         if(.not.all(ieee_is_finite(controls)))then
@@ -204,6 +213,47 @@ contains
         end if
         call curve%set(knot=knots,Xc=controls,degree=3)
     end function interpolate_curve
+
+    !> Parameters for ordered curve sites, or an empty array for invalid input.
+    pure function curve_interpolation_parameters(points,centripetal) result(parameters)
+        real(rk),intent(in) :: points(:,:)
+        logical,optional,intent(in) :: centripetal
+        real(rk),allocatable :: parameters(:),weights(:)
+        real(rk) :: scale,total
+        integer :: n,i
+        logical :: chord_spacing
+
+        allocate(parameters(0))
+        n=size(points,1)
+        if(n<2.or.size(points,2)<1.or.size(points,2)>3)return
+        if(.not.all(ieee_is_finite(points)))return
+        do i=1,n-1
+            if(all(points(i,:)==points(i+1,:)))return
+        end do
+        chord_spacing=.false.
+        if(present(centripetal))chord_spacing=centripetal
+        if(.not.chord_spacing)then
+            parameters=[(real(i-1,rk)/real(n-1,rk),i=1,n)]
+            if(any(parameters(2:)<=parameters(:n-1)))parameters=[real(rk)::]
+            return
+        end if
+        scale=1.0_rk
+        if(maxval(abs(points))>0.25_rk*huge(1.0_rk))scale=maxval(abs(points))
+        allocate(weights(n-1))
+        do i=1,n-1
+            weights(i)=sqrt(norm2(points(i+1,:)/scale-points(i,:)/scale))
+        end do
+        total=sum(weights)
+        if(.not.ieee_is_finite(total).or.total<=0.0_rk.or.any(weights<=0.0_rk))return
+        deallocate(parameters)
+        allocate(parameters(n))
+        parameters(1)=0.0_rk
+        do i=2,n-1
+            parameters(i)=parameters(i-1)+weights(i-1)/total
+        end do
+        parameters(n)=1.0_rk
+        if(any(parameters(2:)<=parameters(:n-1)))parameters=[real(rk)::]
+    end function curve_interpolation_parameters
 
     !===============================================================================
     !> author: Seyed Ali Ghasemi
