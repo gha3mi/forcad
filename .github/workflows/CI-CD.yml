@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, studio/canvas-first-roadmap]
     paths-ignore: [README.md, CHANGELOG.md, LICENSE]
   pull_request:
     branches: [main, dev]
