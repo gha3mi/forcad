@@ -75,6 +75,9 @@ submodule(studio_ui) studio_ui_layout
             class(*),intent(inout),optional :: data
         end subroutine review_view_action
     end interface
+
+    character(6),parameter :: canvas_swatch_hex(5)=['67C9D7','E3A55C','96CCA2','AE9AD9','E5EAEE']
+    character(9),parameter :: canvas_swatch_name(5)=[character(9) :: 'Lagoon','Amber','Jade','Lilac','Porcelain']
 contains
 
     module procedure finish_canvas_construction
@@ -1741,6 +1744,7 @@ contains
         call stack%addWidget(s%canvas_expert_view)
         call build_canvas_direct_view(stack,frame,s)
         call build_canvas_action_strip(stack,frame,s)
+        call build_canvas_selection_panel(stack,frame,s)
         call build_drawing_plane_controls(stack,frame,s)
         call build_canvas_nurbs_panel(stack,frame,s)
         call build_canvas_control_panel(stack,frame,s)
@@ -2113,6 +2117,174 @@ contains
         end subroutine action
     end subroutine build_canvas_action_strip
 
+    subroutine build_canvas_selection_panel(stack,parent,s)
+        type(QVBoxLayout),intent(inout) :: stack
+        type(QWidget),intent(in) :: parent
+        type(studio_t),intent(inout),target :: s
+        type(QVBoxLayout) :: body
+        type(QHBoxLayout) :: actions,colors
+        type(QButtonGroup) :: swatches
+        type(QPushButton) :: button
+        integer :: i
+
+        s%canvas_selection_panel=QWidget(parent)
+        call s%canvas_selection_panel%setObjectName('studioCanvasSelectionActions')
+        body=QVBoxLayout(s%canvas_selection_panel)
+        call body%setContentsMargins(0,0,0,0)
+        call body%setSpacing(4)
+        actions=QHBoxLayout()
+        call actions%addStretch()
+        s%canvas_whole=QPushButton('Select whole',s%canvas_selection_panel)
+        call s%canvas_whole%setObjectName('studioCanvasSelectWhole')
+        call set_status_hint(s%canvas_whole,'Select the object that owns this point, edge, face, or cell')
+        call s%canvas_whole%clicked%connect(on_canvas_select_whole,s%callback)
+        call actions%addWidget(s%canvas_whole)
+        s%canvas_color=QPushButton('Color',s%canvas_selection_panel)
+        call s%canvas_color%setObjectName('studioCanvasObjectColor')
+        call s%canvas_color%setCheckable(.true.)
+        call s%canvas_color%setToolTip('Set geometry color directly. Meshes use their own display colors.')
+        call s%canvas_color%clicked%connect(on_canvas_color_toggle,s%callback)
+        call actions%addWidget(s%canvas_color)
+        s%canvas_delete=QPushButton('Delete shape',s%canvas_selection_panel)
+        call s%canvas_delete%setObjectName('studioCanvasDeleteGeometry')
+        call s%canvas_delete%setIcon(line_icon(icon_delete))
+        call s%canvas_delete%setEnabled(.false.)
+        call s%canvas_delete%clicked%connect(on_canvas_delete_click,s%callback)
+        call actions%addWidget(s%canvas_delete)
+        call body%addLayout(actions)
+
+        s%canvas_color_row=QWidget(s%canvas_selection_panel)
+        colors=QHBoxLayout(s%canvas_color_row)
+        call colors%setContentsMargins(0,0,0,0)
+        call colors%addStretch()
+        swatches=QButtonGroup(s%canvas_color_row)
+        do i=1,size(canvas_swatch_hex)
+            button=QPushButton('',s%canvas_color_row)
+            call button%setFixedSize(24,22)
+            call button%setAccessibleName(trim(canvas_swatch_name(i)))
+            call button%setToolTip(trim(canvas_swatch_name(i))//' · #'//canvas_swatch_hex(i))
+            call button%setStyleSheet('background-color:#'//canvas_swatch_hex(i)//';border:1px solid #d5e4ef;border-radius:4px;')
+            call swatches%addButton(button,i)
+            call colors%addWidget(button)
+        end do
+        call swatches%idClicked%connect(on_canvas_swatch,s%callback)
+        s%canvas_color_hex=QLineEdit('',s%canvas_color_row)
+        call s%canvas_color_hex%setObjectName('studioCanvasHexColor')
+        call s%canvas_color_hex%setPlaceholderText('#RRGGBB')
+        call s%canvas_color_hex%setAccessibleName('Enter an exact RGB color as a hex triplet')
+        call s%canvas_color_hex%setMaxLength(7)
+        call s%canvas_color_hex%setMaximumWidth(89)
+        call s%canvas_color_hex%returnPressed%connect(on_canvas_color_hex,s%callback)
+        call colors%addWidget(s%canvas_color_hex)
+        button=QPushButton('Set color',s%canvas_color_row)
+        call button%setObjectName('studioCanvasSetHexColor')
+        call button%clicked%connect(on_canvas_color_hex,s%callback)
+        call colors%addWidget(button)
+        call body%addWidget(s%canvas_color_row)
+        call s%canvas_color_row%hide()
+        call stack%addWidget(s%canvas_selection_panel)
+        call s%canvas_selection_panel%hide()
+    end subroutine build_canvas_selection_panel
+
+    subroutine on_canvas_delete_click(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%updating.or..not.s%canvas_delete%isEnabled())return
+        call run_project_delete(s)
+        call s%surface%setFocus()
+    end subroutine on_canvas_delete_click
+
+    subroutine on_canvas_select_whole(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(selection_target_t) :: target
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%updating.or.s%selection%count()/=1)return
+        target=primary_workspace_target(s)
+        select case(target%category)
+        case(selection_control,selection_patch)
+            target=selection_target_t(selection_patch,target%id,target%rank)
+        case(selection_mesh)
+            target=selection_target_t(selection_mesh,target%id)
+        case default
+            return
+        end select
+        call apply_workspace_selection(s,target,selection_replace)
+        call s%surface%setFocus()
+    end subroutine on_canvas_select_whole
+
+    subroutine on_canvas_color_toggle(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        integer :: rgb(3),opacity
+        character(7) :: hex
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%updating.or.s%selection%count()/=1)return
+        s%canvas_color_active=s%canvas_color%isChecked()
+        s%canvas_color_target=primary_workspace_target(s)
+        s%canvas_color_document=s%document%document_revision
+        call s%canvas_color_row%setVisible(s%canvas_color_active)
+        if(.not.s%canvas_color_active)return
+        call s%canvas_color_hex%setText('')
+        associate(t=>s%canvas_color_target)
+            if(t%category/=selection_patch)return
+            call get_studio_material(s%document%scene,t%rank,t%id,rgb,opacity)
+        end associate
+        write(hex,'(A,3Z2.2)')'#',rgb
+        call s%canvas_color_hex%setText(hex)
+    end subroutine on_canvas_color_toggle
+
+    subroutine on_canvas_swatch(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(index<1.or.index>size(canvas_swatch_hex))return
+        call s%canvas_color_hex%setText('#'//canvas_swatch_hex(index))
+        call on_canvas_color_hex(data)
+    end subroutine on_canvas_swatch
+
+    subroutine on_canvas_color_hex(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(selection_target_t) :: target
+        character(:),allocatable :: value,error
+        integer :: packed,status
+        logical :: changed
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%updating.or..not.s%canvas_color_active.or.s%selection%count()/=1)return
+        if(s%canvas_color_document/=s%document%document_revision)return
+        target=primary_workspace_target(s)
+        associate(old=>s%canvas_color_target)
+            if(target%category/=old%category.or.target%id/=old%id.or.target%rank/=old%rank.or. &
+                target%item/=old%item.or.target%feature/=old%feature)return
+        end associate
+        value=trim(adjustl(s%canvas_color_hex%text()))
+        if(len(value)>0)then
+            if(value(1:1)=='#')value=value(2:)
+        end if
+        if(len(value)/=6.or.verify(value,'0123456789ABCDEFabcdef')/=0)then
+            call s%status%showMessage('Enter six RGB hex digits, for example #67C9D7.',4500)
+            return
+        end if
+        read(value,'(Z6)',iostat=status)packed
+        if(status/=0)return
+        call set_workspace_material(s,changed,error,rgb=[ibits(packed,16,8),ibits(packed,8,8),ibits(packed,0,8)])
+        if(len(error)>0)call s%status%showMessage(error,4500,warning=.true.)
+        call s%surface%setFocus()
+    end subroutine on_canvas_color_hex
+
     subroutine build_canvas_primitive_panel(stack,parent,s)
         type(QVBoxLayout),intent(inout) :: stack
         type(QWidget),intent(in) :: parent
@@ -2204,6 +2376,7 @@ contains
             call s%canvas_control_field(i)%setAccessibleName(trim(names(i))//' of the selected control point')
             call s%canvas_control_field(i)%setMaxLength(48)
             call s%canvas_control_field(i)%setMaximumWidth(110)
+            call s%canvas_control_field(i)%returnPressed%connect(on_canvas_control_apply,s%callback)
             call row%addWidget(s%canvas_control_field(i))
         end do
         button=QPushButton('Apply',s%canvas_control_panel)
@@ -2838,7 +3011,7 @@ contains
         type(QVBoxLayout),intent(inout)::stack
         type(studio_t),intent(inout),target::s
         type(QVBoxLayout)::layout
-        type(QHBoxLayout)::row
+        type(QHBoxLayout)::row,place_values
         type(QGridLayout)::values
         type(QPushButton)::button
         integer::i
@@ -2891,6 +3064,12 @@ contains
         call s%transform_frame_button%clicked%connect(on_transform_frame_choice,s%callback)
         call set_status_hint(s%transform_frame_button,'Use drawing axes and their origin as the pivot')
         call row%addWidget(s%transform_frame_button)
+        s%canvas_place_toggle=QPushButton('Place XYZ',s%widgets%transform_strip)
+        call s%canvas_place_toggle%setObjectName('studioCanvasPlaceXYZ')
+        call s%canvas_place_toggle%setCheckable(.true.)
+        call set_status_hint(s%canvas_place_toggle,'Move the visible pivot to an exact world position')
+        call s%canvas_place_toggle%clicked%connect(on_canvas_place_toggle,s%callback)
+        call row%addWidget(s%canvas_place_toggle)
         button=QPushButton('Exact…')
         call button%setObjectName('studioGizmoExact')
         call set_status_hint(button,'Open the full numeric editor with pivot controls')
@@ -2903,9 +3082,67 @@ contains
         call connect_button(button,s,transform_apply_command)
         call row%addWidget(button)
         call layout%addLayout(row)
+        s%canvas_place_row=QWidget(s%widgets%transform_strip)
+        place_values=QHBoxLayout(s%canvas_place_row)
+        call place_values%setContentsMargins(0,0,0,0)
+        do i=1,3
+            s%canvas_place_xyz(i)=QLineEdit('',s%canvas_place_row)
+            call s%canvas_place_xyz(i)%setPlaceholderText('World '//axes(i:i))
+            call s%canvas_place_xyz(i)%setAccessibleName('Exact world '//axes(i:i)//' coordinate of the pivot')
+            call s%canvas_place_xyz(i)%setMaximumWidth(89)
+            call s%canvas_place_xyz(i)%returnPressed%connect(on_canvas_place_xyz,s%callback)
+            call place_values%addWidget(s%canvas_place_xyz(i))
+        end do
+        button=QPushButton('Place',s%canvas_place_row)
+        call button%setObjectName('studioCanvasConfirmXYZ')
+        call button%clicked%connect(on_canvas_place_xyz,s%callback)
+        call place_values%addWidget(button)
+        call layout%addWidget(s%canvas_place_row)
+        call s%canvas_place_row%hide()
         call stack%addWidget(s%widgets%transform_strip)
         call s%widgets%transform_strip%hide()
     end subroutine build_transform_strip
+
+    subroutine on_canvas_place_toggle(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        integer :: i
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%transform_mode/=1.or.s%dragging.or.s%updating.or.s%transform_uses_drawing)return
+        call s%canvas_place_row%setVisible(s%canvas_place_toggle%isChecked())
+        if(.not.s%canvas_place_toggle%isChecked())return
+        do i=1,3
+            call s%canvas_place_xyz(i)%setText('')
+        end do
+        call s%canvas_place_xyz(1)%setFocus()
+        call s%status%showMessage('Place the visible pivot at world XYZ · '//project_unit_status(s),4500)
+    end subroutine on_canvas_place_toggle
+
+    subroutine on_canvas_place_xyz(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(affine_transform_t) :: transform
+        real(dp) :: destination(3)
+        integer :: i
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%transform_mode/=1.or.s%dragging.or.s%updating.or.s%transform_uses_drawing)return
+        if(.not.transform_gizmo_available(s).or..not.s%canvas_place_toggle%isChecked())return
+        do i=1,3
+            if(parse_parameter_number(s%widgets%interval_validator,s%canvas_place_xyz(i)%text(),destination(i)))cycle
+            call s%canvas_place_xyz(i)%setFocus()
+            call s%status%showMessage('Enter all three exact world coordinates for the pivot.',4500)
+            return
+        end do
+        destination=model_length(destination,s%document%model_unit,active_length_unit(s))
+        transform%pivot=transform_gizmo_pivot(s)
+        transform%offset=destination-transform%pivot
+        call apply_geometry_transform(s,transform,fit_after=.false.)
+        call s%surface%setFocus()
+    end subroutine on_canvas_place_xyz
 
     subroutine on_transform_frame_choice(data)
         class(*),intent(inout),optional :: data
@@ -2921,6 +3158,7 @@ contains
         end if
         s%transform_uses_drawing=s%transform_frame_button%isChecked()
         call reset_transform_values(s)
+        call sync_transform_controls(s)
         call s%surface%setFocus()
         call s%surface%update()
     end subroutine on_transform_frame_choice

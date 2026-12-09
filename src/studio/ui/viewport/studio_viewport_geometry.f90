@@ -106,7 +106,7 @@ contains
         call index_mesh_cell_selection(s,parts,selection)
         call viewport_geometry_bounds(objects,parts,[width,height],lower,upper,patch_y)
         if(any(lower>=upper))return
-        light=viewport_preview_raster(s)
+        light=viewport_preview_raster(s).or.motion
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
         capacity=0
@@ -183,9 +183,9 @@ contains
         if(pixel_step==1.and.s%interactive_quality.and..not.motion.and.viewport_navigation_active(s))then
             if(count(cad_fill.and.objects%kind>1)>=dense_preview_patches)pixel_step=2
         end if
-        if(motion)pixel_step=pixel_step+1
+        if(motion)pixel_step=max(2,pixel_step)
         call buffer%initialize(upper(1)-lower(1),upper(2)-lower(2),lower(1),lower(2), &
-            multisample=viewport_multisampling(s),pixel_step=pixel_step)
+            multisample=viewport_multisampling(s).and..not.motion,pixel_step=pixel_step)
         if(.not.buffer%ready())return
         bias=0.85_dp/camera%scale
         translucent_faces=any(objects%opacity<255).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
@@ -328,7 +328,7 @@ contains
             associate(piece=>parts(part))
                 highlighted=allocated(selection(part)%selected).or. &
                     all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
-                if(motion.and..not.highlighted)return
+                if(motion.and..not.highlighted.and..not.light.and..not.piece%overview)return
                 if(.not.(highlighted.or.light))then
                     if(paint_shared_mesh_edges(piece,quads(first:last),edge_uses,rows))return
                 end if
@@ -460,11 +460,11 @@ contains
 
             associate(piece=>parts(quad%mesh_part))
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
-                hovered=all(s%canvas_gesture%viewport_mesh_hover==[piece%mesh,piece%part,quad%mesh_cell])
-                if(motion.and..not.(picked.or.hovered))return
+                hovered=quad%mesh_cell>0.and.all(s%canvas_gesture%viewport_mesh_hover==[piece%mesh,piece%part,quad%mesh_cell])
+                if(motion.and..not.(picked.or.hovered.or.quad%mesh_cell==0))return
                 points=piece%points(:,quad%vertices)
             end associate
-            if(light.and..not.(hovered.or.picked).and.quad%mesh_cell>0)then
+            if(light.and..not.(hovered.or.picked))then
                 if(maxval(maxval(points(:2,:),dim=2)-minval(points(:2,:),dim=2))<=3.0_dp*pixel_step)return
             end if
             line_rgb=mesh_ink
@@ -733,14 +733,14 @@ contains
         if(patch%kind==1)then
             ink=[242.0_dp,195.0_dp,129.0_dp]
             if(all(patch%rgb>=0))ink=real(patch%rgb,dp)
-            if(hover(1)>0)ink=hover_ink
-            if(selected)ink=selection_ink
-            width=merge(3.0_dp,2.1_dp,selected)
-            if(patch%is_point)then
-                call draw_path(patch%points(:,:1),ink,patch%opacity,merge(8.0_dp,5.0_dp,selected))
-            else
-                call draw_path(patch%points,ink,patch%opacity,width)
+            width=2.1_dp
+            if(patch%is_point)width=5.0_dp
+            if(selected)then
+                call draw_path(patch%points,selection_ink,patch%opacity,width+3.0_dp)
+            else if(hover(1)>0)then
+                call draw_path(patch%points,hover_ink,patch%opacity,width+2.0_dp)
             end if
+            call draw_path(patch%points,ink,patch%opacity,width)
             return
         end if
         closed=.false.
@@ -767,7 +767,10 @@ contains
             ink=edge_ink
             alpha=180
             width=0.95_dp
-            if(wireframe)ink=[165.0_dp,203.0_dp,222.0_dp]
+            if(wireframe)then
+                ink=[165.0_dp,203.0_dp,222.0_dp]
+                if(all(patch%rgb>=0))ink=real(patch%rgb,dp)
+            end if
             if(prehighlight)then
                 ink=hover_ink; alpha=235; width=1.55_dp
             end if

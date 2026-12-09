@@ -696,6 +696,7 @@ contains
         use studio_viewport_mesh, only: mesh_navigation_sample_counts,mesh_navigation_node
         use studio_forcad_mesh, only: forcad_mesh_samples,cache_mesh_part_bounds,read_mesh_part_bounds
         type(forcad_mesh_samples) :: part
+        integer :: limit
         integer,parameter :: native_counts(3)=[201,101,81],lower(3)=[4,2,1],upper(3)=[200,100,80]
         integer :: samples(3),first,last
         real(rk) :: bounds(2,3)
@@ -706,6 +707,14 @@ contains
         last=mesh_navigation_node(samples-1,native_counts,lower,upper,samples)
         if(first/=1+lower(1)+201*(lower(2)+101*lower(3)))error stop 'Navigation lost the first mesh corner'
         if(last/=1+upper(1)+201*(upper(2)+101*upper(3)))error stop 'Navigation lost the last mesh corner'
+        do limit=512,2048,512
+            samples=mesh_navigation_sample_counts(lower,upper,limit)
+            if(product(samples)>limit.or.any(samples<2))error stop 'Dense navigation lost its bounded, full-domain sample grid'
+            if(mesh_navigation_node(samples-1,native_counts,lower,upper,samples)/=last) &
+                error stop 'The tighter navigation budget cut off the outer mesh corner'
+        end do
+        samples=mesh_navigation_sample_counts(lower,[upper(:2),lower(3)],512)
+        if(samples(3)/=1.or.product(samples)>512)error stop 'A thin section was expanded past its bounds'
         part%points=reshape([0.0_rk,2.0_rk,4.0_rk,1.0_rk,3.0_rk,-1.0_rk],[3,2])
         call cache_mesh_part_bounds(part)
         if(.not.part%bounds_cached.or..not.read_mesh_part_bounds(part,bounds))error stop 'Mesh bounds did not cache'
@@ -736,6 +745,7 @@ contains
     subroutine check_independent_viewport_layers()
         use studio_state, only: studio_t,scene_mesh_drawn,dp
         use studio_viewport_scene, only: pick_scene_patch
+        use studio_scene, only: refresh_studio_scene
         type(studio_t) :: state
         type(mesh_source_t) :: chosen
         type(mesh_publication_t) :: created_mesh
@@ -743,6 +753,12 @@ contains
 
         call open_project_document(state%document,path,error)
         call check_error()
+        call refresh_studio_scene(state%document%scene,state%document%patches)
+        associate(entry=>state%document%scene%catalog(kind)%entries(left))
+            if(.not.entry%control_box_cached)error stop 'Visible patch controls did not cache their physical bounds'
+            if(any(entry%control_box(:,1)/=minval(entry%patch%controls,dim=2)).or. &
+                any(entry%control_box(:,2)/=maxval(entry%patch%controls,dim=2)))error stop 'Cached culling box clipped controls'
+        end associate
         chosen=read_document_mesh_source(state%document,kind,left,0,0)
         call generate_document_mesh(state%document,chosen,[2,2,2],.false.,0,.false.,created_mesh,error)
         call check_error()

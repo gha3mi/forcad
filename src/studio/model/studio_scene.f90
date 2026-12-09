@@ -15,6 +15,8 @@ module studio_scene
         logical :: visible=.false.
         integer(int64) :: revision=-1_int64
         type(single_patch_scene) :: patch
+        real(dp) :: control_box(3,2)=0.0_dp
+        logical :: control_box_cached=.false.
         integer :: rgb(3)=-1,opacity=255
     end type scene_entry
 
@@ -311,13 +313,24 @@ contains
                     if(.not.single_patch_available(kind,variant,catalog))then
                         group%entries(variant)%patch=single_patch_scene()
                         group%entries(variant)%revision=-1_int64
+                        group%entries(variant)%control_box_cached=.false.
                         cycle
                     end if
                     if(.not.group%entries(variant)%visible)cycle
                     revision=single_patch_revision(kind,variant,catalog)
                     if(group%entries(variant)%revision==revision)cycle
-                    call read_single_patch_scene(kind,group%entries(variant)%patch,variant,catalog)
-                    group%entries(variant)%revision=revision
+                    associate(entry=>group%entries(variant))
+                        call read_single_patch_scene(kind,entry%patch,variant,catalog)
+                        entry%control_box_cached=.false.
+                        if(allocated(entry%patch%controls))then
+                            if(size(entry%patch%controls,2)>0)then
+                                entry%control_box(:,1)=minval(entry%patch%controls,dim=2)
+                                entry%control_box(:,2)=maxval(entry%patch%controls,dim=2)
+                                entry%control_box_cached=.true.
+                            end if
+                        end if
+                        entry%revision=revision
+                    end associate
                 end do
             end associate
         end do
@@ -334,6 +347,8 @@ contains
         destination%revision=source%revision
         destination%rgb=source%rgb
         destination%opacity=source%opacity
+        destination%control_box=source%control_box
+        destination%control_box_cached=source%control_box_cached
         associate(from=>source%patch,to=>destination%patch)
             to%valid=from%valid
             to%dimension=from%dimension

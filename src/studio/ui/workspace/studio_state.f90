@@ -220,7 +220,12 @@ module studio_state
         type(QWidget) :: canvas_nurbs_panel
         type(QPushButton) :: canvas_control_edit,canvas_rotate,canvas_scale,canvas_extract_boundary,canvas_build_flip
         type(QPushButton) :: canvas_join_smooth,canvas_disconnect
-        type(QWidget) :: canvas_control_panel
+        type(QWidget) :: canvas_control_panel,canvas_selection_panel,canvas_color_row,canvas_place_row
+        type(QPushButton) :: canvas_whole,canvas_color,canvas_delete,canvas_place_toggle
+        type(QLineEdit) :: canvas_color_hex,canvas_place_xyz(3)
+        type(selection_target_t) :: canvas_color_target
+        logical :: canvas_color_active=.false.
+        integer(int64) :: canvas_color_document=0
         type(QLineEdit) :: canvas_control_field(4)
         type(QLabel) :: canvas_control_title
         logical :: canvas_control_active=.false.
@@ -724,6 +729,11 @@ contains
         end if
         if(.not.s%canvas_primitive_panel%isNull())then
             call s%canvas_primitive_panel%setVisible(.not.hidden.and.s%canvas_primitive%active)
+        end if
+        if(.not.s%canvas_selection_panel%isNull())then
+            call s%canvas_selection_panel%setVisible(s%canvas_only.and..not.hidden.and..not.mesh_stage.and. &
+                .not.(s%canvas_nurbs%active.or.s%canvas_primitive%active.or.s%canvas_control_active.or.s%curve_sketch%active).and. &
+                s%box_draw%phase==0.and.s%face_pull%group==0.and.s%canvas_build%command==0.and.s%selection%count()>0)
         end if
         if(.not.s%canvas_control_panel%isNull())then
             if(hidden.or..not.s%canvas_only.or.s%canvas_control_document/=s%document%document_revision) &

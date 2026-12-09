@@ -1364,7 +1364,7 @@ contains
     end function menu_title
 
     subroutine sync_project_delete_controls(s)
-        type(studio_t),intent(in)::s
+        type(studio_t),intent(inout)::s
         type(selection_target_t)::target
         logical::allowed
         character(:),allocatable::label,tip
@@ -1379,6 +1379,7 @@ contains
             call sync_delete_glyph(s%widgets%project_remove_action,.false.)
             call set_status_hint(s%widgets%project_remove_action,tip)
             call s%widgets%project_remove_action%setEnabled(allowed)
+            call sync_canvas_object_row(s,label,tip,allowed)
             return
         end if
 
@@ -1392,7 +1393,12 @@ contains
             label='Dissolve multipatch'
             tip='Remove this multipatch and keep its members · Ctrl+Z to restore'
         case(selection_patch)
-            label='Delete patch'
+            select case(target%rank)
+            case(1); label='Delete curve'
+            case(2); label='Delete surface'
+            case(3); label='Delete volume'
+            case default; label='Delete shape'
+            end select
             allowed=can_delete_document_patch(s%document,target%rank,target%id)
             tip='Delete this patch · Ctrl+Z to restore'
             if(target%id<=2)then
@@ -1420,7 +1426,35 @@ contains
         if(allowed)tip=tip//' · Del'
         call set_status_hint(s%widgets%project_remove_action,tip)
         call s%widgets%project_remove_action%setEnabled(allowed)
+        call sync_canvas_object_row(s,label,tip,allowed)
     end subroutine sync_project_delete_controls
+
+    subroutine sync_canvas_object_row(s,label,tip,allowed)
+        type(studio_t),intent(inout) :: s
+        character(*),intent(in) :: label,tip
+        logical,intent(in) :: allowed
+        type(selection_target_t) :: target
+        logical :: can_color,is_subfeature,same
+
+        if(s%canvas_selection_panel%isNull())return
+        target=primary_workspace_target(s)
+        can_color=s%selection%count()==1.and. &
+            (target%category==selection_patch.or.target%category==selection_assembly).and. &
+            .not.project_target_is_subfeature(target)
+        is_subfeature=s%selection%count()==1.and.project_target_is_subfeature(target)
+        call s%canvas_whole%setVisible(is_subfeature)
+        call s%canvas_delete%setText(label)
+        call s%canvas_delete%setToolTip(tip)
+        call s%canvas_delete%setEnabled(allowed)
+        call s%canvas_delete%setVisible(.not.is_subfeature)
+        call s%canvas_color%setVisible(can_color)
+        same=target%category==s%canvas_color_target%category.and.target%rank==s%canvas_color_target%rank.and. &
+            target%id==s%canvas_color_target%id.and.target%feature==s%canvas_color_target%feature.and. &
+            target%item==s%canvas_color_target%item.and.s%canvas_color_document==s%document%document_revision
+        if(.not.can_color.or..not.same)s%canvas_color_active=.false.
+        call s%canvas_color%setChecked(s%canvas_color_active)
+        call s%canvas_color_row%setVisible(s%canvas_color_active)
+    end subroutine sync_canvas_object_row
 
     subroutine sync_delete_glyph(action,dissolving)
         type(QAction),intent(in) :: action

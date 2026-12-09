@@ -486,6 +486,13 @@ contains
         call s%widgets%transform_strip%setVisible(visible)
         call s%widgets%transform_snap_button%setChecked(s%snap_enabled)
         if(.not.s%transform_frame_button%isNull())call s%transform_frame_button%setChecked(s%transform_uses_drawing)
+        if(.not.s%canvas_place_toggle%isNull())then
+            call s%canvas_place_toggle%setVisible(s%canvas_only.and.s%transform_mode==1.and..not.s%transform_uses_drawing)
+            if(.not.s%canvas_only.or.s%transform_mode/=1.or.s%transform_uses_drawing)then
+                call s%canvas_place_toggle%setChecked(.false.)
+                call s%canvas_place_row%hide()
+            end if
+        end if
         do i=1,3
             call s%widgets%ribbon%transform_tools(i)%setChecked(visible.and.s%transform_mode==i)
         end do

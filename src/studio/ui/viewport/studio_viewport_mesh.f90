@@ -42,19 +42,17 @@ contains
         real(dp), intent(in), optional :: clip(4)
         logical,intent(in),optional :: navigation_preview
         integer :: id,used,part_count,section_axis,i,part,counts(3),lower(3),upper(3),point,dimensions,y_column
+        integer :: point_budget
+        integer,parameter :: frame_point_target=196608,part_point_ceiling=24576
         logical,allocatable :: visible(:)
         integer,allocatable :: targets(:,:)
         real(dp),allocatable :: world(:,:)
         real(dp) :: section_coordinate,section_normal(3),position(3)
-        logical :: section_front,transform,compact
+        logical :: section_front,transform,compact,exact_part
 
         call mesh_section_position(s,section_axis,section_coordinate)
         compact=.false.
-        if(present(navigation_preview))compact=navigation_preview.and.section_axis==0.and..not.s%mesh_pick.and..not.moving
-        if(any(s%canvas_gesture%viewport_mesh_hover/=0).or.any(s%mesh_cell/=0))compact=.false.
-        if(allocated(s%selection%items))then
-            if(any(s%selection%items%category==selection_mesh.and.s%selection%items%item>0))compact=.false.
-        end if
+        if(present(navigation_preview))compact=navigation_preview.and.section_axis==0.and..not.s%mesh_pick
         section_front=.false.
         if(section_axis>0)then
             section_normal=0.0_dp
@@ -75,9 +73,10 @@ contains
         end do
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
         allocate(parts(used))
+        point_budget=max(512,min(part_point_ceiling,frame_point_target/max(1,used)))
         !$omp parallel do default(none) schedule(static) if(used>=256.and.section_axis==0) num_threads(viewport_thread_count()) &
-        !$omp shared(s,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front,compact) &
-        !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position)
+        !$omp shared(s,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front,compact,point_budget) &
+        !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position,exact_part)
         do i=1,used
             id=targets(1,i)
             part=targets(2,i)
@@ -98,8 +97,10 @@ contains
                         transform=s%live_scene%dimension==mesh%kind.and.s%live_scene%variant==piece%variant
                     end if
                 end if
-                if(compact.and.mesh%kind>1.and.size(piece%points,1)>65536)then
-                    call project_mesh_navigation_grid(camera,piece,lower,upper,projected)
+                exact_part=.false.
+                if(compact)exact_part=mesh_part_has_cell_focus(s,id,part)
+                if(compact.and..not.exact_part.and.mesh%kind>1.and.size(piece%points,1)>point_budget)then
+                    call project_mesh_navigation_grid(s,camera,piece,lower,upper,projected,point_budget,transform)
                 else if(section_axis>0.and.mesh%kind==3)then
                     world=mesh_world_points(s,piece,transform)
                     projected%points=project_points(s,camera,world)
@@ -139,10 +140,31 @@ contains
         end subroutine collect_parts
     end subroutine project_visible_meshes
 
-    pure function mesh_navigation_sample_counts(lower,upper) result(counts)
+    logical function mesh_part_has_cell_focus(s,id,part) result(focused)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id,part
+
+        focused=(s%selected_mesh==id.and.s%mesh_cell(1)==part.and.s%mesh_cell(2)>0).or. &
+            (all(s%canvas_gesture%viewport_mesh_hover(:2)==[id,part]).and.s%canvas_gesture%viewport_mesh_hover(3)>0)
+        if(focused.or..not.allocated(s%selection%items))return
+        focused=any(s%selection%items%category==selection_mesh.and.s%selection%items%id==id.and. &
+            s%selection%items%part==part.and.s%selection%items%item>0)
+    end function mesh_part_has_cell_focus
+
+    pure function mesh_navigation_sample_counts(lower,upper,budget) result(counts)
         integer,intent(in) :: lower(3),upper(3)
-        integer :: counts(3)
+        integer,optional,intent(in) :: budget
+        integer :: counts(3),axis
+
         counts=min(13,max(1,upper-lower+1))
+        if(.not.present(budget))return
+        ! Keep both boundary endpoints in every nondegenerate direction.
+        counts=min(25,max(1,upper-lower+1))
+        do while(product(counts)>max(8,budget))
+            axis=maxloc(counts,dim=1)
+            if(counts(axis)<=2)exit
+            counts(axis)=counts(axis)-1
+        end do
     end function mesh_navigation_sample_counts
 
     pure integer function mesh_navigation_node(index,counts,lower,upper,compact) result(node)
@@ -152,14 +174,16 @@ contains
         node=1+native(1)+counts(1)*(native(2)+counts(2)*native(3))
     end function mesh_navigation_node
 
-    subroutine project_mesh_navigation_grid(camera,piece,lower,upper,projected)
+    subroutine project_mesh_navigation_grid(s,camera,piece,lower,upper,projected,budget,transform)
+        type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         type(studio_mesh_part),intent(in) :: piece
-        integer,intent(in) :: lower(3),upper(3)
+        integer,intent(in) :: lower(3),upper(3),budget
+        logical,intent(in) :: transform
         type(projected_mesh_part),intent(inout) :: projected
         integer :: counts(3),i,j,k,n,node,dimensions
         real(dp) :: point(3)
-        counts=mesh_navigation_sample_counts(lower,upper)
+        counts=mesh_navigation_sample_counts(lower,upper,budget)
         projected%counts=counts
         projected%lower=0
         projected%upper=counts-1
@@ -174,6 +198,7 @@ contains
                     n=n+1
                     point=0.0_dp
                     point(:dimensions)=real(piece%points(node,:),dp)
+                    if(transform)point=preview_transform(s%transform_drag,point)
                     projected%points(:,n)=project_vertex(camera,point)
                 end do
             end do
@@ -838,7 +863,7 @@ contains
         integer,intent(in) :: part_index,kind,jump(3)
         logical,intent(in) :: selected,clip_faces
         real(dp),intent(in) :: clip(4)
-        integer :: side,first,axis,along,across,span(3),stride(3),base,inward,i,j,start,a,b,face(4)
+        integer :: side,first,axis,along,across,span(3),stride(3),base,i,j,start,a,b,face(4)
 
         stride=[1,part%counts(1),product(part%counts(:2))]
         span=part%upper-part%lower
@@ -848,10 +873,8 @@ contains
             along=mod(axis,3)+1
             across=mod(axis+1,3)+1
             base=1+sum(part%lower*stride)
-            inward=stride(axis)
             if(mod(side,2)==0)then
                 base=base+span(axis)*stride(axis)
-                inward=-inward
             end if
             do j=0,span(across)-1,jump(across)
                 b=min(jump(across),span(across)-j)*stride(across)
@@ -861,9 +884,6 @@ contains
                     face=start+[0,a,a+b,b]
                     if(clip_faces)then
                         if(.not.mesh_quad_on_screen(part%points,face,clip))cycle
-                    end if
-                    if(kind==3)then
-                        if(.not.mesh_face_front(part%points,face,start+inward))cycle
                     end if
                     used=used+1
                     quads(used)=screen_quad(face,side,0,0.25_dp*sum(part%points(3,face)),selected,part_index,0)

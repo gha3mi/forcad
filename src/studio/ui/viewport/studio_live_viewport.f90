@@ -17,6 +17,8 @@ module studio_live_viewport
     use studio_viewport_bow, only: paint_bow
     use studio_viewport_mesh_sizing, only: paint_canvas_mesh
     use studio_edit_history, only: document_undo_stamp
+    use studio_presentation_text, only: number_text
+    use studio_units, only: display_length,unit_symbol
     use studio_commands, only: parameter_lines_layer
     use studio_selection, only: patch_edge_boundaries,selection_control,selection_target_t,selection_patch
     use studio_workspace_selection, only: control_in_selection
@@ -24,7 +26,7 @@ module studio_live_viewport
     use studio_viewport_camera, only: viewport_camera, live_yaw_offset, live_pitch_offset, workspace_view_bounds, &
         workspace_view_hit, prepare_camera, rotate_for_view, project_vertex, fit_mesh_selection, fit_around_panels, &
         fit_framed_scene_in_clear_area, zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point, &
-        viewport_multisampling,viewport_navigation_active
+        viewport_multisampling,viewport_navigation_active,project_viewport_box,viewport_clip_intersects
     use studio_viewport_primitives, only: project_points, preview_transform, draw_dot, paint_tensor_lines,append_tensor_path,volume_face_front
     use studio_viewport_scene, only: projected_patch, project_scene, has_slice, show_volume_slice, &
         projected_control_patch,project_selected_controls,project_shared_controls,viewport_control_position,project_control_dependencies, &
@@ -112,7 +114,7 @@ contains
         integer,allocatable :: keys(:,:)
         real(rk) :: bounds(2,3)
         real(dp) :: depth_limit,best,best_depth,p(3),q(3),segment(2),t,denom,aim(3),depth_slop
-        real(dp) :: native(3),distance
+        real(dp) :: native(3),distance,clip(4),box(4)
         integer :: i,kind,id,line,j,a,b,d,varying,normal,face,point
         logical :: better,tied,same,depth_checked
 
@@ -123,6 +125,7 @@ contains
         if(.not.s%physical_knots.or.s%mesh_only.or.s%mesh_pick)return
         if(.not.prepare_camera(s,camera))return
         call visible_knot_candidates(s,keys)
+        clip=[screen-7.0_dp,screen+7.0_dp]
         best=7.0_dp
         best_depth=-huge(1.0_dp)
         depth_limit=-huge(1.0_dp)
@@ -131,6 +134,12 @@ contains
         do i=1,size(keys,2)
             kind=keys(1,i)
             id=keys(2,i)
+            associate(entry=>s%document%scene%catalog(kind)%entries(id))
+                if(entry%control_box_cached)then
+                    box=project_viewport_box(camera,entry%control_box(:,1),entry%control_box(:,2))
+                    if(.not.viewport_clip_intersects(box,clip))cycle
+                end if
+            end associate
             call read_physical_knot_grid(kind,id,grid,catalog=s%document%patches,cached_only=.true.)
             if(.not.associated(grid))cycle
             if(.not.allocated(grid%parameters))cycle
@@ -270,7 +279,7 @@ contains
         if(present(frame_camera))frame_camera=[camera%screen,camera%scale]
         preview=transform_drag_matches(s)
         call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height], &
-            navigation_preview=s%interactive_quality.and.viewport_navigation_active(s))
+            navigation_preview=s%interactive_quality.and.(viewport_navigation_active(s).or.preview.or.s%control_dragging))
         navigating=dense_mesh_navigation(s,mesh_parts)
         call mesh_covered_patches(s,mesh_coverage)
         if(.not.s%geometry_layer_on.and..not.s%physical_knots.and.s%selected_multipatch==0.and. &
@@ -366,12 +375,46 @@ contains
                 else
                     call painter%setPen(QPen(QColor(185,251,243),1.6_dp))
                     call painter%setBrush(QColor(39,163,160))
-                    call draw_dot(painter,controls(:2,point),6.0_dp)
+                    call painter%drawRect(controls(1,point)-5.0_dp,controls(2,point)-5.0_dp,10.0_dp,10.0_dp)
                 end if
+                if(s%control_dragging)call paint_control_readout(painter,s,controls(:2,point),width,height)
             end if
         end if
         call painter%restore()
     end subroutine paint_live_viewport
+
+    subroutine paint_control_readout(painter,s,position,width,height)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: position(2),width,height
+        real(dp) :: anchor(2),xyz(3),box_width
+        integer :: i
+        character(:),allocatable :: caption
+        character(3),parameter :: names='XYZ'
+
+        do i=1,3
+            xyz(i)=display_length(s%control_preview(i),s%document%model_unit,s%document%display_unit)
+        end do
+        caption=''
+        do i=1,3
+            if(i>1)caption=caption//'   '
+            caption=caption//names(i:i)//' '//number_text(xyz(i))
+        end do
+        caption=trim(caption//' '//unit_symbol(s%document%display_unit))
+        box_width=min(width-12.0_dp,7.4_dp*len(caption)+16.0_dp)
+        if(box_width<=16.0_dp.or.height<36.0_dp)return
+        anchor(1)=max(6.0_dp,min(width-box_width-6.0_dp,position(1)+12.0_dp))
+        anchor(2)=min(height-27.0_dp,position(2)+13.0_dp)
+        if(anchor(2)-position(2)<12.0_dp)anchor(2)=max(6.0_dp,position(2)-34.0_dp)
+        call painter%save()
+        call painter%setPen(QPen(QColor('#456979'),1.0_dp))
+        call painter%setBrush(QColor(21,35,48,244))
+        call painter%drawRect(anchor(1),anchor(2),box_width,22.0_dp)
+        call painter%setFont(QFont(family='Adwaita Sans',pointSize=9.0_dp))
+        call painter%setPen(QPen(QColor('#dff8ff')))
+        call painter%drawText(anchor(1)+6.0_dp,anchor(2),box_width-12.0_dp,22.0_dp,Qt_AlignCenter,caption)
+        call painter%restore()
+    end subroutine paint_control_readout
 
     subroutine paint_viewport_hud(painter,s)
         type(QPainter),intent(inout) :: painter
@@ -708,7 +751,11 @@ contains
             call marker_painter%setRenderHint(QPainter_Antialiasing)
             call marker_painter%setPen(QPen(border(palette),scale))
             call marker_painter%setBrush(fill(palette))
-            call draw_dot(marker_painter,center,radius*scale)
+            if(palette==1)then
+                call marker_painter%drawRect(center(1)-radius*scale,center(2)-radius*scale,2.0_dp*radius*scale,2.0_dp*radius*scale)
+            else
+                call draw_dot(marker_painter,center,radius*scale)
+            end if
             call marker_painter%end()
         end subroutine render_marker
     end subroutine paint_control_points
@@ -722,11 +769,11 @@ contains
 
         active=.false.
         if(size(parts)==0)return
-        if(.not.viewport_navigation_active(s))return
         if(any(parts%overview))then
             active=.true.
             return
         end if
+        if(.not.viewport_navigation_active(s))return
         faces=0.0_dp
         do i=1,size(parts)
             associate(part=>parts(i))
@@ -815,19 +862,17 @@ contains
         type(physical_knot_grid), pointer :: grid
         real(dp), allocatable :: points(:,:)
         real(dp) :: width
-        logical :: skin,front(0:6),navigating,batched,known,needs_warmup
-        integer :: i,line,point,side,pen_kind,node
+        logical :: skin,front(0:6),navigating,known,needs_warmup
+        integer :: i,line,point,side,node
         type(QPen) :: line_pen,marker_pen
         type(QPainterPath) :: path
 
         navigating=viewport_navigation_active(s)
-        batched=.not.navigating.and.s%surface%devicePixelRatio()==1.0_dp
-        width=merge(1.0_dp,1.55_dp,batched)
+        width=merge(1.0_dp,1.55_dp,s%surface%devicePixelRatio()==1.0_dp)
         if(navigating)width=0.0_dp
         line_pen=QPen(QColor(151,250,205,235),width)
-        if(batched)path=QPainterPath()
+        path=QPainterPath()
         marker_pen=QPen(QColor('#143940'),1.35_dp)
-        pen_kind=0
         needs_warmup=.false.
         call painter%save()
         call painter%setBrush(QColor('#9af4c9'))
@@ -842,8 +887,7 @@ contains
                 points=project_points(s,camera,real(grid%points,dp), &
                     moving.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member)))
                 if(object%kind==1)then
-                    if(pen_kind/=1)call painter%setPen(marker_pen)
-                    pen_kind=1
+                    call painter%setPen(marker_pen)
                     do point=1,size(points,2)
                         call draw_dot(painter,points(:2,point),4.7_dp)
                     end do
@@ -854,15 +898,9 @@ contains
                     front(0)=.false.
                     front(1:)=[(volume_face_front(object%points,object%counts,side),side=1,6)]
                 end if
-                if(.not.batched.and.pen_kind/=2)call painter%setPen(line_pen)
-                pen_kind=2
                 do line=1,size(grid%lines,1)
                     if(skin)then
                         if(.not.any(front(grid%faces(:,line))))cycle
-                    end if
-                    if(.not.batched)then
-                        call painter%drawPolyline(points(1,grid%lines(line,:)),points(2,grid%lines(line,:)))
-                        cycle
                     end if
                     node=grid%lines(line,1)
                     call path%moveTo(points(1,node),points(2,node))
@@ -872,12 +910,10 @@ contains
                     end do
                 end do
             end associate
-            if(batched)call flush_guide_path(painter,path,line_pen)
+            call flush_guide_path(painter,path,line_pen)
         end do
-        if(batched)then
-            call painter%strokePath(path,line_pen)
-            call path%delete()
-        end if
+        call painter%strokePath(path,line_pen)
+        call path%delete()
         call painter%restore()
         if(needs_warmup.and..not.navigating.and..not.s%control_dragging.and..not.s%knot_cache_timer%isNull())then
             if(.not.s%knot_cache_timer%isActive())call s%knot_cache_timer%start(50)

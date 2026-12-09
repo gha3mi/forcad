@@ -94,7 +94,7 @@ contains
         if(s%viewport_quality==quality_fine)spacing=3.0_dp
         if(s%viewport_quality==quality_presentation)spacing=1.5_dp
         if(light)spacing=13.0_dp
-        if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
+        if(present(covered).or.present(source_selected).or.preview_active)call build_patch_selection(s,selection)
         if(present(source_selected))then
             source_selected=selection%patch.or.selection%member
             if(rendering.and.s%presenting)source_selected=.false.
@@ -119,10 +119,16 @@ contains
                         end if
                     end if
                     span=huge(1.0_dp)
-                    if((present(clip).or.rendering).and..not.(preview_active.or.s%control_dragging))then
-                        associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
-                            if(allocated(patch%controls))then
-                                bounds=project_viewport_box(camera,minval(patch%controls,dim=2),maxval(patch%controls,dim=2))
+                    moving=.false.
+                    if(preview_active)then
+                        moving=(s%selected_multipatch>0.and.selection(variant,kind)%member).or. &
+                            (s%selected_multipatch==0.and.s%live_scene%valid.and. &
+                            s%live_scene%dimension==kind.and.s%live_scene%variant==variant)
+                    end if
+                    if((present(clip).or.rendering).and..not.(moving.or.s%control_dragging))then
+                        associate(entry=>s%document%scene%catalog(kind)%entries(variant))
+                            if(entry%control_box_cached)then
+                                bounds=project_viewport_box(camera,entry%control_box(:,1),entry%control_box(:,2))
                                 if(present(clip))then
                                     if(.not.viewport_clip_intersects(bounds,clip))cycle
                                 end if
@@ -384,9 +390,9 @@ contains
         do kind=1,size(s%document%scene%catalog)
             if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
             do id=1,size(s%document%scene%catalog(kind)%entries)
-                associate(mark=>selection(id,kind),patch=>s%document%scene%catalog(kind)%entries(id)%patch)
+                associate(mark=>selection(id,kind),entry=>s%document%scene%catalog(kind)%entries(id))
                     if(.not.(mark%patch.or.mark%member))cycle
-                    if(.not.scene_patch_drawn(s,kind,id).or..not.valid_controls(patch))cycle
+                    if(.not.scene_patch_drawn(s,kind,id).or..not.valid_controls(entry%patch))cycle
                     if(kind==3.and.s%mesh_section_axis>0)then
                         if(present(mesh_coverage))then
                             if(mesh_coverage(id,kind))cycle
@@ -394,9 +400,15 @@ contains
                             if(coverage(id,kind))cycle
                         end if
                     end if
-                    if(.not.(with_preview.or.s%control_dragging))then
+                    moving=.false.
+                    if(with_preview)then
+                        moving=(s%selected_multipatch>0.and.mark%member).or. &
+                            (s%selected_multipatch==0.and.s%live_scene%valid.and. &
+                            s%live_scene%dimension==kind.and.s%live_scene%variant==id)
+                    end if
+                    if(.not.(moving.or.s%control_dragging).and.entry%control_box_cached)then
                         if(.not.viewport_clip_intersects(project_viewport_box(camera, &
-                            minval(patch%controls,dim=2),maxval(patch%controls,dim=2)),clip))cycle
+                            entry%control_box(:,1),entry%control_box(:,2)),clip))cycle
                     end if
                     n=n+1
                     targets(:,n)=[kind,id]

@@ -137,8 +137,12 @@ contains
         use studio_state, only: dp,sync_canvas_actions
         use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
         use studio_single_patch, only: single_patch_count,read_single_patch_controls,single_patch_controls, &
-            copy_single_patch_geometry
-        use studio_ui, only: build_ui,show_home,new_studio_project,apply_workspace_selection
+            copy_single_patch_geometry,single_patch_available
+        use studio_ui, only: build_ui,show_home,new_studio_project,apply_workspace_selection,invoke_command,active_length_unit
+        use studio_units, only: model_length
+        use studio_commands, only: transform_done_command
+        use studio_scene, only: get_studio_material
+        use studio_viewport_transform, only: transform_gizmo_pivot
         use studio_selection, only: selection_target_t,selection_control,selection_patch,selection_replace
         use studio_viewport_mesh_sizing, only: mesh_ruler_geometry,cancel_canvas_mesh,refresh_live_mesh_estimate
         use, intrinsic :: iso_fortran_env, only: int64
@@ -191,6 +195,7 @@ contains
             ready=.not.undo%isNull()
             patch_id=s%live_scene%variant
             if(ready)call check_inline_control()
+            if(ready)call check_canvas_object_tools()
             if(ready)call undo%click()
             ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
         end if
@@ -290,6 +295,63 @@ contains
             if(.not.ready)return
             ready=abs(controls%points(1,1)-start_x)<1.0e-12_dp.and.abs(controls%weights(1)-start_weight)<1.0e-12_dp
         end subroutine check_inline_control
+
+        subroutine check_canvas_object_tools()
+            type(QPushButton) :: apply_color,place
+            integer :: old(3),rgb(3),opacity
+            real(dp) :: pivot(3)
+
+            call apply_workspace_selection(s,selection_target_t(selection_control,patch_id,1,item=1),selection_replace)
+            call sync_canvas_actions(s)
+            ready=s%canvas_whole%isVisible().and..not.s%canvas_delete%isVisible()
+            if(.not.ready)return
+            call s%canvas_whole%click()
+            ready=s%canvas_color%isVisible().and.s%canvas_delete%isVisible().and.s%canvas_delete%isEnabled()
+            if(.not.ready)return
+
+            call get_studio_material(s%document%scene,1,patch_id,old,opacity)
+            call s%canvas_color%click()
+            call s%window%findChild('studioCanvasSetHexColor',apply_color)
+            ready=s%canvas_color_row%isVisible().and..not.apply_color%isNull()
+            if(.not.ready)return
+            call s%canvas_color_hex%setText('#123abc')
+            call apply_color%click()
+            call get_studio_material(s%document%scene,1,patch_id,rgb,opacity)
+            ready=all(rgb==[18,58,188])
+            if(.not.ready)return
+            call undo%click()
+            call get_studio_material(s%document%scene,1,patch_id,rgb,opacity)
+            ready=all(rgb==old)
+            if(.not.ready)return
+
+            call apply_workspace_selection(s,selection_target_t(selection_patch,patch_id,1),selection_replace)
+            call s%canvas_move%click()
+            ready=s%canvas_place_toggle%isVisible()
+            if(.not.ready)return
+            call s%canvas_place_toggle%click()
+            call s%window%findChild('studioCanvasConfirmXYZ',place)
+            ready=s%canvas_place_row%isVisible().and..not.place%isNull()
+            if(.not.ready)return
+            call s%canvas_place_xyz(1)%setText('0.12500001')
+            call s%canvas_place_xyz(2)%setText('-0.25')
+            call s%canvas_place_xyz(3)%setText('0.5')
+            call place%click()
+            pivot=transform_gizmo_pivot(s)
+            ready=maxval(abs(pivot-model_length([0.12500001_dp,-0.25_dp,0.5_dp], &
+                s%document%model_unit,active_length_unit(s))))<1.0e-10_dp
+            if(.not.ready)return
+            call invoke_command(s,transform_done_command)
+            call undo%click()
+            call apply_workspace_selection(s,selection_target_t(selection_patch,patch_id,1),selection_replace)
+            call sync_canvas_actions(s)
+            ready=s%canvas_delete%isVisible().and.s%canvas_delete%isEnabled()
+            if(.not.ready)return
+            call s%canvas_delete%click()
+            ready=.not.single_patch_available(1,patch_id,s%document%patches)
+            if(.not.ready)return
+            call undo%click()
+            ready=single_patch_available(1,patch_id,s%document%patches)
+        end subroutine check_canvas_object_tools
 
         subroutine check_live_mesh_ruler()
             real(dp) :: origin(2),anchor(2)

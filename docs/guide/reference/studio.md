@@ -23,6 +23,11 @@ In the viewport's **Snap** menu, **Snap to closest point** projects a dragged co
 
 ## Explicit choices on the canvas
 
+- **Delete or dissolve:** Select a whole curve, surface, volume, or mesh for Delete. When you select a point, edge, face, or cell, **Select whole** makes the scope explicit first. Dissolving a multipatch keeps its members. Existing joins and dependency checks still apply; Undo restores a successful deletion.
+- **Color:** Select a whole shape or assembly, click **Color**, then choose a swatch or type a six-digit RGB hex value. The color changes on the model without leaving the canvas. Mesh colors are separate. Color edits can be undone.
+- **Exact placement:** Select **Move**, then **Place XYZ** to move the visible pivot to an absolute world coordinate, in the displayed units. For local work, pick a control point and use its exact coordinates and weight, or enter points in the chosen drawing plane.
+- **Large models:** While moving the view or a shape, Studio can display a lighter sampled mesh grid without changing the model. Cell editing and sections retain exact data.
+
 - **Pull a face or surface:** Select it, then click the exact spot to move. Choose a radius in the displayed units, or explicitly select **Fit radius**. Drag **View** for free motion in the current view plane, **Normal** for the local face normal where available, or **X**, **Y**, **Z** for world axes. Enter all three direction components, including zeros, to use **Vector**. The chosen axis is retained when it points into the screen; drag up or down for depth. Release validates the edit. Existing pins and joins still apply.
 - **Extend face:** Adds a joined patch outward along an eligible flat boundary's normal. This differs from reshaping the existing face. Select the face itself; hovering a face is not a selection.
 - **Revolve:** Pick the profile and axis, then choose a signed angle with the slider or enter it exactly, including decimals. No angle is chosen in advance.
