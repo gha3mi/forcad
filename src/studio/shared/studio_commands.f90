@@ -202,6 +202,7 @@ module studio_commands
     integer,parameter,public :: geometry_layer_command=378,control_points_layer_command=379,mesh_visual_layer_command=380
     integer,parameter,public :: canvas_loft_command=381,canvas_sweep_command=382,canvas_loft_flip_command=383
     integer,parameter,public :: presentation_mode_command=384,curve_sketch_command=385
+    integer,parameter,public :: canvas_box_command=386,canvas_pull_command=387
     type, public :: studio_sample
         character(16) :: key, title
         integer :: command

@@ -4,15 +4,17 @@ submodule(studio_ui) studio_ui_commands
     use studio_platform_files, only: last_path_separator,open_directory,current_directory, &
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
-    use studio_selection, only: selection_set_t
+    use studio_selection, only: selection_set_t,pick_face
     use studio_document, only: set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,presentation_mode_command
-    use studio_state, only: set_presentation_mode
-    use studio_commands, only: curve_sketch_command
+    use studio_state, only: set_presentation_mode,sync_canvas_actions
+    use studio_commands, only: curve_sketch_command,canvas_box_command,canvas_pull_command
+    use studio_viewport_box_draw, only: arm_box_draw
+    use studio_viewport_face_pull, only: arm_face_pull
     use studio_viewport_curve_sketch, only: arm_curve_sketch,cancel_curve_sketch
     use studio_boundary_dialog, only: edit_boundary_feature
     use studio_boundary_operations, only: boundary_input_rank
@@ -337,12 +339,14 @@ contains
             return
         case(deform_command)
             call run_deformation_editor(s)
+            call sync_canvas_actions(s)
             return
         case(transform_command)
             call run_geometry_transform(s)
             return
         case(translate_geometry_command:affine_geometry_command-1)
             call activate_transform(s,command-translate_geometry_command+1)
+            call sync_canvas_actions(s)
             return
         case(affine_geometry_command)
             call run_geometry_transform(s,3)
@@ -562,6 +566,28 @@ contains
             i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s),catalog=s%document%patches)
             if(i>0)call show_created_patch(s,i)
             return
+        case(canvas_box_command)
+            call arm_box_draw(s,text)
+            if(len(text)>0)call s%status%showMessage(text,4500)
+            call sync_canvas_actions(s)
+            return
+        case(canvas_pull_command)
+            focused=primary_workspace_target(s)
+            if(focused%category==selection_patch.and.focused%rank==3.and.focused%feature/=pick_face)then
+                if(all(s%viewport_feature(:2)==[3,focused%id]).and.s%viewport_feature(3)==pick_face)then
+                    focused%feature=pick_face
+                    focused%item=s%viewport_feature(4)
+                end if
+            end if
+            call arm_face_pull(s,focused,text)
+            if(len(text)>0)then
+                call s%status%showMessage(text,5500)
+            else
+                call s%surface%setFocus()
+                call s%status%setActivity('Drag the face handle, then review the proposed extension.')
+            end if
+            call sync_canvas_actions(s)
+            return
         case(curve_sketch_command)
             if(s%curve_sketch%active)then
                 call cancel_curve_sketch(s)
@@ -569,6 +595,7 @@ contains
                 call arm_curve_sketch(s,text)
                 if(len(text)>0)call s%status%showMessage(text,4500)
             end if
+            call sync_canvas_actions(s)
             return
         case(canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command)
             if(.not.allocated(s%selection%items))then

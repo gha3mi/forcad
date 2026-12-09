@@ -11,7 +11,7 @@ module studio_mcp_construction
     use studio_edit_history, only: document_undo_stamp
     use studio_viewport_camera, only: fit_viewport_bounds
     use studio_mcp_inspection, only: revision_text,default_scene_page,max_scene_page
-    use studio_state, only: callback_workspace, repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
+    use studio_state, only: callback_workspace, repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh,sync_canvas_actions
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: studio_native_patch,single_patch_count,active_patch_id,publish_native_patches, &
         single_patch_revision
@@ -299,6 +299,7 @@ contains
         type(studio_t),intent(inout) :: s
         if(allocated(s%construction))deallocate(s%construction)
         if(.not.s%construction_bar%isNull())call s%construction_bar%hide()
+        call sync_canvas_actions(s)
         if(.not.s%surface%isNull())call s%surface%update()
     end subroutine
 
@@ -366,7 +367,9 @@ contains
         if(first.and.s%construction%detached_id==0.and..not.s%document%scene%framed.and..not.s%surface%isNull())then
             call fit_viewport_bounds(s,s%construction%lower,s%construction%upper,.true.)
         end if
+        call sync_canvas_actions(s)
         if(.not.s%construction_bar%isNull())then
+            if(.not.s%construction_summary%isNull())call s%construction_summary%setText(s%construction%summary)
             call s%construction_apply%setEnabled(s%construction%ready)
             if(s%construction%detached_id>0)then
                 call s%construction_apply%setText('Make independent')

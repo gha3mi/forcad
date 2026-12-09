@@ -19,7 +19,8 @@ module studio_state
     use studio_mesh, only: studio_mesh_t
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
-    use studio_selection, only: selection_set_t, selection_target_t, selection_patch
+    use studio_multipatch_collection, only: count_multipatches,multipatch_contains
+    use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,pick_face
     use studio_status_bar, only: studio_status_t
     use studio_bow_partition, only: bow_edit_t
     use studio_inspector, only: studio_inspector_t
@@ -35,8 +36,8 @@ module studio_state
     public :: studio_mesh_count, append_studio_mesh, adjust_mesh_selection_after_removal
     public :: studio_mesh_source_group, studio_mesh_valid, studio_mesh_cell_label, clear_mesh_selection
     public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
-    public :: initialize_state, repaint_all, clear_control_dependency_preview, set_presentation_mode
-    public :: area_click, area_box, area_lasso
+    public :: initialize_state, repaint_all, clear_control_dependency_preview, set_presentation_mode,sync_canvas_actions
+    public :: area_click, area_box, area_lasso, canvas_face_pull_group
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
     integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2
@@ -155,6 +156,9 @@ module studio_state
         type(construction_draft),allocatable :: construction
         type(QWidget) :: construction_bar
         type(QPushButton) :: construction_apply,construction_apply_linked
+        type(QLabel) :: construction_summary,canvas_action_hint
+        type(QWidget) :: canvas_action_strip
+        type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
         integer(int64) :: construction_serial=0
@@ -480,6 +484,90 @@ contains
         call self%QWidget%update()
     end subroutine invalidate_canvas
 
+    integer function canvas_face_pull_group(s,id,side) result(group)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id,side
+        integer :: i
+
+        group=0
+        if(side<1.or.side>6)return
+        if(.not.scene_patch_drawn(s,3,id))return
+        do i=1,count_multipatches(s%document%multipatches)
+            if(.not.multipatch_contains(s%document%multipatches,i,3,id))cycle
+            if(group>0)then
+                group=0
+                return
+            end if
+            group=i
+        end do
+        if(group==0)return
+        associate(definition=>s%document%multipatches%groups(group)%definition)
+            if(.not.allocated(definition%joins))return
+            do i=1,size(definition%joins)
+                associate(join=>definition%joins(i))
+                    if((join%patch_a/=id.or.join%side_a/=side).and.(join%patch_b/=id.or.join%side_b/=side))cycle
+                    group=-1
+                    return
+                end associate
+            end do
+        end associate
+    end function canvas_face_pull_group
+
+    subroutine sync_canvas_actions(s)
+        type(studio_t),intent(inout) :: s
+        logical :: ready,simple_edit,face,gesture,hidden
+        integer :: side
+        character(:),allocatable :: hint
+
+        if(s%canvas_action_strip%isNull())return
+        hidden=s%presenting.or.s%home_active.or.allocated(s%construction).or.allocated(s%deformation%draft).or. &
+            allocated(s%mesh_plan).or.allocated(s%bow).or.s%transform_mode>0.or.s%mesh_only.or.s%mesh_pick
+        call s%canvas_action_strip%setVisible(.not.hidden)
+        if(hidden)return
+        gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0
+        ready=.false.
+        if(s%curve_sketch%active)then
+            if(allocated(s%curve_sketch%sites))ready=size(s%curve_sketch%sites,2)>=2
+            hint='Sketch · Click points'
+        else if(s%box_draw%phase>0)then
+            hint='Box · Drag the base'
+            ready=s%box_draw%phase==3.and.s%box_draw%height>0.0_dp
+            if(s%box_draw%phase==3)hint='Box · Set height'
+        else if(s%face_pull%group>0)then
+            hint='Pull · Drag the handle'
+            ready=s%face_pull%distance>0.0_dp
+        else
+            hint='Create'
+        end if
+        simple_edit=.false.
+        face=.false.
+        if(.not.gesture.and.s%selected_mesh==0)then
+            if(s%selection%count()==1)then
+                associate(target=>s%selection%items(1))
+                    simple_edit=target%category==selection_patch.or.target%category==selection_assembly
+                    if(target%category==selection_patch.and.target%rank==3)then
+                        side=0
+                        if(target%feature==pick_face)side=target%item
+                        if(all(s%viewport_feature(:2)==[3,target%id]).and.s%viewport_feature(3)==pick_face)then
+                            side=s%viewport_feature(4)
+                        end if
+                        face=canvas_face_pull_group(s,target%id,side)>0
+                    end if
+                end associate
+            end if
+            if(simple_edit)hint='Create or modify'
+        end if
+        if(s%canvas_action_hint%text()/=hint)call s%canvas_action_hint%setText(hint)
+        call s%canvas_sketch%setVisible(.not.gesture)
+        call s%canvas_box%setVisible(.not.gesture)
+        call s%canvas_move%setVisible(simple_edit)
+        call s%canvas_shape%setVisible(simple_edit.and..not.face)
+        call s%canvas_pull%setVisible(face)
+        call s%canvas_review%setVisible(gesture)
+        call s%canvas_review%setEnabled(ready)
+        call s%canvas_cancel%setVisible(gesture)
+    end subroutine sync_canvas_actions
+
     logical function set_presentation_mode(s,enabled) result(changed)
         type(studio_t),intent(inout) :: s
         logical,intent(in) :: enabled
@@ -492,6 +580,7 @@ contains
             if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%mesh_plan).or.allocated(s%bow))return
         end if
         s%presenting=enabled
+        call sync_canvas_actions(s)
         if(enabled)then
             if(.not.s%viewport_hover_timer%isNull())call s%viewport_hover_timer%stop()
             s%canvas_gesture%viewport_hover=0

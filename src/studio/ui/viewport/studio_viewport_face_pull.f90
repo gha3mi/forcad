@@ -2,7 +2,7 @@
 module studio_viewport_face_pull
     use qt, only: QColor, QPainter, QPen
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_state, only: studio_t, viewport_face_pull_t, dp, scene_patch_drawn
+    use studio_state, only: studio_t, viewport_face_pull_t, dp, scene_patch_drawn,canvas_face_pull_group,sync_canvas_actions
     use studio_selection, only: selection_target_t, selection_patch, pick_face
     use studio_forcad, only: rk,studio_native_patch
     use studio_construction_draft, only: construction_draft,prepare_single_draft
@@ -11,7 +11,7 @@ module studio_viewport_face_pull
     use studio_edit_history, only: document_undo_stamp
     use studio_linked_construction, only: linked_recipe_t
     use studio_units, only: display_length, model_length, unit_symbol, face_pull_model_distance=>positive_model_length
-    use studio_multipatch_collection, only: count_multipatches, multipatch_contains, extend_assembly_face
+    use studio_multipatch_collection, only: extend_assembly_face
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
         viewport_axis_drag, viewport_axis_min_projection, workspace_view_hit, workspace_view_bounds
     use studio_viewport_primitives, only: draw_dot
@@ -47,35 +47,21 @@ contains
         character(:),allocatable,intent(out) :: error
         type(viewport_face_pull_t) :: pull
         real(rk) :: normal(3)
-        integer :: i, group, ids(4)
+        integer :: group, ids(4)
         error='Choose a visible volume face in a single assembly.'
         if(target%category/=selection_patch.or.target%rank/=3.or.target%feature/=pick_face)return
         if(.not.scene_patch_drawn(s,3,target%id))return
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0.or. &
-            s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan))then
+            s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan).or.s%curve_sketch%active.or.s%presenting)then
             error='Finish the active preview or tool before pulling a face.'
             return
         end if
-        group=0
-        do i=1,count_multipatches(s%document%multipatches)
-            if(.not.multipatch_contains(s%document%multipatches,i,3,target%id))cycle
-            if(group/=0)return
-            group=i
-        end do
+        group=canvas_face_pull_group(s,target%id,target%item)
+        if(group<0)then
+            error='Choose an exterior face that does not already have a join.'
+            return
+        end if
         if(group==0)return
-        associate(definition=>s%document%multipatches%groups(group)%definition)
-            if(allocated(definition%joins))then
-                do i=1,size(definition%joins)
-                    associate(join=>definition%joins(i))
-                        if((join%patch_a==target%id.and.join%side_a==target%item).or. &
-                            (join%patch_b==target%id.and.join%side_b==target%item))then
-                            error='Choose an exterior face that does not already have a join.'
-                            return
-                        end if
-                    end associate
-                end do
-            end if
-        end associate
         call construction_normal(target,normal,error,s%document%patches)
         if(len(error)>0)return
         error='The selected face has no usable viewport samples.'
@@ -91,6 +77,7 @@ contains
         pull%stamp=document_undo_stamp(s%document)
         pull%document=s%document%document_revision
         s%face_pull=pull
+        call sync_canvas_actions(s)
         error=''
         call s%surface%update()
     end subroutine arm_face_pull
@@ -211,6 +198,7 @@ contains
     subroutine cancel_face_pull(s)
         type(studio_t),intent(inout) :: s
         s%face_pull=viewport_face_pull_t()
+        call sync_canvas_actions(s)
     end subroutine cancel_face_pull
 
     subroutine paint_face_pull(painter,s,camera)

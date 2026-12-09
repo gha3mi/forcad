@@ -1,6 +1,6 @@
 module studio_canvas_input
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_state, only: set_presentation_mode
+    use studio_state, only: set_presentation_mode,sync_canvas_actions
     use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, &
         clear_control_dependency_preview,viewport_face_pull_t
     use studio_presentation_text, only: integer_text
@@ -225,6 +225,7 @@ contains
             if(event%button()==Qt_LeftButton)then
                 call s%surface%setFocus()
                 call add_curve_site(s,[event%x(),event%y()],iand(event%modifiers(),Qt_ShiftModifier)/=0)
+                call sync_canvas_actions(s)
             end if
             call event%accept()
             return
@@ -317,6 +318,9 @@ contains
         if(s%box_draw%phase>0)then
             if(s%box_draw%phase/=box_waiting)call move_box_draw(s,[event%x(),event%y()], &
                 iand(event%modifiers(),Qt_ShiftModifier)/=0)
+            if(s%box_draw%phase==box_height.and..not.s%canvas_review%isNull())then
+                if(s%canvas_review%isEnabled().neqv.(s%box_draw%height>0.0_dp))call sync_canvas_actions(s)
+            end if
             return
         end if
         if(allocated(s%deformation%draft).and..not.s%dragging)then
@@ -586,6 +590,7 @@ contains
                     call pick_live_viewport(s,event%x(),event%y())
                 end if
                 s%viewport_feature=[kind,variant,element,number]
+                call sync_canvas_actions(s)
                 call s%status%setSelection(selection_status_text(s),compact=selection_status_text(s,compact=.true.))
             end if
             call s%surface%update()
@@ -724,6 +729,7 @@ contains
             s%document%model_unit,s%document%display_unit)
         call s%status%setActivity(face_pull_readout(s))
         call s%surface%update()
+        call sync_canvas_actions(s)
         call event%accept()
     end subroutine handle_face_pull_key
 
@@ -820,6 +826,7 @@ contains
             case default
                 return
             end select
+            call sync_canvas_actions(s)
             call event%accept()
             return
         end if

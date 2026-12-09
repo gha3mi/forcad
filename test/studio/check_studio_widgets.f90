@@ -122,11 +122,56 @@ contains
         call check_refinement_batches(ut, ti)
         call check_keyboard_face_pull(ut,ti)
         call check_keyboard_box(ut,ti)
+        call check_canvas_action_states(ut,ti)
         call check_viewport_latency(ut,ti)
         call check_real_orbit_settle(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_canvas_action_states(ut,ti)
+        use qt, only: QPushButton
+        use studio_state, only: sync_canvas_actions,dp
+        use studio_selection, only: selection_target_t,selection_patch,selection_replace
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t) :: s
+        logical :: ready
+
+        s%home_active=.false.
+        s%canvas_action_strip=QWidget()
+        s%canvas_action_hint=QLabel('',s%canvas_action_strip)
+        s%canvas_sketch=QPushButton('Sketch',s%canvas_action_strip)
+        s%canvas_box=QPushButton('Draw box',s%canvas_action_strip)
+        s%canvas_move=QPushButton('Move',s%canvas_action_strip)
+        s%canvas_shape=QPushButton('Shape',s%canvas_action_strip)
+        s%canvas_pull=QPushButton('Pull',s%canvas_action_strip)
+        s%canvas_review=QPushButton('Review',s%canvas_action_strip)
+        s%canvas_cancel=QPushButton('Cancel',s%canvas_action_strip)
+        call s%canvas_action_strip%show()
+        call sync_canvas_actions(s)
+        ready=s%canvas_sketch%isVisible().and.s%canvas_box%isVisible().and..not.s%canvas_move%isVisible()
+        call s%selection%change(selection_target_t(selection_patch,1,1),selection_replace)
+        call sync_canvas_actions(s)
+        ready=ready.and.s%canvas_move%isVisible().and.s%canvas_shape%isVisible()
+        s%curve_sketch%active=.true.
+        allocate(s%curve_sketch%sites(3,1),source=0.0_dp)
+        call sync_canvas_actions(s)
+        ready=ready.and.s%canvas_cancel%isVisible().and..not.s%canvas_sketch%isVisible()
+        ready=ready.and.s%canvas_review%isVisible().and..not.s%canvas_review%isEnabled()
+        deallocate(s%curve_sketch%sites)
+        allocate(s%curve_sketch%sites(3,2),source=0.0_dp)
+        call sync_canvas_actions(s)
+        ready=ready.and.s%canvas_review%isEnabled()
+        allocate(s%construction)
+        call sync_canvas_actions(s)
+        ready=ready.and..not.s%canvas_action_strip%isVisible()
+        deallocate(s%construction)
+        call s%canvas_action_strip%delete()
+        call ut%test(ti)%check(name='Canvas actions switch from creating to modifying to review without a menu', &
+            res=ready,expected=.true.,group='studio_widgets')
+        ti=ti+1
+    end subroutine check_canvas_action_states
 
     subroutine check_keyboard_face_pull(ut,ti)
         use qt, only: QMainWindow, QKeyEvent, QEvent_KeyPress, QCoreApplication_sendEvent, QApplication_processEvents, &

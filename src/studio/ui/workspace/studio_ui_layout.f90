@@ -8,14 +8,15 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_bow, only: commit_bow
     use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw
     use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch
-    use studio_state, only: viewport_face_pull_t
-    use studio_commands, only: presentation_mode_command
+    use studio_state, only: viewport_face_pull_t,sync_canvas_actions
+    use studio_commands, only: presentation_mode_command,canvas_box_command,canvas_pull_command,curve_sketch_command, &
+        translate_geometry_command,deform_command
     use studio_construction_draft, only: construction_draft
     use studio_link_repair_dialog, only: choose_link_replacements
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
     use studio_link_report, only: studio_link_row,scan_patch_links,link_state_label,link_operation_label,linked_current
     use studio_construction_transaction, only: prepare_repair_draft,prepare_detach_draft
-    use studio_viewport_face_pull, only: prepare_face_pull_draft
+    use studio_viewport_face_pull, only: prepare_face_pull_draft,cancel_face_pull
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
@@ -352,8 +353,9 @@ contains
             if(s%construction%stamp/=document_undo_stamp(s%document))deallocate(s%construction)
         end if
         if(.not.allocated(s%construction).and..not.s%construction_bar%isNull())call s%construction_bar%hide()
+        call sync_canvas_actions(s)
         if(.not.s%dragging.and.s%box_draw%phase==0.and.s%face_pull%group==0.and..not.allocated(s%bow).and. &
-            .not.allocated(s%mesh_plan))then
+            .not.allocated(s%mesh_plan).and..not.s%curve_sketch%active)then
             call s%status%setActivity('')
         end if
         if(s%home_active)then
@@ -1630,7 +1632,7 @@ contains
     subroutine build_viewport_controls(s)
         type(studio_t),intent(inout),target::s
         type(QWidget)::frame
-        type(QVBoxLayout)::controls_layout,stack
+        type(QVBoxLayout)::controls_layout,stack,review_layout
         type(QHBoxLayout)::tools_row,actions
         type(QPushButton) :: discard
 
@@ -1664,10 +1666,19 @@ contains
         call tools_row%addWidget(s%widgets%leave_canvas_button)
         call s%widgets%leave_canvas_button%hide()
         call stack%addLayout(tools_row)
+        call build_canvas_action_strip(stack,frame,s)
         call build_canvas_mesh_controls(stack,frame,s)
         call build_transform_strip(stack,frame,s)
         s%construction_bar=QWidget(frame)
-        actions=QHBoxLayout(s%construction_bar)
+        review_layout=QVBoxLayout(s%construction_bar)
+        call review_layout%setContentsMargins(0,0,0,0)
+        s%construction_summary=QLabel('',s%construction_bar)
+        call s%construction_summary%setWordWrap(.true.)
+        call s%construction_summary%setMaximumWidth(330)
+        call s%construction_summary%setObjectName('studioConstructionSummary')
+        call review_layout%addWidget(s%construction_summary)
+        actions=QHBoxLayout()
+        call review_layout%addLayout(actions)
         call actions%setContentsMargins(0,0,0,0)
         s%construction_apply=QPushButton('Apply preview')
         s%construction_apply_linked=QPushButton('Keep linked')
@@ -1688,7 +1699,78 @@ contains
         call controls_layout%addStretch(1)
         call build_deformation_controls(s,controls_layout,finish_workspace_deformation,toggle_canvas)
         call sync_selection_filter(s)
+        call sync_canvas_actions(s)
     end subroutine build_viewport_controls
+
+    subroutine build_canvas_action_strip(stack,parent,s)
+        type(QVBoxLayout),intent(inout) :: stack
+        type(QWidget),intent(in) :: parent
+        type(studio_t),intent(inout),target :: s
+        type(QHBoxLayout) :: row
+
+        s%canvas_action_strip=QWidget(parent)
+        call s%canvas_action_strip%setObjectName('studioCanvasActions')
+        row=QHBoxLayout(s%canvas_action_strip)
+        call row%setContentsMargins(0,2,0,0)
+        call row%setSpacing(4)
+        s%canvas_action_hint=QLabel('Create',s%canvas_action_strip)
+        call row%addWidget(s%canvas_action_hint)
+        call row%addStretch()
+        call action(s%canvas_sketch,'Sketch','studioCanvasQuickSketch',curve_sketch_command)
+        call action(s%canvas_box,'Draw box','studioCanvasQuickBox',canvas_box_command)
+        call action(s%canvas_move,'Move','studioCanvasQuickMove',translate_geometry_command)
+        call action(s%canvas_shape,'Shape','studioCanvasQuickShape',deform_command)
+        call action(s%canvas_pull,'Pull face','studioCanvasQuickPull',canvas_pull_command)
+        call action(s%canvas_review,'Review','studioCanvasQuickReview',0)
+        call action(s%canvas_cancel,'Cancel','studioCanvasQuickCancel',0)
+        call s%canvas_review%clicked%connect(on_canvas_review,s%callback)
+        call s%canvas_cancel%clicked%connect(on_canvas_cancel,s%callback)
+        call stack%addWidget(s%canvas_action_strip)
+    contains
+        subroutine action(button,label,name,command)
+            type(QPushButton),intent(out) :: button
+            character(*),intent(in) :: label,name
+            integer,intent(in) :: command
+            button=QPushButton(label,s%canvas_action_strip)
+            call button%setObjectName(name)
+            if(command/=0)call connect_button(button,s,command)
+            call row%addWidget(button)
+        end subroutine action
+    end subroutine build_canvas_action_strip
+
+    subroutine on_canvas_review(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(viewport_face_pull_t) :: pull
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%curve_sketch%active)then
+            call on_curve_sketched(s)
+        else if(s%box_draw%phase>0)then
+            call on_box_drawn(s)
+        else if(s%face_pull%group>0.and.s%face_pull%distance>0.0_dp)then
+            pull=s%face_pull
+            call cancel_face_pull(s)
+            call on_face_pull_released(s,pull)
+        end if
+        call sync_canvas_actions(s)
+    end subroutine on_canvas_review
+
+    subroutine on_canvas_cancel(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%curve_sketch%active)call cancel_curve_sketch(s)
+        if(s%box_draw%phase>0)call cancel_box_draw(s)
+        if(s%face_pull%group>0)call cancel_face_pull(s)
+        call s%status%setActivity('')
+        call s%surface%setFocus()
+        call s%surface%update()
+        call sync_canvas_actions(s)
+    end subroutine on_canvas_cancel
 
     subroutine build_viewport_fit_menu(row,parent,s)
         type(QHBoxLayout),intent(inout)::row

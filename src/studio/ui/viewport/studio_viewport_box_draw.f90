@@ -1,7 +1,7 @@
 module studio_viewport_box_draw
     use qt, only: QColor, QPainter, QPen
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_state, only: studio_t, viewport_box_draw_t, dp
+    use studio_state, only: studio_t, viewport_box_draw_t, dp,sync_canvas_actions
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, &
         viewport_workplane_point, viewport_axis_drag, set_viewport_orientation,workspace_view_bounds
     use studio_forcad, only: rk, box_shape, studio_native_patch, stage_studio_primitive
@@ -26,10 +26,12 @@ contains
         type(studio_t),intent(inout) :: s
         character(:),allocatable,intent(out) :: error
         error='Finish the active tool or preview before drawing a box.'
+        if(s%curve_sketch%active.or.s%presenting)return
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.s%transform_mode>0)return
         if(s%face_pull%group>0.or.s%mesh_only.or.s%mesh_pick.or.allocated(s%bow).or.allocated(s%mesh_plan))return
         s%box_draw=viewport_box_draw_t()
         s%box_draw%phase=box_waiting
+        call sync_canvas_actions(s)
         s%box_draw%document=s%document%document_revision
         s%box_draw%stamp=document_undo_stamp(s%document)
         call set_viewport_orientation(s,1)
@@ -42,6 +44,7 @@ contains
     subroutine cancel_box_draw(s)
         type(studio_t),intent(inout) :: s
         s%box_draw=viewport_box_draw_t()
+        call sync_canvas_actions(s)
         call s%status%setActivity('')
         call s%surface%update()
     end subroutine cancel_box_draw
@@ -125,6 +128,7 @@ contains
             call s%status%setActivity('Drag a box base with positive width and depth.')
         else
             s%box_draw%phase=box_height
+            call sync_canvas_actions(s)
             s%box_draw%base_height=0.5_dp*minval(span)
             s%box_draw%height=s%box_draw%base_height
             s%box_draw%reference=screen

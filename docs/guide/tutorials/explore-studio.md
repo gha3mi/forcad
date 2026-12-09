@@ -67,6 +67,13 @@ the construction preview opens, and **Discard** closes that preview.
 
 To inspect one physical boundary next, [select a volume face](../how-to/select-objects.html) and [measure it](../how-to/measure-geometry.html). To work from a blank project, [create your first box](../how-to/create-a-box.html).
 
+## Create and modify from the canvas
+
+Use **Sketch** or **Draw box** without opening a ribbon tab. After sketching
+two or more points, choose **Review**. Select a patch to show **Move** and
+**Shape**, or click an exterior face of one assembly to show **Pull face**.
+The ribbon remains available for advanced tools and exact commands.
+
 ## Sketch a curve
 
 Choose **Sketch** in **Create**. Click points on the XY plane. Use **Top view**
