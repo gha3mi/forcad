@@ -12,7 +12,8 @@ submodule(studio_ui) studio_ui_commands
     use studio_construction_transaction, only: prepare_canvas_profiles
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,presentation_mode_command
     use studio_state, only: set_presentation_mode,sync_canvas_actions
-    use studio_commands, only: curve_sketch_command,canvas_box_command,canvas_pull_command
+    use studio_commands, only: curve_sketch_command,canvas_box_command,canvas_pull_command,canvas_mesh_command
+    use studio_viewport_mesh_sizing, only: arm_canvas_mesh
     use studio_viewport_box_draw, only: arm_box_draw
     use studio_viewport_face_pull, only: arm_face_pull
     use studio_viewport_curve_sketch, only: arm_curve_sketch,cancel_curve_sketch
@@ -565,6 +566,24 @@ contains
         case(primitive_command:primitive_command+size(primitive_names))
             i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s),catalog=s%document%patches)
             if(i>0)call show_created_patch(s,i)
+            return
+        case(canvas_mesh_command)
+            focused=primary_workspace_target(s)
+            text='Select one patch, assembly or mesh to size its mesh.'
+            if(s%selection%count()<=1)then
+                select case(focused%category)
+                case(selection_patch)
+                    call arm_canvas_mesh(s,focused%rank,focused%id,0,0,text)
+                case(selection_assembly)
+                    call arm_canvas_mesh(s,0,0,focused%id,0,text)
+                case(selection_mesh)
+                    call arm_canvas_mesh(s,0,0,0,focused%id,text)
+                case default
+                    continue
+                end select
+            end if
+            if(len(text)>0)call s%status%showMessage(text,5500)
+            call sync_canvas_actions(s)
             return
         case(canvas_box_command)
             call arm_box_draw(s,text)

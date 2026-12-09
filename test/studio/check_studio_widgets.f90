@@ -125,9 +125,33 @@ contains
         call check_canvas_action_states(ut,ti)
         call check_viewport_latency(ut,ti)
         call check_real_orbit_settle(ut,ti)
+        call check_normal_canvas_entry(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_normal_canvas_entry(ut,ti)
+        use qt, only: QApplication_processEvents
+        use studio_ui, only: build_ui,show_home,new_studio_project
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),target :: s
+        logical :: ready
+
+        call build_ui(s,empty_document=.true.)
+        s%start_canvas_pending=.true.
+        call show_home(s)
+        call new_studio_project(s,'')
+        call s%window%show()
+        call QApplication_processEvents()
+        ready=s%canvas_only.and..not.s%home_active.and..not.s%start_canvas_pending
+        ready=ready.and.s%canvas_direct_view%isVisible().and.s%canvas_sketch%isVisible()
+        ready=ready.and..not.s%command_ribbon%isVisible().and..not.s%canvas_expert_view%isVisible()
+        call ut%test(ti)%check(name='An ordinary blank project opens with direct canvas controls and no menus', &
+            res=ready,expected=.true.,group='studio_widgets')
+        ti=ti+1
+        call s%window%delete()
+    end subroutine check_normal_canvas_entry
 
     subroutine check_canvas_action_states(ut,ti)
         use qt, only: QPushButton

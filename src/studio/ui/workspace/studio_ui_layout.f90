@@ -3,14 +3,16 @@ submodule(studio_ui) studio_ui_layout
         display_construction_draft
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
         register_canvas_mesh_handler, register_curve_sketch_handler
-    use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,review_canvas_mesh_plan
-    use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,canvas_mesh_feedback
+    use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,review_canvas_mesh_plan,adjust_canvas_mesh_plan, &
+        canvas_mesh_min_step,canvas_mesh_max_step
+    use studio_viewport_mesh_sizing, only: cancel_canvas_mesh,canvas_mesh_feedback,toggle_canvas_mesh_lock
     use studio_viewport_bow, only: commit_bow
     use studio_viewport_box_draw, only: prepare_box_draw_draft, cancel_box_draw
     use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch
     use studio_state, only: viewport_face_pull_t,sync_canvas_actions
     use studio_commands, only: presentation_mode_command,canvas_box_command,canvas_pull_command,curve_sketch_command, &
-        translate_geometry_command,deform_command
+        translate_geometry_command,deform_command,canvas_mesh_command,canvas_loft_command, &
+        geometry_layer_command,control_points_layer_command,mesh_visual_layer_command
     use studio_construction_draft, only: construction_draft
     use studio_link_repair_dialog, only: choose_link_replacements
     use studio_problem_scan, only: studio_problem_t,scan_studio_problems
@@ -1644,7 +1646,9 @@ contains
         stack=QVBoxLayout(frame)
         call stack%setContentsMargins(4,4,4,4)
         call stack%setSpacing(6)
-        tools_row=QHBoxLayout()
+        s%canvas_expert_view=QWidget(frame)
+        tools_row=QHBoxLayout(s%canvas_expert_view)
+        call tools_row%setContentsMargins(0,0,0,0)
         call tools_row%addStretch()
         call tools_row%setSpacing(2)
         call build_selection_filter(tools_row,frame,s)
@@ -1665,7 +1669,8 @@ contains
         call connect_button(s%widgets%leave_canvas_button,s,canvas_command)
         call tools_row%addWidget(s%widgets%leave_canvas_button)
         call s%widgets%leave_canvas_button%hide()
-        call stack%addLayout(tools_row)
+        call stack%addWidget(s%canvas_expert_view)
+        call build_canvas_direct_view(stack,frame,s)
         call build_canvas_action_strip(stack,frame,s)
         call build_canvas_mesh_controls(stack,frame,s)
         call build_transform_strip(stack,frame,s)
@@ -1702,6 +1707,45 @@ contains
         call sync_canvas_actions(s)
     end subroutine build_viewport_controls
 
+    subroutine build_canvas_direct_view(stack,parent,s)
+        type(QVBoxLayout),intent(inout) :: stack
+        type(QWidget),intent(in) :: parent
+        type(studio_t),intent(inout),target :: s
+        type(QHBoxLayout) :: row
+        type(QPushButton) :: button
+        character(8),parameter :: names(4)=[character(8)::'Geometry','Knots','Controls','Mesh']
+        integer,parameter :: commands(4)=[geometry_layer_command,physical_knots_command, &
+            control_points_layer_command,mesh_visual_layer_command]
+        integer :: i
+
+        s%canvas_direct_view=QWidget(parent)
+        call s%canvas_direct_view%setObjectName('studioCanvasDirectView')
+        row=QHBoxLayout(s%canvas_direct_view)
+        call row%setContentsMargins(0,0,0,0)
+        call row%setSpacing(4)
+        call add_button(button,'New','studioCanvasNew',new_project_command)
+        call add_button(button,'Open','studioCanvasOpen',open_project_command)
+        call add_button(button,'Save','studioCanvasSave',save_project_command)
+        call add_button(button,'Undo','studioCanvasUndo',undo_patch_command)
+        call add_button(button,'Fit','studioCanvasFit',fit_scene_command)
+        do i=1,size(names)
+            call add_button(s%canvas_direct_layer(i),trim(names(i)),'studioCanvasView'//trim(names(i)),commands(i))
+            call s%canvas_direct_layer(i)%setCheckable(.true.)
+        end do
+        call stack%addWidget(s%canvas_direct_view)
+        call s%canvas_direct_view%hide()
+    contains
+        subroutine add_button(action,label,name,command)
+            type(QPushButton),intent(out) :: action
+            character(*),intent(in) :: label,name
+            integer,intent(in) :: command
+            action=QPushButton(label,s%canvas_direct_view)
+            call action%setObjectName(name)
+            call connect_button(action,s,command)
+            call row%addWidget(action)
+        end subroutine add_button
+    end subroutine build_canvas_direct_view
+
     subroutine build_canvas_action_strip(stack,parent,s)
         type(QVBoxLayout),intent(inout) :: stack
         type(QWidget),intent(in) :: parent
@@ -1721,6 +1765,22 @@ contains
         call action(s%canvas_move,'Move','studioCanvasQuickMove',translate_geometry_command)
         call action(s%canvas_shape,'Shape','studioCanvasQuickShape',deform_command)
         call action(s%canvas_pull,'Pull face','studioCanvasQuickPull',canvas_pull_command)
+        call action(s%canvas_loft,'Loft','studioCanvasQuickLoft',canvas_loft_command)
+        call action(s%canvas_mesh,'Mesh','studioCanvasQuickMesh',canvas_mesh_command)
+        call action(s%canvas_focus,'Focus','studioCanvasQuickFocus',canvas_command)
+        call set_status_hint(s%canvas_focus,'Hide panels and menus; Ctrl+Shift+F restores expert tools')
+        s%canvas_mesh_size=QLabel('',s%canvas_action_strip)
+        call row%addWidget(s%canvas_mesh_size)
+        s%canvas_mesh_slider=QSlider(Qt_Horizontal,s%canvas_action_strip)
+        call s%canvas_mesh_slider%setObjectName('studioCanvasMeshSize')
+        call s%canvas_mesh_slider%setAccessibleName('Mesh target size, finer to coarser')
+        call s%canvas_mesh_slider%setRange(canvas_mesh_min_step,canvas_mesh_max_step)
+        call s%canvas_mesh_slider%setFixedWidth(96)
+        call s%canvas_mesh_slider%valueChanged%connect(on_canvas_mesh_size,s%callback)
+        call row%addWidget(s%canvas_mesh_slider)
+        call action(s%canvas_mesh_lock,'Keep seams','studioCanvasQuickMeshLock',0)
+        call s%canvas_mesh_lock%setCheckable(.true.)
+        call s%canvas_mesh_lock%clicked%connect(on_canvas_mesh_lock,s%callback)
         call action(s%canvas_review,'Review','studioCanvasQuickReview',0)
         call action(s%canvas_cancel,'Cancel','studioCanvasQuickCancel',0)
         call s%canvas_review%clicked%connect(on_canvas_review,s%callback)
@@ -1738,6 +1798,28 @@ contains
         end subroutine action
     end subroutine build_canvas_action_strip
 
+    subroutine on_canvas_mesh_size(value,data)
+        integer,intent(in) :: value
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.allocated(s%mesh_plan))return
+        if(value==s%mesh_plan%step)return
+        call adjust_canvas_mesh_plan(s%mesh_plan,value)
+        call canvas_mesh_feedback(s)
+    end subroutine on_canvas_mesh_size
+
+    subroutine on_canvas_mesh_lock(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call toggle_canvas_mesh_lock(s)
+    end subroutine on_canvas_mesh_lock
+
     subroutine on_canvas_review(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
@@ -1745,7 +1827,9 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%curve_sketch%active)then
+        if(allocated(s%mesh_plan))then
+            call on_canvas_mesh_confirmed(s)
+        else if(s%curve_sketch%active)then
             call on_curve_sketched(s)
         else if(s%box_draw%phase>0)then
             call on_box_drawn(s)
@@ -1763,6 +1847,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(allocated(s%mesh_plan))call cancel_canvas_mesh(s)
         if(s%curve_sketch%active)call cancel_curve_sketch(s)
         if(s%box_draw%phase>0)call cancel_box_draw(s)
         if(s%face_pull%group>0)call cancel_face_pull(s)
@@ -2116,6 +2201,7 @@ contains
         type(selection_target_t) :: target
         integer :: kind,id,element,number,mesh,part,cell,face,point
 
+        if(s%canvas_only)return
         if(s%mesh_pick.or.s%mesh_only)then
             call pick_mesh_cell(s,x,y,mesh,part,cell,face)
             if(mesh>0)then
@@ -3004,6 +3090,8 @@ contains
             if(s%before_canvas_ai)call invoke_command(s,show_assistant_command)
         end if
         call sync_project_column(s)
+        call s%widgets%find_command_button%setVisible(.not.s%canvas_only)
+        call sync_canvas_actions(s)
         call s%surface%setFocus()
     end procedure toggle_canvas
 

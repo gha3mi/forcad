@@ -57,7 +57,11 @@ program forcad_studio
     call workspace%window%resize(options%width,options%height)
     workspace%remember_workspace=options%remember_workspace
     call workspace%window%closeEvent%connect(on_studio_close,workspace%callback)
+    workspace%start_canvas_pending=len(options%preview)==0.and..not.allocated(options%screenshot)
     call show_home(workspace)
+    if(workspace%start_canvas_pending.and.options%project_count==0.and..not.options%new_project)then
+        call new_studio_project(workspace,'')
+    end if
     call workspace%window%show()
     error=''
     do i=1,options%project_count

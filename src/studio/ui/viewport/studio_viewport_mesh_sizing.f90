@@ -1,6 +1,6 @@
 module studio_viewport_mesh_sizing
     use qt, only: QColor,QPainter,QPen
-    use studio_state, only: studio_t,dp,scene_patch_drawn
+    use studio_state, only: studio_t,dp,scene_patch_drawn,sync_canvas_actions
     use studio_canvas_mesh_plan, only: begin_canvas_mesh_plan,adjust_canvas_mesh_plan,canvas_mesh_plan_current, &
         canvas_mesh_min_step,canvas_mesh_max_step,lock_canvas_mesh_interfaces
     use studio_mesh_operations, only: mesh_source_t,read_document_mesh_source
@@ -24,7 +24,7 @@ contains
         integer :: i,id
         error='Finish the active tool or preview before sizing a mesh.'
         if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%bow))return
-        if(s%face_pull%group>0.or.s%box_draw%phase>0.or.s%transform_mode>0)return
+        if(s%face_pull%group>0.or.s%box_draw%phase>0.or.s%transform_mode>0.or.s%curve_sketch%active.or.s%presenting)return
         source=read_document_mesh_source(s%document,kind,patch_id,assembly_id,mesh_id)
         error='Select a valid patch or assembly with a visible source.'
         if(.not.allocated(source%members))return
@@ -58,6 +58,7 @@ contains
     subroutine cancel_canvas_mesh(s)
         type(studio_t),intent(inout) :: s
         if(allocated(s%mesh_plan))deallocate(s%mesh_plan)
+        call sync_canvas_actions(s)
         call s%status%setActivity('')
         call s%surface%update()
     end subroutine cancel_canvas_mesh
@@ -85,18 +86,20 @@ contains
         if(.not.allocated(s%mesh_plan))return
         if(allocated(s%mesh_plan%cells))then
             write(total,'(i0)')s%mesh_plan%total
-            feedback=trim(total)//' estimated cells · Enter to Generate'
+            feedback=trim(total)//' estimated cells · Generate when ready'
         else
-            feedback=size_caption(s)//' · Drag the slider or use Up/Down; Enter estimates'
+            feedback=size_caption(s)//' · Finer or coarser; estimate before generating'
         end if
         if(s%mesh_plan%can_lock)then
             if(s%mesh_plan%locked)then
-                feedback=feedback//' · Interfaces locked (L to unlock)'
+                feedback=feedback//' · Interfaces locked'
             else
-                feedback=feedback//' · L locks existing interface counts'
+                feedback=feedback//' · Keep seams retains existing interface counts'
             end if
         end if
         call s%status%setActivity(feedback)
+        call sync_canvas_actions(s)
+        if(.not.s%canvas_mesh_size%isNull())call s%canvas_mesh_size%setText(size_caption(s))
         call s%surface%update()
     end subroutine canvas_mesh_feedback
 
@@ -106,7 +109,7 @@ contains
         logical,intent(out) :: confirm
         real(dp) :: at(2)
         confirm=.false.
-        if(.not.allocated(s%mesh_plan))return
+        if(.not.allocated(s%mesh_plan).or..not.s%canvas_mesh_slider%isNull())return
         at=[x,y]-panel_origin(s)
         if(at(1)<16.0_dp.or.at(1)>panel_width-16.0_dp)return
         if(at(2)>=85.0_dp.and.at(2)<=113.0_dp)then
@@ -159,7 +162,7 @@ contains
         real(dp) :: origin(2),x,y,fraction
         character(:),allocatable :: caption
         character(24) :: total
-        if(.not.allocated(s%mesh_plan))return
+        if(.not.allocated(s%mesh_plan).or..not.s%canvas_mesh_slider%isNull())return
         if(.not.canvas_mesh_plan_current(s%document,s%mesh_plan))return
         origin=panel_origin(s)
         x=origin(1)

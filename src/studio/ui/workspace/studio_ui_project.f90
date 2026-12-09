@@ -61,11 +61,17 @@ contains
         s%document%document_started=.true.
         call ensure_project_tab(s)
         call s%pages%setCurrentWidget(s%workspace)
-        call s%widgets%find_command_button%show()
+        call s%widgets%find_command_button%setVisible(.not.s%canvas_only)
+        if(s%start_canvas_pending)then
+            s%start_canvas_pending=.false.
+            if(.not.s%canvas_only)call toggle_canvas(s)
+        end if
         call refresh_workspace_status(s)
         call sync_project_title(s)
-        if(first_document.and.start_assistant.and..not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
-        if(was_home.and.start_assistant)call invoke_command(s,show_assistant_command)
+        if(first_document.and.start_assistant.and..not.s%focused_surface.and..not.s%canvas_only)then
+            call invoke_command(s,toggle_parameter_panels_command)
+        end if
+        if(was_home.and.start_assistant.and..not.s%canvas_only)call invoke_command(s,show_assistant_command)
         call s%surface%setFocus()
     end procedure enter_workspace
 

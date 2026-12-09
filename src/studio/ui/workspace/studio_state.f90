@@ -1,7 +1,7 @@
 module studio_state
     use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
-    use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
+    use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator,QSlider
     use studio_document_tabs, only: studio_document_tabs_t
     use studio_review_views, only: review_view_t
     use studio_viewport_latency, only: viewport_latency_t
@@ -18,9 +18,10 @@ module studio_state
     use studio_interface_preview, only: interface_review
     use studio_mesh, only: studio_mesh_t
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_t
+    use studio_construction, only: profile_dimension
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
-    use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,pick_face
+    use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,selection_mesh,pick_face
     use studio_status_bar, only: studio_status_t
     use studio_bow_partition, only: bow_edit_t
     use studio_inspector, only: studio_inspector_t
@@ -157,8 +158,12 @@ module studio_state
         type(QWidget) :: construction_bar
         type(QPushButton) :: construction_apply,construction_apply_linked
         type(QLabel) :: construction_summary,canvas_action_hint
-        type(QWidget) :: canvas_action_strip
+        type(QWidget) :: canvas_action_strip,canvas_direct_view,canvas_expert_view
         type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel
+        type(QPushButton) :: canvas_mesh,canvas_loft,canvas_focus,canvas_mesh_lock
+        type(QSlider) :: canvas_mesh_slider
+        type(QLabel) :: canvas_mesh_size
+        type(QPushButton) :: canvas_direct_layer(4)
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
         integer(int64) :: construction_serial=0
@@ -225,6 +230,7 @@ module studio_state
         logical :: snap_enabled=.false., control_snapped=.false.
         logical :: snap_closest=.false.
         logical :: canvas_only=.false., before_canvas_focus=.true., before_canvas_project=.true., before_canvas_ai=.true.
+        logical :: start_canvas_pending=.false.
         real(dp) :: last_x = 0.0_dp, last_y = 0.0_dp
         logical :: dragging = .false., updating = .false., focused_surface = .false.
         integer :: selected_control = 0
@@ -515,18 +521,33 @@ contains
 
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
-        logical :: ready,simple_edit,face,gesture,hidden
-        integer :: side
-        character(:),allocatable :: hint
+        logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft
+        integer :: side,n,i,rank
+        character(:),allocatable :: hint,review_label
 
         if(s%canvas_action_strip%isNull())return
+        if(.not.s%canvas_direct_view%isNull())then
+            call s%canvas_direct_view%setVisible(s%canvas_only.and..not.s%presenting)
+            call s%canvas_direct_layer(1)%setChecked(s%geometry_layer_on.and..not.s%mesh_only)
+            call s%canvas_direct_layer(2)%setChecked(s%physical_knots.and..not.s%mesh_only)
+            call s%canvas_direct_layer(3)%setChecked(any(s%layers(3:4)).and..not.s%mesh_only)
+            call s%canvas_direct_layer(4)%setChecked(s%mesh_layer_on)
+        end if
+        if(.not.s%canvas_expert_view%isNull())call s%canvas_expert_view%setVisible(.not.s%canvas_only)
+        mesh_stage=allocated(s%mesh_plan)
         hidden=s%presenting.or.s%home_active.or.allocated(s%construction).or.allocated(s%deformation%draft).or. &
-            allocated(s%mesh_plan).or.allocated(s%bow).or.s%transform_mode>0.or.s%mesh_only.or.s%mesh_pick
+            allocated(s%bow).or.s%transform_mode>0
         call s%canvas_action_strip%setVisible(.not.hidden)
         if(hidden)return
-        gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0
+        gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.mesh_stage
         ready=.false.
-        if(s%curve_sketch%active)then
+        review_label='Review'
+        if(mesh_stage)then
+            hint='Mesh'
+            ready=.true.
+            review_label='Estimate'
+            if(allocated(s%mesh_plan%cells))review_label='Generate'
+        else if(s%curve_sketch%active)then
             if(allocated(s%curve_sketch%sites))ready=size(s%curve_sketch%sites,2)>=2
             hint='Sketch · Click points'
         else if(s%box_draw%phase>0)then
@@ -541,8 +562,19 @@ contains
         end if
         simple_edit=.false.
         face=.false.
-        if(.not.gesture.and.s%selected_mesh==0)then
-            if(s%selection%count()==1)then
+        loft=.false.
+        mesh_available=.false.
+        n=s%selection%count()
+        if(.not.gesture.and.n==1)then
+            select case(s%selection%items(1)%category)
+            case(selection_patch,selection_assembly,selection_mesh)
+                mesh_available=.true.
+            case default
+                continue
+            end select
+        end if
+        if(.not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick.and.s%selected_mesh==0)then
+            if(n==1)then
                 associate(target=>s%selection%items(1))
                     simple_edit=target%category==selection_patch.or.target%category==selection_assembly
                     if(target%category==selection_patch.and.target%rank==3)then
@@ -555,17 +587,42 @@ contains
                     end if
                 end associate
             end if
-            if(simple_edit)hint='Create or modify'
+            if(n>=2)then
+                rank=profile_dimension(s%selection%items(1))
+                loft=rank>=1.and.rank<=2
+                do i=2,n
+                    if(.not.loft)exit
+                    loft=profile_dimension(s%selection%items(i))==rank
+                end do
+            end if
+            if(simple_edit)hint='Modify'
+            if(loft)hint='Build from picks'
         end if
         if(s%canvas_action_hint%text()/=hint)call s%canvas_action_hint%setText(hint)
-        call s%canvas_sketch%setVisible(.not.gesture)
-        call s%canvas_box%setVisible(.not.gesture)
+        call s%canvas_sketch%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.s%mesh_only)
+        call s%canvas_box%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.s%mesh_only)
         call s%canvas_move%setVisible(simple_edit)
         call s%canvas_shape%setVisible(simple_edit.and..not.face)
         call s%canvas_pull%setVisible(face)
         call s%canvas_review%setVisible(gesture)
         call s%canvas_review%setEnabled(ready)
+        call s%canvas_review%setText(review_label)
         call s%canvas_cancel%setVisible(gesture)
+        if(.not.s%canvas_loft%isNull())call s%canvas_loft%setVisible(loft)
+        if(.not.s%canvas_mesh%isNull())call s%canvas_mesh%setVisible(mesh_available)
+        if(.not.s%canvas_focus%isNull())then
+            call s%canvas_focus%setVisible(.not.gesture.and..not.s%canvas_only)
+        end if
+        if(.not.s%canvas_mesh_slider%isNull())then
+            call s%canvas_mesh_slider%setVisible(mesh_stage)
+            call s%canvas_mesh_size%setVisible(mesh_stage)
+            call s%canvas_mesh_lock%hide()
+            if(mesh_stage)then
+                if(s%canvas_mesh_slider%value()/=s%mesh_plan%step)call s%canvas_mesh_slider%setValue(s%mesh_plan%step)
+                call s%canvas_mesh_lock%setVisible(s%mesh_plan%can_lock)
+                call s%canvas_mesh_lock%setChecked(s%mesh_plan%locked)
+            end if
+        end if
     end subroutine sync_canvas_actions
 
     logical function set_presentation_mode(s,enabled) result(changed)

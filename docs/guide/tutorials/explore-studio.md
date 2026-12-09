@@ -67,12 +67,21 @@ the construction preview opens, and **Discard** closes that preview.
 
 To inspect one physical boundary next, [select a volume face](../how-to/select-objects.html) and [measure it](../how-to/measure-geometry.html). To work from a blank project, [create your first box](../how-to/create-a-box.html).
 
+## Work from a blank canvas
+
+An ordinary launch opens a canvas with direct New, Open, Save, Undo, Fit and
+viewer layers. There is no ribbon or right-click menu in this view. Click
+empty space to return to the create actions after modifying an object.
+**Ctrl+Shift+F** switches to or from the expert workspace.
+
 ## Create and modify from the canvas
 
 Use **Sketch** or **Draw box** without opening a ribbon tab. After sketching
 two or more points, choose **Review**. Select a patch to show **Move** and
 **Shape**, or click an exterior face of one assembly to show **Pull face**.
-The ribbon remains available for advanced tools and exact commands.
+When two compatible profiles are selected, choose **Loft**. Choose **Mesh**
+for a selected patch or assembly, adjust the size slider, then **Estimate**
+and **Generate**. Open the expert workspace only for advanced commands.
 
 ## Sketch a curve
 
