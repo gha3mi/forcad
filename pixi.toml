@@ -152,7 +152,7 @@ env.FPM_BUILD_DIR = "build"
 cmd = """
 fpm.exe update --fetch-only &&
 cd "$CONDA_PREFIX" &&
-QTF_CXX="$FPM_CXX" python "$PIXI_PROJECT_ROOT/build/dependencies/qt-fortran/tools/fpm_qt.py" --env --compiler ifx
+QTF_CXX="$FPM_CXX" python "$PIXI_PROJECT_ROOT/tools/build_qt_windows.py" "$PIXI_PROJECT_ROOT/build/dependencies/qt-fortran" --env --compiler ifx
 """
 
 # Documentation
