@@ -3,7 +3,7 @@ submodule(studio_ui) studio_ui_layout
         display_construction_draft,flip_canvas_loft_preview
     use studio_canvas_build, only: review_canvas_build,cancel_canvas_build,drop_canvas_build_pick
     use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command, &
-        canvas_grab_surface_command,canvas_extract_boundary_command
+        canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command
     use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive
     use studio_forcad_primitives, only: point_shape,line_shape,rectangle_shape,circle_shape,arc_shape,cylinder_shape,tube_shape
     use studio_canvas_nurbs, only: update_canvas_nurbs,cancel_canvas_nurbs,review_canvas_nurbs_section,apply_canvas_nurbs_edit, &
@@ -1813,6 +1813,8 @@ contains
         call action(s%canvas_join,'Join','studioCanvasQuickJoin',canvas_join_command)
         call set_status_hint(s%canvas_join,'Preview matching seams between existing patches without copying geometry')
         call action(s%canvas_mesh,'Mesh','studioCanvasQuickMesh',canvas_mesh_command)
+        call action(s%canvas_mesh_connected,'Mesh joined shape','studioCanvasMeshConnected',canvas_mesh_connected_command)
+        call set_status_hint(s%canvas_mesh_connected,'Size and estimate a shared mesh across the entire joined shape')
         call action(s%canvas_check_mesh,'Check mesh','studioCanvasQuickCheckMesh',canvas_check_mesh_command)
         call set_status_hint(s%canvas_check_mesh,'Check cells in bounded groups and show each bad cell in the viewport')
         call action(s%canvas_check_joins,'Check joins','studioCanvasQuickCheckJoins',canvas_check_joins_command)

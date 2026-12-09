@@ -137,7 +137,8 @@ contains
         use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
         use studio_single_patch, only: single_patch_count,read_single_patch_controls,single_patch_controls
         use studio_ui, only: build_ui,show_home,new_studio_project,apply_workspace_selection
-        use studio_selection, only: selection_target_t,selection_control,selection_replace
+        use studio_selection, only: selection_target_t,selection_control,selection_patch,selection_replace
+        use studio_viewport_mesh_sizing, only: mesh_ruler_geometry,cancel_canvas_mesh
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),target :: s
@@ -211,11 +212,12 @@ contains
         if(ready)then
             call s%construction_apply%click()
             ready=single_patch_count(1,catalog=s%document%patches)==before+1
-            call undo%click()
+            if(ready)call check_live_mesh_ruler()
+            if(ready)call undo%click()
             ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
         end if
         ready=ready.and.s%canvas_only.and..not.s%command_ribbon%isVisible().and..not.s%canvas_expert_view%isVisible()
-        call ut%test(ti)%check(name='Canvas sketches, edits exact controls, places a circle and supports Undo without menus', &
+        call ut%test(ti)%check(name='Canvas sketches, edits controls, places a circle and estimates mesh size directly', &
             res=ready,expected=.true.,group='studio_widgets')
         ti=ti+1
         call s%window%delete()
@@ -250,20 +252,56 @@ contains
             ready=abs(controls%points(1,1)-start_x)<1.0e-12_dp.and.abs(controls%weights(1)-start_weight)<1.0e-12_dp
         end subroutine check_inline_control
 
+        subroutine check_live_mesh_ruler()
+            real(dp) :: origin(2),anchor(2)
+            logical :: fits,linked
+
+            patch_id=s%live_scene%variant
+            call apply_workspace_selection(s,selection_target_t(selection_patch,patch_id,1),selection_replace)
+            call sync_canvas_actions(s)
+            ready=s%canvas_mesh%isVisible()
+            if(.not.ready)return
+            call s%canvas_mesh%click()
+            call QApplication_processEvents()
+            if(.not.allocated(s%mesh_plan))then
+                ready=.false.
+                return
+            end if
+            call mesh_ruler_geometry(s,origin,anchor,fits,linked)
+            ready=fits.and.linked
+            if(ready)then
+                call click_screen(origin+[195.0_dp,64.0_dp])
+                ready=s%mesh_plan%step>0
+                call mesh_ruler_geometry(s,origin,anchor,fits,linked)
+                ready=ready.and.fits.and.linked
+            end if
+            if(ready)then
+                call click_screen(origin+[65.0_dp,91.0_dp])
+                ready=allocated(s%mesh_plan%cells)
+            end if
+            call cancel_canvas_mesh(s)
+        end subroutine check_live_mesh_ruler
+
         subroutine click_world(point)
             real(dp),intent(in) :: point(3)
+            real(dp) :: projected(3)
+
+            projected=project_vertex(camera,point)
+            call click_screen(projected(:2))
+        end subroutine click_world
+
+        subroutine click_screen(screen)
+            real(dp),intent(in) :: screen(2)
             type(QMouseEvent) :: event
-            real(dp) :: screen(3)
             logical :: delivered
 
-            screen=project_vertex(camera,point)
             event=QMouseEvent(QEvent_MouseButtonPress,screen(1),screen(2),Qt_LeftButton,Qt_LeftButton)
             delivered=QCoreApplication_sendEvent(s%surface,event)
             call event%delete()
             event=QMouseEvent(QEvent_MouseButtonRelease,screen(1),screen(2),Qt_LeftButton,Qt_NoButton)
             delivered=QCoreApplication_sendEvent(s%surface,event)
             call event%delete()
-        end subroutine click_world
+        end subroutine click_screen
     end subroutine check_normal_canvas_entry
 
     subroutine reject_unexpected_canvas_dialog(data)

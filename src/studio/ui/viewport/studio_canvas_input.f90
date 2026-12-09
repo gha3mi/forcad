@@ -267,11 +267,11 @@ contains
             call event%accept()
             return
         end if
-        if(allocated(s%mesh_plan))then
-            if(event%button()==Qt_LeftButton)then
-                call press_canvas_mesh(s,event%x(),event%y(),hit)
-                if(hit.and.associated(confirm_mesh_plan))call confirm_mesh_plan(s)
-            end if
+        if(allocated(s%mesh_plan).and.event%button()==Qt_LeftButton)then
+            call s%surface%setFocus()
+            call press_canvas_mesh(s,event%x(),event%y(),hit)
+            if(hit.and.associated(confirm_mesh_plan))call confirm_mesh_plan(s)
+            call event%accept()
             return
         end if
         if(allocated(s%bow))then
@@ -348,7 +348,7 @@ contains
             if(s%curve_sketch%handle_drag>0)call drag_curve_handle(s,[event%x(),event%y()])
             return
         end if
-        if(allocated(s%mesh_plan))then
+        if(allocated(s%mesh_plan).and..not.s%dragging)then
             call move_canvas_mesh(s,event%x())
             return
         end if
@@ -525,7 +525,7 @@ contains
             if(event%button()==Qt_LeftButton)s%curve_sketch%handle_drag=0
             return
         end if
-        if(allocated(s%mesh_plan))then
+        if(allocated(s%mesh_plan).and..not.s%dragging)then
             if(event%button()==Qt_LeftButton)call finish_canvas_mesh(s,event%x())
             return
         end if

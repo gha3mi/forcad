@@ -43,6 +43,7 @@ module studio_state
     public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
     public :: initialize_state, repaint_all, clear_control_dependency_preview, set_presentation_mode,sync_canvas_actions
     public :: area_click, area_box, area_lasso, canvas_face_pull_group,canvas_profile_target,canvas_build_ready
+    public :: canvas_connected_group
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
     integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2
@@ -190,7 +191,7 @@ module studio_state
         type(QWidget) :: canvas_action_strip,canvas_direct_view,canvas_expert_view
         type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel,canvas_back
         type(QPushButton) :: canvas_mesh,canvas_loft,canvas_sweep,canvas_join,canvas_focus,canvas_mesh_lock,canvas_isolate
-        type(QPushButton) :: canvas_check_mesh,canvas_check_joins
+        type(QPushButton) :: canvas_check_mesh,canvas_check_joins,canvas_mesh_connected
         type(QPushButton) :: canvas_nurbs_open,canvas_nurbs_axis(3),canvas_nurbs_extract,canvas_nurbs_link
         type(QPushButton) :: canvas_primitive_open,canvas_grab
         type(QWidget) :: canvas_primitive_panel
@@ -276,6 +277,8 @@ module studio_state
         integer(int64) :: quality_document=0,quality_revision=0
         type(viewport_bow_t),allocatable :: bow
         type(canvas_mesh_plan_t),allocatable :: mesh_plan
+        logical :: mesh_ruler_anchored=.false.
+        real(dp) :: mesh_ruler_anchor(3)=0.0_dp,mesh_ruler_drag_x=0.0_dp
         type(canvas_gesture_t) :: canvas_gesture
         type(viewport_latency_t) :: viewport_latency
         type(viewport_display_cache) :: display_cache
@@ -602,10 +605,30 @@ contains
         end if
     end function canvas_build_ready
 
+    integer function canvas_connected_group(s,target) result(group)
+        type(studio_t),intent(in) :: s
+        type(selection_target_t),intent(in) :: target
+        integer :: i
+
+        group=0
+        if(target%category/=selection_patch.or.target%id<1.or.target%rank<1.or.target%rank>3)return
+        do i=1,count_multipatches(s%document%multipatches)
+            associate(definition=>s%document%multipatches%groups(i)%definition)
+                if(definition%kind/=target%rank.or..not.allocated(definition%joins))cycle
+                if(.not.any(definition%joins%patch_a==target%id.or.definition%joins%patch_b==target%id))cycle
+                if(group>0)then
+                    group=0
+                    return
+                end if
+                group=i
+            end associate
+        end do
+    end function canvas_connected_group
+
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
         logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
-        integer :: side,n,i,rank,taken
+        integer :: side,n,i,rank,taken,connected
         logical :: join,guided,revolve,angle_stage
         character(:),allocatable :: hint,review_label
 
@@ -687,7 +710,9 @@ contains
         revolve=.false.
         mesh_available=.false.
         n=s%selection%count()
+        connected=0
         if(.not.gesture.and.n==1)then
+            connected=canvas_connected_group(s,s%selection%items(1))
             select case(s%selection%items(1)%category)
             case(selection_patch,selection_assembly,selection_mesh)
                 mesh_available=.true.
@@ -773,7 +798,11 @@ contains
             call s%canvas_isolate%setVisible(.not.gesture.and.(n>0.or.s%isolation%count()>0))
             call s%canvas_isolate%setText(trim(merge('Exit isolate','Isolate     ',s%isolation%count()>0)))
         end if
-        if(.not.s%canvas_mesh%isNull())call s%canvas_mesh%setVisible(mesh_available)
+        if(.not.s%canvas_mesh%isNull())then
+            call s%canvas_mesh%setVisible(mesh_available)
+            call s%canvas_mesh%setText(trim(merge('Mesh patch','Mesh      ',connected>0)))
+        end if
+        if(.not.s%canvas_mesh_connected%isNull())call s%canvas_mesh_connected%setVisible(connected>0)
         if(.not.s%canvas_primitive_open%isNull())then
             call s%canvas_primitive_open%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.sweep.and. &
                 .not.s%mesh_only)
@@ -786,7 +815,8 @@ contains
                 end associate
             end if
         end if
-        if(.not.s%canvas_check_joins%isNull())call s%canvas_check_joins%setVisible(.not.gesture.and.s%selected_multipatch>0)
+        if(.not.s%canvas_check_joins%isNull())call s%canvas_check_joins%setVisible( &
+            .not.gesture.and.(s%selected_multipatch>0.or.connected>0))
         if(.not.s%canvas_check_mesh%isNull())then
             call s%canvas_check_mesh%setVisible(.not.gesture.and.s%selected_mesh>0)
             if(s%quality_mesh==s%selected_mesh.and.s%quality_offset>0)then

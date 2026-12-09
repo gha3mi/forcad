@@ -206,7 +206,7 @@ module studio_commands
     integer,parameter,public :: canvas_export_command=390,canvas_isolate_command=391,canvas_check_mesh_command=392
     integer,parameter,public :: canvas_check_joins_command=393,canvas_revolve_command=394,canvas_nurbs_command=395
     integer,parameter,public :: canvas_grab_surface_command=396,canvas_primitive_draw_command=397
-    integer,parameter,public :: canvas_extract_boundary_command=398
+    integer,parameter,public :: canvas_extract_boundary_command=398,canvas_mesh_connected_command=399
     type, public :: studio_sample
         character(16) :: key, title
         integer :: command

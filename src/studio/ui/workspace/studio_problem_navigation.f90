@@ -10,16 +10,17 @@ module studio_problem_navigation
 
 contains
 
-    subroutine focus_problem_interface(s,group,index,error,framed,detail)
+    subroutine focus_problem_interface(s,group,index,error,framed,detail,keep_camera)
         type(studio_t),intent(inout),target :: s
         integer,intent(in) :: group,index
         character(:),allocatable,intent(out) :: error
         logical,intent(out) :: framed
         character(*),optional,intent(in) :: detail
+        logical,optional,intent(in) :: keep_camera
         type(selection_target_t) :: boundaries(2)
         character(:),allocatable :: breadcrumb
         integer :: i
-        logical :: visible
+        logical :: visible,fit
 
         framed=.false.
         error='The interface does not have two available members and valid boundary numbers.'
@@ -32,8 +33,10 @@ contains
         do i=1,size(boundaries)
             visible=visible.and.scene_patch_drawn(s,boundaries(i)%rank,boundaries(i)%id)
         end do
+        fit=.true.
+        if(present(keep_camera))fit=.not.keep_camera
         if(visible)then
-            framed=fit_workspace_selection(s,boundaries)
+            if(fit)framed=fit_workspace_selection(s,boundaries)
             call s%surface%update()
         else
             breadcrumb=breadcrumb//' · Some geometry is not shown'

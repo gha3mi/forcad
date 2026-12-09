@@ -4,7 +4,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_platform_files, only: last_path_separator,open_directory,current_directory, &
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
-    use studio_selection, only: selection_set_t,pick_face
+    use studio_selection, only: selection_set_t,pick_face,pick_edge
     use studio_document, only: set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
@@ -14,14 +14,14 @@ submodule(studio_ui) studio_ui_commands
     use studio_canvas_nurbs, only: arm_canvas_nurbs
     use studio_canvas_primitive, only: arm_canvas_primitive
     use studio_commands, only: canvas_primitive_draw_command,canvas_grab_surface_command
-    use studio_commands, only: canvas_nurbs_command,canvas_extract_boundary_command
+    use studio_commands, only: canvas_nurbs_command,canvas_extract_boundary_command,canvas_mesh_connected_command
     use studio_commands, only: canvas_export_command,canvas_isolate_command,canvas_check_mesh_command,canvas_revolve_command
     use studio_commands, only: canvas_check_joins_command
     use studio_problem_navigation, only: focus_problem_interface
     use studio_mesh_quality_scan, only: scan_mesh_quality,mesh_quality_page
     use studio_mesh_operations, only: mesh_quality_floor
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_loft_flip_command,presentation_mode_command
-    use studio_state, only: set_presentation_mode,sync_canvas_actions,canvas_profile_target,scene_mesh_drawn
+    use studio_state, only: set_presentation_mode,sync_canvas_actions,canvas_profile_target,scene_mesh_drawn,canvas_connected_group
     use studio_commands, only: curve_sketch_command,canvas_box_command,canvas_pull_command,canvas_mesh_command,canvas_join_command
     use studio_viewport_mesh_sizing, only: arm_canvas_mesh
     use studio_viewport_box_draw, only: arm_box_draw
@@ -104,12 +104,40 @@ contains
     subroutine check_canvas_joins(s)
         type(studio_t),intent(inout),target :: s
         integer :: group,i,unconstrained
-        logical :: framed
+        logical :: framed,boundary
         character(:),allocatable :: error,detail
+        type(selection_target_t) :: target
 
         group=s%selected_multipatch
+        target=primary_workspace_target(s)
+        if(group==0)group=canvas_connected_group(s,target)
         if(group<=0.or.group>count_multipatches(s%document%multipatches))return
+        boundary=target%category==selection_patch.and.target%item>0.and. &
+            ((target%rank==3.and.target%feature==pick_face).or.(target%rank==2.and.target%feature==pick_edge))
         call select_multipatch_group(s,group,reveal=.false.)
+        if(boundary)then
+            associate(assembly=>s%document%multipatches%groups(group))
+                if(allocated(assembly%definition%joins).and.allocated(assembly%validation%joins))then
+                    do i=1,min(size(assembly%definition%joins),size(assembly%validation%joins))
+                        associate(seam=>assembly%definition%joins(i),checked=>assembly%validation%joins(i))
+                            if(.not.((seam%patch_a==target%id.and.seam%side_a==target%item).or. &
+                                (seam%patch_b==target%id.and.seam%side_b==target%item)))cycle
+                            detail='This interface meets the requested continuity.'
+                            if(seam%continuity<0)detail='This interface has no continuity constraint.'
+                            if(.not.checked%valid)then
+                                detail='This interface does not meet the requested continuity.'
+                                if(allocated(checked%message))detail=checked%message
+                            end if
+                            call focus_problem_interface(s,group,i,error,framed,detail=detail,keep_camera=.true.)
+                            if(len(error)>0)call s%status%showMessage(error,6500,warning=.true.)
+                            return
+                        end associate
+                    end do
+                end if
+            end associate
+            call s%status%showMessage('That boundary is not listed as a join. Select the whole shape to check all seams.',6000)
+            return
+        end if
         associate(assembly=>s%document%multipatches%groups(group))
             if(allocated(assembly%validation%joins))then
                 do i=1,size(assembly%validation%joins)
@@ -702,6 +730,15 @@ contains
             return
         case(canvas_check_mesh_command)
             call check_canvas_mesh_quality(s)
+            return
+        case(canvas_mesh_connected_command)
+            if(s%selection%count()/=1)return
+            focused=primary_workspace_target(s)
+            i=canvas_connected_group(s,focused)
+            if(i<1)return
+            call arm_canvas_mesh(s,focused%rank,focused%id,i,0,text)
+            if(len(text)>0)call s%status%showMessage(text,5500,warning=.true.)
+            call sync_canvas_actions(s)
             return
         case(canvas_mesh_command)
             focused=primary_workspace_target(s)
