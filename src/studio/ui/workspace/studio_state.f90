@@ -120,7 +120,8 @@ module studio_state
     end type canvas_join_guide
 
     type, public :: canvas_build_intent_t
-        integer :: command=0,sweep_angle=180
+        integer :: command=0
+        real(dp) :: sweep_angle=0.0_dp
         logical :: flip_last=.false.,smooth_join=.false.
         type(canvas_join_guide) :: join_guide(2)=canvas_join_guide()
         integer(int64) :: document=0,stamp=0
@@ -178,7 +179,8 @@ module studio_state
     type, public :: viewport_deformation_editor
         type(deformation_edit), allocatable :: draft
         character(:),allocatable :: target
-        type(QWidget) :: panel
+        type(QWidget) :: panel,pull_options
+        type(QLineEdit) :: pull_radius,pull_vector(3)
         type(QLabel) :: title,degree
         type(QWidget) :: sections(3)
         type(QRegularExpressionValidator) :: decimal
@@ -194,9 +196,10 @@ module studio_state
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
         logical :: sync=.false.,drag=.false.,restore_canvas=.false.,commit_on_release=.false.
-        integer :: pull_member=0,pull_side=0
+        integer :: pull_member=0,pull_side=0,pull_mode=0
+        logical :: pull_anchor_set=.false.
         real(dp) :: pull_point(3)=0.0_dp,pull_normal(3)=0.0_dp,pull_uv(3)=0.0_dp
-        real(dp) :: pull_screen_axis(2)=0.0_dp,pull_pixels_per_unit=1.0_dp
+        real(dp) :: pull_screen_axis(2)=0.0_dp,pull_pixels_per_unit=1.0_dp,pull_direction(3)=0.0_dp
     end type
 
     type :: studio_t
@@ -227,7 +230,8 @@ module studio_state
         type(QLineEdit) :: canvas_nurbs_tolerance
         type(QPushButton) :: canvas_revolve
         type(QSlider) :: canvas_revolve_angle
-        type(QLabel) :: canvas_revolve_value
+        type(QLineEdit) :: canvas_revolve_value
+        logical :: sync_revolve_angle=.false.
         type(QSlider) :: canvas_mesh_slider
         type(QLabel) :: canvas_mesh_size
         type(QPushButton) :: canvas_direct_layer(4)
@@ -619,7 +623,7 @@ contains
         type(selection_target_t) :: target
 
         target=selected
-        if(target%category/=selection_patch.or.target%rank/=3.or.target%feature/=0)return
+        if(s%canvas_only.or.target%category/=selection_patch.or.target%rank/=3.or.target%feature/=0)return
         if(any(s%viewport_feature(:2)/=[3,target%id]).or.s%viewport_feature(3)/=pick_face)return
         target%feature=pick_face
         target%item=s%viewport_feature(4)
@@ -633,7 +637,7 @@ contains
         ready=n>=2
         if(ready.and.intent%command==canvas_revolve_command)then
             if(intent%picks%items(2)%feature==pick_vertex)ready=n==3
-            ready=ready.and.intent%axis_valid.and.intent%sweep_angle/=0
+            ready=ready.and.intent%axis_valid.and.intent%sweep_angle/=0.0_dp
         end if
     end function canvas_build_ready
 
@@ -817,9 +821,6 @@ contains
                     if(target%category==selection_patch.and.target%rank==3)then
                         side=0
                         if(target%feature==pick_face)side=target%item
-                        if(all(s%viewport_feature(:2)==[3,target%id]).and.s%viewport_feature(3)==pick_face)then
-                            side=s%viewport_feature(4)
-                        end if
                         face=canvas_face_pull_group(s,target%id,side)>0
                         reshape_face=side>=1.and.side<=6
                     end if
@@ -953,10 +954,11 @@ contains
             call s%canvas_revolve_angle%setVisible(angle_stage)
             call s%canvas_revolve_value%setVisible(angle_stage)
             if(angle_stage)then
-                if(s%canvas_revolve_angle%value()/=s%canvas_build%sweep_angle)then
-                    call s%canvas_revolve_angle%setValue(s%canvas_build%sweep_angle)
-                end if
-                call s%canvas_revolve_value%setText(integer_text(s%canvas_build%sweep_angle)//'°')
+                s%sync_revolve_angle=.true.
+                call s%canvas_revolve_angle%setValue(nint(s%canvas_build%sweep_angle))
+                s%sync_revolve_angle=.false.
+            else
+                call s%canvas_revolve_value%setText('')
             end if
         end if
         if(.not.s%canvas_mesh_slider%isNull())then

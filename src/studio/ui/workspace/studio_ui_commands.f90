@@ -483,11 +483,6 @@ contains
             if(s%selection%count()/=1.or.allocated(s%deformation%draft).or.allocated(s%construction))return
             focused=primary_workspace_target(s)
             if(focused%category/=selection_patch.or.focused%rank<2.or.focused%rank>3)return
-            if(focused%rank==3.and.focused%feature/=pick_face.and.all(s%viewport_feature(:3)==[3,focused%id,pick_face]))then
-                focused%feature=pick_face
-                focused%item=s%viewport_feature(4)
-                call apply_workspace_selection(s,focused,selection_replace)
-            end if
             if(focused%rank==3)then
                 if(focused%feature/=pick_face.or.focused%item<1.or.focused%item>6)return
             else
@@ -506,7 +501,7 @@ contains
                 call s%status%showMessage(text,6000,warning=.true.)
                 return
             end if
-            call s%status%showMessage('Drag the face handle to pull or push · Release to keep it · Esc cancels',6500)
+            call s%status%showMessage('Pick a spot on the face, then choose influence and direction · Esc cancels',6500)
             call sync_canvas_actions(s)
             return
         case(canvas_grab_surface_command)
@@ -815,18 +810,12 @@ contains
             return
         case(canvas_pull_command)
             focused=primary_workspace_target(s)
-            if(focused%category==selection_patch.and.focused%rank==3.and.focused%feature/=pick_face)then
-                if(all(s%viewport_feature(:2)==[3,focused%id]).and.s%viewport_feature(3)==pick_face)then
-                    focused%feature=pick_face
-                    focused%item=s%viewport_feature(4)
-                end if
-            end if
             call arm_face_pull(s,focused,text)
             if(len(text)>0)then
                 call s%status%showMessage(text,5500)
             else
                 call s%surface%setFocus()
-                call s%status%setActivity('Drag the face handle, then review the proposed extension.')
+                call s%status%setActivity('Drag outward along the face normal to extend this boundary.')
             end if
             call sync_canvas_actions(s)
             return

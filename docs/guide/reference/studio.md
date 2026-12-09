@@ -21,6 +21,14 @@ title: Studio controls
 
 In the viewport's **Snap** menu, **Snap to closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
 
+## Explicit choices on the canvas
+
+- **Pull a face or surface:** Select it, then click the exact spot to move. Choose a radius in the displayed units, or explicitly select **Fit radius**. Drag **View** for free motion in the current view plane, **Normal** for the local face normal where available, or **X**, **Y**, **Z** for world axes. Enter all three direction components, including zeros, to use **Vector**. The chosen axis is retained when it points into the screen; drag up or down for depth. Release validates the edit. Existing pins and joins still apply.
+- **Extend face:** Adds a joined patch outward along an eligible flat boundary's normal. This differs from reshaping the existing face. Select the face itself; hovering a face is not a selection.
+- **Revolve:** Pick the profile and axis, then choose a signed angle with the slider or enter it exactly, including decimals. No angle is chosen in advance.
+- **Pick a profile:** In Canvas Only, select the particular edge or face when the operation needs one. Studio does not substitute the last hovered face for a selected volume.
+
+
 ## Work in Parameter Space
 
 Open **Patch → Parameter panels** with a curve, surface, or volume selected.

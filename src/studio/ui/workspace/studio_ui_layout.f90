@@ -2032,7 +2032,7 @@ contains
         call action(s%canvas_face_deform,'Pull face','studioCanvasFaceReshape',canvas_face_reshape_command)
         call set_status_hint(s%canvas_face_deform,'Pull or push this face without adding a separate patch')
         call action(s%canvas_pull,'Extend face','studioCanvasQuickPull',canvas_pull_command)
-        call set_status_hint(s%canvas_pull,'Add an exact joined patch from this eligible flat boundary')
+        call set_status_hint(s%canvas_pull,'Add an exact joined patch outward along this flat boundary''s normal')
         call action(s%canvas_loft,'Loft','studioCanvasQuickLoft',canvas_loft_command)
         call set_status_hint(s%canvas_loft,'Build through the selected sections in pick order')
         call action(s%canvas_sweep,'Sweep','studioCanvasQuickSweep',canvas_sweep_command)
@@ -2070,7 +2070,12 @@ contains
         call s%canvas_mesh_slider%setFixedWidth(96)
         call s%canvas_mesh_slider%valueChanged%connect(on_canvas_mesh_size,s%callback)
         call row%addWidget(s%canvas_mesh_slider)
-        s%canvas_revolve_value=QLabel('',s%canvas_action_strip)
+        s%canvas_revolve_value=QLineEdit(s%canvas_action_strip)
+        call s%canvas_revolve_value%setObjectName('studioRevolveExactAngle')
+        call s%canvas_revolve_value%setPlaceholderText('Angle °')
+        call s%canvas_revolve_value%setAccessibleName('Enter an exact signed revolution angle in degrees')
+        call s%canvas_revolve_value%setFixedWidth(82)
+        call connect_notification(s%canvas_revolve_value%textChanged,on_canvas_exact_angle,s%callback)
         call row%addWidget(s%canvas_revolve_value)
         s%canvas_revolve_angle=QSlider(Qt_Horizontal,s%canvas_action_strip)
         call s%canvas_revolve_angle%setObjectName('studioRevolveAngle')
@@ -2415,10 +2420,30 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%canvas_build%command/=canvas_revolve_command.or.value==s%canvas_build%sweep_angle)return
-        s%canvas_build%sweep_angle=value
+        if(s%sync_revolve_angle.or.s%canvas_build%command/=canvas_revolve_command)return
+        if(real(value,dp)==s%canvas_build%sweep_angle)return
+        s%sync_revolve_angle=.true.
+        call s%canvas_revolve_value%setText(integer_text(value))
+        s%sync_revolve_angle=.false.
+        s%canvas_build%sweep_angle=real(value,dp)
         call update_canvas_build(s)
     end subroutine on_canvas_revolve_angle
+
+    subroutine on_canvas_exact_angle(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        real(dp) :: angle
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%sync_revolve_angle.or.s%canvas_build%command/=canvas_revolve_command.or..not.s%canvas_build%axis_valid)return
+        angle=0.0_dp
+        if(.not.parse_parameter_number(s%widgets%interval_validator,s%canvas_revolve_value%text(),angle))angle=0.0_dp
+        if(abs(angle)>360.0_dp)angle=0.0_dp
+        if(angle==s%canvas_build%sweep_angle)return
+        s%canvas_build%sweep_angle=angle
+        call update_canvas_build(s)
+    end subroutine on_canvas_exact_angle
 
     subroutine on_canvas_mesh_size(value,data)
         integer,intent(in) :: value

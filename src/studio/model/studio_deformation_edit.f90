@@ -394,21 +394,24 @@ contains
         call move_alloc(points,edit%mapped)
     end subroutine
 
-    subroutine surface_pull_frame(document,edit,member,side,point,normal,normalized,error)
+    subroutine surface_pull_frame(document,edit,member,side,point,normal,normalized,error,site,site_valid)
         type(studio_document_t),intent(in) :: document
         type(deformation_edit),intent(in) :: edit
         integer,intent(in) :: member,side
         real(rk),intent(out) :: point(3),normal(3),normalized(3)
         character(:),allocatable,intent(out) :: error
+        real(rk),optional,intent(in) :: site(3)
+        logical,optional,intent(out) :: site_valid
         type(patch_inspection) :: patch
         real(rk),parameter :: probes(2,5)=reshape([0.5_rk,0.5_rk,0.3_rk,0.5_rk,0.7_rk,0.5_rk, &
             0.5_rk,0.3_rk,0.5_rk,0.7_rk],[2,5])
         real(rk) :: parameter(3),tangent(3,3),length,alignment
         real(rk),allocatable :: value(:),mapped(:,:)
         class(*),allocatable :: native
-        integer :: axis,u,v,order(3),trial,i,first,last
+        integer :: axis,u,v,order(3),trial,i,first,last,trials
         logical :: ready
 
+        if(present(site_valid))site_valid=.false.
         point=0.0_rk
         normal=0.0_rk
         normalized=0.5_rk
@@ -434,10 +437,22 @@ contains
         v=mod(axis+1,3)+1
         normalized(axis)=real(mod(side+1,2),rk)
         error='This face has no stable pull direction. Use Grab surface to reshape it in the view plane.'
-        do trial=1,size(probes,2)
-            normalized(u)=probes(1,trial)
-            normalized(v)=probes(2,trial)
+        trials=size(probes,2)
+        if(present(site))trials=1
+        do trial=1,trials
+            if(present(site))then
+                if(.not.all(ieee_is_finite(site)).or.any(site<0.0_rk).or.any(site>1.0_rk))return
+                normalized(u)=site(u)
+                normalized(v)=site(v)
+            else
+                normalized(u)=probes(1,trial)
+                normalized(v)=probes(2,trial)
+            end if
             parameter=(1.0_rk-normalized)*patch%bounds(1,:)+normalized*patch%bounds(2,:)
+            value=evaluate_patch(native,parameter,[0,0,0])
+            if(size(value)/=3.or..not.all(ieee_is_finite(value)))cycle
+            point=value
+            if(present(site_valid))site_valid=.true.
             ready=.true.
             do i=1,edit%kind
                 order=0
@@ -464,12 +479,10 @@ contains
                 if(abs(alignment)<sqrt(epsilon(1.0_rk)))cycle
                 if(alignment*(2.0_rk*normalized(axis)-1.0_rk)<0.0_rk)normal=-normal
             end if
-            value=evaluate_patch(native,parameter,[0,0,0])
-            if(size(value)/=3.or..not.all(ieee_is_finite(value)))cycle
-            point=value
             error=''
             return
         end do
+        normal=0.0_rk
     end subroutine surface_pull_frame
 
     subroutine prepare_surface_grab(document,edit,member,side,query,radius,point,influence,error,normalized,native_parameters)

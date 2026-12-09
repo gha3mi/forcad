@@ -115,6 +115,7 @@ program assembly_edits
     call check_boundary_pins()
     call check_exact_surface_grab()
     call check_curved_face_pull()
+    call check_explicit_canvas_choices()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
     call save_group(first,'First')
@@ -2937,6 +2938,27 @@ contains
         if(len(error)==0.or.any(edit%pinned.neqv.(rim.or.manual)))error stop 'Invalid face altered pin state'
     end subroutine check_boundary_pins
 
+    subroutine check_explicit_canvas_choices()
+        use studio_state, only: studio_t,canvas_build_ready,canvas_profile_target
+        use studio_commands, only: canvas_revolve_command
+        use studio_selection, only: selection_patch,pick_face
+        type(studio_t) :: state
+        type(selection_target_t) :: picked
+
+        state%canvas_only=.true.
+        state%viewport_feature=[3,1,pick_face,4]
+        picked=canvas_profile_target(state,selection_target_t(selection_patch,1,3))
+        if(picked%feature/=0.or.picked%item/=0)error stop 'Canvas substituted a hovered face for the selected volume'
+        picked=canvas_profile_target(state,selection_target_t(selection_patch,1,3,item=2,feature=pick_face))
+        if(picked%item/=2)error stop 'Canvas did not retain the explicitly selected face'
+        state%canvas_build%command=canvas_revolve_command
+        state%canvas_build%picks%items=[selection_target_t(selection_patch,1,1),selection_target_t(selection_patch,2,1)]
+        state%canvas_build%axis_valid=.true.
+        if(canvas_build_ready(state%canvas_build))error stop 'Revolve assumed an angle without user input'
+        state%canvas_build%sweep_angle=-37.25_rk
+        if(.not.canvas_build_ready(state%canvas_build))error stop 'Revolve did not accept the chosen signed angle'
+    end subroutine check_explicit_canvas_choices
+
     subroutine check_curved_face_pull()
         use, intrinsic :: iso_fortran_env, only: int64
         use forcad, only: nurbs_volume
@@ -2947,12 +2969,12 @@ contains
         type(studio_document_t) :: project
         type(deformation_edit) :: edit
         type(document_undo_result_t) :: undo
-        real(rk) :: anchor(3),normal(3),uv(3),point(3),parameters(3),moved(3)
+        real(rk) :: anchor(3),normal(3),uv(3),point(3),parameters(3),moved(3),site(3),delta(3)
         real(rk),allocatable :: baseline(:,:),influence(:)
         real(rk),parameter :: pull=0.025_rk
         integer :: rank,id,i
         integer(int64) :: before
-        logical :: changed
+        logical :: changed,site_valid
 
         call reset_project_document(project,.false.)
         call construct_studio_primitive(tube_shape,'Curved face',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,2.0_rk,2.0_rk], &
@@ -2969,10 +2991,15 @@ contains
         if(abs(norm2(anchor(:2))-2.0_rk)>1.0e-8_rk.or.dot_product(anchor(:2),normal(:2))<1.999_rk) &
             error stop 'The face handle must follow the actual outer cylindrical normal'
 
+        site=[0.35_rk,1.0_rk,0.65_rk]
+        call surface_pull_frame(project,edit,1,4,anchor,normal,uv,error,site=site,site_valid=site_valid)
+        call check_error()
+        if(.not.site_valid.or.any(uv/=site))error stop 'Pull silently changed the picked site'
         call prepare_surface_grab(project,edit,1,4,anchor,3.0_rk,point,influence,error,uv,parameters)
         call check_error()
         baseline=edit%lattice%volume%get_Xc()
-        call edit%lattice%move_grab(baseline,influence,pull*normal,error)
+        delta=pull*[0.3_rk,-0.4_rk,0.5_rk]
+        call edit%lattice%move_grab(baseline,influence,delta,error)
         call check_error()
         call preview_validated_deformation(project,edit,error)
         call check_error()
@@ -2982,7 +3009,7 @@ contains
         class default
             error stop 'Face pull must keep the NURBS volume'
         end select
-        if(norm2(moved-point-pull*normal)>1.0e-8_rk)error stop 'The picked face did not follow its signed distance'
+        if(norm2(moved-point-delta)>1.0e-8_rk)error stop 'The picked face did not follow the custom direction'
         do i=1,size(edit%pinned)
             if(edit%pinned(i))then
                 if(any(edit%mapped(i,:)/=edit%original(i,:)))error stop 'A pinned face moved'

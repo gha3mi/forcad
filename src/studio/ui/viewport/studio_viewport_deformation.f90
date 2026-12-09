@@ -1,4 +1,5 @@
 module studio_viewport_deformation
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_signals, only: connect_notification
     use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
         QLabel,QPushButton,QCheckBox,QMouseEvent,Qt_PlainText,Qt_AlignRight,Qt_AlignBottom,QTimer_singleShot,QSizePolicy_Ignored,QSizePolicy_Fixed, &
@@ -22,6 +23,9 @@ module studio_viewport_deformation
 
     public :: sync_lattice_preview,finish_lattice_drag,arm_surface_pull_handle
 
+    integer,parameter :: pull_view=1,pull_face_normal=2,pull_custom=6
+    character(6),parameter :: pull_labels(6)=[character(6) :: 'View','Normal','X','Y','Z','Vector']
+
     abstract interface
         subroutine canvas_layout_handler(s)
             import studio_t
@@ -43,9 +47,9 @@ contains
                 class(*),optional,intent(inout) :: data
             end subroutine
         end interface
-        type(QWidget) :: frame,page
-        type(QVBoxLayout) :: body
-        type(QHBoxLayout) :: header,actions
+        type(QWidget) :: frame,page,pull_frame
+        type(QVBoxLayout) :: body,pull_body
+        type(QHBoxLayout) :: header,actions,pull_row
         type(QGridLayout) :: grid
         type(QPushButton) :: button
         integer :: i
@@ -184,8 +188,52 @@ contains
             call e%page%currentIndexChanged%connect(page_changed,s)
             call layout%addWidget(e%panel,alignment=ior(Qt_AlignRight,Qt_AlignBottom))
             call e%panel%hide()
+
+            call build_opaque_panel(e%pull_options,pull_frame,studio_viewport_controls_fill, &
+                'studioPullOptions',s%viewport_aperture)
+            pull_body=QVBoxLayout(pull_frame)
+            call pull_body%setContentsMargins(6,5,6,5)
+            pull_row=QHBoxLayout()
+            e%pull_radius=QLineEdit(e%pull_options)
+            call e%pull_radius%setPlaceholderText('Radius')
+            call e%pull_radius%setMaximumWidth(89)
+            call e%pull_radius%setAccessibleName('Pull influence radius in display units')
+            call pull_row%addWidget(e%pull_radius)
+            button=QPushButton('Fit radius',e%pull_options)
+            call button%setToolTip('Set the influence radius to the size of the deformation cage.')
+            call button%clicked%connect(fit_pull_radius,s)
+            call pull_row%addWidget(button)
+            call pull_body%addLayout(pull_row)
+            pull_row=QHBoxLayout()
+            do i=1,3
+                e%pull_vector(i)=QLineEdit(e%pull_options)
+                call e%pull_vector(i)%setPlaceholderText(xyz(i:i))
+                call e%pull_vector(i)%setAccessibleName('Custom pull direction '//xyz(i:i))
+                call e%pull_vector(i)%setMaximumWidth(48)
+                call pull_row%addWidget(e%pull_vector(i))
+            end do
+            call pull_body%addLayout(pull_row)
+            call layout%addWidget(e%pull_options,alignment=ior(Qt_AlignRight,Qt_AlignBottom))
+            call e%pull_options%hide()
         end associate
     end subroutine
+
+    subroutine fit_pull_radius(data)
+        class(*),optional,intent(inout) :: data
+        real(rk) :: extent
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(e=>s%deformation)
+                if(e%pull_member==0.or.e%drag)return
+                if(.not.allocated(e%handles))return
+                extent=norm2(maxval(e%handles,dim=1)-minval(e%handles,dim=1))
+                if(extent<=0.0_rk.or..not.ieee_is_finite(extent))return
+                call e%pull_radius%setText(number_text(display_length(extent,s%document%model_unit,e%unit)))
+                call s%surface%setFocus()
+            end associate
+        end select
+    end subroutine fit_pull_radius
 
     subroutine numeric_field(field,label,grid,row,column)
         type(QLineEdit),intent(out) :: field
@@ -212,41 +260,60 @@ contains
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: id,side
         character(:),allocatable,intent(out) :: error
-        integer :: member
+        integer :: member,i
 
-        error='Choose an editable volume face.'
+        error='Choose an editable, unpinned surface or volume face.'
         if(.not.allocated(s%deformation%draft))return
         associate(e=>s%deformation)
             member=findloc(e%draft%ids,id,dim=1)
-            call surface_pull_frame(s%document,e%draft,member,side,e%pull_point,e%pull_normal,e%pull_uv,error)
-            if(len(error)>0)return
+            if(member==0.or.side<1.or.side>merge(6,1,e%draft%kind==3).or.e%draft%kind<2)return
+            if(allocated(e%draft%boundary_pins))then
+                if(e%draft%boundary_pins(side,member))return
+            end if
             e%pull_member=member
             e%pull_side=side
+            e%pull_mode=0
+            e%pull_anchor_set=.false.
             e%grab_delta=0.0_rk
+            call e%pull_radius%setText('')
+            do i=1,3
+                call e%pull_vector(i)%setText('')
+            end do
             call e%panel%hide()
+            call e%pull_options%show()
             call s%surface%setFocus()
         end associate
+        error=''
         call s%surface%QtfWidget%update()
     end subroutine arm_surface_pull_handle
 
-    subroutine pull_face_screen(camera,point,normal,head,direction,projection)
+    pure function pull_badge(anchor,mode) result(center)
+        real(rk),intent(in) :: anchor(2)
+        integer,intent(in) :: mode
+        real(rk) :: center(2),angle
+
+        angle=acos(-1.0_rk)*real(mode-1,rk)/3.0_rk
+        center=anchor+64.0_rk*[sin(angle),-cos(angle)]
+    end function pull_badge
+
+    subroutine pull_screen_axis(camera,point,direction,axis,pixels)
         type(viewport_camera),intent(in) :: camera
-        real(rk),intent(in) :: point(3),normal(3)
-        real(rk),intent(out) :: head(2),direction(2),projection
-        real(rk) :: origin(3),tip(3)
+        real(rk),intent(in) :: point(3),direction(3)
+        real(rk),intent(out) :: axis(2),pixels
+        real(rk) :: origin(3),tip(3),projection
 
         origin=project_vertex(camera,point)
-        tip=project_vertex(camera,point+normal/camera%scale)
-        direction=tip(:2)-origin(:2)
-        projection=norm2(direction)
+        tip=project_vertex(camera,point+direction/camera%scale)
+        axis=tip(:2)-origin(:2)
+        projection=norm2(axis)
+        pixels=projection*camera%scale
         if(projection<0.24_rk)then
-            direction=[0.0_rk,-1.0_rk]
-            projection=1.0_rk
+            axis=[0.0_rk,-1.0_rk]
+            pixels=camera%scale
         else
-            direction=direction/projection
+            axis=axis/projection
         end if
-        head=origin(:2)+37.0_rk*direction
-    end subroutine pull_face_screen
+    end subroutine pull_screen_axis
 
     subroutine open_deformation_controls(s,name,unit)
         type(studio_t),intent(inout),target :: s
@@ -309,6 +376,9 @@ contains
             e%commit_on_release=.false.
             e%pull_member=0
             e%pull_side=0
+            e%pull_mode=0
+            e%pull_anchor_set=.false.
+            if(.not.e%pull_options%isNull())call e%pull_options%hide()
             e%revision=e%revision+1
             deallocate(e%draft,e%target)
             if(allocated(e%grab_weights))deallocate(e%grab_weights,e%grab_baseline)
@@ -701,9 +771,10 @@ contains
         type(studio_t),intent(in) :: s
         type(viewport_camera) :: camera
         real(rk),allocatable :: xy(:,:)
-        real(rk) :: q(3),r,tip(2),direction(2),projection
+        real(rk) :: q(3),r,tip(2)
         integer :: i,j
         logical :: choose_controls
+        character(:),allocatable :: caption
         type(QColor) :: free_marker,fixed_marker
         if(.not.prepare_camera(s,camera))return
         call p%save()
@@ -716,19 +787,32 @@ contains
                 call paint_tensor_lines(p,xy,e%draft%resolution,e%draft%resolution>1,huge(1),e%draft%kind==3)
             end do
             if(e%pull_member>0)then
-                q=project_vertex(camera,e%pull_point+e%grab_delta)
-                call pull_face_screen(camera,e%pull_point+e%grab_delta,e%pull_normal,tip,direction,projection)
-                call p%setPen(QPen(QColor('#1b303a'),5.0_rk))
-                call p%drawLine(q(1),q(2),tip(1),tip(2))
-                call p%setPen(QPen(QColor('#9deaff'),2.0_rk))
-                call p%drawLine(q(1),q(2),tip(1),tip(2))
-                call p%setBrush(QColor('#274958'))
-                call draw_dot(p,tip,8.0_rk)
-                if(e%drag)then
-                    call p%drawText(tip(1)+13.0_rk,tip(2)-7.0_rk,number_text( &
-                        display_length(dot_product(e%grab_delta,e%pull_normal),s%document%model_unit,e%unit)))
+                if(.not.e%pull_anchor_set)then
+                    call p%setPen(QPen(QColor('#9deaff')))
+                    call p%drawText(24.0_rk,44.0_rk,'Click the exact spot on the selected face.')
                 else
-                    call p%drawText(tip(1)+13.0_rk,tip(2)-7.0_rk,merge('Pull surface','Pull face   ',e%draft%kind==2))
+                    q=project_vertex(camera,e%pull_point+e%grab_delta)
+                    call p%setPen(QPen(QColor('#1b303a'),1.8_rk))
+                    call p%setBrush(QColor('#9deaff'))
+                    call draw_dot(p,q(:2),5.0_rk)
+                    if(e%drag)then
+                        caption=trim(pull_labels(e%pull_mode))//' · '//number_text( &
+                            display_length(norm2(e%grab_delta),s%document%model_unit,e%unit))
+                        call p%setPen(QPen(QColor('#9deaff')))
+                        call p%drawText(q(1)+13.0_rk,q(2)-7.0_rk,caption)
+                    else
+                        do i=1,size(pull_labels)
+                            if(i==pull_face_normal.and.norm2(e%pull_normal)==0.0_rk)cycle
+                            tip=pull_badge(q(:2),i)
+                            call p%setPen(QPen(QColor('#567786'),1.1_rk))
+                            call p%drawLine(q(1),q(2),tip(1),tip(2))
+                            call p%setBrush(QColor('#203644'))
+                            call draw_dot(p,tip,21.0_rk)
+                            call p%setPen(QPen(QColor('#c7f1ff')))
+                            caption=trim(pull_labels(i))
+                            call p%drawText(tip(1)-3.4_rk*real(len(caption),rk),tip(2)+4.0_rk,caption)
+                        end do
+                    end if
                 end if
                 call p%restore()
                 return
@@ -800,7 +884,7 @@ contains
         type(studio_t),intent(inout) :: s
         type(QMouseEvent),intent(in) :: event
         type(viewport_camera) :: camera
-        real(rk) :: q(3),dist,best,depth,query(3),normalized(3),tip(2),direction(2),projection
+        real(rk) :: q(3),dist,best,depth,query(3),normalized(3)
         integer :: i,hit,n,member,side,mode
         logical :: pin,state
         character(:),allocatable :: error
@@ -815,25 +899,14 @@ contains
             pin=e%pin%isChecked()
             mode=e%grab_mode%currentIndex()
 
-            if((.not.pin.and.mode>0).or.e%pull_member>0)then
+            if(e%pull_member>0)then
+                call press_surface_pull(s,camera)
+                return
+            end if
+            if(.not.pin.and.mode>0)then
                 if(.not.any(e%draft%movable.and..not.e%draft%pinned))return
-                if(e%pull_member>0)then
-                    call pull_face_screen(camera,e%pull_point,e%pull_normal,tip,direction,projection)
-                    e%pull_screen_axis=direction
-                    e%pull_pixels_per_unit=camera%scale*projection
-                    if(norm2(tip-e%last)<=14.0_rk)then
-                        member=e%pull_member
-                        side=e%pull_side
-                        query=e%pull_point
-                        normalized=e%pull_uv
-                    else
-                        call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
-                        if(member/=e%pull_member.or.side/=e%pull_side)return
-                    end if
-                else
-                    call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
-                    if(member==0)return
-                end if
+                call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
+                if(member==0)return
                 if(allocated(e%draft%boundary_pins))then
                     if(e%draft%boundary_pins(side,member))then
                         call s%status%showMessage('That face is pinned. Grab an unpinned face.',4000)
@@ -843,11 +916,6 @@ contains
                 e%grab_radius=merge(0.7_rk,1.3_rk,mode==1)*maxval(maxval(e%handles,dim=1)-minval(e%handles,dim=1))
                 call prepare_surface_grab(s%document,e%draft,member,side,query,e%grab_radius, &
                     e%grab_anchor,e%grab_weights,error,normalized)
-                if(len(error)>0.and.e%pull_member>0)then
-                    e%grab_radius=2.0_rk*e%grab_radius
-                    call prepare_surface_grab(s%document,e%draft,member,side,query,e%grab_radius, &
-                        e%grab_anchor,e%grab_weights,error,normalized)
-                end if
                 if(len(error)>0)then
                     call s%status%showMessage(error,5000,warning=.true.)
                     return
@@ -892,6 +960,95 @@ contains
         end associate
     end subroutine
 
+    subroutine press_surface_pull(s,camera)
+        type(studio_t),intent(inout) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(rk) :: query(3),normalized(3),p(3),direction(3),scale,length,shown_radius
+        integer :: member,side,mode,i
+        logical :: valid
+        character(:),allocatable :: error
+
+        associate(e=>s%deformation)
+            mode=0
+            if(e%pull_anchor_set)then
+                p=project_vertex(camera,e%pull_point)
+                do i=1,size(pull_labels)
+                    if(i==pull_face_normal.and.norm2(e%pull_normal)==0.0_rk)cycle
+                    if(norm2(pull_badge(p(:2),i)-e%last)>21.0_rk)cycle
+                    mode=i
+                    exit
+                end do
+            end if
+            if(mode==0)then
+                call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
+                if(member/=e%pull_member.or.side/=e%pull_side)return
+                call surface_pull_frame(s%document,e%draft,member,side,e%pull_point,e%pull_normal,e%pull_uv, &
+                    error,site=normalized,site_valid=valid)
+                e%pull_anchor_set=valid
+                if(valid)then
+                    call s%status%showMessage('Choose influence and drag your direction handle.',4500)
+                else
+                    call s%status%showMessage(error,4500,warning=.true.)
+                end if
+                call s%surface%QtfWidget%update()
+                return
+            end if
+
+            if(.not.parse_parameter_number(e%decimal,e%pull_radius%text(),shown_radius))then
+                call s%status%showMessage('Enter a positive influence radius or choose Fit radius.',4500)
+                return
+            end if
+            e%grab_radius=model_length(shown_radius,s%document%model_unit,e%unit)
+            if(e%grab_radius<=0.0_rk.or..not.ieee_is_finite(e%grab_radius))then
+                call s%status%showMessage('Enter a finite positive influence radius.',4500)
+                return
+            end if
+            direction=0.0_rk
+            select case(mode)
+            case(pull_face_normal)
+                direction=e%pull_normal
+            case(3:5)
+                direction(mode-2)=1.0_rk
+            case(pull_custom)
+                do i=1,3
+                    if(parse_parameter_number(e%decimal,e%pull_vector(i)%text(),direction(i)))cycle
+                    call s%status%showMessage('Enter X, Y and Z for the Vector handle, including any zeros.',4500)
+                    return
+                end do
+            end select
+            if(mode/=pull_view)then
+                scale=maxval(abs(direction))
+                if(scale<=0.0_rk.or..not.ieee_is_finite(scale))then
+                    call s%status%showMessage('Choose a finite, nonzero direction vector.',4500)
+                    return
+                end if
+                direction=direction/scale
+                length=norm2(direction)
+                direction=direction/length
+                call pull_screen_axis(camera,e%pull_point,direction,e%pull_screen_axis,e%pull_pixels_per_unit)
+            end if
+            call prepare_surface_grab(s%document,e%draft,e%pull_member,e%pull_side,e%pull_point,e%grab_radius, &
+                e%grab_anchor,e%grab_weights,error,e%pull_uv)
+            if(len(error)>0)then
+                call s%status%showMessage(error,5000,warning=.true.)
+                return
+            end if
+            e%pull_point=e%grab_anchor
+            e%pull_mode=mode
+            e%pull_direction=direction
+            e%grab_baseline=e%handles
+            e%grab_start=e%last
+            e%grab_delta=0.0_rk
+            e%drag=.true.
+            if(mode==pull_view)then
+                call s%status%showMessage('Free drag in the view plane. Release to keep it.',4500)
+            else
+                call s%status%showMessage('Drag along the chosen direction. Edge-on: drag up or down for depth.',4500)
+            end if
+            call s%surface%QtfWidget%update()
+        end associate
+    end subroutine press_surface_pull
+
     subroutine drag_lattice(s,event)
         type(studio_t),intent(inout) :: s
         type(QMouseEvent),intent(in) :: event
@@ -906,7 +1063,8 @@ contains
         if(allocated(s%deformation%grab_weights))then
 
             associate(e=>s%deformation)
-                if(e%pull_member>0)delta=e%pull_normal*dot_product(d,e%pull_screen_axis)/e%pull_pixels_per_unit
+                if(e%pull_member>0.and.e%pull_mode/=pull_view) &
+                    delta=e%pull_direction*dot_product(d,e%pull_screen_axis)/e%pull_pixels_per_unit
                 call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,delta,error)
                 if(len(error)>0)return
                 e%grab_delta=delta
