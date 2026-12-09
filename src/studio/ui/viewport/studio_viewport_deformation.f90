@@ -194,7 +194,7 @@ contains
             pull_body=QVBoxLayout(pull_frame)
             call pull_body%setContentsMargins(6,5,6,5)
             pull_row=QHBoxLayout()
-            e%pull_radius=QLineEdit(e%pull_options)
+            e%pull_radius=QLineEdit('',e%pull_options)
             call e%pull_radius%setPlaceholderText('Radius')
             call e%pull_radius%setMaximumWidth(89)
             call e%pull_radius%setAccessibleName('Pull influence radius in display units')
@@ -206,7 +206,7 @@ contains
             call pull_body%addLayout(pull_row)
             pull_row=QHBoxLayout()
             do i=1,3
-                e%pull_vector(i)=QLineEdit(e%pull_options)
+                e%pull_vector(i)=QLineEdit('',e%pull_options)
                 call e%pull_vector(i)%setPlaceholderText(xyz(i:i))
                 call e%pull_vector(i)%setAccessibleName('Custom pull direction '//xyz(i:i))
                 call e%pull_vector(i)%setMaximumWidth(48)

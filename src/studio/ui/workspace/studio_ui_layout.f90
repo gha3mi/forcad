@@ -2070,7 +2070,7 @@ contains
         call s%canvas_mesh_slider%setFixedWidth(96)
         call s%canvas_mesh_slider%valueChanged%connect(on_canvas_mesh_size,s%callback)
         call row%addWidget(s%canvas_mesh_slider)
-        s%canvas_revolve_value=QLineEdit(s%canvas_action_strip)
+        s%canvas_revolve_value=QLineEdit('',s%canvas_action_strip)
         call s%canvas_revolve_value%setObjectName('studioRevolveExactAngle')
         call s%canvas_revolve_value%setPlaceholderText('Angle °')
         call s%canvas_revolve_value%setAccessibleName('Enter an exact signed revolution angle in degrees')
