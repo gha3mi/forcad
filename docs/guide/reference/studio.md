@@ -23,6 +23,11 @@ In the viewport's **Snap** menu, **Snap to closest point** projects a dragged co
 
 ## Explicit choices on the canvas
 
+- **Extrude:** Pick a whole curve or surface, or the exact edge or face. Drag its handle in the view plane, or enter all three world displacement components. Whole profiles remain linked to the result; exact picks of a subfeature produce an independent result.
+- **Fillet and chamfer:** Turn on Controls and select the interior corner of a planar degree-one curve. Drag the size handle or enter the radius or setback. The operation creates a separate exact curve; the original stays. ForCAD does not currently have a general surface or volume edge-blending operation.
+- **Fill:** Pick four oriented curves or six oriented faces in the indicated parameter-boundary order. ForCAD validates compatible boundaries before creating the patch.
+- **Extract:** Select a vertex, edge, or volume face, then extract independent exact NURBS geometry. Use the NURBS tool for sections inside a patch.
+
 - **Delete or dissolve:** Select a whole curve, surface, volume, or mesh for Delete. When you select a point, edge, face, or cell, **Select whole** makes the scope explicit first. Dissolving a multipatch keeps its members. Existing joins and dependency checks still apply; Undo restores a successful deletion.
 - **Color:** Select a whole shape or assembly, click **Color**, then choose a swatch or type a six-digit RGB hex value. The color changes on the model without leaving the canvas. Mesh colors are separate. Color edits can be undone.
 - **Exact placement:** Select **Move**, then **Place XYZ** to move the visible pivot to an absolute world coordinate, in the displayed units. For local work, pick a control point and use its exact coordinates and weight, or enter points in the chosen drawing plane.
@@ -77,7 +82,7 @@ To change a patch’s color, select it in Scene and choose **View → Color**. *
 | Find objects in Scene | Ctrl+F |
 | Toggle Parameter panels | Shift+F11 |
 | Toggle Assistant | Ctrl+Shift+A |
-| Toggle Canvas only | Ctrl+Shift+F |
+| Find a command from the canvas | Ctrl+K |
 | Toggle fullscreen | F11 |
 | Previous or next project tab | Ctrl+Shift+Tab or Ctrl+Tab |
 

@@ -81,6 +81,7 @@ program assembly_edits
     call check_canvas_join_existing()
     call check_canvas_boundary_join()
     call check_canvas_nurbs_operations()
+    call check_canvas_profile_tools()
     call check_curve_sketch_preview_parity()
     call check_linked_sections()
     call check_stale_upstream_loft()
@@ -1624,6 +1625,47 @@ contains
         if(.not.undo%changed.or.document_undo_stamp(project)/=before.or..not.document_mesh_valid(project,1)) &
             error stop 'Undo must restore the seam and the current mesh'
     end subroutine check_canvas_boundary_join
+
+    subroutine check_canvas_profile_tools()
+        use forcad, only: nurbs_curve
+        use studio_selection, only: selection_patch,pick_vertex
+        use studio_construction_transaction, only: prepare_canvas_extrude,prepare_canvas_boundary_feature, &
+            prepare_canvas_boundary,publish_construction_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_single_patch, only: studio_native_patch,publish_native_patches,patch_has_source_link
+        type(studio_document_t) :: project
+        type(nurbs_curve) :: curve
+        type(studio_native_patch) :: source(1)
+        type(selection_target_t) :: target
+        type(construction_draft),allocatable :: draft
+        integer :: kind,id,mode,group,created
+
+        call reset_project_document(project,.false.)
+        call curve%set(knot=[0.0_rk,0.0_rk,0.5_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,1.0_rk,1.0_rk,0.0_rk,0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk],[3,3]))
+        allocate(source(1)%geometry,source=curve)
+        call publish_native_patches(source,['Canvas corner'],kind,id,error,catalog=project%patches)
+        call check_error()
+        target=selection_target_t(selection_patch,id,1)
+        call prepare_canvas_extrude(project,target,[0.0_rk,0.0_rk,0.0_rk],draft,error)
+        if(allocated(draft).or.len(error)==0)error stop 'Extrude assumed a nonzero displacement'
+        call prepare_canvas_extrude(project,target,[0.25_rk,0.1_rk,2.0_rk],draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Exact curve extrusion did not stage'
+        call publish_construction_draft(project,draft,group,kind,created,error)
+        call check_error()
+        if(kind/=2.or..not.patch_has_source_link(project%patches,kind,created))error stop 'Extrude lost its source link'
+        do mode=3,4
+            call prepare_canvas_boundary_feature(project,[target],mode,2,0.2_rk,draft,error)
+            call check_error()
+            if(.not.allocated(draft))error stop 'The selected polyline corner did not create an exact result'
+            call prepare_canvas_boundary_feature(project,[target],mode,1,0.2_rk,draft,error)
+            if(allocated(draft).or.len(error)==0)error stop 'Corner tool silently changed the selected endpoint'
+        end do
+        call prepare_canvas_boundary(project,selection_target_t(selection_patch,id,1,item=2,feature=pick_vertex),draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'The exact picked endpoint did not extract as a point'
+    end subroutine check_canvas_profile_tools
 
     subroutine check_canvas_nurbs_operations()
         use, intrinsic :: iso_fortran_env, only: int64

@@ -10,7 +10,8 @@ module studio_state
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
         viewport_shaded,viewport_wireframe,quality_balanced,canvas_loft_command,canvas_sweep_command, &
-        canvas_join_command,canvas_revolve_command
+        canvas_join_command,canvas_revolve_command,canvas_extrude_command,fill_surface_command,fill_volume_command, &
+        fillet_command,chamfer_command
     use qt, only: QAction, QDoubleSpinBox, QImage, QLabel, QMainWindow, QPushButton, QSplitter, &
         QStackedWidget, QTableWidget, QTimer, QToolButton, QWidget, Qt_NoButton, QtfWidget, qt_string
     use, intrinsic :: iso_c_binding, only: c_double
@@ -28,7 +29,7 @@ module studio_state
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,selection_mesh, &
-        pick_face,pick_vertex,pick_edge
+        selection_control,pick_face,pick_vertex,pick_edge
     use studio_status_bar, only: studio_status_t
     use studio_bow_partition, only: bow_edit_t
     use studio_inspector, only: studio_inspector_t
@@ -121,7 +122,9 @@ module studio_state
 
     type, public :: canvas_build_intent_t
         integer :: command=0
-        real(dp) :: sweep_angle=0.0_dp
+        real(dp) :: sweep_angle=0.0_dp,operation_size=0.0_dp,operation_vector(3)=0.0_dp
+        real(dp) :: operation_start(2)=0.0_dp,operation_base(3)=0.0_dp,operation_basis(3,2)=0.0_dp
+        logical :: operation_drag=.false.,sync_operation_fields=.false.
         logical :: flip_last=.false.,smooth_join=.false.
         type(canvas_join_guide) :: join_guide(2)=canvas_join_guide()
         integer(int64) :: document=0,stamp=0
@@ -218,6 +221,9 @@ module studio_state
         type(QLabel) :: canvas_primitive_hint
         type(QLabel) :: canvas_nurbs_readout
         type(QWidget) :: canvas_nurbs_panel
+        type(QPushButton) :: canvas_extrude,canvas_fill_surface,canvas_fill_volume,canvas_fillet,canvas_chamfer
+        type(QWidget) :: canvas_extrude_fields,canvas_corner_fields
+        type(QLineEdit) :: canvas_extrude_xyz(3),canvas_corner_size
         type(QPushButton) :: canvas_control_edit,canvas_rotate,canvas_scale,canvas_extract_boundary,canvas_build_flip
         type(QPushButton) :: canvas_join_smooth,canvas_disconnect
         type(QWidget) :: canvas_control_panel,canvas_selection_panel,canvas_color_row,canvas_place_row
@@ -640,6 +646,16 @@ contains
 
         n=intent%picks%count()
         ready=n>=2
+        select case(intent%command)
+        case(canvas_extrude_command)
+            ready=n==1.and.any(intent%operation_vector/=0.0_dp)
+        case(fill_surface_command)
+            ready=n==4
+        case(fill_volume_command)
+            ready=n==6
+        case(fillet_command,chamfer_command)
+            ready=n==1.and.intent%operation_size>0.0_dp
+        end select
         if(ready.and.intent%command==canvas_revolve_command)then
             if(intent%picks%items(2)%feature==pick_vertex)ready=n==3
             ready=ready.and.intent%axis_valid.and.intent%sweep_angle/=0.0_dp
@@ -685,7 +701,8 @@ contains
         type(studio_t),intent(inout) :: s
         logical :: ready,simple_edit,face,reshape_face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
         integer :: side,n,i,rank,taken,connected,seam_group,seam_index
-        logical :: join,guided,revolve,angle_stage
+        logical :: join,guided,revolve,angle_stage,corner_edit,model_tools
+        character(2),parameter :: boundary_roles(6)=['U-','U+','V-','V+','W-','W+']
         character(:),allocatable :: hint,review_label
 
 
@@ -744,6 +761,10 @@ contains
         hidden=hidden.or.(mesh_stage.and.s%canvas_only.and.s%mesh_ruler_visible)
         call s%canvas_action_strip%setVisible(.not.hidden.and..not.s%canvas_nurbs%active.and..not.s%canvas_primitive%active.and. &
             .not.s%canvas_control_active)
+        if(.not.s%canvas_extrude_fields%isNull())then
+            call s%canvas_extrude_fields%setVisible(.not.hidden.and.s%canvas_build%command==canvas_extrude_command)
+            call s%canvas_corner_fields%setVisible(.not.hidden.and.any(s%canvas_build%command==[fillet_command,chamfer_command]))
+        end if
         if(hidden.or.s%canvas_nurbs%active.or.s%canvas_primitive%active.or.s%canvas_control_active)return
         guided=s%canvas_build%command/=0
         gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.mesh_stage.or.guided
@@ -771,6 +792,15 @@ contains
                 end if
                 if(s%canvas_build%axis_valid)hint='Revolve · Set angle'
 
+            case(canvas_extrude_command)
+                hint='Extrude · Drag the profile handle or set XYZ'
+            case(fill_surface_command,fill_volume_command)
+                hint='Fill · Pick boundary '//boundary_roles(min(taken+1,6))
+                if(ready)hint='Fill · Check the ordered boundaries'
+            case(fillet_command)
+                hint='Fillet · Set corner radius'
+            case(chamfer_command)
+                hint='Chamfer · Set corner setback'
             case(canvas_join_command)
                 hint='Join · Click patch '//integer_text(taken+1)
                 if(taken>=canvas_join_max_members)hint='Join · Finish with the selected patches'
@@ -810,6 +840,7 @@ contains
         revolve=.false.
         mesh_available=.false.
         n=s%selection%count()
+        rank=0
         connected=0
         seam_group=0
         seam_index=0
@@ -868,6 +899,21 @@ contains
         if(.not.s%canvas_scale%isNull())call s%canvas_scale%setVisible(simple_edit)
         if(.not.s%canvas_control_edit%isNull())call s%canvas_control_edit%setVisible( &
             s%canvas_only.and..not.gesture.and..not.s%mesh_only.and.s%selected_control>0)
+        model_tools=s%canvas_only.and..not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick.and.n==1
+        corner_edit=.false.
+        if(model_tools)then
+            associate(target=>s%selection%items(1))
+                corner_edit=target%category==selection_control.and.target%rank==1.and.target%item>1
+                if(corner_edit)corner_edit=target%item<s%live_scene%control_counts(1).and.s%live_scene%degree(1)==1
+            end associate
+        end if
+        if(.not.s%canvas_extrude%isNull())then
+            call s%canvas_extrude%setVisible(model_tools.and.loft)
+            call s%canvas_fill_surface%setVisible(model_tools.and.loft.and.rank==1)
+            call s%canvas_fill_volume%setVisible(model_tools.and.loft.and.rank==2)
+            call s%canvas_fillet%setVisible(corner_edit)
+            call s%canvas_chamfer%setVisible(corner_edit)
+        end if
         call s%canvas_shape%setVisible(simple_edit.and..not.face)
         call s%canvas_pull%setVisible(face)
         if(.not.s%canvas_face_deform%isNull())then
@@ -913,7 +959,10 @@ contains
             if(n==1.and..not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick)then
                 associate(target=>s%selection%items(1))
                     if(target%category==selection_patch.and.target%item>0)then
-                        if(target%rank==3.and.target%feature==pick_face)then
+                        if(target%feature==pick_vertex)then
+                            call s%canvas_extract_boundary%setText('Extract vertex')
+                            call s%canvas_extract_boundary%show()
+                        else if(target%rank==3.and.target%feature==pick_face)then
                             call s%canvas_extract_boundary%setText('Extract face')
                             call s%canvas_extract_boundary%show()
                         else if(target%rank>=2.and.target%feature==pick_edge)then

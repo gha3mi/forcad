@@ -6,7 +6,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t,pick_face,pick_edge
     use studio_document, only: set_document_project_directory
-    use studio_commands, only: fill_surface_command,chamfer_command
+    use studio_commands, only: fill_surface_command,chamfer_command,canvas_extrude_command
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join,prepare_canvas_boundary, &
@@ -255,6 +255,9 @@ contains
         end if
         if(s%canvas_only)then
             select case(command)
+            case(canvas_command)
+                call s%status%showMessage('Canvas is the workspace. Ctrl+K finds other tools.',3500)
+                return
             case(restore_layout_command,show_knots_command,show_basis_command,show_inspector_command, &
                  toggle_parameter_panels_command,toggle_patch_inspection_command,show_assistant_command,inspect_patch_command, &
                  domain_details_command,domain_probe_command)
@@ -899,7 +902,18 @@ contains
                 call s%status%showMessage(text,6000,warning=.true.)
             end if
             return
+        case(canvas_extrude_command)
+            focused=primary_workspace_target(s)
+            call arm_canvas_build(s,command,focused,text)
+            if(len(text)>0)call s%status%showMessage(text,5500)
+            return
         case(construction_command:construction_command+size(construction_names)-1)
+            if(s%canvas_only.and.command==construction_command)then
+                focused=primary_workspace_target(s)
+                call arm_canvas_build(s,canvas_extrude_command,focused,text)
+                if(len(text)>0)call s%status%showMessage(text,5500)
+                return
+            end if
             axis=0
             if(s%selected_multipatch==0.and.s%live_scene%valid)axis=s%entity_kind
             i=create_studio_construction(s%window,command-construction_command+1,axis,active_patch_id(axis,catalog=s%document%patches), &
@@ -913,6 +927,11 @@ contains
             return
         case(fill_surface_command:chamfer_command)
             focused=primary_workspace_target(s)
+            if(s%canvas_only)then
+                call arm_canvas_build(s,command,focused,text)
+                if(len(text)>0)call s%status%showMessage(text,5500)
+                return
+            end if
             call edit_boundary_feature(s%window,s%document%patches,command-fill_surface_command+1, &
                 merge(1,3,s%document%show_templates), &
                 merge(focused%id,0,focused%rank==boundary_input_rank(command-fill_surface_command+1).and. &

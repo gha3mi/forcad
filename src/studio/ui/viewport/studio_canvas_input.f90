@@ -22,7 +22,8 @@ module studio_canvas_input
     use studio_viewport_face_pull, only: begin_face_pull, move_face_pull, cancel_face_pull, &
         pull_current, face_pull_model_distance, nudge_face_pull, face_pull_readout
     use studio_viewport_curve_sketch, only: cancel_curve_sketch,add_curve_site,drag_curve_handle,drop_curve_site
-    use studio_canvas_build, only: cancel_canvas_build,pick_canvas_build,drop_canvas_build_pick
+    use studio_canvas_build, only: cancel_canvas_build,pick_canvas_build,drop_canvas_build_pick, &
+        begin_canvas_operation_drag,move_canvas_operation_drag,finish_canvas_operation_drag
     use studio_canvas_nurbs, only: cancel_canvas_nurbs,begin_canvas_knot_drag,move_canvas_knot_drag,begin_direct_knot_drag
     use studio_canvas_workplane, only: set_picked_plane,track_drawing_cursor
     use studio_canvas_primitive, only: cancel_canvas_primitive,pick_canvas_primitive,track_canvas_primitive
@@ -285,7 +286,7 @@ contains
         end if
         if(s%canvas_build%command/=0.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
-            call pick_canvas_build(s,event%x(),event%y())
+            if(.not.begin_canvas_operation_drag(s,[event%x(),event%y()]))call pick_canvas_build(s,event%x(),event%y())
             call event%accept()
             return
         end if
@@ -394,6 +395,10 @@ contains
         s=>callback_workspace(data)
 
         if(.not.associated(s))return
+        if(s%canvas_build%operation_drag)then
+            call move_canvas_operation_drag(s,[event%x(),event%y()])
+            return
+        end if
         if(s%canvas_nurbs%knot_drag)then
             call move_canvas_knot_drag(s,[event%x(),event%y()])
             return
@@ -594,6 +599,11 @@ contains
         s=>callback_workspace(data)
 
         if(.not.associated(s))return
+        if(s%canvas_build%operation_drag.and.event%button()==Qt_LeftButton)then
+            call move_canvas_operation_drag(s,[event%x(),event%y()])
+            call finish_canvas_operation_drag(s)
+            return
+        end if
         if(s%canvas_nurbs%knot_drag.and.event%button()==Qt_LeftButton)then
             call move_canvas_knot_drag(s,[event%x(),event%y()])
             if(associated(commit_canvas_knot))call commit_canvas_knot(s)

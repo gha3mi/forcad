@@ -1,5 +1,6 @@
 ! Stage and publish patches produced by the native ForCAD construction operators.
 module studio_construction
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rk, studio_native_patch, construction_names, construction_actions, stage_studio_construction, &
         extrude_operation, loft_operation, stage_studio_primitive
     use forcad, only: nurbs_curve,nurbs_surface,nurbs_volume
@@ -11,7 +12,7 @@ module studio_construction
     private
     public :: construction_names, publish_construction, stage_studio_construction, construction_actions
     public :: publish_selected_construction,resolve_construction_profile,profile_dimension,construction_axis,construction_normal
-    public :: construct_studio_primitive
+    public :: construct_studio_primitive,construction_vertex,construction_profile_anchor
 
 contains
     subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog)
@@ -92,16 +93,71 @@ contains
         end select
     end subroutine construction_normal
 
+    subroutine construction_vertex(target,point,error,catalog)
+        type(selection_target_t),intent(in) :: target
+        real(rk),intent(out) :: point(3)
+        character(:),allocatable,intent(out) :: error
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(studio_native_patch) :: object
+        type(native_knot_axis) :: axes(3)
+        integer :: axis,degrees(3),counts(3),rank
+        real(rk) :: bounds(2,3),parameters(3)
+        real(rk),allocatable :: xyz(:)
+
+        error='Choose an existing spline vertex or point.'
+        point=0.0_rk
+        rank=target%rank
+        if(target%category/=selection_patch.or.rank<1.or.rank>3.or.target%id<1)return
+        if(target%feature/=pick_vertex.and..not.(rank==1.and.target%feature==0))return
+        if(target%feature==pick_vertex.and.(target%item<1.or.target%item>2**rank))return
+        call copy_single_patch_geometry(rank,target%id,object%geometry,catalog)
+        if(.not.allocated(object%geometry))return
+        if(.not.describe_patch(object%geometry,rank,degrees,counts,axes,bounds))return
+        if(target%feature==0.and.counts(1)/=1)return
+        parameters=0.0_rk
+        do axis=1,rank
+            parameters(axis)=bounds(1+ibits(max(0,target%item-1),axis-1,1),axis)
+        end do
+        xyz=evaluate_patch(object%geometry,parameters,[0,0,0])
+        if(size(xyz)<1.or.size(xyz)>3.or..not.all(ieee_is_finite(xyz)))return
+        point(:size(xyz))=xyz
+        error=''
+    end subroutine construction_vertex
+
+    subroutine construction_profile_anchor(target,point,error,catalog)
+        type(selection_target_t),intent(in) :: target
+        real(rk),intent(out) :: point(3)
+        character(:),allocatable,intent(out) :: error
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        type(studio_native_patch) :: object
+        type(native_knot_axis) :: axes(3)
+        integer :: rank,degrees(3),counts(3)
+        real(rk) :: bounds(2,3),parameters(3)
+        real(rk),allocatable :: xyz(:)
+
+        point=0.0_rk
+        call resolve_construction_profile(target,object,error,catalog)
+        if(len(error)>0)return
+        rank=profile_dimension(target)
+        error='ForCAD could not evaluate the picked profile.'
+        if(.not.describe_patch(object%geometry,rank,degrees,counts,axes,bounds))return
+        parameters=0.0_rk
+        parameters(:rank)=0.5_rk*bounds(1,:rank)+0.5_rk*bounds(2,:rank)
+        xyz=evaluate_patch(object%geometry,parameters,[0,0,0])
+        if(size(xyz)<1.or.size(xyz)>3.or..not.all(ieee_is_finite(xyz)))return
+        point(:size(xyz))=xyz
+        error=''
+    end subroutine construction_profile_anchor
+
     subroutine construction_axis(targets,origin,direction,error,catalog)
         type(selection_target_t),intent(in) :: targets(:)
         type(studio_patch_catalog),intent(in),optional :: catalog
         real(rk),intent(out) :: origin(3),direction(3)
         character(:),allocatable,intent(out) :: error
         type(studio_native_patch) :: object
-        type(native_knot_axis) :: axes(3)
-        integer :: i,axis,degrees(3),counts(3),rank
-        real(rk) :: bounds(2,3),parameters(3),points(3,2),length
-        real(rk),allocatable :: xyz(:)
+        integer :: i
+        real(rk) :: points(3,2),length
+        character(:),allocatable :: vertex_error
         logical :: straight
 
         origin=0.0_rk
@@ -119,25 +175,9 @@ contains
         end if
         error='Choose a straight edge or two distinct vertices.'
         if(size(targets)/=2)return
-        points=0.0_rk
         do i=1,2
-            associate(t=>targets(i))
-                rank=t%rank
-                if(t%category/=selection_patch.or.rank<1.or.rank>3.or.t%id<1)return
-                if(t%feature/=pick_vertex.and..not.(rank==1.and.t%feature==0))return
-                if(t%feature==pick_vertex.and.(t%item<1.or.t%item>2**rank))return
-                call copy_single_patch_geometry(rank,t%id,object%geometry,catalog)
-                if(.not.allocated(object%geometry))return
-                if(.not.describe_patch(object%geometry,rank,degrees,counts,axes,bounds))return
-                if(t%feature==0.and.counts(1)/=1)return
-                parameters=0.0_rk
-                do axis=1,rank
-                    parameters(axis)=bounds(1+ibits(max(0,t%item-1),axis-1,1),axis)
-                end do
-                xyz=evaluate_patch(object%geometry,parameters,[0,0,0])
-                if(size(xyz)<1.or.size(xyz)>3)return
-                points(:size(xyz),i)=xyz
-            end associate
+            call construction_vertex(targets(i),points(:,i),vertex_error,catalog)
+            if(len(vertex_error)>0)return
         end do
         origin=points(:,1)
         direction=points(:,2)-origin

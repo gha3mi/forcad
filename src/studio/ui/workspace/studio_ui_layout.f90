@@ -4,6 +4,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_canvas_build, only: review_canvas_build,cancel_canvas_build,drop_canvas_build_pick, &
         update_canvas_build,refresh_canvas_build_geometry
     use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command, &
+        canvas_extrude_command,fill_surface_command,fill_volume_command,fillet_command,chamfer_command, &
         canvas_grab_surface_command,canvas_extract_boundary_command,canvas_mesh_connected_command,canvas_disconnect_command, &
         canvas_face_reshape_command
     use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive,place_primitive_at
@@ -1744,6 +1745,7 @@ contains
         call stack%addWidget(s%canvas_expert_view)
         call build_canvas_direct_view(stack,frame,s)
         call build_canvas_action_strip(stack,frame,s)
+        call build_canvas_operation_fields(stack,frame,s)
         call build_canvas_selection_panel(stack,frame,s)
         call build_drawing_plane_controls(stack,frame,s)
         call build_canvas_nurbs_panel(stack,frame,s)
@@ -2037,13 +2039,20 @@ contains
         call set_status_hint(s%canvas_face_deform,'Pull or push this face without adding a separate patch')
         call action(s%canvas_pull,'Extend face','studioCanvasQuickPull',canvas_pull_command)
         call set_status_hint(s%canvas_pull,'Add an exact joined patch outward along this flat boundary''s normal')
+        call action(s%canvas_extrude,'Extrude','studioCanvasExtrude',canvas_extrude_command)
+        call action(s%canvas_fill_surface,'Fill surface','studioCanvasFillSurface',fill_surface_command)
+        call action(s%canvas_fill_volume,'Fill volume','studioCanvasFillVolume',fill_volume_command)
+        call action(s%canvas_fillet,'Fillet corner','studioCanvasFillet',fillet_command)
+        call action(s%canvas_chamfer,'Chamfer corner','studioCanvasChamfer',chamfer_command)
+        call set_status_hint(s%canvas_fillet,'Round this planar polyline corner; the original curve is kept')
+        call set_status_hint(s%canvas_chamfer,'Bevel this planar polyline corner; the original curve is kept')
         call action(s%canvas_loft,'Loft','studioCanvasQuickLoft',canvas_loft_command)
         call set_status_hint(s%canvas_loft,'Build through the selected sections in pick order')
         call action(s%canvas_sweep,'Sweep','studioCanvasQuickSweep',canvas_sweep_command)
         call set_status_hint(s%canvas_sweep,'First pick is the profile; second pick is the path')
         call action(s%canvas_revolve,'Revolve','studioCanvasQuickRevolve',canvas_revolve_command)
         call action(s%canvas_extract_boundary,'Extract','studioCanvasExtractBoundary',canvas_extract_boundary_command)
-        call set_status_hint(s%canvas_extract_boundary,'Review a separate exact NURBS edge or face from the selected boundary')
+        call set_status_hint(s%canvas_extract_boundary,'Extract an exact vertex, edge or face from the selected geometry')
         call action(s%canvas_nurbs_open,'NURBS','studioCanvasNurbs',canvas_nurbs_command)
         call set_status_hint(s%canvas_nurbs_open,'Edit knots, refine the spline, split it, or extract a section')
         call set_status_hint(s%canvas_revolve,'Pick a straight axis and drag an angle before reviewing')
@@ -2116,6 +2125,75 @@ contains
             call row%addWidget(button)
         end subroutine action
     end subroutine build_canvas_action_strip
+
+    subroutine build_canvas_operation_fields(stack,parent,s)
+        type(QVBoxLayout),intent(inout) :: stack
+        type(QWidget),intent(in) :: parent
+        type(studio_t),intent(inout),target :: s
+        type(QHBoxLayout) :: row
+        type(QLabel) :: label
+        character(3),parameter :: xyz='XYZ'
+        integer :: i
+
+        s%canvas_extrude_fields=QWidget(parent)
+        row=QHBoxLayout(s%canvas_extrude_fields)
+        call row%setContentsMargins(0,0,0,0)
+        call row%addStretch()
+        label=QLabel('World displacement',s%canvas_extrude_fields)
+        call row%addWidget(label)
+        do i=1,3
+            s%canvas_extrude_xyz(i)=QLineEdit('',s%canvas_extrude_fields)
+            call s%canvas_extrude_xyz(i)%setObjectName('studioCanvasExtrude'//xyz(i:i))
+            call s%canvas_extrude_xyz(i)%setPlaceholderText(xyz(i:i))
+            call s%canvas_extrude_xyz(i)%setAccessibleName('Exact extrude displacement along world '//xyz(i:i))
+            call s%canvas_extrude_xyz(i)%setMaximumWidth(89)
+            call connect_notification(s%canvas_extrude_xyz(i)%textChanged,on_canvas_operation_values,s%callback)
+            call row%addWidget(s%canvas_extrude_xyz(i))
+        end do
+        call stack%addWidget(s%canvas_extrude_fields)
+        call s%canvas_extrude_fields%hide()
+
+        s%canvas_corner_fields=QWidget(parent)
+        row=QHBoxLayout(s%canvas_corner_fields)
+        call row%setContentsMargins(0,0,0,0)
+        call row%addStretch()
+        s%canvas_corner_size=QLineEdit('',s%canvas_corner_fields)
+        call s%canvas_corner_size%setObjectName('studioCanvasCornerSize')
+        call s%canvas_corner_size%setPlaceholderText('Radius / setback')
+        call s%canvas_corner_size%setAccessibleName('Exact fillet radius or chamfer setback in display units')
+        call connect_notification(s%canvas_corner_size%textChanged,on_canvas_operation_values,s%callback)
+        call row%addWidget(s%canvas_corner_size)
+        call stack%addWidget(s%canvas_corner_fields)
+        call s%canvas_corner_fields%hide()
+    end subroutine build_canvas_operation_fields
+
+    subroutine on_canvas_operation_values(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        real(dp) :: vector(3),length
+        integer :: i
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%canvas_build%sync_operation_fields)return
+        select case(s%canvas_build%command)
+        case(canvas_extrude_command)
+            do i=1,3
+                if(.not.parse_parameter_number(s%widgets%interval_validator,s%canvas_extrude_xyz(i)%text(),vector(i)))then
+                    s%canvas_build%operation_vector=0.0_dp
+                    call update_canvas_build(s)
+                    return
+                end if
+            end do
+            s%canvas_build%operation_vector=model_length(vector,s%document%model_unit,s%document%display_unit)
+        case(fillet_command,chamfer_command)
+            if(.not.parse_parameter_number(s%widgets%interval_validator,s%canvas_corner_size%text(),length))length=0.0_dp
+            s%canvas_build%operation_size=model_length(length,s%document%model_unit,s%document%display_unit)
+        case default
+            return
+        end select
+        call update_canvas_build(s)
+    end subroutine on_canvas_operation_values
 
     subroutine build_canvas_selection_panel(stack,parent,s)
         type(QVBoxLayout),intent(inout) :: stack
@@ -4047,7 +4125,7 @@ contains
             if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
             s%canvas_only=.true.
             call s%command_ribbon%hide()
-            call s%widgets%leave_canvas_button%show()
+            call s%widgets%leave_canvas_button%hide()
             call set_panel_visibility(s,1,.false.)
             call hide_studio_assistant(s)
         else
@@ -4059,7 +4137,7 @@ contains
             if(s%before_canvas_ai)call invoke_command(s,show_assistant_command)
         end if
         call sync_project_column(s)
-        call s%widgets%find_command_button%setVisible(.not.s%canvas_only)
+        call s%widgets%find_command_button%show()
         call sync_canvas_actions(s)
         call s%surface%setFocus()
     end procedure toggle_canvas
