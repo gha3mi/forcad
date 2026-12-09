@@ -131,12 +131,19 @@ contains
     end subroutine run_studio_widgets_tests
 
     subroutine check_normal_canvas_entry(ut,ti)
-        use qt, only: QApplication_processEvents
+        use qt, only: QApplication_processEvents, QPushButton, QMouseEvent, QEvent_MouseButtonPress, QEvent_MouseButtonRelease, &
+            QCoreApplication_sendEvent,Qt_LeftButton,Qt_NoButton
+        use studio_state, only: dp
+        use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
+        use studio_single_patch, only: single_patch_count
         use studio_ui, only: build_ui,show_home,new_studio_project
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),target :: s
-        logical :: ready
+        type(QPushButton) :: create,undo
+        type(viewport_camera) :: camera
+        logical :: ready,navigable
+        integer :: before
 
         call build_ui(s,empty_document=.true.)
         s%start_canvas_pending=.true.
@@ -147,11 +154,71 @@ contains
         ready=s%canvas_only.and..not.s%home_active.and..not.s%start_canvas_pending
         ready=ready.and.s%canvas_direct_view%isVisible().and.s%canvas_sketch%isVisible()
         ready=ready.and..not.s%command_ribbon%isVisible().and..not.s%canvas_expert_view%isVisible()
-        call ut%test(ti)%check(name='An ordinary blank project opens with direct canvas controls and no menus', &
+        call s%window%findChild('studioCanvasNew',create)
+        ready=ready.and..not.create%isNull()
+        if(ready)then
+            call QTimer_singleShot(0, reject_unexpected_canvas_dialog,s)
+            call create%click()
+            call QApplication_processEvents()
+            ready=s%project_tabs%active==2.and..not.allocated(s%document%project_directory).and.s%canvas_only
+        end if
+        if(ready)then
+            before=single_patch_count(1,catalog=s%document%patches)
+            call s%canvas_sketch%click()
+            navigable=prepare_camera(s,camera)
+            ready=s%curve_sketch%active.and.navigable
+        end if
+        if(ready)then
+            call click_world([-1.0_dp,0.0_dp,0.0_dp])
+            call click_world([0.0_dp,0.6_dp,0.0_dp])
+            call click_world([1.0_dp,0.0_dp,0.0_dp])
+            ready=s%canvas_review%isVisible().and.s%canvas_review%isEnabled()
+        end if
+        if(ready)then
+            call s%canvas_review%click()
+            ready=allocated(s%construction)
+        end if
+        if(ready)then
+            call s%construction_apply%click()
+            ready=single_patch_count(1,catalog=s%document%patches)==before+1
+        end if
+        if(ready)then
+            call s%window%findChild('studioCanvasUndo',undo)
+            ready=.not.undo%isNull()
+            if(ready)call undo%click()
+            ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
+        end if
+        ready=ready.and.s%canvas_only.and..not.s%command_ribbon%isVisible().and..not.s%canvas_expert_view%isVisible()
+        call ut%test(ti)%check(name='Normal canvas opens an untitled tab, sketches, applies and undoes without menus', &
             res=ready,expected=.true.,group='studio_widgets')
         ti=ti+1
         call s%window%delete()
+    contains
+        subroutine click_world(point)
+            real(dp),intent(in) :: point(3)
+            type(QMouseEvent) :: event
+            real(dp) :: screen(3)
+            logical :: delivered
+
+            screen=project_vertex(camera,point)
+            event=QMouseEvent(QEvent_MouseButtonPress,screen(1),screen(2),Qt_LeftButton,Qt_LeftButton)
+            delivered=QCoreApplication_sendEvent(s%surface,event)
+            call event%delete()
+            event=QMouseEvent(QEvent_MouseButtonRelease,screen(1),screen(2),Qt_LeftButton,Qt_NoButton)
+            delivered=QCoreApplication_sendEvent(s%surface,event)
+            call event%delete()
+        end subroutine click_world
     end subroutine check_normal_canvas_entry
+
+    subroutine reject_unexpected_canvas_dialog(data)
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: modal
+
+        if(.not.present(data))return
+        modal=QApplication_activeModalWidget()
+        if(modal%isNull())return
+        call modal%close()
+    end subroutine reject_unexpected_canvas_dialog
 
     subroutine check_canvas_action_states(ut,ti)
         use qt, only: QPushButton

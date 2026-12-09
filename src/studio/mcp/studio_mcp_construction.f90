@@ -25,7 +25,7 @@ module studio_mcp_construction
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face
     use studio_construction_transaction, only: publish_construction_draft,prepare_repair_draft, &
-        prepare_curve_sketch,curve_sketch_max_sites,prepare_detach_draft
+        prepare_curve_sketch,curve_sketch_max_sites,prepare_detach_draft,revise_canvas_loft
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created,on_assistant_geometry_changed
     use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
@@ -36,7 +36,7 @@ module studio_mcp_construction
 
     public :: apply_preview_click,apply_linked_preview_click,discard_preview_click,display_construction_draft
     public :: preview_model,build_model, construct_existing, build_curved_volume,preview_link_repair,preview_curve_sketch
-    public :: preview_detach_link
+    public :: preview_detach_link,flip_canvas_loft_preview
 
 contains
 
@@ -303,6 +303,18 @@ contains
         if(.not.s%surface%isNull())call s%surface%update()
     end subroutine
 
+    subroutine flip_canvas_loft_preview(s,error)
+        type(studio_t),intent(inout) :: s
+        character(:),allocatable,intent(out) :: error
+        type(construction_draft),allocatable :: draft
+
+        error='Open a canvas loft preview before flipping its last section.'
+        if(.not.allocated(s%construction))return
+        call revise_canvas_loft(s%document,s%construction,draft,error)
+        if(len(error)>0)return
+        call display_construction_draft(s,draft)
+    end subroutine flip_canvas_loft_preview
+
     subroutine preview_model(s,args,result,error)
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -314,6 +326,15 @@ contains
         type(multipatch_join),allocatable :: expected(:)
         logical,allocatable :: oriented(:)
         integer :: rank,offset,limit
+        if(args%contains('flip_last_section'))then
+            error='Supply flip_last_section:true and the current canvas loft preview_revision.'
+            if(.not.only_fields(args,'|flip_last_section|preview_revision|'))return
+            if(.not.args%boolValue('flip_last_section').or..not.allocated(s%construction))return
+            if(args%stringValue('preview_revision')/=s%construction%ticket)return
+            call flip_canvas_loft_preview(s,error)
+            if(len(error)==0)call describe_draft(s%construction,0,default_scene_page,result)
+            return
+        end if
         if(args%contains('cancel'))then
             error='Supply the current preview revision to cancel.'
             if(.not.only_fields(args,'|cancel|preview_revision|').or..not.args%boolValue('cancel'))return
@@ -375,6 +396,11 @@ contains
                 call s%construction_apply%setText('Make independent')
             else
                 call s%construction_apply%setText('Apply preview')
+            end if
+            if(.not.s%construction_flip%isNull())then
+                call s%construction_flip%setVisible(allocated(s%construction%loft_targets))
+                call s%construction_flip%setText('Flip last section')
+                if(s%construction%loft_flipped)call s%construction_flip%setText('Restore last direction')
             end if
             if(.not.s%construction_apply_linked%isNull())then
                 call s%construction_apply_linked%setEnabled(s%construction%ready)

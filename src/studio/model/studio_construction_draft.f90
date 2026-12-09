@@ -8,6 +8,7 @@ module studio_construction_draft
     use studio_presentation_text, only: integer_text
     use studio_link_recipe_types, only: linked_recipe_t
     use studio_document_link_repair, only: document_link_repair
+    use studio_selection, only: selection_target_t
     implicit none(type,external)
     private
     public :: construction_draft,draft_outline,prepare_draft,prepare_single_draft
@@ -32,6 +33,8 @@ module studio_construction_draft
         type(document_link_repair),allocatable :: repair
         integer :: repaired_id=0, detached_id=0
         integer(int64) :: detached_lineage=0_int64
+        type(selection_target_t),allocatable :: loft_targets(:)
+        logical :: loft_flipped=.false.
         logical :: ready=.false.
     end type
 

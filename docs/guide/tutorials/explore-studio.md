@@ -70,7 +70,8 @@ To inspect one physical boundary next, [select a volume face](../how-to/select-o
 ## Work from a blank canvas
 
 An ordinary launch opens a canvas with direct New, Open, Save, Undo, Fit and
-viewer layers. There is no ribbon or right-click menu in this view. Click
+viewer layers. **New** opens another untitled canvas without asking for a folder.
+There is no ribbon or right-click menu in this view. Click
 empty space to return to the create actions after modifying an object.
 **Ctrl+Shift+F** switches to or from the expert workspace.
 
@@ -79,7 +80,9 @@ empty space to return to the create actions after modifying an object.
 Use **Sketch** or **Draw box** without opening a ribbon tab. After sketching
 two or more points, choose **Review**. Select a patch to show **Move** and
 **Shape**, or click an exterior face of one assembly to show **Pull face**.
-When two compatible profiles are selected, choose **Loft**. Choose **Mesh**
+With compatible profiles, choose **Loft**. Reverse the last section in the
+preview if needed. With a profile and a curve path, choose **Sweep**; the
+preview names each role. Choose **Mesh**
 for a selected patch or assembly, adjust the size slider, then **Estimate**
 and **Generate**. Open the expert workspace only for advanced commands.
 

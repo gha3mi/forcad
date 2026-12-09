@@ -1,6 +1,6 @@
 submodule(studio_ui) studio_ui_layout
     use studio_mcp_construction, only: apply_preview_click,apply_linked_preview_click,discard_preview_click, &
-        display_construction_draft
+        display_construction_draft,flip_canvas_loft_preview
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
         register_canvas_mesh_handler, register_curve_sketch_handler
     use studio_canvas_mesh_plan, only: canvas_mesh_plan_current,review_canvas_mesh_plan,adjust_canvas_mesh_plan, &
@@ -11,7 +11,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch
     use studio_state, only: viewport_face_pull_t,sync_canvas_actions
     use studio_commands, only: presentation_mode_command,canvas_box_command,canvas_pull_command,curve_sketch_command, &
-        translate_geometry_command,deform_command,canvas_mesh_command,canvas_loft_command, &
+        translate_geometry_command,deform_command,canvas_mesh_command,canvas_loft_command,canvas_sweep_command, &
         geometry_layer_command,control_points_layer_command,mesh_visual_layer_command
     use studio_construction_draft, only: construction_draft
     use studio_link_repair_dialog, only: choose_link_replacements
@@ -1690,15 +1690,21 @@ contains
         call actions%setContentsMargins(0,0,0,0)
         s%construction_apply=QPushButton('Apply preview')
         s%construction_apply_linked=QPushButton('Keep linked')
+        s%construction_flip=QPushButton('Flip last section')
+        call s%construction_flip%setObjectName('studioFlipLoftPreview')
+        call set_status_hint(s%construction_flip,'Reverse U on the last loft section without changing its source')
         discard=QPushButton('Discard')
         call set_status_hint(s%construction_apply,'Create the previewed geometry in one Undo step')
         call set_status_hint(s%construction_apply_linked,'Apply so future assembly edits also update the extension')
         call set_status_hint(discard,'Remove the proposed geometry from the viewport')
         call s%construction_apply%clicked%connect(apply_preview_click,s%callback)
         call s%construction_apply_linked%clicked%connect(apply_linked_preview_click,s%callback)
+        call s%construction_flip%clicked%connect(on_flip_loft_preview,s%callback)
         call discard%clicked%connect(discard_preview_click,s)
         call actions%addWidget(s%construction_apply)
         call actions%addWidget(s%construction_apply_linked)
+        call actions%addWidget(s%construction_flip)
+        call s%construction_flip%hide()
         call s%construction_apply_linked%hide()
         call actions%addWidget(discard)
         call stack%addWidget(s%construction_bar)
@@ -1769,6 +1775,9 @@ contains
         call action(s%canvas_shape,'Shape','studioCanvasQuickShape',deform_command)
         call action(s%canvas_pull,'Pull face','studioCanvasQuickPull',canvas_pull_command)
         call action(s%canvas_loft,'Loft','studioCanvasQuickLoft',canvas_loft_command)
+        call set_status_hint(s%canvas_loft,'Build through the selected sections in pick order')
+        call action(s%canvas_sweep,'Sweep','studioCanvasQuickSweep',canvas_sweep_command)
+        call set_status_hint(s%canvas_sweep,'First pick is the profile; second pick is the path')
         call action(s%canvas_mesh,'Mesh','studioCanvasQuickMesh',canvas_mesh_command)
         call action(s%canvas_focus,'Focus','studioCanvasQuickFocus',canvas_command)
         call set_status_hint(s%canvas_focus,'Hide panels and menus; Ctrl+Shift+F restores expert tools')
@@ -1822,6 +1831,18 @@ contains
         if(.not.associated(s))return
         call toggle_canvas_mesh_lock(s)
     end subroutine on_canvas_mesh_lock
+
+    subroutine on_flip_loft_preview(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        character(:),allocatable :: error
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%dragging.or.s%control_dragging.or.s%updating)return
+        call flip_canvas_loft_preview(s,error)
+        if(len(error)>0)call s%status%showMessage(error,5000)
+    end subroutine on_flip_loft_preview
 
     subroutine on_canvas_review(data)
         class(*),intent(inout),optional :: data

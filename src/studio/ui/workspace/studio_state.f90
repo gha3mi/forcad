@@ -156,11 +156,11 @@ module studio_state
         type(studio_callback_t) :: callback
         type(construction_draft),allocatable :: construction
         type(QWidget) :: construction_bar
-        type(QPushButton) :: construction_apply,construction_apply_linked
+        type(QPushButton) :: construction_apply,construction_apply_linked,construction_flip
         type(QLabel) :: construction_summary,canvas_action_hint
         type(QWidget) :: canvas_action_strip,canvas_direct_view,canvas_expert_view
         type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel
-        type(QPushButton) :: canvas_mesh,canvas_loft,canvas_focus,canvas_mesh_lock
+        type(QPushButton) :: canvas_mesh,canvas_loft,canvas_sweep,canvas_focus,canvas_mesh_lock
         type(QSlider) :: canvas_mesh_slider
         type(QLabel) :: canvas_mesh_size
         type(QPushButton) :: canvas_direct_layer(4)
@@ -521,7 +521,7 @@ contains
 
     subroutine sync_canvas_actions(s)
         type(studio_t),intent(inout) :: s
-        logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft
+        logical :: ready,simple_edit,face,gesture,hidden,mesh_stage,mesh_available,loft,sweep
         integer :: side,n,i,rank
         character(:),allocatable :: hint,review_label
 
@@ -563,6 +563,7 @@ contains
         simple_edit=.false.
         face=.false.
         loft=.false.
+        sweep=.false.
         mesh_available=.false.
         n=s%selection%count()
         if(.not.gesture.and.n==1)then
@@ -590,17 +591,19 @@ contains
             if(n>=2)then
                 rank=profile_dimension(s%selection%items(1))
                 loft=rank>=1.and.rank<=2
+                if(n==2.and.loft)sweep=profile_dimension(s%selection%items(2))==1
                 do i=2,n
                     if(.not.loft)exit
                     loft=profile_dimension(s%selection%items(i))==rank
                 end do
             end if
             if(simple_edit)hint='Modify'
-            if(loft)hint='Build from picks'
+            if(loft.or.sweep)hint='Build from picks'
+            if(sweep.and..not.loft)hint='Profile → Path'
         end if
         if(s%canvas_action_hint%text()/=hint)call s%canvas_action_hint%setText(hint)
-        call s%canvas_sketch%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.s%mesh_only)
-        call s%canvas_box%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.s%mesh_only)
+        call s%canvas_sketch%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.sweep.and..not.s%mesh_only)
+        call s%canvas_box%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.sweep.and..not.s%mesh_only)
         call s%canvas_move%setVisible(simple_edit)
         call s%canvas_shape%setVisible(simple_edit.and..not.face)
         call s%canvas_pull%setVisible(face)
@@ -609,6 +612,7 @@ contains
         call s%canvas_review%setText(review_label)
         call s%canvas_cancel%setVisible(gesture)
         if(.not.s%canvas_loft%isNull())call s%canvas_loft%setVisible(loft)
+        if(.not.s%canvas_sweep%isNull())call s%canvas_sweep%setVisible(sweep)
         if(.not.s%canvas_mesh%isNull())call s%canvas_mesh%setVisible(mesh_available)
         if(.not.s%canvas_focus%isNull())then
             call s%canvas_focus%setVisible(.not.gesture.and..not.s%canvas_only)

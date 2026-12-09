@@ -277,6 +277,7 @@ module studio_mcp_schema
         ',"outputs":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}},'// &
         '"assembly":{"type":"string","minLength":1,"maxLength":96},"expected":{"type":"array","items":'//interface_schema//'},'// &
         '"cancel":{"type":"boolean"},"preview_revision":{"type":"string"},"offset":{"type":"integer","minimum":0},'// &
+        '"flip_last_section":{"enum":[true],"description":"Toggle the last section of an existing canvas loft preview."},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 

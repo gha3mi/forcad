@@ -190,8 +190,11 @@ contains
             call show_ready(s)
             return
         case(new_project_command)
-            text=choose_project_folder(s%window)
-            if(len(text)==0)return
+            text=''
+            if(.not.s%canvas_only)then
+                text=choose_project_folder(s%window)
+                if(len(text)==0)return
+            end if
             call start_project_tab(s)
             call new_studio_project(s,text)
             return

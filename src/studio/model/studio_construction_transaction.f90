@@ -17,7 +17,7 @@ module studio_construction_transaction
     private
     public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
     integer,parameter,public :: curve_sketch_max_sites=128
-    public :: document_link_repair,stage_document_link_repair,apply_document_link_repair,prepare_detach_draft
+    public :: document_link_repair,stage_document_link_repair,apply_document_link_repair,prepare_detach_draft,revise_canvas_loft
 
 contains
 
@@ -100,12 +100,27 @@ contains
         if(len(error)>0)return
         draft%stamp=document_undo_stamp(document)
         if(sweep)then
-            draft%summary='Sweep · first pick is the profile, second pick is the path'
+            draft%summary='Profile: '//single_patch_name(targets(1)%rank,targets(1)%id,document%patches)//' · Path: '// &
+                single_patch_name(targets(2)%rank,targets(2)%id,document%patches)
         else
-            draft%summary='Loft · '//integer_text(n)//' sections in pick order'
+            draft%loft_targets=targets
+            draft%loft_flipped=flip_last
+            draft%summary='Loft · '//integer_text(n)//' ordered sections · Last: '// &
+                single_patch_name(targets(n)%rank,targets(n)%id,document%patches)
             if(flip_last)draft%summary=draft%summary//' · last section U reversed'
         end if
     end subroutine prepare_canvas_profiles
+
+    subroutine revise_canvas_loft(document,current,draft,error)
+        type(studio_document_t),intent(inout) :: document
+        type(construction_draft),intent(in) :: current
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+
+        error='Reopen a current canvas loft preview before changing the section direction.'
+        if(.not.allocated(current%loft_targets).or.current%stamp/=document_undo_stamp(document))return
+        call prepare_canvas_profiles(document,current%loft_targets,.false.,.not.current%loft_flipped,draft,error)
+    end subroutine revise_canvas_loft
 
     subroutine prepare_detach_draft(document,kind,id,draft,error)
         type(studio_document_t),intent(in) :: document
