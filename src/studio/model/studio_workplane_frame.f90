@@ -41,6 +41,8 @@ contains
             frame%basis=xyz(:,[2,3,1])
             frame%caption='World YZ'
             frame%axes=['Y','Z','X']
+        case default
+            continue
         end select
     end function world_drawing_frame
 

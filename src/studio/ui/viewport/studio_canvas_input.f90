@@ -364,8 +364,9 @@ contains
             if(s%canvas_only.and.s%physical_knots.and.associated(commit_canvas_knot))then
                 call pick_physical_knot(s,[event%x(),event%y()],knot_target,axis,knot_parameters,ambiguous)
                 hit=.false.
-                if(axis>0.and..not.ambiguous) &
+                if(axis>0.and..not.ambiguous)then
                     hit=begin_direct_knot_drag(s,knot_target,axis,knot_parameters,[event%x(),event%y()])
+                end if
                 if(axis>0)then
                     s%dragging=.false.
                     s%canvas_gesture%pointer_button=Qt_NoButton

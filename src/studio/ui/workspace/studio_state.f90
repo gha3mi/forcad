@@ -655,6 +655,8 @@ contains
             ready=n==6
         case(fillet_command,chamfer_command)
             ready=n==1.and.intent%operation_size>0.0_dp
+        case default
+            continue
         end select
         if(ready.and.intent%command==canvas_revolve_command)then
             if(intent%picks%items(2)%feature==pick_vertex)ready=n==3
@@ -753,8 +755,9 @@ contains
                 s%box_draw%phase==0.and.s%face_pull%group==0.and.s%canvas_build%command==0.and.s%selection%count()>0)
         end if
         if(.not.s%canvas_control_panel%isNull())then
-            if(hidden.or..not.s%canvas_only.or.s%canvas_control_document/=s%document%document_revision) &
+            if(hidden.or..not.s%canvas_only.or.s%canvas_control_document/=s%document%document_revision)then
                 s%canvas_control_active=.false.
+            end if
             call s%canvas_control_panel%setVisible(s%canvas_control_active)
         end if
 

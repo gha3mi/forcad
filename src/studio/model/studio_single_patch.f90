@@ -755,11 +755,13 @@ module studio_single_patch
         end subroutine record_undo
 
         module logical function patch_has_source_link(catalog,kind,id) result(linked)
+            implicit none(type, external)
             type(studio_patch_catalog),intent(in) :: catalog
             integer,intent(in) :: kind,id
         end function patch_has_source_link
 
         module subroutine commit_link_detach(catalog,kind,id,lineage,error)
+            implicit none(type, external)
             type(studio_patch_catalog),intent(inout) :: catalog
             integer,intent(in) :: kind,id
             integer(int64),intent(in) :: lineage

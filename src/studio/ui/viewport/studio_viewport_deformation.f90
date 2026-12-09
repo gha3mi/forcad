@@ -1015,6 +1015,10 @@ contains
                     call s%status%showMessage('Enter X, Y and Z for the Vector handle, including any zeros.',4500)
                     return
                 end do
+            case(pull_view)
+                continue
+            case default
+                return
             end select
             if(mode/=pull_view)then
                 scale=maxval(abs(direction))
@@ -1063,8 +1067,9 @@ contains
         if(allocated(s%deformation%grab_weights))then
 
             associate(e=>s%deformation)
-                if(e%pull_member>0.and.e%pull_mode/=pull_view) &
+                if(e%pull_member>0.and.e%pull_mode/=pull_view)then
                     delta=e%pull_direction*dot_product(d,e%pull_screen_axis)/e%pull_pixels_per_unit
+                end if
                 call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,delta,error)
                 if(len(error)>0)return
                 e%grab_delta=delta

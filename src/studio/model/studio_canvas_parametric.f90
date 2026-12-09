@@ -172,8 +172,9 @@ contains
                 if((target%item+1)/2/=axis)normal=(target%item+1)/2
             end if
             t(normal)=range(1,normal)
-            if(target%feature==pick_face.and.(target%item+1)/2==normal) &
+            if(target%feature==pick_face.and.(target%item+1)/2==normal)then
                 t(normal)=range(1+mod(target%item+1,2),normal)
+            end if
         end if
         order=0
         data=evaluate_patch(native,t,order)

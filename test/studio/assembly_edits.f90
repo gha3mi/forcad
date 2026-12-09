@@ -711,8 +711,9 @@ contains
         do limit=512,2048,512
             samples=mesh_navigation_sample_counts(lower,upper,limit)
             if(product(samples)>limit.or.any(samples<2))error stop 'Dense navigation lost its bounded, full-domain sample grid'
-            if(mesh_navigation_node(samples-1,native_counts,lower,upper,samples)/=last) &
+            if(mesh_navigation_node(samples-1,native_counts,lower,upper,samples)/=last)then
                 error stop 'The tighter navigation budget cut off the outer mesh corner'
+            end if
         end do
         samples=mesh_navigation_sample_counts(lower,[upper(:2),lower(3)],512)
         if(samples(3)/=1.or.product(samples)>512)error stop 'A thin section was expanded past its bounds'
@@ -739,8 +740,9 @@ contains
         call read_physical_knot_grid(kind,left,grid,catalog=project%patches,cached_only=.true.,known=known)
         if(.not.known.or..not.associated(grid))error stop 'Paint-style lookup missed the warm knot grid'
         if(.not.allocated(grid%parameters))error stop 'Cached knot samples lost their native parameters'
-        if(size(grid%parameters,1)/=size(grid%points,2).or.size(grid%parameters,2)/=kind) &
+        if(size(grid%parameters,1)/=size(grid%points,2).or.size(grid%parameters,2)/=kind)then
             error stop 'Cached knot parameters do not correspond to their displayed points'
+        end if
     end subroutine check_knot_cache_idle_lookup
 
     subroutine check_independent_viewport_layers()
@@ -1622,8 +1624,9 @@ contains
         if(size(project%multipatches%groups(group)%definition%joins)/=1)error stop 'Disconnect must leave the other seam intact'
         if(document_mesh_freshness(project,1)/=mesh_interfaces_changed)error stop 'Removing a seam must age the connected mesh'
         call undo_document_edit(project,undo)
-        if(.not.undo%changed.or.document_undo_stamp(project)/=before.or..not.document_mesh_valid(project,1)) &
+        if(.not.undo%changed.or.document_undo_stamp(project)/=before.or..not.document_mesh_valid(project,1))then
             error stop 'Undo must restore the seam and the current mesh'
+        end if
     end subroutine check_canvas_boundary_join
 
     subroutine check_canvas_profile_tools()
@@ -3053,8 +3056,9 @@ contains
         if(len(error)==0)error stop 'A pinned curved face must not offer a pull'
         call surface_pull_frame(project,edit,1,4,anchor,normal,uv,error)
         call check_error()
-        if(abs(norm2(anchor(:2))-2.0_rk)>1.0e-8_rk.or.dot_product(anchor(:2),normal(:2))<1.999_rk) &
+        if(abs(norm2(anchor(:2))-2.0_rk)>1.0e-8_rk.or.dot_product(anchor(:2),normal(:2))<1.999_rk)then
             error stop 'The face handle must follow the actual outer cylindrical normal'
+        end if
 
         site=[0.35_rk,1.0_rk,0.65_rk]
         call surface_pull_frame(project,edit,1,4,anchor,normal,uv,error,site=site,site_valid=site_valid)

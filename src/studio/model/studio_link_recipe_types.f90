@@ -98,6 +98,8 @@ contains
                 if(.not.straight)return
             class default
                 return
+        case default
+            return
             end select
             call stage_studio_construction(revolve_operation,profiles(:1),result,error, &
                 axis_point=origin,vector=direction,angle_degrees=recipe%revolve_angle)

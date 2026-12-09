@@ -226,6 +226,8 @@ contains
             if(target%feature==pick_edge)side=target%item
         case(3)
             if(target%feature==pick_face)side=target%item
+        case default
+            return
         end select
     end function canvas_join_side
 

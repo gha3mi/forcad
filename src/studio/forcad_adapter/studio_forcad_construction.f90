@@ -125,6 +125,8 @@ contains
                     trace=sweep(points(1,:),path,origin=origin)
                 case(loft_operation)
                     trace=loft(points,degree=degree)
+                case default
+                    return
                 end select
                 error='ForCAD could not construct the point-based '//trim(construction_names(operation))//' result.'
                 if(.not.trace%err%ok.or..not.trace%is_valid())return

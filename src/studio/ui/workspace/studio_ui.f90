@@ -918,10 +918,12 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine edit_workspace_controls
         module subroutine apply_exact_canvas_control(s)
+            implicit none(type, external)
             type(studio_t),intent(inout),target :: s
         end subroutine apply_exact_canvas_control
         module subroutine finish_canvas_construction(s,draft)
             use studio_construction_draft, only: construction_draft
+            implicit none(type, external)
             type(studio_t),intent(inout),target :: s
             type(construction_draft),allocatable,intent(inout) :: draft
         end subroutine finish_canvas_construction

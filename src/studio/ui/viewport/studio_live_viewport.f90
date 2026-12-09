@@ -436,8 +436,9 @@ contains
             if(s%curve_sketch%active)call paint_curve_sketch(painter,s,camera)
             if(s%canvas_build%command/=0)then
                 if(allocated(s%canvas_build_live))then
-                    if(s%canvas_build_live%stamp==document_undo_stamp(s%document)) &
+                    if(s%canvas_build_live%stamp==document_undo_stamp(s%document))then
                         call paint_construction(painter,s,camera,s%canvas_build_live)
+                    end if
                 end if
                 call paint_canvas_build(painter,s,camera)
             end if

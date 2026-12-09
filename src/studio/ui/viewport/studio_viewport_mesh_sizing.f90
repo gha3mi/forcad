@@ -287,8 +287,9 @@ contains
         call painter%drawRoundedRect(x,y,panel_width,panel_height,7.0_dp,7.0_dp)
         call painter%setPen(QPen(QColor('#edf9fa')))
         caption='Size this mesh'
-        if(s%mesh_plan%source%assembly_id>0) &
+        if(s%mesh_plan%source%assembly_id>0)then
             caption='Size joined mesh · '//integer_text(size(s%mesh_plan%source%members))//' patches'
+        end if
         if(s%mesh_plan%locked)caption='Size joined mesh · Seams locked'
         call painter%drawText(x+12.0_dp,y+18.0_dp,caption)
         call painter%drawText(x+panel_width-23.0_dp,y+18.0_dp,'×')
