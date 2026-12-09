@@ -47,6 +47,12 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 | Keep navigation responsive | Enable **Fast navigation** for a lighter preview during orbit, pan and zoom. The viewport restores the selected quality when movement stops. |
 | Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
 
+### Review views you can share
+
+In the viewport toolbar, open **Display → Saved views → Save current view**. This remembers the camera, layers and mesh section without changing model geometry or Undo. Choose **Add or edit view note** to leave a short instruction, such as “Check clearance at the outlet seam.”
+
+**Export saved view** creates a `.fcview.ini` file with the view and note, not the geometry, selection or project path. Send it alongside the matching project. The recipient opens that project, chooses **Import saved view**, then uses **Restore saved view** to see it. An import does not move the camera or replace an existing bookmark. The Assistant can list saved review notes and save, restore or annotate a named view.
+
 To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
 
 ## Workspace

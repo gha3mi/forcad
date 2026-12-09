@@ -95,15 +95,19 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_inspect_view = &
         '{"name":"inspect_view","description":"Read the exact camera, drawable viewport bounds, ribbon tab, panel '// &
-        'visibility, Scene search and display options. Pixel positions are relative to the canvas.",'// &
+        'visibility, Scene search, display options and saved review notes. Pixel positions are relative to the canvas.",'// &
         '"inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_set_workspace = &
         '{"name":"set_workspace","description":"Set the ribbon tab, panel visibility, Canvas Only, Scene filter or '// &
         'search, parameter axis or tool, display, pick mode, selection, and snap. Read the current settings with '// &
-        'inspect_view.","inputSchema":{"type":"object","properties":{"tab":{"type":"string","enum":["project",'// &
+        'inspect_view. Use review_view alone to save, restore, or annotate a named review view.",'// &
+        '"inputSchema":{"type":"object","properties":{"tab":{"type":"string","enum":["project",'// &
         '"create","model","patch","multipatch","mesh","view"]},"canvas_only":{"type":"boolean"},'// &
+        '"review_view":{"type":"object","properties":{"action":{"enum":["save","restore","annotate"]},'// &
+        '"name":{"type":"string","minLength":1,"maxLength":48},"note":{"type":"string","maxLength":512}},'// &
+        '"required":["action","name"],"additionalProperties":false},'// &
         '"scene_search":{"type":"string","minLength":0,"maxLength":1024},"scene_filter":{"type":"string",'// &
         '"enum":["all","geometry","multipatches","meshes","hidden","needs_update","curves","surfaces","volumes"]},'// &
         '"parameter_axis":{"type":"string","enum":["U","V","W"]},'// &
@@ -126,6 +130,7 @@ module studio_mcp_schema
         '"selected_element":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &
         '"basis":{"type":"object","properties":{"derivative":{"type":"boolean"},"legend":{"type":"boolean"},'// &
         '"probe":{"type":"boolean"}},"required":[],"additionalProperties":false}},"required":[],'// &
+        '"allOf":[{"if":{"required":["review_view"]},"then":{"maxProperties":1}}],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_set_project_units = &

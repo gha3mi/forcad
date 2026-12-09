@@ -2,17 +2,21 @@
 ! keyed by saved project path. They do not dirty geometry or enter model Undo.
 module studio_review_views
     use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt_core_classes, only: QSettings,QSettings_NoError
+    use studio_platform_files, only: file_metadata,inspect_path,is_regular_file
     use studio_commands, only: viewport_layer_count,default_viewport_layers,viewport_shaded,viewport_wireframe, &
         quality_fast,quality_balanced,quality_presentation
     implicit none(type,external)
     private
     public :: review_view_t,review_slot_count,read_review_view,write_review_view,delete_review_view
-    integer,parameter :: review_slot_count=8
+    public :: read_portable_review_view,write_portable_review_view,review_note_limit
+    integer,parameter :: review_slot_count=8,review_note_limit=512
+    character(*),parameter :: portable_key='portable-view',portable_format='ForCAD Studio Review View 1'
     character(*),parameter :: hex='0123456789abcdef'
     type :: review_view_t
-        character(:),allocatable :: name
+        character(:),allocatable :: name,note
         real(c_double) :: yaw=0.0_c_double,pitch=0.0_c_double,zoom=1.0_c_double
         real(c_double) :: pan(2)=0.0_c_double,section=0.5_c_double
         integer :: style=viewport_shaded,quality=quality_balanced,mesh_mode=0,section_axis=0
@@ -51,6 +55,9 @@ contains
         ok=.false.
         if(.not.allocated(view%name))return
         if(len_trim(view%name)<1.or.len_trim(view%name)>48.or.index(view%name,achar(0))/=0)return
+        if(allocated(view%note))then
+            if(len(view%note)>review_note_limit.or.index(view%note,achar(0))/=0)return
+        end if
         if(.not.all(ieee_is_finite([view%yaw,view%pitch,view%zoom,view%pan,view%section])))return
         if(view%zoom<0.01_c_double.or.view%zoom>1000.0_c_double)return
         if(.not.any(view%style==[viewport_shaded,viewport_wireframe]))return
@@ -73,6 +80,7 @@ contains
         if(.not.usable(slot,filename))return
         call settings%beginGroup(view_key(filename,slot))
         view%name=settings%stringValue('name','')
+        view%note=settings%stringValue('note','')
         view%yaw=settings%doubleValue('yaw',view%yaw)
         view%pitch=settings%doubleValue('pitch',view%pitch)
         view%zoom=settings%doubleValue('zoom',view%zoom)
@@ -118,6 +126,11 @@ contains
         end do
         call settings%beginGroup(view_key(filename,slot))
         call settings%setValue('name',trim(view%name))
+        if(allocated(view%note))then
+            call settings%setValue('note',view%note)
+        else
+            call settings%remove('note')
+        end if
         call settings%setValue('yaw',view%yaw)
         call settings%setValue('pitch',view%pitch)
         call settings%setValue('zoom',view%zoom)
@@ -142,6 +155,52 @@ contains
         call settings%sync()
         saved=settings%status()==QSettings_NoError
     end subroutine write_review_view
+
+    subroutine read_portable_review_view(path,view,found)
+        character(*),intent(in) :: path
+        type(review_view_t),intent(out) :: view
+        logical,intent(out) :: found
+        type(QSettings) :: settings
+        type(file_metadata) :: metadata
+
+        found=.false.
+        if(len_trim(path)==0)return
+        if(.not.inspect_path(path,metadata))return
+        if(.not.is_regular_file(metadata).or.metadata%bytes<=0_int64.or.metadata%bytes>65536_int64)return
+        settings=QSettings(path)
+        if(settings%stringValue('format','')==portable_format)then
+            call read_review_view(settings,portable_key,1,view,found)
+            found=found.and.settings%status()==QSettings_NoError
+        end if
+        call settings%delete()
+    end subroutine read_portable_review_view
+
+    subroutine write_portable_review_view(path,view,saved)
+        character(*),intent(in) :: path
+        type(review_view_t),intent(in) :: view
+        logical,intent(out) :: saved
+        type(QSettings) :: settings
+        type(file_metadata) :: metadata
+        logical :: existing
+
+        saved=.false.
+        if(len_trim(path)==0.or..not.valid_view(view))return
+        ! Only create a new file or replace another review file, never rewrite an unrelated INI.
+        existing=inspect_path(path,metadata)
+        if(existing)then
+            if(.not.is_regular_file(metadata).or.metadata%links/=1.or.metadata%bytes>65536_int64)return
+        end if
+        settings=QSettings(path)
+        if(existing)then
+            if(settings%stringValue('format','')/=portable_format)then
+                call settings%delete()
+                return
+            end if
+        end if
+        call settings%setValue('format',portable_format)
+        call write_review_view(settings,portable_key,1,view,saved)
+        call settings%delete()
+    end subroutine write_portable_review_view
 
     subroutine delete_review_view(settings,filename,slot,removed)
         type(QSettings),intent(inout) :: settings

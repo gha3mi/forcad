@@ -34,8 +34,11 @@ submodule(studio_ui) studio_ui_layout
     use qt_core_classes, only: QSettings
     use studio_preferences, only: application_settings
     use studio_platform_files, only: resolved_file_path
-    use studio_review_views, only: review_view_t,review_slot_count,read_review_view,write_review_view,delete_review_view
+    use studio_review_views, only: review_view_t,review_slot_count,review_note_limit,read_review_view,write_review_view, &
+        delete_review_view,read_portable_review_view,write_portable_review_view
     implicit none(type, external)
+    integer,parameter :: restore_review=1,remove_review=2,annotate_review=3,share_review=4
+    character(*),parameter :: review_file_filter='ForCAD review view (*.fcview.ini)'
     integer, parameter :: workspace_side_inset=12, workspace_bottom_inset=10, workspace_gap=8
     integer, parameter :: panel_inset=10
     integer, parameter :: quick_action_label_width=1280, assistant_min_width=318
@@ -998,6 +1001,9 @@ contains
         call saved_views_action(review,'Save current view…',save_review_view_clicked,s)
         call saved_views_action(review,'Restore saved view…',restore_review_view_clicked,s)
         call saved_views_action(review,'Back to previous view',back_review_view_clicked,s)
+        call saved_views_action(review,'Add or edit view note…',annotate_review_view_clicked,s)
+        call saved_views_action(review,'Export saved view…',share_review_view_clicked,s)
+        call saved_views_action(review,'Import saved view…',import_review_view_clicked,s)
         call saved_views_action(review,'Delete saved view…',delete_review_view_clicked,s)
         responsiveness=menu%addMenu('Responsiveness')
         call saved_views_action(responsiveness,'Start or reset recording',start_viewport_latency,s)
@@ -1083,15 +1089,13 @@ contains
         end if
     end function latency_line
 
-    function review_project_key(s) result(path)
-        type(studio_t),intent(in) :: s
-        character(:),allocatable :: path
+    module procedure review_project_key
 
         path=''
         if(.not.allocated(s%document%project_path))return
         path=resolved_file_path(s%document%project_path)
         if(len(path)==0)path=s%document%project_path
-    end function review_project_key
+    end procedure review_project_key
 
     subroutine collect_review_views(settings,path,views,slots,count,empty)
         type(QSettings),intent(inout) :: settings
@@ -1115,14 +1119,71 @@ contains
         end do
     end subroutine collect_review_views
 
+    module procedure set_named_review_view
+        type(QSettings) :: settings
+        type(review_view_t) :: views(review_slot_count),view
+        character(:),allocatable :: path
+        integer :: slots(review_slot_count),used,empty,i,slot
+        logical :: written
+
+        path=review_project_key(s)
+        error='Save this project before bookmarking a view.'
+        if(len(path)==0)return
+        error='Use a view name from 1 to 48 characters.'
+        if(len_trim(name)<1.or.len_trim(name)>48.or.index(name,achar(0))/=0)return
+        error='Use a note no longer than 512 characters.'
+        if(len(note)>review_note_limit.or.index(note,achar(0))/=0)return
+
+        settings=application_settings()
+        call collect_review_views(settings,path,views,slots,used,empty)
+        slot=0
+        do i=1,used
+            if(name==views(slots(i))%name)then
+                slot=slots(i)
+                exit
+            end if
+        end do
+        select case(action)
+        case('save')
+            error='That view name is already in use.'
+            if(slot==0)then
+                error='All eight saved views are in use. Delete one to save another.'
+                if(empty>0)then
+                    call capture_review_view(s,view)
+                    view%name=name
+                    view%note=trim(note)
+                    call write_review_view(settings,path,empty,view,written)
+                    error='Could not save this view.'
+                    if(written)error=''
+                end if
+            end if
+        case('restore')
+            error='No saved view has that name in this project.'
+            if(slot>0)then
+                call remember_review_view(s,path)
+                call recall_review_view(s,views(slot))
+                error=''
+            end if
+        case('annotate')
+            error='No saved view has that name in this project.'
+            if(slot>0)then
+                views(slot)%note=trim(note)
+                call write_review_view(settings,path,slot,views(slot),written)
+                error='Could not save this view note.'
+                if(written)error=''
+            end if
+        case default
+            error='Choose save, restore, or annotate.'
+        end select
+        call settings%delete()
+    end procedure set_named_review_view
+
     subroutine save_review_view_clicked(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
-        type(QSettings) :: settings
-        type(review_view_t) :: views(review_slot_count),view
-        character(:),allocatable :: path,name
-        integer :: slots(review_slot_count),used,empty,i
-        logical :: accepted,saved
+        character(:),allocatable :: path,name,problem
+        integer(int64) :: session
+        logical :: accepted
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -1131,39 +1192,15 @@ contains
             call s%status%showMessage('Save this project before bookmarking a view.',5000)
             return
         end if
-        settings=application_settings()
-        call collect_review_views(settings,path,views,slots,used,empty)
-        if(empty==0)then
-            call settings%delete()
-            call s%status%showMessage('All eight saved views are in use. Delete one to save another.',5000)
-            return
-        end if
+        session=s%document%document_revision
         name=QInputDialog_getText('Save current view','Name this view (saved on this computer)',ok=accepted,parent=s%window)
-        if(.not.accepted)then
-            call settings%delete()
-            return
-        end if
+        if(.not.accepted.or.session/=s%document%document_revision.or.path/=review_project_key(s))return
         name=trim(adjustl(name))
-        do i=1,used
-            if(name/=views(slots(i))%name)cycle
-            call settings%delete()
-            call s%status%showMessage('That view name is already in use.',5000)
-            return
-        end do
-        if(len(name)<1.or.len(name)>48)then
-            call settings%delete()
-            call s%status%showMessage('Use a view name from 1 to 48 characters.',5000)
-            return
-        end if
-
-        call capture_review_view(s,view)
-        view%name=name
-        call write_review_view(settings,path,empty,view,saved)
-        call settings%delete()
-        if(saved)then
+        call set_named_review_view(s,'save',name,'',problem)
+        if(len(problem)==0)then
             call s%status%showMessage('Saved view: '//name,3500)
         else
-            call s%status%showMessage('Could not save this view.',5000,warning=.true.)
+            call s%status%showMessage(problem,5000,warning=.true.)
         end if
     end subroutine save_review_view_clicked
 
@@ -1173,7 +1210,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        call choose_review_view(s,.false.)
+        call choose_review_view(s,restore_review)
     end subroutine restore_review_view_clicked
 
     subroutine delete_review_view_clicked(data)
@@ -1182,17 +1219,80 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        call choose_review_view(s,.true.)
+        call choose_review_view(s,remove_review)
     end subroutine delete_review_view_clicked
 
-    subroutine choose_review_view(s,remove)
+    subroutine annotate_review_view_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        s=>callback_workspace(data)
+        if(associated(s))call choose_review_view(s,annotate_review)
+    end subroutine annotate_review_view_clicked
+
+    subroutine share_review_view_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        s=>callback_workspace(data)
+        if(associated(s))call choose_review_view(s,share_review)
+    end subroutine share_review_view_clicked
+
+    subroutine import_review_view_clicked(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(QSettings) :: settings
+        type(review_view_t) :: views(review_slot_count),imported
+        character(:),allocatable :: path,source
+        integer :: slots(review_slot_count),used,empty,i
+        integer(int64) :: session
+        logical :: ready
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        path=review_project_key(s)
+        if(len(path)==0)then
+            call s%status%showMessage('Save this project before importing a view.',5000)
+            return
+        end if
+        session=s%document%document_revision
+        source=QFileDialog_getOpenFileName('Import saved view',filter=review_file_filter,parent=s%window)
+        if(len(source)==0)return
+        if(session/=s%document%document_revision.or.path/=review_project_key(s))return
+        call read_portable_review_view(source,imported,ready)
+        if(.not.ready)then
+            call s%status%showMessage('This is not a valid ForCAD review view.',5000,warning=.true.)
+            return
+        end if
+        settings=application_settings()
+        call collect_review_views(settings,path,views,slots,used,empty)
+        do i=1,used
+            if(imported%name/=views(slots(i))%name)cycle
+            call settings%delete()
+            call s%status%showMessage('A saved view with that name already exists. Nothing was replaced.',5000)
+            return
+        end do
+        if(empty==0)then
+            call settings%delete()
+            call s%status%showMessage('All eight saved views are in use. Delete one before importing.',5000)
+            return
+        end if
+        call write_review_view(settings,path,empty,imported,ready)
+        call settings%delete()
+        if(ready)then
+            call s%status%showMessage('Imported view: '//imported%name//'. Open Restore saved view to see it.',5000)
+        else
+            call s%status%showMessage('Could not import this view.',5000,warning=.true.)
+        end if
+    end subroutine import_review_view_clicked
+
+    subroutine choose_review_view(s,action)
         type(studio_t),intent(inout) :: s
-        logical,intent(in) :: remove
+        integer,intent(in) :: action
         type(QSettings) :: settings
         type(review_view_t) :: views(review_slot_count)
         character(48) :: labels(review_slot_count)
-        character(:),allocatable :: path,choice
+        character(:),allocatable :: path,choice,title,detail,note,destination,problem
         integer :: slots(review_slot_count),used,empty,i,slot
+        integer(int64) :: session
         logical :: accepted,deleted
 
         path=review_project_key(s)
@@ -1202,19 +1302,32 @@ contains
         end if
         settings=application_settings()
         call collect_review_views(settings,path,views,slots,used,empty)
+        session=s%document%document_revision
         if(used==0)then
             call s%status%showMessage('No saved views yet. Use Save current view to create one.',5000)
         else
             do i=1,used
                 labels(i)=views(slots(i))%name
             end do
-            choice=QInputDialog_getItem(trim(merge('Delete saved view ','Restore saved view',remove)), &
-                'Saved on this computer',labels(:used),editable=.false.,ok=accepted,parent=s%window)
-            if(accepted)then
+            select case(action)
+            case(remove_review)
+                title='Delete saved view'
+            case(annotate_review)
+                title='Add or edit view note'
+            case(share_review)
+                title='Export saved view'
+            case default
+                title='Restore saved view'
+            end select
+            detail='Saved on this computer'
+            if(action==share_review)detail='Only the view and its note are exported. Share the project separately.'
+            choice=QInputDialog_getItem(title,detail,labels(:used),editable=.false.,ok=accepted,parent=s%window)
+            if(accepted.and.session==s%document%document_revision.and.path==review_project_key(s))then
                 i=findloc(labels(:used),choice,dim=1)
                 if(i>0)then
                     slot=slots(i)
-                    if(remove)then
+                    select case(action)
+                    case(remove_review)
                         accepted=QMessageBox_question('Delete saved view?','Delete "'//choice//'"?', &
                             buttons=ior(QMessageBox_Yes,QMessageBox_No),defaultButton=QMessageBox_No, &
                             parent=s%window)==QMessageBox_Yes
@@ -1226,15 +1339,52 @@ contains
                                 call s%status%showMessage('Could not delete this view.',5000,warning=.true.)
                             end if
                         end if
-                    else
-                        call remember_review_view(s,path)
-                        call recall_review_view(s,views(slot))
-                    end if
+                    case(annotate_review)
+                        note=QInputDialog_getText('View note','Note for anyone reviewing this view (optional)', &
+                            text=views(slot)%note,ok=accepted,parent=s%window)
+                        if(accepted.and.session==s%document%document_revision.and.path==review_project_key(s))then
+                            call set_named_review_view(s,'annotate',choice,note,problem)
+                            if(len(problem)==0)then
+                                call s%status%showMessage('Saved the note for '//choice,3500)
+                            else
+                                call s%status%showMessage(problem,5000,warning=.true.)
+                            end if
+                        end if
+                    case(share_review)
+                        destination=QFileDialog_getSaveFileName('Export saved view','review.fcview.ini', &
+                            review_file_filter,parent=s%window)
+                        if(len(destination)>0)then
+                            if(.not.has_review_view_suffix(destination))then
+                                call settings%delete()
+                                call s%status%showMessage('Use the .fcview.ini extension for a saved view file.',5000)
+                                return
+                            end if
+                            call write_portable_review_view(destination,views(slot),deleted)
+                            if(deleted)then
+                                call s%status%showMessage('Exported view and note. Share the project separately.',4500)
+                            else
+                                call s%status%showMessage('Could not write this review view.',5000,warning=.true.)
+                            end if
+                        end if
+                    case default
+                        call set_named_review_view(s,'restore',choice,'',problem)
+                        if(len(problem)>0)call s%status%showMessage(problem,5000,warning=.true.)
+                    end select
                 end if
             end if
         end if
         call settings%delete()
     end subroutine choose_review_view
+
+    logical function has_review_view_suffix(path) result(present_suffix)
+        character(*),intent(in) :: path
+        character(*),parameter :: suffix='.fcview.ini'
+        integer :: first
+
+        first=len_trim(path)-len(suffix)+1
+        present_suffix=.false.
+        if(first>0)present_suffix=path(first:len_trim(path))==suffix
+    end function has_review_view_suffix
 
     subroutine capture_review_view(s,view)
         type(studio_t),intent(in) :: s
@@ -1302,6 +1452,12 @@ contains
         s%canvas_gesture%viewport_shared_hover=0
         call sync_controls(s)
         call repaint_all(s)
+        if(allocated(view%note))then
+            if(len_trim(view%note)>0)then
+                call s%status%showMessage('Review note: '//view%note,8500)
+                return
+            end if
+        end if
         call s%status%showMessage('Restored view: '//view%name,3500)
     end subroutine recall_review_view
 

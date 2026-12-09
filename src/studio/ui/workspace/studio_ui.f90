@@ -157,7 +157,7 @@ module studio_ui
     integer,parameter,public :: studio_default_width=1536, studio_default_height=900
     character(*),parameter,public :: studio_min_size_message='Minimum supported size is 1180 x 740'
 
-    public :: set_workspace_units,capture_workspace
+    public :: set_workspace_units,capture_workspace,review_project_key,set_named_review_view
     public :: build_ui, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
     public :: select_entity, open_studio_scene, show_scene_multipatch, rebuild_project_tree
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
@@ -242,6 +242,19 @@ module studio_ui
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
         end subroutine leave_viewport_focus
+
+        module function review_project_key(s) result(path)
+            implicit none(type,external)
+            type(studio_t),intent(in) :: s
+            character(:),allocatable :: path
+        end function review_project_key
+
+        module subroutine set_named_review_view(s,action,name,note,error)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            character(*),intent(in) :: action,name,note
+            character(:),allocatable,intent(out) :: error
+        end subroutine set_named_review_view
 
         module subroutine toggle_canvas(s)
             implicit none(type, external)

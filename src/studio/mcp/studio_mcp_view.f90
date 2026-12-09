@@ -14,7 +14,10 @@ module studio_mcp_view
     use studio_multipatch_collection, only: count_multipatches
     use studio_ui, only: select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
         set_patch_visibility, set_mesh_visibility, set_parameter_probe, set_workspace_mesh_view, set_workspace_mesh_section, &
-        has_visible_meshes, invoke_command
+        has_visible_meshes, invoke_command,review_project_key,set_named_review_view
+    use studio_review_views, only: read_review_view,review_view_t,review_slot_count
+    use qt_core_classes, only: QSettings
+    use studio_preferences, only: application_settings
     use studio_commands, only: toggle_assistant_command, canvas_command, toggle_panel_command_base, toggle_inspector_command, &
         knots_u_command, viewport_layer_base, viewport_layer_count, viewport_style_names, viewport_style_commands, &
         physical_knots_command, world_grid_command, basis_functions_command, basis_derivative_command, &
@@ -263,6 +266,7 @@ contains
         call describe_parameter_view(s,result)
         call describe_view(s,result)
         call describe_workspace(s,result)
+        call describe_saved_review_views(s,result)
         error=''
     end subroutine inspect_view
 
@@ -446,12 +450,25 @@ contains
         type(workspace_toggle) :: panels(size(panel_names)), display(size(display_names)), domain(size(domain_names)), &
             basis(size(basis_names)), inspector(size(inspector_names))
         type(QTabWidget) :: tabs
+        type(QJsonObject) :: review
         logical :: canvas, show_panels, mesh_only
         integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool
         character(:),allocatable :: option
 
         error='Open a ForCAD Studio project before changing its workspace.'
         if(s%home_active.or.s%surface%isNull())return
+        if(args%contains('review_view'))then
+            error='Use review_view alone with an action, name, and optional note.'
+            if(.not.only_fields(args,'|review_view|').or.args%valueType('review_view')/=QJsonValue_Object)return
+            review=args%objectValue('review_view')
+            call set_workspace_review(s,review,error)
+            call review%delete()
+            if(len(error)==0)then
+                call describe_view(s,result)
+                call describe_saved_review_views(s,result)
+            end if
+            return
+        end if
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
             'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|domain_tool|').or.args%isEmpty())return
@@ -735,6 +752,59 @@ contains
         call workspace%insert(group,values)
         call values%delete()
     end subroutine insert_workspace_toggles
+
+    subroutine set_workspace_review(s,args,error)
+        type(studio_t),intent(inout) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: action,name,note
+
+        error='Supply an action and the exact saved view name.'
+        if(.not.only_fields(args,'|action|name|note|'))return
+        if(args%valueType('action')/=QJsonValue_String.or.args%valueType('name')/=QJsonValue_String)return
+        action=args%stringValue('action')
+        name=args%stringValue('name')
+        note=''
+        if(args%contains('note'))then
+            error='Use a text note with save or annotate; restore does not change it.'
+            if(args%valueType('note')/=QJsonValue_String.or.action=='restore')return
+            note=args%stringValue('note')
+        else if(action=='annotate')then
+            error='Supply the note text, or an empty note to clear it.'
+            return
+        end if
+        call set_named_review_view(s,action,name,note,error)
+    end subroutine set_workspace_review
+
+    subroutine describe_saved_review_views(s,view)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(inout) :: view
+        type(QJsonArray) :: bookmarks
+        type(QJsonObject) :: entry
+        type(QSettings) :: settings
+        type(review_view_t) :: saved
+        character(:),allocatable :: path
+        integer :: slot
+        logical :: found
+
+        bookmarks=QJsonArray()
+        path=review_project_key(s)
+        if(len(path)>0)then
+            settings=application_settings()
+            do slot=1,review_slot_count
+                call read_review_view(settings,path,slot,saved,found)
+                if(.not.found)cycle
+                entry=QJsonObject()
+                call entry%insert('name',saved%name)
+                call entry%insert('note',saved%note)
+                call bookmarks%append(entry)
+                call entry%delete()
+            end do
+            call settings%delete()
+        end if
+        call view%insert('saved_review_views',bookmarks)
+        call bookmarks%delete()
+    end subroutine describe_saved_review_views
 
     subroutine describe_view(s,result)
         type(studio_t),intent(in) :: s

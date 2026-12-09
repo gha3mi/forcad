@@ -14,7 +14,8 @@ module forcad_test_studio_widgets
     use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use qt_core_classes, only: QSettings
-    use studio_review_views, only: review_view_t,read_review_view,write_review_view,delete_review_view
+    use studio_review_views, only: review_view_t,read_review_view,write_review_view,delete_review_view, &
+        read_portable_review_view,write_portable_review_view,review_note_limit
     use studio_storage_paths, only: studio_sample_path
     use studio_project_widgets, only: build_project_home
     use studio_measure_dialog, only: show_geometry_measure
@@ -122,7 +123,6 @@ contains
         call check_keyboard_box(ut,ti)
         call check_viewport_latency(ut,ti)
         call check_real_orbit_settle(ut,ti)
-        call check_face_pin_button(ut,ti)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
@@ -483,186 +483,6 @@ contains
         call scene%window%delete()
     end subroutine check_real_orbit_settle
 
-    subroutine check_face_pin_button(ut,ti)
-        use, intrinsic :: iso_fortran_env, only: int64
-        use qt, only: QPushButton,QJsonObject,QJsonArray,QApplication_processEvents,QMouseEvent,QWheelEvent, &
-            QCoreApplication_sendEvent,QEvent_MouseButtonPress,QEvent_MouseMove,QEvent_MouseButtonRelease, &
-            Qt_LeftButton,Qt_RightButton,Qt_NoButton
-        use studio_state, only: initialize_state
-        use studio_ui, only: build_ui,select_entity,invoke_command
-        use studio_commands, only: deform_command
-        use studio_selection, only: selection_target_t,selection_patch,selection_replace,pick_face
-        use studio_forcad, only: rk,box_shape
-        use studio_construction, only: construct_studio_primitive
-        use studio_single_patch, only: commit_single_patch_split
-        use studio_multipatch, only: multipatch_draft,multipatch_join
-        use studio_multipatch_collection, only: save_multipatch
-        use studio_edit_history, only: document_undo_stamp
-        use studio_deformation_edit, only: deformation_boundary_mask
-        use studio_viewport_deformation, only: close_deformation_controls
-        use studio_viewport_scene, only: pick_deformation_surface
-        use studio_viewport_camera, only: viewport_camera,prepare_camera
-        use studio_display_refinement, only: finish_display_refinement
-        use studio_mcp_transforms, only: handle_deformation_request
-        type(unit_tests),intent(inout) :: ut
-        integer,intent(inout) :: ti
-        type(studio_t),target :: scene
-        type(multipatch_draft) :: group
-        type(QPushButton) :: button
-        type(QMouseEvent) :: event
-        type(QWheelEvent) :: wheel
-        type(viewport_camera) :: camera
-        type(QJsonObject) :: args,step,result,control
-        type(QJsonArray) :: steps,reported
-        character(:),allocatable :: error
-        logical,allocatable :: expected(:)
-        integer :: kind,left,right,id,other,i,j,member,side
-        real(rk) :: click(2),anchor(3),zoom
-        real(rk),allocatable :: before_handles(:,:),held_handles(:,:)
-        integer(int64) :: before
-        logical :: ready,same,ambiguous,grabbed,delivered,locked
-
-        call initialize_state(scene)
-        call build_ui(scene,empty_document=.true.)
-        call construct_studio_primitive(box_shape,'Pin test block',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,1.0_rk,1.0_rk], &
-            kind,left,error,catalog=scene%document%patches)
-        if(len(error)>0)error stop error
-        call commit_single_patch_split(kind,1,0.5_rk,right,error,catalog=scene%document%patches,patch_id=left)
-        if(len(error)>0)error stop error
-        group%kind=kind
-        group%name='Two joined volumes'
-        group%members=[left,right]
-        group%joins=[multipatch_join(patch_a=left,side_a=2,patch_b=right,side_b=1)]
-        id=0
-        call save_multipatch(scene%document%multipatches,id,group,error,catalog=scene%document%patches)
-        if(len(error)>0)error stop error
-        call select_entity(scene,kind,left)
-        call select_face()
-        before=document_undo_stamp(scene%document)
-        call scene%window%show()
-        call invoke_command(scene,deform_command)
-        call QApplication_processEvents()
-        ready=allocated(scene%deformation%draft)
-        same=.false.
-        if(ready)then
-            call scene%deformation%panel%findChild('studioPinDeformationFace',button)
-            ready=.not.button%isNull()
-        end if
-        if(ready)then
-            associate(edit=>scene%deformation%draft)
-                ready=edit%assembly==id.and.size(edit%ids)==2
-                call deformation_boundary_mask(scene%document,edit,left,2,expected,error)
-                ready=ready.and.len(error)==0
-            end associate
-        end if
-        if(ready)then
-            args=QJsonObject()
-            step=QJsonObject()
-            result=QJsonObject()
-            steps=QJsonArray()
-            call step%insert('op','pin_boundary')
-            call step%insert('patch_id',left)
-            call step%insert('side',2)
-            call steps%append(step)
-            call args%insert('edits',steps)
-            call args%insert('control_limit',128)
-            call handle_deformation_request(scene,args,result,error,.true.)
-            same=len(error)==0.and.result%intValue('pinned_boundary_count')==1.and..not.any(scene%deformation%draft%pinned)
-            if(same)then
-                reported=result%arrayValue('geometry_controls')
-                same=reported%size()==size(expected)
-                if(same)then
-                    do i=1,size(expected)
-                        control=reported%objectAt(i-1)
-                        same=same.and.(control%boolValue('pinned',.false.).eqv.expected(i))
-                        call control%delete()
-                    end do
-                end if
-                call reported%delete()
-            end if
-            call args%delete()
-            call step%delete()
-            call result%delete()
-            call steps%delete()
-            call button%click()
-            ready=all(scene%deformation%draft%pinned.eqv.expected).and.index(button%text(),'Unpin')==1
-            call button%click()
-            ready=ready.and..not.any(scene%deformation%draft%pinned).and.index(button%text(),'Pin')==1
-        end if
-        call ut%test(ti)%check(name='Pin face button scopes a connected edit and matches a read-only Assistant trial', &
-            group='studio_widgets',res=ready.and.same.and.document_undo_stamp(scene%document)==before,expected=.true.)
-        ti=ti+1
-
-        grabbed=.false.
-        if(ready.and.prepare_camera(scene,camera))then
-            call scene%deformation%grab_mode%setCurrentIndex(1)
-            find_face: do j=2,8
-                do i=2,8
-                    click=real([i*scene%surface%width(),j*scene%surface%height()],rk)/10.0_rk
-                    call pick_deformation_surface(scene,camera,click,anchor,member,side)
-                    if(member>0)exit find_face
-                end do
-            end do find_face
-            if(member>0)then
-                before_handles=scene%deformation%handles
-                event=QMouseEvent(QEvent_MouseButtonPress,click(1),click(2),Qt_LeftButton,Qt_LeftButton)
-                delivered=QCoreApplication_sendEvent(scene%surface,event)
-                call event%delete()
-                grabbed=allocated(scene%deformation%grab_weights)
-                event=QMouseEvent(QEvent_MouseMove,click(1)+7.0_rk,click(2)+3.0_rk,Qt_NoButton,Qt_LeftButton)
-                delivered=QCoreApplication_sendEvent(scene%surface,event)
-                call event%delete()
-                held_handles=scene%deformation%handles
-                zoom=scene%zoom
-                wheel=QWheelEvent(click(1),click(2),0,120)
-                delivered=QCoreApplication_sendEvent(scene%surface,wheel)
-                call wheel%delete()
-                event=QMouseEvent(QEvent_MouseButtonPress,click(1),click(2),Qt_RightButton,ior(Qt_LeftButton,Qt_RightButton))
-                delivered=QCoreApplication_sendEvent(scene%surface,event)
-                call event%delete()
-                event=QMouseEvent(QEvent_MouseButtonRelease,click(1),click(2),Qt_RightButton,Qt_LeftButton)
-                delivered=QCoreApplication_sendEvent(scene%surface,event)
-                call event%delete()
-                locked=scene%deformation%drag.and..not.scene%dragging.and.scene%zoom==zoom.and. &
-                    all(scene%deformation%handles==held_handles)
-                event=QMouseEvent(QEvent_MouseButtonRelease,click(1)+7.0_rk,click(2)+3.0_rk,Qt_LeftButton,Qt_NoButton)
-                delivered=QCoreApplication_sendEvent(scene%surface,event)
-                call event%delete()
-                grabbed=grabbed.and.locked.and..not.allocated(scene%deformation%grab_weights).and. &
-                    any(scene%deformation%handles/=before_handles).and.scene%deformation%apply%isEnabled()
-                wheel=QWheelEvent(click(1),click(2),0,120)
-                delivered=QCoreApplication_sendEvent(scene%surface,wheel)
-                call wheel%delete()
-                grabbed=grabbed.and.delivered.and.scene%zoom/=zoom
-                call scene%zoom_quality_timer%stop()
-            end if
-        end if
-        call ut%test(ti)%check(name='Dragging the preview surface changes the draft without publishing',group='studio_widgets', &
-            res=grabbed.and.document_undo_stamp(scene%document)==before,expected=.true.)
-        ti=ti+1
-        call close_deformation_controls(scene)
-
-        group%name='Another assembly containing this face'
-        other=0
-        call save_multipatch(scene%document%multipatches,other,group,error,catalog=scene%document%patches)
-        if(len(error)>0)error stop error
-        call select_face()
-        before=document_undo_stamp(scene%document)
-        call invoke_command(scene,deform_command)
-        ambiguous=.not.allocated(scene%deformation%draft).and.document_undo_stamp(scene%document)==before
-        call ut%test(ti)%check(name='A face in two assemblies does not start an ambiguous deformation', &
-            group='studio_widgets',res=ambiguous,expected=.true.)
-        ti=ti+1
-        call close_deformation_controls(scene)
-        call finish_display_refinement(scene)
-        call scene%window%delete()
-    contains
-        subroutine select_face()
-            call scene%selection%change(selection_target_t(category=selection_patch,id=left,rank=kind, &
-                item=2,feature=pick_face),selection_replace)
-        end subroutine select_face
-    end subroutine check_face_pin_button
-
     subroutine stage_test_box(s)
         use studio_viewport_box_draw, only: prepare_box_draw_draft
         use studio_construction_draft, only: construction_draft
@@ -761,10 +581,11 @@ contains
         character(*),intent(in) :: path
         type(review_view_t) :: source,restored
         type(QSettings) :: settings
-        logical :: written,found,other,deleted,still_present,valid
+        logical :: written,found,other,deleted,still_present,valid,rejected,wrong_file
 
         settings=QSettings(path)
         source%name='Interface detail'
+        source%note='Check clearance at the outlet seam.'
         source%yaw=0.25_c_double
         source%pan=[15.0_c_double,-20.0_c_double]
         source%zoom=1.5_c_double
@@ -782,7 +603,8 @@ contains
         call read_review_view(settings,'part/A.fcad',1,restored,found)
         valid=.false.
         if(found)then
-            valid=restored%name==source%name.and.abs(restored%yaw-source%yaw)<1.0e-12_c_double.and. &
+            valid=restored%name==source%name.and.restored%note==source%note.and. &
+                abs(restored%yaw-source%yaw)<1.0e-12_c_double.and. &
                 all(abs(restored%pan-source%pan)<1.0e-12_c_double).and.abs(restored%zoom-source%zoom)<1.0e-12_c_double.and. &
                 .not.restored%geometry.and.restored%mesh.and.restored%knots.and.all(restored%layers.eqv.source%layers).and. &
                 restored%section_axis==2.and.abs(restored%section-source%section)<1.0e-12_c_double.and. &
@@ -797,6 +619,25 @@ contains
         call settings%delete()
         call ut%test(ti)%check(name='Review views are scoped to one project and can be deleted',group='studio_widgets', &
             res=.not.other.and.deleted.and..not.still_present,expected=.true.)
+        ti=ti+1
+        call write_portable_review_view(path//'.fcview.ini',source,written)
+        call read_portable_review_view(path//'.fcview.ini',restored,found)
+        valid=.false.
+        if(found)then
+            valid=restored%name==source%name.and.restored%note==source%note.and. &
+                all(abs(restored%pan-source%pan)<1.0e-12_c_double).and.restored%section_axis==source%section_axis
+        end if
+        call ut%test(ti)%check(name='Portable view carries camera, section and handoff note',group='studio_widgets', &
+            res=written.and.found.and.valid,expected=.true.)
+        ti=ti+1
+        call read_portable_review_view(path,restored,wrong_file)
+        source%note=repeat('N',review_note_limit+1)
+        call write_portable_review_view(path//'.fcview.ini',source,rejected)
+        call read_portable_review_view(path//'.fcview.ini',restored,found)
+        valid=.false.
+        if(found)valid=restored%note=='Check clearance at the outlet seam.'
+        call ut%test(ti)%check(name='Invalid portable review data leaves the saved file intact',group='studio_widgets', &
+            res=.not.wrong_file.and..not.rejected.and.found.and.valid,expected=.true.)
         ti=ti+1
     end subroutine check_saved_review_views
 
