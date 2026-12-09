@@ -1497,8 +1497,9 @@ contains
         s%canvas_gesture%viewport_shared_hover=0
         call sync_controls(s)
         framed=.false.
-        if(view%model_framing.and.view%model_unit==s%document%model_unit) &
+        if(view%model_framing.and.view%model_unit==s%document%model_unit)then
             call restore_review_framing(s,view%focus,view%framing_span,framed)
+        end if
         call repaint_all(s)
         message='Restored view: '//view%name
         if(view%model_framing.and..not.framed)message=message//' (saved focus unavailable; used relative framing)'
@@ -2579,6 +2580,8 @@ contains
                     end if
                 case(selection_mesh)
                     call select_project_mesh(s,target%id)
+                case default
+                    return
                 end select
             end associate
             call s%status%showMessage(rows(i)%detail,9000)

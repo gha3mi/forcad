@@ -77,9 +77,10 @@ contains
                 end if
                 if(health%kind/=rank.or.health%id/=id)then
                     detail='Check the upstream sources in Trace Links.'
-                    if(project_patch_exists(document%show_templates,health%kind,health%id,patches=document%patches)) &
+                    if(project_patch_exists(document%show_templates,health%kind,health%id,patches=document%patches))then
                         detail='Check source '//integer_text(health%slot)//' of '// &
                             single_patch_name(health%kind,health%id,document%patches)//' in Trace Links.'
+                    end if
                     call add(selection_target_t(selection_patch,id,rank),'link_upstream_pending', &
                         single_patch_name(rank,id,document%patches),detail)
                 else if(health%state==linked_changed)then

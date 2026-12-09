@@ -427,8 +427,9 @@ contains
         link_page=response%arrayValue('links')
         if(link_page%size()/=1)error stop 'Assistant trace has the wrong count'
         row=link_page%objectAt(0)
-        if(row%intValue('id')/=link_rows(1)%target%id.or.row%stringValue('relationship')/='dependent') &
+        if(row%intValue('id')/=link_rows(1)%target%id.or.row%stringValue('relationship')/='dependent')then
             error stop 'Assistant and shared link trace disagree'
+        end if
         links_revision=response%stringValue('links_revision')
         call row%delete()
         call link_page%delete()
@@ -1043,8 +1044,9 @@ contains
         members=loaded%multipatches%groups(group)%definition%members
         call commit_document_transform(loaded,3,members,group,transform,changed,error)
         call check_error()
-        if(.not.changed.or.single_patch_lineage(loaded%patches,3,extension_id)/=lineage) &
+        if(.not.changed.or.single_patch_lineage(loaded%patches,3,extension_id)/=lineage)then
             error stop 'Whole assembly translation lost the linked extension'
+        end if
         call single_patch_link(loaded%patches,3,extension_id,link)
         if(linked_recipe_status(loaded%patches,link)/=linked_current)error stop 'Whole assembly translation lost the source'
     end subroutine check_live_connected_extension
@@ -1133,8 +1135,9 @@ contains
                 call check_error()
                 if(.not.changed)error stop 'The compatible edit did not publish'
                 if(single_patch_revision(2,section_id,project%patches)==section_revision)error stop 'Section did not update'
-                if(.not.multipatch_validation_current(project%multipatches,surfaces,project%patches)) &
+                if(.not.multipatch_validation_current(project%multipatches,surfaces,project%patches))then
                     error stop 'The validated native assembly was not retained'
+                end if
             end if
         end do
         call undo_document_edit(project,restored)
@@ -1218,8 +1221,9 @@ contains
         if(single_patch_revision(3,loft_id,loaded%patches)/=loft_before)error stop 'Loft used a stale upstream snapshot'
         call scan_patch_links(loaded,3,loft_id,0,rows,total,used)
         if(total/=2.or.used/=2)error stop 'The loft lost one of its two sources'
-        if(rows(2)%state/=linked_waiting.or.rows(2)%blocker%id/=section_id.or.rows(2)%blocker_slot/=1) &
+        if(rows(2)%state/=linked_waiting.or.rows(2)%blocker%id/=section_id.or.rows(2)%blocker_slot/=1)then
             error stop 'Trace Links did not show the actual upstream blocker'
+        end if
         call scan_studio_problems(loaded,0,problems,total,used)
         found=.false.
         do i=1,used
@@ -1326,8 +1330,9 @@ contains
         call check_error()
         call single_patch_link(loaded%patches,2,section_id,recipe)
         if(linked_recipe_status(loaded%patches,recipe)/=linked_current)error stop 'Saved linked section did not rebind'
-        if(recipe%operation/=section_operation.or.recipe%section_axis/=3.or.recipe%section_parameter/=0.5_rk) &
+        if(recipe%operation/=section_operation.or.recipe%section_axis/=3.or.recipe%section_parameter/=0.5_rk)then
             error stop 'Saved section lost its typed parameter payload'
+        end if
         call single_patch_link(loaded%patches,1,curve_id,recipe)
         if(linked_recipe_status(loaded%patches,recipe)/=linked_current)error stop 'Saved linked curve did not rebind'
         call commit_single_patch_split(3,1,0.5_rk,upper_id,error,catalog=loaded%patches,patch_id=source_id)
@@ -2201,10 +2206,12 @@ contains
             revision=group%revisions(1)
             group%revisions(1)=revision-1_int64
             call describe_export(document,review_geometry_vtk,kind,left,first,0,review)
-            if(review%ready.or.index(review%warning,'Validate the multipatch')==0) &
+            if(review%ready.or.index(review%warning,'Validate the multipatch')==0)then
                 error stop 'Stale assembly validation must not be reported as current'
-            if(group%revisions(1)/=revision-1_int64.or..not.allocated(group%native)) &
+            end if
+            if(group%revisions(1)/=revision-1_int64.or..not.allocated(group%native))then
                 error stop 'Review refreshed or removed an assembly cache'
+            end if
             group%revisions(1)=revision
             saved=group%definition%joins(1)
             group%definition%joins(1)%side_a=5
@@ -2294,8 +2301,9 @@ contains
         call deformation_boundary_mask(document,edit,right,1,opposite,error)
         call check_error()
         if(any(seam.neqv.opposite))error stop 'Joined face controls must map to the same structural points'
-        if(.not.any(seam(:edit%members(1)%last)).or..not.any(seam(edit%members(2)%first:))) &
+        if(.not.any(seam(:edit%members(1)%last)).or..not.any(seam(edit%members(2)%first:)))then
             error stop 'Each joined patch must contribute controls'
+        end if
         call deformation_boundary_mask(document,edit,left,5,rim,error)
         call check_error()
         if(.not.any(seam.and.rim).or..not.any(seam.and..not.rim))error stop 'Expected partly overlapping faces'

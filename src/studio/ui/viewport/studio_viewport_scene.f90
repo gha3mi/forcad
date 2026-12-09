@@ -1427,8 +1427,8 @@ contains
             object%counts=edit%resolution
             object%boundary_counts=edit%resolution
             do i=1,size(edit%ids)
+                if(.not.allocated(edit%members(i)%wire))cycle
                 associate(wire=>edit%members(i)%wire)
-                    if(.not.allocated(wire))cycle
                     if(size(wire,1)/=product(object%counts))cycle
                     object%points=reshape([(project_vertex(camera,wire(j,:)),j=1,size(wire,1))],[3,size(wire,1)])
                 end associate

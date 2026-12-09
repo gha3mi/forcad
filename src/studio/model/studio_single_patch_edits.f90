@@ -988,6 +988,8 @@ contains
                 case default
                     cache%slots(depth)=slot+1
                 end select
+            case default
+                call finish_node(patch_link_health(linked_changed,entry%dimension,entry%patch_id,slot))
             end select
         end do
         health=cache%memo(root)%health
