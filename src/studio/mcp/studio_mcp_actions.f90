@@ -23,7 +23,7 @@ module studio_mcp_actions
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, review_mcp_export, &
         open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
-    use studio_mcp_selection, only: set_selection, select_region
+    use studio_mcp_selection, only: set_selection, select_region, cycle_viewport_pick
     use studio_assistant_actions, only: assistant_action, assistant_action_context, available_assistant_actions, &
         resolve_assistant_action
     use studio_assistant_guidance, only: studio_skill_index,studio_skill_text
@@ -142,6 +142,8 @@ contains
                     call set_selection(s,arguments,result,error)
                 case('select_region')
                     call select_region(s,arguments,result,error)
+                case('cycle_viewport_pick')
+                    call cycle_viewport_pick(s,arguments,result,error)
                 case('transform_scene')
                     call transform_scene(s,arguments,result,error)
                 case('deform_selection')

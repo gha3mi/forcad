@@ -64,6 +64,7 @@ program assembly_edits
     call check_canvas_mesh_plan()
     call check_fixed_grid_update()
     call check_independent_viewport_layers()
+    call check_overlap_pick_order()
     call check_presentation_preserves_workspace()
     call check_knot_cache_idle_lookup()
     call check_navigation_mesh_budget()
@@ -1448,6 +1449,26 @@ contains
         call review%delete()
         call json%delete()
     end subroutine check_curve_sketch_preview_parity
+
+    subroutine check_overlap_pick_order()
+        use studio_viewport_scene, only: viewport_pick_candidate,insert_viewport_pick,next_viewport_pick
+        type(viewport_pick_candidate) :: entries(3)
+        integer :: n
+        logical :: clipped
+
+        n=0
+        clipped=.false.
+        call insert_viewport_pick(entries,n,clipped,viewport_pick_candidate(3,8,0.0_rk,-2.0_rk))
+        call insert_viewport_pick(entries,n,clipped,viewport_pick_candidate(3,4,0.0_rk,4.0_rk))
+        call insert_viewport_pick(entries,n,clipped,viewport_pick_candidate(3,6,9.0_rk,50.0_rk))
+        if(n/=3.or.clipped)error stop 'Viewport pick list did not retain three distinct places'
+        if(any(entries%id/=[4,8,6]))error stop 'Pick order was not direct hits first, then front to back'
+        call insert_viewport_pick(entries,n,clipped,viewport_pick_candidate(3,3,0.0_rk,4.0_rk))
+        if(n/=3.or..not.clipped)error stop 'Dense viewport pick list did not report truncation'
+        if(any(entries%id/=[3,4,8]))error stop 'Viewport pick ties must remain stable independent of selection'
+        if(next_viewport_pick(entries,3,4)/=3.or.next_viewport_pick(entries,3,8)/=1)error stop 'Viewport pick did not cycle'
+        if(next_viewport_pick(entries,3,99)/=1)error stop 'Viewport pick did not start at the front for a new selection'
+    end subroutine check_overlap_pick_order
 
     subroutine check_presentation_preserves_workspace()
         use studio_state, only: studio_t,set_presentation_mode

@@ -1,8 +1,8 @@
 module studio_mcp_selection
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object, QJsonValue_String
-    use studio_mcp_arguments, only: bounded_integer, only_fields
-    use studio_mcp_inspection, only: describe_selection, patch_kind
+    use studio_mcp_arguments, only: bounded_integer, only_fields, real_array_arg
+    use studio_mcp_inspection, only: describe_selection, patch_kind, patch_identity
     use studio_multipatch_collection, only: count_multipatches
     use studio_scene, only: project_patch_exists
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh, &
@@ -13,13 +13,63 @@ module studio_mcp_selection
     use studio_commands, only: pick_controls_command
     use studio_state, only: studio_t, studio_mesh_valid, scene_mesh_drawn, dp, area_box, area_lasso
     use studio_ui, only: apply_workspace_selection_batch, invoke_command
-    use studio_viewport_scene, only: edge_total, pick_face, pick_edge, pick_vertex
+    use studio_viewport_scene, only: edge_total, pick_face, pick_edge, pick_vertex, &
+        collect_viewport_picks,viewport_pick_candidate,viewport_pick_limit,next_viewport_pick
     use studio_viewport_selection, only: collect_viewport_region
     implicit none(type, external)
     private
-    public :: set_selection, select_region, read_target
+    public :: set_selection, select_region, read_target, cycle_viewport_pick
 
 contains
+
+    subroutine cycle_viewport_pick(s,args,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: action
+        real(dp),allocatable :: point(:)
+        type(viewport_pick_candidate) :: picks(viewport_pick_limit)
+        type(selection_target_t) :: current
+        type(QJsonArray) :: hits
+        type(QJsonObject) :: row
+        integer :: n,i,selected
+        logical :: truncated
+
+        error='Open the project canvas to inspect overlapping patches.'
+        if(s%surface%isNull().or.s%home_active)return
+        error='Give a viewport XY point and use inspect or next.'
+        if(.not.only_fields(args,'|point|action|'))return
+        if(.not.real_array_arg(args,'point',point,2))return
+        action='inspect'
+        if(args%contains('action'))action=args%stringValue('action')
+        if(action/='inspect'.and.action/='next')return
+        if(s%presenting.or.s%mesh_only.or.s%mesh_pick.or..not.s%geometry_layer_on)then
+            error='Show Geometry in Select mode to cycle overlapping patches.'
+            return
+        end if
+        call collect_viewport_picks(s,point(1),point(2),picks,n,truncated)
+        hits=QJsonArray()
+        do i=1,n
+            row=patch_identity(s,picks(i)%kind,picks(i)%id)
+            call hits%append(row)
+            call row%delete()
+        end do
+        call result%insert('patches',hits)
+        call hits%delete()
+        call result%insert('truncated',truncated)
+        if(action=='next'.and.n>0)then
+            if(s%selection%count()==1)then
+                if(s%selection%items(1)%category==selection_patch)current=s%selection%items(1)
+            end if
+            selected=next_viewport_pick(picks(:n),current%rank,current%id)
+            call apply_workspace_selection_batch(s, &
+                [selection_target_t(selection_patch,picks(selected)%id,picks(selected)%kind)],selection_replace)
+            call result%insert('pick_index',selected)
+        end if
+        call describe_selection(s,result)
+        error=''
+    end subroutine cycle_viewport_pick
 
     subroutine set_selection(s,args,result,error)
         type(studio_t), intent(inout), target :: s

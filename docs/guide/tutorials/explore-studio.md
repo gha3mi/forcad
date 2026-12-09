@@ -83,6 +83,12 @@ For **Sweep picks**, select a curve or surface first, then Shift-click the
 path curve or edge. Review the preview before choosing **Apply**.
 The original Loft and Sweep dialogs remain available for advanced settings.
 
+## Pick through overlapping patches
+
+In **Select** mode, Alt-click where patches overlap. Repeat at the same spot
+to cycle through the whole patches under the pointer. The status shows your
+position in the list. This does not change ordinary face, edge, or mesh picks.
+
 ## Present the model
 
 Choose **Toggle presentation** in the viewport display menu or Command

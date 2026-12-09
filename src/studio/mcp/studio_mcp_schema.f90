@@ -60,6 +60,13 @@ module studio_mcp_schema
         '"additionalProperties":false}}},"required":["items"],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: tool_cycle_viewport_pick = &
+        '{"name":"cycle_viewport_pick","description":"Inspect whole geometry patches under a canvas-relative XY point, '// &
+        'including overlapping patches behind the front one. Use action=next for the same cycle as Alt-click.",'// &
+        '"inputSchema":{"type":"object","properties":{"point":{"type":"array","items":{"type":"number"},'// &
+        '"minItems":2,"maxItems":2},"action":{"enum":["inspect","next"]}},"required":["point"],'// &
+        '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+
     character(*), parameter :: tool_select_region = &
         '{"name":"select_region","description":"Select from the current viewport using canvas-relative logical XY '// &
         'pixels. Use inspect_view for the drawable bounds. Box takes two diagonal points. Left to right selects '// &
@@ -811,6 +818,7 @@ contains
         call add_tool(tool_select)
         call add_tool(tool_set_selection)
         call add_tool(tool_select_region)
+        call add_tool(tool_cycle_viewport_pick)
         call add_tool(tool_inspect_patch)
         call add_tool(tool_inspect_assembly)
         call add_tool(tool_inspect_view)

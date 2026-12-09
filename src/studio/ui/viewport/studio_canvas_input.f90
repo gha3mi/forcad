@@ -5,7 +5,7 @@ module studio_canvas_input
         clear_control_dependency_preview,viewport_face_pull_t
     use studio_presentation_text, only: integer_text
     use studio_selection, only: selection_target_t, selection_replace, selection_toggle, &
-        selection_control, selection_mesh, pick_multipatch
+        selection_control, selection_mesh, pick_multipatch, selection_patch
     use studio_workspace_selection, only: pointer_selection_mode
     use studio_domain_projection, only: volume_domain_projection, parameter_track, domain_axis_track, live_volume_projection, &
         ruler_at, volume_probe_at, planar_probe_at, track_coordinates, cube_pitch, min_ruler_length, domain_ruler_gap
@@ -14,6 +14,7 @@ module studio_canvas_input
     use studio_viewport_scene, only: pick_live_viewport, begin_live_control_drag, update_live_control_drag, pick_scene_patch, &
         pick_automatic, pick_control_points, pick_selected_control, viewport_patch_target, multipatch_control_scope, &
         pick_shared_control, viewport_control_position
+    use studio_viewport_scene, only: collect_viewport_picks,viewport_pick_candidate,viewport_pick_limit,next_viewport_pick
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
         cancel_transform_drag, transform_dragging, transform_gizmo_hint
     use studio_live_viewport, only: pick_mesh_cell
@@ -255,11 +256,14 @@ contains
         s%canvas_gesture%middle_orbit=shifted_middle_button(event)
         s%canvas_gesture%pointer_displaced=.false.
         s%canvas_gesture%probe_dragging=.false.
+        s%canvas_gesture%cycle_pick=event%button()==Qt_LeftButton.and.event%modifiers()==Qt_AltModifier.and. &
+            s%surface_tool==1.and.s%transform_mode==0.and.s%face_pull%group==0.and..not.s%presenting.and. &
+            .not.s%mesh_pick.and..not.s%mesh_only
         s%dragging=.true.
         s%last_x=event%x()
         s%last_y=event%y()
         call s%surface%setFocus()
-        if(s%presenting)return
+        if(s%presenting.or.s%canvas_gesture%cycle_pick)return
         if(event%button()==Qt_LeftButton.and.s%area_selection_tool/=area_click.and.s%transform_mode==0.and. &
             associated(notify_region_selection))then
             call begin_area_drag(s,event%x(),event%y())
@@ -468,7 +472,7 @@ contains
         type(studio_t), pointer :: s
         integer :: point,kind,variant,element,number,mesh,part,cell,face,mode
         real(dp) :: position(3),linear(3,3),pivot(3),origin(3)
-        logical :: changed,camera_drag
+        logical :: changed,camera_drag,cycle_pick
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
@@ -497,6 +501,8 @@ contains
         end if
         if(.not.s%dragging.or.event%button()/=s%canvas_gesture%pointer_button)return
         camera_drag=camera_drag_active(s)
+        cycle_pick=s%canvas_gesture%cycle_pick
+        s%canvas_gesture%cycle_pick=.false.
         s%canvas_gesture%pointer_button=Qt_NoButton
         s%canvas_gesture%middle_orbit=.false.
         s%dragging=.false.
@@ -511,6 +517,10 @@ contains
         end if
         call s%surface%update()
         if(s%presenting)return
+        if(cycle_pick)then
+            if(.not.s%canvas_gesture%pointer_displaced)call cycle_patch_at_pointer(s,event%x(),event%y())
+            return
+        end if
         if(s%face_pull%dragging)then
             call move_face_pull(s,event%x(),event%y())
             call submit_face_pull(s)
@@ -599,13 +609,38 @@ contains
         end if
     end subroutine surface_release
 
+    subroutine cycle_patch_at_pointer(s,x,y)
+        type(studio_t),intent(inout),target :: s
+        real(dp),intent(in) :: x,y
+        type(viewport_pick_candidate) :: picks(viewport_pick_limit)
+        type(selection_target_t) :: current
+        character(:),allocatable :: total_text
+        integer :: n,i
+        logical :: truncated
+
+        if(.not.associated(notify_selection))return
+        call collect_viewport_picks(s,x,y,picks,n,truncated)
+        if(n==0)then
+            call s%status%showMessage('No geometry at this point.',2500)
+            return
+        end if
+        if(s%selection%count()==1)then
+            if(s%selection%items(1)%category==selection_patch)current=s%selection%items(1)
+        end if
+        i=next_viewport_pick(picks(:n),current%rank,current%id)
+        call notify_selection(s,selection_target_t(selection_patch,picks(i)%id,picks(i)%kind),selection_replace)
+        total_text=integer_text(n)
+        if(truncated)total_text=total_text//'+'
+        call s%status%showMessage('Overlapping patch '//integer_text(i)//' of '//total_text,2500)
+    end subroutine cycle_patch_at_pointer
+
     subroutine surface_reset(event,data)
         type(QMouseEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(s%presenting.or.s%curve_sketch%active)return
+        if(s%presenting.or.s%curve_sketch%active.or.iand(event%modifiers(),Qt_AltModifier)/=0)return
         if(allocated(s%deformation%draft).or.s%box_draw%phase>0.or.allocated(s%bow).or.allocated(s%mesh_plan))return
         if(event%button()==Qt_RightButton)return
         if(shifted_middle_button(event))then

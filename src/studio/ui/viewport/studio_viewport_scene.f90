@@ -31,6 +31,13 @@ module studio_viewport_scene
     public :: projected_edge, projected_face_axes
     public :: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points
     public :: visible_knot_candidates, pick_deformation_surface
+    public :: collect_viewport_picks, insert_viewport_pick, next_viewport_pick
+
+    integer,parameter,public :: viewport_pick_limit=24
+    type,public :: viewport_pick_candidate
+        integer :: kind=0,id=0
+        real(dp) :: distance_sq=huge(1.0_dp),depth=-huge(1.0_dp)
+    end type viewport_pick_candidate
 
     real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
     real(dp), parameter :: edge_pick_radius=7.0_dp, vertex_pick_radius=9.0_dp, snap_pick_radius=14.0_dp
@@ -1173,6 +1180,84 @@ contains
             end associate
         end do
     end subroutine snap_native_closest
+
+    subroutine collect_viewport_picks(s,x,y,picks,n,truncated)
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: x,y
+        type(viewport_pick_candidate),intent(out) :: picks(:)
+        integer,intent(out) :: n
+        logical,intent(out) :: truncated
+        type(viewport_camera) :: camera
+        type(projected_patch),allocatable :: objects(:)
+        real(dp) :: distance,depth,parameter
+        integer :: i,side
+        logical :: hit
+
+        n=0
+        truncated=.false.
+        if(s%presenting.or.s%mesh_only.or.s%mesh_pick.or..not.s%geometry_layer_on)return
+        if(.not.workspace_view_hit(s,x,y).or.size(picks)==0)return
+        if(.not.prepare_camera(s,camera))return
+        call project_scene(s,camera,objects,clip=cursor_clip(x,y),highlights=.false.)
+        do i=1,size(objects)
+            associate(object=>objects(i))
+                if(.not.pickable_object(s,object))cycle
+                if(object%kind==1)then
+                    call nearest_curve_parameter(object%points,[x,y],parameter,hit,distance,depth)
+                    if(distance<=25.0_dp)distance=0.0_dp
+                else if(s%viewport_style==viewport_wireframe)then
+                    call nearest_patch_edge(object,[x,y],-huge(1.0_dp),side,distance,depth)
+                    hit=side>0
+                else
+                    call nearest_patch_face(object,[x,y],hit,distance,depth,side)
+                end if
+                if(.not.hit.or.distance>100.0_dp)cycle
+                call insert_viewport_pick(picks,n,truncated,viewport_pick_candidate(object%kind,object%variant,distance,depth))
+            end associate
+        end do
+    end subroutine collect_viewport_picks
+
+    pure subroutine insert_viewport_pick(picks,n,truncated,candidate)
+        type(viewport_pick_candidate),intent(inout) :: picks(:)
+        integer,intent(inout) :: n
+        logical,intent(inout) :: truncated
+        type(viewport_pick_candidate),intent(in) :: candidate
+        integer :: i,j
+
+        if(n==size(picks))truncated=.true.
+        do i=1,n
+            if(candidate%distance_sq>picks(i)%distance_sq)cycle
+            if(candidate%distance_sq==picks(i)%distance_sq)then
+                if(candidate%depth<picks(i)%depth)cycle
+                if(candidate%depth==picks(i)%depth)then
+                    if(candidate%kind>picks(i)%kind)cycle
+                    if(candidate%kind==picks(i)%kind.and.candidate%id>=picks(i)%id)cycle
+                end if
+            end if
+            exit
+        end do
+        if(i>size(picks))return
+        n=min(n+1,size(picks))
+        do j=n,i+1,-1
+            picks(j)=picks(j-1)
+        end do
+        picks(i)=candidate
+    end subroutine insert_viewport_pick
+
+    pure integer function next_viewport_pick(picks,kind,id) result(index)
+        type(viewport_pick_candidate),intent(in) :: picks(:)
+        integer,intent(in) :: kind,id
+        integer :: i
+
+        index=0
+        if(size(picks)==0)return
+        index=1
+        do i=1,size(picks)
+            if(picks(i)%kind/=kind.or.picks(i)%id/=id)cycle
+            index=mod(i,size(picks))+1
+            return
+        end do
+    end function next_viewport_pick
 
     subroutine pick_scene_patch(s,x,y,kind,variant,element,number)
         type(studio_t), intent(in) :: s

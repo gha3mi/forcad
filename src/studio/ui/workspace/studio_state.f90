@@ -50,7 +50,7 @@ module studio_state
 
     type :: canvas_gesture_t
         integer :: pointer_button=Qt_NoButton
-        logical :: pointer_displaced=.false., probe_dragging=.false., middle_orbit=.false.
+        logical :: pointer_displaced=.false., probe_dragging=.false., middle_orbit=.false., cycle_pick=.false.
         integer :: domain_pointer=0, domain_button=Qt_NoButton
         real(dp) :: domain_last(2)=0.0_dp, volume_probe_depth=0.0_dp
         integer :: area_count=0
