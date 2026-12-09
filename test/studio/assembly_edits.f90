@@ -748,7 +748,7 @@ contains
     subroutine check_independent_viewport_layers()
         use studio_state, only: studio_t,scene_mesh_drawn,dp
         use studio_viewport_scene, only: pick_scene_patch
-        use studio_scene, only: refresh_studio_scene
+        use studio_scene, only: refresh_studio_scene,studio_scene_set_visible
         type(studio_t) :: state
         type(mesh_source_t) :: chosen
         type(mesh_publication_t) :: created_mesh
@@ -756,6 +756,7 @@ contains
 
         call open_project_document(state%document,path,error)
         call check_error()
+        call studio_scene_set_visible(state%document%scene,kind,left,.true.,state%document%patches)
         call refresh_studio_scene(state%document%scene,state%document%patches)
         associate(entry=>state%document%scene%catalog(kind)%entries(left))
             if(.not.entry%control_box_cached)error stop 'Visible patch controls did not cache their physical bounds'

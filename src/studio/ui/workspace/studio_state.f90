@@ -128,7 +128,7 @@ module studio_state
         logical :: flip_last=.false.,smooth_join=.false.
         type(canvas_join_guide) :: join_guide(2)=canvas_join_guide()
         integer(int64) :: document=0,stamp=0
-        type(selection_set_t) :: picks
+        type(selection_set_t) :: picks=selection_set_t()
         real(dp),allocatable :: anchors(:,:)
         logical :: axis_valid=.false.
         real(dp) :: axis_origin(3)=0.0_dp,axis_direction(3)=0.0_dp
@@ -138,7 +138,7 @@ module studio_state
         logical :: active=.false.,linked=.false.
         integer :: axis=1,step=500
         integer(int64) :: document=0,stamp=0
-        type(selection_target_t) :: target
+        type(selection_target_t) :: target=selection_target_t()
         real(dp),allocatable :: section_guide(:,:,:)
         logical :: knot_handle=.false.,knot_drag=.false.,direct=.false.
         real(dp) :: knot_point(3)=0.0_dp,knot_tangent(3)=0.0_dp,knot_neighbors(3)=0.0_dp,knot_bounds(2)=0.0_dp
