@@ -548,7 +548,7 @@ contains
         if(allocated(s%selected_shared_controls))deallocate(s%selected_shared_controls)
         s%viewport_feature=0; s%control_snapped=.false.
         s%transform_mode=0
-        s%transform_drag=viewport_transform_t()
+        s%transform_drag=viewport_transform_t(linear=viewport_world_axes,frame_basis=viewport_world_axes)
         s%face_pull=viewport_face_pull_t()
         s%box_draw=viewport_box_draw_t()
         s%curve_sketch=viewport_curve_sketch_t()

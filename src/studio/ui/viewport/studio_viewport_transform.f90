@@ -267,7 +267,7 @@ contains
         axes=gizmo_screen_axes(camera,transform_frame_basis(s))
         axis=hit_gizmo(axes,center(:2),s%transform_mode,[x,y])
         if(axis==0)return
-        s%transform_drag=viewport_transform_t(linear=world_axes)
+        s%transform_drag=viewport_transform_t(linear=world_axes,frame_basis=world_axes)
         s%transform_drag%axis=axis
         s%transform_drag%frame_basis=transform_frame_basis(s)
         s%transform_drag%mode=s%transform_mode
@@ -380,7 +380,7 @@ contains
     subroutine cancel_transform_drag(s)
         type(studio_t),intent(inout) :: s
 
-        s%transform_drag=viewport_transform_t(linear=world_axes)
+        s%transform_drag=viewport_transform_t(linear=world_axes,frame_basis=world_axes)
         call s%surface%update()
     end subroutine cancel_transform_drag
 
