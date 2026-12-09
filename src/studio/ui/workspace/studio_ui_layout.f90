@@ -1378,7 +1378,10 @@ contains
                     case(read_review_note)
                         note=views(slot)%note
                         if(len_trim(note)==0)note='No note is attached to this view.'
-                        deleted=QMessageBox_information(choice,review_note_markup(note),parent=s%window)
+                        if(QMessageBox_information(choice,review_note_markup(note),parent=s%window)==0)then
+                            call settings%delete()
+                            return
+                        end if
                     case(annotate_review)
                         note=QInputDialog_getText('View note','Note for anyone reviewing this view (optional)', &
                             text=views(slot)%note,ok=accepted,parent=s%window)
@@ -2686,6 +2689,7 @@ contains
     end subroutine on_trace_links
 
     subroutine on_find_problems(data)
+        use studio_problem_navigation, only: focus_problem_interface
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
         integer,parameter :: capacity=24
