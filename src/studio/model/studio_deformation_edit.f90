@@ -1,20 +1,20 @@
 module studio_deformation_edit
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad, only: rk,nurbs_control_lattice,nurbs_volume
+    use forcad, only: rk,nurbs_control_lattice,nurbs_volume,nurbs_surface
     use studio_document, only: studio_document_t
     use studio_single_patch, only: single_patch_controls,read_single_patch_controls,copy_single_patch_geometry, &
         single_patch_revision,patch_inspection,read_patch_inspection
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls
     use studio_forcad, only: studio_native_patch,replace_native_controls,sample_patch_geometry, &
-        native_knot_axis,replace_native_knot_values
+        native_knot_axis,replace_native_knot_values,closest_point_on_patch
     use studio_multipatch_collection, only: commit_multipatch_patch_edits,validate_multipatch_patch_edits
     implicit none(type,external)
     private
     public :: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
 
     public :: edit_lattice_structure,change_lattice_handles,pin_geometry_control,deformation_boundary_mask
-    public :: set_deformation_boundary_pin,preview_validated_deformation
+    public :: set_deformation_boundary_pin,preview_validated_deformation,prepare_surface_grab
 
     type :: deformation_member
         integer :: first,last
@@ -392,6 +392,65 @@ contains
         end do
         call move_alloc(points,edit%mapped)
     end subroutine
+
+    subroutine prepare_surface_grab(document,edit,member,side,query,radius,point,influence,error,normalized,native_parameters)
+        type(studio_document_t),intent(in) :: document
+        type(deformation_edit),intent(in) :: edit
+        integer,intent(in) :: member,side
+        real(rk),intent(in) :: query(3),radius
+        real(rk),intent(out) :: point(3)
+        real(rk),allocatable,intent(out) :: influence(:)
+        character(:),allocatable,intent(out) :: error
+        real(rk),intent(in),optional :: normalized(3)
+        real(rk),intent(out),optional :: native_parameters(3)
+        real(rk),allocatable :: basis(:),weights(:),response(:),mapped(:,:)
+        class(*),allocatable :: native
+        type(patch_inspection) :: patch
+        real(rk) :: parameter(3),gain
+        integer :: first,last
+
+        point=0.0_rk
+        if(present(native_parameters))native_parameters=0.0_rk
+        error='Choose a current unpinned surface or volume face.'
+        if(edit%kind<2.or.edit%kind>3.or.member<1.or.member>size(edit%ids))return
+        if(side<1.or.side>merge(6,1,edit%kind==3))return
+        if(.not.all(ieee_is_finite([query,radius])).or.radius<=0.0_rk)return
+        if(edit%members(member)%revision/=single_patch_revision(edit%kind,edit%ids(member),document%patches))return
+        if(.not.allocated(edit%candidates(member)%geometry))return
+        first=edit%members(member)%first
+        last=edit%members(member)%last
+        if(.not.any(edit%movable(first:last).and..not.edit%pinned(first:last)))return
+        call read_patch_inspection(edit%kind,edit%ids(member),document%patches,patch,0,0,0,0)
+        if(.not.patch%valid)return
+        allocate(native,source=edit%candidates(member)%geometry)
+        ! Ordered Assistant edit lists may have changed lattice handles since the last paint.
+        ! Bind to their current native controls, without resampling the preview.
+        call edit%lattice%evaluate(mapped,error,edit%pinned)
+        if(len(error)>0)return
+        error='ForCAD could not bind the grab to the selected surface.'
+        if(.not.replace_native_controls(native,mapped(first:last,:),edit%members(member)%weights,.true.,.false.))return
+        if(.not.closest_point_on_patch(native,side,patch%bounds,normalized,query,point,parameter))return
+        select type(native)
+        type is(nurbs_surface)
+            call native%basis(parameter(:2),basis)
+        type is(nurbs_volume)
+            call native%basis(parameter,basis)
+        end select
+        if(.not.allocated(basis))return
+        if(size(basis)/=last-first+1.or..not.all(ieee_is_finite(basis)))return
+        call edit%lattice%grab_influence(point,radius,weights,error)
+        if(len(error)>0)return
+        allocate(response(size(basis)))
+        call edit%lattice%grab_response(weights,first,edit%pinned(first:last),response,error)
+        if(len(error)>0)return
+        gain=dot_product(basis,response)
+        error='That point cannot follow the drag with these pins. Try a wider grab or pick another point.'
+        if(.not.ieee_is_finite(gain).or.gain<=0.0_rk)return
+        if(gain<maxval(abs(weights))/8.0_rk)return
+        influence=weights/gain
+        if(present(native_parameters))native_parameters=parameter
+        error=''
+    end subroutine prepare_surface_grab
 
     subroutine preview_validated_deformation(document,edit,error)
         type(studio_document_t),intent(in) :: document

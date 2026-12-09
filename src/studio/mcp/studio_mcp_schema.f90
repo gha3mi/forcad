@@ -470,8 +470,9 @@ module studio_mcp_schema
         '"then":{"required":["patch_id","side"],"propertyNames":{"enum":["op","patch_id","side"]},'// &
         '"description":"Pin or release a whole clamped boundary in the current draft. U min/max, V min/max, W min/max."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["grab"]}}},"then":'// &
-        '{"required":["anchor","radius","offset"],"propertyNames":{"enum":["op","anchor","radius","offset"]},'// &
-        '"description":"Grab a world-space surface anchor with a positive radius and offset, in model units."}},'// &
+        '{"required":["patch_id","side","anchor","radius","offset"],'// &
+        '"propertyNames":{"enum":["op","patch_id","side","anchor","radius","offset"]},'// &
+        '"description":"Bind a world anchor to a patch face (side 1 for a surface). Radius and offset use model units."}},'// &
         '{"if":{"not":{"required":["op"]}},"then":{"required":["handle"],"anyOf":'// &
         '[{"required":["position"]},{"required":["offset"]},{"required":["weight"]}],'// &
         '"not":{"required":["offset","position"]},"propertyNames":{"enum":["handle","position","offset","weight","row"]},'// &

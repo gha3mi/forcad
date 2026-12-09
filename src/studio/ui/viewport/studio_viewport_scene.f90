@@ -1402,12 +1402,13 @@ contains
     end subroutine nearest_patch_edge
 
     ! Reuse the already sampled preview and existing face picker. No new spline evaluation in picking.
-    subroutine pick_deformation_surface(s,camera,click,anchor,member,side)
+    subroutine pick_deformation_surface(s,camera,click,anchor,member,side,normalized)
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: click(2)
         real(dp),intent(out) :: anchor(3)
         integer,intent(out) :: member,side
+        real(dp),intent(out),optional :: normalized(3)
         type(projected_patch) :: object
         real(dp) :: distance,depth,best,parameters(3),xy(2),ahead
         integer :: i,j,f
@@ -1416,6 +1417,7 @@ contains
         member=0
         side=0
         anchor=0.0_dp
+        if(present(normalized))normalized=0.0_dp
         if(.not.allocated(s%deformation%draft).or.camera%scale<=0.0_dp)return
         if(.not.workspace_view_hit(s,click(1),click(2)))return
         best=-huge(best)
@@ -1440,6 +1442,7 @@ contains
                 best=depth
                 member=i
                 side=f
+                if(present(normalized))normalized=parameters
             end do
         end associate
         if(member==0)return

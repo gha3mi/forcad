@@ -288,6 +288,7 @@ module forcad_nurbs_volume
         procedure :: evaluate => evaluate_lattice
         procedure :: grab_influence => lattice_grab_influence
         procedure :: move_grab => move_lattice_grab
+        procedure :: grab_response => lattice_grab_response
     end type
 
     !> Evaluate polynomial or rational volume points from explicit spline data.
@@ -3502,6 +3503,58 @@ contains
         influence=influence/gain
         error=''
     end subroutine lattice_grab_influence
+
+    !> Evaluate the scalar response of a member's original bound controls to a unit
+    !! handle move. A rational basis evaluated on a scalar signal gives the response
+    !! directly, without subtracting nearly equal displaced world coordinates.
+    pure subroutine lattice_grab_response(this,influence,first,pinned,response,error)
+        class(nurbs_control_lattice),intent(in) :: this
+        real(rk),intent(in) :: influence(:)
+        integer,intent(in) :: first
+        logical,intent(in) :: pinned(:)
+        real(rk),intent(out) :: response(:)
+        character(:),allocatable,intent(out) :: error
+        type(nurbs_volume) :: volume
+        type(debug) :: status
+        real(rk),allocatable :: signal(:,:),parameters(:,:),axis(:),values(:,:)
+        integer,allocatable :: rows(:)
+        real(rk) :: a,b
+        integer :: i,d,last
+
+        response=0.0_rk
+        error='The selected controls no longer belong to the fitted lattice.'
+        if(.not.allocated(this%source).or..not.allocated(this%indices))return
+        if(first<1.or.first>size(this%source,1))return
+        if(size(response)/=size(pinned).or.size(response)>size(this%source,1)-first+1)return
+        if(size(influence)/=product(this%volume%get_nc()).or..not.all(ieee_is_finite(influence)))return
+        last=first+size(response)-1
+        rows=pack([(i,i=1,size(this%indices))],this%indices>=first.and.this%indices<=last)
+        if(size(rows)==0)then
+            error=''
+            return
+        end if
+        parameters=this%parameters(rows,:)
+        volume=this%volume
+        do d=1,3
+            a=volume%get_knot(d,volume%get_degree(d)+1)
+            b=volume%get_knot(d,volume%get_nc(d)+1)
+            if(a==0.0_rk.and.b==1.0_rk)cycle
+            call map_parameter_values(parameters(:,d),0.0_rk,1.0_rk,a,b,axis,status)
+            if(.not.status%ok)return
+            parameters(:,d)=axis
+        end do
+        allocate(signal(size(influence),3),source=0.0_rk)
+        signal(:,1)=influence
+        call volume%modify_Xc(signal)
+        if(.not.volume%err%ok)return
+        values=volume%cmp_Xg(parameters)
+        if(any(shape(values)/=[size(rows),3]).or..not.all(ieee_is_finite(values)))return
+        do i=1,size(rows)
+            d=this%indices(rows(i))-first+1
+            if(.not.pinned(d))response(d)=values(i,1)
+        end do
+        error=''
+    end subroutine lattice_grab_response
 
     !> Apply total gesture displacement from a fixed baseline; mouse event frequency
     !! must not change the result.

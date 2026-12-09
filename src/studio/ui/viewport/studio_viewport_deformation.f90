@@ -5,7 +5,7 @@ module studio_viewport_deformation
         QPainter,QColor,QPen
     use forcad, only: rk
     use studio_deformation_edit, only: deformation_edit,preview_deformation_edit,edit_lattice_structure, &
-        change_lattice_handles,pin_geometry_control,set_deformation_boundary_pin,preview_validated_deformation
+        change_lattice_handles,pin_geometry_control,set_deformation_boundary_pin,preview_validated_deformation,prepare_surface_grab
     use studio_selection, only: selection_patch,pick_face
     use studio_state, only: studio_t
     use studio_theme, only: build_opaque_panel,studio_viewport_controls_fill,studio_style_primary
@@ -737,7 +737,7 @@ contains
         type(studio_t),intent(inout) :: s
         type(QMouseEvent),intent(in) :: event
         type(viewport_camera) :: camera
-        real(rk) :: q(3),dist,best,depth
+        real(rk) :: q(3),dist,best,depth,query(3),normalized(3)
         integer :: i,hit,n,member,side,mode
         logical :: pin,state
         character(:),allocatable :: error
@@ -753,7 +753,7 @@ contains
             mode=e%grab_mode%currentIndex()
             if(.not.pin.and.mode>0)then
                 if(.not.any(e%draft%movable.and..not.e%draft%pinned))return
-                call pick_deformation_surface(s,camera,e%last,e%grab_anchor,member,side)
+                call pick_deformation_surface(s,camera,e%last,query,member,side,normalized)
                 if(member==0)return
                 if(allocated(e%draft%boundary_pins))then
                     if(e%draft%boundary_pins(side,member))then
@@ -762,7 +762,8 @@ contains
                     end if
                 end if
                 e%grab_radius=merge(0.7_rk,1.3_rk,mode==1)*maxval(maxval(e%handles,dim=1)-minval(e%handles,dim=1))
-                call e%draft%lattice%grab_influence(e%grab_anchor,e%grab_radius,e%grab_weights,error)
+                call prepare_surface_grab(s%document,e%draft,member,side,query,e%grab_radius, &
+                    e%grab_anchor,e%grab_weights,error,normalized)
                 if(len(error)>0)then
                     call s%status%showMessage(error,5000,warning=.true.)
                     return

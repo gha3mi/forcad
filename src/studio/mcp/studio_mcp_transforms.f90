@@ -7,7 +7,7 @@ module studio_mcp_transforms
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_geometry_targets
     use studio_document, only: document_patch_in_assembly,studio_document_t
-    use studio_deformation_edit, only: set_deformation_boundary_pin,preview_validated_deformation
+    use studio_deformation_edit, only: set_deformation_boundary_pin,preview_validated_deformation,prepare_surface_grab
     use studio_single_patch, only: scene_transform_step, scene_rotate, scene_translate, &
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
@@ -234,20 +234,22 @@ contains
         type(QJsonObject),intent(in) :: item
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: op
-        real(dp) :: delta(3),weight,value,tol,upper,anchor(3),radius
+        real(dp) :: delta(3),weight,value,tol,upper,anchor(3),radius,point(3)
         real(dp),allocatable :: handles(:,:),weights(:)
         integer :: id,axis,member,control,patch_id,side
 
         if(item%contains('op'))then
             op=item%stringValue('op')
             if(op=='grab')then
-                error='Supply a surface anchor, positive radius and world offset using model units.'
-                if(.not.only_fields(item,'|op|anchor|radius|offset|'))return
+                error='Supply a patch, face, surface anchor, positive radius and world offset using model units.'
+                if(.not.only_fields(item,'|op|patch_id|side|anchor|radius|offset|'))return
+                member=findloc(edit%ids,bounded_integer(item,'patch_id',1,huge(1)),dim=1)
+                side=bounded_integer(item,'side',1,merge(6,1,edit%kind==3))
+                if(min(member,side)<1)return
                 if(.not.vector_arg(item,'anchor',anchor))return
                 if(.not.vector_arg(item,'offset',delta))return
                 if(.not.number_arg(item,'radius',radius))return
-                if(edit%kind<2.or..not.any(edit%movable.and..not.edit%pinned))return
-                call edit%lattice%grab_influence(anchor,radius,weights,error)
+                call prepare_surface_grab(document,edit,member,side,anchor,radius,point,weights,error)
                 if(len(error)>0)return
                 handles=edit%lattice%volume%get_Xc()
                 call edit%lattice%move_grab(handles,weights,delta,error)

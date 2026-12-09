@@ -96,6 +96,7 @@ program assembly_edits
     call check_preview_arguments()
     call check_deformation_edit()
     call check_boundary_pins()
+    call check_exact_surface_grab()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
     call save_group(first,'First')
@@ -1547,7 +1548,7 @@ contains
             '{"edits":[{"handle":2,"row":"v","position":[1,1,1],"weight":2},{"op":"pin","patch_id":1,"control":1}]}', &
             '{"mode":"apply"}','{"mode":"cancel"}','{"control_offset":0,"edits":[{"op":"reduce","axis":"w"}]}', &
             '{"edits":[{"op":"pin_boundary","patch_id":1,"side":6},{"op":"unpin_boundary","patch_id":1,"side":6}]}', &
-            '{"edits":[{"op":"grab","anchor":[1,0,0],"radius":1,"offset":[0,0.2,0]}]}', &
+            '{"edits":[{"op":"grab","patch_id":1,"side":2,"anchor":[1,0,0],"radius":1,"offset":[0,0.2,0]}]}', &
             '{"edits":[{"op":"insert","axis":"x","value":0.3}]}']
         catalog=studio_mcp_catalog()
         do i=1,size(requests)
@@ -1678,6 +1679,51 @@ contains
         call set_deformation_boundary_pin(document,edit,left,7,.true.,error)
         if(len(error)==0.or.any(edit%pinned.neqv.(rim.or.manual)))error stop 'Invalid face altered pin state'
     end subroutine check_boundary_pins
+
+    subroutine check_exact_surface_grab()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_volume
+        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,prepare_surface_grab, &
+            set_deformation_boundary_pin,preview_validated_deformation
+        use studio_edit_history, only: document_undo_stamp
+        type(deformation_edit) :: edit
+        real(rk),parameter :: query(3)=[0.35_rk,0.55_rk,1.0_rk],delta(3)=[0.04_rk,0.03_rk,0.05_rk]
+        real(rk) :: exact(3),parameter(3),achieved(3),unused(3)
+        real(rk),allocatable :: baseline(:,:),influence(:)
+        integer(int64) :: stamp
+        integer :: i
+
+        stamp=document_undo_stamp(document)
+        call begin_deformation_edit(document,kind,[left,right],first,edit,error)
+        call check_error()
+        call edit%lattice%volume%modify_Wc(1.7_rk,14)
+        call set_deformation_boundary_pin(document,edit,left,5,.true.,error)
+        call check_error()
+        call set_deformation_boundary_pin(document,edit,right,5,.true.,error)
+        call check_error()
+        call prepare_surface_grab(document,edit,1,6,query,1.4_rk,exact,influence,error,query,parameter)
+        call check_error()
+        baseline=edit%lattice%volume%get_Xc()
+        call edit%lattice%move_grab(baseline,influence,delta,error)
+        call check_error()
+        call preview_validated_deformation(document,edit,error)
+        call check_error()
+        select type(volume=>edit%candidates(1)%geometry)
+        type is(nurbs_volume)
+            achieved=volume%cmp_Xg(parameter)
+        class default
+            error stop 'Exact grab did not retain the native volume'
+        end select
+        if(maxval(abs(achieved-exact-delta))>1024.0_rk*epsilon(1.0_rk))error stop 'Exact surface grab did not follow'
+        do i=1,size(edit%pinned)
+            if(.not.edit%pinned(i))cycle
+            if(any(edit%mapped(i,:)/=edit%original(i,:)))error stop 'Calibrated grab moved a pinned control'
+        end do
+        call prepare_surface_grab(document,edit,1,5,query*[1.0_rk,1.0_rk,0.0_rk],1.4_rk,unused,influence,error, &
+            query*[1.0_rk,1.0_rk,0.0_rk])
+        if(len(error)==0.or.allocated(influence))error stop 'Grab was allowed on a pinned face'
+        if(stamp/=document_undo_stamp(document))error stop 'Exact grab should not publish its preview'
+    end subroutine check_exact_surface_grab
 
     subroutine check_lattice_pages(edit)
         use qt, only: QJsonObject,QJsonArray
