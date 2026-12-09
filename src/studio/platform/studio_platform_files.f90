@@ -17,6 +17,7 @@ module studio_platform_files
     public :: close_file,inspect_path,inspect_file,inspect_entry,is_regular_file,same_file
     public :: read_file,write_file,rename_child,remove_child,replace_file,resolved_file_path
     public :: temporary_private_directory,make_private_child,create_private_child,copy_open_file,publish_file,last_path_separator
+    public :: reserve_private_file
 
     interface
         integer(c_int) function studio_platform() bind(C,name='studio_assistant_platform')
@@ -372,6 +373,30 @@ contains
             if(inspect_entry(parent,prefix//suffix,existing)/=0)return
         end do
     end function make_private_child
+
+    function reserve_private_file(parent,prefix,extension) result(path)
+        character(*),intent(in) :: parent,prefix,extension
+        character(:),allocatable :: path,leaf
+        character(kind=c_char,len=16) :: suffix
+        integer(c_int) :: directory,file,closed
+        integer :: i
+
+        path=''
+        if(len(parent)==0)return
+        directory=open_directory(current_directory,parent)
+        if(directory<0)return
+        do i=1,8
+            if(fill_suffix(suffix,len(suffix,kind=c_size_t))/=0)exit
+            leaf=prefix//suffix//extension
+            file=create_private_file(directory,leaf)
+            if(file<0)cycle
+            closed=close_file(file)
+            if(closed==0)path=parent//'/'//leaf
+            if(closed/=0)closed=remove_child(directory,leaf,0_c_int)
+            exit
+        end do
+        closed=close_file(directory)
+    end function reserve_private_file
 
     function temporary_private_directory(parent,prefix) result(path)
         character(*),intent(in) :: parent,prefix

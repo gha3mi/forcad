@@ -49,7 +49,8 @@ module studio_ui
     use studio_preferences, only: clear_preferences
     use studio_workspace_preferences, only: save_preferences
     use studio_units, only: unitless, unit_mm, unit_symbol, length_caption, model_length, display_length
-    use studio_project_file, only: reset_studio_project,reset_project_document,open_project_document,save_project_document
+    use studio_project_file, only: reset_studio_project,reset_project_document,open_project_document,save_project_document, &
+        checkpoint_project_document,discard_project_checkpoint,open_recovery_document
     use studio_document, only: studio_document_t, document_has_changes,document_display_name,mark_document_saved,document_has_patch, &
         document_patch_in_assembly,record_document_properties,clear_document_history
     use studio_document_deletion, only: can_delete_document_patch, delete_document_patch, delete_document_assembly, &
@@ -88,7 +89,7 @@ module studio_ui
         snap_closest_command, generate_mesh_command, open_mesh_dialog_command, mesh_patch_counts_command, mesh_target_size_command, &
         mesh_edges_command, export_mesh_command, &
         mesh_pick_command, mesh_only_command, physical_knots_command, mesh_shaded_command, &
-        home_command, new_project_command, open_project_command, &
+        home_command, new_project_command, open_project_command,recovery_command, &
         save_project_command, save_as_command, units_command, edit_controls_command, &
         import_project_command, copy_geometry_command, paste_geometry_command, close_project_tab_command, &
         undo_patch_command, redo_patch_command, insert_knot_command, remove_knot_command, elevate_degree_command, &
@@ -354,12 +355,23 @@ module studio_ui
             character(:),allocatable,intent(out) :: error
         end subroutine open_studio_sample
 
-        module subroutine open_project_tab(s,path,error,remembered_path,project_directory,sample_title)
+        module subroutine start_recovery_timer(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+        end subroutine start_recovery_timer
+
+        module subroutine discard_all_checkpoints(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine discard_all_checkpoints
+
+        module subroutine open_project_tab(s,path,error,remembered_path,project_directory,sample_title,recovery)
             implicit none(type, external)
             type(studio_t),intent(inout),target :: s
             character(*),intent(in) :: path
             character(:),allocatable,intent(out) :: error
             character(*),intent(in),optional :: remembered_path,project_directory,sample_title
+            logical,optional,intent(in) :: recovery
         end subroutine open_project_tab
 
         module subroutine activate_project_tab(s,index,keep_assistant)
@@ -454,6 +466,11 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
             logical, intent(in) :: save_as
         end function write_project
+
+        module subroutine choose_recovery_project(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+        end subroutine choose_recovery_project
 
         module subroutine choose_project(s)
             implicit none(type, external)

@@ -229,7 +229,9 @@ module studio_state
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
         logical :: world_grid=.true., interactive_quality=.true.
-        type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer,knot_cache_timer
+        type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer,knot_cache_timer,recovery_timer
+        integer :: recovery_tab=0
+        logical :: recovery_warning=.false.
         integer(int64),allocatable :: knot_cache_plan(:,:)
         integer :: knot_cache_next=1
         ! Parameter Space, its knot editor and the basis plot share this direction.

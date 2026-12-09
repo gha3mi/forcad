@@ -299,6 +299,7 @@ contains
         call root_layout%addWidget(s%pages,1)
         call s%window%setCentralWidget(root)
         call s%status%build(s%window,root)
+        call start_recovery_timer(s)
         call install_window_frame(s%frame,s%window,brand,s%project_tabs%bar,s%widgets%maximize_button)
         call s%status%context%clicked%connect(on_status_selection,s%callback)
         call s%status%unit_button%clicked%connect(on_status_units,s%callback)

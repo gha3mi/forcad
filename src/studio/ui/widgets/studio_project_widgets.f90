@@ -8,7 +8,7 @@ module studio_project_widgets
     use studio_icons, only: line_icon
     use studio_storage_paths, only: studio_sample_path
     use studio_command_presentation, only: command_visual
-    use studio_commands, only: new_project_command, open_project_command, resume_project_command, &
+    use studio_commands, only: new_project_command, open_project_command, resume_project_command,recovery_command, &
         studio_samples
     use studio_presentation_text, only: integer_text, studio_product_name
     use studio_units, only: unitless, unit_labels
@@ -60,6 +60,8 @@ contains
         button=home_action(header,s,connect_button,'New project',new_project_command,81,'Start with an empty viewport')
         call button%setProperty('primary',.true.)
         button=home_action(header,s,connect_button,'Open project…',open_project_command,82,'Open a ForCAD Studio project file')
+        button=home_action(header,s,connect_button,'Recover unsaved work…',recovery_command,82, &
+            'Open a recovery copy without replacing the original project')
         s%widgets%resume_button=home_action(header,s,connect_button,'Resume project',resume_project_command,86, &
             'Return to the current workspace')
         call body%addLayout(header)

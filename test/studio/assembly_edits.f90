@@ -57,6 +57,7 @@ program assembly_edits
     call check_error()
     if (document_has_changes(document)) error stop 'Clean project after save'
     call check_geometry_patterns()
+    call check_private_recovery()
     if(document_has_changes(document))error stop 'Undo pattern must preserve saved visibility before the first display refresh'
     call check_assistant_assembly_inspection()
     call check_assistant_mesh_preview()
@@ -865,6 +866,76 @@ contains
             error stop 'Missing linked block after rotating its source'
         end select
     end subroutine check_linked_extrusion_fixed_direction
+
+    subroutine check_private_recovery()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use studio_assistant_system, only: set_process_environment
+        use studio_document, only: mark_document_saved,move_studio_document
+        use studio_project_file, only: checkpoint_project_document,open_recovery_document,discard_project_checkpoint
+        type(studio_document_t) :: project,original,recovered,second,parked
+        character(:),allocatable :: config,saved_file,recovery_file,second_file
+        integer :: kind,id,other,length,status
+        logical :: written,exists
+
+        call get_environment_variable('FORCAD_STUDIO_CONFIG_DIR',length=length,status=status)
+        allocate(character(max(0,length))::config)
+        if(status==0.and.length>0)call get_environment_variable('FORCAD_STUDIO_CONFIG_DIR',value=config)
+        status=set_process_environment('FORCAD_STUDIO_CONFIG_DIR',folder%path()//'/recovery-config')
+        if(status/=0)error stop 'Could not isolate the recovery fixture'
+        saved_file=folder%path()//'/untouched-original.fcad'
+        call reset_project_document(project,.false.)
+        call construct_studio_primitive(box_shape,'Original block',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,id,error,catalog=project%patches)
+        call check_error()
+        call save_project_document(project,saved_file,error,remember_path=.true.)
+        call check_error()
+        call rename_single_patch(kind,id,'Unsaved block',error,project%patches)
+        call check_error()
+        call checkpoint_project_document(project,written,error)
+        call check_error()
+        if(.not.written.or..not.document_has_changes(project))error stop 'Checkpoint did not preserve the unsaved state'
+        recovery_file=project%recovery_path
+        if(project%project_path/=saved_file.or.recovery_file==saved_file)error stop 'Checkpoint replaced the original target'
+        call open_project_document(original,saved_file,error)
+        call check_error()
+        if(single_patch_name(kind,id,original%patches)/='Original block')error stop 'Checkpoint wrote into the saved project'
+
+        call move_studio_document(project,parked)
+        call move_studio_document(parked,project)
+        project%document_revision=project%document_revision+1_int64
+        call checkpoint_project_document(project,written,error)
+        call check_error()
+        if(written.or.project%recovery_path/=recovery_file)error stop 'Tab movement made another checkpoint'
+        call open_recovery_document(recovered,recovery_file,error)
+        call check_error()
+        if(.not.document_has_changes(recovered).or.allocated(recovered%project_path))error stop 'Recovery did not require Save As'
+        if(single_patch_name(kind,id,recovered%patches)/='Unsaved block')error stop 'Recovery did not include the latest edits'
+
+        call reset_project_document(second,.false.)
+        call mark_document_saved(second)
+        call construct_studio_primitive(box_shape,'Another untitled block',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,other,error,catalog=second%patches)
+        call check_error()
+        if(other<1)error stop 'Could not create second recovery fixture'
+        call checkpoint_project_document(second,written,error)
+        call check_error()
+        if(.not.written)error stop 'Second project was not checkpointed'
+        second_file=second%recovery_path
+        if(second_file==recovery_file)error stop 'Two project tabs shared one checkpoint file'
+        call discard_project_checkpoint(second)
+        inquire(file=second_file,exist=exists)
+        if(exists)error stop 'Explicit discard did not clean up the checkpoint'
+
+        call save_project_document(project,saved_file,error,remember_path=.true.)
+        call check_error()
+        inquire(file=recovery_file,exist=exists)
+        if(exists.or.document_has_changes(project))error stop 'A clean save left a stale checkpoint'
+        call save_project_document(recovered,folder%path()//'/recovered-copy.fcad',error,remember_path=.true.)
+        call check_error()
+        if(document_has_changes(recovered))error stop 'Save As did not clear the recovered-copy marker'
+        status=set_process_environment('FORCAD_STUDIO_CONFIG_DIR',config)
+        if(status/=0)error stop 'Could not restore the test configuration'
+    end subroutine check_private_recovery
 
     subroutine check_live_connected_extension()
         use, intrinsic :: iso_fortran_env, only: int64

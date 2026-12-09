@@ -19,6 +19,7 @@ submodule(studio_ui) studio_ui_project
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
     use studio_icons, only: icon_measure
     use studio_units, only: unit_labels
+    use studio_storage_paths, only: studio_application_directory
     use studio_commands, only: model_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
     use studio_command_presentation, only: command_visual
     use studio_selection, only: selection_set_t, change_selection_batch
@@ -250,6 +251,7 @@ contains
         end if
         if(.not.document%document_started)return
         path='Untitled.fcad'
+        if(allocated(document%recovered_title))path='Recovered project.fcad'
         if(allocated(document%sample_title))path=document%sample_title//'.fcad'
         if(allocated(document%project_path))path=document%project_path
         if(save_as.or..not.allocated(document%project_path))then
@@ -313,6 +315,20 @@ contains
         end do
     end procedure choose_project
 
+    module procedure choose_recovery_project
+        character(:),allocatable :: root,path,error
+
+        root=studio_application_directory('recovery')
+        if(len(root)==0)then
+            call s%status%showMessage('Recovery storage is unavailable.',5000,warning=.true.)
+            return
+        end if
+        path=QFileDialog_getOpenFileName('Open recovered copy',root,'Recovery copies (Recovery-*.fcad)',parent=s%window)
+        if(len(path)==0)return
+        call open_project_tab(s,path,error,recovery=.true.)
+        if(len(error)>0)call s%status%showMessage(error,6500,warning=.true.)
+    end procedure choose_recovery_project
+
     module procedure open_project_path
         character(:),allocatable :: error
 
@@ -349,6 +365,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(confirm_all_project_tabs(s))then
+            call discard_all_checkpoints(s)
             call finish_display_refinement(s)
             if(s%remember_workspace.and..not.s%home_active)call save_preferences(s)
         else

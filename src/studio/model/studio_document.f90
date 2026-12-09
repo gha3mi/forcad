@@ -109,13 +109,16 @@ module studio_document
         integer(int64) :: mesh_generation=0
         type(studio_redo_entry_t), allocatable, private :: redo
         character(:), allocatable :: project_path,project_directory,sample_title
-        type(saved_project_state), allocatable, private :: saved_project
+        type(saved_project_state), allocatable, private :: saved_project,recovery_baseline
+        character(:),allocatable :: recovery_path,recovered_title
+        integer(int64) :: recovery_observed_stamp=-1_int64
         integer(int64) :: document_revision=0
         integer :: model_unit=unitless,display_unit=unitless
         logical :: document_started=.false.,show_templates=.true.
     end type studio_document_t
 
     public :: reset_document_session, mark_document_saved, document_has_changes, document_display_name, move_studio_document
+    public :: document_needs_checkpoint,mark_document_checkpoint,clear_document_checkpoint
     public :: set_document_project_directory
 
     public :: document_has_patch, document_patch_in_assembly, document_mesh_count, document_mesh_source_group
@@ -172,6 +175,8 @@ contains
         if(allocated(document%meshes))deallocate(document%meshes)
         if(allocated(document%sample_title))deallocate(document%sample_title)
         if(allocated(document%saved_project))deallocate(document%saved_project)
+        call clear_document_checkpoint(document)
+        if(allocated(document%recovered_title))deallocate(document%recovered_title)
     end subroutine reset_document_session
 
     subroutine move_studio_document(source,destination)
@@ -195,6 +200,11 @@ contains
         call move_alloc(source%project_path,destination%project_path)
         call move_alloc(source%project_directory,destination%project_directory)
         call move_alloc(source%saved_project,destination%saved_project)
+        call move_alloc(source%recovery_baseline,destination%recovery_baseline)
+        call move_alloc(source%recovery_path,destination%recovery_path)
+        call move_alloc(source%recovered_title,destination%recovered_title)
+        destination%recovery_observed_stamp=source%recovery_observed_stamp
+        source%recovery_observed_stamp=-1_int64
         destination%document_revision=source%document_revision
         destination%model_unit=source%model_unit
         destination%display_unit=source%display_unit
@@ -406,63 +416,99 @@ contains
     end subroutine swap_properties
 
     subroutine mark_document_saved(document)
-        type(studio_document_t), intent(inout) :: document
-        integer, allocatable :: targets(:,:)
-        integer :: i,meshes
+        type(studio_document_t),intent(inout) :: document
+        type(saved_project_state),allocatable :: captured
 
-        if(allocated(document%saved_project))deallocate(document%saved_project)
-        allocate(document%saved_project)
-        targets=project_geometry_targets(document%show_templates,document%patches)
-        meshes=document_mesh_count(document)
-        associate(saved=>document%saved_project)
-            saved%units=[document%model_unit,document%display_unit]
-            saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
-            saved%deletion_stamp=document_deletion_undo_stamp(document)
-            allocate(saved%patches(size(targets,2)),saved%mesh_revisions(meshes),saved%mesh_visibility(meshes))
-            do i=1,size(targets,2)
-                call read_patch_save_state(document,targets(1,i),targets(2,i),saved%patches(i))
-            end do
-            do i=1,meshes
-                saved%mesh_revisions(i)=document%meshes(i)%content_revision
-                saved%mesh_visibility(i)=document%meshes(i)%visible
-            end do
-        end associate
+        allocate(captured)
+        call capture_project_state(document,captured)
+        call move_alloc(captured,document%saved_project)
+        if(allocated(document%recovered_title))deallocate(document%recovered_title)
     end subroutine mark_document_saved
 
+    subroutine mark_document_checkpoint(document)
+        type(studio_document_t),intent(inout) :: document
+        type(saved_project_state),allocatable :: captured
+
+        allocate(captured)
+        call capture_project_state(document,captured)
+        call move_alloc(captured,document%recovery_baseline)
+    end subroutine mark_document_checkpoint
+
+    subroutine clear_document_checkpoint(document)
+        type(studio_document_t),intent(inout) :: document
+
+        if(allocated(document%recovery_baseline))deallocate(document%recovery_baseline)
+        if(allocated(document%recovery_path))deallocate(document%recovery_path)
+        document%recovery_observed_stamp=-1_int64
+    end subroutine clear_document_checkpoint
+
     logical function document_has_changes(document) result(changed)
-        type(studio_document_t), intent(in) :: document
-        type(saved_patch_state) :: current
-        integer, allocatable :: targets(:,:)
+        type(studio_document_t),intent(in) :: document
+
+        changed=allocated(document%recovered_title)
+        if(changed.or..not.allocated(document%saved_project))return
+        changed=.not.project_state_matches(document,document%saved_project)
+    end function document_has_changes
+
+    logical function document_needs_checkpoint(document) result(needed)
+        type(studio_document_t),intent(in) :: document
+
+        needed=document_has_changes(document)
+        if(.not.needed.or..not.allocated(document%recovery_baseline))return
+        needed=.not.project_state_matches(document,document%recovery_baseline)
+    end function document_needs_checkpoint
+
+    subroutine capture_project_state(document,saved)
+        type(studio_document_t),intent(in) :: document
+        type(saved_project_state),intent(out) :: saved
+        integer,allocatable :: targets(:,:)
         integer :: i,meshes
 
-        changed=.false.
-        if(.not.allocated(document%saved_project))return
-        changed=.true.
-        associate(saved=>document%saved_project)
-            if(any(saved%units/=[document%model_unit,document%display_unit]))return
-            if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return
-            if(saved%deletion_stamp/=document_deletion_undo_stamp(document))return
-            meshes=document_mesh_count(document)
-            if(meshes/=size(saved%mesh_revisions))return
-            do i=1,meshes
-                if(saved%mesh_revisions(i)/=document%meshes(i)%content_revision)return
-                if(saved%mesh_visibility(i).neqv.document%meshes(i)%visible)return
-            end do
+        targets=project_geometry_targets(document%show_templates,document%patches)
+        meshes=document_mesh_count(document)
+        saved%units=[document%model_unit,document%display_unit]
+        saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
+        saved%deletion_stamp=document_deletion_undo_stamp(document)
+        allocate(saved%patches(size(targets,2)),saved%mesh_revisions(meshes),saved%mesh_visibility(meshes))
+        do i=1,size(targets,2)
+            call read_patch_save_state(document,targets(1,i),targets(2,i),saved%patches(i))
+        end do
+        do i=1,meshes
+            saved%mesh_revisions(i)=document%meshes(i)%content_revision
+            saved%mesh_visibility(i)=document%meshes(i)%visible
+        end do
+    end subroutine capture_project_state
 
-            targets=project_geometry_targets(document%show_templates,document%patches)
-            if(size(targets,2)/=size(saved%patches))return
-            do i=1,size(targets,2)
-                call read_patch_save_state(document,targets(1,i),targets(2,i),current)
-                associate(previous=>saved%patches(i))
-                    if(current%kind/=previous%kind.or.current%id/=previous%id.or.current%revision/=previous%revision)return
-                    if(current%visible.neqv.previous%visible)return
-                    if(current%opacity/=previous%opacity.or.any(current%rgb/=previous%rgb))return
-                    if(len(current%name)/=len(previous%name).or.current%name/=previous%name)return
-                end associate
-            end do
-        end associate
-        changed=.false.
-    end function document_has_changes
+    logical function project_state_matches(document,saved) result(matches)
+        type(studio_document_t),intent(in) :: document
+        type(saved_project_state),intent(in) :: saved
+        type(saved_patch_state) :: current
+        integer,allocatable :: targets(:,:)
+        integer :: i,meshes
+
+        matches=.false.
+        if(any(saved%units/=[document%model_unit,document%display_unit]))return
+        if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return
+        if(saved%deletion_stamp/=document_deletion_undo_stamp(document))return
+        meshes=document_mesh_count(document)
+        if(meshes/=size(saved%mesh_revisions))return
+        do i=1,meshes
+            if(saved%mesh_revisions(i)/=document%meshes(i)%content_revision)return
+            if(saved%mesh_visibility(i).neqv.document%meshes(i)%visible)return
+        end do
+        targets=project_geometry_targets(document%show_templates,document%patches)
+        if(size(targets,2)/=size(saved%patches))return
+        do i=1,size(targets,2)
+            call read_patch_save_state(document,targets(1,i),targets(2,i),current)
+            associate(previous=>saved%patches(i))
+                if(current%kind/=previous%kind.or.current%id/=previous%id.or.current%revision/=previous%revision)return
+                if(current%visible.neqv.previous%visible)return
+                if(current%opacity/=previous%opacity.or.any(current%rgb/=previous%rgb))return
+                if(len(current%name)/=len(previous%name).or.current%name/=previous%name)return
+            end associate
+        end do
+        matches=.true.
+    end function project_state_matches
 
     subroutine read_patch_save_state(document,kind,id,state)
         type(studio_document_t), intent(in) :: document
@@ -484,6 +530,8 @@ contains
         name='Untitled project'
         if(allocated(document%project_path))then
             name=document%project_path(last_path_separator(document%project_path)+1:)
+        else if(allocated(document%recovered_title))then
+            name=document%recovered_title
         else if(allocated(document%sample_title))then
             name=document%sample_title
         end if

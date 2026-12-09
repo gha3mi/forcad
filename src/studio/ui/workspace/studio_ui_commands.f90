@@ -190,6 +190,9 @@ contains
         case(open_project_command)
             call choose_project(s)
             return
+        case(recovery_command)
+            call choose_recovery_project(s)
+            return
         case(close_project_tab_command)
             call close_active_project_tab(s)
             return

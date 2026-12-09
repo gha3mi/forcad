@@ -11,7 +11,8 @@ module studio_project_file
     use studio_multipatch_stream, only: write_group,read_group
     use studio_multipatch_collection, only: multipatch_collection,count_multipatches,restore_multipatch_definitions,clear_multipatch_history
     use studio_units, only: valid_unit_id,unitless
-    use studio_document, only: studio_document_t,reset_document_session,mark_document_saved,set_document_project_directory
+    use studio_document, only: studio_document_t,reset_document_session,mark_document_saved,set_document_project_directory, &
+        document_needs_checkpoint,mark_document_checkpoint,clear_document_checkpoint,document_display_name
     use studio_mesh, only: studio_mesh_t
     use studio_project_mesh, only: write_project_meshes,read_project_meshes,rebind_project_meshes
     use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units
@@ -19,11 +20,14 @@ module studio_project_file
     use studio_project_links, only: count_project_links,write_project_links,read_project_links
     use qt, only: QDir_removeRecursively
     use studio_platform_files, only: temporary_private_directory,replace_file,last_path_separator, &
-        create_private_file,current_directory,close_file
+        create_private_file,current_directory,close_file,reserve_private_file,remove_child,inspect_path,is_regular_file, &
+        file_metadata,resolved_file_path
+    use studio_storage_paths, only: studio_application_directory
     implicit none(type, external)
     private
     public :: save_studio_project,open_studio_project,reset_studio_project
     public :: save_project_document,open_project_document,reset_project_document
+    public :: checkpoint_project_document,discard_project_checkpoint,open_recovery_document
     public :: write_patch,read_patch
 
     character(*), parameter :: signature='ForCAD Studio project'
@@ -34,6 +38,7 @@ contains
         type(studio_document_t), intent(inout) :: document
         logical, intent(in) :: include_templates
 
+        call discard_project_checkpoint(document)
         call reset_studio_project(document%scene,document%multipatches,catalog=document%patches)
         if(allocated(document%project_path))deallocate(document%project_path)
         call set_document_project_directory(document)
@@ -52,6 +57,7 @@ contains
         call open_studio_project(path,document%scene,document%multipatches,document%model_unit,document%display_unit, &
             error,document%show_templates,catalog=document%patches,meshes=meshes)
         if(len(error)/=0)return
+        call discard_project_checkpoint(document)
         call reset_document_session(document)
         call move_alloc(meshes,document%meshes)
         call remember_project_path(document,path)
@@ -67,6 +73,7 @@ contains
             error,document%show_templates,catalog=document%patches,meshes=document%meshes)
         if(len(error)/=0.or..not.present(remember_path))return
         if(.not.remember_path)return
+        call discard_project_checkpoint(document)
         if(allocated(document%project_path).and.allocated(document%project_directory))then
             if(document%project_path==path)then
                 call mark_document_saved(document)
@@ -75,6 +82,90 @@ contains
         end if
         call remember_project_path(document,path)
     end subroutine save_project_document
+
+    subroutine checkpoint_project_document(document,written,error)
+        type(studio_document_t),intent(inout) :: document
+        logical,intent(out) :: written
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: root,path
+        logical :: first
+        integer(c_int) :: status
+
+        written=.false.
+        error=''
+        if(.not.document_needs_checkpoint(document))return
+        first=.not.allocated(document%recovery_path)
+        if(first)then
+            root=studio_application_directory('recovery')
+            path=reserve_private_file(root,recovery_file_prefix(document_display_name(document)),'.fcad')
+            if(len(path)==0)then
+                error='Recovery storage is unavailable. Use Save or Save As to protect this work.'
+                return
+            end if
+        else
+            path=document%recovery_path
+        end if
+        call save_project_document(document,path,error)
+        if(len(error)>0)then
+            if(first)status=remove_child(current_directory,path,0_c_int)
+            return
+        end if
+        document%recovery_path=path
+        call mark_document_checkpoint(document)
+        written=.true.
+    end subroutine checkpoint_project_document
+
+    subroutine discard_project_checkpoint(document)
+        type(studio_document_t),intent(inout) :: document
+        integer(c_int) :: status
+
+        if(allocated(document%recovery_path))status=remove_child(current_directory,document%recovery_path,0_c_int)
+        call clear_document_checkpoint(document)
+    end subroutine discard_project_checkpoint
+
+    subroutine open_recovery_document(document,path,error)
+        type(studio_document_t),intent(inout) :: document
+        character(*),intent(in) :: path
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: root,resolved,leaf
+        type(file_metadata) :: metadata
+        integer :: separator,last
+
+        error='Choose a private ForCAD recovery copy.'
+        root=resolved_file_path(studio_application_directory('recovery'))
+        if(len(root)==0)return
+        if(.not.inspect_path(path,metadata))return
+        if(.not.is_regular_file(metadata).or.metadata%owned/=1.or.metadata%links/=1.or.metadata%is_private/=1)return
+        resolved=resolved_file_path(path)
+        separator=last_path_separator(resolved)
+        if(separator<2)return
+        if(resolved(:separator-1)/=root)return
+        leaf=resolved(separator+1:)
+        if(index(leaf,'Recovery-')/=1)return
+        call open_project_document(document,resolved,error)
+        if(len(error)>0)return
+        deallocate(document%project_path)
+        call set_document_project_directory(document)
+        document%recovered_title='Recovered copy'
+        last=len(leaf)-len('-0123456789abcdef.fcad')
+        if(last>len('Recovery-'))document%recovered_title=document%recovered_title//': '//leaf(len('Recovery-')+1:last)
+        call mark_document_checkpoint(document)
+    end subroutine open_recovery_document
+
+    function recovery_file_prefix(name) result(prefix)
+        character(*),intent(in) :: name
+        character(:),allocatable :: prefix
+        integer :: i
+        character :: ch
+
+        prefix='Recovery-'
+        do i=1,min(len_trim(name),40)
+            ch=name(i:i)
+            if(index('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_',ch)==0)ch='-'
+            prefix=prefix//ch
+        end do
+        prefix=prefix//'-'
+    end function recovery_file_prefix
 
     subroutine remember_project_path(document,path)
         type(studio_document_t), intent(inout) :: document

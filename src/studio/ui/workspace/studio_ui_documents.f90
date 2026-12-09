@@ -1,16 +1,87 @@
 submodule(studio_ui) studio_ui_documents
     use studio_viewport_deformation, only: close_deformation_controls
-    use qt, only: QShortcut,QTabBar,Qt_ElideMiddle
+    use qt, only: QShortcut,QTabBar,Qt_ElideMiddle,QTimer,QApplication_activeModalWidget
     use studio_document, only: move_studio_document,set_document_project_directory
     use studio_document_tabs, only: studio_document_tab_t,studio_document_view_t
     use studio_platform_files, only: resolved_file_path,studio_platform,platform_macos
     use studio_viewport_latency, only: cancel_latency_input
+    use studio_viewport_camera, only: viewport_navigation_active
     use studio_theme, only: studio_active_edge,studio_divider,studio_selected_fill
     use studio_project_merge, only: merge_studio_document
     use studio_assistant, only: stop_assistant_for_document_change
     implicit none(type,external)
 
 contains
+    module procedure start_recovery_timer
+        if(.not.s%recovery_timer%isNull())return
+        s%recovery_timer=QTimer(s%window)
+        call s%recovery_timer%timeout%connect(on_recovery_tick,s)
+        call s%recovery_timer%start(20000)
+    end procedure start_recovery_timer
+
+    subroutine on_recovery_tick(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        type(QWidget) :: dialog
+        character(:),allocatable :: error
+        integer :: n
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%project_tabs%changing.or.s%updating.or.s%dragging.or.s%control_dragging)return
+        if(viewport_navigation_active(s))return
+        if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%bow).or. &
+            allocated(s%mesh_plan).or.s%box_draw%phase>0.or.s%face_pull%group>0)return
+        dialog=QApplication_activeModalWidget()
+        if(.not.dialog%isNull())return
+        if(.not.allocated(s%project_tabs%items))return
+        n=size(s%project_tabs%items)
+        if(n==0)return
+        s%recovery_tab=modulo(s%recovery_tab,n)+1
+        error=''
+        if(s%recovery_tab==s%project_tabs%active)then
+            call checkpoint_idle_document(s%document,error)
+        else if(allocated(s%project_tabs%items(s%recovery_tab)%document))then
+            call checkpoint_idle_document(s%project_tabs%items(s%recovery_tab)%document,error)
+        end if
+        if(len(error)>0.and..not.s%recovery_warning)then
+            s%recovery_warning=.true.
+            call s%status%showMessage('Could not write a recovery copy. Save your changes.',6500,warning=.true.,detail=error)
+        end if
+    end subroutine on_recovery_tick
+
+    subroutine checkpoint_idle_document(document,error)
+        type(studio_document_t),intent(inout) :: document
+        character(:),allocatable,intent(out) :: error
+        integer(int64) :: stamp
+        logical :: written
+
+        error=''
+        if(.not.document%document_started)return
+        stamp=document_undo_stamp(document)
+        if(stamp/=document%recovery_observed_stamp)then
+            document%recovery_observed_stamp=stamp
+            return
+        end if
+        if(.not.document_has_changes(document))then
+            if(allocated(document%recovery_path))call discard_project_checkpoint(document)
+            return
+        end if
+        call checkpoint_project_document(document,written,error)
+    end subroutine checkpoint_idle_document
+
+    module procedure discard_all_checkpoints
+        integer :: i
+
+        if(.not.s%recovery_timer%isNull())call s%recovery_timer%stop()
+        call discard_project_checkpoint(s%document)
+        if(.not.allocated(s%project_tabs%items))return
+        do i=1,size(s%project_tabs%items)
+            if(.not.allocated(s%project_tabs%items(i)%document))cycle
+            call discard_project_checkpoint(s%project_tabs%items(i)%document)
+        end do
+    end procedure discard_all_checkpoints
+
     module procedure build_document_tabs
         character(4) :: tab_control
 
@@ -175,8 +246,16 @@ contains
         type(studio_document_t) :: incoming
         integer :: tab
         integer(int64) :: previous_revision
+        logical :: recovering
 
         error=''
+        recovering=.false.
+        if(present(recovery))recovering=recovery
+        if(recovering)then
+            error='Open a recovery copy in its own project tab.'
+            if(present(project_directory).or.present(remembered_path).or.present(sample_title))return
+            error=''
+        end if
         if(present(project_directory))then
             error='This project tab is outside the active project folder.'
             if(.not.allocated(s%document%project_directory))return
@@ -184,7 +263,7 @@ contains
             error=''
         end if
         tab=0
-        if(.not.present(sample_title))then
+        if(.not.present(sample_title).and..not.recovering)then
             if(present(remembered_path))then
                 tab=find_project_tab(s,remembered_path)
             else
@@ -201,7 +280,11 @@ contains
             call activate_project_tab(s,tab,keep_assistant=present(project_directory))
             return
         end if
-        call open_project_document(incoming,path,error)
+        if(recovering)then
+            call open_recovery_document(incoming,path,error)
+        else
+            call open_project_document(incoming,path,error)
+        end if
         if(len(error)>0)return
         if(present(sample_title))then
             incoming%sample_title=sample_title
@@ -220,7 +303,11 @@ contains
         call enter_workspace(s,.true.)
         call fit_around_panels(s)
         call sync_project_title(s)
-        call s%status%showMessage('Opened '//document_display_name(s%document),3500)
+        if(recovering)then
+            call s%status%showMessage('Opened a recovered copy. Use Save As to keep it.',6500)
+        else
+            call s%status%showMessage('Opened '//document_display_name(s%document),3500)
+        end if
     end procedure open_project_tab
 
     logical function project_tab_in_folder(s,index,folder) result(matches)
@@ -461,10 +548,12 @@ contains
             tabs%changing=.false.
             if(.not.allowed)return
             if(active)then
+                call discard_project_checkpoint(s%document)
                 call stop_assistant_for_document_change(s)
                 call s%status%takeLog(tabs%items(index)%status_log)
                 if(size(tabs%items)>1)call clear_document_history(s%document)
             else if(allocated(tabs%items(index)%document))then
+                call discard_project_checkpoint(tabs%items(index)%document)
                 call clear_document_history(tabs%items(index)%document)
             end if
             allocate(remaining(size(tabs%items)-1))

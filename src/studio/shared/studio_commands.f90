@@ -153,6 +153,7 @@ module studio_commands
     integer, parameter, public :: save_project_command = 313
     integer, parameter, public :: save_as_command = 314
     integer, parameter, public :: units_command = 315
+    integer, parameter, public :: recovery_command = 316
     integer, parameter, public :: resume_project_command = 317
     integer, parameter, public :: sample_project_command = 318
     integer, parameter, public :: project_folder_command = 319
