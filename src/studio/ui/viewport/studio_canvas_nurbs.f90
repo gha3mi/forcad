@@ -1,16 +1,19 @@
 ! On-canvas spline workbench: state and actions, no second geometry implementation.
 module studio_canvas_nurbs
-    use studio_state, only: studio_t,canvas_nurbs_edit_t,dp,scene_patch_drawn,sync_canvas_actions
+    use qt, only: QColor,QPainter,QPen,Qt_DashLine
+    use studio_state, only: studio_t,canvas_nurbs_edit_t,dp,scene_patch_drawn,sync_canvas_actions,callback_workspace
+    use studio_viewport_camera, only: viewport_camera,project_vertex
+    use studio_viewport_primitives, only: draw_dot
     use studio_selection, only: selection_target_t,selection_patch,pick_face,pick_edge
     use studio_edit_history, only: document_undo_stamp
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_section
-    use studio_canvas_parametric, only: canvas_native_parameter,nearest_editable_knot,commit_canvas_parametric
+    use studio_canvas_parametric, only: canvas_native_parameter,nearest_editable_knot,commit_canvas_parametric,sample_canvas_section
     use studio_presentation_text, only: integer_text,number_text
     implicit none(type,external)
     private
     public :: arm_canvas_nurbs,cancel_canvas_nurbs,update_canvas_nurbs,canvas_nurbs_current
-    public :: review_canvas_nurbs_section,apply_canvas_nurbs_edit
+    public :: review_canvas_nurbs_section,apply_canvas_nurbs_edit,rebuild_canvas_section_guide,paint_canvas_section_guide
 
 contains
 
@@ -50,6 +53,7 @@ contains
         type(studio_t),intent(inout) :: s
 
         s%canvas_nurbs=canvas_nurbs_edit_t()
+        if(.not.s%canvas_nurbs_timer%isNull())call s%canvas_nurbs_timer%stop()
         call sync_canvas_actions(s)
         call s%surface%setFocus()
         call s%surface%update()
@@ -87,7 +91,54 @@ contains
             end if
         end if
         call s%canvas_nurbs_readout%setText(caption)
+        if(allocated(s%canvas_nurbs%section_guide))deallocate(s%canvas_nurbs%section_guide)
+        if(.not.s%canvas_nurbs_timer%isNull())call s%canvas_nurbs_timer%start(40)
+        call s%surface%QWidget%update()
     end subroutine update_canvas_nurbs
+
+    subroutine rebuild_canvas_section_guide(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.canvas_nurbs_current(s))return
+        associate(nurbs=>s%canvas_nurbs)
+            call sample_canvas_section(s%document,nurbs%target,nurbs%axis,real(nurbs%step,dp)/1000.0_dp,nurbs%section_guide)
+        end associate
+        call s%surface%QWidget%update()
+    end subroutine rebuild_canvas_section_guide
+
+    subroutine paint_canvas_section_guide(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp) :: points(3,17)
+        integer :: line,i,n
+
+        if(.not.canvas_nurbs_current(s))return
+        if(.not.allocated(s%canvas_nurbs%section_guide))return
+        call painter%save()
+        call painter%setPen(QPen(QColor('#142533'),4.0_dp))
+        call painter%setBrush(QColor('#99ddff'))
+        associate(guide=>s%canvas_nurbs%section_guide)
+            n=size(guide,2)
+            do line=1,size(guide,3)
+                do i=1,n
+                    points(:,i)=project_vertex(camera,guide(:,i,line))
+                end do
+                if(n==1)then
+                    call draw_dot(painter,points(:2,1),5.0_dp)
+                else
+                    call painter%setPen(QPen(QColor('#142533'),4.0_dp))
+                    call painter%drawPolyline(points(1,:n),points(2,:n))
+                    call painter%setPen(QPen(QColor('#99ddff'),2.0_dp,Qt_DashLine))
+                    call painter%drawPolyline(points(1,:n),points(2,:n))
+                end if
+            end do
+        end associate
+        call painter%restore()
+    end subroutine paint_canvas_section_guide
 
     subroutine review_canvas_nurbs_section(s,draft,error)
         type(studio_t),intent(inout) :: s
@@ -104,12 +155,14 @@ contains
         if(len(error)==0)call cancel_canvas_nurbs(s)
     end subroutine review_canvas_nurbs_section
 
-    subroutine apply_canvas_nurbs_edit(s,operation,created,assembly,changed,error)
+    subroutine apply_canvas_nurbs_edit(s,operation,created,assembly,changed,error,tolerance)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: operation
         integer,intent(out) :: created,assembly
         logical,intent(out) :: changed
         character(:),allocatable,intent(out) :: error
+
+        real(dp),intent(in),optional :: tolerance
 
         created=0
         assembly=0
@@ -120,7 +173,7 @@ contains
             return
         end if
         call commit_canvas_parametric(s%document,s%canvas_nurbs%target,s%canvas_nurbs%axis,operation, &
-            real(s%canvas_nurbs%step,dp)/1000.0_dp,created,assembly,changed,error)
+            real(s%canvas_nurbs%step,dp)/1000.0_dp,created,assembly,changed,error,tolerance)
         if(changed)call cancel_canvas_nurbs(s)
     end subroutine apply_canvas_nurbs_edit
 end module studio_canvas_nurbs

@@ -133,17 +133,20 @@ contains
     subroutine check_normal_canvas_entry(ut,ti)
         use qt, only: QApplication_processEvents, QPushButton, QMouseEvent, QEvent_MouseButtonPress, QEvent_MouseButtonRelease, &
             QCoreApplication_sendEvent,Qt_LeftButton,Qt_NoButton
-        use studio_state, only: dp
+        use studio_state, only: dp,sync_canvas_actions
         use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
-        use studio_single_patch, only: single_patch_count
-        use studio_ui, only: build_ui,show_home,new_studio_project
+        use studio_single_patch, only: single_patch_count,read_single_patch_controls,single_patch_controls
+        use studio_ui, only: build_ui,show_home,new_studio_project,apply_workspace_selection
+        use studio_selection, only: selection_target_t,selection_control,selection_replace
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),target :: s
-        type(QPushButton) :: create,undo,circle
+        type(QPushButton) :: create,undo,circle,apply_control
+        type(single_patch_controls) :: controls
         type(viewport_camera) :: camera
         logical :: ready,navigable
-        integer :: before
+        integer :: before,patch_id
+        real(dp) :: start_x,start_weight
 
         call build_ui(s,empty_document=.true.)
         s%start_canvas_pending=.true.
@@ -185,6 +188,8 @@ contains
         if(ready)then
             call s%window%findChild('studioCanvasUndo',undo)
             ready=.not.undo%isNull()
+            patch_id=s%live_scene%variant
+            if(ready)call check_inline_control()
             if(ready)call undo%click()
             ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
         end if
@@ -210,11 +215,41 @@ contains
             ready=ready.and.single_patch_count(1,catalog=s%document%patches)==before
         end if
         ready=ready.and.s%canvas_only.and..not.s%command_ribbon%isVisible().and..not.s%canvas_expert_view%isVisible()
-        call ut%test(ti)%check(name='Canvas opens an untitled tab, sketches and places a circle with Undo and no menus', &
+        call ut%test(ti)%check(name='Canvas sketches, edits exact controls, places a circle and supports Undo without menus', &
             res=ready,expected=.true.,group='studio_widgets')
         ti=ti+1
         call s%window%delete()
     contains
+        subroutine check_inline_control()
+            call apply_workspace_selection(s,selection_target_t(selection_control,patch_id,1,item=1),selection_replace)
+            call sync_canvas_actions(s)
+            ready=s%canvas_control_edit%isVisible()
+            if(.not.ready)return
+            call read_single_patch_controls(1,controls,variant=patch_id,catalog=s%document%patches)
+            ready=controls%valid
+            if(.not.ready)return
+            start_x=controls%points(1,1)
+            start_weight=controls%weights(1)
+            call QTimer_singleShot(0,reject_unexpected_canvas_dialog,s)
+            call s%canvas_control_edit%click()
+            call s%window%findChild('studioCanvasControlApply',apply_control)
+            ready=s%canvas_control_active.and.s%canvas_control_panel%isVisible().and..not.apply_control%isNull()
+            if(.not.ready)return
+            call s%canvas_control_field(1)%setText('0.25')
+            call s%canvas_control_field(4)%setText('2')
+            call apply_control%click()
+            call read_single_patch_controls(1,controls,variant=patch_id,catalog=s%document%patches)
+            ready=controls%valid.and..not.s%canvas_control_active
+            if(.not.ready)return
+            ready=abs(controls%points(1,1)-0.25_dp)<1.0e-12_dp.and.abs(controls%weights(1)-2.0_dp)<1.0e-12_dp
+            if(.not.ready)return
+            call undo%click()
+            call read_single_patch_controls(1,controls,variant=patch_id,catalog=s%document%patches)
+            ready=controls%valid
+            if(.not.ready)return
+            ready=abs(controls%points(1,1)-start_x)<1.0e-12_dp.and.abs(controls%weights(1)-start_weight)<1.0e-12_dp
+        end subroutine check_inline_control
+
         subroutine click_world(point)
             real(dp),intent(in) :: point(3)
             type(QMouseEvent) :: event

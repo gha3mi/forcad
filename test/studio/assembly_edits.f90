@@ -1533,10 +1533,11 @@ contains
     subroutine check_canvas_nurbs_operations()
         use, intrinsic :: iso_fortran_env, only: int64
         use forcad, only: nurbs_curve,nurbs_surface
-        use studio_selection, only: selection_patch
-        use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate, &
-            commit_canvas_parametric,nearest_editable_knot
-        use studio_construction_transaction, only: prepare_canvas_section,prepare_canvas_revolve,publish_construction_draft
+        use studio_selection, only: selection_patch,pick_face,pick_edge
+        use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate,canvas_reduce, &
+            commit_canvas_parametric,nearest_editable_knot,sample_canvas_section
+        use studio_construction_transaction, only: prepare_canvas_section,prepare_canvas_revolve,prepare_canvas_boundary, &
+            publish_construction_draft
         use studio_construction_draft, only: construction_draft
         use studio_single_patch, only: studio_native_patch,publish_native_patches,patch_has_source_link
         use studio_edit_history, only: document_undo_stamp
@@ -1545,6 +1546,7 @@ contains
         type(studio_native_patch) :: source(1)
         type(selection_target_t) :: target,profiles(2)
         type(construction_draft),allocatable :: draft
+        real(rk),allocatable :: guide(:,:,:)
         type(document_undo_result_t) :: restored
         integer :: kind,id,created,assembly,i
         integer(int64) :: before
@@ -1570,6 +1572,37 @@ contains
         call check_error()
         if(.not.changed)error stop 'Canvas degree elevation did not commit'
         before=document_undo_stamp(project)
+        call commit_canvas_parametric(project,target,2,canvas_reduce,0.5_rk,created,assembly,changed,error)
+        call check_error()
+        if(.not.changed)error stop 'Canvas could not reduce the exactly elevated direction'
+        call undo_document_edit(project,restored)
+        if(.not.restored%changed.or.document_undo_stamp(project)/=before)error stop 'Degree reduction required more than one Undo'
+        call sample_canvas_section(project,target,3,0.4_rk,guide)
+        if(.not.allocated(guide))error stop 'No canvas guide was sampled'
+        if(any(shape(guide)/=[3,17,6]))error stop 'A volume canvas guide must stay within its sample budget'
+        if(any(abs(guide(3,:,:)-0.4_rk)>1.0e-8_rk))error stop 'The guide did not follow the exact section'
+        if(document_undo_stamp(project)/=before)error stop 'The canvas guide modified the document'
+        call prepare_canvas_boundary(project,selection_target_t(selection_patch,target%id,3,item=6,feature=pick_face),draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Selected face could not be extracted'
+        select type(surface=>draft%patches(1)%geometry)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([0.5_rk,0.5_rk])
+            if(any(abs(xyz-[0.5_rk,0.5_rk,1.0_rk])>1.0e-8_rk))error stop 'Extracted face was not exact'
+        class default
+            error stop 'Extracted face must be a surface'
+        end select
+        call prepare_canvas_boundary(project,selection_target_t(selection_patch,target%id,3,item=1,feature=pick_edge),draft,error)
+        call check_error()
+        if(.not.allocated(draft))error stop 'Selected edge could not be extracted'
+        select type(edge=>draft%patches(1)%geometry)
+        type is(nurbs_curve)
+            xyz=edge%cmp_Xg(0.5_rk)
+            if(any(abs(xyz-[0.5_rk,0.0_rk,0.0_rk])>1.0e-8_rk))error stop 'Extracted edge was not exact'
+        class default
+            error stop 'Extracted edge must be a curve'
+        end select
+        if(document_undo_stamp(project)/=before)error stop 'Boundary preview modified the document'
         call prepare_canvas_section(project,target,3,0.4_rk,.true.,draft,error)
         call check_error()
         if(.not.allocated(draft))error stop 'Exact section did not reach preview'

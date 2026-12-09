@@ -236,6 +236,10 @@ contains
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         if(s%presenting.and.event%button()==Qt_LeftButton)return
         call clear_viewport_hover(s)
+        if(s%canvas_control_active.and.event%button()==Qt_LeftButton)then
+            s%canvas_control_active=.false.
+            call sync_canvas_actions(s)
+        end if
         if(s%canvas_primitive%active.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call pick_canvas_primitive(s,[event%x(),event%y()],hit)

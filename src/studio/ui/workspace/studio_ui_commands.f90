@@ -9,12 +9,12 @@ submodule(studio_ui) studio_ui_commands
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
-    use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join
+    use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join,prepare_canvas_boundary
     use studio_canvas_build, only: arm_canvas_build
     use studio_canvas_nurbs, only: arm_canvas_nurbs
     use studio_canvas_primitive, only: arm_canvas_primitive
     use studio_commands, only: canvas_primitive_draw_command,canvas_grab_surface_command
-    use studio_commands, only: canvas_nurbs_command
+    use studio_commands, only: canvas_nurbs_command,canvas_extract_boundary_command
     use studio_commands, only: canvas_export_command,canvas_isolate_command,canvas_check_mesh_command,canvas_revolve_command
     use studio_commands, only: canvas_check_joins_command
     use studio_problem_navigation, only: focus_problem_interface
@@ -755,6 +755,16 @@ contains
         case(canvas_primitive_draw_command)
             call arm_canvas_primitive(s,text)
             if(len(text)>0)call s%status%showMessage(text,5200)
+            return
+        case(canvas_extract_boundary_command)
+            if(s%selection%count()/=1.or.allocated(s%construction))return
+            focused=primary_workspace_target(s)
+            call prepare_canvas_boundary(s%document,focused,preview,text)
+            if(len(text)>0)then
+                call s%status%showMessage(text,5200,warning=.true.)
+            else
+                call display_construction_draft(s,preview)
+            end if
             return
         case(canvas_nurbs_command)
             if(s%selection%count()/=1)return

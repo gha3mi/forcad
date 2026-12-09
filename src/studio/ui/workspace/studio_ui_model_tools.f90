@@ -516,6 +516,10 @@ contains
         end if
         if(.not.transform_gizmo_available(s))then
             call on_transform_exit(s)
+            if(s%canvas_only)then
+                call s%status%showMessage('Select a whole visible patch or assembly to use the transform handles.',5000)
+                return
+            end if
             call run_geometry_transform(s,mode-1)
             return
         end if

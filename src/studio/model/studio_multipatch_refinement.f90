@@ -3,7 +3,7 @@ module studio_multipatch_refinement
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t
-    use studio_forcad, only: rk,studio_native_patch,multipatch_join_directions,edit_native_knots
+    use studio_forcad, only: rk,studio_native_patch,multipatch_join_directions,edit_native_knots,edit_native_degree
     use studio_multipatch, only: multipatch_draft,multipatch_result,inspect_multipatch
     use studio_multipatch_collection, only: count_multipatches,commit_multipatch_patch_edits,validate_multipatch_patch_edits
     use studio_single_patch, only: read_single_patch_bounds,stage_native_patch_refinement,single_patch_name,single_patch_revision, &
@@ -12,7 +12,8 @@ module studio_multipatch_refinement
     private
 
     public :: commit_multipatch_refinement,multipatch_refinement_bounds,plan_multipatch_refinement
-    public :: commit_multipatch_knot_removal,plan_multipatch_knot_removal
+    public :: commit_multipatch_knot_removal,plan_multipatch_knot_removal,commit_multipatch_degree_reduction
+    public :: plan_multipatch_degree_reduction
 
     type, public :: multipatch_refinement_row_t
         integer :: member=0,axis=0
@@ -21,7 +22,8 @@ module studio_multipatch_refinement
 
     type, public :: multipatch_refinement_plan_t
         integer :: kind=0,assembly=0,steps=0
-        logical :: inserting=.false.,removing=.false.
+        logical :: inserting=.false.,removing=.false.,reducing=.false.
+        real(c_double) :: tolerance=0.0_c_double
         type(multipatch_refinement_row_t), allocatable :: rows(:)
     end type multipatch_refinement_plan_t
 
@@ -112,7 +114,41 @@ contains
             'multipatch knot removal',document%patches,changed,error,preserve_mesh=.true.)
     end subroutine commit_multipatch_knot_removal
 
-    subroutine stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error,knot,removing)
+    subroutine plan_multipatch_degree_reduction(document,assembly,member,axis,tolerance,plan,error)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: assembly,member,axis
+        real(c_double),intent(in) :: tolerance
+        type(multipatch_refinement_plan_t),intent(out) :: plan
+        character(:),allocatable,intent(out) :: error
+        type(multipatch_refinement_plan_t) :: staged
+        type(studio_native_patch),allocatable :: candidates(:)
+        integer,allocatable :: targets(:)
+
+        call stage_multipatch_refinement(document,assembly,member,axis,1,staged,targets,candidates,error,reduction=tolerance)
+        if(len(error)>0)return
+        call validate_multipatch_patch_edits(document%multipatches,assembly,staged%kind,targets,candidates,document%patches,error)
+        if(len(error)==0)plan=staged
+    end subroutine plan_multipatch_degree_reduction
+
+    subroutine commit_multipatch_degree_reduction(document,assembly,member,axis,tolerance,changed,error)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: assembly,member,axis
+        real(c_double),intent(in) :: tolerance
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        type(multipatch_refinement_plan_t) :: plan
+        type(studio_native_patch),allocatable :: candidates(:)
+        integer,allocatable :: targets(:)
+
+        changed=.false.
+        call stage_multipatch_refinement(document,assembly,member,axis,1,plan,targets,candidates,error,reduction=tolerance)
+        if(len(error)>0)return
+        call commit_multipatch_patch_edits(document%multipatches,assembly,plan%kind,targets,candidates, &
+            'multipatch degree reduction',document%patches,changed,error)
+    end subroutine commit_multipatch_degree_reduction
+
+    subroutine stage_multipatch_refinement(document,assembly,member,axis,steps,plan,targets,candidates,error, &
+        knot,removing,reduction)
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: assembly,member,axis,steps
         type(multipatch_refinement_plan_t), intent(out) :: plan
@@ -121,6 +157,7 @@ contains
         character(:), allocatable, intent(out) :: error
         real(c_double), intent(in), optional :: knot
         logical,intent(in),optional :: removing
+        real(c_double),intent(in),optional :: reduction
         integer, allocatable :: orientations(:,:)
         integer :: kind,i,j,first,index,row
         real(rk) :: fraction,value,width,bounds(2,3),mapped_fraction,knot_values(3)
@@ -139,6 +176,10 @@ contains
         end associate
         error='Enter a positive refinement count.'
         if(steps<1)return
+        if(present(reduction))then
+            error='Degree reduction needs a finite, nonnegative shape tolerance in model units.'
+            if(.not.ieee_is_finite(reduction).or.reduction<0.0_c_double)return
+        end if
         error='Validate the multipatch and resolve its interfaces before refining it.'
         if(.not.current_multipatch_valid(document,assembly))return
 
@@ -162,6 +203,8 @@ contains
         plan%steps=steps
         plan%inserting=present(knot).and..not.remove
         plan%removing=remove
+        plan%reducing=present(reduction)
+        if(present(reduction))plan%tolerance=reduction
 
         associate(definition=>document%multipatches%groups(assembly)%definition)
             if(.not.refinement_directions(definition,first,axis,check_orientation,orientations,error))return
@@ -195,6 +238,8 @@ contains
                         call stage_native_patch_refinement(kind,targets(index),directions,steps,document%patches, &
                             candidates(index),error,knot_values,mapped)
                     end if
+                else if(present(reduction))then
+                    call stage_joined_degree_reduction(document,kind,targets(index),directions,reduction,candidates(index),error)
                 else
                     call stage_native_patch_refinement(kind,targets(index),directions,steps,document%patches, &
                         candidates(index),error,mapped=directions)
@@ -211,6 +256,29 @@ contains
             end do
         end associate
     end subroutine stage_multipatch_refinement
+
+    subroutine stage_joined_degree_reduction(document,kind,id,directions,tolerance,candidate,error)
+        type(studio_document_t),intent(in) :: document
+        integer,intent(in) :: kind,id
+        logical,intent(in) :: directions(3)
+        real(c_double),intent(in) :: tolerance
+        type(studio_native_patch),intent(out) :: candidate
+        character(:),allocatable,intent(out) :: error
+        real(rk) :: bound,per_axis
+        integer :: axis,accepted
+
+        error='Could not read the connected spline.'
+        call copy_single_patch_geometry(kind,id,candidate%geometry,document%patches)
+        if(.not.allocated(candidate%geometry))return
+        per_axis=real(tolerance,rk)/real(count(directions),rk)
+        error='This direction cannot be reduced within the shape tolerance. Nothing was changed.'
+        do axis=1,kind
+            if(.not.directions(axis))cycle
+            if(.not.edit_native_degree(candidate%geometry,axis,1,.true.,per_axis,accepted,bound))return
+            if(accepted/=1.or..not.ieee_is_finite(bound).or.bound>per_axis)return
+        end do
+        error=''
+    end subroutine stage_joined_degree_reduction
 
     subroutine stage_joined_removal(document,kind,id,directions,steps,values,candidate,error)
         type(studio_document_t),intent(in) :: document

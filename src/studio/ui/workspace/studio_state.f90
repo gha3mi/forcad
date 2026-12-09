@@ -25,7 +25,7 @@ module studio_state
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch,selection_assembly,selection_mesh, &
-        pick_face,pick_vertex
+        pick_face,pick_vertex,pick_edge
     use studio_status_bar, only: studio_status_t
     use studio_bow_partition, only: bow_edit_t
     use studio_inspector, only: studio_inspector_t
@@ -113,6 +113,9 @@ module studio_state
         integer :: command=0,sweep_angle=180
         integer(int64) :: document=0,stamp=0
         type(selection_set_t) :: picks
+        real(dp),allocatable :: anchors(:,:)
+        logical :: axis_valid=.false.
+        real(dp) :: axis_origin(3)=0.0_dp,axis_direction(3)=0.0_dp
     end type canvas_build_intent_t
 
     type, public :: canvas_nurbs_edit_t
@@ -120,6 +123,7 @@ module studio_state
         integer :: axis=1,step=500
         integer(int64) :: document=0,stamp=0
         type(selection_target_t) :: target
+        real(dp),allocatable :: section_guide(:,:,:)
     end type canvas_nurbs_edit_t
 
     type, public :: canvas_primitive_placement_t
@@ -184,7 +188,7 @@ module studio_state
         type(QPushButton) :: construction_apply,construction_apply_linked,construction_flip
         type(QLabel) :: construction_summary,canvas_action_hint
         type(QWidget) :: canvas_action_strip,canvas_direct_view,canvas_expert_view
-        type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel
+        type(QPushButton) :: canvas_sketch,canvas_box,canvas_move,canvas_shape,canvas_pull,canvas_review,canvas_cancel,canvas_back
         type(QPushButton) :: canvas_mesh,canvas_loft,canvas_sweep,canvas_join,canvas_focus,canvas_mesh_lock,canvas_isolate
         type(QPushButton) :: canvas_check_mesh,canvas_check_joins
         type(QPushButton) :: canvas_nurbs_open,canvas_nurbs_axis(3),canvas_nurbs_extract,canvas_nurbs_link
@@ -193,7 +197,15 @@ module studio_state
         type(QLabel) :: canvas_primitive_hint
         type(QLabel) :: canvas_nurbs_readout
         type(QWidget) :: canvas_nurbs_panel
+        type(QPushButton) :: canvas_control_edit,canvas_rotate,canvas_scale,canvas_extract_boundary
+        type(QWidget) :: canvas_control_panel
+        type(QLineEdit) :: canvas_control_field(4)
+        type(QLabel) :: canvas_control_title
+        logical :: canvas_control_active=.false.
+        integer :: canvas_control_rank=0,canvas_control_patch=0,canvas_control_group=0,canvas_control_index=0
+        integer(int64) :: canvas_control_document=0,canvas_control_stamp=0
         type(QSlider) :: canvas_nurbs_position
+        type(QLineEdit) :: canvas_nurbs_tolerance
         type(QPushButton) :: canvas_revolve
         type(QSlider) :: canvas_revolve_angle
         type(QLabel) :: canvas_revolve_value
@@ -290,6 +302,7 @@ module studio_state
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
         logical :: world_grid=.true., interactive_quality=.true.
         type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer,knot_cache_timer,recovery_timer
+        type(QTimer) :: canvas_nurbs_timer
         integer :: recovery_tab=0
         logical :: recovery_warning=.false.
         integer(int64),allocatable :: knot_cache_plan(:,:)
@@ -585,7 +598,7 @@ contains
         ready=n>=2
         if(ready.and.intent%command==canvas_revolve_command)then
             if(intent%picks%items(2)%feature==pick_vertex)ready=n==3
-            ready=ready.and.intent%sweep_angle/=0
+            ready=ready.and.intent%axis_valid.and.intent%sweep_angle/=0
         end if
     end function canvas_build_ready
 
@@ -614,8 +627,14 @@ contains
         if(.not.s%canvas_primitive_panel%isNull())then
             call s%canvas_primitive_panel%setVisible(.not.hidden.and.s%canvas_primitive%active)
         end if
-        call s%canvas_action_strip%setVisible(.not.hidden.and..not.s%canvas_nurbs%active.and..not.s%canvas_primitive%active)
-        if(hidden.or.s%canvas_nurbs%active.or.s%canvas_primitive%active)return
+        if(.not.s%canvas_control_panel%isNull())then
+            if(hidden.or..not.s%canvas_only.or.s%canvas_control_document/=s%document%document_revision) &
+                s%canvas_control_active=.false.
+            call s%canvas_control_panel%setVisible(s%canvas_control_active)
+        end if
+        call s%canvas_action_strip%setVisible(.not.hidden.and..not.s%canvas_nurbs%active.and..not.s%canvas_primitive%active.and. &
+            .not.s%canvas_control_active)
+        if(hidden.or.s%canvas_nurbs%active.or.s%canvas_primitive%active.or.s%canvas_control_active)return
         guided=s%canvas_build%command/=0
         gesture=s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0.or.mesh_stage.or.guided
         ready=.false.
@@ -640,7 +659,7 @@ contains
                 if(taken==2)then
                     if(s%canvas_build%picks%items(2)%feature==pick_vertex)hint='Revolve · Click the second axis point'
                 end if
-                if(ready.or.taken==3)hint='Revolve · Set angle'
+                if(s%canvas_build%axis_valid)hint='Revolve · Set angle'
             case(canvas_join_command)
                 hint='Join · Click patch '//integer_text(taken+1)
                 if(taken>=canvas_join_max_members)hint='Join · Review the selected patches'
@@ -713,12 +732,17 @@ contains
         call s%canvas_sketch%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.sweep.and..not.s%mesh_only)
         call s%canvas_box%setVisible(.not.gesture.and..not.simple_edit.and..not.loft.and..not.sweep.and..not.s%mesh_only)
         call s%canvas_move%setVisible(simple_edit)
+        if(.not.s%canvas_rotate%isNull())call s%canvas_rotate%setVisible(simple_edit)
+        if(.not.s%canvas_scale%isNull())call s%canvas_scale%setVisible(simple_edit)
+        if(.not.s%canvas_control_edit%isNull())call s%canvas_control_edit%setVisible( &
+            s%canvas_only.and..not.gesture.and..not.s%mesh_only.and.s%selected_control>0)
         call s%canvas_shape%setVisible(simple_edit.and..not.face)
         call s%canvas_pull%setVisible(face)
         call s%canvas_review%setVisible(gesture)
         call s%canvas_review%setEnabled(ready)
         call s%canvas_review%setText(review_label)
         call s%canvas_cancel%setVisible(gesture)
+        if(.not.s%canvas_back%isNull())call s%canvas_back%setVisible(guided.and.s%canvas_build%picks%count()>1)
         if(.not.s%canvas_loft%isNull())call s%canvas_loft%setVisible(loft)
         if(.not.s%canvas_sweep%isNull())call s%canvas_sweep%setVisible(sweep)
         if(.not.s%canvas_join%isNull())call s%canvas_join%setVisible(join)
@@ -726,6 +750,22 @@ contains
             call s%canvas_nurbs_open%hide()
             if(n==1.and..not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick)then
                 call s%canvas_nurbs_open%setVisible(s%selection%items(1)%category==selection_patch)
+            end if
+        end if
+        if(.not.s%canvas_extract_boundary%isNull())then
+            call s%canvas_extract_boundary%hide()
+            if(n==1.and..not.gesture.and..not.s%mesh_only.and..not.s%mesh_pick)then
+                associate(target=>s%selection%items(1))
+                    if(target%category==selection_patch.and.target%item>0)then
+                        if(target%rank==3.and.target%feature==pick_face)then
+                            call s%canvas_extract_boundary%setText('Extract face')
+                            call s%canvas_extract_boundary%show()
+                        else if(target%rank>=2.and.target%feature==pick_edge)then
+                            call s%canvas_extract_boundary%setText('Extract edge')
+                            call s%canvas_extract_boundary%show()
+                        end if
+                    end if
+                end associate
             end if
         end if
         if(.not.s%canvas_revolve%isNull())call s%canvas_revolve%setVisible(revolve)
@@ -759,10 +799,7 @@ contains
             call s%canvas_focus%setVisible(.not.gesture.and..not.s%canvas_only)
         end if
         if(.not.s%canvas_revolve_angle%isNull())then
-            angle_stage=.false.
-            if(s%canvas_build%command==canvas_revolve_command.and.s%canvas_build%picks%count()>=2)then
-                angle_stage=s%canvas_build%picks%items(2)%feature/=pick_vertex.or.s%canvas_build%picks%count()==3
-            end if
+            angle_stage=s%canvas_build%axis_valid
             call s%canvas_revolve_angle%setVisible(angle_stage)
             call s%canvas_revolve_value%setVisible(angle_stage)
             if(angle_stage)then

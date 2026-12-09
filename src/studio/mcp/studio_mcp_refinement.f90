@@ -29,10 +29,11 @@ contains
         axis=0
         steps=0
         knot=0.0_dp
-        error='Use insert_knot, remove_knot or elevate_degree to refine a multipatch.'
-        if(op/='insert_knot'.and.op/='remove_knot'.and.op/='elevate_degree')return
+        error='Use insert_knot, remove_knot, elevate_degree or reduce_degree to edit a multipatch spline.'
+        if(op/='insert_knot'.and.op/='remove_knot'.and.op/='elevate_degree'.and.op/='reduce_degree')return
         allowed='|op|target|member|axis|count|'
         if(op=='insert_knot'.or.op=='remove_knot')allowed=allowed//'value|'
+        if(op=='reduce_degree')allowed=allowed//'tolerance|'
         if(present(paginated))then
             if(paginated)allowed=allowed//'offset|limit|'
         end if
@@ -49,6 +50,14 @@ contains
         if(op=='insert_knot'.or.op=='remove_knot')then
             error='Supply a finite interior knot value in the starting member’s interval.'
             if(.not.number_arg(args,'value',knot))return
+        else if(op=='reduce_degree')then
+            error='Reduce the connected degree one step at a time with a finite, nonnegative shape tolerance.'
+            if(steps/=1)return
+            knot=1.0e-10_dp
+            if(args%contains('tolerance'))then
+                if(.not.number_arg(args,'tolerance',knot))return
+                if(knot<0.0_dp)return
+            end if
         end if
         error=''
     end subroutine read_mcp_refinement
@@ -103,6 +112,7 @@ contains
         end do
         call result%insert('op',op)
         call result%insert('count',plan%steps)
+        if(plan%reducing)call result%insert('tolerance',plan%tolerance)
         call result%insert('affected_patches',affected_patches(plan))
         call result%insert('total_directions',n)
         call result%insert('offset',offset)
@@ -125,7 +135,7 @@ contains
         summary=''
         error=''
         op=args%stringValue('op')
-        if(op/='insert_knot'.and.op/='remove_knot'.and.op/='elevate_degree')return
+        if(op/='insert_knot'.and.op/='remove_knot'.and.op/='elevate_degree'.and.op/='reduce_degree')return
         call refinement_target(s,args,assembly,is_assembly)
         if(.not.is_assembly)return
 
@@ -173,6 +183,8 @@ contains
             call plan_multipatch_refinement(s%document,assembly,member,axis,steps,plan,error,knot=knot)
         else if(op=='remove_knot')then
             call plan_multipatch_knot_removal(s%document,assembly,member,axis,steps,knot,plan,error)
+        else if(op=='reduce_degree')then
+            call plan_multipatch_degree_reduction(s%document,assembly,member,axis,knot,plan,error)
         else
             call plan_multipatch_refinement(s%document,assembly,member,axis,steps,plan,error)
         end if
@@ -201,6 +213,7 @@ contains
         operation='Elevate degree by '//integer_text(plan%steps)
         if(plan%inserting)operation='Insert knot · Count '//integer_text(plan%steps)
         if(plan%removing)operation='Remove knot · Count '//integer_text(plan%steps)
+        if(plan%reducing)operation='Reduce degree · Shape tolerance '//number_text(plan%tolerance)
         name=summary_name(s%document%multipatches%groups(plan%assembly)%definition%name)
         n=size(plan%rows)
         summary=operation//' in '//name//newline//integer_text(affected_patches(plan))//' affected patches · '// &

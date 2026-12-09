@@ -1,10 +1,10 @@
 ! Guided construction picks are view state. The Core is only asked to build on Review.
 module studio_canvas_build
-    use qt, only: QColor,QPainter,QPen
+    use qt, only: QColor,QPainter,QPen,Qt_DashLine
     use studio_commands, only: canvas_loft_command,canvas_sweep_command,canvas_join_command,canvas_revolve_command
     use studio_state, only: studio_t,canvas_build_intent_t,dp,scene_patch_drawn,sync_canvas_actions,canvas_build_ready
     use studio_selection, only: selection_target_t,selection_patch,selection_add,pick_face,pick_edge,pick_vertex
-    use studio_construction, only: profile_dimension
+    use studio_construction, only: profile_dimension,construction_axis
     use studio_construction_draft, only: construction_draft
     use studio_construction_transaction, only: prepare_canvas_profiles,prepare_canvas_join, &
         canvas_join_max_members,canvas_loft_max_sections,prepare_canvas_revolve
@@ -80,7 +80,7 @@ contains
         s%canvas_build%command=command
         s%canvas_build%document=s%document%document_revision
         s%canvas_build%stamp=document_undo_stamp(s%document)
-        call s%canvas_build%picks%change(first,selection_add)
+        call append_build_pick(s,first)
         call s%surface%setFocus()
         call update_canvas_build(s)
         error=''
@@ -103,7 +103,7 @@ contains
     subroutine update_canvas_build(s)
         type(studio_t),intent(inout) :: s
         call sync_canvas_actions(s)
-        call s%surface%update()
+        call s%surface%QWidget%update()
     end subroutine update_canvas_build
 
     subroutine pick_canvas_build(s,x,y)
@@ -111,6 +111,7 @@ contains
         real(dp),intent(in) :: x,y
         type(selection_target_t) :: target
         integer :: kind,id,feature,item,command,n
+        logical :: valid
 
         if(.not.canvas_build_current(s))then
             call cancel_canvas_build(s)
@@ -149,9 +150,47 @@ contains
             end select
             return
         end if
-        call s%canvas_build%picks%change(target,selection_add)
+        if(command==canvas_revolve_command.and.n>=1)then
+            if(target%feature/=pick_vertex.or.n==2)then
+                call validate_axis_pick(s,target,valid)
+                if(.not.valid)return
+            end if
+        end if
+        call append_build_pick(s,target)
         call update_canvas_build(s)
     end subroutine pick_canvas_build
+
+    subroutine append_build_pick(s,target)
+        type(studio_t),intent(inout) :: s
+        type(selection_target_t),intent(in) :: target
+        real(dp),allocatable :: anchors(:,:)
+        integer :: n
+
+        n=s%canvas_build%picks%count()
+        allocate(anchors(3,n+1),source=0.0_dp)
+        if(n>0)anchors(:,:n)=s%canvas_build%anchors
+        associate(patch=>s%document%scene%catalog(target%rank)%entries(target%id)%patch)
+            if(allocated(patch%controls))then
+                if(size(patch%controls,2)>0) &
+                    anchors(:,n+1)=0.5_dp*(minval(patch%controls,dim=2)+maxval(patch%controls,dim=2))
+            end if
+        end associate
+        call move_alloc(anchors,s%canvas_build%anchors)
+        call s%canvas_build%picks%change(target,selection_add)
+    end subroutine append_build_pick
+
+    subroutine validate_axis_pick(s,target,valid)
+        type(studio_t),intent(inout) :: s
+        type(selection_target_t),intent(in) :: target
+        logical,intent(out) :: valid
+        character(:),allocatable :: error
+
+        call construction_axis([s%canvas_build%picks%items(2:),target],s%canvas_build%axis_origin, &
+            s%canvas_build%axis_direction,error,s%document%patches)
+        valid=len(error)==0
+        s%canvas_build%axis_valid=valid
+        if(.not.valid)call s%status%showMessage(error,5000)
+    end subroutine validate_axis_pick
 
     subroutine drop_canvas_build_pick(s)
         type(studio_t),intent(inout) :: s
@@ -166,6 +205,8 @@ contains
             return
         end if
         s%canvas_build%picks%items=s%canvas_build%picks%items(:n-1)
+        s%canvas_build%anchors=s%canvas_build%anchors(:,:n-1)
+        s%canvas_build%axis_valid=.false.
         call update_canvas_build(s)
     end subroutine drop_canvas_build_pick
 
@@ -197,22 +238,31 @@ contains
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
-        real(dp) :: point(3)
+        real(dp) :: point(3),tip(3),direction(2),length
         integer :: i
         character(:),allocatable :: role
 
         if(.not.canvas_build_current(s))return
+        if(.not.allocated(s%canvas_build%anchors))return
         call painter%save()
+        if(s%canvas_build%axis_valid)then
+            point=project_vertex(camera,s%canvas_build%axis_origin)
+            tip=project_vertex(camera,s%canvas_build%axis_origin+s%canvas_build%axis_direction/max(camera%scale,tiny(1.0_dp)))
+            direction=tip(:2)-point(:2)
+            length=norm2(direction)
+            if(length>0.01_dp)then
+                direction=75.0_dp*direction/length
+                call painter%setPen(QPen(QColor('#f5c984'),2.0_dp,Qt_DashLine))
+                call painter%drawPolyline([point(1)-direction(1),point(1)+direction(1)], &
+                    [point(2)-direction(2),point(2)+direction(2)])
+            end if
+        end if
         call painter%setPen(QPen(QColor('#d2fff9'),1.4_dp))
         call painter%setBrush(QColor('#22505b'))
         do i=1,s%canvas_build%picks%count()
             associate(t=>s%canvas_build%picks%items(i))
                 if(.not.scene_patch_drawn(s,t%rank,t%id))cycle
-                associate(patch=>s%document%scene%catalog(t%rank)%entries(t%id)%patch)
-                    if(.not.allocated(patch%controls))cycle
-                    if(size(patch%controls,2)==0)cycle
-                    point=project_vertex(camera,0.5_dp*(minval(patch%controls,dim=2)+maxval(patch%controls,dim=2)))
-                end associate
+                point=project_vertex(camera,s%canvas_build%anchors(:,i))
             end associate
             role=integer_text(i)
             if(s%canvas_build%command==canvas_sweep_command)role=trim(merge('Profile','Path   ',i==1))

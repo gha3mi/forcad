@@ -917,6 +917,9 @@ module studio_ui
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
         end subroutine edit_workspace_controls
+        module subroutine apply_exact_canvas_control(s)
+            type(studio_t),intent(inout),target :: s
+        end subroutine apply_exact_canvas_control
 
         module subroutine on_control_open(s)
             implicit none(type, external)

@@ -1,12 +1,14 @@
 submodule(studio_ui) studio_ui_layout
     use studio_mcp_construction, only: apply_preview_click,apply_linked_preview_click,discard_preview_click, &
         display_construction_draft,flip_canvas_loft_preview
-    use studio_canvas_build, only: review_canvas_build,cancel_canvas_build
-    use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command,canvas_grab_surface_command
+    use studio_canvas_build, only: review_canvas_build,cancel_canvas_build,drop_canvas_build_pick
+    use studio_commands, only: canvas_revolve_command,canvas_nurbs_command,canvas_primitive_draw_command, &
+        canvas_grab_surface_command,canvas_extract_boundary_command
     use studio_canvas_primitive, only: choose_canvas_primitive,cancel_canvas_primitive,prepare_canvas_primitive
     use studio_forcad_primitives, only: point_shape,line_shape,rectangle_shape,circle_shape,arc_shape,cylinder_shape,tube_shape
-    use studio_canvas_nurbs, only: update_canvas_nurbs,cancel_canvas_nurbs,review_canvas_nurbs_section,apply_canvas_nurbs_edit
-    use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate,canvas_split
+    use studio_canvas_nurbs, only: update_canvas_nurbs,cancel_canvas_nurbs,review_canvas_nurbs_section,apply_canvas_nurbs_edit, &
+        rebuild_canvas_section_guide
+    use studio_canvas_parametric, only: canvas_insert,canvas_remove,canvas_elevate,canvas_split,canvas_reduce
     use studio_commands, only: canvas_join_command,canvas_export_command,canvas_isolate_command, &
         canvas_check_mesh_command,canvas_check_joins_command
     use studio_canvas_input, only: register_face_pull_handler, register_box_draw_handler, register_bow_handler, &
@@ -19,7 +21,8 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_curve_sketch, only: prepare_canvas_sketch,cancel_curve_sketch
     use studio_state, only: viewport_face_pull_t,sync_canvas_actions
     use studio_commands, only: presentation_mode_command,canvas_box_command,canvas_pull_command,curve_sketch_command, &
-        translate_geometry_command,deform_command,canvas_mesh_command,canvas_loft_command,canvas_sweep_command, &
+        translate_geometry_command,rotate_geometry_command,scale_geometry_command,deform_command, &
+        canvas_mesh_command,canvas_loft_command,canvas_sweep_command, &
         geometry_layer_command,control_points_layer_command,mesh_visual_layer_command
     use studio_construction_draft, only: construction_draft
     use studio_link_repair_dialog, only: choose_link_replacements
@@ -42,9 +45,9 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_scene, only: pick_selected_control,pick_shared_control,viewport_patch_target
     use studio_selection_status, only: selection_status_text,mesh_counts_text
     use studio_status_hints, only: register_status_hints,register_status_menu
-    use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel
+    use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel,studio_style_primary
     use studio_command_presentation, only: command_visual
-    use qt, only: QInputDialog_getItem
+    use qt, only: QInputDialog_getItem,QTimer
     use qt_core_classes, only: QSettings
     use studio_preferences, only: application_settings
     use studio_platform_files, only: resolved_file_path
@@ -1686,6 +1689,7 @@ contains
         call build_canvas_direct_view(stack,frame,s)
         call build_canvas_action_strip(stack,frame,s)
         call build_canvas_nurbs_panel(stack,frame,s)
+        call build_canvas_control_panel(stack,frame,s)
         call build_canvas_primitive_panel(stack,frame,s)
         call build_canvas_mesh_controls(stack,frame,s)
         call build_transform_strip(stack,frame,s)
@@ -1788,6 +1792,10 @@ contains
         call action(s%canvas_box,'Draw box','studioCanvasQuickBox',canvas_box_command)
         call action(s%canvas_primitive_open,'Place shape','studioCanvasPlaceShape',canvas_primitive_draw_command)
         call action(s%canvas_move,'Move','studioCanvasQuickMove',translate_geometry_command)
+        call action(s%canvas_rotate,'Rotate','studioCanvasQuickRotate',rotate_geometry_command)
+        call action(s%canvas_scale,'Scale','studioCanvasQuickScale',scale_geometry_command)
+        call set_status_hint(s%canvas_rotate,'Drag a ring on the selected shape to rotate it')
+        call set_status_hint(s%canvas_scale,'Drag an axis handle on the selected shape to scale it')
         call action(s%canvas_shape,'Shape','studioCanvasQuickShape',deform_command)
         call action(s%canvas_grab,'Grab surface','studioCanvasQuickGrab',canvas_grab_surface_command)
         call set_status_hint(s%canvas_grab,'Directly deform a surface, keeping pins and validated joins')
@@ -1797,6 +1805,8 @@ contains
         call action(s%canvas_sweep,'Sweep','studioCanvasQuickSweep',canvas_sweep_command)
         call set_status_hint(s%canvas_sweep,'First pick is the profile; second pick is the path')
         call action(s%canvas_revolve,'Revolve','studioCanvasQuickRevolve',canvas_revolve_command)
+        call action(s%canvas_extract_boundary,'Extract','studioCanvasExtractBoundary',canvas_extract_boundary_command)
+        call set_status_hint(s%canvas_extract_boundary,'Review a separate exact NURBS edge or face from the selected boundary')
         call action(s%canvas_nurbs_open,'NURBS','studioCanvasNurbs',canvas_nurbs_command)
         call set_status_hint(s%canvas_nurbs_open,'Edit knots, refine the spline, split it, or extract a section')
         call set_status_hint(s%canvas_revolve,'Pick a straight axis and drag an angle before reviewing')
@@ -1831,7 +1841,13 @@ contains
         call action(s%canvas_mesh_lock,'Keep seams','studioCanvasQuickMeshLock',0)
         call s%canvas_mesh_lock%setCheckable(.true.)
         call s%canvas_mesh_lock%clicked%connect(on_canvas_mesh_lock,s%callback)
+        call action(s%canvas_control_edit,'Coordinates & weight','studioCanvasExactControl',edit_controls_command)
+        call set_status_hint(s%canvas_control_edit,'Edit the selected control point without leaving the canvas')
+        call action(s%canvas_back,'Back','studioCanvasBuildBack',0)
+        call set_status_hint(s%canvas_back,'Remove the last construction pick · Backspace')
+        call s%canvas_back%clicked%connect(on_canvas_build_back,s%callback)
         call action(s%canvas_review,'Review','studioCanvasQuickReview',0)
+        call studio_style_primary(s%canvas_review)
         call action(s%canvas_cancel,'Cancel','studioCanvasQuickCancel',0)
         call s%canvas_review%clicked%connect(on_canvas_review,s%callback)
         call s%canvas_cancel%clicked%connect(on_canvas_cancel,s%callback)
@@ -1913,12 +1929,71 @@ contains
         end if
     end subroutine on_canvas_primitive_review
 
+    subroutine build_canvas_control_panel(stack,parent,s)
+        type(QVBoxLayout),intent(inout) :: stack
+        type(QWidget),intent(in) :: parent
+        type(studio_t),intent(inout),target :: s
+        type(QVBoxLayout) :: panel
+        type(QHBoxLayout) :: row
+        type(QPushButton) :: button
+        type(QLabel) :: label
+        character(6),parameter :: names(4)=[character(6)::'X','Y','Z','Weight']
+        integer :: i
+
+        s%canvas_control_panel=QWidget(parent)
+        call s%canvas_control_panel%setObjectName('studioCanvasControlFields')
+        panel=QVBoxLayout(s%canvas_control_panel)
+        call panel%setContentsMargins(0,0,0,0)
+        s%canvas_control_title=QLabel('',s%canvas_control_panel)
+        call panel%addWidget(s%canvas_control_title)
+        row=QHBoxLayout()
+        call panel%addLayout(row)
+        do i=1,4
+            label=QLabel(trim(names(i)),s%canvas_control_panel)
+            call row%addWidget(label)
+            s%canvas_control_field(i)=QLineEdit('',s%canvas_control_panel)
+            call s%canvas_control_field(i)%setAccessibleName(trim(names(i))//' of the selected control point')
+            call s%canvas_control_field(i)%setMaxLength(48)
+            call s%canvas_control_field(i)%setMaximumWidth(110)
+            call row%addWidget(s%canvas_control_field(i))
+        end do
+        button=QPushButton('Apply',s%canvas_control_panel)
+        call button%setObjectName('studioCanvasControlApply')
+        call studio_style_primary(button)
+        call button%clicked%connect(on_canvas_control_apply,s%callback)
+        call row%addWidget(button)
+        button=QPushButton('Cancel',s%canvas_control_panel)
+        call button%clicked%connect(on_canvas_control_cancel,s%callback)
+        call row%addWidget(button)
+        call stack%addWidget(s%canvas_control_panel)
+        call s%canvas_control_panel%hide()
+    end subroutine build_canvas_control_panel
+
+    subroutine on_canvas_control_apply(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(associated(s))call apply_exact_canvas_control(s)
+    end subroutine on_canvas_control_apply
+
+    subroutine on_canvas_control_cancel(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        s%canvas_control_active=.false.
+        call sync_canvas_actions(s)
+        call s%surface%setFocus()
+    end subroutine on_canvas_control_cancel
+
     subroutine build_canvas_nurbs_panel(stack,parent,s)
         type(QVBoxLayout),intent(inout) :: stack
         type(QWidget),intent(in) :: parent
         type(studio_t),intent(inout),target :: s
         type(QVBoxLayout) :: panel
-        type(QHBoxLayout) :: axis_row,edit_row
+        type(QHBoxLayout) :: axis_row,edit_row,degree_row
         type(QButtonGroup) :: directions,edits
         type(QPushButton) :: button
         character(3),parameter :: names='UVW'
@@ -1926,6 +2001,9 @@ contains
 
         s%canvas_nurbs_panel=QWidget(parent)
         call s%canvas_nurbs_panel%setObjectName('studioCanvasNurbsPanel')
+        s%canvas_nurbs_timer=QTimer(parent)
+        call s%canvas_nurbs_timer%setSingleShot(.true.)
+        call s%canvas_nurbs_timer%timeout%connect(rebuild_canvas_section_guide,s%callback)
         panel=QVBoxLayout(s%canvas_nurbs_panel)
         call panel%setContentsMargins(0,0,0,0)
         axis_row=QHBoxLayout()
@@ -1943,16 +2021,25 @@ contains
         call panel%addWidget(s%canvas_nurbs_readout)
         s%canvas_nurbs_position=QSlider(Qt_Horizontal,s%canvas_nurbs_panel)
         call s%canvas_nurbs_position%setRange(0,1000)
-        call s%canvas_nurbs_position%setAccessibleName('Position within the selected spline parameter direction')
+        call s%canvas_nurbs_position%setAccessibleName('Position of the dashed spline section on the model')
         call s%canvas_nurbs_position%valueChanged%connect(on_canvas_nurbs_position,s%callback)
         call panel%addWidget(s%canvas_nurbs_position)
         edit_row=QHBoxLayout()
         call panel%addLayout(edit_row)
         edits=QButtonGroup(s%canvas_nurbs_panel)
-        call add_edit('Insert knot',canvas_insert)
-        call add_edit('Remove knot',canvas_remove)
-        call add_edit('Elevate',canvas_elevate)
-        call add_edit('Split',canvas_split)
+        call add_edit(edit_row,'Insert knot',canvas_insert)
+        call add_edit(edit_row,'Remove nearest knot',canvas_remove)
+        call add_edit(edit_row,'Split',canvas_split)
+        degree_row=QHBoxLayout()
+        call panel%addLayout(degree_row)
+        call add_edit(degree_row,'Elevate degree',canvas_elevate)
+        call add_edit(degree_row,'Reduce degree',canvas_reduce)
+        s%canvas_nurbs_tolerance=QLineEdit('1e-10',s%canvas_nurbs_panel)
+        call s%canvas_nurbs_tolerance%setMaxLength(48)
+        call s%canvas_nurbs_tolerance%setMaximumWidth(105)
+        call s%canvas_nurbs_tolerance%setAccessibleName('Maximum shape error for reducing degree, in model units')
+        call set_status_hint(s%canvas_nurbs_tolerance,'Maximum shape error for reducing degree, in model units')
+        call degree_row%addWidget(s%canvas_nurbs_tolerance)
         call edits%idClicked%connect(on_canvas_nurbs_edit,s%callback)
         s%canvas_nurbs_extract=QPushButton('Extract',s%canvas_nurbs_panel)
         call s%canvas_nurbs_extract%clicked%connect(on_canvas_nurbs_extract,s%callback)
@@ -1967,12 +2054,13 @@ contains
         call stack%addWidget(s%canvas_nurbs_panel)
         call s%canvas_nurbs_panel%hide()
     contains
-        subroutine add_edit(label,operation)
+        subroutine add_edit(row,label,operation)
+            type(QHBoxLayout),intent(inout) :: row
             character(*),intent(in) :: label
             integer,intent(in) :: operation
             type(QPushButton) :: action
             action=QPushButton(label,s%canvas_nurbs_panel)
-            call edit_row%addWidget(action)
+            call row%addWidget(action)
             call edits%addButton(action,operation)
         end subroutine add_edit
     end subroutine build_canvas_nurbs_panel
@@ -2019,12 +2107,22 @@ contains
         character(:),allocatable :: error
         integer :: created,assembly
         logical :: changed
+        real(dp) :: tolerance
+        character(:),allocatable :: value
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(.not.s%canvas_nurbs%active.or.s%dragging.or.s%updating)return
         target=s%canvas_nurbs%target
-        call apply_canvas_nurbs_edit(s,operation,created,assembly,changed,error)
+        tolerance=1.0e-10_dp
+        if(operation==canvas_reduce)then
+            value=s%canvas_nurbs_tolerance%text()
+            if(.not.parse_parameter_number(s%widgets%interval_validator,value,tolerance))then
+                call s%status%showMessage('Enter a nonnegative shape tolerance in model units.',6500,warning=.true.)
+                return
+            end if
+        end if
+        call apply_canvas_nurbs_edit(s,operation,created,assembly,changed,error,tolerance)
         if(len(error)>0)then
             call s%status%showMessage(error,6500,warning=.true.)
             return
@@ -2147,6 +2245,16 @@ contains
         end if
         call sync_canvas_actions(s)
     end subroutine on_canvas_review
+
+    subroutine on_canvas_build_back(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call drop_canvas_build_pick(s)
+        call s%surface%setFocus()
+    end subroutine on_canvas_build_back
 
     subroutine on_canvas_cancel(data)
         class(*),intent(inout),optional :: data

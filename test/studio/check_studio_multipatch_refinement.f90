@@ -7,7 +7,8 @@ module forcad_test_studio_multipatch_refinement
     use studio_multipatch, only: multipatch_draft, multipatch_join
     use studio_multipatch_collection, only: save_multipatch
     use studio_multipatch_refinement, only: plan_multipatch_refinement,multipatch_refinement_plan_t, &
-        commit_multipatch_refinement,plan_multipatch_knot_removal,commit_multipatch_knot_removal
+        commit_multipatch_refinement,plan_multipatch_knot_removal,commit_multipatch_knot_removal, &
+        plan_multipatch_degree_reduction,commit_multipatch_degree_reduction
     use studio_single_patch, only: studio_native_patch, publish_native_patches, read_single_patch, single_patch_info
     use, intrinsic :: iso_fortran_env, only: int64
     implicit none
@@ -101,6 +102,28 @@ contains
         call ut%test(ti)%check(name='Undo restores all connected knots in one step', group='studio_multipatch_refinement', &
             res=undone%changed.and.document_undo_stamp(doc)==stamp.and.knot_count(patch,3.0_rk)==1,expected=.true.)
         ti=ti+1
+        call commit_multipatch_refinement(doc,id,last-1,2,1,error,changed)
+        if(len(error)>0.or..not.changed)error stop 'Degree reduction fixture could not be elevated'
+        stamp=document_undo_stamp(doc)
+        call plan_multipatch_degree_reduction(doc,id,last-1,2,1.0e-8_rk,plan,error)
+        count_rows=0
+        if(allocated(plan%rows))count_rows=size(plan%rows)
+        call ut%test(ti)%check(name='Degree reduction preview follows connected directions without editing', &
+            group='studio_multipatch_refinement', &
+            res=len(error)==0.and.plan%reducing.and.count_rows==2.and.document_undo_stamp(doc)==stamp,expected=.true.)
+        ti=ti+1
+        call commit_multipatch_degree_reduction(doc,id,last-1,2,1.0e-8_rk,changed,error)
+        call ut%test(ti)%check(name='Connected degree reduction keeps the reflected seam valid', &
+            group='studio_multipatch_refinement', &
+            res=changed.and.len(error)==0.and.doc%multipatches%groups(id)%validation%valid,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undone)
+        call ut%test(ti)%check(name='Undo restores degree on the whole connected set',group='studio_multipatch_refinement', &
+            res=undone%changed.and.document_undo_stamp(doc)==stamp,expected=.true.)
+        ti=ti+1
+        call undo_document_edit(doc,undone)
+        if(.not.undone%changed)error stop 'Could not restore pre-elevation split fixture'
+
         stamp=document_undo_stamp(doc)
         call commit_patch_range(doc,2,last-1,2,3.0_rk,3.0_rk,.true.,child,error)
         if(len(error)>0)error stop error

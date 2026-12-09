@@ -4,11 +4,12 @@ module studio_construction_transaction
     use forcad, only: rk,nurbs_curve,interpolate_curve,curve_interpolation_parameters
     use studio_document, only: studio_document_t
     use studio_document_link_repair, only: document_link_repair,stage_document_link_repair,apply_document_link_repair
-    use studio_selection, only: selection_target_t,selection_patch
+    use studio_selection, only: selection_target_t,selection_patch,pick_face,pick_edge
     use studio_presentation_text, only: integer_text,number_text
     use studio_forcad_parameter_parts, only: extract_native_slice
     use studio_forcad, only: studio_native_patch,multipatch_join,loft_operation,sweep_operation,revolve_operation
-    use studio_construction, only: profile_dimension,publish_selected_construction,construction_axis
+    use studio_construction, only: profile_dimension,publish_selected_construction,construction_axis, &
+        resolve_construction_profile
     use studio_edit_history, only: document_undo_stamp
     use studio_construction_draft, only: construction_draft,prepare_single_draft,prepare_draft
     use studio_multipatch, only: multipatch_draft
@@ -21,7 +22,7 @@ module studio_construction_transaction
     private
     public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
     integer,parameter,public :: curve_sketch_max_sites=128,canvas_join_max_members=12,canvas_loft_max_sections=24
-    public :: prepare_canvas_join,prepare_canvas_revolve,prepare_canvas_section
+    public :: prepare_canvas_join,prepare_canvas_revolve,prepare_canvas_section,prepare_canvas_boundary
     public :: document_link_repair,stage_document_link_repair,apply_document_link_repair,prepare_detach_draft,revise_canvas_loft
 
 contains
@@ -90,6 +91,32 @@ contains
             draft%summary=draft%summary//' · Follows its source'
         end if
     end subroutine prepare_canvas_section
+
+    subroutine prepare_canvas_boundary(document,target,draft,error)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: target
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(studio_native_patch) :: candidate
+        character(:),allocatable :: name
+
+        error='Choose an edge of a surface or volume, or a face of a volume.'
+        if(target%category/=selection_patch.or.target%item<1)return
+        if(target%rank==3.and.target%feature==pick_face.and.target%item<=6)then
+            name='Extracted face'
+        else if(target%feature==pick_edge.and.((target%rank==2.and.target%item<=4).or. &
+            (target%rank==3.and.target%item<=12)))then
+            name='Extracted edge'
+        else
+            return
+        end if
+        call resolve_construction_profile(target,candidate,error,document%patches)
+        if(len(error)>0)return
+        call prepare_single_draft(draft,candidate,name,0,multipatch_join(),error)
+        if(len(error)>0)return
+        draft%stamp=document_undo_stamp(document)
+        draft%summary=name//' · Independent exact NURBS geometry'
+    end subroutine prepare_canvas_boundary
 
     subroutine prepare_canvas_join(document,targets,draft,error)
         type(studio_document_t),intent(in) :: document

@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_patch_tools
     use studio_signals, only: connect_notification
+    use studio_state, only: sync_canvas_actions
     use studio_selection_status, only: knot_status_text
     use studio_status_hints, only: publish_window_status
     use qt, only: QButtonGroup
@@ -23,6 +24,11 @@ contains
     module procedure edit_workspace_controls
         type(multipatch_controls_t) :: shared
         integer :: assembly,point
+
+        if(s%canvas_only)then
+            call open_exact_canvas_control(s)
+            return
+        end if
 
         assembly=s%selected_multipatch
         point=s%selected_control
@@ -51,6 +57,132 @@ contains
             end if
         end if
     end procedure edit_workspace_controls
+
+    subroutine open_exact_canvas_control(s)
+        type(studio_t),intent(inout) :: s
+        type(single_patch_controls) :: controls
+        type(multipatch_controls_t) :: shared
+        integer :: assembly,point,rank,id,i
+        real(dp) :: values(4)
+        character(32) :: field
+
+        if(s%canvas_control_panel%isNull().or.s%presenting.or.s%home_active.or.s%dragging.or.s%updating)return
+        if(allocated(s%construction).or.allocated(s%deformation%draft).or.allocated(s%bow).or.allocated(s%mesh_plan))return
+        if(s%canvas_build%command/=0.or.s%canvas_nurbs%active.or.s%canvas_primitive%active.or.s%transform_mode>0)return
+        if(s%curve_sketch%active.or.s%box_draw%phase>0.or.s%face_pull%group>0)return
+        assembly=s%selected_multipatch
+        point=s%selected_control
+        rank=s%entity_kind
+        id=s%live_scene%variant
+        if(point<1)then
+            call s%status%showMessage('Turn on Controls, then choose one control point on the shape.',5200)
+            return
+        end if
+
+        if(assembly==0.and.s%live_scene%valid)assembly=joined_patch_assembly(s%document,rank,id)
+        if(assembly>0)then
+            call read_document_multipatch_controls(s%document,assembly,shared)
+            if(.not.shared%valid)then
+                call show_patch_issue(s,'Resolve the connected interfaces before editing this control point.',5000)
+                return
+            end if
+            if(s%selected_multipatch==0)point=assembly_control_id(shared,id,point)
+            if(point<1.or.point>size(shared%weights))return
+            values(:3)=shared%points(:,point)
+            values(4)=shared%weights(point)
+        else
+            if(.not.s%live_scene%valid)return
+            call read_single_patch_controls(rank,controls,variant=id,catalog=s%document%patches)
+            if(.not.controls%valid)return
+            if(point>size(controls%weights))return
+            values(:3)=controls%points(:,point)
+            values(4)=controls%weights(point)
+        end if
+
+        do i=1,4
+            write(field,'(es25.16e3)')values(i)
+            call s%canvas_control_field(i)%setText(trim(adjustl(field)))
+        end do
+        call s%canvas_control_title%setText('Control '//integer_text(point)//' · XYZ in model units · Weight is unitless')
+        s%canvas_control_rank=rank
+        s%canvas_control_patch=id
+        s%canvas_control_group=assembly
+        s%canvas_control_index=point
+        s%canvas_control_document=s%document%document_revision
+        s%canvas_control_stamp=document_undo_stamp(s%document)
+        s%canvas_control_active=.true.
+        call sync_canvas_actions(s)
+        call s%canvas_control_field(1)%setFocus()
+        call s%canvas_control_field(1)%selectAll()
+    end subroutine open_exact_canvas_control
+
+    module procedure apply_exact_canvas_control
+        type(single_patch_controls) :: controls
+        type(multipatch_controls_t) :: shared
+        integer :: rank,id,assembly,point,i
+        real(dp) :: values(4)
+        logical :: changed
+        character(:),allocatable :: error,field
+
+        if(.not.s%canvas_control_active.or..not.s%canvas_only.or.s%dragging.or.s%updating)return
+        if(s%canvas_control_document/=s%document%document_revision.or.s%canvas_control_stamp/=document_undo_stamp(s%document))then
+            s%canvas_control_active=.false.
+            call sync_canvas_actions(s)
+            call show_patch_issue(s,'The model changed. Select the control again before applying edits.',5000)
+            return
+        end if
+        do i=1,4
+            field=s%canvas_control_field(i)%text()
+            if(parse_parameter_number(s%widgets%interval_validator,field,values(i)))cycle
+            call show_patch_issue(s,'Enter a finite number in each coordinate and weight field.',5000)
+            call s%canvas_control_field(i)%setFocus()
+            return
+        end do
+        if(values(4)<=0.0_dp)then
+            call show_patch_issue(s,'A control weight must be greater than zero.',5000)
+            call s%canvas_control_field(4)%setFocus()
+            return
+        end if
+
+        rank=s%canvas_control_rank
+        id=s%canvas_control_patch
+        assembly=s%canvas_control_group
+        point=s%canvas_control_index
+        if(assembly>0)then
+            call read_document_multipatch_controls(s%document,assembly,shared)
+            if(.not.shared%valid)return
+            if(point<1.or.point>size(shared%weights))return
+            shared%points(:,point)=values(:3)
+            shared%weights(point)=values(4)
+            call commit_document_multipatch_controls(s%document,assembly,shared,changed,error)
+        else
+            call read_single_patch_controls(rank,controls,variant=id,catalog=s%document%patches)
+            if(.not.controls%valid)return
+            if(point<1.or.point>size(controls%weights))return
+            controls%points(:,point)=values(:3)
+            controls%weights(point)=values(4)
+            call commit_single_patch_controls(rank,controls,changed,error,catalog=s%document%patches,patch_id=id)
+        end if
+        if(len(error)>0)then
+            call show_patch_issue(s,error,5500)
+            return
+        end if
+
+        s%canvas_control_active=.false.
+        if(changed)then
+            if(assembly>0)then
+                call refresh_edited_multipatch(s,assembly,point,'Control edited · Connected patches updated')
+            else
+                s%live_scene%valid=.false.
+                call select_patch(s,rank,id,reveal=.false.)
+                s%selected_control=point
+                call on_control_selection(s)
+                call s%status%showMessage('Control point edited · Undo restores the previous shape',4200)
+            end if
+        end if
+        call sync_canvas_actions(s)
+        call s%surface%setFocus()
+    end procedure apply_exact_canvas_control
 
     module procedure on_control_move
         type(single_patch_controls)::controls

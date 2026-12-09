@@ -354,9 +354,10 @@ module studio_mcp_schema
         '{"if":{"required":["op"],"properties":{"op":{"enum":["elevate_degree"]}}},"then":{"required":["axis"],"propertyNames":{"enum":["op","target","axis","count","member"]},'// &
         '"properties":{"axis":{"enum":["U","V","W"]}},'// &
         '"description":"Count is the degree increase. An assembly also needs the starting member ID."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["reduce_degree"]}}},"then":{"required":["axis"],"propertyNames":{"enum":["op","target","axis","count","tolerance"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["reduce_degree"]}}},"then":{"required":["axis"],'// &
+        '"propertyNames":{"enum":["op","target","axis","count","tolerance","member"]},'// &
         '"properties":{"axis":{"enum":["U","V","W"]}},'// &
-        '"description":"Count is the degree decrease. An optional nonnegative tolerance controls approximation."}},'// &
+        '"description":"Tolerance limits shape change. A connected assembly needs a starting member and a count of one."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["refine"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","axis","divisions","degree_steps"]},'// &
         '"description":"Omit axis or use all for every direction. Divisions and degree_steps control refinement."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["set_interval","extract"]}}},"then":{"required":["axis","lower","upper"],"propertyNames":{"enum":["op","target","axis","lower","upper"]},'// &
@@ -432,18 +433,23 @@ module studio_mcp_schema
         '"propertyNames":{"enum":["op","member","axis","target","count","value","offset","limit"]},'// &
         '"description":"Give the knot value in the starting member parameter interval."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["elevate_degree"]}}},"then":{"required":[],"propertyNames":{"enum":["op","member","axis","target","count","offset","limit"]},'// &
-        '"description":"Count is the degree increase on the starting member axis."}}]'
+        '"description":"Count is the degree increase on the starting member axis."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["reduce_degree"]}}},"then":{'// &
+        '"propertyNames":{"enum":["op","member","axis","target","count","tolerance","offset","limit"]},'// &
+        '"properties":{"count":{"const":1}}}}]'
     character(*), parameter :: tool_preview_refinement = &
-        '{"name":"preview_refinement","description":"Preview insertion, removal or degree elevation across an assembly. '// &
+        '{"name":"preview_refinement","description":"Preview knot or degree edits across a connected assembly. '// &
         'Returns affected member IDs, mapped parameter directions and exact knot values. Use the same op, target, member, '// &
-        'axis, count and value as edit_patch. Supply value for knot edits. Omit target to use the selected assembly. '// &
+        'axis and count as edit_patch. Supply value for knot edits or tolerance for degree reduction. '// &
+        'Omit target to use the selected assembly. '// &
         'Use next_offset for additional rows.",'// &
         '"inputSchema":{"type":"object","properties":{'// &
-        '"op":{"type":"string","enum":["insert_knot","remove_knot","elevate_degree"]},'// &
+        '"op":{"type":"string","enum":["insert_knot","remove_knot","elevate_degree","reduce_degree"]},'// &
         '"target":{"type":"object","properties":{"kind":{"type":"string","enum":["assembly","multipatch"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],"additionalProperties":false},'// &
         '"member":{"type":"integer","minimum":1,"maximum":2147483647},"axis":{"type":"string","enum":["U","V","W"]},'// &
         '"count":{"type":"integer","minimum":1,"maximum":2147483647},"value":{"type":"number"},'// &
+        '"tolerance":{"type":"number","minimum":0},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
         '"required":["op","member","axis"],"allOf":'//refinement_rules//',"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
