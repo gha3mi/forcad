@@ -77,6 +77,7 @@ program assembly_edits
     call check_linked_extrusion_fixed_direction()
     call check_linked_loft_source()
     call check_canvas_profile_construction()
+    call check_canvas_linked_shape_chain()
     call check_canvas_join_existing()
     call check_canvas_boundary_join()
     call check_canvas_nurbs_operations()
@@ -1715,6 +1716,116 @@ contains
             error stop 'Revolved curve must produce a surface'
         end select
     end subroutine check_canvas_nurbs_operations
+
+    subroutine check_canvas_linked_shape_chain()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_curve
+        use studio_selection, only: selection_patch
+        use studio_construction_transaction, only: prepare_canvas_revolve,prepare_canvas_profiles,prepare_canvas_section, &
+            publish_construction_draft
+        use studio_construction_draft, only: construction_draft
+        use studio_linked_construction, only: linked_recipe_t,linked_recipe_status,linked_current
+        use studio_single_patch, only: studio_native_patch,publish_native_patches,read_single_patch_controls, &
+            single_patch_controls,commit_single_patch_controls,single_patch_revision,single_patch_link
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: project,restored
+        type(nurbs_curve) :: curve
+        type(studio_native_patch) :: source(1)
+        type(selection_target_t) :: picks(2),section
+        type(construction_draft),allocatable :: draft
+        type(single_patch_controls) :: controls
+        type(linked_recipe_t) :: recipe
+        type(document_undo_result_t) :: undo
+        character(:),allocatable :: roundtrip
+        integer :: kind,id,group,profile,axis,revolved,derived,swept,lofted,loft_section
+        integer(int64) :: before,old_revolve,old_section,old_sweep,old_loft
+        logical :: changed
+
+        call reset_project_document(project,.false.)
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([1.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,1.0_rk],[2,3]))
+        allocate(source(1)%geometry,source=curve)
+        call publish_native_patches(source,['Live profile'],kind,profile,error,catalog=project%patches)
+        call check_error()
+        deallocate(source(1)%geometry)
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk,2.0_rk],[2,3]))
+        allocate(source(1)%geometry,source=curve)
+        call publish_native_patches(source,['Live axis'],kind,axis,error,catalog=project%patches)
+        call check_error()
+        deallocate(source(1)%geometry)
+        picks=[selection_target_t(selection_patch,profile,1),selection_target_t(selection_patch,axis,1)]
+        call prepare_canvas_revolve(project,picks,135.0_rk,draft,error)
+        call check_error()
+        call publish_construction_draft(project,draft,group,kind,revolved,error)
+        call check_error()
+        section=selection_target_t(selection_patch,revolved,2)
+        call prepare_canvas_section(project,section,2,0.5_rk,.true.,draft,error)
+        call check_error()
+        call publish_construction_draft(project,draft,group,kind,derived,error)
+        call check_error()
+
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,0.0_rk,0.0_rk,1.0_rk,2.0_rk,2.0_rk],[2,3]))
+        allocate(source(1)%geometry,source=curve)
+        call publish_native_patches(source,['Live loft section'],kind,loft_section,error,catalog=project%patches)
+        call check_error()
+        deallocate(source(1)%geometry)
+        picks(2)%id=loft_section
+        call prepare_canvas_profiles(project,picks,.false.,.true.,draft,error)
+        call check_error()
+        call publish_construction_draft(project,draft,group,kind,lofted,error)
+        call check_error()
+
+        call curve%set(knot=[0.0_rk,0.0_rk,1.0_rk,1.0_rk],degree=1, &
+            Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
+        allocate(source(1)%geometry,source=curve)
+        call publish_native_patches(source,['Sweep profile'],kind,id,error,catalog=project%patches)
+        call check_error()
+        picks(1)%id=id
+        picks(2)%id=axis
+        call prepare_canvas_profiles(project,picks,.true.,.false.,draft,error)
+        call check_error()
+        call publish_construction_draft(project,draft,group,kind,swept,error)
+        call check_error()
+
+        roundtrip=folder%path()//'/live-shape-links.fcad'
+        call save_project_document(project,roundtrip,error)
+        call check_error()
+        call open_project_document(restored,roundtrip,error)
+        call check_error()
+        call single_patch_link(restored%patches,2,revolved,recipe)
+        if(recipe%revolve_angle/=135.0_rk)error stop 'The revolve angle must survive save and reopen'
+        call single_patch_link(restored%patches,2,lofted,recipe)
+        if(.not.recipe%flip_last)error stop 'Loft direction must survive save and reopen'
+        old_revolve=single_patch_revision(2,revolved,restored%patches)
+        old_section=single_patch_revision(1,derived,restored%patches)
+        old_sweep=single_patch_revision(2,swept,restored%patches)
+        old_loft=single_patch_revision(2,lofted,restored%patches)
+        before=document_undo_stamp(restored)
+        call read_single_patch_controls(1,controls,axis,restored%patches)
+        if(.not.controls%valid)error stop 'The original axis should still be editable after reopen'
+        controls%points(3,2)=3.0_rk
+        call commit_single_patch_controls(1,controls,changed,error,catalog=restored%patches,patch_id=axis)
+        call check_error()
+        if(.not.changed)error stop 'Axis/path edit should commit'
+        if(single_patch_revision(2,revolved,restored%patches)==old_revolve)error stop 'Revolve did not follow its axis'
+        if(single_patch_revision(2,swept,restored%patches)==old_sweep)error stop 'Sweep did not follow its path'
+        if(single_patch_revision(2,lofted,restored%patches)/=old_loft)error stop 'An unrelated Loft was rebuilt'
+        if(single_patch_revision(1,derived,restored%patches)==old_section)error stop 'Nested section did not rebuild'
+        call single_patch_link(restored%patches,1,derived,recipe)
+        if(linked_recipe_status(restored%patches,recipe)/=linked_current)error stop 'Nested link stayed stale'
+        call undo_document_edit(restored,undo)
+        if(.not.undo%changed.or.document_undo_stamp(restored)/=before)error stop 'The entire shape chain must Undo once'
+        if(single_patch_revision(2,revolved,restored%patches)/=old_revolve)error stop 'Undo did not restore the linked revolve'
+        if(single_patch_revision(1,derived,restored%patches)/=old_section)error stop 'Undo did not restore the nested section'
+
+        call read_single_patch_controls(1,controls,loft_section,restored%patches)
+        controls%points(3,:)=controls%points(3,:)+0.25_rk
+        call commit_single_patch_controls(1,controls,changed,error,catalog=restored%patches,patch_id=loft_section)
+        call check_error()
+        if(.not.changed.or.single_patch_revision(2,lofted,restored%patches)==old_loft)error stop 'Loft did not follow its section'
+    end subroutine check_canvas_linked_shape_chain
 
     subroutine check_canvas_join_existing()
         use, intrinsic :: iso_fortran_env, only: int64

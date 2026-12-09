@@ -19,7 +19,7 @@ module studio_construction_transaction
     use studio_single_patch, only: publish_native_patches,single_patch_name,single_patch_lineage, &
         patch_has_source_link,commit_link_detach,copy_single_patch_geometry,read_single_patch_bounds
     use studio_linked_construction, only: linked_recipe_status,linked_current,linked_recipe_t, &
-        capture_linked_recipe,stage_linked_result,section_operation
+        capture_linked_recipe,stage_linked_result,section_operation,matched_loft_operation
     implicit none(type, external)
     private
     public :: publish_construction_draft,prepare_repair_draft,prepare_canvas_profiles,prepare_curve_sketch,build_curve_sketch
@@ -37,21 +37,36 @@ contains
         type(construction_draft),allocatable,intent(out) :: draft
         character(:),allocatable,intent(out) :: error
         type(studio_native_patch) :: candidate
+        type(linked_recipe_t) :: recipe
         real(rk) :: origin(3),direction(3)
         integer :: kind
 
         error='Choose a curve or surface profile and one straight axis, or two axis vertices.'
         if(size(targets)<2.or.size(targets)>3)return
         if(profile_dimension(targets(1))<1.or.profile_dimension(targets(1))>2)return
-        call construction_axis(targets(2:),origin,direction,error,document%patches)
-        if(len(error)>0)return
-        call publish_selected_construction(revolve_operation,targets(:1),'Revolved shape',kind,error, &
-            vector=direction,axis_point=origin,angle_degrees=angle,catalog=document%patches,candidate=candidate)
+
+        if(size(targets)==2.and.all(targets%feature==0).and.all(targets%item==0))then
+            call capture_linked_recipe(document%patches,revolve_operation,targets,recipe,error,angle=angle)
+            if(len(error)>0)return
+            call stage_linked_result(document%patches,recipe,'Revolved shape',candidate,kind,error)
+        else
+            call construction_axis(targets(2:),origin,direction,error,document%patches)
+            if(len(error)>0)return
+            call publish_selected_construction(revolve_operation,targets(:1),'Revolved shape',kind,error, &
+                vector=direction,axis_point=origin,angle_degrees=angle,catalog=document%patches,candidate=candidate)
+        end if
         if(len(error)>0)return
         call prepare_single_draft(draft,candidate,'Revolved shape',0,multipatch_join(),error)
         if(len(error)>0)return
         draft%stamp=document_undo_stamp(document)
+        draft%link=recipe
+
         draft%summary='Revolve · '//number_text(angle)//'° around the picked axis'
+        if(allocated(recipe%profiles))then
+            draft%summary=draft%summary//' · Follows profile and axis'
+        else
+            draft%summary=draft%summary//' · Independent of picked features'
+        end if
     end subroutine prepare_canvas_revolve
 
     subroutine prepare_canvas_section(document,target,axis,fraction,linked,draft,error)
@@ -400,6 +415,7 @@ contains
         type(construction_draft),allocatable,intent(out) :: draft
         character(:),allocatable,intent(out) :: error
         type(studio_native_patch) :: candidate
+        type(linked_recipe_t) :: recipe
         integer,allocatable :: axes(:,:)
         integer :: kind,rank,n,i
         character(:),allocatable :: name
@@ -410,8 +426,15 @@ contains
             if(n/=2)return
             if(profile_dimension(targets(2))/=1)return
             name='Sweep'
-            call publish_selected_construction(sweep_operation,targets(:1),name,kind,error,spine=targets(2), &
-                catalog=document%patches,candidate=candidate)
+
+            if(all(targets%feature==0).and.all(targets%item==0))then
+                call capture_linked_recipe(document%patches,sweep_operation,targets,recipe,error)
+                if(len(error)>0)return
+                call stage_linked_result(document%patches,recipe,name,candidate,kind,error)
+            else
+                call publish_selected_construction(sweep_operation,targets(:1),name,kind,error,spine=targets(2), &
+                    catalog=document%patches,candidate=candidate)
+            end if
         else
             error='Pick two to twenty-four curves or faces in loft order.'
             if(n<2.or.n>canvas_loft_max_sections)return
@@ -422,25 +445,40 @@ contains
                 if(profile_dimension(targets(i))/=rank)return
             end do
             name='Loft'
-            allocate(axes(rank,n),source=1)
-            if(rank==2)axes(2,:)=2
-            if(flip_last)axes(1,n)=-1
-            call publish_selected_construction(loft_operation,targets,name,kind,error,catalog=document%patches, &
-                match_sections=.true.,orientations=axes,candidate=candidate)
+
+            if(all(targets%feature==0).and.all(targets%item==0))then
+                call capture_linked_recipe(document%patches,matched_loft_operation,targets,recipe,error,flip_last=flip_last)
+                if(len(error)>0)return
+                call stage_linked_result(document%patches,recipe,name,candidate,kind,error)
+            else
+                allocate(axes(rank,n),source=1)
+                if(rank==2)axes(2,:)=2
+                if(flip_last)axes(1,n)=-1
+                call publish_selected_construction(loft_operation,targets,name,kind,error,catalog=document%patches, &
+                    match_sections=.true.,orientations=axes,candidate=candidate)
+            end if
         end if
         if(len(error)>0)return
         call prepare_single_draft(draft,candidate,name,0,multipatch_join(),error)
         if(len(error)>0)return
         draft%stamp=document_undo_stamp(document)
+        draft%link=recipe
         if(sweep)then
             draft%summary='Profile: '//single_patch_name(targets(1)%rank,targets(1)%id,document%patches)//' · Path: '// &
+
                 single_patch_name(targets(2)%rank,targets(2)%id,document%patches)
+            if(allocated(recipe%profiles))then
+                draft%summary=draft%summary//' · Follows profile and path'
+            else
+                draft%summary=draft%summary//' · Independent of picked subfeatures'
+            end if
         else
             draft%loft_targets=targets
             draft%loft_flipped=flip_last
             draft%summary='Loft · '//integer_text(n)//' ordered sections · Last: '// &
                 single_patch_name(targets(n)%rank,targets(n)%id,document%patches)
             if(flip_last)draft%summary=draft%summary//' · last section U reversed'
+            if(allocated(recipe%profiles))draft%summary=draft%summary//' · Follows its sections'
         end if
     end subroutine prepare_canvas_profiles
 

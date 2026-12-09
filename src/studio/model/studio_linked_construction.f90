@@ -2,19 +2,19 @@
 module studio_linked_construction
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_forcad, only: rk,studio_native_patch,extrude_operation,loft_operation,extract_native_slice
+    use studio_forcad, only: rk,studio_native_patch,native_patch_kind,extrude_operation,loft_operation, &
+        sweep_operation,revolve_operation
     use studio_single_patch, only: studio_patch_catalog,single_patch_lineage,single_patch_revision,publish_native_patches, &
         single_patch_link,single_patch_name,commit_link_replacement,copy_single_patch_geometry,link_would_cycle, &
         read_patch_link_health
     use studio_link_recipe_types, only: linked_profile_t,linked_recipe_t,section_operation,linked_source_rank, &
         linked_current,linked_changed,linked_missing,linked_replaced,patch_link_health,patch_link_health_cache, &
-        joined_face_operation
+        joined_face_operation,matched_loft_operation,stage_linked_geometry
     use studio_selection, only: selection_target_t,selection_patch
-    use studio_construction, only: publish_selected_construction
     implicit none(type,external)
     private
     public :: linked_recipe_t,capture_linked_recipe,linked_recipe_status,stage_linked_result,publish_linked_result
-    public :: section_operation,linked_source_rank,joined_face_operation
+    public :: section_operation,linked_source_rank,joined_face_operation,matched_loft_operation
     public :: linked_current,linked_changed,linked_missing,linked_replaced
     public :: link_replacement_plan,preview_link_replacement,apply_link_replacement
 
@@ -28,7 +28,7 @@ module studio_linked_construction
 
 contains
 
-    subroutine capture_linked_recipe(catalog,operation,targets,recipe,error,vector,degree,axis,parameter)
+    subroutine capture_linked_recipe(catalog,operation,targets,recipe,error,vector,degree,axis,parameter,angle,flip_last)
         type(studio_patch_catalog),intent(in) :: catalog
         integer,intent(in) :: operation
         type(selection_target_t),intent(in) :: targets(:)
@@ -36,11 +36,12 @@ contains
         character(:),allocatable,intent(out) :: error
         real(rk),optional,intent(in) :: vector(3)
         integer,optional,intent(in) :: degree,axis
-        real(rk),optional,intent(in) :: parameter
+        real(rk),optional,intent(in) :: parameter,angle
+        logical,optional,intent(in) :: flip_last
         type(linked_profile_t),allocatable :: sources(:)
-        integer :: i,rank
+        integer :: i,rank,result_rank
 
-        error='Choose an extrusion, loft, native section, or joined face extension to link.'
+        error='Choose a supported linked construction with whole source patches.'
         select case(operation)
         case(extrude_operation)
             error='Linked extrusion needs one editable profile and a finite nonzero vector.'
@@ -51,6 +52,18 @@ contains
             error='Linked loft needs at least two distinct editable profiles and a valid loft degree.'
             if(size(targets)<2.or..not.present(degree))return
             if(degree<1.or.degree>=size(targets))return
+        case(matched_loft_operation)
+            error='Linked Loft needs two or more whole sections of the same kind.'
+            if(size(targets)<2)return
+            if(present(flip_last))recipe%flip_last=flip_last
+        case(sweep_operation)
+            error='Linked Sweep needs a whole curve or surface profile followed by a whole path curve.'
+            if(size(targets)/=2)return
+        case(revolve_operation)
+            error='Linked Revolve needs a whole profile, straight axis curve, and a nonzero angle up to 360 degrees.'
+            if(size(targets)/=2.or..not.present(angle))return
+            if(.not.ieee_is_finite(angle).or.angle==0.0_rk.or.abs(angle)>360.0_rk)return
+            recipe%revolve_angle=angle
         case(section_operation)
             error='Linked section needs one surface or volume, an active direction and a finite native parameter.'
             if(size(targets)/=1.or..not.present(axis).or..not.present(parameter))return
@@ -69,14 +82,20 @@ contains
         end select
 
         rank=targets(1)%rank
-        error='Link whole patches of the same kind; subfeatures do not yet have stable identities.'
+        error='Link whole patches in the required roles; subfeatures do not have stable identities.'
         if(operation/=section_operation.and.operation/=joined_face_operation.and.(rank<1.or.rank>2))return
-        if(any(targets%category/=selection_patch).or.any(targets%rank/=rank))return
+        if(any(targets%category/=selection_patch))return
+        result_rank=rank+1
+        if(operation==section_operation)result_rank=rank-1
+        if(operation==joined_face_operation)result_rank=rank
         if(any(targets%feature/=0).or.any(targets%item/=0).or.any(targets%part/=0))return
         allocate(sources(size(targets)))
         error='Choose distinct, editable profiles that still exist.'
         do i=1,size(targets)
-            if(any(targets(:i-1)%id==targets(i)%id))return
+
+            rank=targets(i)%rank
+            if(rank/=linked_source_rank(operation,result_rank,i))return
+            if(any(targets(:i-1)%id==targets(i)%id.and.targets(:i-1)%rank==rank))return
             sources(i)%target=targets(i)
             sources(i)%lineage=single_patch_lineage(catalog,rank,targets(i)%id)
             if(sources(i)%lineage<=0_int64)return
@@ -123,8 +142,8 @@ contains
         integer,intent(out) :: kind
         character(:),allocatable,intent(out) :: error
 
-        class(*),allocatable :: source
-        integer :: i,rank,id
+        type(studio_native_patch),allocatable :: profiles(:)
+        integer :: i
         type(patch_link_health) :: health
         type(patch_link_health_cache) :: provenance
 
@@ -147,24 +166,14 @@ contains
             error='An upstream linked result needs attention. Inspect its source links before continuing.'
             return
         end do
-        select case(recipe%operation)
-        case(extrude_operation)
-            call publish_selected_construction(recipe%operation,recipe%profiles%target,name,kind,error, &
-                vector=recipe%vector,catalog=catalog,candidate=candidate)
-        case(loft_operation)
-            call publish_selected_construction(recipe%operation,recipe%profiles%target,name,kind,error, &
-                degree=recipe%degree,catalog=catalog,candidate=candidate)
-        case(section_operation)
-            rank=recipe%profiles(1)%target%rank
-            id=recipe%profiles(1)%target%id
-            call copy_single_patch_geometry(rank,id,source,catalog=catalog)
-            error='The section source has no editable geometry.'
-            if(.not.allocated(source))return
-            call extract_native_slice(source,recipe%section_axis,recipe%section_parameter,candidate%geometry,error)
-            if(len(error)==0)kind=rank-1
-        case default
-            error='Unknown linked construction.'
-        end select
+        allocate(profiles(size(recipe%profiles)))
+        do i=1,size(profiles)
+            associate(target=>recipe%profiles(i)%target)
+                call copy_single_patch_geometry(target%rank,target%id,profiles(i)%geometry,catalog=catalog)
+            end associate
+        end do
+        call stage_linked_geometry(recipe,profiles,candidate,error)
+        if(len(error)==0.and.allocated(candidate%geometry))kind=native_patch_kind(candidate%geometry)
     end subroutine stage_linked_result
 
     subroutine preview_link_replacement(catalog,kind,id,slots,replacements,plan,candidate,error)
@@ -195,7 +204,7 @@ contains
             slot=slots(i)
             if(any(slots(:i-1)==slot))return
             if(single_patch_lineage(catalog,targets(slot)%rank,targets(slot)%id)==original%profiles(slot)%lineage)return
-            if(replacements(i)%rank/=linked_source_rank(original%operation,kind).or.replacements(i)%part/=0)return
+            if(replacements(i)%rank/=linked_source_rank(original%operation,kind,slot).or.replacements(i)%part/=0)return
             targets(slot)=replacements(i)
         end do
         error='Replace every missing or split profile before Apply.'
@@ -204,7 +213,8 @@ contains
             if(single_patch_lineage(catalog,targets(i)%rank,targets(i)%id)/=original%profiles(i)%lineage)return
         end do
         call capture_linked_recipe(catalog,original%operation,targets,recipe,error,vector=original%vector, &
-            degree=original%degree,axis=original%section_axis,parameter=original%section_parameter)
+            degree=original%degree,axis=original%section_axis,parameter=original%section_parameter, &
+            angle=original%revolve_angle,flip_last=original%flip_last)
         if(len(error)>0)return
         if(link_would_cycle(catalog,kind,id,recipe))then
             error='That source depends on this result. Choose a source that does not create a circular link.'

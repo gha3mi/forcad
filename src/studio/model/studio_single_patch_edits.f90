@@ -1,12 +1,12 @@
 submodule (studio_single_patch) studio_single_patch_edits
     use studio_patch_dependencies, only: order_affected_patches
-    use studio_link_recipe_types, only: linked_profile_t,section_operation,linked_source_rank, &
-        linked_current,linked_missing,linked_replaced,linked_changed,joined_face_operation
+    use studio_link_recipe_types, only: linked_profile_t,linked_source_rank,stage_linked_geometry, &
+        linked_current,linked_missing,linked_replaced,linked_changed,joined_face_operation,matched_loft_operation
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_selection, only: selection_patch
     use studio_forcad, only: parameter_parts, get_native_controls, replace_native_controls, replace_native_knot_values, &
         edit_native_knots, insert_native_knots, edit_native_degree, reparameterize_patch, reverse_patch, &
-        stage_studio_construction,extrude_operation,loft_operation,extract_native_slice
+        sweep_operation,revolve_operation
     implicit none(type, external)
 
 contains
@@ -680,15 +680,17 @@ contains
         if(.not.allocated(previous%link%profiles).or..not.allocated(recipe%profiles))return
         if(size(previous%link%profiles)/=size(recipe%profiles).or.size(recipe%profiles)==0)return
         if(previous%link%operation/=recipe%operation.or.previous%link%degree/=recipe%degree)return
-        if(any(previous%link%vector/=recipe%vector))return
+        if(any(previous%link%vector/=recipe%vector).or.previous%link%revolve_angle/=recipe%revolve_angle)return
+        if(previous%link%flip_last.neqv.recipe%flip_last)return
         if(previous%link%section_axis/=recipe%section_axis.or.previous%link%section_parameter/=recipe%section_parameter)return
         error='Use a current, distinct whole profile for each replacement.'
         sources_changed=.false.
         do i=1,size(recipe%profiles)
             associate(ref=>recipe%profiles(i),old=>previous%link%profiles(i))
-                if(ref%target%category/=selection_patch.or.ref%target%rank/=linked_source_rank(recipe%operation,kind))return
+                if(ref%target%category/=selection_patch.or.ref%target%rank/=linked_source_rank(recipe%operation,kind,i))return
                 if(ref%target%item/=0.or.ref%target%feature/=0.or.ref%target%part/=0.or.ref%lineage<=0)return
-                if(any(recipe%profiles(:i-1)%target%id==ref%target%id))return
+                if(any(recipe%profiles(:i-1)%target%id==ref%target%id.and. &
+                    recipe%profiles(:i-1)%target%rank==ref%target%rank))return
                 if(single_patch_lineage(catalog,ref%target%rank,ref%target%id)/=ref%lineage)return
                 if(single_patch_revision(ref%target%rank,ref%target%id,catalog)/=ref%revision)return
                 sources_changed=sources_changed.or.ref%lineage/=old%lineage.or.ref%target%id/=old%target%id
@@ -839,6 +841,13 @@ contains
                     if(len(join_problem)==0)join_problem='A linked face extension could not follow this edit. '// &
                         'Keep its original seam and use an assembly edit.'
                     if(present(required_error))required_error=join_problem
+
+                    if(present(all_rebuilt))all_rebuilt=.false.
+                    exit
+                end if
+                if(.not.ready.and.len(join_problem)>0.and. &
+                    any(entry%link%operation==[sweep_operation,revolve_operation,matched_loft_operation]))then
+                    if(present(required_error))required_error='Linked '//entry%name//' could not follow this edit. '//join_problem
                     if(present(all_rebuilt))all_rebuilt=.false.
                     exit
                 end if
@@ -1060,7 +1069,7 @@ contains
             associate(ref=>entry%link%profiles(i))
                 rank=ref%target%rank
                 id=ref%target%id
-                if(rank/=linked_source_rank(entry%link%operation,entry%dimension))return
+                if(rank/=linked_source_rank(entry%link%operation,entry%dimension,i))return
                 if(patch_node(rank,id,offsets)==0)return
                 call resolve_link_health(owner,rank,id,provenance,health,staged,staged_index)
                 if(health%state/=linked_current)return
@@ -1084,24 +1093,16 @@ contains
                 ref%revision=profile%revision
             end associate
         end do
-        select case(output%link%operation)
-        case(extrude_operation)
-            call stage_studio_construction(extrude_operation,profiles,result,problem,vector=output%link%vector)
-        case(loft_operation)
-            call stage_studio_construction(loft_operation,profiles,result,problem,degree=output%link%degree)
-        case(section_operation)
-            if(size(profiles)/=1)return
-            call extract_native_slice(profiles(1)%geometry,output%link%section_axis,output%link%section_parameter, &
-                result%geometry,problem)
-        case(joined_face_operation)
+        if(output%link%operation==joined_face_operation)then
             if(size(profiles)/=1)return
             if(.not.present(validator))return
             call validator%rebuild_joined(owner,output%link%profiles(1)%target%id,output%link%extension_side, &
                 entry%patch_id,profiles(1)%geometry,output%link%vector,result%geometry,problem)
             join_problem=problem
-        case default
-            return
-        end select
+        else
+            call stage_linked_geometry(output%link,profiles,result,problem)
+            if(any(output%link%operation==[sweep_operation,revolve_operation,matched_loft_operation]))join_problem=problem
+        end if
         if(len(problem)>0.or..not.allocated(result%geometry))return
         call move_alloc(result%geometry,output%geometry)
         if(.not.refresh_patch_metadata(output))return

@@ -13,6 +13,11 @@ module studio_link_repair_dialog
     private
     public :: can_replace_link_source,choose_link_replacements
 
+    type :: repair_options
+        integer :: rank=0
+        integer,allocatable :: ids(:)
+    end type repair_options
+
 contains
 
     logical function can_replace_link_source(document,target) result(available)
@@ -45,19 +50,16 @@ contains
         type(QPushButton) :: preview
         type(linked_recipe_t) :: recipe
         type(QComboBox),allocatable :: fields(:)
-        integer,allocatable :: ids(:),picked(:)
+        integer,allocatable :: picked(:)
+        type(repair_options),allocatable :: options(:)
         integer :: i,j,rank,available
         logical :: ready
 
         if(.not.can_replace_link_source(document,target))return
         call single_patch_link(document%patches,target%rank,target%id,recipe)
-        rank=linked_source_rank(recipe%operation,target%rank)
         slots=pack([(i,i=1,size(recipe%profiles))],[(source_missing(document,recipe,i),i=1,size(recipe%profiles))])
         if(size(slots)==0)return
-        available=single_patch_count(rank,catalog=document%patches)
-        ids=pack([(j,j=1,available)], &
-            [(project_patch_exists(document%show_templates,rank,j,patches=document%patches),j=1,available)])
-        allocate(fields(size(slots)),picked(size(slots)))
+        allocate(fields(size(slots)),picked(size(slots)),options(size(slots)))
         dialog=QDialog(parent)
         call dialog%setObjectName('studioLinkRepairDialog')
         call dialog%setWindowTitle('Replace linked sources')
@@ -73,14 +75,21 @@ contains
         call layout%addWidget(description)
         page=QWidget(dialog)
         form=QFormLayout(page)
-        ready=size(ids)>0
+        ready=.true.
         do i=1,size(slots)
+            rank=linked_source_rank(recipe%operation,target%rank,slots(i))
+            available=single_patch_count(rank,catalog=document%patches)
+            options(i)%rank=rank
+            options(i)%ids=pack([(j,j=1,available)], &
+                [(project_patch_exists(document%show_templates,rank,j,patches=document%patches),j=1,available)])
+            ready=ready.and.size(options(i)%ids)>0
             fields(i)=QComboBox(page)
             call fields(i)%setObjectName('studioLinkSource'//integer_text(slots(i)))
             call fields(i)%setAccessibleName('Replacement for source '//integer_text(slots(i)))
             call fields(i)%addItem('Choose a profile…')
-            do j=1,size(ids)
-                call fields(i)%addItem(single_patch_name(rank,ids(j),document%patches)//' · #'//integer_text(ids(j)))
+            do j=1,size(options(i)%ids)
+                call fields(i)%addItem(single_patch_name(rank,options(i)%ids(j),document%patches)//' · #'// &
+                    integer_text(options(i)%ids(j)))
             end do
             call form%addRow('Source '//integer_text(slots(i)),fields(i))
         end do
@@ -102,10 +111,10 @@ contains
             do i=1,size(slots)
                 picked(i)=fields(i)%currentIndex()
             end do
-            if(all(picked>=1.and.picked<=size(ids)))then
+            if(all(picked>=1).and.all([(picked(i)<=size(options(i)%ids),i=1,size(slots))]))then
                 allocate(replacements(size(slots)))
                 do i=1,size(slots)
-                    replacements(i)=selection_target_t(selection_patch,ids(picked(i)),rank)
+                    replacements(i)=selection_target_t(selection_patch,options(i)%ids(picked(i)),options(i)%rank)
                 end do
                 exit
             end if

@@ -1,6 +1,7 @@
 submodule(studio_ui) studio_ui_model_tools
     use studio_commands, only: mesh_ribbon_tab
-    use studio_state, only: scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
+    use studio_state, only: scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count,canvas_connected_group
+    use forcad_utils, only: disjoint_set_union,disjoint_set_map
     use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions
     use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
@@ -509,10 +510,23 @@ contains
 
     module procedure activate_transform
         real(dp)::bounds(4),x,y,center(2)
+        integer :: joined_group
 
         if(s%transform_mode==mode)then
             call on_transform_exit(s)
             return
+        end if
+
+        joined_group=0
+        if(s%canvas_only.and.s%selection%count()==1.and.s%selected_multipatch==0)then
+            joined_group=canvas_connected_group(s,s%selection%items(1))
+            if(joined_group>0)then
+                if(canvas_transform_group_connected(s,joined_group))then
+                    call select_multipatch_group(s,joined_group,reveal=.false.)
+                else
+                    joined_group=0
+                end if
+            end if
         end if
         if(.not.transform_gizmo_available(s))then
             call on_transform_exit(s)
@@ -546,8 +560,40 @@ contains
             end if
         end if
         call s%surface%update()
-        call s%status%showMessage(trim(transform_captions(mode))//' · Drag a handle or enter exact values',4000)
+
+        if(joined_group>0)then
+            call s%status%showMessage(trim(transform_captions(mode))//' the joined shape · Connected patches follow',4500)
+        else
+            call s%status%showMessage(trim(transform_captions(mode))//' · Drag a handle or enter exact values',4000)
+        end if
     end procedure activate_transform
+
+    logical function canvas_transform_group_connected(s,id) result(connected)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id
+        integer,allocatable :: parent(:),component(:)
+        integer :: i,a,b,n
+
+        connected=.false.
+        if(id<=0.or.id>count_multipatches(s%document%multipatches))return
+        associate(group=>s%document%multipatches%groups(id)%definition)
+            if(.not.allocated(group%members).or..not.allocated(group%joins))return
+            n=size(group%members)
+            if(n<2.or.size(group%joins)<n-1)return
+            parent=[(i,i=1,n)]
+            do i=1,size(group%joins)
+                associate(seam=>group%joins(i))
+                    if(seam%continuity<0)cycle
+                    a=findloc(group%members,seam%patch_a,dim=1)
+                    b=findloc(group%members,seam%patch_b,dim=1)
+                    if(min(a,b)<1)return
+                    call disjoint_set_union(parent,a,b)
+                end associate
+            end do
+            call disjoint_set_map(parent,component)
+            connected=maxval(component)==1
+        end associate
+    end function canvas_transform_group_connected
 
     module procedure on_transform_exit
 
