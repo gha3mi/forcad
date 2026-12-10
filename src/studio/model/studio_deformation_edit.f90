@@ -375,7 +375,7 @@ contains
     subroutine preview_deformation_edit(edit,error)
         type(deformation_edit), intent(inout) :: edit
         character(:), allocatable, intent(out) :: error
-        real(rk), allocatable :: points(:,:),unused(:,:)
+        real(rk), allocatable :: points(:,:)
         integer :: i
         call edit%lattice%evaluate(points,error,edit%pinned)
         if(len(error)>0)return
@@ -385,7 +385,7 @@ contains
                     error='ForCAD could not update the patch control net.'
                     return
                 end if
-                if(.not.sample_patch_geometry(geometry,edit%resolution,member%wire,unused))then
+                if(.not.sample_patch_geometry(geometry,edit%resolution,member%wire))then
                     error='ForCAD could not sample the deformed patch.'
                     return
                 end if

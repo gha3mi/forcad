@@ -124,7 +124,8 @@ contains
     logical function sample_patch_geometry(geometry,counts,points,controls) result(valid)
         class(*), intent(inout) :: geometry
         integer, intent(in) :: counts(3)
-        real(rk), allocatable, intent(out) :: points(:,:),controls(:,:)
+        real(rk), allocatable, intent(out) :: points(:,:)
+        real(rk), allocatable, optional, intent(out) :: controls(:,:)
 
         valid=.false.
         select type (geometry)
@@ -132,17 +133,17 @@ contains
             call geometry%create(res=counts(1))
             if (.not.geometry%err%ok) return
             points=geometry%get_Xg()
-            controls=geometry%get_Xc()
+            if (present(controls)) controls=geometry%get_Xc()
         type is(nurbs_surface)
             call geometry%create(res1=counts(1),res2=counts(2))
             if (.not.geometry%err%ok) return
             points=geometry%get_Xg()
-            controls=geometry%get_Xc()
+            if (present(controls)) controls=geometry%get_Xc()
         type is(nurbs_volume)
             call geometry%create(res1=counts(1),res2=counts(2),res3=counts(3))
             if (.not.geometry%err%ok) return
             points=geometry%get_Xg()
-            controls=geometry%get_Xc()
+            if (present(controls)) controls=geometry%get_Xc()
         class default
             return
         end select

@@ -72,7 +72,7 @@ contains
         logical,intent(in) :: oriented(:)
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: blocked
-        real(rk),allocatable :: xyz(:,:),controls(:,:)
+        real(rk),allocatable :: xyz(:,:)
         integer :: n,i,rank,ndim,sides,j,a,b,sa,sb,tag
         integer,allocatable :: parent(:),component(:),members(:)
         n=size(d%patches)
@@ -88,7 +88,7 @@ contains
             associate(outline=>d%outlines(i))
                 outline%counts(:rank)=9
                 error='ForCAD could not sample '//trim(d%names(i))//' for the construction preview.'
-                if(.not.sample_patch_geometry(d%patches(i)%geometry,outline%counts,xyz,controls))return
+                if(.not.sample_patch_geometry(d%patches(i)%geometry,outline%counts,xyz))return
                 ndim=size(xyz,2)
                 if(ndim<1.or.ndim>3.or.size(xyz,1)/=product(outline%counts))return
                 if(.not.all(ieee_is_finite(xyz)))return

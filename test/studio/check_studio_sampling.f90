@@ -21,6 +21,7 @@ contains
         real(dp) :: distance
         logical :: valid
 
+        call check_points_only_sampling(ut,ti)
         base = [n, 1, 1]
         do i = 1, n
             u = real(i-1, dp)/real(n-1, dp)
@@ -103,5 +104,40 @@ contains
             res=face_pull_corner_ids([2, 3, 1], 6), expected=[0, 0, 0, 0])
         ti = ti + 1
     end subroutine run_studio_sampling_tests
+
+    subroutine check_points_only_sampling(ut,ti)
+        use forcad, only: rk,nurbs_curve,nurbs_surface,nurbs_volume,hexahedron_Xc
+        use forcad_utils, only: tetragon_Xc
+        use studio_forcad_patch_data, only: sample_patch_geometry
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: surface
+        type(nurbs_volume) :: volume
+        logical :: curve_ok,surface_ok,volume_ok
+
+        call curve%set(degree=1,nc=2,Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk],[2,3]))
+        call surface%set(degree=[1,1],nc=[2,2],Xc=tetragon_Xc([1.0_rk,2.0_rk],[2,2]))
+        call volume%set(degree=[1,1,1],nc=[2,2,2],Xc=hexahedron_Xc([1.0_rk,2.0_rk,3.0_rk],[2,2,2]))
+        curve_ok=matches(curve,5,2)
+        surface_ok=matches(surface,20,4)
+        volume_ok=matches(volume,60,8)
+        call ut%test(ti)%check(name="Points-only sampling matches sampling with controls for every patch rank", &
+            group="studio_sampling",res=curve_ok.and.surface_ok.and.volume_ok,expected=.true.)
+        ti=ti+1
+    contains
+        logical function matches(geometry,samples,control_count)
+            class(*),intent(inout) :: geometry
+            integer,intent(in) :: samples,control_count
+            real(rk),allocatable :: points(:,:),reference(:,:),controls(:,:)
+
+            matches=.false.
+            if (.not.sample_patch_geometry(geometry,[5,4,3],reference,controls)) return
+            if (.not.sample_patch_geometry(geometry,[5,4,3],points)) return
+            if (size(points,1)/=samples.or.size(controls,1)/=control_count) return
+            if (any(shape(points)/=shape(reference))) return
+            matches=all(points==reference)
+        end function matches
+    end subroutine check_points_only_sampling
 
 end module forcad_test_studio_sampling
