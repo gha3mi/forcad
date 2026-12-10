@@ -416,6 +416,7 @@ contains
         normal=0.0_rk
         normalized=0.5_rk
         error='Choose an available, unpinned surface or volume face.'
+        if(.not.allocated(edit%ids).or..not.allocated(edit%members).or..not.allocated(edit%candidates))return
         if(edit%kind<2.or.edit%kind>3.or.member<1.or.member>size(edit%ids))return
         if(side<1.or.side>merge(6,1,edit%kind==3))return
         if(allocated(edit%boundary_pins))then
@@ -424,7 +425,9 @@ contains
         call read_patch_inspection(edit%kind,edit%ids(member),document%patches,patch,0,0,0,0)
 
         if(.not.patch%valid.or..not.allocated(edit%candidates(member)%geometry))return
-        allocate(native,source=edit%candidates(member)%geometry)
+        if(edit%members(member)%revision/=single_patch_revision(edit%kind,edit%ids(member),document%patches))return
+        call copy_single_patch_geometry(edit%kind,edit%ids(member),native,catalog=document%patches)
+        if(.not.allocated(native))return
         call edit%lattice%evaluate(mapped,error,edit%pinned)
         if(len(error)>0)return
         first=edit%members(member)%first
@@ -504,9 +507,13 @@ contains
         point=0.0_rk
         if(present(native_parameters))native_parameters=0.0_rk
         error='Choose a current unpinned surface or volume face.'
+        if(.not.allocated(edit%ids).or..not.allocated(edit%members).or..not.allocated(edit%candidates))return
         if(edit%kind<2.or.edit%kind>3.or.member<1.or.member>size(edit%ids))return
         if(side<1.or.side>merge(6,1,edit%kind==3))return
         if(.not.all(ieee_is_finite([query,radius])).or.radius<=0.0_rk)return
+        if(allocated(edit%boundary_pins))then
+            if(edit%boundary_pins(side,member))return
+        end if
         if(edit%members(member)%revision/=single_patch_revision(edit%kind,edit%ids(member),document%patches))return
         if(.not.allocated(edit%candidates(member)%geometry))return
         first=edit%members(member)%first
@@ -514,7 +521,8 @@ contains
         if(.not.any(edit%movable(first:last).and..not.edit%pinned(first:last)))return
         call read_patch_inspection(edit%kind,edit%ids(member),document%patches,patch,0,0,0,0)
         if(.not.patch%valid)return
-        allocate(native,source=edit%candidates(member)%geometry)
+        call copy_single_patch_geometry(edit%kind,edit%ids(member),native,catalog=document%patches)
+        if(.not.allocated(native))return
         ! Ordered Assistant edit lists may have changed lattice handles since the last paint.
         ! Bind to their current native controls, without resampling the preview.
         call edit%lattice%evaluate(mapped,error,edit%pinned)
