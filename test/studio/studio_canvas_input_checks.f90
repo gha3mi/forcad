@@ -1,7 +1,8 @@
 module forcad_test_studio_canvas_input
     use forunittest, only: unit_tests
     use, intrinsic :: iso_c_binding, only: c_double
-    use qt, only: QWidget, QLabel
+    use qt, only: QWidget, QLabel, QtfWidget
+    use studio_units, only: unit_mm
     use studio_state, only: studio_t
     implicit none
     private
