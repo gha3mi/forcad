@@ -3006,7 +3006,7 @@ contains
         if(.not.review%ready.or.index(review%contents,'24 cells')==0)error stop 'Mesh review disagrees with the tutorial count'
         output=folder%path()//'/mesh-export-tutorial.vtk'
         call export_studio_mesh(project%meshes(1),output,error)
-        call check_error()
+        if(len(error)>0)error stop 'Tutorial mesh VTK export: '//error
         open(newunit=unit,file=output,status='old',action='read',iostat=io)
         if(io/=0)error stop 'Cannot read the tutorial VTK export'
         got_points=.false.

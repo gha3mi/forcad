@@ -12,7 +12,7 @@ module studio_exchange
     use qt, only: QCoreApplication_applicationFilePath, QProcess, QProcess_NormalExit, &
         QProcess_NotRunning, QProcess_nullDevice, QTemporaryDir
     use studio_project_file, only: read_patch,write_patch
-    use studio_platform_files, only: replace_file,last_path_separator
+    use studio_platform_files, only: replace_file,last_path_separator,inspect_path,is_regular_file,file_metadata
     use studio_units, only: unitless,unit_m,valid_unit_id,display_length
     use studio_storage_paths, only: studio_work_directory
     use studio_presentation_text, only: entity_name,integer_text
@@ -356,7 +356,7 @@ contains
         end if
         call prepare_export(path,workspace,error)
         if(len(error)>0)return
-        output=workspace%filePath('mesh.vtk')
+        output=workspace%path()//'/mesh.vtk'
         valid=write_mesh_vtk(output,mesh%kind,mesh%parts,mesh%connected_points,mesh%connected_cells)
         call finish_export(valid,output,path,workspace,error)
     end subroutine export_studio_mesh
@@ -381,13 +381,15 @@ contains
         character(*),intent(in) :: output,path
         type(QTemporaryDir),intent(inout) :: workspace
         character(:),allocatable,intent(out) :: error
-        integer(int64) :: bytes
-        integer :: io
+        type(file_metadata) :: staged
 
-        error='ForCAD could not write the selected geometry.'
-        bytes=-1
-        inquire(file=output,size=bytes,iostat=io)
-        if(valid.and.io==0.and.bytes>0)then
+        if(.not.valid)then
+            error='ForCAD could not write the selected geometry.'
+        else if(.not.inspect_path(output,staged))then
+            error='The export did not create its temporary output file.'
+        else if(.not.is_regular_file(staged).or.staged%bytes<=0)then
+            error='The export did not produce a nonempty file.'
+        else
             error='Could not save the file at the selected destination.'
             if(replace_file(output,path)==0)error=''
         end if
