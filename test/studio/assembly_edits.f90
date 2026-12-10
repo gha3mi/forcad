@@ -116,6 +116,7 @@ program assembly_edits
     call check_preview_arguments()
     call check_deformation_edit()
     call check_boundary_pins()
+    call check_lattice_member_evaluation()
     call check_exact_surface_grab()
     call check_curved_face_pull()
     call check_explicit_canvas_choices()
@@ -3170,6 +3171,49 @@ contains
         call undo_document_edit(project,undo)
         if(.not.undo%changed.or.document_undo_stamp(project)/=before)error stop 'One Undo must reverse the curved pull'
     end subroutine check_curved_face_pull
+
+    subroutine check_lattice_member_evaluation()
+        use forcad, only: nurbs_control_lattice
+        type(nurbs_control_lattice) :: lattice
+        real(rk) :: points(9,3)
+        real(rk),allocatable :: full(:,:),member(:,:),weights(:),response(:)
+        logical :: movable(9),pinned(9)
+        integer :: i
+
+        do i=1,size(points,1)
+            points(i,:)=[real(i,rk),real(mod(i,3),rk),real(mod(i,2),rk)]
+        end do
+        movable=[.true.,.false.,.true.,.false.,.false.,.true.,.false.,.true.,.true.]
+        pinned=.false.
+        pinned(6)=.true.
+        call lattice%fit(points,error,movable=movable)
+        call check_error()
+        lattice%volume=lattice%volume%reparameterize(2,-2.0_rk,3.0_rk)
+        if(.not.lattice%volume%is_valid())error stop 'Could not change the lattice domain'
+        call lattice%volume%modify_Wc(1.7_rk,14)
+        call lattice%grab_influence(points(8,:),10.0_rk,weights,error)
+        call check_error()
+        call lattice%move_grab(lattice%volume%get_Xc(),weights,[0.25_rk,0.0_rk,0.0_rk],error)
+        call check_error()
+        call lattice%evaluate(full,error,pinned)
+        call check_error()
+        call lattice%evaluate(member,error,pinned(6:8),first=6,last=8)
+        call check_error()
+        if(any(shape(member)/=[3,3]))error stop 'The lattice returned the wrong member shape'
+        if(any(abs(member-full(6:8,:))>256.0_rk*epsilon(1.0_rk)))error stop 'Local and full lattice evaluations differ'
+        if(any(member(:2,:)/=points(6:7,:)))error stop 'A pinned or inactive local row moved'
+        if(abs(member(3,1)-points(8,1))<=epsilon(1.0_rk))error stop 'The active local row did not move'
+        allocate(response(3))
+        call lattice%grab_response(weights,6,pinned(6:8),response,error)
+        call check_error()
+        if(any(response(:2)/=0.0_rk).or.response(3)<=0.0_rk)error stop 'The member grip response is wrong'
+        call lattice%evaluate(member,error,first=4,last=5)
+        call check_error()
+        if(any(shape(member)/=[2,3]))error stop 'An inactive range returned the wrong shape'
+        if(any(member/=points(4:5,:)))error stop 'An inactive range moved'
+        call lattice%evaluate(member,error,first=6)
+        if(len(error)==0.or.allocated(member))error stop 'The evaluator accepted an incomplete range'
+    end subroutine check_lattice_member_evaluation
 
     subroutine check_exact_surface_grab()
         use, intrinsic :: iso_fortran_env, only: int64

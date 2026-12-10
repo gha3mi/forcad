@@ -428,12 +428,12 @@ contains
         if(edit%members(member)%revision/=single_patch_revision(edit%kind,edit%ids(member),document%patches))return
         call copy_single_patch_geometry(edit%kind,edit%ids(member),native,catalog=document%patches)
         if(.not.allocated(native))return
-        call edit%lattice%evaluate(mapped,error,edit%pinned)
-        if(len(error)>0)return
         first=edit%members(member)%first
         last=edit%members(member)%last
+        call edit%lattice%evaluate(mapped,error,edit%pinned(first:last),first,last)
+        if(len(error)>0)return
         error='The edited controls could not be evaluated at this face.'
-        if(.not.replace_native_controls(native,mapped(first:last,:),edit%members(member)%weights,.true.,.false.))return
+        if(.not.replace_native_controls(native,mapped,edit%members(member)%weights,.true.,.false.))return
         axis=3
         if(edit%kind==3)axis=(side+1)/2
         u=mod(axis,3)+1
@@ -525,10 +525,10 @@ contains
         if(.not.allocated(native))return
         ! Ordered Assistant edit lists may have changed lattice handles since the last paint.
         ! Bind to their current native controls, without resampling the preview.
-        call edit%lattice%evaluate(mapped,error,edit%pinned)
+        call edit%lattice%evaluate(mapped,error,edit%pinned(first:last),first,last)
         if(len(error)>0)return
         error='ForCAD could not bind the grab to the selected surface.'
-        if(.not.replace_native_controls(native,mapped(first:last,:),edit%members(member)%weights,.true.,.false.))return
+        if(.not.replace_native_controls(native,mapped,edit%members(member)%weights,.true.,.false.))return
         if(.not.closest_point_on_patch(native,side,patch%bounds,normalized,query,point,parameter))return
         select type(native)
         type is(nurbs_surface)

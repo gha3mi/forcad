@@ -3519,9 +3519,8 @@ contains
         type(nurbs_volume) :: volume
         type(debug) :: status
         real(rk),allocatable :: signal(:,:),parameters(:,:),axis(:),values(:,:)
-        integer,allocatable :: rows(:)
         real(rk) :: a,b
-        integer :: i,d,last
+        integer :: i,d,last,lo,hi,n
 
         response=0.0_rk
         error='The selected controls no longer belong to the fitted lattice.'
@@ -3529,13 +3528,14 @@ contains
         if(first<1.or.first>size(this%source,1))return
         if(size(response)/=size(pinned).or.size(response)>size(this%source,1)-first+1)return
         if(size(influence)/=product(this%volume%get_nc()).or..not.all(ieee_is_finite(influence)))return
-        last=first+size(response)-1
-        rows=pack([(i,i=1,size(this%indices))],this%indices>=first.and.this%indices<=last)
-        if(size(rows)==0)then
+        last=first+(size(response)-1)
+        call lattice_binding_range(this%indices,first,last,lo,hi)
+        n=hi-lo+1
+        if(n==0)then
             error=''
             return
         end if
-        parameters=this%parameters(rows,:)
+        parameters=this%parameters(lo:hi,:)
         volume=this%volume
         do d=1,3
             a=volume%get_knot(d,volume%get_degree(d)+1)
@@ -3550,9 +3550,9 @@ contains
         call volume%modify_Xc(signal)
         if(.not.volume%err%ok)return
         values=volume%cmp_Xg(parameters)
-        if(any(shape(values)/=[size(rows),3]).or..not.all(ieee_is_finite(values)))return
-        do i=1,size(rows)
-            d=this%indices(rows(i))-first+1
+        if(any(shape(values)/=[n,3]).or..not.all(ieee_is_finite(values)))return
+        do i=1,n
+            d=this%indices(lo+(i-1))-first+1
             if(.not.pinned(d))response(d)=values(i,1)
         end do
         error=''
@@ -3583,49 +3583,100 @@ contains
 
     !> Evaluate the edited lattice at the original binding. Repeated previews
     !! always use the source geometry and never accumulate displacements.
-    pure subroutine evaluate_lattice(this,points,error,pinned)
+    pure subroutine evaluate_lattice(this,points,error,pinned,first,last)
         class(nurbs_control_lattice), intent(in) :: this
         real(rk), allocatable, intent(out) :: points(:,:)
         character(:), allocatable, intent(out) :: error
         logical, optional, intent(in) :: pinned(:)
+        integer, optional, intent(in) :: first,last
+            !! Optional inclusive source row bounds. Supply both; pinned then refers to this range.
         real(rk), allocatable :: moved(:,:), parameters(:,:), axis(:)
         real(rk) :: a,b
-        integer :: d
+        integer :: d,start,finish,lo,hi
         type(debug) :: status
 
         error='Fit a control lattice and provide valid control points and positive weights.'
         if(.not.allocated(this%source).or..not.this%volume%err%ok)return
+        start=1
+        finish=size(this%source,1)
+        if(present(first).neqv.present(last))return
+        if(present(first).and.present(last))then
+            if(first<1.or.last<first.or.last>finish)return
+            start=first
+            finish=last
+        end if
         if(present(pinned))then
-            if(size(pinned)/=size(this%source,1))return
+            if(size(pinned)/=finish-start+1)return
         end if
         if(.not.this%volume%is_valid())return
-        do d=1,3
-            a=this%volume%get_knot(d,this%volume%get_degree(d)+1)
-            b=this%volume%get_knot(d,this%volume%get_nc(d)+1)
-            if(a==0.0_rk.and.b==1.0_rk)cycle
-            if(.not.allocated(parameters))parameters=this%parameters
-            call map_parameter_values(this%parameters(:,d),0.0_rk,1.0_rk,a,b,axis,status)
-            if(.not.status%ok)return
-            parameters(:,d)=axis
-        end do
-        if(allocated(parameters))then
-            moved=this%volume%cmp_Xg(parameters)
-        else
-            moved=this%volume%cmp_Xg(this%parameters)
+        lo=1
+        hi=size(this%indices)
+        if(start/=1.or.finish/=size(this%source,1))call lattice_binding_range(this%indices,start,finish,lo,hi)
+        if(hi>=lo)then
+            do d=1,3
+                a=this%volume%get_knot(d,this%volume%get_degree(d)+1)
+                b=this%volume%get_knot(d,this%volume%get_nc(d)+1)
+                if(a==0.0_rk.and.b==1.0_rk)cycle
+                if(.not.allocated(parameters))parameters=this%parameters(lo:hi,:)
+                call map_parameter_values(this%parameters(lo:hi,d),0.0_rk,1.0_rk,a,b,axis,status)
+                if(.not.status%ok)return
+                parameters(:,d)=axis
+            end do
+            if(allocated(parameters))then
+                moved=this%volume%cmp_Xg(parameters)
+            else
+                moved=this%volume%cmp_Xg(this%parameters(lo:hi,:))
+            end if
+            if(any(shape(moved)/=[hi-lo+1,size(this%rest,2)]))return
         end if
-        if(any(shape(moved)/=shape(this%rest)))return
-        moved=moved-this%rest
-        points=this%source
-        points(this%indices,:)=this%source(this%indices,:)+moved(:,:size(points,2))
+        points=this%source(start:finish,:)
+        if(hi>=lo)then
+            moved=moved-this%rest(lo:hi,:)
+            points(this%indices(lo:hi)-start+1,:)=this%source(this%indices(lo:hi),:)+moved(:,:size(points,2))
+        end if
         if(.not.all(ieee_is_finite(points)))then
             deallocate(points)
             return
         end if
         if(present(pinned))then
-            where(spread(pinned,2,size(points,2)))points=this%source
+            where(spread(pinned,2,size(points,2)))points=this%source(start:finish,:)
         end if
         error=''
-    end subroutine
+    end subroutine evaluate_lattice
+
+    ! fit_lattice packs source IDs in ascending order, so a member needs only two bound searches.
+    pure subroutine lattice_binding_range(indices,first,last,lo,hi)
+        integer, intent(in) :: indices(:),first,last
+        integer, intent(out) :: lo,hi
+        integer :: a,b,mid
+
+        lo=1
+        hi=0
+        if(size(indices)==0.or.first>last)return
+        a=1
+        b=size(indices)
+        if(last<indices(a).or.first>indices(b))return
+        do while(a<b)
+            mid=a+(b-a)/2
+            if(indices(mid)<first)then
+                a=mid+1
+            else
+                b=mid
+            end if
+        end do
+        if(indices(a)>last)return
+        lo=a
+        b=size(indices)
+        do while(a<b)
+            mid=b-(b-a)/2
+            if(indices(mid)>last)then
+                b=mid-1
+            else
+                a=mid
+            end if
+        end do
+        hi=a
+    end subroutine lattice_binding_range
 
     !===============================================================================
 
