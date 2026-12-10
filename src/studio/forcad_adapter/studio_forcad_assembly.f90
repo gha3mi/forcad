@@ -1,8 +1,8 @@
 module studio_forcad_assembly
     use, intrinsic :: iso_c_binding, only: c_double
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fordebug, only: debug
-    use studio_forcad_constraint_edit, only: complete_constraint_edit
+    use forcad, only: continuity_control_correction
+    use studio_system_memory, only: mesh_memory_budget
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, &
         nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     use forcad_utils, only: boundary_axes
@@ -102,8 +102,6 @@ contains
         type(debug) :: status
         integer, allocatable :: rowptr(:),columns(:)
         real(rk), allocatable :: coefficients(:)
-        real(rk) :: relative
-        integer :: i
 
         error='ForCAD could not assemble the continuity equations for this control edit.'
         select type(group)
@@ -116,21 +114,9 @@ contains
         class default
             return
         end select
-        if(.not.status%ok.or.size(rowptr)<2.or.size(columns)==0)return
-        if(any(columns<1).or.any(columns>size(map)))return
-        columns=map(columns)
-        error='The requested control edit is outside the representable coordinate or weight range.'
-        origin=points(:,findloc(pinned,.true.,dim=1))
-        allocate(delta(size(pinned),4),source=0.0_rk)
-        do i=1,size(pinned)
-            if(.not.pinned(i))cycle
-            relative=new_weights(i)/weights(i)
-            if(.not.ieee_is_finite(relative).or.relative<=0.0_rk)return
-            delta(i,4)=relative-1.0_rk
-            delta(i,:3)=new_points(:,i)-points(:,i)+delta(i,4)*(new_points(:,i)-origin)
-        end do
-        if(.not.all(ieee_is_finite(delta)))return
-        call complete_constraint_edit(rowptr,columns,coefficients,pinned,delta,error)
+        if(.not.status%ok) return
+        call continuity_control_correction(rowptr,columns,coefficients,map,points,weights,new_points,new_weights, &
+            pinned,delta,origin,error,max_work_bytes=mesh_memory_budget())
     end subroutine native_assembly_control_correction
 
     pure function multipatch_side_label(kind,side) result(label)

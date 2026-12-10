@@ -24,11 +24,11 @@ module studio_forcad
     use studio_forcad_exchange, only: write_iges_worker_output, read_iges_worker_output, write_native_iges, &
         write_iges_units, write_native_vtk, write_native_multipatch_vtk, write_mesh_vtk, native_multipatch_vtk_path_limit
     use studio_forcad_patch_codec, only: native_patch_data, collect_native_patch_data, restore_native_patch_data
-    use studio_forcad_volume_builders, only: stage_box_volume_patches, stage_curved_volume_patches, &
-        curved_core_count, curved_volume_sectors
+    use studio_forcad_volume_builders, only: radial_volume_station, radial_sector_count, stage_radial_volume
     implicit none(type, external)
     private
 
+    public :: radial_volume_station, radial_sector_count, stage_radial_volume
     public :: rk, make_sample_patch
     public :: affine_transform_t, studio_native_patch, native_patch_kind, rotation_matrix, &
         transform_patch, transform_assembly
@@ -50,6 +50,4 @@ module studio_forcad
     public :: write_iges_worker_output, read_iges_worker_output, write_native_iges, write_iges_units
     public :: write_native_vtk, write_native_multipatch_vtk, write_mesh_vtk, native_multipatch_vtk_path_limit
     public :: native_patch_data, collect_native_patch_data, restore_native_patch_data
-    public :: stage_box_volume_patches, stage_curved_volume_patches
-    public :: curved_core_count, curved_volume_sectors
 end module studio_forcad

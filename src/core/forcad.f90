@@ -71,10 +71,12 @@ module forcad
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume, nurbs_control_lattice
     use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
-    use forcad_multipatch, only: multipatch_connection, opposite_side
+    use forcad_multipatch, only: multipatch_connection, opposite_side, continuity_control_correction, apply_control_correction
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
     use forcad_multipatch_surface, only: nurbs_multipatch_surface
-    use forcad_multipatch_volume, only: nurbs_multipatch_volume
+    use forcad_multipatch_volume, only: nurbs_multipatch_volume, radial_volume_station, build_radial_volume, build_block_volume, &
+        radial_core_count, radial_sector_count
+    use forcad_multipatch_volume, only: structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
     use forcad_utils, only: axis_rotation,plane_reflection
     use forcad_utils, only: ndgrid, hexahedron_Xc, rotation, solve
 
@@ -83,7 +85,10 @@ module forcad
     private
     public rk, nurbs_curve, nurbs_surface, nurbs_volume, nurbs_control_lattice
     public extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    public continuity_control_correction, apply_control_correction
     public opposite_side, multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
+    public structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
+    public radial_volume_station, build_radial_volume, build_block_volume, radial_core_count, radial_sector_count
     public axis_rotation,plane_reflection
     public ndgrid, hexahedron_Xc, rotation, solve
 

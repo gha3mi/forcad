@@ -34,9 +34,14 @@
 !! together with a compatible denominator.
 module forcad_multipatch_volume
 
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use, intrinsic :: iso_fortran_env, only: int64
+    use forcad_utils, only: disjoint_set_union, disjoint_set_map
     use forcad_kinds, only: rk
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
     use forcad_multipatch, only: constraint_rows, valid_multipatch, interface_sampling, sampling_bounds, sample_count
+    use forcad_utils, only: boundary_index
+    use forcad_multipatch, only: opposite_side, volume_interface_axes
     use forcad_multipatch, only: plan_member_split, rebuild_split_interfaces
     use forcad_multipatch, only: resolve_patch_interface, record_connection, require_patches
     use forcad_multipatch, only: multipatch_dof_map, multipatch_dof_offsets, assemble_design_gradient, interface_quadrature
@@ -51,6 +56,44 @@ module forcad_multipatch_volume
 
     private
     public :: nurbs_multipatch_volume
+    public :: structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
+    public :: build_block_volume
+    public :: radial_volume_station, build_radial_volume, radial_core_count, radial_sector_count
+    integer, parameter :: radial_core_count=4, radial_sector_count=8
+
+    type :: structured_mesh_part
+        integer :: samples(3)=1 !! Sample counts along each parameter axis.
+        real(rk), allocatable :: points(:,:) !! Native (node, coordinate) array.
+        integer, allocatable :: cells(:,:) !! One-based (cell, local node) indices.
+    end type structured_mesh_part
+
+    type :: indexed_box
+        integer :: lower(3), upper(3)
+    end type indexed_box
+
+    !> Radius at an axial Z station in the local XY frame of a radial volume.
+    type :: radial_volume_station
+        real(rk) :: z=0.0_rk
+        real(rk) :: radius=0.0_rk
+        ! Radius of the middle quadratic control section for the span ending here.
+        ! Zero uses the linear midpoint. The first level has no preceding span.
+        real(rk) :: control_radius=0.0_rk
+        ! An omitted mask builds the full disk. Sectors 1 to 8 each span 45 degrees counterclockwise from +X.
+        integer,allocatable :: sectors(:)
+    end type radial_volume_station
+
+    real(rk), parameter :: quadratic(6)=[0.0_rk,0.0_rk,0.0_rk,1.0_rk,1.0_rk,1.0_rk]
+    real(rk), parameter :: linear(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+    real(rk), parameter :: half_diagonal=sqrt(0.5_rk)
+    real(rk), parameter :: square_scale=half_diagonal*0.5_rk
+    real(rk), parameter :: arc_weight=sqrt(0.5_rk*(1.0_rk+half_diagonal))
+    ! The 45 degree sectors start at +X and progress counterclockwise.
+    real(rk), parameter :: direction(2,8)=reshape([1.0_rk,0.0_rk, half_diagonal,half_diagonal, &
+        0.0_rk,1.0_rk, -half_diagonal,half_diagonal, -1.0_rk,0.0_rk, &
+        -half_diagonal,-half_diagonal, 0.0_rk,-1.0_rk, half_diagonal,-half_diagonal],[2,8])
+    real(rk), parameter :: square(2,8)=square_scale*reshape([1.0_rk,0.0_rk, 1.0_rk,1.0_rk, &
+        0.0_rk,1.0_rk, -1.0_rk,1.0_rk, -1.0_rk,0.0_rk, -1.0_rk,-1.0_rk, 0.0_rk,-1.0_rk, 1.0_rk,-1.0_rk],[2,8])
+
 
 
     !===============================================================================
@@ -92,6 +135,7 @@ module forcad_multipatch_volume
         generic :: create => create_common, create_uniform, create_patches, create_automatic
             !!> Sample patches with common, patch-specific, or physically scaled resolutions.
         procedure :: finalize => clear_volume !!> Release patches and connections and reset counts.
+        procedure :: get_conforming_mesh !!> Return sampled nodes and hexes with common interface IDs.
         procedure :: get_npatch => get_npatch_volume !!> Return the active patch count.
         procedure :: get_nconnection => get_nconnection_volume !!> Return the active connection count.
         procedure :: get_patch => get_patch_volume !!> Return a copy of one patch.
@@ -119,6 +163,471 @@ module forcad_multipatch_volume
     !===============================================================================
 
 contains
+
+    !> Assemble nonoverlapping axis-aligned blocks, subdividing partial contacts
+    !! into matching whole faces. lower and upper have shape (3, number of blocks).
+    !! source_ids optionally identifies the input block for each output patch.
+    subroutine build_block_volume(lower,upper,volume,source_ids,message)
+        real(rk), intent(in) :: lower(:,:),upper(:,:)
+        type(nurbs_multipatch_volume), intent(out) :: volume
+        integer, optional, allocatable, intent(out) :: source_ids(:)
+        character(:), optional, allocatable, intent(out) :: message
+        type(indexed_box), allocatable :: bounds(:),cells(:)
+        type(multipatch_connection) :: connection
+        real(rk), allocatable :: cuts(:,:)
+        integer, allocatable :: contacts(:,:),parent(:),component(:),source_count(:),owners(:)
+        logical, allocatable :: block_cuts(:,:,:)
+        integer :: nblocks,i,j,axis,ncuts(3),span(3),counts(3),side_a,side_b,n,part,stat
+        integer(int64) :: count_for_block
+        real(rk) :: corner(3),opposite(3)
+
+        if (present(message)) message=''
+        nblocks=size(lower,2)
+        if (size(lower,1)/=3.or.any(shape(upper)/=shape(lower)).or.nblocks==0) then
+            call reject('Supply lower and upper 3D coordinates for each block.')
+            return
+        end if
+        if (.not.all(ieee_is_finite(lower)).or..not.all(ieee_is_finite(upper))) then
+            call reject('Block coordinates must be finite.')
+            return
+        end if
+        if (any(upper<=lower)) then
+            call reject('Upper bounds must exceed lower bounds on every axis.')
+            return
+        end if
+        if (2_int64*nblocks>huge(nblocks)) then
+            call reject('The block layout exceeds the supported integer range.')
+            return
+        end if
+        allocate(bounds(nblocks),stat=stat)
+        if (stat==0) allocate(cuts(2*nblocks,3),stat=stat)
+        if (stat==0) allocate(contacts(nblocks,nblocks),stat=stat)
+        if (stat==0) allocate(parent(nblocks),stat=stat)
+        if (stat==0) allocate(source_count(nblocks),stat=stat)
+        if (stat==0) allocate(block_cuts(2*nblocks,3,nblocks),stat=stat)
+        if (stat/=0) then
+            call reject('Insufficient memory for the block layout.')
+            return
+        end if
+        parent=[(i,i=1,nblocks)]
+        block_cuts=.false.
+        do axis=1,3
+            call unique_axis_cuts([lower(axis,:),upper(axis,:)],cuts(:,axis),ncuts(axis))
+            do i=1,nblocks
+                bounds(i)%lower(axis)=findloc(cuts(:ncuts(axis),axis),lower(axis,i),dim=1)
+                bounds(i)%upper(axis)=findloc(cuts(:ncuts(axis),axis),upper(axis,i),dim=1)
+                block_cuts(bounds(i)%lower(axis),axis,i)=.true.
+                block_cuts(bounds(i)%upper(axis),axis,i)=.true.
+            end do
+        end do
+        contacts=0
+        do j=2,nblocks
+            do i=1,j-1
+                span=min(bounds(i)%upper,bounds(j)%upper)-max(bounds(i)%lower,bounds(j)%lower)
+                if (all(span>0)) then
+                    call reject('The interiors of two volume blocks overlap.')
+                    return
+                end if
+                contacts(i,j)=contact_axis(span)
+                if (contacts(i,j)/=0) call disjoint_set_union(parent,i,j)
+            end do
+        end do
+        call disjoint_set_map(parent,component)
+        if (any(component/=component(1))) then
+            call reject('All volume blocks must connect through faces with shared area.')
+            return
+        end if
+        call align_face_cuts(bounds,contacts,block_cuts)
+        n=0
+        do i=1,nblocks
+            counts=count(block_cuts(:,:,i),dim=1)-1
+            count_for_block=1
+            do axis=1,3
+                count_for_block=count_for_block*counts(axis)
+                if (count_for_block>huge(n)) then
+                    call reject('The subdivided block layout exceeds the supported integer range.')
+                    return
+                end if
+            end do
+            if (3_int64*(int(n,int64)+count_for_block)>huge(n)) then
+                call reject('The patch or interface count exceeds the supported integer range.')
+                return
+            end if
+            source_count(i)=int(count_for_block)
+            n=n+source_count(i)
+        end do
+        allocate(cells(n),stat=stat)
+        if (stat==0) allocate(volume%patches(n),stat=stat)
+        if (stat==0.and.present(source_ids)) allocate(owners(n),stat=stat)
+        if (stat/=0) then
+            call reject('Insufficient memory for the subdivided volume.')
+            return
+        end if
+        volume%npatch=n
+        part=0
+        do i=1,nblocks
+            call split_block(block_cuts(:,:,i),cells(part+1:part+source_count(i)))
+            if (present(source_ids)) owners(part+1:part+source_count(i))=i
+            part=part+source_count(i)
+        end do
+        do j=1,n
+            do axis=1,3
+                corner(axis)=cuts(cells(j)%lower(axis),axis)
+                opposite(axis)=cuts(cells(j)%upper(axis),axis)
+            end do
+            call volume%patches(j)%set_hexahedron(opposite-corner,[2,2,2])
+            call volume%patches(j)%translate_Xc(corner)
+            if (.not.positive_volume(volume%patches(j))) then
+                call reject('The block layout produced an invalid or degenerate patch.')
+                return
+            end if
+        end do
+        do j=2,n
+            do i=1,j-1
+                span=min(cells(i)%upper,cells(j)%upper)-max(cells(i)%lower,cells(j)%lower)
+                axis=contact_axis(span)
+                if (axis==0) cycle
+                if (any((cells(i)%lower/=cells(j)%lower.or.cells(i)%upper/=cells(j)%upper).and.span>0)) then
+                    call reject('The block faces do not match after subdivision.')
+                    return
+                end if
+                side_a=2*axis-1
+                if (cells(i)%upper(axis)==cells(j)%lower(axis)) side_a=2*axis
+                side_b=opposite_side(side_a)
+                call connection%set(i,side_a,j,side_b,0)
+                call record_connection(volume%patches,n,3,volume%connections,volume%nconnection,connection,volume%err)
+                if (.not.volume%err%ok) then
+                    call reject('The subdivided block faces have incompatible trace spaces.')
+                    return
+                end if
+            end do
+        end do
+        if (.not.volume%is_valid()) then
+            call reject('The block interfaces do not satisfy C0 continuity.')
+            return
+        end if
+        if (present(source_ids)) call move_alloc(owners,source_ids)
+
+    contains
+
+        subroutine reject(reason)
+            character(*), intent(in) :: reason
+            call reject_volume_build(volume,'build_block_volume',reason,message)
+        end subroutine reject
+    end subroutine build_block_volume
+
+    subroutine reject_volume_build(volume,location,reason,message)
+        type(nurbs_multipatch_volume), intent(inout) :: volume
+        character(*), intent(in) :: location,reason
+        character(:), optional, allocatable, intent(out) :: message
+
+        call volume%finalize()
+        call volume%err%set(code=205,severity=1,category='forcad_multipatch_volume',location=location, &
+            message=reason,suggestion='Check the construction inputs.')
+        if (present(message)) message=reason
+    end subroutine reject_volume_build
+
+    subroutine unique_axis_cuts(input,cuts,count)
+        real(rk), intent(in) :: input(:)
+        real(rk), intent(out) :: cuts(:)
+        integer, intent(out) :: count
+        real(rk) :: sorted(size(input)), value
+        integer :: i,j
+
+        sorted=input
+        do i=2,size(sorted)
+            value=sorted(i); j=i-1
+            do while(j>=1)
+                if(sorted(j)<=value)exit
+                sorted(j+1)=sorted(j)
+                j=j-1
+            end do
+            sorted(j+1)=value
+        end do
+        count=1; cuts(1)=sorted(1)
+        do i=2,size(sorted)
+            if(sorted(i)==cuts(count))cycle
+            count=count+1
+            cuts(count)=sorted(i)
+        end do
+    end subroutine unique_axis_cuts
+
+    integer function contact_axis(span) result(axis)
+        integer, intent(in) :: span(3)
+
+        axis=0
+        if(count(span>0)==2.and.count(span==0)==1)axis=findloc(span,0,dim=1)
+    end function contact_axis
+
+    subroutine align_face_cuts(bounds,contacts,block_cuts)
+        type(indexed_box), intent(in) :: bounds(:)
+        integer, intent(in) :: contacts(:,:)
+        logical, intent(inout) :: block_cuts(:,:,:)
+        logical :: unchanged, keep
+        integer :: a,b,axis,lo,hi,k
+
+        do
+            unchanged=.true.
+            do b=2,size(bounds)
+                do a=1,b-1
+                    if(contacts(a,b)==0)cycle
+                    do axis=1,3
+                        if(axis==contacts(a,b))cycle
+                        lo=max(bounds(a)%lower(axis),bounds(b)%lower(axis))
+                        hi=min(bounds(a)%upper(axis),bounds(b)%upper(axis))
+                        do k=lo,hi
+                            keep=block_cuts(k,axis,a).or.block_cuts(k,axis,b)
+                            if (block_cuts(k,axis,a).neqv.block_cuts(k,axis,b)) unchanged=.false.
+                            block_cuts(k,axis,a)=keep
+                            block_cuts(k,axis,b)=keep
+                        end do
+                    end do
+                end do
+            end do
+            if(unchanged)exit
+        end do
+    end subroutine align_face_cuts
+
+    subroutine split_block(block_cuts,cells)
+        logical, intent(in) :: block_cuts(:,:)
+        type(indexed_box), intent(out) :: cells(:)
+        integer :: indices(size(block_cuts,1),3), sizes(3), axis, i,j,k, part
+
+        do axis=1,3
+            sizes(axis)=count(block_cuts(:,axis))
+            indices(:sizes(axis),axis)=pack([(i,i=1,size(block_cuts,1))],block_cuts(:,axis))
+        end do
+        part=0
+        do k=1,sizes(3)-1
+            do j=1,sizes(2)-1
+                do i=1,sizes(1)-1
+                    part=part+1
+                    cells(part)%lower=[indices(i,1),indices(j,2),indices(k,3)]
+                    cells(part)%upper=[indices(i+1,1),indices(j+1,2),indices(k+1,3)]
+                end do
+            end do
+        end do
+    end subroutine split_block
+
+    !> Construct a face-connected circular solid about the Z axis. Each span uses a
+    !! quadratic axial profile and exact rational circular arcs. The optional
+    !! patch_ids(section,span) maps four central blocks followed by eight sectors
+    !! to assembly IDs, with a zero for each omitted block.
+    subroutine build_radial_volume(levels,volume,patch_ids,message)
+        type(radial_volume_station), intent(in) :: levels(:)
+        type(nurbs_multipatch_volume), intent(out) :: volume
+        integer, optional, allocatable, intent(out) :: patch_ids(:,:)
+        character(:), optional, allocatable, intent(out) :: message
+        integer, parameter :: section_count=radial_core_count+radial_sector_count
+        integer, parameter :: core_neighbour(8)=[4,4,3,3,1,1,2,2]
+        integer, parameter :: core_face(8)=[2,4,4,1,1,3,3,2]
+        logical, parameter :: core_reversed(8)=[.false.,.true.,.true.,.true.,.true.,.false.,.false.,.false.]
+        integer, allocatable :: slot(:,:),parent(:),component(:)
+        integer :: layers,level,sector,next,id,i,part,stat
+        real(rk) :: z(3),radius(3)
+
+        if (present(message)) message=''
+        layers=size(levels)-1
+        if (layers<1) then
+            call reject('Supply at least two axial levels.')
+            return
+        end if
+        if (.not.all(ieee_is_finite(levels%z)).or..not.all(ieee_is_finite(levels%radius)).or. &
+            .not.all(ieee_is_finite(levels%control_radius))) then
+            call reject('Use finite axial coordinates and radii.')
+            return
+        end if
+        if (any(levels%radius<=0.0_rk).or.any(levels%control_radius<0.0_rk)) then
+            call reject('Each axial radius must be positive and each control radius nonnegative.')
+            return
+        end if
+        if (any(levels(2:)%z<=levels(:layers)%z)) then
+            call reject('Axial levels must be in strictly increasing Z order.')
+            return
+        end if
+        if (levels(1)%control_radius/=0.0_rk.or.allocated(levels(1)%sectors)) then
+            call reject('The first level has no preceding span, control radius, or sector selection.')
+            return
+        end if
+
+        allocate(slot(section_count,layers),source=0,stat=stat)
+        if (stat/=0) then
+            call reject('Insufficient memory for the axial layout.')
+            return
+        end if
+        part=0
+        do level=1,layers
+            if (allocated(levels(level+1)%sectors)) then
+                associate(selection=>levels(level+1)%sectors)
+                    if (size(selection)==0.or.any(selection<1).or.any(selection>radial_sector_count)) then
+                        call reject('Select distinct sector indices from 1 to 8.')
+                        return
+                    end if
+                    do i=1,size(selection)
+                        sector=radial_core_count+selection(i)
+                        if (slot(sector,level)/=0) then
+                            call reject('Select distinct sector indices from 1 to 8.')
+                            return
+                        end if
+                        slot(sector,level)=1
+                    end do
+                end associate
+            else
+                slot(:,level)=1
+            end if
+            if (3_int64*(int(part,int64)+count(slot(:,level)>0))>huge(part)) then
+                call reject('The patch or interface count exceeds the supported integer range.')
+                return
+            end if
+            do i=1,section_count
+                if (slot(i,level)==0) cycle
+                part=part+1
+                slot(i,level)=part
+            end do
+        end do
+
+        allocate(volume%patches(part),stat=stat)
+        if (stat==0) allocate(parent(part),stat=stat)
+        if (stat/=0) then
+            call reject('Insufficient memory for the radial volume patches.')
+            return
+        end if
+        volume%npatch=part
+        parent=[(i,i=1,part)]
+        do level=1,layers
+            z=[levels(level)%z,0.5_rk*levels(level)%z+0.5_rk*levels(level+1)%z,levels(level+1)%z]
+            radius=[levels(level)%radius,levels(level+1)%control_radius,levels(level+1)%radius]
+            if (radius(2)==0.0_rk) radius(2)=0.5_rk*radius(1)+0.5_rk*radius(3)
+            do i=1,section_count
+                id=slot(i,level)
+                if (id==0) cycle
+                if (i<=radial_core_count) then
+                    call make_radial_core(i,z,radius,volume%patches(id))
+                else
+                    call make_radial_sector(i-radial_core_count,z,radius,volume%patches(id))
+                end if
+                if (.not.positive_volume(volume%patches(id))) then
+                    call reject('The axial profile produced an invalid or degenerate volume patch.')
+                    return
+                end if
+            end do
+        end do
+        do level=1,layers
+            call join(slot(1,level),2,slot(2,level),1)
+            call join(slot(3,level),2,slot(4,level),1)
+            call join(slot(1,level),4,slot(3,level),3)
+            call join(slot(2,level),4,slot(4,level),3)
+            do sector=1,radial_sector_count
+                id=slot(radial_core_count+sector,level)
+                next=slot(radial_core_count+mod(sector,radial_sector_count)+1,level)
+                call join(id,4,next,3)
+                call join(slot(core_neighbour(sector),level),core_face(sector),id,1,core_reversed(sector))
+            end do
+            if (level==1) cycle
+            do i=1,section_count
+                call join(slot(i,level-1),6,slot(i,level),5)
+            end do
+        end do
+        call disjoint_set_map(parent,component)
+        if (any(component/=component(1))) then
+            call reject('All spans and selected sectors must connect through matching whole faces.')
+            return
+        end if
+        if (.not.volume%err%ok.or..not.volume%is_valid()) then
+            call reject('The curved volume interfaces do not satisfy C0 continuity.')
+            return
+        end if
+        if (present(patch_ids)) call move_alloc(slot,patch_ids)
+
+    contains
+
+        subroutine join(a,side_a,b,side_b,reverse)
+            integer, intent(in) :: a,side_a,b,side_b
+            logical, optional, intent(in) :: reverse
+            logical :: flip(2)
+            type(multipatch_connection) :: connection
+
+            if (a==0.or.b==0.or..not.volume%err%ok) return
+            flip=.false.
+            if (present(reverse)) flip(1)=reverse
+            call connection%set(a,side_a,b,side_b,0,flip=flip)
+            call record_connection(volume%patches,part,3,volume%connections,volume%nconnection,connection,volume%err)
+            call disjoint_set_union(parent,a,b)
+        end subroutine join
+
+        subroutine reject(reason)
+            character(*), intent(in) :: reason
+            call reject_volume_build(volume,'build_radial_volume',reason,message)
+        end subroutine reject
+    end subroutine build_radial_volume
+
+    subroutine make_radial_core(core,z,radius,volume)
+        integer,intent(in) :: core
+        real(rk),intent(in) :: z(3),radius(3)
+        type(nurbs_volume),intent(out) :: volume
+        real(rk) :: x(3),y(3),points(27,3)
+        integer :: u,v,w,row
+
+        x=half_square(mod(core-1,2))
+        y=half_square((core-1)/2)
+        row=0
+        do w=1,3
+            do v=1,3
+                do u=1,3
+                    row=row+1
+                    points(row,:)=[x(u)*radius(w),y(v)*radius(w),z(w)]
+                end do
+            end do
+        end do
+        call volume%set(knot1=quadratic,knot2=quadratic,knot3=quadratic,Xc=points, &
+            Wc=spread(1.0_rk,1,size(points,1)),degree=[2,2,2])
+    end subroutine make_radial_core
+
+    pure function half_square(side) result(positions)
+        integer,intent(in) :: side
+        real(rk) :: positions(3)
+
+        positions=square_scale*(real(side,rk)+[-1.0_rk,-0.5_rk,0.0_rk])
+    end function half_square
+
+    subroutine make_radial_sector(sector,z,radius,volume)
+        integer,intent(in) :: sector
+        real(rk),intent(in) :: z(3),radius(3)
+        type(nurbs_volume),intent(out) :: volume
+        real(rk) :: inside(2,3),outside(2,3),points(18,3),weights(18)
+        integer :: next,v,w,row
+
+        ! The outside uses the exact quadratic rational arc on a circle.
+        ! Unit weights on the inner edge match the planar square core.
+        next=mod(sector,radial_sector_count)+1
+        inside(:,1)=square(:,sector)
+        inside(:,3)=square(:,next)
+        inside(:,2)=0.5_rk*(inside(:,1)+inside(:,3))
+        outside(:,1)=direction(:,sector)
+        outside(:,3)=direction(:,next)
+        outside(:,2)=(outside(:,1)+outside(:,3))/(2.0_rk*arc_weight**2)
+        weights=1.0_rk
+        do w=1,3
+            do v=1,3
+                row=6*(w-1)+2*(v-1)+1
+                points(row,:)=[radius(w)*inside(:,v),z(w)]
+                points(row+1,:)=[radius(w)*outside(:,v),z(w)]
+                if(v==2)weights(row+1)=arc_weight
+            end do
+        end do
+        call volume%set(knot1=linear,knot2=quadratic,knot3=quadratic,Xc=points,Wc=weights,degree=[1,2,2])
+    end subroutine make_radial_sector
+
+    logical function positive_volume(volume) result(valid)
+        type(nurbs_volume), intent(inout) :: volume
+        real(rk) :: measure
+
+        valid=.false.
+        if(.not.volume%is_valid())return
+        call volume%cmp_volume(measure,strict=.true.)
+        valid=volume%err%ok.and.ieee_is_finite(measure).and.measure>0.0_rk
+    end function positive_volume
+
 
     !> Split one member and propagate its cut across tangentially connected interfaces.
     !! Lower children retain their parent IDs; upper_ids is zero for unaffected members.
@@ -1249,4 +1758,184 @@ contains
         end do
     end subroutine
     !===============================================================================
+    !> Read the current volume samples as one hex mesh. Call create to sample the patches first.
+    !! Only recorded interfaces share node IDs. Cell rows retain patch and local element order.
+    subroutine get_conforming_mesh(this,points,cells,error)
+        class(nurbs_multipatch_volume), intent(in) :: this
+        real(rk), allocatable, intent(out) :: points(:,:)
+        integer, allocatable, intent(out) :: cells(:,:)
+        character(:), allocatable, intent(out) :: error
+        type(structured_mesh_part), allocatable :: parts(:)
+        type(multipatch_connection), allocatable :: no_joins(:)
+        integer :: i
+
+        error='A valid sampled volume assembly is required.'
+        if (.not.this%err%ok.or.this%npatch<1) return
+        allocate(parts(this%npatch))
+        do i=1,this%npatch
+            associate(patch=>this%patches(i))
+                parts(i)%samples=patch%get_ng()
+                if (any(parts(i)%samples<2)) return
+                parts(i)%points=patch%get_Xg()
+                parts(i)%cells=patch%get_elem_Xg_vis()
+            end associate
+        end do
+        if (this%nconnection>0) then
+            call join_volume_mesh(parts,this%connections(:this%nconnection),points,cells,error)
+        else
+            allocate(no_joins(0))
+            call join_volume_mesh(parts,no_joins,points,cells,error)
+        end if
+    end subroutine get_conforming_mesh
+
+    !> Check that oriented faces have compatible sample counts. Patch IDs index the columns of samples.
+    subroutine check_volume_mesh_joins(samples,joins,error)
+        integer,intent(in) :: samples(:,:)
+        type(multipatch_connection),intent(in) :: joins(:)
+        character(:),allocatable,intent(out) :: error
+        integer :: join,a,b,axes_a(3),axes_b(3)
+        character(16) :: number
+
+        error='The mesh needs a sampled volume assembly with validated joins.'
+        if(size(samples,2)<1.or.size(samples,1)/=3.or.any(samples<2))return
+        do join=1,size(joins)
+            associate(seam=>joins(join))
+                a=seam%get_patch_a()
+                b=seam%get_patch_b()
+                error='A mesh join does not identify two valid volume faces.'
+                if(min(a,b)<1.or.max(a,b)>size(samples,2))return
+                if(min(seam%get_side_a(),seam%get_side_b())<1.or.max(seam%get_side_a(),seam%get_side_b())>6)return
+                if(a==b.and.seam%get_side_a()==seam%get_side_b())return
+                call volume_interface_axes(seam,axes_a,axes_b)
+                if(any(samples(axes_a(:2),a)/=samples(axes_b(:2),b)))then
+                    write(number,'(i0)')join
+                    error='Interface '//trim(number)//' needs matching cell counts along corresponding face directions.'
+                    return
+                end if
+            end associate
+        end do
+        error=''
+    end subroutine check_volume_mesh_joins
+
+    !> Stitch sampled native hex patches along recorded faces, retaining source patch and cell order.
+    subroutine join_volume_mesh(parts,joins,connected_points,connected_cells,error)
+        class(structured_mesh_part),intent(in) :: parts(:)
+        type(multipatch_connection),intent(in) :: joins(:)
+        character(:),allocatable,intent(out) :: error
+        integer,allocatable,intent(out) :: connected_cells(:,:)
+        real(rk),allocatable,intent(out) :: connected_points(:,:)
+        integer,allocatable :: node_map(:),cells(:,:)
+        integer :: node_offsets(0:size(parts)),cell_offsets(0:size(parts))
+        real(rk),allocatable :: points(:,:)
+        integer :: part,i,j,offset_node,offset_cell,local,used(8),filled,global
+
+        call volume_mesh_node_map(parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.true.)
+        if(len(error)>0)return
+        allocate(points(maxval(node_map),3),cells(cell_offsets(size(parts)),8))
+        filled=0
+        do part=1,size(parts)
+            offset_node=node_offsets(part-1)
+            offset_cell=cell_offsets(part-1)
+            associate(item=>parts(part))
+                do local=1,size(item%points,1)
+                    global=node_map(offset_node+local)
+                    if(global<=filled)cycle
+                    points(global,:)=item%points(local,:)
+                    filled=global
+                end do
+                error='A joined hexahedron has repeated node indices.'
+                do i=1,size(item%cells,1)
+                    used=node_map(offset_node+item%cells(i,:))
+                    do j=2,8
+                        if(any(used(:j-1)==used(j)))return
+                    end do
+                    cells(offset_cell+i,:)=used
+                end do
+            end associate
+        end do
+        call move_alloc(points,connected_points)
+        call move_alloc(cells,connected_cells)
+        error=''
+    end subroutine join_volume_mesh
+
+    !> Compare saved hex connectivity with the numbering induced by the current patch interfaces.
+    logical function volume_mesh_matches(parts,joins,cells) result(matches)
+        class(structured_mesh_part),intent(in) :: parts(:)
+        type(multipatch_connection),intent(in) :: joins(:)
+        integer,intent(in) :: cells(:,:)
+        integer :: node_offsets(0:size(parts)),cell_offsets(0:size(parts)),part,corner
+        integer,allocatable :: node_map(:)
+        character(:),allocatable :: error
+
+        matches=.false.
+        call volume_mesh_node_map(parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.false.)
+        if(len(error)>0)return
+        if(any(shape(cells)/=[cell_offsets(size(parts)),8]))return
+        do part=1,size(parts)
+            do corner=1,8
+                if(any(cells(cell_offsets(part-1)+1:cell_offsets(part),corner)/= &
+                    node_map(node_offsets(part-1)+parts(part)%cells(:,corner))))return
+            end do
+        end do
+        matches=.true.
+    end function volume_mesh_matches
+
+    subroutine volume_mesh_node_map(parts,joins,node_offsets,cell_offsets,node_map,error,check_positions)
+        logical,intent(in) :: check_positions
+        class(structured_mesh_part),intent(in) :: parts(:)
+        type(multipatch_connection),intent(in) :: joins(:)
+        integer,intent(out) :: node_offsets(0:),cell_offsets(0:)
+        integer,allocatable,intent(out) :: node_map(:)
+        character(:),allocatable,intent(out) :: error
+        integer,allocatable :: parent(:),face_a(:),face_b(:)
+        integer :: sample_nodes,part_cells,part,i,join,a,b
+        real(rk) :: scales(size(parts)),scale,delta
+
+        call check_volume_mesh_joins(reshape([(parts(part)%samples,part=1,size(parts))],[3,size(parts)]),joins,error)
+        if(len(error)>0)return
+        error='The mesh does not contain the expected native sample data.'
+        node_offsets(0)=0
+        cell_offsets(0)=0
+        do part=1,size(parts)
+            associate(item=>parts(part))
+                if(.not.allocated(item%points).or..not.allocated(item%cells))return
+                sample_nodes=size(item%points,1)
+                part_cells=size(item%cells,1)
+                if(size(item%points,2)/=3.or.size(item%cells,2)/=8)return
+                if(int(item%samples(1),int64)*item%samples(2)>sample_nodes)return
+                if(product(int(item%samples,int64))/=sample_nodes.or.product(int(item%samples-1,int64))/=part_cells)return
+                if(check_positions)then
+                    if(.not.all(ieee_is_finite(item%points)))return
+                    scales(part)=max(maxval(abs(item%points)),tiny(1.0_rk))
+                end if
+                if(any(item%cells<1).or.any(item%cells>sample_nodes))return
+                if(sample_nodes>huge(1)-node_offsets(part-1).or.part_cells>huge(1)-cell_offsets(part-1))return
+                node_offsets(part)=node_offsets(part-1)+sample_nodes
+                cell_offsets(part)=cell_offsets(part-1)+part_cells
+            end associate
+        end do
+
+        parent=[(i,i=1,node_offsets(size(parts)))]
+        do join=1,size(joins)
+            associate(seam=>joins(join))
+                a=seam%get_patch_a()
+                b=seam%get_patch_b()
+                call boundary_index(parts(a)%samples,seam%get_side_a(),.false.,.false.,[.false.,.false.],face_a)
+                call boundary_index(parts(b)%samples,seam%get_side_b(),seam%is_reversed(),seam%is_swapped(), &
+                    seam%is_flipped([1,2]),face_b)
+                if(check_positions)then
+                    error='ForCAD mesh samples do not coincide across a planned join.'
+                    scale=max(scales(a),scales(b))
+                    delta=maxval(abs(parts(a)%points(face_a,:)-parts(b)%points(face_b,:)))
+                    if(delta>512.0_rk*epsilon(1.0_rk)*scale)return
+                end if
+                do i=1,size(face_a)
+                    call disjoint_set_union(parent,node_offsets(a-1)+face_a(i),node_offsets(b-1)+face_b(i))
+                end do
+            end associate
+        end do
+        call disjoint_set_map(parent,node_map)
+        error=''
+    end subroutine volume_mesh_node_map
+
 end module forcad_multipatch_volume

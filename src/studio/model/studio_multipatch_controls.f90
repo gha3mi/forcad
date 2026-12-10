@@ -1,4 +1,5 @@
 module studio_multipatch_controls
+    use forcad, only: apply_control_correction
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -226,8 +227,6 @@ contains
         end associate
         if(len(error)>0)return
         edit%adjusted=any(edit%delta/=0.0_rk,dim=2).and..not.pinned
-        error='Keeping the joins continuous would produce a nonpositive or unrepresentable dependent weight.'
-        if(any(edit%adjusted.and.1.0_rk+edit%delta(:,4)<=0.0_rk))return
         error=''
     contains
         subroutine correct(group)
@@ -255,7 +254,7 @@ contains
         do i=1,n
             point=real(current%points(:,rows%ids(i)),rk)
             weight=real(current%weights(rows%ids(i)),rk)
-            call adjust_dependent_control(point,weight,edit%delta(rows%ids(i),:),edit%origin)
+            call apply_control_correction(point,weight,edit%delta(rows%ids(i),:),edit%origin)
             rows%points(:,i)=real(point,c_double)
             rows%weights(i)=real(weight,c_double)
             rows%moved(i)=any(rows%points(:,i)/=current%points(:,rows%ids(i)))
@@ -314,7 +313,7 @@ contains
             do j=1,size(patch_map)
                 global=patch_map(j)
                 if(edit%adjusted(global))then
-                    call adjust_dependent_control(points(j,:),weights(j),edit%delta(global,:),edit%origin)
+                    call apply_control_correction(points(j,:),weights(j),edit%delta(global,:),edit%origin)
                     weights_changed=weights_changed.or.1.0_rk+edit%delta(global,4)/=1.0_rk
                 else
                     if(edit%moved(global))points(j,:)=real(controls%points(:,global),rk)
@@ -329,16 +328,6 @@ contains
         end do
         error=''
     end subroutine stage_control_candidates
-
-    pure subroutine adjust_dependent_control(point,weight,delta,origin)
-        real(rk), intent(inout) :: point(3),weight
-        real(rk), intent(in) :: delta(4),origin(3)
-        real(rk) :: factor
-
-        factor=1.0_rk+delta(4)
-        point=point+(delta(:3)-delta(4)*(point-origin))/factor
-        weight=weight*factor
-    end subroutine adjust_dependent_control
 
     logical function snapshot_is_current(document,id,baseline) result(current)
         type(studio_document_t), intent(in) :: document

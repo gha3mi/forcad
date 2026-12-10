@@ -1,6 +1,8 @@
 module forcad_test_studio_model_plan
     use forunittest, only: unit_tests
     use forcad, only: rk, nurbs_volume, nurbs_curve, nurbs_surface
+    use studio_forcad, only: radial_volume_station, stage_radial_volume
+    use studio_forcad, only: multipatch_join
     use studio_mcp_construction, only: preview_model
     use studio_state, only: studio_t
     use qt, only: QJsonDocument, QJsonDocument_fromJson, QJsonObject
@@ -17,6 +19,8 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
+        type(radial_volume_station) :: levels(2)
+        type(multipatch_join), allocatable :: joins(:)
         type(model_step) :: steps(3)
         type(studio_native_patch), allocatable :: patches(:)
         character(96), allocatable :: names(:)
@@ -37,6 +41,16 @@ contains
         real(rk), parameter :: knots(4) = [0.0_rk,0.0_rk,1.0_rk,1.0_rk]
         real(rk), allocatable :: endpoint(:)
 
+        levels(1)%radius=2.0_rk
+        levels(2)%z=1.0_rk
+        levels(2)%radius=1.0_rk
+        call stage_radial_volume(levels,patches,names,joins,error)
+        correct=len(error)==0
+        if (correct) correct=size(patches)==12.and.size(joins)==20.and.names(1)=='Span 1 · Core 1'.and. &
+            names(12)=='Span 1 · Sector 8'.and.any([(joins(i)%flip(1),i=1,size(joins))])
+        call ut%test(ti)%check(name='Studio retains core radial patch names and oriented joins', &
+            group='studio_model_plan',res=correct,expected=.true.)
+        ti=ti+1
         call line%set(knot=knots,Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk],[2,2]),degree=1)
         allocate(profile(1)%geometry,source=line)
         call line%set(knot=knots,Xc=reshape([0.0_rk,0.0_rk,0.0_rk,2.0_rk],[2,2]),degree=1)

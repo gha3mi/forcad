@@ -258,7 +258,7 @@ module studio_mcp_schema
         '"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_build_curved_volume = &
-        '{"name":"build_curved_volume","description":"Build an exact round NURBS multipatch solid from 2 to 12 '// &
+        '{"name":"build_curved_volume","description":"Build an exact round NURBS multipatch solid from two or more '// &
         'user-defined axial levels around the world Z axis. Use strictly ascending z and positive outer radii in '// &
         'project units. Omit control_radius and sectors on the first level. Each later level describes the span '// &
         'ending there. The optional control_radius sets its middle quadratic control radius, defaulting to the '// &
@@ -270,7 +270,7 @@ module studio_mcp_schema
         '"properties":{"z":{"type":"number"},"radius":{"type":"number","exclusiveMinimum":0},'// &
         '"control_radius":{"type":"number","exclusiveMinimum":0},"sectors":{"type":"array",'// &
         '"items":{"type":"integer","minimum":1,"maximum":8},"minItems":1,"maxItems":8}},"required":["z","radius"],'// &
-        '"additionalProperties":false},"minItems":2,"maxItems":12},"mesh_cells":{"type":"array",'// &
+        '"additionalProperties":false},"minItems":2},"mesh_cells":{"type":"array",'// &
         '"items":{"type":"integer","minimum":1,"maximum":2147483646},"minItems":3,"maxItems":3}},'// &
         '"required":["name","levels"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 

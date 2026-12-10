@@ -10,6 +10,9 @@ program sample_a_multipatch
     type(nurbs_volume) :: left, right, member
     type(nurbs_multipatch_volume) :: pair
     integer :: a, b, i, counts(3,2)
+    real(rk), allocatable :: nodes(:,:)
+    integer, allocatable :: hexes(:,:)
+    character(:), allocatable :: error
 
     call left%set_hexahedron(L=[2._rk,1._rk,1._rk], nc=[2,2,2])
     right = left
@@ -27,6 +30,9 @@ program sample_a_multipatch
         member = pair%get_patch(i)
         print '(a,i0,a,3(1x,i0))', "Patch ", i, " samples:", member%get_ng()
     end do
+    call pair%get_conforming_mesh(nodes, hexes, error)
+    if (len(error)>0) error stop error
+    print '(i0,a,i0,a)', size(nodes,1), " nodes, ", size(hexes,1), " hexes"
 end program
 ```
 
@@ -35,7 +41,7 @@ end program
 | Left | 3 × 5 × 3 | 3 × 5 × 4 | 24 |
 | Right | 6 × 3 × 4 | 6 × 5 × 4 | 60 |
 
-The join is perpendicular to U. Synchronization takes the larger count in each corresponding face direction, so both sides have 5 × 4 face points while keeping their own U counts. The sampled points and cell indices belong to each member. A mesh consumer that needs shared node IDs must also merge matching interface nodes, as [Studio’s conforming mesh generator](../how-to/mesh-a-multipatch.html) does.
+The join is perpendicular to U. Synchronization takes the larger count in each corresponding face direction, so both sides have 5 × 4 face points while keeping their own U counts. The two member grids contain 60 and 120 points. Their shared face contributes 20 common node IDs, giving **160 nodes and 84 hexes**. Each row of `hexes` contains eight one-based indices into `nodes`. Cells retain their order within each patch. [Generate the same mesh in ForCAD Studio](../how-to/mesh-a-multipatch.html).
 
 ## Use a target edge size
 

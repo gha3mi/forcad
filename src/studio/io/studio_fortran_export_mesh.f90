@@ -28,26 +28,23 @@ contains
     subroutine write_mesh_routines(source,document)
         type(source_writer),intent(inout) :: source
         type(studio_document_t),intent(in) :: document
-        logical :: sampled,conforming
+        logical :: sampled
         integer :: i,group
 
         sampled=.false.
-        conforming=.false.
         do i=1,document_mesh_count(document)
             if(source%status/=0)return
             associate(mesh=>document%meshes(i))
                 if(document_mesh_valid(document,i))then
                     group=document_mesh_source_group(document,i)
                     call write_mesh_recipe(source,mesh,i,group)
-                    sampled=.true.
-                    conforming=conforming.or.allocated(mesh%connected_cells)
+                    sampled=sampled.or..not.allocated(mesh%connected_cells)
                 else
                     call write_mesh_snapshot(source,mesh,i)
                 end if
             end associate
         end do
-        if(sampled)call write_sampling_helpers(source,conforming)
-        if(conforming)call write_stitching_helper(source)
+        if(sampled)call write_sampling_helpers(source)
         if(document_mesh_count(document)>0)call write_vtk_helper(source)
     end subroutine write_mesh_routines
 
@@ -55,7 +52,7 @@ contains
         type(source_writer),intent(inout) :: source
         type(studio_mesh_t),intent(in) :: mesh
         integer,intent(in) :: id,group
-        character(:),allocatable :: number,geometry,part_count,stitch
+        character(:),allocatable :: number,geometry,part_count
         integer :: i
 
         number=integer_text(id)
@@ -65,14 +62,29 @@ contains
         else
             geometry=trim(patch_arrays(mesh%kind))//'('//integer_text(mesh%variant)//')'
         end if
-        stitch=trim(merge('.true. ','.false.',allocated(mesh%connected_cells)))
 
         call source%line('')
         call source%line('    subroutine build_mesh_'//number//'()')
         call source%line('        integer :: samples('//integer_text(3*size(mesh%parts))//')')
+        if (allocated(mesh%connected_cells)) then
+            call write_lines(source,[character(96):: &
+                '        type(nurbs_multipatch_volume) :: assembly', &
+                '        real(rk), allocatable :: nodes(:,:)', &
+                '        integer, allocatable :: hexes(:,:)', &
+                '        character(:), allocatable :: error'])
+        end if
         call source%integers('samples',[(mesh%parts(i)%samples,i=1,size(mesh%parts))])
-        call source%line("        call sample_mesh('mesh_"//number//".vtk', "//geometry//', '// &
-            integer_text(mesh%kind)//', reshape(samples,[3,'//part_count//']), '//stitch//')')
+        if (allocated(mesh%connected_cells)) then
+            call source%line('        assembly='//geometry)
+            call source%line('        call assembly%create(res=reshape(samples,[3,'//part_count//']), synchronize=.false.)')
+            call source%line('        call assembly%get_conforming_mesh(nodes,hexes,error)')
+            call source%line('        if(len(error)>0) error stop error')
+            call source%line("        call write_mesh_vtk('mesh_"//number//".vtk',3,nodes,hexes, &")
+            call source%line('            product(reshape(samples,[3,'//part_count//'])-1,dim=1))')
+        else
+            call source%line("        call sample_mesh('mesh_"//number//".vtk', "//geometry//', '// &
+                integer_text(mesh%kind)//', reshape(samples,[3,'//part_count//']))')
+        end if
         call source%line('    end subroutine build_mesh_'//number)
     end subroutine write_mesh_recipe
 
@@ -147,9 +159,8 @@ contains
         call source%line('    end subroutine build_mesh_'//number)
     end subroutine write_mesh_snapshot
 
-    subroutine write_sampling_helpers(source,conforming)
+    subroutine write_sampling_helpers(source)
         type(source_writer),intent(inout) :: source
-        logical,intent(in) :: conforming
         character(:),allocatable :: rank_type,kind_arg
         character(40),parameter :: assembly_resolution(3)=[character(40):: &
             'res=samples(1,:)','res=samples(:2,:), synchronize=.false.','res=samples, synchronize=.false.']
@@ -158,11 +169,10 @@ contains
 
         call write_lines(source,[character(132):: &
             '', &
-            '    subroutine sample_mesh(filename, geometry, kind, samples, stitch)', &
+            '    subroutine sample_mesh(filename, geometry, kind, samples)', &
             '        character(*), intent(in) :: filename', &
             '        class(*), intent(in) :: geometry', &
             '        integer, intent(in) :: kind, samples(:,:)', &
-            '        logical, intent(in) :: stitch', &
             '        real(rk), allocatable :: points(:,:)', &
             '        integer, allocatable :: cells(:,:)', &
             '        integer :: node_offsets(0:size(samples,2)), cell_offsets(0:size(samples,2)), i', &
@@ -207,11 +217,6 @@ contains
                 '                            patch%get_Xg(),patch%get_elem_Xg_vis())', &
                 '                    end associate', &
                 '                end do'])
-            if(kind==3.and.conforming)then
-                call write_lines(source,[character(132):: &
-                    '                if(stitch)call stitch_mesh(points,cells,node_offsets,samples, &', &
-                    '                    [(assembly%get_connection(i),i=1,assembly%get_nconnection())])'])
-            end if
             call source%line('            end block')
         end do
         call write_lines(source,[character(132):: &
@@ -235,50 +240,6 @@ contains
             '        cells(cell_offsets(i-1)+1:cell_offsets(i),:)=local_cells+node_offsets(i-1)', &
             '    end subroutine store_mesh_part'])
     end subroutine write_sampling_helpers
-
-    subroutine write_stitching_helper(source)
-        type(source_writer),intent(inout) :: source
-
-        call write_lines(source,[character(132):: &
-            '', &
-            '    subroutine stitch_mesh(points,cells,node_offsets,samples,connections)', &
-            '        real(rk), allocatable, intent(inout) :: points(:,:)', &
-            '        integer, intent(inout) :: cells(:,:)', &
-            '        integer, intent(in) :: node_offsets(0:),samples(:,:)', &
-            '        type(multipatch_connection), intent(in) :: connections(:)', &
-            '        real(rk), allocatable :: shared_points(:,:)', &
-            '        integer, allocatable :: parent(:),node_map(:),face_a(:),face_b(:)', &
-            '        integer :: i,j,a,b,filled,node', &
-            '', &
-            '        parent=[(i,i=1,size(points,1))]', &
-            '        do i=1,size(connections)', &
-            '            associate(join=>connections(i))', &
-            '                a=join%get_patch_a()', &
-            '                b=join%get_patch_b()', &
-            '                call boundary_index(samples(:,a),join%get_side_a(),.false.,.false.,[.false.,.false.],face_a)', &
-            '                call boundary_index(samples(:,b),join%get_side_b(),join%is_reversed(),join%is_swapped(), &', &
-            '                    [join%is_flipped(1),join%is_flipped(2)],face_b)', &
-            "                if(size(face_a)/=size(face_b))error stop 'ForCAD returned incompatible mesh interfaces.'", &
-            '                do j=1,size(face_a)', &
-            '                    call disjoint_set_union(parent,node_offsets(a-1)+face_a(j),node_offsets(b-1)+face_b(j))', &
-            '                end do', &
-            '            end associate', &
-            '        end do', &
-            '        call disjoint_set_map(parent,node_map)', &
-            '        allocate(shared_points(maxval(node_map),size(points,2)))', &
-            '        filled=0', &
-            '        do i=1,size(node_map)', &
-            '            node=node_map(i)', &
-            '            if(node<=filled)cycle', &
-            '            shared_points(node,:)=points(i,:)', &
-            '            filled=node', &
-            '        end do', &
-            '        call move_alloc(shared_points,points)', &
-            '        do i=1,size(cells,2)', &
-            '            cells(:,i)=node_map(cells(:,i))', &
-            '        end do', &
-            '    end subroutine stitch_mesh'])
-    end subroutine write_stitching_helper
 
     subroutine write_vtk_helper(source)
         type(source_writer),intent(inout) :: source

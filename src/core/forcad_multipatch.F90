@@ -113,6 +113,8 @@
 module forcad_multipatch
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use, intrinsic :: iso_fortran_env, only: int64
+    use forcad_utils, only: solve_least_squares_qr
     use fordebug, only: debug
     use forcad_utils, only: bernstein_span, equilibrate_field_row, eval_bernstein_endpoint, &
         prepare_bernstein_pair, eval_bernstein_pair
@@ -128,6 +130,10 @@ module forcad_multipatch
     implicit none
 
     private
+    public :: continuity_control_correction, apply_control_correction
+    character(*), parameter :: incompatible='The requested controls conflict with the existing continuity constraints.'
+    character(*), parameter :: insufficient_memory='There is not enough available memory to solve the affected continuity constraints.'
+
     public plan_member_split, rebuild_split_interfaces
     public multipatch_connection, opposite_side
     public check_constraint_residuals, store_constraint_points, finish_constraint_block, finish_constraint_matrix
@@ -3631,4 +3637,379 @@ contains
         end do
         ok = .true.
     end subroutine
+    !> Complete a requested edit under homogeneous multipatch field constraints.
+    !! Input coordinates are (dimension, shared control ID). Map converts patch-local
+    !! CSR columns to shared IDs. The last correction component is the relative
+    !! weight change. A failed edit returns a message and no correction array.
+    subroutine continuity_control_correction(rowptr,columns,values,map,points,weights,new_points,new_weights, &
+                                             pinned,delta,origin,error,max_work_bytes)
+        integer, intent(in) :: rowptr(:),columns(:),map(:)
+        real(rk), intent(in) :: values(:),points(:,:),weights(:),new_points(:,:),new_weights(:)
+        logical, intent(in) :: pinned(:)
+        real(rk), allocatable, intent(out) :: delta(:,:)
+        real(rk), intent(out) :: origin(size(points,1))
+        character(:), allocatable, intent(out) :: error
+        integer(int64), optional, intent(in) :: max_work_bytes
+        real(rk), allocatable :: work(:,:)
+        real(rk) :: relative
+        integer :: i,n,d,first,stat
+
+        n=size(pinned)
+        d=size(points,1)
+        origin=0.0_rk
+        error='The control arrays or constraint column map have incompatible dimensions.'
+        if (d<1.or.size(points,2)/=n.or.any(shape(new_points)/=shape(points))) return
+        if (size(weights)/=n.or.size(new_weights)/=n.or.any(map<1).or.any(map>n)) return
+        if (any(columns<1).or.any(columns>size(map))) return
+        error='Use finite control positions and positive finite weights.'
+        if (.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(new_points))) return
+        if (.not.all(ieee_is_finite(weights)).or..not.all(ieee_is_finite(new_weights))) return
+        if (any(weights<=0.0_rk).or.any(new_weights<=0.0_rk)) return
+        error=insufficient_memory
+        allocate(work(n,d+1),source=0.0_rk,stat=stat)
+        if (stat/=0) return
+        first=findloc(pinned,.true.,dim=1)
+        if (first>0) origin=points(:,first)
+        error='The requested control edit exceeds the representable coordinate or weight range.'
+        do i=1,n
+            if (.not.pinned(i)) cycle
+            relative=new_weights(i)/weights(i)
+            if (.not.ieee_is_finite(relative).or.relative<=0.0_rk) return
+            work(i,d+1)=relative-1.0_rk
+            work(i,:d)=new_points(:,i)-points(:,i)+work(i,d+1)*(new_points(:,i)-origin)
+        end do
+        if (.not.all(ieee_is_finite(work))) return
+        call complete_constraint_edit(rowptr,map(columns),values,pinned,work,error,max_work_bytes)
+        if (len(error)>0) return
+        if (any(1.0_rk+work(:,d+1)<=0.0_rk.and..not.pinned)) then
+            error='Keeping the joins continuous would produce a nonpositive dependent weight.'
+            return
+        end if
+        call move_alloc(work,delta)
+    end subroutine continuity_control_correction
+
+    !> Apply one homogeneous correction to a dependent control and its weight.
+    pure subroutine apply_control_correction(point,weight,delta,origin)
+        real(rk), intent(inout) :: point(:),weight
+        real(rk), intent(in) :: delta(size(point)+1),origin(size(point))
+        real(rk) :: factor
+
+        factor=1.0_rk+delta(size(delta))
+        point=point+(delta(:size(point))-delta(size(delta))*(point-origin))/factor
+        weight=weight*factor
+    end subroutine apply_control_correction
+
+    subroutine complete_constraint_edit(rowptr,columns,values,pinned,delta,error,max_work_bytes)
+        integer(int64), optional, intent(in) :: max_work_bytes
+        integer, intent(in) :: rowptr(:),columns(:)
+        real(rk), intent(in) :: values(:)
+        logical, intent(in) :: pinned(:)
+        real(rk), intent(inout) :: delta(:,:)
+        character(:), allocatable, intent(out) :: error
+        integer, allocatable :: rows(:),indices(:),forest(:),component(:),row_column(:),row_next(:),control_next(:)
+        integer, allocatable :: first_row(:),first_control(:)
+        real(rk), allocatable :: coefficients(:),scales(:),remaining(:),balance(:)
+        logical, allocatable :: active(:),driven(:)
+        integer :: ncontrols,nrows,i,k,first,column,group,status
+
+        error='ForCAD returned an invalid continuity system.'
+        ncontrols=size(pinned)
+        nrows=size(rowptr)-1
+        if(nrows<0.or.ncontrols/=size(delta,1).or.size(delta,2)<1.or.size(columns)/=size(values))return
+        if(rowptr(1)/=1.or.rowptr(nrows+1)<1)return
+        if(rowptr(nrows+1)-1/=size(columns))return
+        if(any(rowptr(2:)<rowptr(:nrows)).or.any(columns<1).or.any(columns>ncontrols))return
+        if(.not.all(ieee_is_finite(values)).or..not.all(ieee_is_finite(delta)))return
+        error=''
+        if(nrows==0)return
+
+        error=insufficient_memory
+        allocate(rows(nrows+1),stat=status)
+        if(status/=0)return
+        allocate(indices(size(columns)),stat=status)
+        if(status/=0)return
+        allocate(coefficients(size(values)),stat=status)
+        if(status/=0)return
+        allocate(forest(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(active(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(row_column(nrows),stat=status)
+        if(status/=0)return
+        allocate(row_next(nrows),stat=status)
+        if(status/=0)return
+        allocate(control_next(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(scales(size(delta,2)),stat=status)
+        if(status/=0)return
+        allocate(remaining(size(delta,2)),stat=status)
+        if(status/=0)return
+        allocate(balance(size(delta,2)),stat=status)
+        if(status/=0)return
+        if(.not.coalesce_constraints(rowptr,columns,values,ncontrols,rows,indices,coefficients))return
+        forest=[(i,i=1,ncontrols)]
+        active=.false.
+        row_column=0
+        do i=1,nrows
+            first=0
+            do k=rows(i),rows(i+1)-1
+                column=indices(k)
+                if(pinned(column))cycle
+                active(column)=.true.
+                if(first==0)first=column
+                call disjoint_set_union(forest,first,column)
+            end do
+            row_column(i)=first
+        end do
+        call disjoint_set_map(forest,component,active=active)
+        group=max(0,maxval(component))
+        allocate(first_row(group),stat=status)
+        if(status/=0)return
+        allocate(first_control(group),stat=status)
+        if(status/=0)return
+        allocate(driven(group),stat=status)
+        if(status/=0)return
+        first_row=0
+        first_control=0
+        driven=.false.
+        do i=ncontrols,1,-1
+            group=component(i)
+            if(group==0)cycle
+            control_next(i)=first_control(group)
+            first_control(group)=i
+        end do
+        do i=nrows,1,-1
+            first=row_column(i)
+            if(first==0)then
+                scales=0.0_rk
+                do k=rows(i),rows(i+1)-1
+                    scales=max(scales,abs(delta(indices(k),:)))
+                end do
+                scales=merge(scales,1.0_rk,scales>0.0_rk)
+                remaining=0.0_rk
+                balance=0.0_rk
+                do k=rows(i),rows(i+1)-1
+                    remaining=remaining+coefficients(k)*(delta(indices(k),:)/scales)
+                    balance=balance+abs(coefficients(k))*(abs(delta(indices(k),:))/scales)
+                end do
+                if(any(abs(remaining)>equation_tolerance(rows(i+1)-rows(i))*balance))then
+                    error=incompatible
+                    return
+                end if
+                cycle
+            end if
+            group=component(first)
+            row_next(i)=first_row(group)
+            first_row(group)=i
+            if(driven(group))cycle
+            do k=rows(i),rows(i+1)-1
+                column=indices(k)
+                if(.not.pinned(column))cycle
+                driven(group)=any(delta(column,:)/=0.0_rk)
+                if(driven(group))exit
+            end do
+        end do
+        do group=1,size(driven)
+            if(.not.driven(group))cycle
+            call solve_component(rows,indices,coefficients,pinned,delta,first_row(group),row_next, &
+                                 first_control(group),control_next,error,max_work_bytes)
+            if(len(error)>0)return
+        end do
+        error=''
+    end subroutine complete_constraint_edit
+
+    logical function coalesce_constraints(rowptr,columns,values,ncontrols,rows,indices,coefficients) result(ready)
+        integer, intent(in) :: rowptr(:),columns(:),ncontrols
+        real(rk), intent(in) :: values(:)
+        integer, intent(out) :: rows(:),indices(:)
+        real(rk), intent(out) :: coefficients(:)
+        integer, allocatable :: slots(:),terms(:)
+        real(rk), allocatable :: sums(:),magnitudes(:)
+        integer :: i,k,lo,hi,n,column,position,out,status
+        real(rk) :: largest,value
+
+        ready=.false.
+        allocate(slots(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(terms(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(sums(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(magnitudes(ncontrols),stat=status)
+        if(status/=0)return
+        slots=0
+        out=1
+        rows(1)=out
+        do i=1,size(rowptr)-1
+            lo=rowptr(i)
+            hi=rowptr(i+1)-1
+            largest=maxval(abs(values(lo:hi)))
+            n=0
+            if(largest>0.0_rk)then
+                do k=lo,hi
+                    column=columns(k)
+                    if(values(k)==0.0_rk)cycle
+                    value=values(k)/largest
+                    position=slots(column)
+                    if(position==0)then
+                        n=n+1
+                        position=n
+                        slots(column)=position
+                        terms(position)=column
+                        sums(position)=0.0_rk
+                        magnitudes(position)=0.0_rk
+                    end if
+                    sums(position)=sums(position)+value
+                    magnitudes(position)=magnitudes(position)+abs(value)
+                end do
+            end if
+            largest=0.0_rk
+            do k=1,n
+                slots(terms(k))=0
+                if(abs(sums(k))<=equation_tolerance(hi-lo+1)*magnitudes(k))cycle
+                indices(out)=terms(k)
+                coefficients(out)=sums(k)
+                largest=max(largest,abs(sums(k)))
+                out=out+1
+            end do
+            if(out>rows(i))coefficients(rows(i):out-1)=coefficients(rows(i):out-1)/largest
+            rows(i+1)=out
+        end do
+        ready=.true.
+    end function coalesce_constraints
+
+    subroutine solve_component(rows,indices,coefficients,pinned,delta,row_head,row_next,control_head,control_next,error,max_work_bytes)
+        integer(int64), optional, intent(in) :: max_work_bytes
+        integer, intent(in) :: rows(:),indices(:),row_head,row_next(:),control_head,control_next(:)
+        real(rk), intent(in) :: coefficients(:)
+        logical, intent(in) :: pinned(:)
+        real(rk), intent(inout) :: delta(:,:)
+        character(:), allocatable, intent(out) :: error
+        integer, allocatable :: local(:),members(:)
+        real(rk), allocatable :: matrix(:,:),rhs(:,:),scales(:),correction(:,:),residual(:,:),balance(:,:)
+        real(rk) :: required,tolerance
+        integer :: row,nrows,column,ncontrols,nrhs,j,k,status
+
+        nrows=chain_length(row_head,row_next)
+        ncontrols=chain_length(control_head,control_next)
+        nrhs=size(delta,2)
+        required=6.0_rk*real(nrows,rk)*real(ncontrols,rk)+4.0_rk*max(nrows,ncontrols)*real(nrhs,rk)
+        error=insufficient_memory
+        if(present(max_work_bytes))then
+            if(required>real(max_work_bytes,rk)/(storage_size(0.0_rk)/8))return
+        end if
+        allocate(local(size(pinned)),stat=status)
+        if(status/=0)return
+        allocate(members(ncontrols),stat=status)
+        if(status/=0)return
+        allocate(matrix(nrows,ncontrols),stat=status)
+        if(status/=0)return
+        allocate(rhs(nrows,nrhs),stat=status)
+        if(status/=0)return
+        allocate(scales(nrhs),stat=status)
+        if(status/=0)return
+        column=control_head
+        do j=1,ncontrols
+            local(column)=j
+            members(j)=column
+            column=control_next(column)
+        end do
+
+        scales=0.0_rk
+        row=row_head
+        do while(row/=0)
+            do k=rows(row),rows(row+1)-1
+                column=indices(k)
+                if(pinned(column))scales=max(scales,abs(delta(column,:)))
+            end do
+            row=row_next(row)
+        end do
+        scales=merge(scales,1.0_rk,scales>0.0_rk)
+        matrix=0.0_rk
+        rhs=0.0_rk
+        row=row_head
+        do j=1,nrows
+            do k=rows(row),rows(row+1)-1
+                column=indices(k)
+                if(pinned(column))then
+                    rhs(j,:)=rhs(j,:)-coefficients(k)*(delta(column,:)/scales)
+                else
+                    matrix(j,local(column))=coefficients(k)
+                end if
+            end do
+            row=row_next(row)
+        end do
+        tolerance=equation_tolerance(max(nrows,ncontrols))
+        error=incompatible
+        if(.not.minimum_constraint_correction(matrix,rhs,tolerance,correction))return
+        residual=matmul(matrix,correction)-rhs
+        balance=matmul(abs(matrix),abs(correction))
+        if(.not.all(ieee_is_finite(residual)).or..not.all(ieee_is_finite(balance)))return
+        if(any(abs(residual)>tolerance*max(1.0_rk,abs(rhs),balance)))return
+        correction=correction*spread(scales,1,ncontrols)
+        if(.not.all(ieee_is_finite(correction)))return
+        delta(members,:)=correction
+        error=''
+    end subroutine solve_component
+
+    logical function minimum_constraint_correction(matrix,rhs,tolerance,correction) result(solved)
+        real(rk), intent(in), contiguous :: matrix(:,:),rhs(:,:)
+        real(rk), intent(in) :: tolerance
+        real(rk), allocatable, intent(out) :: correction(:,:)
+        real(rk), allocatable :: basis(:,:),row(:),reduced(:,:),solution(:,:)
+        real(rk) :: norm,threshold
+        integer :: i,j,pass,rank,nrows,ncontrols,status
+
+        solved=.false.
+        nrows=size(matrix,1)
+        ncontrols=size(matrix,2)
+        allocate(basis(ncontrols,min(nrows,ncontrols)),stat=status)
+        if(status/=0)return
+        allocate(row(ncontrols),stat=status)
+        if(status/=0)return
+        threshold=tolerance*maxval(abs(matrix))
+        rank=0
+        do i=1,nrows
+            row=matrix(i,:)
+            do pass=1,2
+                do j=1,rank
+                    row=row-dot_product(row,basis(:,j))*basis(:,j)
+                end do
+            end do
+            norm=norm2(row)
+            if(norm<=threshold)cycle
+            rank=rank+1
+            basis(:,rank)=row/norm
+            if(rank==ncontrols)exit
+        end do
+        if(rank==0)then
+            allocate(correction(ncontrols,size(rhs,2)),source=0.0_rk,stat=status)
+            solved=status==0
+            return
+        end if
+        reduced=matmul(matrix,basis(:,:rank))
+        solution=solve_least_squares_qr(reduced,rhs)
+        if(size(solution,1)/=rank)return
+        correction=matmul(basis(:,:rank),solution)
+        solved=all(ieee_is_finite(correction))
+    end function minimum_constraint_correction
+
+    pure integer function chain_length(first,next) result(count)
+        integer, intent(in) :: first,next(:)
+        integer :: index
+
+        count=0
+        index=first
+        do while(index/=0)
+            count=count+1
+            index=next(index)
+        end do
+    end function chain_length
+
+    pure real(rk) function equation_tolerance(extent) result(tolerance)
+        integer, intent(in) :: extent
+
+        tolerance=min(sqrt(epsilon(1.0_rk)),256.0_rk*max(1,extent)*epsilon(1.0_rk))
+    end function equation_tolerance
+
 end module forcad_multipatch

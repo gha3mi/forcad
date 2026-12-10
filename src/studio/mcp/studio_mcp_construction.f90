@@ -16,8 +16,8 @@ module studio_mcp_construction
     use studio_construction, only: construction_actions, publish_selected_construction,construction_axis,profile_dimension,construction_normal
     use studio_selection, only: selection_target_t, selection_patch,pick_face
     use studio_mcp_selection, only: read_target
-    use studio_curved_volume_plan, only: curved_volume_level, build_curved_volume_plan, &
-        curved_volume_max_levels, curved_volume_sectors
+    use studio_forcad, only: radial_volume_station, stage_radial_volume, &
+        radial_sector_count
     use studio_forcad, only: native_patch_kind,primitive_actions
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face,publish_assembly_extension
@@ -566,7 +566,7 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: name
-        type(curved_volume_level),allocatable :: levels(:)
+        type(radial_volume_station),allocatable :: levels(:)
         type(studio_native_patch),allocatable :: patches(:)
         character(96),allocatable :: names(:)
         type(multipatch_join),allocatable :: joins(:)
@@ -577,7 +577,7 @@ contains
         integer :: i,group,mesh_id
         logical :: valid
 
-        error='Supply a name, 2 to 12 axial levels, and optional mesh_cells.'
+        error='Supply a name, at least two axial levels, and optional mesh_cells.'
         if(.not.only_fields(args,'|name|levels|mesh_cells|'))return
         name=trim(args%stringValue('name'))
         if(len(name)==0.or.len(name)>96.or.index(name,achar(0))/=0)return
@@ -587,9 +587,9 @@ contains
             if(.not.integer_array_arg(args,'mesh_cells',cells,3,3,huge(1)-1))return
         end if
         list=args%arrayValue('levels')
-        if(list%size()<2.or.list%size()>curved_volume_max_levels)then
+        if(list%size()<2)then
             call list%delete()
-            error='A curved volume requires 2 to 12 axial levels.'
+            error='A curved volume requires at least two axial levels.'
             return
         end if
         allocate(levels(list%size()))
@@ -607,7 +607,7 @@ contains
             return
         end do
         call list%delete()
-        call build_curved_volume_plan(levels,patches,names,joins,error)
+        call stage_radial_volume(levels,patches,names,joins,error)
         if(len(error)>0)return
 
         mesh_id=0
@@ -841,7 +841,7 @@ contains
 
     logical function parse_curved_level(args,level,first) result(valid)
         type(QJsonObject),intent(in) :: args
-        type(curved_volume_level),intent(out) :: level
+        type(radial_volume_station),intent(out) :: level
         logical,intent(in) :: first
 
         valid=.false.
@@ -856,7 +856,7 @@ contains
             if(.not.number_arg(args,'control_radius',level%control_radius))return
         end if
         if(args%contains('sectors'))then
-            if(.not.integer_array_arg(args,'sectors',level%sectors,1,curved_volume_sectors,curved_volume_sectors))return
+            if(.not.integer_array_arg(args,'sectors',level%sectors,1,radial_sector_count,radial_sector_count))return
         end if
         valid=.true.
     end function parse_curved_level

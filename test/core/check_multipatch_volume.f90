@@ -1,6 +1,6 @@
 module forcad_test_multipatch_volume
 
-    use forcad_kinds, only: rk
+    use forcad, only: rk, build_radial_volume, radial_volume_station, build_block_volume
     use fordebug, only: debug
     use forcad_multipatch, only: multipatch_connection
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
@@ -3221,12 +3221,100 @@ contains
         ti=ti+1
     end subroutine check_boundary_operations
 
+    subroutine check_constructed_volumes(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(radial_volume_station) :: levels(14)
+        type(nurbs_multipatch_volume) :: solid
+        type(nurbs_volume) :: patch
+        integer, allocatable :: ids(:,:),owners(:)
+        character(:), allocatable :: message
+        real(rk) :: lower(3,2),upper(3,2),point(3)
+        real(rk), allocatable :: nodes(:,:)
+        integer, allocatable :: hexes(:,:)
+        integer :: i
+        logical :: ok
+
+        levels(1)%radius=2.0_rk
+        levels(2)%z=2.0_rk
+        levels(2)%radius=2.0_rk
+        levels(2)%control_radius=4.0_rk
+        call build_radial_volume(levels(:2),solid,ids,message)
+        ok=solid%err%ok.and.allocated(ids).and.len(message)==0
+        if (ok) ok=solid%get_npatch()==12.and.solid%get_nconnection()==20
+        if (ok) then
+            patch=solid%get_patch(ids(5,1))
+            point=patch%cmp_Xg([1.0_rk,0.37_rk,0.5_rk])
+            ok=abs(norm2(point(:2))-3.0_rk)<100*epsilon(1.0_rk).and.abs(point(3)-1.0_rk)<100*epsilon(1.0_rk)
+        end if
+        call ut%test(ti)%check(name='Radial assembly preserves the circular boundary and joins', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+
+        do i=1,size(levels)
+            levels(i)%z=real(i-1,rk)
+            levels(i)%radius=1.0_rk
+            levels(i)%control_radius=0.0_rk
+            if (i>1) levels(i)%sectors=[1]
+        end do
+        call build_radial_volume(levels,solid,ids)
+        ok=solid%err%ok.and.solid%get_npatch()==13.and.solid%get_nconnection()==12
+        if (ok) ok=all(ids(5,:)==[(i,i=1,13)]).and.count(ids/=0)==13
+        call ut%test(ti)%check(name='Radial volumes accept long sparse station lists', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        levels(2)%sectors=[1,4]
+        call build_radial_volume(levels(:2),solid,ids,message)
+        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(ids).and.index(message,'connect')>0
+        call ut%test(ti)%check(name='Disconnected radial sectors return no partial assembly', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+
+        lower(:,1)=0.0_rk
+        upper(:,1)=[1.0_rk,2.0_rk,1.0_rk]
+        lower(:,2)=[1.0_rk,0.0_rk,0.0_rk]
+        upper(:,2)=[2.0_rk,1.0_rk,1.0_rk]
+        call build_block_volume(lower,upper,solid,owners,message)
+        ok=solid%err%ok.and.len(message)==0.and.solid%get_npatch()==3.and.solid%get_nconnection()==2
+        if (ok) ok=all(owners==[1,1,2])
+        call ut%test(ti)%check(name='Partial block contacts split into matching whole faces', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call solid%get_conforming_mesh(nodes,hexes,message)
+        ok=len(message)>0.and..not.allocated(nodes).and..not.allocated(hexes)
+        call ut%test(ti)%check(name='Unsampled assemblies return no mesh',res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call solid%create(res=[2,2,2])
+        call solid%get_conforming_mesh(nodes,hexes,message)
+        ok=len(message)==0
+        if (ok) ok=all(shape(nodes)==[16,3]).and.all(shape(hexes)==[3,8])
+        if (ok) ok=count([(any(hexes(1,:)==hexes(2,i)),i=1,8)])==4.and.count([(any(hexes(1,:)==hexes(3,i)),i=1,8)])==4
+        call ut%test(ti)%check(name='Conforming hex mesh uses four shared node IDs on each joined face', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        lower(1,2)=0.5_rk
+        call build_block_volume(lower,upper,solid,owners,message)
+        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(owners).and.index(message,'overlap')>0
+        call ut%test(ti)%check(name='Overlapping blocks return a diagnostic and no patches', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call build_block_volume(lower(:,:1),upper(:,:1),solid)
+        call solid%create(res=[2,2,2])
+        call solid%get_conforming_mesh(nodes,hexes,message)
+        ok=len(message)==0
+        if (ok) ok=all(shape(nodes)==[8,3]).and.all(shape(hexes)==[1,8])
+        call ut%test(ti)%check(name='One volume returns its mesh without interface records', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+    end subroutine check_constructed_volumes
+
     subroutine run_multipatch_volume_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: export_directory
 
         output_dir = export_directory
+        call check_constructed_volumes(ut,ti)
 
         call forcad_multipatch_volume_0001(ut, ti)
         call forcad_multipatch_volume_0002(ut, ti)

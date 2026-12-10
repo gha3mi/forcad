@@ -103,9 +103,9 @@ contains
 
         error=''
         call source%line('program rebuild_forcad_project')
-        call source%line('    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, multipatch_connection, &')
+        call source%line('    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, &')
         call source%line('        nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume')
-        call source%line('    use forcad_utils, only: export_vtk_legacy, boundary_index, disjoint_set_union, disjoint_set_map')
+        call source%line('    use forcad_utils, only: export_vtk_legacy')
         call source%line('    implicit none')
         call source%line('')
         do kind=1,3
