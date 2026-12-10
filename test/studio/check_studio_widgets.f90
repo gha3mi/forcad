@@ -1,11 +1,12 @@
 module forcad_test_studio_widgets
+    !$ use omp_lib, only: omp_get_max_threads, omp_set_num_threads
     use forunittest, only: unit_tests
     use forcad_test_studio_canvas_entry, only: check_normal_canvas_entry
     use forcad_test_studio_canvas_input, only: check_canvas_action_states, check_keyboard_face_pull, &
         check_keyboard_box, check_viewport_latency, check_real_orbit_settle
     use, intrinsic :: iso_fortran_env, only: int8
     use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer
-    use studio_viewport_camera, only: settle_camera_frame
+    use studio_viewport_camera, only: settle_camera_frame, viewport_camera
     use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
     use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: QApplication, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
@@ -27,6 +28,10 @@ module forcad_test_studio_widgets
     use studio_presentation_text, only: studio_version
     use studio_units, only: unit_mm
     use studio_viewport_depth, only: viewport_depth_t
+    use studio_viewport_geometry, only: paint_viewport_geometry
+    use studio_viewport_scene, only: projected_patch
+    use studio_viewport_mesh, only: projected_mesh_part
+    use studio_viewport_primitives, only: screen_quad,tabulate_shared_grid_edge_counts
     implicit none
     private
     integer :: finding_mesh=0,finding_cell=0
@@ -509,19 +514,30 @@ contains
         real(c_double) :: points(3,4)
         real(c_double), parameter :: ink(3)=[65,145,217]
         integer(int8), parameter :: edges(2,4)=reshape([integer(int8) :: 1,1,0,1,1,0,0,0],[2,4])
+        type(screen_quad) :: mesh_faces(2)
+        real(c_double) :: grid(3,6)
+        integer(int8), parameter :: shared(2,6)=reshape([integer(int8) :: 1,1,1,2,0,1,1,0,1,0,0,0],[2,6])
+        integer(int8) :: uses(2,6)
         integer :: step,pass,y,x,height,node
-        logical :: equal, painted
+        logical :: equal, painted,regular,frame_equal
 
         points(1,:)=[3,19,4,18]
         points(2,:)=[2,18,19,3]
         points(3,:)=[1,2,2,1]
-        equal=.true.
+        grid(1,:)=[2,10,18,3,11,19]
+        grid(2,:)=[2,3,2,18,19,18]
+        grid(3,:)=3.0_c_double
+        mesh_faces(1)%vertices=[1,2,5,4]
+        mesh_faces(2)%vertices=[2,3,6,5]
+        call tabulate_shared_grid_edge_counts(mesh_faces,[1,3],uses,regular)
+        equal=regular.and.all(uses==shared)
         do step=1,3
             height=(20+step-1)/step
             do pass=1,2
                 call buffer%initialize(20,20,multisample=step==1,pixel_step=step)
                 call buffer%cover_full_frame()
                 if(pass==1)then
+                    call buffer%grid_edges(grid,shared,[1,3],ink,[180,233],0.85_c_double,0.0_c_double)
                     call buffer%grid_edges(points,edges,[1,2],ink,[180],1.4_c_double,0.0_c_double)
                     call buffer%line(points(:,1),points(:,1),ink,160,1.8_c_double,0.0_c_double)
                     do node=1,size(points,2)-1
@@ -529,6 +545,7 @@ contains
                     end do
                 else
                     do y=1,height,3
+                        call buffer%grid_edges(grid,uses,[1,3],ink,[180,233],0.85_c_double,0.0_c_double,[y,y+2])
                         call buffer%grid_edges(points,edges,[1,2],ink,[180],1.4_c_double,0.0_c_double,[y,y+2])
                         call buffer%polyline(points(:,:1),ink,160,1.8_c_double,0.0_c_double,[y,y+2])
                         call buffer%polyline(points,ink,160,1.8_c_double,0.0_c_double,[y,y+2])
@@ -553,10 +570,84 @@ contains
             call images(1)%delete()
             call images(2)%delete()
         end do
+        mesh_faces(2)%vertices=[1,5,6,2]
+        call tabulate_shared_grid_edge_counts(mesh_faces,[1,3],uses,regular)
+        call check_shared_mesh_frame(frame_equal)
+        equal=equal.and..not.regular.and.frame_equal
         call ut%test(ti)%check(name="Mesh and patch strokes match across raster bands at full and navigation detail", &
             group="studio_widgets",res=equal,expected=.true.)
         ti=ti+1
     end subroutine check_edge_bands
+
+    subroutine check_shared_mesh_frame(equal)
+        logical,intent(out) :: equal
+        integer,parameter :: nodes=21,side=424,cells=(nodes-1)**2
+        type(studio_t) :: scene
+        type(viewport_camera) :: camera
+        type(projected_patch) :: patches(0)
+        type(projected_mesh_part) :: parts(1)
+        type(QImage) :: images(2)
+        type(QPainter) :: painter
+        type(QColor) :: a,b
+        logical :: coverage(1,3),painted
+        integer :: i,j,node,cell,variant,pass
+        !$ integer :: old_threads
+
+        coverage=.false.
+        camera%scale=1.0_c_double
+        scene%viewport_quality=quality_presentation
+        scene%interactive_quality=.false.
+        scene%mesh_shaded=.true.
+        allocate(scene%document%meshes(1))
+        allocate(scene%document%meshes(1)%parts(1))
+        scene%document%meshes(1)%kind=2
+        scene%selected_mesh=0
+        parts(1)%mesh=1
+        parts(1)%part=1
+        parts(1)%counts=[nodes,nodes,1]
+        parts(1)%lower=1
+        parts(1)%upper=parts(1)%counts
+        allocate(parts(1)%points(3,nodes**2))
+        allocate(scene%document%meshes(1)%parts(1)%cells(cells,4))
+        do j=1,nodes
+            do i=1,nodes
+                node=i+nodes*(j-1)
+                parts(1)%points(:,node)=[real(12+20*(i-1),c_double),real(12+20*(j-1),c_double),1.0_c_double]
+                if(i==nodes.or.j==nodes)cycle
+                cell=i+(nodes-1)*(j-1)
+                scene%document%meshes(1)%parts(1)%cells(cell,:)=[node,node+1,node+nodes,node+nodes+1]
+            end do
+        end do
+
+        equal=.true.
+        !$ old_threads=omp_get_max_threads()
+        do variant=1,2
+            ! Ordinary full-detail edges use a shared table; a highlighted cell uses the quad path.
+            scene%canvas_gesture%viewport_mesh_hover=0
+            if(variant==2)scene%canvas_gesture%viewport_mesh_hover=[1,1,1]
+            do pass=1,2
+                !$ call omp_set_num_threads(merge(1,4,pass==1))
+                images(pass)=QImage(side,side)
+                call images(pass)%fill(QColor(0,0,0,0))
+                painter=QPainter(images(pass))
+                call paint_viewport_geometry(painter,scene,camera,patches,parts,side,side,coverage)
+                call painter%end()
+            end do
+            painted=.false.
+            do j=0,side-1
+                do i=0,side-1
+                    a=images(1)%pixelColor(i,j)
+                    b=images(2)%pixelColor(i,j)
+                    if(any([a%r,a%g,a%b,a%a]/=[b%r,b%g,b%b,b%a]))equal=.false.
+                    if(a%a>0)painted=.true.
+                end do
+            end do
+            equal=equal.and.painted
+            call images(1)%delete()
+            call images(2)%delete()
+        end do
+        !$ call omp_set_num_threads(old_threads)
+    end subroutine check_shared_mesh_frame
 
     subroutine check_connection(button, studio, command)
         class(QAbstractButton), intent(inout) :: button

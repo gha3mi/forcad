@@ -6,7 +6,7 @@ module studio_viewport_geometry
     use studio_selection, only: selection_mesh,patch_edge_boundaries
     use studio_viewport_camera, only: viewport_camera,viewport_multisampling,viewport_raster_step,viewport_preview_raster, &
         viewport_navigation_active,viewport_thread_count
-    use studio_viewport_primitives, only: screen_quad,draw_dot
+    use studio_viewport_primitives, only: screen_quad,draw_dot,tabulate_shared_grid_edge_counts
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge,projected_face_axes, &
         pick_face,pick_edge,pick_vertex
     use studio_viewport_mesh, only: projected_mesh_part,mesh_covered_patches,add_mesh_faces,mesh_face_color,mesh_section_color
@@ -22,6 +22,8 @@ module studio_viewport_geometry
     integer,parameter :: shared_mesh_opacity(*)=[180,233,249,253]
     integer,parameter :: dense_preview_patches=1024
     integer,parameter :: parallel_face_count=256,parallel_pixel_count=150000
+    ! Extra frame-local scratch only; exceeding the budget keeps the original band path.
+    integer,parameter :: shared_edge_table_bytes=8*1024*1024
 
     type :: face_batch
         integer :: first,last
@@ -35,6 +37,10 @@ module studio_viewport_geometry
     type :: mesh_cell_selection
         logical,allocatable :: selected(:)
     end type mesh_cell_selection
+
+    type :: shared_mesh_edge_table
+        integer(int8),allocatable :: uses(:,:)
+    end type shared_mesh_edge_table
 
 contains
 
@@ -64,6 +70,7 @@ contains
         type(screen_quad),allocatable :: quads(:)
         type(face_colors),allocatable :: shading(:,:)
         type(mesh_cell_selection) :: selection(size(parts))
+        type(shared_mesh_edge_table),allocatable :: shared_edges(:)
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         integer,allocatable :: mesh_batch(:)
@@ -227,6 +234,7 @@ contains
         end if
         if(allocated(mesh_batch))then
             if(bands>1.and..not.motion)then
+                if(.not.light)call stage_shared_mesh_edges()
                 !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height)
                 do band=1,bands
                     call paint_mesh_edge_band([(band-1)*band_height+1,band*band_height])
@@ -303,6 +311,51 @@ contains
             end do
         end subroutine paint_patch_edges
 
+        logical function mesh_edges_highlighted(part) result(highlighted)
+            integer,intent(in) :: part
+
+            associate(piece=>parts(part))
+                highlighted=allocated(selection(part)%selected).or. &
+                    all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
+            end associate
+        end function mesh_edges_highlighted
+
+        subroutine stage_shared_mesh_edges()
+            integer :: budget,piece,group,nodes,stat,strides(3),dim,band,reuse
+            logical :: regular
+
+            allocate(shared_edges(size(parts)),stat=stat)
+            if(stat/=0)return
+            budget=shared_edge_table_bytes
+            do piece=1,size(parts)
+                group=mesh_batch(piece)
+                if(group==0.or.mesh_edges_highlighted(piece))cycle
+                nodes=size(parts(piece)%points,2)
+                if(nodes>budget/3)cycle
+                reuse=0
+                do band=1,bands
+                    if(.not.outside_band(batches(group),[(band-1)*band_height+1,band*band_height],2.0_dp*pixel_step))then
+                        reuse=reuse+1
+                        if(reuse==2)exit
+                    end if
+                end do
+                if(reuse<2)cycle
+                allocate(shared_edges(piece)%uses(3,nodes),stat=stat)
+                if(stat/=0)cycle
+                associate(mesh_part=>parts(piece))
+                    strides=[1,mesh_part%counts(1),product(mesh_part%counts(:2))]
+                    dim=s%document%meshes(mesh_part%mesh)%kind
+                end associate
+                call tabulate_shared_grid_edge_counts(quads(batches(group)%first:batches(group)%last),strides(:dim), &
+                    shared_edges(piece)%uses,regular)
+                if(regular)then
+                    budget=budget-3*nodes
+                else
+                    deallocate(shared_edges(piece)%uses)
+                end if
+            end do
+        end subroutine stage_shared_mesh_edges
+
         subroutine paint_mesh_edge_band(rows)
             integer,optional,intent(in) :: rows(2)
             integer(int8),allocatable :: edge_uses(:,:)
@@ -322,12 +375,20 @@ contains
             integer,intent(in) :: part,first,last
             integer(int8),allocatable,intent(inout) :: edge_uses(:,:)
             integer,optional,intent(in) :: rows(2)
-            integer :: index
+            integer :: index,strides(3),dim
             logical :: highlighted
 
             associate(piece=>parts(part))
-                highlighted=allocated(selection(part)%selected).or. &
-                    all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
+                highlighted=mesh_edges_highlighted(part)
+                if(allocated(shared_edges))then
+                    if(allocated(shared_edges(part)%uses))then
+                        strides=[1,piece%counts(1),product(piece%counts(:2))]
+                        dim=s%document%meshes(piece%mesh)%kind
+                        call buffer%grid_edges(piece%points,shared_edges(part)%uses,strides(:dim), &
+                            mesh_ink,shared_mesh_opacity,0.85_dp,bias,rows)
+                        return
+                    end if
+                end if
                 if(motion.and..not.highlighted.and..not.light.and..not.piece%overview)return
                 if(.not.(highlighted.or.light))then
                     if(paint_shared_mesh_edges(piece,quads(first:last),edge_uses,rows))return
@@ -343,7 +404,8 @@ contains
             integer,optional,intent(in) :: rows(2)
             type(projected_mesh_part),intent(in) :: piece
             type(screen_quad),intent(in) :: faces(:)
-            integer :: strides(3),dim,nodes,axis,node,index,edge,first,last,status
+            integer :: strides(3),dim,nodes,status
+            logical :: regular
 
             painted=.false.
             dim=s%document%meshes(piece%mesh)%kind
@@ -356,17 +418,8 @@ contains
                 allocate(edge_uses(3,nodes),stat=status)
                 if(status/=0)return
             end if
-            edge_uses(:,:nodes)=0_int8
-            do index=1,size(faces)
-                do edge=1,4
-                    first=faces(index)%vertices(edge)
-                    last=faces(index)%vertices(mod(edge,4)+1)
-                    axis=findloc(strides(:dim),abs(last-first),dim=1)
-                    if(axis==0)return
-                    node=min(first,last)
-                    edge_uses(axis,node)=min(4_int8,edge_uses(axis,node)+1_int8)
-                end do
-            end do
+            call tabulate_shared_grid_edge_counts(faces,strides(:dim),edge_uses(:,:nodes),regular)
+            if(.not.regular)return
             call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),mesh_ink,shared_mesh_opacity,0.85_dp,bias,rows)
             painted=.true.
         end function paint_shared_mesh_edges

@@ -1,4 +1,5 @@
 module studio_viewport_primitives
+    use, intrinsic :: iso_fortran_env, only: int8
     use qt, only: QPainter, QPainterPath
     use studio_forcad, only: rk
     use studio_state, only: studio_t, dp, viewport_transform_t
@@ -9,6 +10,7 @@ module studio_viewport_primitives
     public :: screen_quad, project_points, preview_transform, draw_dot, paint_tensor_lines, append_tensor_path
     public :: volume_face_front, projected_face_light, nearest_curve_parameter, screen_triangle, screen_triangle_nearest
     public :: pick_sample_grid, project_native_nodes, project_section_nodes
+    public :: tabulate_shared_grid_edge_counts
 
     real(dp), parameter :: pick_radius=17.0_dp
 
@@ -20,6 +22,28 @@ module studio_viewport_primitives
     end type screen_quad
 
 contains
+
+    pure subroutine tabulate_shared_grid_edge_counts(faces,strides,uses,regular)
+        type(screen_quad),intent(in) :: faces(:)
+        integer,intent(in) :: strides(:)
+        integer(int8),contiguous,intent(out) :: uses(:,:)
+        logical,intent(out) :: regular
+        integer :: index,edge,first,last,axis,node
+
+        regular=.false.
+        uses=0_int8
+        do index=1,size(faces)
+            do edge=1,4
+                first=faces(index)%vertices(edge)
+                last=faces(index)%vertices(mod(edge,4)+1)
+                axis=findloc(strides,abs(last-first),dim=1)
+                if(axis==0)return
+                node=min(first,last)
+                uses(axis,node)=min(4_int8,uses(axis,node)+1_int8)
+            end do
+        end do
+        regular=.true.
+    end subroutine tabulate_shared_grid_edge_counts
 
     pure function project_points(s,camera,xyz,preview) result(projected)
         type(studio_t),intent(in) :: s
