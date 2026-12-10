@@ -1270,9 +1270,10 @@ contains
             ! The U-max control breaks the downstream join; the U-min control does not.
             edge=merge(1.0_c_double,0.0_c_double,mode==1)
             call read_single_patch_controls(3,controls,source_id,project%patches)
-            i=findloc(controls%points(:,1)==edge.and.controls%points(:,3)==1.0_c_double,.true.,dim=1)
+            if(.not.controls%valid)error stop 'Could not load linked assembly fixture controls'
+            i=findloc(controls%points(1,:)==edge.and.controls%points(3,:)==1.0_c_double,.true.,dim=1)
             if(i==0)error stop 'Could not identify linked assembly fixture control'
-            controls%points(i,3)=controls%points(i,3)+0.25_c_double
+            controls%points(3,i)=controls%points(3,i)+0.25_c_double
             call copy_single_patch_geometry(3,source_id,candidate(1)%geometry,catalog=project%patches)
             if(.not.replace_native_controls(candidate(1)%geometry,transpose(real(controls%points,rk)), &
                 real(controls%weights,rk),.true.,.false.))error stop 'Could not stage linked assembly fixture'
@@ -1371,7 +1372,8 @@ contains
         loft_before=single_patch_revision(3,loft_id,loaded%patches)
         loft_lineage=single_patch_lineage(loaded%patches,3,loft_id)
         call read_single_patch_controls(2,controls,other_id,loaded%patches)
-        controls%points(:,3)=controls%points(:,3)+0.25_c_double
+        if(.not.controls%valid)error stop 'Could not load independent loft profile controls'
+        controls%points(3,:)=controls%points(3,:)+0.25_c_double
         call commit_single_patch_controls(2,controls,changed,error,catalog=loaded%patches,patch_id=other_id)
         call check_error()
         if(.not.changed.or.single_patch_revision(2,other_id,loaded%patches)==before)error stop 'The independent edit was lost'
@@ -1452,7 +1454,8 @@ contains
         section_lineage=single_patch_lineage(project%patches,2,section_id)
         output_lineage=single_patch_lineage(project%patches,3,output_id)
         call read_single_patch_controls(3,controls,source_id,project%patches)
-        controls%points(:,1)=controls%points(:,1)+3.0_rk
+        if(.not.controls%valid)error stop 'Could not load linked section source controls'
+        controls%points(1,:)=controls%points(1,:)+3.0_c_double
         call commit_single_patch_controls(3,controls,changed,error,catalog=project%patches,patch_id=source_id)
         call check_error()
         if(.not.changed)error stop 'Linked section source edit did not commit'
