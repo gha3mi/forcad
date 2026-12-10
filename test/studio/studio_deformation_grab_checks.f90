@@ -128,7 +128,6 @@ contains
         type(studio_document_t),intent(in) :: document
         integer,intent(in) :: kind,left,right,first
         character(:),allocatable :: error
-        type(deformation_edit) :: edit        use studio_edit_history, only: document_undo_stamp
         type(deformation_edit) :: edit
         real(rk),parameter :: query(3)=[0.35_rk,0.55_rk,1.0_rk],delta(3)=[0.04_rk,0.03_rk,0.05_rk]
         real(rk) :: exact(3),parameter(3),achieved(3),unused(3)
