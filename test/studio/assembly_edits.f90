@@ -3109,7 +3109,6 @@ contains
 
     subroutine check_curved_face_pull()
         use, intrinsic :: iso_fortran_env, only: int64
-        use forcad, only: nurbs_volume
         use studio_forcad, only: tube_shape
         use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,prepare_surface_grab, &
             surface_pull_frame,set_deformation_boundary_pin,preview_validated_deformation,apply_deformation_edit
@@ -3152,12 +3151,8 @@ contains
         call check_error()
         call preview_validated_deformation(project,edit,error)
         call check_error()
-        select type(volume=>edit%candidates(1)%geometry)
-        type is(nurbs_volume)
-            moved=volume%cmp_Xg(parameters)
-        class default
-            error stop 'Face pull must keep the NURBS volume'
-        end select
+        moved=evaluate_preview_volume(edit%candidates(1)%geometry,parameters, &
+            'Face pull must keep the NURBS volume')
         if(norm2(moved-point-delta)>1.0e-8_rk)error stop 'The picked face did not follow the custom direction'
         do i=1,size(edit%pinned)
             if(edit%pinned(i))then
@@ -3217,7 +3212,6 @@ contains
 
     subroutine check_exact_surface_grab()
         use, intrinsic :: iso_fortran_env, only: int64
-        use forcad, only: nurbs_volume
         use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,prepare_surface_grab, &
             set_deformation_boundary_pin,preview_validated_deformation
         use studio_edit_history, only: document_undo_stamp
@@ -3243,12 +3237,8 @@ contains
         call check_error()
         call preview_validated_deformation(document,edit,error)
         call check_error()
-        select type(volume=>edit%candidates(1)%geometry)
-        type is(nurbs_volume)
-            achieved=volume%cmp_Xg(parameter)
-        class default
-            error stop 'Exact grab did not retain the native volume'
-        end select
+        achieved=evaluate_preview_volume(edit%candidates(1)%geometry,parameter, &
+            'Exact grab did not retain the native volume')
         if(maxval(abs(achieved-exact-delta))>1024.0_rk*epsilon(1.0_rk))error stop 'Exact surface grab did not follow'
         do i=1,size(edit%pinned)
             if(.not.edit%pinned(i))cycle
@@ -3259,6 +3249,22 @@ contains
         if(len(error)==0.or.allocated(influence))error stop 'Grab was allowed on a pinned face'
         if(stamp/=document_undo_stamp(document))error stop 'Exact grab should not publish its preview'
     end subroutine check_exact_surface_grab
+
+    function evaluate_preview_volume(native,parameters,diagnostic) result(point)
+        use forcad, only: nurbs_volume
+        class(*),allocatable,intent(in) :: native
+        real(rk),intent(in) :: parameters(3)
+        character(*),intent(in) :: diagnostic
+        real(rk) :: point(3)
+
+        if(.not.allocated(native))error stop diagnostic
+        select type(native)
+        type is(nurbs_volume)
+            point=native%cmp_Xg(parameters)
+        class default
+            error stop diagnostic
+        end select
+    end function evaluate_preview_volume
 
     subroutine check_lattice_pages(edit)
         use qt, only: QJsonObject,QJsonArray
