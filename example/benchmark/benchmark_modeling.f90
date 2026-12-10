@@ -1,12 +1,61 @@
 module benchmark_modeling
     use, intrinsic :: iso_fortran_env, only: real64
-    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, extrude, revolve, sweep, loft
+    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, nurbs_control_lattice, extrude, revolve, sweep, loft
     use benchmark_timing, only: measurement, checked_abs
     implicit none
     private
-    public :: construction, evaluation, measures, edit_patch, fitting, projection, mesh, export_geometry
+    public :: construction, evaluation, measures, edit_patch, fitting, projection, mesh, export_geometry, lattice_scope
     real(rk), parameter :: zero(3) = 0.0_rk, up(3) = [0.0_rk,0.0_rk,1.0_rk], pi = acos(-1.0_rk)
 contains
+    subroutine lattice_scope(name,scale,m)
+        character(*), intent(in) :: name
+        integer, intent(in) :: scale
+        type(measurement), intent(inout) :: m
+        type(nurbs_control_lattice) :: lattice
+        real(rk), allocatable :: source(:,:),reference(:,:),member(:,:),weights(:),baseline(:,:)
+        logical, allocatable :: movable(:),pinned(:)
+        character(:),allocatable :: problem
+        integer,parameter :: member_rows=64
+        integer :: n,first,last,i
+
+        n=2048*scale
+        first=n/2+1
+        last=first+member_rows-1
+        allocate(source(n,3),movable(n),pinned(n))
+        do concurrent(i=1:n)
+            source(i,:)=[real(i-1,rk)/real(n-1,rk),real(mod(i,17),rk)/16.0_rk,real(mod(i,13),rk)/12.0_rk]
+            movable(i)=mod(i,5)/=0
+            pinned(i)=mod(i,11)==0
+        end do
+        call lattice%fit(source,problem,movable=movable)
+        if(len(problem)>0)error stop problem
+        call lattice%volume%modify_Wc(1.7_rk,14)
+        call lattice%grab_influence(source(first,:),0.8_rk,weights,problem)
+        if(len(problem)>0)error stop problem
+        baseline=lattice%volume%get_Xc()
+        call lattice%move_grab(baseline,weights,[0.05_rk,0.0_rk,0.0_rk],problem)
+        if(len(problem)>0)error stop problem
+
+        if(name=='lattice-full')then
+            call lattice%evaluate(member,problem,pinned(first:last),first=first,last=last)
+            if(len(problem)>0)error stop problem
+            m%work=count(movable)
+            call m%start()
+            call lattice%evaluate(reference,problem,pinned)
+            call m%stop()
+        else
+            call lattice%evaluate(reference,problem,pinned)
+            if(len(problem)>0)error stop problem
+            m%work=count(movable(first:last))
+            call m%start()
+            call lattice%evaluate(member,problem,pinned(first:last),first=first,last=last)
+            call m%stop()
+        end if
+        if(len(problem)>0)error stop problem
+        m%tolerance=real(256.0_rk*epsilon(1.0_rk),real64)
+        call m%check(real(maxval(abs(member-reference(first:last,:))),real64))
+    end subroutine lattice_scope
+
     subroutine construction(name, m)
         character(*), intent(in) :: name
         type(measurement), intent(inout) :: m

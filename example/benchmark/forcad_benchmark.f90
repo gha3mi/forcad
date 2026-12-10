@@ -1,13 +1,13 @@
 program forcad_benchmark
     use, intrinsic :: iso_fortran_env, only: int64, real64, compiler_version, compiler_options, error_unit
     use benchmark_timing, only: measurement
-    use benchmark_modeling, only: construction,evaluation,measures,edit_patch,fitting,projection,mesh,export_geometry
+    use benchmark_modeling, only: construction,evaluation,measures,edit_patch,fitting,projection,mesh,export_geometry,lattice_scope
     use benchmark_analysis, only: assembly,sensitivity,poisson
     implicit none
     character(len=24), parameter :: cases(*)=[character(len=24) :: 'revolve','extrude','sweep','loft','evaluate','measure', &
         'refine','coarsen','split-section','fit-curve-bspline','fit-curve-nurbs','fit-surface-bspline','fit-surface-nurbs', &
         'fit-volume-bspline','fit-volume-nurbs','nearest-grid','project-surface','locate-volume','assembly','mesh-volume', &
-        'mesh-multipatch','sensitivity','iga-assembly','iga-solve','export-iges','export-vtk']
+        'mesh-multipatch','sensitivity','iga-assembly','iga-solve','export-iges','export-vtk','lattice-full','lattice-member']
     character(:),allocatable :: filter,size_name,option,value,csv,environment,metadata
     character(80) :: threads
     integer :: scale,repeats,arg,index_case,io,unit,matched
@@ -24,7 +24,7 @@ program forcad_benchmark
         select case(option)
         case('--help')
             print '(a)', 'forcad_benchmark [--case NAME] [--size small|medium|large] [--repeat N] [--csv NEW_FILE]', &
-                'Groups: all (in-memory), construction, editing, fitting, projection, mesh, iga, exchange.'
+                'Groups: all (in-memory), construction, editing, fitting, projection, mesh, iga, exchange, lattice.'
             print '(a)', (trim(cases(index_case)),index_case=1,size(cases))
             stop
         case('--quick')
@@ -113,7 +113,7 @@ contains
         character(*),intent(in) :: name
         select case(filter)
         case('all')
-            selected=index(name,'export-')/=1
+            selected=index(name,'export-')/=1.and.index(name,'lattice-')/=1
         case('construction')
             selected=any(cases(1:4)==name)
         case('editing')
@@ -122,7 +122,7 @@ contains
             selected=index(name,'fit-')==1
         case('projection')
             selected=any(cases(16:18)==name)
-        case('mesh','iga')
+        case('mesh','iga','lattice')
             selected=index(name,filter//'-')==1
         case('exchange')
             selected=index(name,'export-')==1
@@ -149,6 +149,8 @@ contains
             call assembly(name,scale,m)
         case('mesh-volume')
             call mesh(scale,m)
+        case('lattice-full','lattice-member')
+            call lattice_scope(name,scale,m)
         case('sensitivity')
             call sensitivity(m)
         case('iga-assembly','iga-solve')
