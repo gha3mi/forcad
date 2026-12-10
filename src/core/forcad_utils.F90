@@ -4512,9 +4512,9 @@ contains
             errcode=0
             control_counts=1
             control_counts(:ndim)=nc
-            call fill_axis(knot1,1,1,bounds(:,1),widths(1),cache(1))
-            call fill_axis(knot2,2,counts(1),bounds(:,2),widths(2),cache(2))
-            if (present(knot3)) call fill_axis(knot3,3,counts(1)*counts(2),bounds(:,3),widths(3),cache(3))
+            call tabulate_measure_axis(knot1,1,1,bounds(:,1),widths(1),cache(1))
+            call tabulate_measure_axis(knot2,2,counts(1),bounds(:,2),widths(2),cache(2))
+            if (present(knot3)) call tabulate_measure_axis(knot3,3,counts(1)*counts(2),bounds(:,3),widths(3),cache(3))
             do q=1,size(weights)
                 ! gauss_legendre_tensor enumerates the first axis fastest.
                 index=(q-1)/counts(1)
@@ -4545,7 +4545,7 @@ contains
             end do
         end subroutine integrate_element
 
-        pure subroutine fill_axis(knot,axis,stride,interval,width,cache)
+        pure subroutine tabulate_measure_axis(knot,axis,stride,interval,width,cache)
             real(rk), contiguous, intent(in) :: knot(:)
             integer, intent(in) :: axis,stride
             real(rk), intent(in) :: interval(2),width
@@ -4562,7 +4562,7 @@ contains
                     cache%first(i)=0
                 end if
             end do
-        end subroutine fill_axis
+        end subroutine tabulate_measure_axis
     end subroutine tensor_measure
 
     !> Unnormalized curve tangent and weighted length, shared by integration and IGA.
