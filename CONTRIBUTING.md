@@ -13,6 +13,7 @@ Contributions to ForCAD are welcome and thanks for taking the time to help impro
     - [Release version](#release-version)
   - [Styleguides](#styleguides)
     - [Code Style](#code-style)
+    - [Modern Fortran and performance](#modern-fortran-and-performance)
     - [Core/Studio boundary](#corestudio-boundary)
     - [Documentation](#documentation)
     - [Git Commit Messages](#git-commit-messages)
@@ -52,6 +53,30 @@ The root [VERSION](VERSION) file supplies the package versions, the Studio About
 - Maintain consistency with the existing code style and structure.
 - Write clear, concise, and well-commented code.
 - Thoroughly test your changes before submission.
+
+### Modern Fortran and performance
+
+- Start with the algorithm and the data layout. Evaluate only affected patches,
+  reuse basis tables and scratch buffers where possible, and minimize copying.
+  Keep numerical tolerances, exact geometry operations, and public array layouts.
+- Use `pure` for kernels that do not need mutable shared state and `elemental`
+  for genuinely elementwise operations. Use `do concurrent` for independent
+  iterations, not as a guarantee of threading or vectorization. Measure before
+  choosing it over a serial loop, explicit SIMD, or threaded execution.
+- Traverse arrays in storage order in hot loops. Use `contiguous` only when
+  callers can normally supply contiguous storage; retain strided public inputs
+  where supported. Check for temporary arrays rather than assuming a slice is cheap.
+- Use newer standard features such as Fortran 2023 `split` for parsing when the
+  supported compilers accept them. Evaluate coarrays separately for coarse,
+  distributed work such as headless partitioned analysis; do not make a
+  distributed runtime a requirement for Studio.
+- For a performance change, compare the same input, compiler, flags, thread
+  count and machine before and after. Keep the correctness checks enabled.
+  Use the benchmark's median and nearest-rank p95 per-operation times with at
+  least 40 repeats for comparisons (each repeat can be a batch average).
+  Measure drag-to-presented-frame separately in Studio; benchmark kernel
+  timings do not establish interactive latency. Do not claim a speedup
+  without timings.
 
 ### Core/Studio boundary
 

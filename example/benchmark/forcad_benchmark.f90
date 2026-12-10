@@ -80,7 +80,7 @@ program forcad_benchmark
             'units_per_second,max_error,rms_error,tolerance,passed'
     end if
     print '(a)', compiler_version(), 'size='//size_name//'  OMP_NUM_THREADS='//environment
-    print '(a)', 'Case                     Work     Median ms      Min ms      Max ms      Units/s    Max error  Check'
+    print '(a)', 'Case                      Work   Median ms      Min ms      P95 ms      Max ms      Units/s    Max error  Check'
     failed=.false.
     do index_case=1,size(cases)
         if(selected(trim(cases(index_case)))) call report(trim(cases(index_case)))
@@ -167,7 +167,7 @@ contains
         type(measurement) :: m
         real(real64) :: times(repeats),median,worst,sample_error,t,one_run,rms
         integer(int64) :: start,finish,ticks
-        integer :: batch,i,j,k
+        integer :: batch,i,j,k,p95_rank
         logical :: ok
         call system_clock(start)
         call sample(name,m)
@@ -205,10 +205,12 @@ contains
             times(k)=t
         end do
         median=(times((repeats+1)/2)+times(repeats/2+1))/2
+        ! Nearest-rank ceil(0.95 * repeats), without rounding or multiplication overflow.
+        p95_rank=repeats-repeats/20
         ok=worst<=m%tolerance
         failed=failed.or..not.ok
-        write(*,'(a21,1x,i8,3f12.5,2es13.4,2x,a)') name,m%work,1000*median,1000*times(1), &
-            1000*times(repeats),m%work/median,worst,trim(merge('PASS','FAIL',ok))
+        write(*,'(a21,1x,i8,4f12.5,2es13.4,2x,a)') name,m%work,1000*median,1000*times(1), &
+            1000*times(p95_rank),1000*times(repeats),m%work/median,worst,trim(merge('PASS','FAIL',ok))
         if(.not.ok) write(error_unit,'(2a,es12.4)') name,' exceeded tolerance ',m%tolerance
     end subroutine
 end program
