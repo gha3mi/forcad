@@ -5,6 +5,7 @@ module benchmark_modeling
     implicit none
     private
     public :: construction, evaluation, measures, edit_patch, fitting, projection, mesh, export_geometry, lattice_scope
+    public :: volume_measure
     real(rk), parameter :: zero(3) = 0.0_rk, up(3) = [0.0_rk,0.0_rk,1.0_rk], pi = acos(-1.0_rk)
 contains
     subroutine lattice_scope(name,scale,m)
@@ -155,6 +156,24 @@ contains
         if (.not.(circle%err%ok.and.ring%err%ok.and.solid%err%ok)) error stop 'Measure failed'
         call m%check(real(maxval(checked_abs([length/(4*pi),area/(3*pi),volume/(9*pi)]-1)),real64))
     end subroutine
+
+    subroutine volume_measure(scale,m)
+        integer, intent(in) :: scale
+        type(measurement), intent(inout) :: m
+        type(nurbs_surface) :: ring
+        type(nurbs_volume) :: solid
+        real(rk) :: volume
+
+        call ring%set_ring(center=zero,radius1=1.0_rk,radius2=2.0_rk)
+        if (.not.ring%err%ok) error stop 'Volume measure benchmark ring construction failed'
+        solid=extrude(ring,3*up)
+        if (.not.solid%err%ok) error stop 'Volume measure benchmark extrusion failed'
+        call m%start()
+        call solid%cmp_volume(volume,ngauss=[12,4,3]*scale)
+        call m%stop()
+        if (.not.solid%err%ok) error stop 'Volume measure benchmark integration failed'
+        call m%check(real(checked_abs(volume/(9*pi)-1.0_rk),real64))
+    end subroutine volume_measure
 
     subroutine edit_patch(name,scale,m)
         character(*), intent(in) :: name

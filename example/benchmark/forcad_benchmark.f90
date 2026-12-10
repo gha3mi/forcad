@@ -1,13 +1,15 @@
 program forcad_benchmark
     use, intrinsic :: iso_fortran_env, only: int64, real64, compiler_version, compiler_options, error_unit
     use benchmark_timing, only: measurement
-    use benchmark_modeling, only: construction,evaluation,measures,edit_patch,fitting,projection,mesh,export_geometry,lattice_scope
+    use benchmark_modeling, only: construction,evaluation,measures,edit_patch,fitting,projection,mesh,export_geometry, &
+        lattice_scope,volume_measure
     use benchmark_analysis, only: assembly,sensitivity,poisson
     implicit none
     character(len=24), parameter :: cases(*)=[character(len=24) :: 'revolve','extrude','sweep','loft','evaluate','measure', &
         'refine','coarsen','split-section','fit-curve-bspline','fit-curve-nurbs','fit-surface-bspline','fit-surface-nurbs', &
         'fit-volume-bspline','fit-volume-nurbs','nearest-grid','project-surface','locate-volume','assembly','mesh-volume', &
-        'mesh-multipatch','sensitivity','iga-assembly','iga-solve','export-iges','export-vtk','lattice-full','lattice-member']
+        'mesh-multipatch','sensitivity','iga-assembly','iga-solve','export-iges','export-vtk','lattice-full','lattice-member', &
+        'volume-measure']
     character(:),allocatable :: filter,size_name,option,value,csv,environment,metadata
     character(80) :: threads
     integer :: scale,repeats,arg,index_case,io,unit,matched
@@ -113,7 +115,7 @@ contains
         character(*),intent(in) :: name
         select case(filter)
         case('all')
-            selected=index(name,'export-')/=1.and.index(name,'lattice-')/=1
+            selected=index(name,'export-')/=1.and.index(name,'lattice-')/=1.and.name/='volume-measure'
         case('construction')
             selected=any(cases(1:4)==name)
         case('editing')
@@ -141,6 +143,8 @@ contains
             call evaluation(scale,m)
         case('measure')
             call measures(m)
+        case('volume-measure')
+            call volume_measure(scale,m)
         case('refine','coarsen','split-section')
             call edit_patch(name,scale,m)
         case('nearest-grid','project-surface','locate-volume')

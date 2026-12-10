@@ -4417,10 +4417,16 @@ contains
         integer, optional, intent(in) :: ngauss(:)
         logical, optional, intent(in) :: strict
         real(rk), intent(out) :: measure
+        ! Each univariate jet is shared by all tensor rows with the same axis node.
+        type :: axis_jet_table
+            real(rk), allocatable :: derivatives(:,:,:)
+            integer, allocatable :: first(:)
+        end type axis_jet_table
+        type(axis_jet_table) :: tables(3)
         integer, allocatable :: plan(:,:)
         real(rk), allocatable :: points(:,:), weights(:)
         real(rk) :: subtotal, largest
-        integer :: counts(size(nc)), ne(size(nc)), e, code, failure, ndim
+        integer :: counts(size(nc)), ne(size(nc)), e, code, failure, ndim, d, p, num_nodes
         logical :: oriented, ready
         character(10) :: location
 
@@ -4452,12 +4458,26 @@ contains
 
         call build_spline_span_plan(nc,degree,knot1,plan,ne,knot2,knot3)
         call gauss_leg(spread([0.0_rk,1.0_rk],2,size(nc)),counts-1,points,weights)
+        if (size(weights)==0) return
+        do d=1,3
+            p=0
+            num_nodes=1
+            if (d<=ndim) then
+                p=degree(d)
+                num_nodes=counts(d)
+            end if
+            allocate(tables(d)%derivatives(0:1,0:p,num_nodes),tables(d)%first(num_nodes))
+        end do
+        if (ndim==2) then
+            tables(3)%derivatives(:,0,1)=[1.0_rk,0.0_rk]
+            tables(3)%first(1)=1
+        end if
         oriented=.false.
         if (present(strict)) oriented=strict
         largest=0.0_rk
         failure=0
         do e=1,product(ne)
-            call integrate_element(e,subtotal,code)
+            call integrate_element(e,tables,subtotal,code)
             measure=measure+subtotal
             largest=max(largest,subtotal)
             failure=max(failure,code)
@@ -4468,16 +4488,16 @@ contains
         end if
         if (failure/=0) call analysis_error(object_err,ndim,failure,trim(location),"Invalid quadrature contributions were omitted.",err)
     contains
-        pure subroutine integrate_element(element,total,errcode)
+        pure subroutine integrate_element(element,cache,total,errcode)
             integer, intent(in) :: element
+            type(axis_jet_table), intent(inout) :: cache(3)
             real(rk), intent(out) :: total
             integer, intent(out) :: errcode
             type(debug) :: status
             integer, allocatable :: ids(:)
-            integer :: spans(size(nc)),first(size(nc)),index,d,q
-            real(rk) :: bounds(2,size(nc)),widths(size(nc)),parameter(size(nc))
+            integer :: spans(size(nc)),first(3),index,d,q,uq,vq,wq,control_counts(3)
+            real(rk) :: bounds(2,size(nc)),widths(size(nc))
             real(rk) :: basis(product(degree+1)),gradient(product(degree+1),size(nc))
-            real(rk) :: ders1(0:1,0:degree(1)),ders2(0:1,0:degree(2)),ders3(0:1,0:merge(degree(size(nc)),0,size(nc)==3))
             real(rk) :: jac(size(Xc,2),size(nc)),frame(size(Xc,2),size(nc)),density,contribution
             logical :: inverted,valid
 
@@ -4490,18 +4510,28 @@ contains
             widths=bounds(2,:)-bounds(1,:)
             total=0.0_rk
             errcode=0
+            control_counts=1
+            control_counts(:ndim)=nc
+            call fill_axis(knot1,1,1,bounds(:,1),widths(1),cache(1))
+            call fill_axis(knot2,2,counts(1),bounds(:,2),widths(2),cache(2))
+            if (present(knot3)) call fill_axis(knot3,3,counts(1)*counts(2),bounds(:,3),widths(3),cache(3))
             do q=1,size(weights)
-                parameter=bounds(1,:)+points(q,:)*widths
-                if (.not.all(parameter>bounds(1,:) .and. parameter<bounds(2,:))) then
+                ! gauss_legendre_tensor enumerates the first axis fastest.
+                index=(q-1)/counts(1)
+                uq=mod(q-1,counts(1))+1
+                vq=mod(index,counts(2))+1
+                wq=index/counts(2)+1
+                first=[cache(1)%first(uq),cache(2)%first(vq),cache(3)%first(wq)]
+                if (any(first==0)) then
                     errcode=max(errcode,107)
                     cycle
                 end if
                 if (rational) then
-                    call tensor_basis_jet(parameter,knot1,knot2,knot3,degree,nc,1,first=first,basis=basis,gradient=gradient, &
-                        ders1=ders1,ders2=ders2,ders3=ders3,Wc=Wc)
+                    call combine_basis_tables(first,control_counts,1,cache(1)%derivatives(:,:,uq), &
+                        cache(2)%derivatives(:,:,vq),cache(3)%derivatives(:,:,wq),basis,gradient,Wc=Wc)
                 else
-                    call tensor_basis_jet(parameter,knot1,knot2,knot3,degree,nc,1,first=first,basis=basis,gradient=gradient, &
-                        ders1=ders1,ders2=ders2,ders3=ders3)
+                    call combine_basis_tables(first,control_counts,1,cache(1)%derivatives(:,:,uq), &
+                        cache(2)%derivatives(:,:,vq),cache(3)%derivatives(:,:,wq),basis,gradient)
                 end if
                 call geometry_jet(Xc,gradient,jac,ids)
                 call jacobian_frame(jac,frame,density,inverted,valid)
@@ -4514,6 +4544,25 @@ contains
                 total=total+contribution
             end do
         end subroutine integrate_element
+
+        pure subroutine fill_axis(knot,axis,stride,interval,width,cache)
+            real(rk), contiguous, intent(in) :: knot(:)
+            integer, intent(in) :: axis,stride
+            real(rk), intent(in) :: interval(2),width
+            type(axis_jet_table), intent(inout) :: cache
+            real(rk) :: parameter
+            integer :: i
+
+            do i=1,counts(axis)
+                parameter=interval(1)+points(1+(i-1)*stride,axis)*width
+                if (parameter>interval(1).and.parameter<interval(2)) then
+                    call basis_bspline_der_all_active(parameter,knot,nc(axis),degree(axis),1,cache%first(i), &
+                        cache%derivatives(:,:,i))
+                else
+                    cache%first(i)=0
+                end if
+            end do
+        end subroutine fill_axis
     end subroutine tensor_measure
 
     !> Unnormalized curve tangent and weighted length, shared by integration and IGA.

@@ -22481,6 +22481,52 @@ contains
         ti=ti+1
     end subroutine forcad_nurbs_volume_0258
 
+    subroutine check_rational_volume_measure_tables(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_volume) :: volume
+        type(debug) :: err
+        real(rk), parameter :: u(6)=[-2.0_rk,-1.0_rk,0.0_rk,0.0_rk,2.0_rk,3.0_rk]
+        real(rk), parameter :: v(5)=[2.0_rk,2.0_rk,2.25_rk,4.0_rk,4.0_rk]
+        real(rk), parameter :: w(4)=[5.0_rk,5.0_rk,8.0_rk,8.0_rk]
+        real(rk), parameter :: x(4)=[-1.0_rk,0.0_rk,0.0_rk,2.0_rk]
+        integer, parameter :: rules(3,2)=reshape([7,3,2,1,5,4],[3,2])
+        real(rk) :: controls(24,3),weights(24),value,reference
+        real(rk), allocatable :: basis(:,:),gradient(:,:,:),measure(:)
+        integer :: i,j,k,node,trial,element
+        logical :: correct
+
+        do k=1,2
+            do j=1,3
+                do i=1,4
+                    node=i+4*((j-1)+3*(k-1))
+                    controls(node,:)=[x(i),real(j-1,rk),real(k-1,rk)]
+                    weights(node)=scale(1.0_rk+0.125_rk*real(mod(3*i+2*j+k,7),rk),700)
+                end do
+            end do
+        end do
+        call volume%set(u,v,w,controls,degree=[1,1,1])
+        correct=volume%err%ok
+        call volume%modify_Wc(Wc=weights)
+        correct=correct .and. volume%err%ok
+        do trial=1,size(rules,2)
+            call volume%cmp_volume(value,ngauss=rules(:,trial),strict=.true.,err=err)
+            correct=correct .and. err%ok
+            reference=0.0_rk
+            do element=1,4
+                call volume%ansatz_element(element,basis,gradient,measure,ngauss=rules(:,trial),strict=.true.,err=err)
+                correct=correct .and. err%ok
+                if(.not.err%ok.or..not.allocated(measure))exit
+                reference=reference+sum(measure)
+            end do
+            correct=correct .and. reference>0.0_rk .and. abs(value-reference)<=1.0e-12_rk*reference
+        end do
+        call ut%test(ti)%check(name="rational volume measure matches unequal directional quadrature", &
+            res=correct,expected=.true.,msg="Repeated knots or weight scaling changed the element measures.", &
+            group="forcad_nurbs_volume")
+        ti=ti+1
+    end subroutine check_rational_volume_measure_tables
+
     subroutine forcad_nurbs_volume_0259(ut,ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -24818,6 +24864,7 @@ contains
         call forcad_nurbs_volume_0256(ut, ti)
         call forcad_nurbs_volume_0257(ut, ti)
         call forcad_nurbs_volume_0258(ut, ti)
+        call check_rational_volume_measure_tables(ut,ti)
         call forcad_nurbs_volume_0259(ut, ti)
         call forcad_nurbs_volume_0260(ut, ti)
         call forcad_nurbs_volume_0261(ut, ti)
