@@ -1,6 +1,6 @@
 module studio_forcad_primitives
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, revolve, extrude, rotation
+    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, revolve, extrude, rotation, axis_rotation
     use studio_forcad_transforms, only: studio_native_patch
     implicit none(type, external)
     private
@@ -21,21 +21,36 @@ module studio_forcad_primitives
 
 contains
 
-    subroutine stage_studio_primitive(primitive,origin,values,object,error)
+    subroutine stage_studio_primitive(primitive,origin,values,object,error,normal)
         integer, intent(in) :: primitive
         real(rk), intent(in) :: origin(3),values(3)
+        real(rk), intent(in), optional :: normal(3)
         type(studio_native_patch), intent(out) :: object
         character(:), allocatable, intent(out) :: error
         type(nurbs_curve) :: curve,carrier
         type(nurbs_surface) :: surface,revolved
         type(nurbs_volume) :: volume
-        real(rk) :: radial(3)
+        real(rk) :: radial(3),base(3),matrix(3,3),unit(3),axis(3)
         logical :: valid
 
         error='Choose a supported primitive type.'
         if(primitive<1.or.primitive>size(primitive_names))return
         error='Enter finite coordinates and dimensions.'
         if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(values)))return
+
+        base=origin
+        if(present(normal))then
+            error='Plane placement requires a surface, volume, circle or arc.'
+            if(primitive==point_shape.or.primitive==line_shape)return
+            error='Enter a finite, nonzero plane normal.'
+            if(.not.all(ieee_is_finite(normal)).or.all(normal==0.0_rk))return
+            unit=normal/maxval(abs(normal))
+            axis=[-unit(2),unit(1),0.0_rk]
+            if(all(axis==0.0_rk))axis=[1.0_rk,0.0_rk,0.0_rk]
+            call axis_rotation(axis,atan2d(norm2(unit(:2)),unit(3)),matrix,valid)
+            if(.not.valid)return
+            base=0.0_rk
+        end if
 
         select case(primitive)
         case(point_shape)
@@ -49,7 +64,7 @@ contains
         case(circle_shape)
             error='The radius must be greater than zero.'
             if(values(1)<=0.0_rk)return
-            call curve%set_circle(origin,values(1))
+            call curve%set_circle(base,values(1))
             allocate(object%geometry,source=curve)
         case(arc_shape)
             error='Use a positive radius and a nonzero sweep from −360° to 360°.'
@@ -60,40 +75,43 @@ contains
             call set_segment(carrier,radial,radial+positive_z)
             revolved=revolve(carrier,origin_at_zero,positive_z,values(3)*radians_per_degree)
             curve=revolved%slice(1,0.0_rk)
-            call curve%transform(rotation(0.0_rk,0.0_rk,modulo(values(2),360.0_rk)),origin)
+            call curve%transform(rotation(0.0_rk,0.0_rk,modulo(values(2),360.0_rk)),base)
             allocate(object%geometry,source=curve)
         case(rectangle_shape)
             error='Width and height must be greater than zero.'
             if(any(values(:2)<=0.0_rk))return
             call surface%set_tetragon(values(:2),[2,2])
-            call surface%transform(identity,origin)
+            call surface%transform(identity,base)
             allocate(object%geometry,source=surface)
         case(box_shape)
             error='Width, depth and height must be greater than zero.'
             if(any(values<=0.0_rk))return
             call volume%set_hexahedron(values,[2,2,2])
-            call volume%transform(identity,origin)
+            call volume%transform(identity,base)
             allocate(object%geometry,source=volume)
         case(cylinder_shape)
             error='Radius and height must be greater than zero.'
             if(any(values(:2)<=0.0_rk))return
-            call curve%set_circle(origin,values(1))
+            call curve%set_circle(base,values(1))
             surface=extrude(curve,values(2)*positive_z)
             allocate(object%geometry,source=surface)
         case(tube_shape)
             error='Use a positive inner radius, a larger outer radius and a positive height.'
             if(values(1)<=0.0_rk.or.values(2)<=values(1).or.values(3)<=0.0_rk)return
-            call volume%set_ring(origin,values(1),values(2),values(3))
+            call volume%set_ring(base,values(1),values(2),values(3))
             allocate(object%geometry,source=volume)
         case default
             return
         end select
         select type(geometry=>object%geometry)
         type is(nurbs_curve)
+            if(present(normal))call geometry%transform(matrix,origin)
             valid=geometry%is_valid()
         type is(nurbs_surface)
+            if(present(normal))call geometry%transform(matrix,origin)
             valid=geometry%is_valid()
         type is(nurbs_volume)
+            if(present(normal))call geometry%transform(matrix,origin)
             valid=geometry%is_valid()
         class default
             valid=.false.

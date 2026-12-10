@@ -7,10 +7,12 @@ module studio_primitive_dialog
     use qt, only: QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, QDialogButtonBox_Cancel, &
         QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRegularExpressionValidator, QVBoxLayout, QWidget
     use studio_icons, only: line_icon
-    use studio_construction, only: construct_studio_primitive
+    use studio_construction, only: construct_studio_primitive, selected_placement
+    use studio_selection, only: selection_set_t
+    use studio_presentation_text, only: number_text
     use studio_single_patch, only: studio_patch_catalog, single_patch_count, single_patch_name
     use studio_parameter_editor, only: parse_parameter_number,parameter_number_pattern
-    use studio_units, only: unitless,model_length,length_caption
+    use studio_units, only: unitless,model_length,display_length,length_caption
     use studio_theme, only: studio_style_primary
     implicit none(type, external)
     private
@@ -18,22 +20,26 @@ module studio_primitive_dialog
 
     type :: primitive_editor
         type(QDialog) :: dialog
-        type(QComboBox) :: choice
+        type(QComboBox) :: choice,placement
+        type(QLabel) :: placement_caption
         type(QLineEdit) :: name,coordinates(3),inputs(3)
         type(QLabel) :: heading, position_caption, input_labels(3)
         type(QRegularExpressionValidator) :: decimal
         type(studio_patch_catalog), pointer :: catalog=>null()
+        real(rk) :: selected_origin(3),selected_normal(3)
         character(:), allocatable :: suggested_name
         integer :: created_kind=0,model_unit=unitless,display_unit=unitless
     end type primitive_editor
 
 contains
 
-    integer function create_studio_primitive(parent,primitive,model_unit,display_unit,catalog) result(kind)
+    integer function create_studio_primitive(parent,primitive,model_unit,display_unit,catalog,selection) result(kind)
         class(QWidget), intent(in) :: parent
         integer, intent(in) :: primitive
         integer, intent(in), optional :: model_unit,display_unit
         type(studio_patch_catalog), intent(inout), target, optional :: catalog
+        type(selection_set_t), intent(in), optional :: selection
+        character(:), allocatable :: error
         type(primitive_editor), target :: editor
         type(QVBoxLayout) :: body
         type(QHBoxLayout) :: positions
@@ -104,6 +110,21 @@ contains
             call create_input(editor%inputs(i),editor%dialog,'studioPrimitiveValue'//achar(iachar('0')+i),'Shape value')
             call form%addWidget(editor%inputs(i),2+i,1)
         end do
+        editor%placement_caption=QLabel('Placement',editor%dialog)
+        call form%addWidget(editor%placement_caption,6,0)
+        editor%placement=QComboBox(editor%dialog)
+        call editor%placement%setObjectName('studioPrimitivePlacement')
+        call editor%placement%setAccessibleName('Placement plane or axis')
+        call editor%placement%addItem('XY plane (+Z normal)')
+        call editor%placement%addItem('YZ plane (+X normal)')
+        call editor%placement%addItem('XZ plane (+Y normal)')
+        if(present(selection).and.(primitive==0.or.primitive>=circle_shape))then
+            if(selection%count()>0.and.selection%count()<=2)then
+                call selected_placement(selection%items,editor%selected_origin,editor%selected_normal,error,catalog)
+                if(len(error)==0)call editor%placement%addItem('Use selected plane or axis')
+            end if
+        end if
+        call editor%placement%currentIndexChanged%connect(on_placement_changed,editor)
         call body%addLayout(form)
 
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
@@ -156,6 +177,8 @@ contains
         editor%suggested_name=name
         if(new_name)call editor%name%setText(name)
 
+        call editor%placement%setVisible(primitive>=circle_shape)
+        call editor%placement_caption%setVisible(primitive>=circle_shape)
         captions=''
         defaults='1'
         position='Origin'
@@ -170,27 +193,27 @@ contains
             defaults=[character(len=6)::'1','0','0']
         case(circle_shape)
             position='Center'
-            note='Create a circle in the XY plane at the center’s Z coordinate.'
+            note='Create a circle in the placement plane.'
             captions(1)='Radius'
         case(arc_shape)
             position='Center'
-            note='Create an arc in a plane parallel to XY. Angles are measured from +X.'
+            note='Create an arc in the placement plane. Angles are measured from local +X.'
             captions=[character(len=20)::'Radius','Start angle (°)','Sweep (°)']
             defaults=[character(len=6)::'1','0','90']
         case(rectangle_shape)
-            note='Place a rectangular surface parallel to XY.'
-            captions(1:2)=[character(len=20)::'Width (X)','Height (Y)']
+            note='Place a rectangular surface in the placement plane.'
+            captions(1:2)=[character(len=20)::'Width','Height']
         case(box_shape)
-            note='The origin is the minimum XYZ corner.'
-            captions=[character(len=20)::'Width (X)','Depth (Y)','Height (Z)']
+            note='Side lengths follow the local X, Y and Z axes from the origin.'
+            captions=[character(len=20)::'Width','Depth','Height']
         case(cylinder_shape)
             position='Base center'
-            note='Extrude a circle along +Z to make a cylindrical surface.'
-            captions(1:2)=[character(len=20)::'Radius','Height (Z)']
+            note='Extrude a circle along the plane normal to make a cylindrical surface.'
+            captions(1:2)=[character(len=20)::'Radius','Height']
         case(tube_shape)
             position='Base center'
-            note='Create an annular volume along +Z.'
-            captions=[character(len=20)::'Inner radius','Outer radius','Height (Z)']
+            note='Create an annular volume along the plane normal.'
+            captions=[character(len=20)::'Inner radius','Outer radius','Height']
             defaults=[character(len=6)::'0.5','1','1']
         case default
             return
@@ -238,6 +261,20 @@ contains
         end do names
     end function next_primitive_name
 
+    subroutine on_placement_changed(index,data)
+        integer, intent(in) :: index
+        class(*), intent(inout), optional :: data
+        integer :: i
+
+        if(index/=3)return
+        select type(editor=>data)
+        type is(primitive_editor)
+            do i=1,3
+                call editor%coordinates(i)%setText(number_text(display_length(editor%selected_origin(i),editor%model_unit,editor%display_unit)))
+            end do
+        end select
+    end subroutine on_placement_changed
+
     subroutine on_shape_changed(index,data)
         integer, intent(in) :: index
         class(*), intent(inout), optional :: data
@@ -261,6 +298,7 @@ contains
         class(*), intent(inout), optional :: data
         character(:), allocatable :: error
         real(rk) :: origin(3),values(3)
+        real(rk),allocatable :: normal(:)
         integer :: i,variant,primitive
 
         select type(editor=>data)
@@ -281,8 +319,18 @@ contains
                 end if
                 if(spatial_input(primitive,i))values(i)=model_length(values(i),editor%model_unit,editor%display_unit)
             end do
+            if(primitive>=circle_shape)then
+                select case(editor%placement%currentIndex())
+                case(1)
+                    normal=[1.0_rk,0.0_rk,0.0_rk]
+                case(2)
+                    normal=[0.0_rk,1.0_rk,0.0_rk]
+                case(3)
+                    normal=editor%selected_normal
+                end select
+            end if
             call construct_studio_primitive(primitive,editor%name%text(),origin,values, &
-                editor%created_kind,variant,error,editor%catalog)
+                editor%created_kind,variant,error,editor%catalog,normal)
             if(editor%created_kind>0)then
                 call editor%dialog%accept()
             else

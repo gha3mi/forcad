@@ -72,6 +72,24 @@ contains
         call args%delete()
         call json%delete()
 
+        json=QJsonDocument_fromJson('{"steps":[{"op":"box","name":"Tilted","origin":[3,4,5],"values":[1,2,5],"normal":[0,3,-4]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        correct=.false.
+        if(len(error)==0.and.allocated(state%construction))then
+            select type(box=>state%construction%patches(1)%geometry)
+            type is(nurbs_volume)
+                endpoint=box%cmp_Xg([0.0_rk,0.0_rk,1.0_rk])
+                correct=all(abs(endpoint-[3.0_rk,7.0_rk,1.0_rk])<1.e-12_rk)
+            end select
+        end if
+        call ut%test(ti)%check(name='Assistant places box on tilted axis',group='studio_model_plan',res=correct,expected=.true.)
+        ti=ti+1
+        call result%delete()
+        call args%delete()
+        call json%delete()
+
         steps(1) = model_step('rectangle','Base', origin=[-1.0_rk, -2.0_rk, 0.0_rk], values=[2.0_rk, 4.0_rk, 0.0_rk])
         steps(2) = model_step('extrude','Solid', source=1, values=[0.0_rk, 0.0_rk, 3.0_rk])
         call build_model_plan(steps(:2), patches, names, error)

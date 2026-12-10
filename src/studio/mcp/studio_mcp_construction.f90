@@ -646,7 +646,11 @@ contains
         if(len(name)==0.or.len(name)>len(step%name).or.index(name,achar(0))/=0)return
         step%name=name
         if(any(op==primitive_actions))then
-            if(.not.only_fields(args,'|op|name|origin|values|'))return
+            if(.not.only_fields(args,'|op|name|origin|values|normal|'))return
+            if(args%contains('normal'))then
+                if(op=='point'.or.op=='line')return
+                if(.not.real_array_arg(args,'normal',step%normal,3))return
+            end if
             if(.not.vector_arg(args,'origin',vector))return
             step%origin=vector
             if(op/='point'.or.args%contains('values'))then

@@ -29,6 +29,7 @@ module studio_model_plan
         type(native_patch_data),allocatable :: spline
         integer :: rank=0,side=0,corner=0
         real(rk) :: corner_size=0
+        real(rk),allocatable :: normal(:)
     end type model_step
 
 contains
@@ -72,7 +73,11 @@ contains
                     if(allocated(step%sections))call stage_boundary_feature(findloc(boundary_action,step%op,dim=1), &
                         objects(:i-1),step%sections,step%corner,step%corner_size,objects(i),error)
                 else if(primitive>0)then
-                    call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error)
+                    if(allocated(step%normal))then
+                        error='Supply three coordinates for the placement normal.'
+                        if(size(step%normal)/=3)return
+                    end if
+                    call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error,step%normal)
                 else if(construction>0)then
                     call stage_derived_step(step,construction,objects(:i-1),objects(i),error)
                 else
@@ -212,6 +217,7 @@ contains
                 case default
                     details='Unavailable operation'
                 end select
+                if(allocated(step%normal))details=details//' · Plane normal '//tuple(step%normal)
                 description=description//lf//details
             end associate
         end do

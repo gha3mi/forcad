@@ -224,10 +224,10 @@ contains
         use studio_edit_history,only: document_undo_stamp
         use studio_multipatch_collection,only: extend_assembly_face
         use studio_mcp_construction,only: preview_model
-        use studio_construction,only: construction_normal,construction_axis,resolve_construction_profile
+        use studio_construction,only: construction_normal,construction_axis,resolve_construction_profile,selected_placement
         use studio_selection,only: selection_patch,pick_face,pick_vertex,pick_edge
         use studio_single_patch,only: single_patch_count,studio_native_patch
-        use forcad,only: nurbs_curve
+        use forcad,only: nurbs_curve,nurbs_surface
         use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
         use studio_presentation_text,only: integer_text
         use, intrinsic :: iso_fortran_env,only: int64
@@ -251,6 +251,18 @@ contains
         call construction_normal(face,normal,error,state%document%patches)
         call check_error()
         if(maxval(abs(normal-[1.0_rk,0.0_rk,0.0_rk]))>1.0e-12_rk)error stop 'Outward planar face normal'
+        call selected_placement([face],point,direction,error,state%document%patches)
+        call check_error()
+        if(maxval(abs(direction-normal))>1.e-12_rk)error stop 'Selected plane direction'
+        call resolve_construction_profile(face,boundary,error,state%document%patches)
+        call check_error()
+        select type(surface=>boundary%geometry)
+        type is(nurbs_surface)
+            xyz=surface%cmp_Xg([0.5_rk,0.5_rk])
+            if(maxval(abs(point-xyz))>1.e-12_rk)error stop 'Selected plane center'
+        class default
+            error stop 'Selected plane resolution'
+        end select
         edge=selection_target_t(selection_patch,right,3,item=9,feature=pick_edge)
         call construction_axis([edge],point,direction,error,state%document%patches)
         call check_error()

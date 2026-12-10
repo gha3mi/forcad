@@ -436,9 +436,10 @@ contains
         use studio_edit_history,only: document_undo_stamp
         use, intrinsic :: iso_fortran_env,only: int64
         use studio_construction_dialog,only: create_studio_construction
-        use studio_forcad,only: box_shape,extrude_operation,rk
+        use studio_forcad,only: box_shape,rectangle_shape,extrude_operation,evaluate_patch,rk
+        use studio_primitive_dialog,only: create_studio_primitive
         use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,pick_face
-        use studio_single_patch,only: single_patch_count
+        use studio_single_patch,only: single_patch_count,copy_single_patch_geometry,active_patch_id
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(QWidget),intent(in) :: parent
@@ -449,6 +450,8 @@ contains
         type(qt_string),target :: picked
         type(construction_draft),allocatable :: draft
         integer(int64) :: before
+        class(*),allocatable :: rectangle
+        real(rk),allocatable :: corner(:),opposite(:)
         logical :: ready
         integer :: kind,id,original
         call reset_project_document(project,.false.)
@@ -473,6 +476,35 @@ contains
         call ut%test(ti)%check(name='Preview a selected face in the native dialog without committing',group='studio_widgets', &
             res=ready,expected=.true.)
         ti=ti+1
+        call selection%change(selection_target_t(selection_patch,id,3,item=2,feature=pick_face),selection_replace)
+        call QTimer_singleShot(0,apply_selected_placement,picked)
+        kind=create_studio_primitive(parent,rectangle_shape,catalog=project%patches,selection=selection)
+        ready=kind==2
+        if(ready)then
+            call copy_single_patch_geometry(kind,active_patch_id(kind,catalog=project%patches),rectangle,project%patches)
+            corner=evaluate_patch(rectangle,[0.0_rk,0.0_rk,0.0_rk],[0,0,0])
+            opposite=evaluate_patch(rectangle,[1.0_rk,1.0_rk,0.0_rk],[0,0,0])
+            ready=maxval(abs(corner-[1.0_rk,1.0_rk,1.5_rk]))<1.e-12_rk.and.abs(opposite(1)-1.0_rk)<1.e-12_rk
+        end if
+        call ut%test(ti)%check(name='Create rectangle on picked volume face in native dialog',group='studio_widgets', &
+            res=ready,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine apply_selected_placement(data)
+        use qt,only: QComboBox,QPushButton
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: plane
+        type(QPushButton) :: apply
+        dialog=QApplication_activeModalWidget()
+        call dialog%findChild('studioPrimitivePlacement',plane)
+        call dialog%findChild('studioPrimitiveApply',apply)
+        if(present(data).and..not.plane%isNull().and..not.apply%isNull())then
+            call plane%setCurrentIndex(3)
+            call apply%click()
+        end if
+        if(dialog%isVisible())call dialog%close()
     end subroutine
 
     subroutine apply_face_extrusion(data)

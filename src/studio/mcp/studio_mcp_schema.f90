@@ -183,8 +183,10 @@ module studio_mcp_schema
     character(*), parameter :: construction_rules = &
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values"]},'// &
         '"description":"Use origin [x,y,z] in model units."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["line","circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["line"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values"]},'// &
         '"description":"Use origin [x,y,z] and three numbers in values. '//primitive_dimensions//'"}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","normal"]},'// &
+        '"description":"Optional normal sets the local positive Z direction. '//primitive_dimensions//'"}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["existing"]}}},"then":{"required":["target"],"propertyNames":{"enum":["op","name","target"]},'// &
         '"description":"Use target with a live kind and id from inspect. For a picked feature provide feature and its one-based index."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["degrees","knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap"]},'// &
@@ -212,7 +214,7 @@ module studio_mcp_schema
         '"items":{"type":"object","title":"Construction step",'// &
         '"properties":{"op":{"type":"string","enum":["point","line","circle","arc","rectangle","box","cylinder",'// &
         '"tube","extrude","revolve","sweep","loft","existing","nurbs","boundary","fill_surface","fill_volume","fillet","chamfer"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
-        '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
+        '"normal":'//construct_xyz//',"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
         '"target":'//construction_target//',"attachment":'//construct_xyz//',"reference":'//construct_xyz//','// &
         loft_axes_schema//',"match_sections":{"type":"boolean"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"degrees":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"integer","minimum":0}},'// &

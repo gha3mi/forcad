@@ -523,7 +523,8 @@ contains
             end if
             return
         case(primitive_command:primitive_command+size(primitive_names))
-            i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s),catalog=s%document%patches)
+            i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s), &
+                catalog=s%document%patches,selection=s%selection)
             if(i>0)call show_created_patch(s,i)
             return
         case(construction_command:construction_command+size(construction_names)-1)

@@ -11,7 +11,7 @@ module studio_construction
     private
     public :: construction_names, publish_construction, stage_studio_construction, construction_actions
     public :: publish_selected_construction,resolve_construction_profile,profile_dimension,construction_axis,construction_normal
-    public :: construct_studio_primitive
+    public :: selected_placement, construct_studio_primitive
 
 contains
     subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog)
@@ -192,10 +192,44 @@ contains
         call publish_native_patches(objects,[trim(name)],created_kind,variant,error,operation='construction',catalog=catalog)
     end subroutine publish_selected_construction
 
-    subroutine construct_studio_primitive(primitive,name,origin,values,kind,variant,error,catalog)
+    subroutine selected_placement(targets,origin,normal,error,catalog)
+        type(selection_target_t), intent(in) :: targets(:)
+        type(studio_patch_catalog), intent(in), optional :: catalog
+        real(rk), intent(out) :: origin(3),normal(3)
+        character(:), allocatable, intent(out) :: error
+        type(studio_native_patch) :: face
+        real(rk) :: uv(2)
+        real(rk), allocatable :: point(:)
+        integer :: degree(2),counts(2),i
+
+        if(size(targets)==1)then
+            if(profile_dimension(targets(1))==2)then
+                call construction_normal(targets(1),normal,error,catalog)
+                if(len(error)>0)return
+                call resolve_construction_profile(targets(1),face,error,catalog)
+                if(len(error)>0)return
+                select type(g=>face%geometry)
+                type is(nurbs_surface)
+                    degree=g%get_degree()
+                    counts=g%get_nc()
+                    do i=1,2
+                        uv(i)=0.5_rk*g%get_knot(i,degree(i)+1)+0.5_rk*g%get_knot(i,counts(i)+1)
+                    end do
+                    point=g%cmp_Xg(uv)
+                    origin=0.0_rk
+                    origin(:size(point))=point
+                    return
+                end select
+            end if
+        end if
+        call construction_axis(targets,origin,normal,error,catalog)
+    end subroutine selected_placement
+
+    subroutine construct_studio_primitive(primitive,name,origin,values,kind,variant,error,catalog,normal)
         integer, intent(in) :: primitive
         character(*), intent(in) :: name
         real(rk), intent(in) :: origin(3),values(3)
+        real(rk), optional, intent(in) :: normal(3)
         integer, intent(out) :: kind,variant
         character(:), allocatable, intent(out) :: error
         type(studio_patch_catalog), intent(inout), optional :: catalog
@@ -204,7 +238,7 @@ contains
         kind=0; variant=0
         error='Enter a name for the new object.'
         if(len_trim(name)==0)return
-        call stage_studio_primitive(primitive,origin,values,objects(1),error)
+        call stage_studio_primitive(primitive,origin,values,objects(1),error,normal)
         if(len(error)>0)return
         call publish_native_patches(objects,[trim(name)],kind,variant,error,operation='primitive creation',catalog=catalog)
     end subroutine construct_studio_primitive

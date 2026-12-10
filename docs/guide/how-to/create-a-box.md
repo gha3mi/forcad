@@ -4,13 +4,15 @@ category: Construction
 Make a solid block four units wide, two deep and one high. It will appear in **Scene** as a single editable NURBS volume.
 
 1. On Home, choose **New project** and select a working folder. In an open project, use **Project → New** to start another tab.
-2. Choose **Create → Box**. Name the object **Block** and leave **Origin** at `(0, 0, 0)`. The origin is the corner with the smallest X, Y and Z.
-3. Enter **Width (X)** `4`, **Depth (Y)** `2` and **Height (Z)** `1`. Choose **Create**.
+2. Choose **Create → Box**. Name the object **Block** and leave **Origin** at `(0, 0, 0)`. Keep the default **XY plane (+Z normal)** for this example.
+3. Enter **Width** `4`, **Depth** `2` and **Height** `1`. Choose **Create**.
 4. Select **Scene → Geometry → Volumes → Block**. **Model → Measure** reports a volume of 8 in cubic model units. [Save the project](save-project.html) to keep it.
+
+The **Placement** control sets the construction plane. To use an inclined plane, select a planar face, straight edge, or two vertices before opening **Create** and choose **Use selected plane or axis**. The face normal or edge direction sets local +Z. Two vertices define an axis from the first to the second. The dialog fills the origin from the selection and allows an exact coordinate override. Circles, arcs, rectangles, cylinders and tubes use the same control.
 
 <figure class="doc-figure">
   <a href="../../media/create-box.webp"><img src="../../media/create-box.webp" width="577" height="286" alt="Create Box dialog for Block with origin zero and dimensions 4, 2 and 1."></a>
-  <figcaption>The three dimensions follow the world axes. Choose project units before entering physical dimensions.</figcaption>
+  <figcaption>With the default placement, the three dimensions follow the world axes. Choose project units before entering physical dimensions.</figcaption>
 </figure>
 
 The same **Create** tab has points, lines, circles and arcs under **Points & curves**, rectangles and cylindrical surfaces under **Surfaces**, and tubes next to **Box** under **Volumes**. To build from an existing profile, [extrude it](extrude-a-profile.html).
