@@ -2739,7 +2739,11 @@ contains
         call check_tool_arguments(catalog,'edit_patch','{"op":"refine","axis":"all","divisions":2}')
         call check_tool_arguments(catalog,'edit_patch','{"op":"refine","degree_steps":1}')
         call check_tool_arguments(catalog,'edit_patch','{"op":"elevate_degree","axis":"V","member":2}')
-        call check_tool_arguments(catalog,'edit_patch','{"op":"reduce_degree","axis":"V","member":2}','arguments.member')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"reduce_degree","axis":"V","member":2}')
+        call check_tool_arguments(catalog,'edit_patch', &
+            '{"op":"reduce_degree","target":{"kind":"assembly","id":1},"axis":"V","member":2,"tolerance":0}')
+        call check_tool_arguments(catalog,'edit_patch', &
+            '{"op":"reduce_degree","axis":"V","member":2,"tolerance":-1}','arguments.tolerance')
         call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"position":[0,0,1],"weight":2}')
         call check_tool_arguments(catalog,'edit_patch','{"op":"control","controls":[{"point":3}]}','arguments.controls[0]')
         call check_tool_arguments(catalog,'preview_controls','{"point":1,"controls":[{"point":2,"weight":3}]}','exactly one')
