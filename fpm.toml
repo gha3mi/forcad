@@ -64,7 +64,7 @@ gfortran.windows.flags = "-O3 -ffree-line-length-none"
 ifx.linux.flags = "-O3 -fp-model precise -ipo"
 ifx.macos.flags = ""
 # Keep large and runtime-sized arrays off the Windows stack (multi-project Studio capture).
-ifx.windows.flags = "/O3 /fp:precise /heap-arrays:64"
+ifx.windows.flags = "/O3 /fp:precise /heap-arrays:64 /traceback"
 
 flang.linux.flags = "-O3 -fopenmp -flto"
 flang.linux.link-time-flags = "-fuse-ld=lld"

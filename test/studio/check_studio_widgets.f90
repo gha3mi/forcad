@@ -1,5 +1,4 @@
 module forcad_test_studio_widgets
-    !$ use omp_lib, only: omp_get_max_threads, omp_set_num_threads
     use forunittest, only: unit_tests
     use forcad_test_studio_canvas_entry, only: check_normal_canvas_entry
     use forcad_test_studio_canvas_input, only: check_canvas_action_states, check_keyboard_face_pull, &
@@ -8,7 +7,7 @@ module forcad_test_studio_widgets
     use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer
     use studio_viewport_camera, only: settle_camera_frame, viewport_camera
     use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
-    use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: iso_c_binding, only: c_double, c_int
     use qt, only: QApplication, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
         QTimer_singleShot, QApplication_activeModalWidget
     use studio_assistant_system, only: set_process_environment
@@ -37,6 +36,21 @@ module forcad_test_studio_widgets
     integer :: finding_mesh=0,finding_cell=0
     logical :: wired(size(studio_samples))
     public :: run_studio_widgets_tests
+
+    ! Use the runtime's C ABI so the test does not require the compiler-specific omp_lib.mod.
+    interface
+        function omp_get_max_threads() bind(c, name='omp_get_max_threads') result(count)
+            import :: c_int
+            implicit none
+            integer(c_int) :: count
+        end function omp_get_max_threads
+
+        subroutine omp_set_num_threads(count) bind(c, name='omp_set_num_threads')
+            import :: c_int
+            implicit none
+            integer(c_int), value :: count
+        end subroutine omp_set_num_threads
+    end interface
 
 contains
 
@@ -592,7 +606,7 @@ contains
         type(QColor) :: a,b
         logical :: coverage(1,3),painted
         integer :: i,j,node,cell,variant,pass
-        !$ integer :: old_threads
+        !$ integer(c_int) :: old_threads
 
         coverage=.false.
         camera%scale=1.0_c_double
@@ -627,7 +641,7 @@ contains
             scene%canvas_gesture%viewport_mesh_hover=0
             if(variant==2)scene%canvas_gesture%viewport_mesh_hover=[1,1,1]
             do pass=1,2
-                !$ call omp_set_num_threads(merge(1,4,pass==1))
+                !$ call omp_set_num_threads(merge(1_c_int,4_c_int,pass==1))
                 images(pass)=QImage(side,side)
                 call images(pass)%fill(QColor(0,0,0,0))
                 painter=QPainter(images(pass))
