@@ -22,7 +22,7 @@ jobs:
     name: ForCAD · ${{ matrix.os }} · ${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - {os: ubuntu-latest, compiler: gnu}
