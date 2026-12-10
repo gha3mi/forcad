@@ -154,7 +154,7 @@ module forcad_utils
         map_parameter_values, reparameterize_knots, reorient_patch, reverse_control_order, &
         nearest_sample_index, nearest_spline_point, &
         spline_element, spline_connectivity, spline_span_plan, bezier_element_data, transform_geometry, check_affine_map, resize_buffer, &
-        refine_control_net, get_array
+        refine_control_net, get_array, build_spline_span_plan
 
     interface valid_trace_side
         module procedure valid_trace_scalar, valid_trace_vector
@@ -1341,20 +1341,49 @@ contains
         real(rk), contiguous, optional, intent(in) :: knot2(:), knot3(:)
         integer, allocatable :: plan(:,:)
         integer :: ne(size(nc))
-        ne(1)=active_span_count(knot1,nc(1),degree(1))
-        if (present(knot2)) ne(2)=active_span_count(knot2,nc(2),degree(2))
-        if (present(knot3)) ne(3)=active_span_count(knot3,nc(3),degree(3))
-        allocate(plan(maxval(ne),size(nc)),source=0)
-        plan(:ne(1),1)=positive_spans(knot1,nc(1),degree(1))
-        if (present(knot2)) plan(:ne(2),2)=positive_spans(knot2,nc(2),degree(2))
-        if (present(knot3)) plan(:ne(3),3)=positive_spans(knot3,nc(3),degree(3))
+        call build_spline_span_plan(nc,degree,knot1,plan,ne,knot2,knot3)
     end function spline_span_plan
+
+    !> Return ordered active span indices and their per-axis lengths.
+    !! Shorter columns are padded with zeros, which are not span indices.
+    pure subroutine build_spline_span_plan(nc,degree,knot1,plan,ne,knot2,knot3)
+        integer, intent(in) :: nc(:),degree(:)
+        real(rk), contiguous, intent(in) :: knot1(:)
+        real(rk), contiguous, optional, intent(in) :: knot2(:),knot3(:)
+        integer, allocatable, intent(out) :: plan(:,:)
+        integer, intent(out) :: ne(size(nc))
+        integer, allocatable :: first(:),second(:),third(:)
+
+        ne=0
+        if (size(nc)<1.or.size(nc)>3.or.size(degree)<size(nc)) then
+            allocate(plan(0,size(nc)))
+            return
+        end if
+        first=positive_spans(knot1,nc(1),degree(1))
+        ne(1)=size(first)
+        if (size(nc)>=2.and.present(knot2)) then
+            second=positive_spans(knot2,nc(2),degree(2))
+            ne(2)=size(second)
+        end if
+        if (size(nc)>=3.and.present(knot3)) then
+            third=positive_spans(knot3,nc(3),degree(3))
+            ne(3)=size(third)
+        end if
+        allocate(plan(maxval(ne),size(nc)),source=0)
+        plan(:ne(1),1)=first
+        if (allocated(second)) plan(:ne(2),2)=second
+        if (allocated(third)) plan(:ne(3),3)=third
+    end subroutine build_spline_span_plan
 
     pure function positive_spans(knot,nc,p) result(spans)
         real(rk), intent(in) :: knot(:)
         integer, intent(in) :: nc,p
         integer, allocatable :: spans(:)
         integer :: i
+        if (p<0.or.nc<=p.or.size(knot)<nc+p+1) then
+            allocate(spans(0))
+            return
+        end if
         spans=pack([(i,i=p+1,nc)],knot(p+2:nc+1)>knot(p+1:nc))
     end function positive_spans
 
@@ -4421,8 +4450,7 @@ contains
             return
         end if
 
-        plan=spline_span_plan(nc,degree,knot1,knot2,knot3)
-        ne=count(plan>0,dim=1)
+        call build_spline_span_plan(nc,degree,knot1,plan,ne,knot2,knot3)
         call gauss_leg(spread([0.0_rk,1.0_rk],2,size(nc)),counts-1,points,weights)
         oriented=.false.
         if (present(strict)) oriented=strict

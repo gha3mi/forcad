@@ -84,7 +84,7 @@ module forcad_nurbs_volume
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
     use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
         geometry_derivative, tensor_basis_derivative_at, hexahedron_Xc, coarsen_control_lines, reduce_control_lines, &
-        refine_control_net, get_array, spline_connectivity, spline_span_plan, spline_element, bezier_element_data, repelem, &
+        refine_control_net, get_array, spline_connectivity, build_spline_span_plan, spline_element, bezier_element_data, repelem, &
         unique, rotate_points, transform_geometry, export_vtk_legacy, valid_knot_vector, &
         knot_start, knot_end, knot_tolerance, active_knots, active_span_count, active_span, infer_knot_shape, &
         map_parameter, periodic_topology, &
@@ -1260,8 +1260,7 @@ contains
 
         call bezier_check(this,status,present(err))
         if (status%ok) then
-            plan=spline_span_plan(this%nc,this%degree,this%knot1,knot2=this%knot2,knot3=this%knot3)
-            ne=count(plan>0,dim=1)
+            call build_spline_span_plan(this%nc,this%degree,this%knot1,plan,ne,knot2=this%knot2,knot3=this%knot3)
             allocate(pieces(product(ne)))
             do ie=1,size(pieces)
                 element=ie-1

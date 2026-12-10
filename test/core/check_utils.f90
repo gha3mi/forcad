@@ -15943,6 +15943,7 @@ contains
         real(rk) :: corners(3,8), folded(3,4),value,ratio
         integer :: i,j
         output_dir = export_directory
+        call check_span_plan(ut,ti)
         do i=1,8
             corners(:,i)=[(real(ibits(i-1,j,1),rk),j=0,2)]
         end do
@@ -16144,6 +16145,26 @@ contains
 
         call check_padded_basis(ut, ti)
     end subroutine run_utils_tests
+
+    subroutine check_span_plan(ut,ti)
+        use forcad_utils, only: spline_span_plan,build_spline_span_plan
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        integer, parameter :: nc(3)=[5,2,3], degree(3)=[1,1,1]
+        real(rk), parameter :: u(7)=[-1.0_rk,0.0_rk,1.0_rk,1.0_rk,2.0_rk,3.0_rk,4.0_rk]
+        real(rk), parameter :: v(4)=[-2.0_rk,-1.0_rk,2.0_rk,3.0_rk]
+        real(rk), parameter :: w(5)=[0.0_rk,0.0_rk,0.5_rk,1.0_rk,1.0_rk]
+        integer, allocatable :: plan(:,:)
+        integer :: ne(3)
+
+        call build_spline_span_plan(nc,degree,u,plan,ne,v,w)
+        call ut%test(ti)%check(name="Planned active spans preserve IDs and zero padding",group="forcad_utils", &
+            res=plan,expected=reshape([2,4,5,2,0,0,2,3,0],[3,3]))
+        ti=ti+1
+        call ut%test(ti)%check(name="Span counts agree with the compatibility planner",group="forcad_utils", &
+            res=all(ne==[3,1,2]).and.all(plan==spline_span_plan(nc,degree,u,v,w)),expected=.true.)
+        ti=ti+1
+    end subroutine check_span_plan
 
     subroutine check_padded_basis(ut, ti)
         use forcad_utils, only: tensor_basis_jet
