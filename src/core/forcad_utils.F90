@@ -4722,10 +4722,7 @@ contains
         rank_tol = 64.0_rk*real(max(m,n),rk)*epsilon(1.0_rk)*first_norm
 
         do k = 1, n
-            pivot = k
-            do j = k + 1, n
-                if (column_norm(j) > column_norm(pivot)) pivot = j
-            end do
+            pivot = k - 1 + maxloc(column_norm(k:), dim=1)
             if (.not. ieee_is_finite(column_norm(pivot)) .or. &
                 column_norm(pivot) <= rank_tol) then
                 allocate(X(0,0))
@@ -6127,11 +6124,7 @@ contains
             return
         end if
 
-        nunique = 1
-        do i = degree + 2, nc + 1
-            if (knot(i) > knot(i-1)) nunique = nunique + 1
-        end do
-
+        nunique = 1 + count(knot(degree+2:nc+1) > knot(degree+1:nc))
         allocate(Xth(nunique))
         Xth(1) = knot(degree+1)
         nunique = 1
@@ -6156,15 +6149,12 @@ contains
         real(rk), intent(in), contiguous :: knot(:)
         integer, intent(in) :: nc, degree
         integer :: nspan
-        integer :: i
 
         nspan = 0
         if (nc < 1 .or. degree < 0 .or. degree >= nc) return
         if (size(knot) < nc + degree + 1) return
 
-        do i = degree + 1, nc
-            if (knot(i+1) > knot(i)) nspan = nspan + 1
-        end do
+        nspan = count(knot(degree+2:nc+1) > knot(degree+1:nc))
     end function
     !===============================================================================
 
@@ -7548,11 +7538,7 @@ contains
             return
         end if
 
-        nunique = 1
-        do i = 2, size(knot)
-            if (knot(i) /= knot(i-1)) nunique = nunique + 1
-        end do
-
+        nunique = 1 + count(knot(2:) /= knot(:size(knot)-1))
         allocate(multiplicity(nunique))
 
         multiplicity(1) = 1

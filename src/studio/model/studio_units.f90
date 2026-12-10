@@ -55,26 +55,20 @@ contains
     pure real(c_double) function positive_model_length(text,model_unit,display_unit) result(distance)
         character(*),intent(in) :: text
         integer,intent(in) :: model_unit,display_unit
-        character(len(text)) :: number
+        character(len_trim(text)) :: number
         real(c_double) :: value
-        integer :: i,decimal,ios
+        integer :: decimal,ios
 
         distance=0.0_c_double
-        if(len_trim(text)==0)return
-        number=trim(text)
-        decimal=0
-        do i=1,len_trim(number)
-            select case(number(i:i))
-            case('0':'9')
-            case('.',',')
-                decimal=decimal+1
-                number(i:i)='.'
-            case default
-                return
-            end select
-        end do
-        if(decimal>1)return
-        read(number,*,iostat=ios) value
+        if(len(number)==0)return
+        number=text(:len(number))
+        if(verify(number,'0123456789.,')/=0)return
+        decimal=scan(number,'.,')
+        if(decimal/=0)then
+            if(decimal/=scan(number,'.,',back=.true.))return
+            number(decimal:decimal)='.'
+        end if
+        read(number,*,iostat=ios,decimal='point') value
         if(ios/=0)return
         value=model_length(value,model_unit,display_unit)
         if(ieee_is_finite(value).and.value>0.0_c_double)distance=value

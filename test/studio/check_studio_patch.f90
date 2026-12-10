@@ -4,6 +4,7 @@ module forcad_test_studio_patch
     use qt, only: QJsonObject, QJsonArray
     use studio_mcp_inspection, only: inspect_patch, query_closest_point, describe_probe
     use studio_state, only: studio_t
+    use studio_units, only: positive_model_length,unitless
     use studio_single_patch, only: single_patch_info, single_patch_plot, read_single_patch, read_single_patch_plot, &
         single_patch_controls, read_single_patch_controls, &
         add_single_patch, commit_single_patch_interval, commit_single_patch_knot, set_active_patch
@@ -30,6 +31,16 @@ contains
         logical :: changed
         integer :: rank, id, inserted
         character(:), allocatable :: error
+
+        call ut%test(ti)%check(name="Canvas length accepts both decimal marks and trailing blanks", group="studio_patch", &
+            res=positive_model_length('2,5  ',unitless,unitless)==2.5_rk .and. &
+                positive_model_length('.5',unitless,unitless)==0.5_rk, expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="Canvas length rejects mixed marks, signed input and internal spaces", group="studio_patch", &
+            res=positive_model_length('2,.5',unitless,unitless)==0.0_rk .and. &
+                positive_model_length('-2',unitless,unitless)==0.0_rk .and. &
+                positive_model_length('2 5',unitless,unitless)==0.0_rk, expected=.true.)
+        ti = ti + 1
 
         studio%home_active=.false.
         do rank = 1, 3
