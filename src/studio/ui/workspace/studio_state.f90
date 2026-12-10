@@ -200,7 +200,7 @@ module studio_state
         integer :: active=1,unit=0
         logical :: sync=.false.,drag=.false.,restore_canvas=.false.,commit_on_release=.false.
         integer :: pull_member=0,pull_side=0,pull_mode=0
-        logical :: pull_anchor_set=.false.
+        logical :: pull_anchor_set=.false.,grab_sample_current=.false.
         real(dp) :: pull_point(3)=0.0_dp,pull_normal(3)=0.0_dp,pull_uv(3)=0.0_dp
         real(dp) :: pull_screen_axis(2)=0.0_dp,pull_pixels_per_unit=1.0_dp,pull_direction(3)=0.0_dp
     end type

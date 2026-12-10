@@ -1171,6 +1171,12 @@ module studio_ui
             class(*),optional,intent(inout) :: data
         end subroutine
 
+        module subroutine publish_workspace_deformation(s,error)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            character(:),allocatable,intent(out) :: error
+        end subroutine
+
         module subroutine run_deformation_editor(s)
             implicit none(type,external)
             type(studio_t), intent(inout), target :: s

@@ -35,7 +35,8 @@ module studio_canvas_input
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
-    use studio_viewport_deformation, only: press_lattice,drag_lattice,close_deformation_controls,finish_lattice_drag
+    use studio_viewport_deformation, only: press_lattice,drag_lattice,close_deformation_controls, &
+        finish_lattice_drag,live_grab_commit_handler
     use qt, only: QMouseEvent, QKeyEvent, QWheelEvent, QTimer, QPoint, Qt_LeftButton, Qt_MiddleButton, Qt_RightButton, &
         Qt_NoButton, Qt_ShiftModifier, Qt_ControlModifier, Qt_AltModifier, Qt_MetaModifier, &
         Qt_Key_Escape, Qt_Key_Return, Qt_Key_Enter, Qt_Key_Up, Qt_Key_Down, Qt_Key_Backspace, Qt_Key_L, &
@@ -116,7 +117,8 @@ module studio_canvas_input
     procedure(face_pull_handler), pointer :: stage_face_pull=>null()
     procedure(box_draw_handler), pointer :: stage_box_draw=>null(), apply_bow_handler=>null()
     procedure(box_draw_handler), pointer :: confirm_mesh_plan=>null(),stage_curve_sketch=>null()
-    procedure(box_draw_handler), pointer :: stage_canvas_build=>null(),stage_canvas_primitive=>null(),commit_live_grab=>null()
+    procedure(box_draw_handler), pointer :: stage_canvas_build=>null(),stage_canvas_primitive=>null()
+    procedure(live_grab_commit_handler), pointer :: commit_live_grab=>null()
     procedure(box_draw_handler), pointer :: commit_canvas_knot=>null()
     public :: register_canvas_primitive_handler
     public :: register_curve_sketch_handler,register_canvas_build_handler
@@ -168,7 +170,7 @@ contains
     end subroutine register_canvas_knot_handler
 
     subroutine register_live_grab_handler(handler)
-        procedure(box_draw_handler) :: handler
+        procedure(live_grab_commit_handler) :: handler
         commit_live_grab=>handler
     end subroutine register_live_grab_handler
 
@@ -595,7 +597,7 @@ contains
         type(studio_t), pointer :: s
         integer :: point,kind,variant,element,number,mesh,part,cell,face,mode
         real(dp) :: position(3),linear(3,3),pivot(3),origin(3)
-        logical :: changed,camera_drag,cycle_pick,accepted_grab
+        logical :: changed,camera_drag,cycle_pick
         type(selection_target_t) :: item
         s=>callback_workspace(data)
 
@@ -630,8 +632,11 @@ contains
         end if
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             if(s%deformation%drag)call drag_lattice(s,event)
-            call finish_lattice_drag(s,accepted_grab)
-            if(accepted_grab.and.s%deformation%commit_on_release.and.associated(commit_live_grab))call commit_live_grab(s)
+            if(associated(commit_live_grab))then
+                call finish_lattice_drag(s,commit_live_grab)
+            else
+                call finish_lattice_drag(s)
+            end if
             return
         end if
         if(.not.s%dragging.or.event%button()/=s%canvas_gesture%pointer_button)return

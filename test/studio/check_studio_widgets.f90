@@ -3,7 +3,7 @@ module forcad_test_studio_widgets
     use forunittest, only: unit_tests
     use forcad_test_studio_canvas_entry, only: check_normal_canvas_entry
     use forcad_test_studio_canvas_input, only: check_canvas_action_states, check_keyboard_face_pull, &
-        check_keyboard_box, check_viewport_latency, check_real_orbit_settle
+        check_keyboard_box, check_viewport_latency, check_real_orbit_settle, check_live_grab_release
     use, intrinsic :: iso_fortran_env, only: int8
     use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer
     use studio_viewport_camera, only: settle_camera_frame, viewport_camera
@@ -133,6 +133,7 @@ contains
         call check_canvas_action_states(ut,ti)
         call check_viewport_latency(ut,ti)
         call check_real_orbit_settle(ut,ti)
+        call check_live_grab_release(ut,ti)
         call check_normal_canvas_entry(ut,ti)
         call studio%pages%delete()
         call app%delete()

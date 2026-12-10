@@ -579,7 +579,7 @@ contains
         integer :: i
 
         changed=.false.
-        error='The source geometry changed. Reopen Model → Deform.'
+        error='The source geometry changed. Select it again before deforming.'
         do i=1,size(edit%ids)
             if(edit%members(i)%revision/=single_patch_revision(edit%kind,edit%ids(i),catalog=document%patches))return
         end do

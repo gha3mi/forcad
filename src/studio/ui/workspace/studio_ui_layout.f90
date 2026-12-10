@@ -120,11 +120,12 @@ contains
         if(changed)call on_assistant_geometry_changed(s,target%rank,target%id)
     end subroutine on_live_knot_released
 
-    subroutine on_live_grab_released(s)
+    subroutine on_live_grab_released(s,error)
         type(studio_t),intent(inout),target :: s
+        character(:),allocatable,intent(out) :: error
 
-        call finish_workspace_deformation(s%callback)
-        call sync_canvas_actions(s)
+        call publish_workspace_deformation(s,error)
+        if(len(error)==0)call sync_canvas_actions(s)
     end subroutine on_live_grab_released
 
     subroutine on_face_pull_released(s,pull)

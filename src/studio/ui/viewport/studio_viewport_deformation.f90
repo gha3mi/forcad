@@ -21,12 +21,19 @@ module studio_viewport_deformation
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
 
-    public :: sync_lattice_preview,finish_lattice_drag,arm_surface_pull_handle
+    public :: sync_lattice_preview,finish_lattice_drag,arm_surface_pull_handle,live_grab_commit_handler
 
     integer,parameter :: pull_view=1,pull_face_normal=2,pull_custom=6
     character(6),parameter :: pull_labels(6)=[character(6) :: 'View','Normal','X','Y','Z','Vector']
 
     abstract interface
+        subroutine live_grab_commit_handler(s,error)
+            import studio_t
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            character(:),allocatable,intent(out) :: error
+        end subroutine live_grab_commit_handler
+
         subroutine canvas_layout_handler(s)
             import studio_t
             implicit none(type,external)
@@ -717,12 +724,14 @@ contains
         end associate
     end subroutine
 
-    subroutine refresh(s)
+    subroutine refresh(s,ready)
         type(studio_t),intent(inout) :: s
+        logical,intent(out),optional :: ready
         character(:),allocatable :: error
         associate(e=>s%deformation)
             e%revision=e%revision+1
             call preview_deformation_edit(e%draft,error)
+            if(present(ready))ready=len(error)==0
             call e%apply%setEnabled(len(error)==0)
             if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
             call s%surface%QtfWidget%update()
@@ -922,6 +931,7 @@ contains
                 end if
                 e%grab_baseline=e%handles
                 e%grab_start=e%last
+                e%grab_sample_current=.false.
                 e%grab_delta=0.0_rk
                 e%drag=.true.
                 call s%surface%QtfWidget%update()
@@ -1042,6 +1052,7 @@ contains
             e%pull_direction=direction
             e%grab_baseline=e%handles
             e%grab_start=e%last
+            e%grab_sample_current=.false.
             e%grab_delta=0.0_rk
             e%drag=.true.
             if(mode==pull_view)then
@@ -1057,6 +1068,7 @@ contains
         type(studio_t),intent(inout) :: s
         type(QMouseEvent),intent(in) :: event
         real(rk) :: pos(2),d(2),delta(3)
+        logical :: ready
         character(:),allocatable :: error
         pos=[event%x(),event%y()]
         d=pos-s%deformation%last
@@ -1070,28 +1082,39 @@ contains
                 if(e%pull_member>0.and.e%pull_mode/=pull_view)then
                     delta=e%pull_direction*dot_product(d,e%pull_screen_axis)/e%pull_pixels_per_unit
                 end if
+                if(e%grab_sample_current.and.all(delta==e%grab_delta))return
+                e%grab_sample_current=.false.
                 call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,delta,error)
                 if(len(error)>0)return
                 e%grab_delta=delta
                 e%handles=e%draft%lattice%volume%get_Xc()
             end associate
-            call refresh(s)
+            call refresh(s,ready)
+            s%deformation%grab_sample_current=ready
         else
             call change_handles(s,delta,1.0_rk,.false.)
         end if
         call sync_fields(s)
     end subroutine
 
-    subroutine finish_lattice_drag(s,accepted_grab)
-        type(studio_t),intent(inout) :: s
-        logical,intent(out),optional :: accepted_grab
+    subroutine finish_lattice_drag(s,commit)
+        type(studio_t),intent(inout),target :: s
+        procedure(live_grab_commit_handler),optional :: commit
         character(:),allocatable :: error,recovery
 
-        if(present(accepted_grab))accepted_grab=.false.
         associate(e=>s%deformation)
             e%drag=.false.
             if(.not.allocated(e%grab_weights))return
-            call preview_validated_deformation(s%document,e%draft,error)
+            if(present(commit).and.e%commit_on_release.and.any(e%grab_delta/=0.0_rk))then
+                ! The live publish stages and validates linked geometry before changing the document.
+                call commit(s,error)
+                if(.not.allocated(e%draft))then
+                    if(len(error)>0)call s%status%showMessage(error,6000,warning=.true.)
+                    return
+                end if
+            else
+                call preview_validated_deformation(s%document,e%draft,error)
+            end if
             if(len(error)>0)then
                 call e%draft%lattice%move_grab(e%grab_baseline,e%grab_weights,[0.0_rk,0.0_rk,0.0_rk],recovery)
                 if(len(recovery)==0)call preview_deformation_edit(e%draft,recovery)
@@ -1100,7 +1123,6 @@ contains
                 call s%status%showMessage(error,6000,warning=.true.)
             else
                 call e%apply%setEnabled(.true.)
-                if(present(accepted_grab))accepted_grab=any(e%grab_delta/=0.0_rk)
             end if
             deallocate(e%grab_weights,e%grab_baseline)
         end associate

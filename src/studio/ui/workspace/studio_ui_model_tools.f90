@@ -934,15 +934,22 @@ contains
     end procedure
 
     module procedure finish_workspace_deformation
-        use studio_viewport_deformation, only: close_deformation_controls
-        use studio_deformation_edit, only: apply_deformation_edit
         character(:),allocatable :: error
-        integer :: assembly,kind,id
-        logical :: changed
         type(studio_t),pointer :: s
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        call publish_workspace_deformation(s,error)
+        if(len(error)>0)call s%status%showMessage(error,6000,warning=.true.)
+    end procedure
+
+    module procedure publish_workspace_deformation
+        use studio_viewport_deformation, only: close_deformation_controls
+        use studio_deformation_edit, only: apply_deformation_edit
+        integer :: assembly,kind,id
+        logical :: changed
+
+        error=''
         if(.not.allocated(s%deformation%draft))return
         associate(edit=>s%deformation%draft)
             assembly=edit%assembly
@@ -950,10 +957,7 @@ contains
             id=edit%ids(1)
             call apply_deformation_edit(s%document,edit,changed,error)
         end associate
-        if(len(error)>0)then
-            call s%status%showMessage(error,6000,warning=.true.)
-            return
-        end if
+        if(len(error)>0)return
         call close_deformation_controls(s)
         if(.not.changed)return
         s%live_scene%valid=.false.

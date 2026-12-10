@@ -7,7 +7,7 @@ module forcad_test_studio_canvas_input
     implicit none
     private
     public :: check_canvas_action_states, check_keyboard_face_pull, check_keyboard_box
-    public :: check_viewport_latency, check_real_orbit_settle
+    public :: check_viewport_latency, check_real_orbit_settle, check_live_grab_release
 
 contains
 
@@ -301,6 +301,150 @@ contains
             expected=.true.)
         ti=ti+1
     end subroutine check_viewport_latency
+
+    subroutine check_live_grab_release(ut,ti)
+        use qt, only: QMouseEvent,QCoreApplication_sendEvent,QApplication_processEvents, &
+            QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_LeftButton,Qt_NoButton
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_volume
+        use studio_state, only: initialize_state,dp
+        use studio_ui, only: build_ui,select_entity
+        use studio_forcad, only: rk,box_shape
+        use studio_construction, only: construct_studio_primitive
+        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,prepare_surface_grab,apply_deformation_edit
+        use studio_viewport_deformation, only: open_deformation_controls,close_deformation_controls
+        use studio_single_patch, only: copy_single_patch_geometry
+        use studio_edit_history, only: document_undo_stamp,document_undo_result_t,undo_document_edit
+        use studio_display_refinement, only: finish_display_refinement
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),target :: scene
+        type(deformation_edit) :: newer
+        type(document_undo_result_t) :: undo
+        character(:),allocatable :: error
+        real(rk),parameter :: site(3)=[0.35_rk,0.45_rk,1.0_rk]
+        real(dp),parameter :: start(2)=[180.0_dp,160.0_dp]
+        real(rk) :: exact(3),parameters(3),moved(3),published(3)
+        real(rk),allocatable :: baseline(:,:),influence(:)
+        integer :: kind,id
+        integer(int64) :: before,sampled
+        logical :: ready,changed
+
+        call initialize_state(scene)
+        call build_ui(scene,empty_document=.true.)
+        call construct_studio_primitive(box_shape,'Live grab box',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,1.0_rk,1.0_rk], &
+            kind,id,error,catalog=scene%document%patches)
+        if(len(error)>0)error stop error
+        call select_entity(scene,kind,id)
+        scene%canvas_only=.true.
+        call scene%window%show()
+        call QApplication_processEvents()
+
+        before=document_undo_stamp(scene%document)
+        call seed_grab()
+        call pointer_event([9.0_dp,0.0_dp],.false.)
+        sampled=scene%deformation%revision
+        call pointer_event([9.0_dp,8.0_dp],.false.)
+        ready=scene%deformation%grab_sample_current.and.scene%deformation%revision==sampled
+        ready=ready.and.document_undo_stamp(scene%document)==before
+        call pointer_event([18.0_dp,8.0_dp],.true.)
+        ready=ready.and..not.allocated(scene%deformation%draft).and.document_undo_stamp(scene%document)/=before
+        moved=point_on_current_volume()
+        ready=ready.and.norm2(moved-exact-[0.18_rk,0.0_rk,0.0_rk])<1.0e-8_rk
+        call undo_document_edit(scene%document,undo)
+        ready=ready.and.undo%changed.and.document_undo_stamp(scene%document)==before
+        if(allocated(scene%deformation%draft))call close_deformation_controls(scene)
+
+        call seed_grab()
+        call pointer_event([7.0_dp,2.0_dp],.false.)
+        call pointer_event([0.0_dp,9.0_dp],.true.)
+        ready=ready.and.document_undo_stamp(scene%document)==before
+        ready=ready.and.allocated(scene%deformation%draft)
+        if(allocated(scene%deformation%draft))then
+            ready=ready.and.all(scene%deformation%handles==baseline)
+            call close_deformation_controls(scene)
+        end if
+
+        call seed_grab()
+        call begin_deformation_edit(scene%document,kind,[id],0,newer,error)
+        if(len(error)>0)error stop error
+        call newer%lattice%move_grab(baseline,influence,[0.02_rk,0.0_rk,0.0_rk],error)
+        if(len(error)>0)error stop error
+        call apply_deformation_edit(scene%document,newer,changed,error)
+        if(len(error)>0)error stop error
+        ready=ready.and.changed
+        before=document_undo_stamp(scene%document)
+        published=point_on_current_volume()
+        call pointer_event([12.0_dp,0.0_dp],.true.)
+        moved=point_on_current_volume()
+        ready=ready.and.document_undo_stamp(scene%document)==before.and.all(moved==published)
+        ready=ready.and.allocated(scene%deformation%draft).and..not.allocated(scene%deformation%grab_weights)
+        if(allocated(scene%deformation%draft))then
+            ready=ready.and.all(scene%deformation%handles==baseline)
+            call close_deformation_controls(scene)
+        end if
+        call finish_display_refinement(scene)
+        call scene%window%delete()
+        call ut%test(ti)%check(name='Live grab releases exact motion once and restores a rejected drag', &
+            res=ready,expected=.true.,group='studio_widgets')
+        ti=ti+1
+    contains
+        subroutine seed_grab()
+            allocate(scene%deformation%draft)
+            call begin_deformation_edit(scene%document,kind,[id],0,scene%deformation%draft,error)
+            if(len(error)>0)error stop error
+            scene%deformation%commit_on_release=.true.
+            call open_deformation_controls(scene,'Live grab box',unit_mm)
+            associate(e=>scene%deformation)
+                call prepare_surface_grab(scene%document,e%draft,1,6,site,2.0_rk,exact,influence,error,site,parameters)
+                if(len(error)>0)error stop error
+                baseline=e%handles
+                e%grab_baseline=baseline
+                e%grab_weights=influence
+                e%last=start
+                e%grab_start=start
+                e%grab_delta=0.0_rk
+                e%grab_sample_current=.false.
+                e%drag_basis=0.0_rk
+                e%pull_member=1
+                e%pull_side=6
+                e%pull_mode=3
+                e%pull_direction=[1.0_rk,0.0_rk,0.0_rk]
+                e%pull_screen_axis=[1.0_dp,0.0_dp]
+                e%pull_pixels_per_unit=100.0_dp
+                e%drag=.true.
+            end associate
+        end subroutine seed_grab
+
+        subroutine pointer_event(offset,release)
+            real(dp),intent(in) :: offset(2)
+            logical,intent(in) :: release
+            type(QMouseEvent) :: event
+            logical :: delivered
+
+            if(release)then
+                event=QMouseEvent(QEvent_MouseButtonRelease,start(1)+offset(1),start(2)+offset(2),Qt_LeftButton,Qt_NoButton)
+            else
+                event=QMouseEvent(QEvent_MouseMove,start(1)+offset(1),start(2)+offset(2),Qt_NoButton,Qt_LeftButton)
+            end if
+            delivered=QCoreApplication_sendEvent(scene%surface,event)
+            call event%delete()
+            if(release.and..not.delivered)error stop 'Canvas did not receive the live grab release'
+        end subroutine pointer_event
+
+        function point_on_current_volume() result(point)
+            real(rk) :: point(3)
+            class(*),allocatable :: native
+            call copy_single_patch_geometry(kind,id,native,catalog=scene%document%patches)
+            if(.not.allocated(native))error stop 'The live grab lost the native volume'
+            select type(native)
+            type is(nurbs_volume)
+                point=native%cmp_Xg(parameters)
+            class default
+                error stop 'The live grab changed the model rank'
+            end select
+        end function point_on_current_volume
+    end subroutine check_live_grab_release
 
     subroutine check_real_orbit_settle(ut,ti)
         use qt, only: QMouseEvent,QWheelEvent,QPixmap,QCoreApplication_sendEvent,QApplication_processEvents, &
