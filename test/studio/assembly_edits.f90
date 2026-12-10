@@ -13,6 +13,7 @@ program assembly_edits
     use studio_multipatch, only: multipatch_draft, multipatch_join
     use studio_multipatch_collection, only: save_multipatch, count_multipatches
     use studio_history_storage, only: finish_history_storage
+    use studio_deformation_grab_checks, only: check_lattice_member_evaluation,check_exact_surface_grab,check_curved_face_pull
     implicit none
 
     type(QTemporaryDir) :: folder
@@ -117,7 +118,7 @@ program assembly_edits
     call check_deformation_edit()
     call check_boundary_pins()
     call check_lattice_member_evaluation()
-    call check_exact_surface_grab()
+    call check_exact_surface_grab(document,kind,left,right,first)
     call check_curved_face_pull()
     call check_explicit_canvas_choices()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
@@ -3106,165 +3107,6 @@ contains
         state%canvas_build%sweep_angle=-37.25_rk
         if(.not.canvas_build_ready(state%canvas_build))error stop 'Revolve did not accept the chosen signed angle'
     end subroutine check_explicit_canvas_choices
-
-    subroutine check_curved_face_pull()
-        use, intrinsic :: iso_fortran_env, only: int64
-        use studio_forcad, only: tube_shape
-        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,prepare_surface_grab, &
-            surface_pull_frame,set_deformation_boundary_pin,preview_validated_deformation,apply_deformation_edit
-        use studio_edit_history, only: document_undo_stamp
-        type(studio_document_t) :: project
-        type(deformation_edit) :: edit
-        type(document_undo_result_t) :: undo
-        real(rk) :: anchor(3),normal(3),uv(3),point(3),parameters(3),moved(3),site(3),delta(3)
-        real(rk),allocatable :: baseline(:,:),influence(:)
-        real(rk),parameter :: pull=0.025_rk
-        integer :: rank,id,i
-        integer(int64) :: before
-        logical :: changed,site_valid
-
-        call reset_project_document(project,.false.)
-        call construct_studio_primitive(tube_shape,'Curved face',[0.0_rk,0.0_rk,0.0_rk],[1.0_rk,2.0_rk,2.0_rk], &
-            rank,id,error,catalog=project%patches)
-        call check_error()
-        call begin_deformation_edit(project,rank,[id],0,edit,error)
-        call check_error()
-        call set_deformation_boundary_pin(project,edit,id,3,.true.,error)
-        call check_error()
-        call surface_pull_frame(project,edit,1,3,anchor,normal,uv,error)
-        if(len(error)==0)error stop 'A pinned curved face must not offer a pull'
-        call surface_pull_frame(project,edit,1,4,anchor,normal,uv,error)
-        call check_error()
-        if(abs(norm2(anchor(:2))-2.0_rk)>1.0e-8_rk.or.dot_product(anchor(:2),normal(:2))<1.999_rk)then
-            error stop 'The face handle must follow the actual outer cylindrical normal'
-        end if
-
-        site=[0.35_rk,1.0_rk,0.65_rk]
-        call surface_pull_frame(project,edit,1,4,anchor,normal,uv,error,site=site,site_valid=site_valid)
-        call check_error()
-        if(.not.site_valid.or.any(uv/=site))error stop 'Pull silently changed the picked site'
-        call prepare_surface_grab(project,edit,1,4,anchor,3.0_rk,point,influence,error,uv,parameters)
-        call check_error()
-        baseline=edit%lattice%volume%get_Xc()
-        delta=pull*[0.3_rk,-0.4_rk,0.5_rk]
-        call edit%lattice%move_grab(baseline,influence,delta,error)
-        call check_error()
-        call preview_validated_deformation(project,edit,error)
-        call check_error()
-        moved=evaluate_preview_volume(edit%candidates(1)%geometry,parameters, &
-            'Face pull must keep the NURBS volume')
-        if(norm2(moved-point-delta)>1.0e-8_rk)error stop 'The picked face did not follow the custom direction'
-        do i=1,size(edit%pinned)
-            if(edit%pinned(i))then
-                if(any(edit%mapped(i,:)/=edit%original(i,:)))error stop 'A pinned face moved'
-            end if
-        end do
-        before=document_undo_stamp(project)
-        call apply_deformation_edit(project,edit,changed,error)
-        call check_error()
-        if(.not.changed)error stop 'The curved pull should commit'
-        call undo_document_edit(project,undo)
-        if(.not.undo%changed.or.document_undo_stamp(project)/=before)error stop 'One Undo must reverse the curved pull'
-    end subroutine check_curved_face_pull
-
-    subroutine check_lattice_member_evaluation()
-        use forcad, only: nurbs_control_lattice
-        type(nurbs_control_lattice) :: lattice
-        real(rk) :: points(9,3)
-        real(rk),allocatable :: full(:,:),member(:,:),weights(:),response(:)
-        logical :: movable(9),pinned(9)
-        integer :: i
-
-        do i=1,size(points,1)
-            points(i,:)=[real(i,rk),real(mod(i,3),rk),real(mod(i,2),rk)]
-        end do
-        movable=[.true.,.false.,.true.,.false.,.false.,.true.,.false.,.true.,.true.]
-        pinned=.false.
-        pinned(6)=.true.
-        call lattice%fit(points,error,movable=movable)
-        call check_error()
-        lattice%volume=lattice%volume%reparameterize(2,-2.0_rk,3.0_rk)
-        if(.not.lattice%volume%is_valid())error stop 'Could not change the lattice domain'
-        call lattice%volume%modify_Wc(1.7_rk,14)
-        call lattice%grab_influence(points(8,:),10.0_rk,weights,error)
-        call check_error()
-        call lattice%move_grab(lattice%volume%get_Xc(),weights,[0.25_rk,0.0_rk,0.0_rk],error)
-        call check_error()
-        call lattice%evaluate(full,error,pinned)
-        call check_error()
-        call lattice%evaluate(member,error,pinned(6:8),first=6,last=8)
-        call check_error()
-        if(any(shape(member)/=[3,3]))error stop 'The lattice returned the wrong member shape'
-        if(any(abs(member-full(6:8,:))>256.0_rk*epsilon(1.0_rk)))error stop 'Local and full lattice evaluations differ'
-        if(any(member(:2,:)/=points(6:7,:)))error stop 'A pinned or inactive local row moved'
-        if(abs(member(3,1)-points(8,1))<=epsilon(1.0_rk))error stop 'The active local row did not move'
-        allocate(response(3))
-        call lattice%grab_response(weights,6,pinned(6:8),response,error)
-        call check_error()
-        if(any(response(:2)/=0.0_rk).or.response(3)<=0.0_rk)error stop 'The member grip response is wrong'
-        call lattice%evaluate(member,error,first=4,last=5)
-        call check_error()
-        if(any(shape(member)/=[2,3]))error stop 'An inactive range returned the wrong shape'
-        if(any(member/=points(4:5,:)))error stop 'An inactive range moved'
-        call lattice%evaluate(member,error,first=6)
-        if(len(error)==0.or.allocated(member))error stop 'The evaluator accepted an incomplete range'
-    end subroutine check_lattice_member_evaluation
-
-    subroutine check_exact_surface_grab()
-        use, intrinsic :: iso_fortran_env, only: int64
-        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,prepare_surface_grab, &
-            set_deformation_boundary_pin,preview_validated_deformation
-        use studio_edit_history, only: document_undo_stamp
-        type(deformation_edit) :: edit
-        real(rk),parameter :: query(3)=[0.35_rk,0.55_rk,1.0_rk],delta(3)=[0.04_rk,0.03_rk,0.05_rk]
-        real(rk) :: exact(3),parameter(3),achieved(3),unused(3)
-        real(rk),allocatable :: baseline(:,:),influence(:)
-        integer(int64) :: stamp
-        integer :: i
-
-        stamp=document_undo_stamp(document)
-        call begin_deformation_edit(document,kind,[left,right],first,edit,error)
-        call check_error()
-        call edit%lattice%volume%modify_Wc(1.7_rk,14)
-        call set_deformation_boundary_pin(document,edit,left,5,.true.,error)
-        call check_error()
-        call set_deformation_boundary_pin(document,edit,right,5,.true.,error)
-        call check_error()
-        call prepare_surface_grab(document,edit,1,6,query,1.4_rk,exact,influence,error,query,parameter)
-        call check_error()
-        baseline=edit%lattice%volume%get_Xc()
-        call edit%lattice%move_grab(baseline,influence,delta,error)
-        call check_error()
-        call preview_validated_deformation(document,edit,error)
-        call check_error()
-        achieved=evaluate_preview_volume(edit%candidates(1)%geometry,parameter, &
-            'Exact grab did not retain the native volume')
-        if(maxval(abs(achieved-exact-delta))>1024.0_rk*epsilon(1.0_rk))error stop 'Exact surface grab did not follow'
-        do i=1,size(edit%pinned)
-            if(.not.edit%pinned(i))cycle
-            if(any(edit%mapped(i,:)/=edit%original(i,:)))error stop 'Calibrated grab moved a pinned control'
-        end do
-        call prepare_surface_grab(document,edit,1,5,query*[1.0_rk,1.0_rk,0.0_rk],1.4_rk,unused,influence,error, &
-            query*[1.0_rk,1.0_rk,0.0_rk])
-        if(len(error)==0.or.allocated(influence))error stop 'Grab was allowed on a pinned face'
-        if(stamp/=document_undo_stamp(document))error stop 'Exact grab should not publish its preview'
-    end subroutine check_exact_surface_grab
-
-    function evaluate_preview_volume(native,parameters,diagnostic) result(point)
-        use forcad, only: nurbs_volume
-        class(*),allocatable,intent(in) :: native
-        real(rk),intent(in) :: parameters(3)
-        character(*),intent(in) :: diagnostic
-        real(rk) :: point(3)
-
-        if(.not.allocated(native))error stop diagnostic
-        select type(native)
-        type is(nurbs_volume)
-            point=native%cmp_Xg(parameters)
-        class default
-            error stop diagnostic
-        end select
-    end function evaluate_preview_volume
 
     subroutine check_lattice_pages(edit)
         use qt, only: QJsonObject,QJsonArray
