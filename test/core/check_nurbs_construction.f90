@@ -1192,7 +1192,7 @@ contains
         invalid_surface = sweep(&
             profile = curve,&
             spine   = spine,&
-            origin  = [0.0_rk,0.0_rk])
+            origin  = [real(rk) ::])
         call curve%err%print()
         call spine%err%print()
         call surface%err%print()
@@ -1204,7 +1204,7 @@ contains
             name     = "sweep origin diagnostic",&
             res      = invalid_surface%err%ok,&
             expected = .false.,&
-            msg      = "A mismatched sweep origin must return a recoverable diagnostic.",&
+            msg      = "An empty sweep origin must return a recoverable diagnostic.",&
             group    = "forcad_nurbs_construction")
         ti = ti + 1
 
@@ -3139,7 +3139,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
         call axis_curve%err%print()
         call invalid_curve%err%print()
         call curve_sections(1)%err%print()
@@ -3235,7 +3235,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
         call axis_curve%err%print()
@@ -3333,7 +3333,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3436,7 +3436,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3541,7 +3541,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3648,7 +3648,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3757,7 +3757,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3871,7 +3871,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3987,7 +3987,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -4180,10 +4180,35 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_sweep_coordinates(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: profile, path
+        type(nurbs_surface) :: surface
+        type(nurbs_volume) :: volume
+        real(rk), parameter :: knots(4) = [0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+        real(rk), allocatable :: point(:)
+
+        call profile%set(knot=knots,Xc=reshape([0.0_rk,1.0_rk],[2,1]),degree=1)
+        call path%set(knot=knots,Xc=reshape([0.0_rk,0.0_rk,0.0_rk,2.0_rk],[2,2]),degree=1)
+        surface = sweep(profile,path,origin=[0.0_rk,0.0_rk,4.0_rk])
+        point = surface%cmp_Xg([1.0_rk,1.0_rk])
+        call ut%test(ti)%check(name='Sweep with a spatial attachment and planar path', &
+            res=point, expected=[1.0_rk,2.0_rk,-4.0_rk], tol=epsilon(1.0_rk), group='forcad_nurbs_construction')
+        ti = ti + 1
+        call path%set(knot=knots,Xc=reshape([0.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk,3.0_rk],[2,3]),degree=1)
+        volume = sweep(surface,path,origin=[1.0_rk])
+        point = volume%cmp_Xg([1.0_rk,1.0_rk,1.0_rk])
+        call ut%test(ti)%check(name='Volume sweep pads trailing attachment coordinates', &
+            res=point, expected=[0.0_rk,2.0_rk,-1.0_rk], tol=epsilon(1.0_rk), group='forcad_nurbs_construction')
+        ti = ti + 1
+    end subroutine check_sweep_coordinates
+
     subroutine run_nurbs_construction_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
+        call check_sweep_coordinates(ut, ti)
         call forcad_nurbs_construction_0001(ut, ti)
         call forcad_nurbs_construction_0002(ut, ti)
         call forcad_nurbs_construction_0003(ut, ti)

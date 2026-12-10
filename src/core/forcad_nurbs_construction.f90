@@ -534,6 +534,25 @@ contains
     !===============================================================================
 
 
+    pure subroutine sweep_coordinates(profile_dim, spine_dim, origin, ndim, offset)
+        integer, intent(in) :: profile_dim, spine_dim
+        real(rk), optional, intent(in) :: origin(:)
+        integer, intent(out) :: ndim
+        real(rk), intent(out) :: offset(3)
+
+        ndim = max(profile_dim, spine_dim)
+        offset = 0.0_rk
+        if (present(origin)) then
+            if (size(origin)<1 .or. size(origin)>3 .or. .not.all(ieee_is_finite(origin))) then
+                ndim = 0
+                return
+            end if
+            ndim = max(ndim, size(origin))
+            offset(:size(origin)) = origin
+        end if
+    end subroutine sweep_coordinates
+
+
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
@@ -553,13 +572,12 @@ contains
         type(nurbs_curve), intent(in) :: spine
             !! Valid translation curve; output direction 2.
         real(rk), intent(in), contiguous, optional :: origin(:)
-            !! Optional finite translation origin. If present, its size must equal the output coordinate dimension.
+            !! Optional finite translation origin. Supply one to three coordinates. Missing trailing coordinates are zero.
         type(nurbs_surface) :: surface
         real(rk), allocatable :: profile_Xc(:,:), spine_Xc(:,:), profile_Wc(:), spine_Wc(:)
         real(rk), allocatable :: profile_knot(:), spine_knot(:), Xc_out(:,:), Wc_out(:)
-        real(rk) :: coordinate
+        real(rk) :: coordinate, offset(3)
         integer :: profile_degree, spine_degree, np, ns, ndim, n
-        logical :: invalid_origin
 
         if (.not. profile%err%ok .or. .not. spine%err%ok) then
             call surface%err%set(&
@@ -574,17 +592,15 @@ contains
 
         profile_Xc = profile%get_Xc()
         spine_Xc = spine%get_Xc()
-        ndim = max(size(profile_Xc,2),size(spine_Xc,2))
-        invalid_origin = .false.
-        if (present(origin)) invalid_origin = size(origin) /= ndim .or. .not. all(ieee_is_finite(origin))
-        if (ndim > 3 .or. invalid_origin) then
+        call sweep_coordinates(size(profile_Xc,2),size(spine_Xc,2),origin,ndim,offset)
+        if (ndim < 1 .or. ndim > 3) then
             call surface%err%set(&
                 code       = 100,&
                 severity   = 1,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The sweep coordinate dimension or spine origin is invalid.",&
                 location   = "sweep_curve",&
-                suggestion = "Use at most 3D geometry and pass a finite origin matching the output dimension.")
+                suggestion = "Use at most 3D geometry and supply one to three finite origin coordinates.")
             return
         end if
 
@@ -607,8 +623,7 @@ contains
         allocate(Xc_out(np*ns,ndim), Wc_out(np*ns))
 
         do concurrent (integer :: j = 1:ns, i = 1:np, d = 1:ndim) local(coordinate, n)
-            coordinate = 0.0_rk
-            if (present(origin)) coordinate = -origin(d)
+            coordinate = -offset(d)
             if (d <= size(profile_Xc,2)) coordinate = coordinate + profile_Xc(i,d)
             if (d <= size(spine_Xc,2)) coordinate = coordinate + spine_Xc(j,d)
             n = i + (j-1)*np
@@ -643,14 +658,13 @@ contains
         type(nurbs_curve), intent(in) :: spine
             !! Valid translation curve.
         real(rk), intent(in), contiguous, optional :: origin(:)
-            !! Optional finite translation origin. If present, its size must equal the output coordinate dimension.
+            !! Optional finite translation origin. Supply one to three coordinates. Missing trailing coordinates are zero.
         type(nurbs_volume) :: volume
         real(rk), allocatable :: profile_Xc(:,:), spine_Xc(:,:), profile_Wc(:), spine_Wc(:)
         real(rk), allocatable :: profile_knot1(:), profile_knot2(:), spine_knot(:)
         real(rk), allocatable :: Xc_out(:,:), Wc_out(:)
-        real(rk) :: coordinate
+        real(rk) :: coordinate, offset(3)
         integer :: profile_degree(2), spine_degree, np, ns, ndim, n
-        logical :: invalid_origin
 
         if (.not. profile%err%ok .or. .not. spine%err%ok) then
             call volume%err%set(&
@@ -665,17 +679,15 @@ contains
 
         profile_Xc = profile%get_Xc()
         spine_Xc = spine%get_Xc()
-        ndim = max(size(profile_Xc,2),size(spine_Xc,2))
-        invalid_origin = .false.
-        if (present(origin)) invalid_origin = size(origin) /= ndim .or. .not. all(ieee_is_finite(origin))
-        if (ndim > 3 .or. invalid_origin) then
+        call sweep_coordinates(size(profile_Xc,2),size(spine_Xc,2),origin,ndim,offset)
+        if (ndim < 1 .or. ndim > 3) then
             call volume%err%set(&
                 code       = 100,&
                 severity   = 1,&
                 category   = "forcad_nurbs_construction",&
                 message    = "The sweep coordinate dimension or spine origin is invalid.",&
                 location   = "sweep_surface",&
-                suggestion = "Use at most 3D geometry and pass a finite origin matching the output dimension.")
+                suggestion = "Use at most 3D geometry and supply one to three finite origin coordinates.")
             return
         end if
 
@@ -699,8 +711,7 @@ contains
         allocate(Xc_out(np*ns,ndim), Wc_out(np*ns))
 
         do concurrent (integer :: j = 1:ns, i = 1:np, d = 1:ndim) local(coordinate, n)
-            coordinate = 0.0_rk
-            if (present(origin)) coordinate = -origin(d)
+            coordinate = -offset(d)
             if (d <= size(profile_Xc,2)) coordinate = coordinate + profile_Xc(i,d)
             if (d <= size(spine_Xc,2)) coordinate = coordinate + spine_Xc(j,d)
             n = i + (j-1)*np

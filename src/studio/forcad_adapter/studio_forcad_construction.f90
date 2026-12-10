@@ -87,7 +87,11 @@ contains
             if(size(path_start,1)/=1.or.size(path_start,2)>3)return
             if(.not.all(ieee_is_finite(path_start)))return
             origin(:size(path_start,2))=path_start(1,:)
-            if(present(attachment))origin=attachment
+            dimension=size(path_start,2)
+            if(present(attachment))then
+                origin=attachment
+                dimension=size(attachment)
+            end if
             error='Choose a positive follow-path tolerance in model units.'
             if(present(follow_tolerance))then
                 if(.not.ieee_is_finite(follow_tolerance).or.follow_tolerance<=0.0_rk)return
@@ -108,8 +112,6 @@ contains
             case(revolve_operation)
                 surface=revolve(curves(1),origin,direction,angle)
             case(sweep_operation)
-                dimension=max(size(curves(1)%get_Xc(1)),size(path_start,2))
-                if(dimension>3)return
                 if(present(follow_tolerance))then
                     surface=sweep_follow(curves(1),path,follow_tolerance,origin=origin,reference=reference)
                 else
@@ -147,8 +149,6 @@ contains
             case(revolve_operation)
                 volume=revolve(surfaces(1),origin,direction,angle)
             case(sweep_operation)
-                dimension=max(size(surfaces(1)%get_Xc(1)),size(path_start,2))
-                if(dimension>3)return
                 if(present(follow_tolerance))then
                     volume=sweep_follow(surfaces(1),path,follow_tolerance,origin=origin,reference=reference)
                 else

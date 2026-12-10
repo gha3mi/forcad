@@ -3,7 +3,7 @@ category: Construction
 
 Move a tilted line along a circular path. The lower endpoint follows the path and the upper endpoint retains its offset of one unit along both X and Z.
 
-Set `origin` to the point on the profile that should coincide with the start of the path. The [sweep interface](../../interface/sweep.html) translates the profile along the path.
+Set `origin` to the point on the profile that should coincide with the start of the path. The [sweep interface](../../interface/sweep.html) translates the profile along the path. The profile, path and origin can have different coordinate counts. The result uses the largest count, with missing trailing coordinates treated as zero.
 
 ```fortran
 program sweep_a_line

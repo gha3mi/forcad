@@ -796,17 +796,18 @@ contains
             if(.not.valid)return
             points=args%arrayValue('points')
             valid=points%size()==n
-            if(valid)allocate(data%points(n,3))
+            if(valid)allocate(data%points(n,3),source=0.0_dp)
             do i=1,n
                 if(.not.valid)exit
                 valid=points%typeAt(i-1)==QJsonValue_Array
                 if(.not.valid)exit
                 row=points%arrayAt(i-1)
-                valid=row%size()==3.and.all([(row%typeAt(j)==QJsonValue_Double,j=0,2)])
+                valid=row%size()>=1.and.row%size()<=3
+                if(valid)valid=all([(row%typeAt(j)==QJsonValue_Double,j=0,row%size()-1)])
                 if(valid)then
                     xyz=row%toDoubles()
                     valid=all(ieee_is_finite(xyz))
-                    data%points(i,:)=xyz
+                    data%points(i,:size(xyz))=xyz
                 end if
                 call row%delete()
             end do
