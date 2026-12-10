@@ -84,25 +84,17 @@ contains
         y_column=min(dimensions,2)
         if(present(drag))then
             do concurrent(i=1:size(xyz,1))
-                block
-                    real(dp) :: point(3)
-                    point=preview_transform(drag,[real(xyz(i,1),dp), &
-                        merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2), &
-                        merge(real(xyz(i,dimensions),dp),0.0_dp,dimensions==3)])
-                    world(:,i)=point
-                    screen(:,i)=project_vertex(camera,point)
-                end block
+                world(:,i)=preview_transform(drag,[real(xyz(i,1),dp), &
+                    merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2), &
+                    merge(real(xyz(i,dimensions),dp),0.0_dp,dimensions==3)])
+                screen(:,i)=project_vertex(camera,world(:,i))
             end do
         else
             do concurrent(i=1:size(xyz,1))
-                block
-                    real(dp) :: point(3)
-                    point=[real(xyz(i,1),dp), &
-                        merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2), &
-                        merge(real(xyz(i,dimensions),dp),0.0_dp,dimensions==3)]
-                    world(:,i)=point
-                    screen(:,i)=project_vertex(camera,point)
-                end block
+                world(:,i)=[real(xyz(i,1),dp), &
+                    merge(real(xyz(i,y_column),dp),0.0_dp,dimensions>=2), &
+                    merge(real(xyz(i,dimensions),dp),0.0_dp,dimensions==3)]
+                screen(:,i)=project_vertex(camera,world(:,i))
             end do
         end if
     end subroutine project_section_nodes
