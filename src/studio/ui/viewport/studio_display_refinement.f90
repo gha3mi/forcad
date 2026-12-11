@@ -153,7 +153,7 @@ contains
 
         incoming%revisions=[s%document%document_revision,document_undo_stamp(s%document),s%document%mesh_generation]
         incoming%projection=[camera%center,camera%screen,camera%scale, &
-            camera%yaw_sin,camera%yaw_cos,camera%pitch_sin,camera%pitch_cos]
+            reshape(camera%basis,[9])]
         incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
         incoming%mesh_options=[s%mesh_view,s%mesh_section_axis,merge(1,0,s%mesh_shaded)]
         incoming%quality=s%viewport_quality

@@ -391,12 +391,15 @@ module forcad_utils
 
     public :: transfinite_controls
 
+    integer, parameter, public :: plane_xy=1,plane_xz=2,plane_yz=3
+    integer, parameter, public :: plane_axes(3,3)=reshape([1,2,3, 1,3,-2, 2,3,1],[3,3])
+
     type :: coordinate_frame
         real(rk) :: origin(3)=0.0_rk
         real(rk) :: axes(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
     contains
         procedure :: valid => frame_valid
-        procedure :: linear_to_world
+        procedure :: linear_to_world, on_plane
         procedure :: resolve_edit, grid_point, accepts_displacement, measure_displacement
         procedure :: point_to_world, point_to_local, vector_to_world, vector_to_local
     end type coordinate_frame
@@ -424,6 +427,22 @@ contains
         real(rk) :: c(3)
         c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
     end function frame_cross
+
+    !> Reorient a frame to XY, XZ or YZ, keeping its origin and a right-handed normal.
+    pure function on_plane(self,plane) result(frame)
+        class(coordinate_frame),intent(in) :: self
+        integer,intent(in) :: plane
+        type(coordinate_frame) :: frame
+        integer :: i,axis
+
+        frame%origin=self%origin
+        frame%axes=0.0_rk
+        if(plane<plane_xy.or.plane>plane_yz)return
+        do i=1,3
+            axis=plane_axes(i,plane)
+            frame%axes(:,i)=sign(1,axis)*self%axes(:,abs(axis))
+        end do
+    end function on_plane
 
     pure subroutine make_coordinate_frame(origin,x_direction,z_direction,frame,ok)
         real(rk),intent(in) :: origin(3),x_direction(3),z_direction(3)

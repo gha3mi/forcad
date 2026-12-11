@@ -1959,6 +1959,8 @@ contains
         call s%basis_options(2)%setChecked(s%basis_probe_guide)
         call s%viewport_grid%setChecked(s%world_grid)
         call sync_quality_controls(s)
+        call s%widgets%ribbon%grid_plane%setCurrentIndex(s%grid_plane-1)
+        call s%widgets%ribbon%camera_reference%setCurrentIndex(merge(1,0,s%working_views))
         call sync_transform_controls(s)
         call s%toolbar_actions(11)%setChecked(s%layers(1))
         call s%toolbar_actions(12)%setChecked(s%layers(2))

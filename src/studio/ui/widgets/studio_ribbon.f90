@@ -1,6 +1,6 @@
 module studio_ribbon
     use studio_status_hints, only: set_status_hint, set_tab_status_hint, watch_status_hint, register_status_menu
-    use qt, only: QAction,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget, &
+    use qt, only: QAction,QComboBox,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget, &
         QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,QSlider,QCheckBox,Qt_Horizontal,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
         QToolButton_InstantPopup,Qt_AlignCenter,Qt_AlignTop,Qt_AlignRight,Qt_AlignVCenter, &
         Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon, &
@@ -16,7 +16,7 @@ module studio_ribbon
         icon_free_form_deformation,icon_bounding_vertex,icon_bounding_edge,viewport_style_icons, &
         icon_degree_elevate,icon_degree_reduce,icon_extract_section,icon_extract_face,icon_generate_mesh, &
         icon_camera_front,icon_camera_top,icon_refresh,icon_maximize
-    use studio_viewport_camera, only: camera_names,camera_icons,set_interactive_quality
+    use studio_viewport_camera, only: camera_names,camera_icons,set_interactive_quality,set_grid_plane,set_camera_reference,grid_plane_names
     use studio_forcad, only: primitive_names,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,cylinder_shape,box_shape,tube_shape
     use studio_commands, only: measure_geometry_command, toggle_panel_command_base, new_project_command,undo_patch_command,redo_patch_command,edit_controls_command,translate_geometry_command, &
         transform_command,toggle_assistant_command,home_command,open_project_command,save_project_command,save_as_command, &
@@ -558,8 +558,16 @@ contains
             end do
 
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Look normal to working XY plane','',frame_normal_command,33, &
-                'Normal to XY','studioViewNormalToFrame',column=column)
+            controls%camera_reference=QComboBox(group)
+            call controls%camera_reference%setObjectName('studioCameraReference')
+            call controls%camera_reference%setAccessibleName('Camera reference')
+            call controls%camera_reference%addItem('World')
+            call controls%camera_reference%addItem('Working')
+            call set_status_hint(controls%camera_reference,'Choose the reference for the next standard view. The camera stays in place.')
+            call controls%camera_reference%currentIndexChanged%connect(camera_reference_changed,s)
+            call column%addWidget(controls%camera_reference)
+            call ribbon_command(row,group,'Look normal to working grid','',frame_normal_command,33, &
+                'Normal to grid','studioViewNormalToFrame',column=column)
 
             call ribbon_group(groups,'Guides',group,row)
             call ribbon_column(row,column)
@@ -575,7 +583,17 @@ contains
             call compact_icon_action(row,group,s%viewport_layers(2),'studioWireOverlayButton',column)
             call make_command(s%surface,'Working grid','',s,world_grid_command,12,s%viewport_grid)
             call s%viewport_grid%setCheckable(.true.)
-            call compact_icon_action(row,group,s%viewport_grid,'studioGroundGridButton',column)
+            call ribbon_column(row,column)
+            call ribbon_action(row,group,s%viewport_grid,'studioGroundGridButton','Grid',column=column)
+            controls%grid_plane=QComboBox(group)
+            call controls%grid_plane%setObjectName('studioGridPlane')
+            call controls%grid_plane%setAccessibleName('Working grid plane')
+            do i=1,size(grid_plane_names)
+                call controls%grid_plane%addItem(grid_plane_names(i))
+            end do
+            call set_status_hint(controls%grid_plane,'Working grid plane · Free grid snapping preserves the coordinate perpendicular to this plane.')
+            call controls%grid_plane%currentIndexChanged%connect(grid_plane_changed,s)
+            call column%addWidget(controls%grid_plane)
 
             call ribbon_group(groups,'Appearance',group,row)
             call ribbon_column(row,column)
@@ -694,6 +712,24 @@ contains
             call controls%navigation_detail%clicked%connect(navigation_detail_clicked,s)
         end associate
     end subroutine build_quality_controls
+
+    subroutine camera_reference_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call set_camera_reference(s,index==1)
+        end select
+    end subroutine
+
+    subroutine grid_plane_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            call set_grid_plane(s,index+1)
+        end select
+    end subroutine
 
     subroutine preview_quality_label(value,data)
         integer,intent(in) :: value

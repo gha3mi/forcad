@@ -204,7 +204,7 @@ contains
         if(.not.transform_dragging(s).or.s%transform_mode/=s%transform_drag%mode)return
         if(s%selected_multipatch/=s%transform_drag%group)return
         if(any([s%surface%width(),s%surface%height()]/=s%transform_drag%viewport_size))return
-        if(any([s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]/=s%transform_drag%view))return
+        if(any([s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]/=s%transform_drag%view))return
         call selected_transform_target(s,kind,variants,ready)
         if(.not.ready.or.kind/=s%transform_drag%kind)return
         if(size(variants)/=size(s%transform_drag%variants))return
@@ -239,7 +239,7 @@ contains
         s%transform_drag%kind=kind
         s%transform_drag%group=s%selected_multipatch
         s%transform_drag%viewport_size=[s%surface%width(),s%surface%height()]
-        s%transform_drag%view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
+        s%transform_drag%view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]
         s%transform_drag%variants=variants
         s%transform_drag%revisions=[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]
         s%transform_drag%pivot=pivot

@@ -2,6 +2,7 @@ module studio_mcp_view
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
+    use forcad, only: coordinate_frame
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
     use studio_ribbon, only: set_viewport_quality
@@ -23,11 +24,13 @@ module studio_mcp_view
         mesh_pick_command, mesh_shaded_command, mesh_only_command, select_tool_command, orbit_tool_command, &
         box_selection_command, lasso_selection_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
         snap_off_command, snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, show_knots_command, domain_probe_command, domain_select_command
-    use studio_mcp_arguments, only: only_fields, bounded_integer, integer_array_arg, optional_boolean, number_arg, axis_number,constraint_keys,unit_name
+    use studio_mcp_arguments, only: insert_numbers,only_fields, bounded_integer, integer_array_arg, optional_boolean, number_arg, axis_number,constraint_keys,unit_name
     use studio_mcp_inspection, only: describe_selection, describe_probe, patch_identity, assembly_identity, mesh_identity, &
         active_rank, patch_kind
-    use studio_viewport_camera, only: viewport_camera, workspace_view_bounds, prepare_camera, frame_workspace_scene, &
-        live_yaw_offset, live_pitch_offset, wrap_view_angle, viewport_zoom_range
+    use studio_viewport_camera, only: viewport_camera, workspace_view_bounds, prepare_camera, &
+        live_yaw_offset, live_pitch_offset, wrap_view_angle, viewport_zoom_range,world_camera_angles,camera_projection, &
+        viewport_orientation,camera_keys,grid_plane_names,set_camera_reference,set_viewport_orientation,set_grid_plane, &
+        look_normal_to_frame,sync_viewport_orientation
     use studio_project_tree, only: scene_filter_all,scene_filter_geometry,scene_filter_multipatches,scene_filter_meshes, &
         scene_filter_hidden,scene_filter_stale,scene_filter_curves,scene_filter_surfaces,scene_filter_volumes
     implicit none(type, external)
@@ -276,22 +279,33 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         real(dp) :: yaw,pitch,zoom,pan(2),degrees,limits(2)
-        logical :: rotating
+        logical :: angles
+        integer :: reference,preset
+        character(14),parameter :: presets(*)=[character(14)::camera_keys,'normal_to_grid']
 
-        error='Supply at least one camera field: yaw_degrees, pitch_degrees, zoom, pan_x, or pan_y.'
-        if(.not.only_fields(args,'|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|').or.args%isEmpty())return
-        yaw=s%yaw
-        pitch=s%pitch
+        error='Supply a preset, reference, yaw_degrees, pitch_degrees, zoom, pan_x or pan_y.'
+        if(.not.only_fields(args,'|preset|reference|yaw_degrees|pitch_degrees|zoom|pan_x|pan_y|').or.args%isEmpty())return
+        reference=workspace_choice(args,'reference',[character(7)::'world','working'])
+        preset=workspace_choice(args,'preset',presets)
+        error='Choose a listed camera preset and a world or working reference.'
+        if(min(reference,preset)<0)return
+        angles=args%contains('yaw_degrees').or.args%contains('pitch_degrees')
+        error='Numeric angles use World. Supply a preset separately.'
+        if(angles.and.(preset/=0.or.reference==2))return
+        error='Normal to grid uses the working grid.'
+        if(preset==size(presets).and.reference==1)return
+        call world_camera_angles(s,yaw,pitch)
         zoom=s%zoom
         pan=[s%pan_x,s%pan_y]
         if(args%contains('yaw_degrees'))then
+            error='Camera yaw must be a finite angle in degrees.'
             if(.not.number_arg(args,'yaw_degrees',degrees))return
-            yaw=modulo(degrees,360.0_dp)*radians_per_degree-live_yaw_offset
+            yaw=modulo(degrees,360.0_dp)*radians_per_degree
         end if
         if(args%contains('pitch_degrees'))then
             error='Camera pitch must be a finite angle in degrees.'
             if(.not.number_arg(args,'pitch_degrees',degrees))return
-            pitch=wrap_view_angle(modulo(degrees,360.0_dp)*radians_per_degree)-live_pitch_offset
+            pitch=wrap_view_angle(modulo(degrees,360.0_dp)*radians_per_degree)
         end if
         if(args%contains('zoom'))then
             error='Camera zoom must be positive and within the viewport precision range reported by inspect_view.'
@@ -306,10 +320,17 @@ contains
         if(args%contains('pan_y'))then
             if(.not.number_arg(args,'pan_y',pan(2)))return
         end if
-        rotating=yaw/=s%yaw.or.pitch/=s%pitch
-        s%yaw=yaw
-        s%pitch=pitch
-        if(rotating)call frame_workspace_scene(s)
+        if(reference/=0)call set_camera_reference(s,reference==2)
+        if(angles)then
+            s%camera_frame=coordinate_frame()
+            s%yaw=yaw-live_yaw_offset
+            s%pitch=pitch-live_pitch_offset
+            call sync_viewport_orientation(s)
+        else if(preset==size(presets))then
+            call look_normal_to_frame(s)
+        else if(preset>0)then
+            call set_viewport_orientation(s,preset)
+        end if
         s%zoom=zoom
         s%pan_x=pan(1)
         s%pan_y=pan(2)
@@ -462,6 +483,7 @@ contains
         type(QTabWidget) :: tabs
         logical :: canvas, show_panels, mesh_only
         integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool,constraint
+        integer :: plane
         real(dp) :: grid_step
         character(:),allocatable :: option
 
@@ -469,7 +491,7 @@ contains
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
-            'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|grid_step|constraint|domain_tool|').or.args%isEmpty())return
+            'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
 
         style=workspace_choice(args,'display_style',display_styles)
         quality=workspace_choice(args,'viewport_quality',quality_keys)
@@ -477,6 +499,9 @@ contains
         selection=workspace_choice(args,'selection_tool',selection_tools)
         pick=workspace_choice(args,'pick_mode',pick_modes)
         snap=workspace_choice(args,'snap',snap_modes)
+        plane=workspace_choice(args,'grid_plane',grid_plane_names)
+        error='arguments.grid_plane: use XY, XZ or YZ in the working frame.'
+        if(plane<0)return
         grid_step=s%grid_spacing
         if(args%contains('grid_step'))then
             error='arguments.grid_step: enter a positive grid spacing in model units.'
@@ -589,6 +614,7 @@ contains
         if(selection>0.and.viewport/=2)then
             if(selection-1/=s%area_selection_tool.or.s%surface_tool/=1)call invoke_command(s,selection_commands(selection))
         end if
+        if(plane>0)call set_grid_plane(s,plane)
         if(grid_step/=s%grid_spacing)call set_workspace_grid_spacing(s,grid_step)
         if(constraint>0.and.constraint-1/=s%control_constraint)call invoke_command(s,control_drag_base+constraint-1)
         if(snap>0.and.snap/=current_snap_mode(s))call invoke_command(s,snap_commands(snap))
@@ -723,6 +749,7 @@ contains
         call workspace%insert('selection_tool',trim(selection_tools(s%area_selection_tool)))
         call workspace%insert('pick_mode',trim(pick_modes(s%feature_pick_mode)))
         call workspace%insert('snap',trim(snap_modes(current_snap_mode(s))))
+        call workspace%insert('grid_plane',grid_plane_names(s%grid_plane))
         call workspace%insert('grid_step',s%grid_spacing)
         call workspace%insert('grid_unit',unit_name(s%document%model_unit))
         call workspace%insert('grid_frame',s%document%frames%name_at(s%document%frames%active))
@@ -770,9 +797,27 @@ contains
         type(QJsonArray) :: values
         type(viewport_camera) :: camera
 
+        real(dp) :: yaw,pitch,basis(3,3)
+        integer :: preset
+
         view=QJsonObject()
-        call view%insert('yaw_degrees',modulo((live_yaw_offset+s%yaw)/radians_per_degree,360.0_dp))
-        call view%insert('pitch_degrees',(live_pitch_offset+s%pitch)/radians_per_degree)
+        call world_camera_angles(s,yaw,pitch)
+        call view%insert('yaw_degrees',modulo(yaw/radians_per_degree,360.0_dp))
+        call view%insert('pitch_degrees',pitch/radians_per_degree)
+        call view%insert('reference',trim(merge('working','world  ',s%working_views)))
+        call view%insert('reference_frame',s%document%frames%name_at(merge(s%document%frames%active,0,s%working_views)))
+        call view%insert('grid_plane',grid_plane_names(s%grid_plane))
+        call view%insert('grid_frame',s%document%frames%name_at(s%document%frames%active))
+        preset=viewport_orientation(s)
+        if(preset==0)then
+            call view%insert('preset','free')
+        else
+            call view%insert('preset',trim(camera_keys(preset)))
+        end if
+        basis=camera_projection(s)
+        call insert_numbers(view,'screen_right',basis(1,:))
+        call insert_numbers(view,'screen_up',-basis(2,:))
+        call insert_numbers(view,'toward_camera',basis(3,:))
         call view%insert('zoom',s%zoom)
         call view%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
         call view%insert('interactive_quality',s%interactive_quality)

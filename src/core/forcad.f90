@@ -82,6 +82,7 @@ module forcad
         radial_core_count, radial_sector_count
     use forcad_multipatch_volume, only: structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
     use forcad_utils, only: coordinate_frame,make_coordinate_frame,frame_from_points,align_frames
+    use forcad_utils, only: plane_xy,plane_xz,plane_yz,plane_axes
     use forcad_utils, only: axis_rotation,plane_reflection
     use forcad_utils, only: ndgrid, hexahedron_Xc, rotation, solve
 
@@ -98,6 +99,7 @@ module forcad
     public opposite_side, multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     public structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
     public radial_volume_station, build_radial_volume, build_block_volume, radial_core_count, radial_sector_count
+    public plane_xy,plane_xz,plane_yz,plane_axes
     public coordinate_frame,make_coordinate_frame,frame_from_points,align_frames
     public axis_rotation,plane_reflection
     public ndgrid, hexahedron_Xc, rotation, solve

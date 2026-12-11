@@ -286,7 +286,7 @@ contains
         use studio_selection,only: selection_target_t,selection_control,selection_replace,selection_add
         use studio_single_patch,only: single_patch_controls,read_single_patch_controls
         use studio_ui,only: invoke_command,select_multipatch_group,set_workspace_grid_spacing,apply_workspace_selection
-        use studio_viewport_camera,only: viewport_camera,prepare_camera,project_vertex,look_normal_to_frame,frame_workspace_scene
+        use studio_viewport_camera,only: viewport_camera,prepare_camera,project_vertex,look_normal_to_frame,frame_workspace_scene,set_grid_plane,set_viewport_orientation
         use studio_viewport_scene,only: begin_live_control_drag,update_live_control_drag
         use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
@@ -372,17 +372,33 @@ contains
         ok=ok.and.norm2(local(:2)-0.4_rk*anint(proposed(:2)/0.4_rk))<tol
         call check('Free working-grid snapping preserves the proposed local height',ok)
 
+        call set_workspace_grid_spacing(s,0.5_rk)
+        ok=.true.
+        do i=2,3
+            call set_grid_plane(s,i)
+            call start_drag(point)
+            finish=start+[23,-17,0]
+            call update_live_control_drag(s,finish(1),finish(2))
+            proposed=frame%point_to_local(s%control_preview)
+            call set_grid_plane(s,1)
+            call update_live_control_drag(s,finish(1),finish(2),temporary_snap=.true.)
+            local=frame%point_to_local(s%control_preview)
+            desired=0.5_rk*anint(proposed/0.5_rk)
+            desired(4-i)=proposed(4-i)
+            ok=ok.and.s%control_snapped.and.norm2(local-desired)<tol
+        end do
+        call check('Free drag freezes the XZ or YZ plane and its 5 mm spacing',ok)
+
         call invoke_command(s,control_drag_base+3)
         call look_normal_to_frame(s)
         call start_drag(point)
         call update_live_control_drag(s,start(1)+20,start(2)+7)
         ok=.not.s%control_drag%projection_visible.and.all(s%control_preview==origin)
-        s%yaw=0.0_rk
-        s%pitch=0.0_rk
+        call set_viewport_orientation(s,1)
         call check('End-on control-axis drag preserves the original control',ok)
 
         call start_drag(point)
-        ray=[-camera%pitch_cos*camera%yaw_sin,-camera%pitch_cos*camera%yaw_cos,camera%pitch_sin]
+        ray=camera%basis(3,:)
         target=origin+0.9_rk*frame%axes(:,3)
         call construct_studio_primitive(point_shape,'Off-axis corner',target+0.5_rk*ray,[0,0,0]*1.0_rk, &
             kind,id,error,s%document%patches)
@@ -578,11 +594,35 @@ contains
     end subroutine check_viewport_pixels
 
     subroutine check_camera_settle(ut, ti, studio)
+        use studio_live_viewport,only: paint_live_viewport
+        use studio_viewport_camera,only: viewport_camera,prepare_camera
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(studio_t), intent(inout) :: studio
 
+        type(viewport_camera) :: camera
+        type(QImage) :: image
+        type(QPainter) :: painter
+        type(QColor) :: pixel
+        logical :: ok,empty
+        integer :: x,y
+
         studio%surface%QtfWidget = QtfWidget()
+        call studio%surface%resize(320,240)
+        studio%world_grid=.true.
+        ok=.not.prepare_camera(studio,camera)
+        if(.not.prepare_camera(studio,camera,empty))error stop 'Empty grid camera'
+        x=nint(camera%screen(1)); y=nint(camera%screen(2))
+        image=QImage(320,240)
+        call image%fill(QColor(0,0,0))
+        painter=QPainter(image)
+        call paint_live_viewport(painter,studio,320.0_c_double,240.0_c_double)
+        call painter%end()
+        pixel=image%pixelColor(x,y)
+        ok=ok.and.empty.and.max(pixel%r,pixel%g,pixel%b)>0
+        call image%delete()
+        call ut%test(ti)%check(name='Empty project shows its working grid without a pickable model',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
         call studio%surface%setProperty('studioSceneNeedsPaint', .false.)
         call settle_camera_frame(studio)
         call ut%test(ti)%check(name="Settling a full-quality camera frame reuses it", group="studio_widgets", &
@@ -1103,7 +1143,9 @@ contains
         use studio_create_patch,only: create_studio_patch
         use studio_single_patch,only: active_patch_id,copy_single_patch_geometry
         use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
-        use studio_viewport_camera,only: look_normal_to_frame,live_viewport_point
+        use studio_viewport_camera,only: look_normal_to_frame,live_viewport_point,set_grid_plane,orbit_live_viewport
+        use studio_viewport_scene,only: pick_scene_patch
+        use studio_scene,only: studio_scene_set_visible
         use studio_viewport_mesh,only: pick_mesh_cell
         use studio_units,only: unitless
         type(unit_tests),intent(inout) :: ut
@@ -1160,6 +1202,20 @@ contains
         ok=ok.and.mesh==published%id.and.cell==5.and.face==0
         call ut%test(ti)%check(name='Tilted exact and percentage cuts pick the exposed hex at each depth', &
             group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call studio_scene_set_visible(state%document%scene,3,id,.true.,state%document%patches)
+        call studio_scene_set_visible(state%document%scene,3,copy,.false.,state%document%patches)
+        state%mesh_section_axis=0
+        call set_grid_plane(state,2)
+        call look_normal_to_frame(state)
+        call orbit_live_viewport(state,4.0_rk,-3.0_rk)
+        point=f%point_to_world([0.5_rk,0.0_rk,0.5_rk])
+        call live_viewport_point(state,point,x,y)
+        call pick_mesh_cell(state,x,y,mesh,part,cell,face)
+        ok=mesh==published%id.and.part==1.and.cell==1.and.face>0
+        call pick_scene_patch(state,x,y,kind,copy)
+        ok=ok.and.kind==3.and.copy==id
+        call ut%test(ti)%check(name='An orbited local XZ view picks the original patch and exact hex',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
         call state%surface%delete()
     end subroutine check_tilted_mesh_cut

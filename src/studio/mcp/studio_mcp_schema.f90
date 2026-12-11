@@ -108,7 +108,7 @@ module studio_mcp_schema
         '"parameter_axis":{"type":"string","enum":["U","V","W"]},'// &
         '"viewport_tool":{"type":"string","enum":["select","orbit"]},"selection_tool":{"type":"string","enum":["click","box","lasso"]},'// &
         '"pick_mode":{"type":"string","enum":["automatic","face","edge","vertex","control","multipatch"]},'// &
-        '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
+        '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_plane":{"type":"string","enum":["XY","XZ","YZ"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
         '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot"]},'// &
         '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation"]},'// &
         '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe","fast_shaded"]},"panels":{"type":"object",'// &
@@ -136,8 +136,9 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_set_camera = &
         '{"name":"set_camera","description":"Set one or more exact camera fields. Yaw and pitch are absolute '// &
-        'degrees, zoom is a native factor, and pan is in canvas pixels. Omitted fields are retained. This does not '// &
-        'affect geometry or Undo.","inputSchema":{"type":"object","properties":{"yaw_degrees":{"type":"number"},'// &
+        'World angles. Choose a preset with world or working reference, or normal_to_grid. Changing only reference preserves the view. Pan is in pixels. This does not '// &
+        'affect geometry or Undo.","inputSchema":{"type":"object","properties":{"reference":{"type":"string","enum":["world","working"]},'// &
+        '"preset":{"type":"string","enum":["isometric","front","back","left","right","top","bottom","normal_to_grid"]},"yaw_degrees":{"type":"number"},'// &
         '"pitch_degrees":{"type":"number"},"zoom":{"type":"number","exclusiveMinimum":0},'// &
         '"pan_x":{"type":"number"},"pan_y":{"type":"number"}},"required":[],'// &
         '"additionalProperties":false,"minProperties":1},"annotations":{"openWorldHint":false}}'

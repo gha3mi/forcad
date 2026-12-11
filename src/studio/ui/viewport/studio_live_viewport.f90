@@ -96,11 +96,19 @@ contains
         real(dp) :: marker(3)
         integer :: counts(3), dimension, point, object
         logical,allocatable :: show_guides(:),mesh_coverage(:,:),mesh_sources_selected(:,:)
-        logical :: active_visible,preview,navigating
+        logical :: active_visible,preview,navigating,empty
 
         if(present(frame_camera))frame_camera=0.0_dp
-        if(.not.prepare_camera(s,camera))return
+        if(.not.prepare_camera(s,camera,empty))return
         if(present(frame_camera))frame_camera=[camera%screen,camera%scale]
+        if(empty)then
+            if(s%world_grid)then
+                call painter%save()
+                call paint_ground_grid(painter,s,camera,width)
+                call painter%restore()
+            end if
+            return
+        end if
         preview=transform_drag_matches(s)
         call project_visible_meshes(s,camera,preview,mesh_parts,clip=[0.0_dp,0.0_dp,width,height])
         navigating=dense_mesh_navigation(s,mesh_parts)
@@ -206,7 +214,7 @@ contains
             if(allocated(s%construction))then
                 if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera)
             end if
-            call paint_triad(painter,camera,bounds)
+            call paint_triad(painter,camera,bounds,s%document%frames%active/=0)
             call paint_working_frame(painter,s,camera)
             axis=s%control_constraint
             if(s%control_dragging)axis=s%control_drag%constraint
@@ -636,14 +644,15 @@ contains
     end function dense_mesh_navigation
 
     subroutine paint_ground_grid(painter,s,camera,width)
-        use forcad, only: coordinate_frame
-        type(coordinate_frame) :: frame
+        use forcad, only: plane_axes
+        type(coordinate_frame) :: frame,work
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: width
         real(dp) :: extent,step,origin(2),level,decade,scaled,cursor(3),ray(3),right(3),down(3),point(3),denominator
-        integer :: i,n
+        integer :: i,n,plane,axis
+        integer,parameter :: colors(3,3)=reshape([192,109,104,100,169,137,123,150,225],[3,3])
         logical :: grid_active
         real(dp) :: spacing
 
@@ -656,12 +665,17 @@ contains
         if(scaled>5.0_dp)step=5.0_dp*decade
         grid_active=s%snap_enabled.and.s%snap_target==grid_snap
         spacing=s%grid_spacing
-        frame=s%document%frames%current()
-        level=0.0_dp
-        if(s%control_dragging.and.s%control_drag%snap_target==grid_snap.and.(s%snap_enabled.or.s%control_snapped))then
-            grid_active=.true.
-            frame=s%control_drag%frame
+        work=s%document%frames%current()
+        plane=s%grid_plane
+        if(s%control_dragging)then
+            grid_active=s%control_drag%snap_target==grid_snap.and.(s%snap_enabled.or.s%control_snapped)
+            work=s%control_drag%frame
+            plane=s%control_drag%grid_plane
             spacing=s%control_drag%grid_spacing
+        end if
+        frame=work%on_plane(plane)
+        level=0.0_dp
+        if(s%control_dragging.and.grid_active)then
             point=frame%point_to_local(s%control_preview)
             level=point(3)
         end if
@@ -673,10 +687,9 @@ contains
                 step=max(1.0_dp,anint(step/spacing))*spacing
             end if
         end if
-        if(.not.grid_active.and.s%document%frames%active==0)level=camera%floor
-        right=[camera%yaw_cos,-camera%yaw_sin,0.0_dp]
-        down=[-camera%pitch_sin*camera%yaw_sin,-camera%pitch_sin*camera%yaw_cos,-camera%pitch_cos]
-        ray=[-camera%pitch_cos*camera%yaw_sin,-camera%pitch_cos*camera%yaw_cos,camera%pitch_sin]
+        right=camera%basis(1,:)
+        down=camera%basis(2,:)
+        ray=camera%basis(3,:)
         cursor=camera%center-(s%pan_x*right+s%pan_y*down)/camera%scale
         point=frame%point_to_local(cursor)
         denominator=dot_product(ray,frame%axes(:,3))
@@ -693,10 +706,11 @@ contains
             call draw_grid_line(1,origin(2)+real(i,dp)*step)
             call draw_grid_line(2,origin(1)+real(i,dp)*step)
         end do
-        call painter%setPen(QPen(QColor(192,109,104,84),1.0_dp))
-        if(abs(point(2))<=extent)call draw_grid_line(1,0.0_dp)
-        call painter%setPen(QPen(QColor(100,169,137,86),1.0_dp))
-        if(abs(point(1))<=extent)call draw_grid_line(2,0.0_dp)
+        do i=1,2
+            axis=plane_axes(i,plane)
+            call painter%setPen(QPen(QColor(colors(1,axis),colors(2,axis),colors(3,axis),86),1.0_dp))
+            if(abs(point(3-i))<=extent)call draw_grid_line(i,0.0_dp)
+        end do
 
     contains
 
@@ -1009,7 +1023,7 @@ contains
         call paint_tensor_lines(painter,slice,counts,[.true.,.true.,.false.],1,boundary_only=.false.)
     end subroutine paint_slice
 
-    subroutine paint_triad(painter,camera,bounds)
+    subroutine paint_triad(painter,camera,bounds,label_world)
         type(QPainter), intent(inout) :: painter
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: bounds(4)
@@ -1018,6 +1032,8 @@ contains
         character(len=3), parameter :: names='XYZ'
         real(dp) :: origin(2),direction(3),tip(2),label(2)
         integer :: axis
+
+        logical, intent(in) :: label_world
 
         origin=[bounds(1)+33.0_dp,bounds(4)-25.0_dp]
         call painter%setFont(QFont(family='Noto Sans',pointSize=8.5_dp))
@@ -1033,6 +1049,10 @@ contains
         call painter%setPen(QPen(style=Qt_NoPen))
         call painter%setBrush(QColor(224,235,242))
         call draw_dot(painter,origin,2.0_dp)
+        if(label_world)then
+            call painter%setPen(QPen(QColor(192,208,221)))
+            call painter%drawText(origin(1)+35.0_dp,origin(2)+4.0_dp,'World')
+        end if
     end subroutine paint_triad
 
 end module studio_live_viewport

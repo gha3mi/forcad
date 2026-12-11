@@ -1455,7 +1455,7 @@ contains
         else if(s%transform_mode>0.and.command==snap_command)then
             message='Snap on · Move 0.1 model units · Rotate 15° · Scale 0.1×'
         else if(s%snap_target==grid_snap)then
-            message='Working grid snap · Free rounds local X and Y at the proposed height · XY holds the starting height'
+            message='Working grid snap · Free snaps both grid axes · Constrained drags snap along the chosen axes'
         else if(s%snap_target==closest_snap)then
             message='Closest-point snap · Drag a control point near another visible patch'
         else

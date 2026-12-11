@@ -15959,6 +15959,16 @@ contains
         call make_coordinate_frame(orig,x,2*x,g,ok)
         call ut%test(ti)%check(name="Parallel frame directions rejected",group="forcad_utils",res=ok,expected=.false.)
         ti=ti+1
+        g=f%on_plane(1)
+        ok=g%valid().and.all(g%origin==orig).and.all(g%axes==f%axes)
+        g=f%on_plane(2)
+        ok=ok.and.g%valid().and.all(g%origin==orig).and.all(g%axes(:,1)==f%axes(:,1)).and. &
+            all(g%axes(:,2)==f%axes(:,3)).and.all(g%axes(:,3)==-f%axes(:,2))
+        g=f%on_plane(3)
+        ok=ok.and.g%valid().and.all(g%origin==orig).and.all(g%axes==f%axes(:,[2,3,1]))
+        g=f%on_plane(0)
+        call ut%test(ti)%check(name="Three oriented planes share the frame origin",group="forcad_utils",res=ok.and..not.g%valid(),expected=.true.)
+        ti=ti+1
         g=world
         g%axes(:,2)=-g%axes(:,2)
         call ut%test(ti)%check(name="Left-handed placement rejected",group="forcad_utils",res=g%valid(),expected=.false.)

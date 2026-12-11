@@ -836,7 +836,7 @@ contains
     subroutine check_profile_construction_previews()
         use qt,only: QApplication
         use studio_assistant_system,only: set_process_environment
-        use studio_ui,only: build_ui
+        use studio_ui,only: build_ui,new_studio_project
         use studio_state,only: studio_t,initialize_state
         type(studio_t),target :: state
         type(QApplication) :: app
@@ -849,7 +849,7 @@ contains
         app=QApplication()
         call initialize_state(state)
         call build_ui(state,empty_document=.true.)
-        call set_document_project_directory(state%document,folder%path())
+        call new_studio_project(state,folder%path())
         call verify_profile_preview(state,'{"steps":['//profile//',{"op":"extrude","name":"Wall","source":1,"values":[2,0,0],'// &
             '"profile_frame":{"origin":[4,5,6],"x_direction":[0,1,0],"z_direction":[1,0,0]}}],"outputs":[2]}', &
             1.0_rk,[6.0_rk,7.0_rk,6.0_rk],0)
@@ -1150,9 +1150,100 @@ contains
         end do
         call verify_control_coordinates(state,fitted,g,group,original)
         call verify_frame_measurements(state,fitted)
+        call verify_grid_views(state,fitted)
         state%document%model_unit=unitless
         call check_studio_tool(state,'inspect_lattice','{"unit":"mm"}',result,'set the project model unit')
         call result%delete()
+    end subroutine
+
+    subroutine verify_grid_views(state,frame)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad,only: coordinate_frame
+        use qt,only: QJsonObject
+        use studio_state,only: studio_t
+        use studio_viewport_camera,only: camera_projection,camera_keys,grid_plane_names,viewport_orientation
+        use studio_ui,only: open_project_tab,activate_project_tab
+        use studio_edit_history,only: document_undo_stamp
+        type(studio_t),intent(inout),target :: state
+        type(coordinate_frame),intent(in) :: frame
+        type(coordinate_frame) :: plane,twisted,world
+        type(QJsonObject) :: result,camera
+        integer(int64) :: before
+        real(rk) :: basis(3,3),center(3),domain(5)
+        integer :: i,tab
+
+        before=document_undo_stamp(state%document)
+        center=state%document%scene%center
+        domain=[state%domain_yaw,state%domain_pitch,state%domain_zoom,state%domain_pan_x,state%domain_pan_y]
+        call check_studio_tool(state,'set_camera','{"zoom":2,"pan_x":12,"pan_y":-9}',result)
+        call result%delete()
+        call state%widgets%ribbon%camera_reference%setCurrentIndex(1)
+        if(.not.state%working_views)error stop 'Working camera reference selector'
+        do i=1,3
+            basis=camera_projection(state)
+            call check_studio_tool(state,'set_workspace','{"grid_plane":"'//grid_plane_names(i)//'"}',result)
+            call result%delete()
+            if(state%widgets%ribbon%grid_plane%currentIndex()/=i-1)error stop 'Grid selector out of sync'
+            if(any(basis/=camera_projection(state)))error stop 'Grid change moved the camera'
+            plane=frame%on_plane(i)
+            call check_studio_tool(state,'set_camera','{"preset":"normal_to_grid"}',result)
+            camera=result%objectValue('camera')
+            call check_result_xyz(camera,'screen_right',plane%axes(:,1))
+            call check_result_xyz(camera,'screen_up',plane%axes(:,2))
+            call check_result_xyz(camera,'toward_camera',plane%axes(:,3))
+            call camera%delete()
+            call result%delete()
+        end do
+        do i=1,size(camera_keys)
+            call check_studio_tool(state,'set_camera','{"reference":"world","preset":"'//trim(camera_keys(i))//'"}',result)
+            call result%delete()
+            basis=matmul(camera_projection(state),transpose(frame%axes))
+            call check_studio_tool(state,'set_camera','{"reference":"working","preset":"'//trim(camera_keys(i))//'"}',result)
+            call result%delete()
+            if(viewport_orientation(state)/=i.or.maxval(abs(camera_projection(state)-basis))>1.0e-10_rk)error stop 'Working preset axes'
+        end do
+        if(any(domain/=[state%domain_yaw,state%domain_pitch,state%domain_zoom,state%domain_pan_x,state%domain_pan_y]))error stop 'Camera modified parameter view'
+        if(any(center/=state%document%scene%center).or.state%zoom/=2.or.state%pan_x/=12.or.state%pan_y/=-9)error stop 'Grid view lost framing'
+        call state%widgets%ribbon%grid_plane%setCurrentIndex(1)
+        if(state%grid_plane/=2)error stop 'Native grid plane selector'
+        call check_studio_tool(state,'set_camera','{"reference":"working","preset":"top"}',result)
+        call result%delete()
+        basis=camera_projection(state)
+        call check_studio_tool(state,'set_camera','{"reference":"world","pitch_degrees":10,"preset":"top"}',result,'Numeric angles')
+        call result%delete()
+        call check_studio_tool(state,'set_workspace','{"grid_plane":"invalid"}',result,'grid_plane')
+        call result%delete()
+        if(any(basis/=camera_projection(state)).or..not.state%working_views.or.state%grid_plane/=2)error stop 'Invalid camera arguments changed the view'
+        if(document_undo_stamp(state%document)/=before)error stop 'View controls changed Undo history'
+
+        twisted=frame
+        twisted%axes(:,1)=frame%axes(:,2)
+        twisted%axes(:,2)=-frame%axes(:,1)
+        if(.not.state%document%frames%append('Twisted view',twisted))error stop 'Twisted camera fixture'
+        if(any(camera_projection(state)/=basis).or.viewport_orientation(state)/=0)error stop 'Frame change moved the camera or lost roll'
+        call check_studio_tool(state,'set_camera','{"preset":"top"}',result)
+        camera=result%objectValue('camera')
+        call check_result_xyz(camera,'screen_right',twisted%axes(:,1))
+        call check_result_xyz(camera,'screen_up',twisted%axes(:,2))
+        call check_result_xyz(camera,'toward_camera',frame%axes(:,3))
+        call camera%delete()
+        call result%delete()
+        tab=state%project_tabs%active
+        basis=camera_projection(state)
+        if(tab<1)error stop 'Expected an open Studio project tab'
+        call open_project_tab(state,path,error)
+        call check_error()
+        if(state%working_views.or.state%grid_plane/=1)error stop 'New project inherited working views'
+        call activate_project_tab(state,tab)
+        if(any(basis/=camera_projection(state)).or.state%grid_plane/=2.or..not.state%working_views)error stop 'Tab lost view orientation'
+        if(state%zoom/=2.or.state%pan_x/=12.or.state%pan_y/=-9)error stop 'Tab lost viewport zoom or pan'
+        call check_studio_tool(state,'set_camera','{"preset":"top","reference":"world"}',result)
+        camera=result%objectValue('camera')
+        call check_result_xyz(camera,'screen_right',world%axes(:,1))
+        call check_result_xyz(camera,'screen_up',world%axes(:,2))
+        call camera%delete()
+        call result%delete()
+        state%document%frames%active=state%document%frames%index_of('Tilted FFD')
     end subroutine
 
     subroutine verify_frame_measurements(state,frame)
@@ -1400,6 +1491,13 @@ contains
         if(any(controls%points(:,1)/=frame%point_to_world([-1.0_rk,0.0_rk,0.0_rk])))error stop 'Rejected snap partly modified its batch'
         call check_studio_tool(state,'preview_controls','{'//curve//',"working_frame":true,"unit":"mm","point":1,"position":[12,-7,4],"snap":{"grid_step":5}}',result)
         call check_control_row(result,'updates',[10.0_rk,-5.0_rk,4.0_rk],frame%point_to_world([1.0_rk,-0.5_rk,0.4_rk]))
+        call result%delete()
+        call check_studio_tool(state,'set_workspace','{"grid_plane":"XZ"}',result)
+        call result%delete()
+        call check_studio_tool(state,'preview_controls','{'//curve//',"working_frame":true,"unit":"mm","point":1,"position":[12,-7,4],"snap":{"grid_step":5}}',result)
+        call check_control_row(result,'updates',[10.0_rk,-7.0_rk,5.0_rk],frame%point_to_world([1.0_rk,-0.7_rk,0.5_rk]))
+        call result%delete()
+        call check_studio_tool(state,'set_workspace','{"grid_plane":"XY"}',result)
         call result%delete()
         call check_studio_tool(state,'preview_controls','{'//curve//',"working_frame":true,"constraint":"z","unit":"mm",'// &
             '"point":1,"offset":[0,0,4],"snap":{"grid_step":5}}',result)

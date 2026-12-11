@@ -1,5 +1,5 @@
 module studio_state
-    use forcad, only: coordinate_frame
+    use forcad, only: coordinate_frame,plane_xy
     use studio_commands, only: vertex_snap
     use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
@@ -70,6 +70,7 @@ module studio_state
         character(:),allocatable :: frame_name
         type(coordinate_frame) :: frame
         real(dp) :: origin(3)=0.0_dp,axes(2,3)=0.0_dp,scale=1.0_dp,grid_spacing=1.0_dp,last_pointer(2)=0.0_dp
+        integer :: grid_plane=plane_xy
         integer :: constraint=0,snap_target=vertex_snap,point=0,kind=0,patch=0,assembly=0
         integer(int64) :: stamps(3)=0_int64
         logical :: free_axes(3)=.true.,projection_visible=.true.,snap_rejected=.false.
@@ -81,7 +82,7 @@ module studio_state
         integer,allocatable :: variants(:)
         integer(int64),allocatable :: revisions(:)
         real(dp) :: pivot(3)=0.0_dp,screen(2)=0.0_dp,start(2)=0.0_dp
-        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp,view(5)=0.0_dp,basis(3,2)=0.0_dp
+        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp,view(14)=0.0_dp,basis(3,2)=0.0_dp
         real(dp) :: plane(2,2)=0.0_dp,spin_last=0.0_dp,spin_total=0.0_dp,amount=0.0_dp
         logical :: snapped=.false.
     end type viewport_transform_t
@@ -119,6 +120,7 @@ module studio_state
         type(QPushButton) :: apply
         real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
         real(dp) :: last(2),displayed(4),previous_view(5)
+        type(coordinate_frame) :: previous_camera_frame
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
         logical :: sync=.false.,drag=.false.,restore_canvas=.false.
@@ -174,6 +176,9 @@ module studio_state
         real(dp) :: domain_zoom=1.0_dp,domain_pan_x=0.0_dp,domain_pan_y=0.0_dp
         logical :: domain_edit_knots=.false., domain_knot_details=.false.
         integer :: domain_knot_tool=knot_select_tool
+        type(coordinate_frame) :: camera_frame
+        integer :: grid_plane=plane_xy
+        logical :: working_views=.false.
         real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
         real(dp) :: pan_x = 0.0_dp, pan_y = 0.0_dp
         integer :: feature_pick_mode=0, viewport_feature(4)=0
@@ -398,6 +403,9 @@ contains
         s%domain_zoom=1.0_dp; s%domain_pan_x=0.0_dp; s%domain_pan_y=0.0_dp
         s%domain_edit_knots=.false.; s%domain_knot_details=.false.
         s%domain_knot_tool=knot_select_tool
+        s%camera_frame=coordinate_frame()
+        s%grid_plane=plane_xy
+        s%working_views=.false.
         s%yaw=0.0_dp; s%pitch=0.0_dp; s%zoom=1.0_dp
         s%pan_x=0.0_dp; s%pan_y=0.0_dp
         call frame_studio_scene(s%document%scene)

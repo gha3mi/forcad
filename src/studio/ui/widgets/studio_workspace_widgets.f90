@@ -8,6 +8,7 @@ module studio_workspace_widgets
     private
 
     type, public :: studio_ribbon_controls
+        type(QComboBox) :: grid_plane,camera_reference
         type(QAction) :: working_frame,align_frames
         type(QAction) :: assistant_toggle_action,alternate_redo_action
         type(QAction) :: assembly_connect_action,assembly_fit_action,assembly_visibility_action
@@ -104,6 +105,7 @@ module studio_workspace_widgets
         type(QAction) :: viewport_snap_action,viewport_click_action,camera_view_actions(7),free_orbit_action
         type(QAction) :: viewport_hide_action,viewport_isolate_action,viewport_exit_isolation_action
         type(QAction) :: viewport_style_actions(viewport_style_count),geometry_edges_action
+        logical :: displayed_working_views=.false.
         integer :: displayed_viewport_style=0,displayed_viewport_orientation=-1
         type(canvas_mesh_controls) :: canvas_mesh
         type(QAction) :: area_selection_actions(2)

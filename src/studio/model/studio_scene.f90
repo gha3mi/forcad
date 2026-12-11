@@ -31,9 +31,10 @@ module studio_scene
         type(scene_catalog) :: catalog(3)=scene_catalog()
         type(studio_material_replay),allocatable,private :: materials(:)
         logical :: framed=.false.
-        real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp, floor=0.0_dp
+        real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp
     end type studio_scene_t
 
+    public :: view_basis
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
     public :: studio_scene_count, studio_scene_control_position
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
@@ -56,7 +57,6 @@ contains
         destination%center=source%center
         destination%span=source%span
         destination%radius=source%radius
-        destination%floor=source%floor
         source=studio_scene_t()
     end subroutine move_studio_scene
 
@@ -427,12 +427,25 @@ contains
         available=.true.
     end function studio_scene_control_position
 
-    subroutine frame_studio_scene(scene,yaw,pitch,kind,variant,members,include_controls,control_target)
+    pure function view_basis(yaw,pitch,axes) result(basis)
+        real(dp),intent(in) :: yaw,pitch
+        real(dp),optional,intent(in) :: axes(3,3)
+        real(dp) :: basis(3,3),sy,cy,sp,cp
+
+        sy=sin(yaw); cy=cos(yaw)
+        sp=sin(pitch); cp=cos(pitch)
+        basis(1,:)=[cy,-sy,0.0_dp]
+        basis(2,:)=[-sp*sy,-sp*cy,-cp]
+        basis(3,:)=[-cp*sy,-cp*cy,sp]
+        if(present(axes))basis=matmul(basis,transpose(axes))
+    end function view_basis
+
+    subroutine frame_studio_scene(scene,projection,kind,variant,members,include_controls,control_target)
         type(studio_scene_t), intent(inout) :: scene
-        real(dp), intent(in), optional :: yaw,pitch
+        real(dp), intent(in), optional :: projection(3,3)
         integer, intent(in), optional :: kind,variant,members(:),control_target(2)
         logical, intent(in), optional :: include_controls
-        real(dp) :: lower(3),upper(3),lower_view(3),upper_view(3),basis(3,3),u,v,half(3)
+        real(dp) :: lower(3),upper(3),lower_view(3),upper_view(3),basis(3,3),half(3)
         integer :: rank,id
         logical :: selected_only,found,controls,frame_controls
 
@@ -445,12 +458,8 @@ contains
             scene%framed=.false.
             return
         end if
-        u=scene_yaw; v=scene_pitch
-        if(present(yaw))u=scene_yaw+yaw
-        if(present(pitch))v=scene_pitch+pitch
-        basis(1,:)=[cos(u),-sin(u),0.0_dp]
-        basis(2,:)=[-sin(v)*sin(u),-sin(v)*cos(u),-cos(v)]
-        basis(3,:)=[-cos(v)*sin(u),-cos(v)*cos(u),sin(v)]
+        basis=view_basis(scene_yaw,scene_pitch)
+        if(present(projection))basis=projection
         lower=huge(1.0_dp); lower_view=huge(1.0_dp)
         upper=-huge(1.0_dp); upper_view=-huge(1.0_dp)
         found=.false.
@@ -480,7 +489,6 @@ contains
         scene%center=matmul(transpose(basis),lower_view+0.5_dp*(upper_view-lower_view))
         scene%radius=max(norm2(half),sqrt(tiny(1.0_dp)))
         scene%span=max(upper_view(:2)-lower_view(:2),0.12_dp*scene%radius)
-        if(.not.selected_only)scene%floor=lower(3)-0.06_dp*scene%radius
         scene%framed=.true.
     end subroutine frame_studio_scene
 

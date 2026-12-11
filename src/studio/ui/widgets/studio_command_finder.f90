@@ -85,7 +85,7 @@ module studio_command_finder
         command_entry(physical_knots_command,'Knot lines','geometry viewport physical knot boundaries spans grid'), &
         command_entry(viewport_layer_base+1,'Face grid','display wire overlay surface volume parameter lattice'), &
         command_entry(viewport_layer_base+parameter_lines_layer-1,'Parameter lines','display guides isocurves sample selection'), &
-        command_entry(frame_normal_command,'Look normal to working XY plane','camera frame view'), &
+        command_entry(frame_normal_command,'Look normal to working grid','camera frame view'), &
         command_entry(world_grid_command,'Working grid','display viewport work plane'), &
         command_entry(color_command,'Object color…','appearance shading material rgb'), &
         command_entry(translucent_command,'Translucent','material color opaque transparent'), &

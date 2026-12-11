@@ -74,7 +74,7 @@ module studio_assistant_actions
         assistant_action('camera.back','Use back view',back_view_command,dialog_free=.true.), &
         assistant_action('camera.left','Use left view',left_view_command,dialog_free=.true.), &
         assistant_action('camera.right','Use right view',right_view_command,dialog_free=.true.), &
-        assistant_action('camera.frame_normal','Look normal to the working XY plane',frame_normal_command,dialog_free=.true.), &
+        assistant_action('camera.frame_normal','Look normal to the working grid',frame_normal_command,dialog_free=.true.), &
         assistant_action('camera.top','Use top view',top_view_command,dialog_free=.true.), &
         assistant_action('camera.bottom','Use bottom view',bottom_view_command,dialog_free=.true.), &
         assistant_action('camera.zoom-in','Zoom in',zoom_in_command,dialog_free=.true.), &

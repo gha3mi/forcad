@@ -81,6 +81,7 @@ contains
     end procedure reset_document
 
     module procedure prepare_document_view
+        use forcad,only: coordinate_frame,plane_xy
         type(QTabWidget)::tabs
 
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
@@ -107,6 +108,11 @@ contains
         s%live_scene%variant=0
         s%live_probe_axis=0; s%live_plot_axis=0
         call reset_domain_view(s)
+        s%camera_frame=coordinate_frame()
+        s%working_views=.false.
+        s%grid_plane=plane_xy
+        s%yaw=0.0_dp
+        s%pitch=0.0_dp
         s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
         call rebuild_project_tree(s)
         call s%workspace%findChild('studioRibbonTabs',tabs)

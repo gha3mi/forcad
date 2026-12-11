@@ -3,6 +3,7 @@ module studio_mcp_controls
     use qt, only: QJsonArray,QJsonObject,QJsonValue_Array,QJsonValue_Double,QJsonValue_Object
     use studio_state, only: studio_t,dp
     use studio_forcad, only: rk,replace_native_controls
+    use forcad,only: plane_axes
     use studio_commands,only: control_free_axes
     use studio_units, only: model_length
     use studio_single_patch,only: patch_projection,project_single_patch,control_snap_tolerance
@@ -338,7 +339,7 @@ contains
             if(.not.valid)return
             spacing=model_length(spacing,request%coordinates%model_unit,request%coordinates%unit)
             grid_axes=request%free_axes
-            if(all(grid_axes))grid_axes(3)=.false.
+            if(all(grid_axes))grid_axes(abs(plane_axes(3,s%grid_plane)))=.false.
             call request%coordinates%frame%grid_point(query,spacing,target,valid,grid_axes)
             if(valid)error=''
             return

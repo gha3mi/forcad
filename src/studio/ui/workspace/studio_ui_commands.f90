@@ -8,7 +8,7 @@ submodule(studio_ui) studio_ui_commands
     use forcad, only: coordinate_frame, align_frames
     use studio_frame_dialog, only: define_frame,choose_frame
     use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
-    use studio_viewport_camera, only: look_normal_to_frame
+    use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names
     use studio_document, only: activate_working_frame,set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
@@ -366,14 +366,11 @@ contains
         case(isometric_view_command,front_view_command,top_view_command,back_view_command,bottom_view_command,left_view_command,right_view_command)
             i=findloc(camera_commands,command,dim=1)
             call set_viewport_orientation(s,i)
-            s%zoom=1.0_dp
-            s%pan_x=0.0_dp; s%pan_y=0.0_dp
-            call frame_workspace_scene(s)
             call s%status%showMessage(trim(camera_names(i)),2500)
         case(frame_normal_command)
             call look_normal_to_frame(s)
             call s%surface%update()
-            call s%status%showMessage('Normal to XY · '//s%document%frames%name_at(s%document%frames%active),2500)
+            call s%status%showMessage('Normal to '//grid_plane_names(s%grid_plane)//' · '//s%document%frames%name_at(s%document%frames%active),2500)
             return
         case(fit_scene_command)
             s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
@@ -431,7 +428,7 @@ contains
                         call s%status%showMessage('Show the multipatch members before framing them',3500)
                         return
                     end if
-                    call frame_studio_scene(s%document%scene,s%yaw,s%pitch,kind=definition%kind,members=definition%members, &
+                    call frame_studio_scene(s%document%scene,camera_projection(s),kind=definition%kind,members=definition%members, &
                         include_controls=any(s%layers(3:4)))
                 end associate
                 call fit_framed_scene_in_clear_area(s)
@@ -444,7 +441,7 @@ contains
                 call s%status%showMessage('Show the selected object before framing it',3500)
                 return
             end if
-            call frame_studio_scene(s%document%scene,s%yaw,s%pitch,s%entity_kind,i,include_controls=any(s%layers(3:4)))
+            call frame_studio_scene(s%document%scene,camera_projection(s),s%entity_kind,i,include_controls=any(s%layers(3:4)))
             call fit_framed_scene_in_clear_area(s)
             call s%status%showMessage('Selection fitted',2500)
         case(zoom_in_command)

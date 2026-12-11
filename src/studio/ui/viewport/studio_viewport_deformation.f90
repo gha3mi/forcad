@@ -250,6 +250,7 @@ contains
             call sync_structure(s,.true.)
             e%restore_canvas=.not.s%canvas_only.and.s%viewport_aperture%width()<2*e%panel%width()
             if(e%restore_canvas)then
+                e%previous_camera_frame=s%camera_frame
                 e%previous_view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
                 call switch_canvas(s)
             end if
@@ -285,6 +286,7 @@ contains
             if(e%restore_canvas.and.s%canvas_only)then
                 e%restore_canvas=.false.
                 call switch_canvas(s%callback%workspace)
+                s%camera_frame=e%previous_camera_frame
                 s%yaw=e%previous_view(1)
                 s%pitch=e%previous_view(2)
                 s%zoom=e%previous_view(3)

@@ -252,6 +252,9 @@ contains
                 view%isolation=s%isolation
                 if(allocated(view%isolated_meshes))deallocate(view%isolated_meshes)
                 if(allocated(s%isolation_mesh_names))view%isolated_meshes=s%isolation_mesh_names
+                view%camera_frame=s%camera_frame
+                view%grid_plane=s%grid_plane
+                view%working_views=s%working_views
                 view%camera=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
                 view%domain=[s%domain_yaw,s%domain_pitch,s%domain_zoom,s%domain_pan_x,s%domain_pan_y]
                 view%probe=[s%u,s%v,s%w]
@@ -333,6 +336,9 @@ contains
         call prepare_document_view(s)
         s%isolation=view%isolation
         if(allocated(view%isolated_meshes))s%isolation_mesh_names=view%isolated_meshes
+        s%camera_frame=view%camera_frame
+        s%grid_plane=view%grid_plane
+        s%working_views=view%working_views
         s%yaw=view%camera(1)
         s%pitch=view%camera(2)
         s%zoom=view%camera(3)

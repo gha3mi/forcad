@@ -6,6 +6,7 @@ module studio_viewport_scene
     use, intrinsic :: iso_fortran_env,only: int64
     use studio_single_patch,only: single_patch_undo_stamp
     use studio_multipatch_collection,only: multipatch_undo_stamp
+    use forcad, only: plane_axes
     use studio_commands, only: grid_snap,closest_snap,control_free_axes
     use studio_single_patch, only: project_single_patch,patch_projection,control_snap_tolerance
     use studio_viewport_camera, only: gizmo_screen_axes,projected_drag_offset
@@ -978,6 +979,7 @@ contains
             drag%origin=origin
             drag%constraint=s%control_constraint
             drag%free_axes=control_free_axes(:,drag%constraint)
+            drag%grid_plane=s%grid_plane
             drag%grid_spacing=s%grid_spacing
             drag%snap_target=s%snap_target
             drag%scale=camera%scale
@@ -1090,7 +1092,7 @@ contains
                         select case(drag%snap_target)
                         case(grid_snap)
                             axes=drag%free_axes
-                            if(drag%constraint==0)axes(3)=.false.
+                            if(drag%constraint==0)axes(abs(plane_axes(3,drag%grid_plane)))=.false.
                             call drag%frame%grid_point(s%control_preview,drag%grid_spacing,candidate,ok,axes)
                             if(ok)then
                                 s%control_snapped=accept_snap(s,candidate)
@@ -1216,7 +1218,7 @@ contains
         position=s%control_preview
         target=project_vertex(camera,position)
         if (.not.workspace_view_hit(s,target(1),target(2)))return
-        view_normal=[-camera%pitch_cos*camera%yaw_sin,-camera%pitch_cos*camera%yaw_cos,camera%pitch_sin]
+        view_normal=camera%basis(3,:)
         call project_scene(s,camera,objects,clip=cursor_clip(target(1),target(2)),highlights=.false.,snap_targets=.true.)
         nearest=snap_pick_radius**2
         nearest_depth=-huge(1.0_dp)

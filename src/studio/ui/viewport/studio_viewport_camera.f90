@@ -9,7 +9,7 @@ module studio_viewport_camera
     use studio_commands, only: quality_fast
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_workspace_selection, only: selection_mesh_records
-    use studio_scene, only: scene_yaw, scene_pitch, frame_studio_scene, studio_scene_control_position
+    use studio_scene, only: scene_yaw, scene_pitch,view_basis, frame_studio_scene, studio_scene_control_position
     implicit none(type, external)
     private
 
@@ -19,6 +19,8 @@ module studio_viewport_camera
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
     public :: fit_viewport_bounds
+    public :: camera_projection,world_camera_angles,viewport_orientation,grid_plane_names,camera_keys
+    public :: set_grid_plane,set_camera_reference
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation,look_normal_to_frame
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
@@ -36,14 +38,15 @@ module studio_viewport_camera
         icon_camera_right,icon_camera_top,icon_camera_bottom]
     character(14), parameter :: camera_names(7)=[character(14):: &
         'Isometric view','Front view','Back view','Left view','Right view','Top view','Bottom view']
+    character(2),parameter :: grid_plane_names(3)=['XY','XZ','YZ']
+    character(9),parameter :: camera_keys(7)=[character(9)::'isometric','front','back','left','right','top','bottom']
     integer, parameter :: zoom_quality_idle_ms=200, interactive_raster_area=300000
 
     public :: gizmo_screen_axes,axis_drag_amount,screen_drag_offset,projected_drag_offset
     real(dp),parameter,public :: min_axis_projection=0.18_dp
 
     type :: viewport_camera
-        real(dp) :: center(3), screen(2), radius, scale, floor
-        real(dp) :: yaw_sin, yaw_cos, pitch_sin, pitch_cos
+        real(dp) :: center(3), screen(2), radius, scale, basis(3,3)
     end type viewport_camera
 
 contains
@@ -90,15 +93,20 @@ contains
         end function covers
     end function workspace_view_hit
 
-    logical function prepare_camera(s,camera) result(ready)
+    logical function prepare_camera(s,camera,empty) result(ready)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(out) :: camera
-        real(dp) :: yaw,pitch,draw_height,draw_width,canvas_center,span(2),lower(3),upper(3)
+        logical,optional,intent(out) :: empty
+        real(dp) :: draw_height,draw_width,canvas_center,span(2),lower(3),upper(3)
         integer :: id
 
         ready=.false.
+        if(present(empty))empty=.false.
         if(s%mesh_only.and.s%document%scene%framed.and..not.allocated(s%construction))then
-            if(.not.any([(mesh_drawable(s,id),id=1,studio_mesh_count(s))]))return
+            if(.not.any([(mesh_drawable(s,id),id=1,studio_mesh_count(s))]))then
+                if(.not.present(empty))return
+                empty=.true.
+            end if
         end if
         ! Panels only affect hit testing and HUD placement. Keep world-to-screen
         ! coordinates independent of their sizes and visibility.
@@ -107,25 +115,26 @@ contains
         draw_height=real(s%surface%height(),dp)-scene_top-scene_bottom
         if (draw_width<=0.0_dp.or.draw_height<=0.0_dp) return
         camera%screen=[canvas_center+s%pan_x,scene_top+0.5_dp*draw_height+s%pan_y]
-        yaw=live_yaw_offset+s%yaw
-        pitch=live_pitch_offset+s%pitch
-        camera%yaw_cos=cos(yaw); camera%yaw_sin=sin(yaw)
-        camera%pitch_cos=cos(pitch); camera%pitch_sin=sin(pitch)
+        camera%basis=camera_projection(s)
         if(s%document%scene%framed)then
             camera%center=s%document%scene%center
             camera%radius=s%document%scene%radius
-            camera%floor=s%document%scene%floor
             span=s%document%scene%span
         else
             if(.not.visible_mesh_bounds(s,lower,upper))then
-                if(.not.allocated(s%construction))return
-                lower=s%construction%lower
-                upper=s%construction%upper
+                if(allocated(s%construction))then
+                    lower=s%construction%lower
+                    upper=s%construction%upper
+                else
+                    if(.not.present(empty))return
+                    empty=.true.
+                    lower=-5.0_dp
+                    upper=5.0_dp
+                end if
             end if
             camera%center=lower+0.5_dp*(upper-lower)
             camera%radius=max(sqrt(tiny(1.0_dp)),norm2(0.5_dp*(upper-lower)))
-            camera%floor=lower(3)-0.06_dp*camera%radius
-            span=mesh_view_span(camera,0.5_dp*(upper-lower))
+            span=mesh_view_span(view_basis(scene_yaw,scene_pitch),0.5_dp*(upper-lower))
         end if
         camera%scale=0.88_dp*s%zoom*min(draw_width/span(1),draw_height/span(2))
         ready=camera%scale>0.0_dp.and.ieee_is_finite(camera%scale).and.all(ieee_is_finite(camera%screen))
@@ -162,18 +171,11 @@ contains
         end do
     end function visible_mesh_bounds
 
-    pure function mesh_view_span(camera,half) result(span)
-        type(viewport_camera), intent(in) :: camera
-        real(dp), intent(in) :: half(3)
-        real(dp) :: span(2),corner(3),rotated(3)
-        integer :: i,axis
+    pure function mesh_view_span(basis,half) result(span)
+        real(dp), intent(in) :: basis(3,3),half(3)
+        real(dp) :: span(2)
 
-        span=0.0_dp
-        do i=0,7
-            corner=half*[(merge(1.0_dp,-1.0_dp,btest(i,axis-1)),axis=1,3)]
-            rotated=rotate_for_view(camera,corner)
-            span=max(span,2.0_dp*abs(rotated(:2)))
-        end do
+        span=2.0_dp*matmul(abs(basis(:2,:)),half)
         span=max(span,max(sqrt(tiny(1.0_dp)),0.12_dp*norm2(half)))
     end function mesh_view_span
 
@@ -395,7 +397,7 @@ contains
         end if
         available=bounds(3:)-bounds(:2)
         if(any(available<=0.0_dp))return
-        span=mesh_view_span(camera,0.5_dp*(upper-lower))
+        span=mesh_view_span(camera%basis,0.5_dp*(upper-lower))
         center=project_vertex(camera,lower+0.5_dp*(upper-lower))
         factor=0.88_dp*minval(available/span)/camera%scale
         pan=[s%pan_x,s%pan_y]+0.5_dp*(bounds(:2)+bounds(3:))-camera%screen-factor*(center(:2)-camera%screen)
@@ -453,7 +455,7 @@ contains
         span=s%document%scene%span
         if(.not.s%document%scene%framed)then
             if(.not.visible_mesh_bounds(s,lower,upper))return
-            span=mesh_view_span(camera,0.5_dp*(upper-lower))
+            span=mesh_view_span(camera%basis,0.5_dp*(upper-lower))
         end if
         s%zoom=0.88_dp*minval(available/span)/camera%scale
         s%pan_x=center(1)-camera%screen(1)
@@ -467,29 +469,65 @@ contains
         if(wrapped>pi)wrapped=wrapped-2.0_dp*pi
     end function wrap_view_angle
 
+    function camera_projection(s) result(basis)
+        type(studio_t),intent(in) :: s
+        real(dp) :: basis(3,3)
+        basis=view_basis(live_yaw_offset+s%yaw,live_pitch_offset+s%pitch,s%camera_frame%axes)
+    end function
+
+    subroutine world_camera_angles(s,yaw,pitch)
+        use studio_state, only: viewport_world_axes
+        type(studio_t),intent(in) :: s
+        real(dp),intent(out) :: yaw,pitch
+        real(dp) :: basis(3,3),horizontal
+        yaw=s%yaw+live_yaw_offset
+        pitch=s%pitch+live_pitch_offset
+        if(all(s%camera_frame%axes==viewport_world_axes))return
+        basis=camera_projection(s)
+        horizontal=norm2(basis(3,:2))
+        if(horizontal>orientation_tolerance)then
+            yaw=atan2(-basis(3,1),-basis(3,2))
+        else
+            yaw=atan2(-basis(1,2),basis(1,1))
+        end if
+        pitch=atan2(basis(3,3),horizontal)
+    end subroutine
+
+    subroutine set_grid_plane(s,plane)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: plane
+        if(plane<1.or.plane>size(grid_plane_names).or.plane==s%grid_plane)return
+        s%grid_plane=plane
+        if(.not.s%widgets%ribbon%grid_plane%isNull())call s%widgets%ribbon%grid_plane%setCurrentIndex(plane-1)
+        call s%surface%update()
+    end subroutine
+
+    subroutine set_camera_reference(s,working)
+        type(studio_t),intent(inout) :: s
+        logical,intent(in) :: working
+        if(s%working_views.eqv.working)return
+        s%working_views=working
+        if(.not.s%widgets%ribbon%camera_reference%isNull())call s%widgets%ribbon%camera_reference%setCurrentIndex(merge(1,0,working))
+        call sync_viewport_orientation(s)
+    end subroutine
+
     subroutine look_normal_to_frame(s)
-        use forcad, only: coordinate_frame
         type(studio_t),intent(inout) :: s
         type(coordinate_frame) :: frame
-        real(dp) :: normal(3),horizontal
-
         frame=s%document%frames%current()
-        normal=frame%axes(:,3)
-        horizontal=norm2(normal(:2))
-        if(horizontal>epsilon(horizontal))then
-            s%yaw=atan2(-normal(1),-normal(2))-live_yaw_offset
-        else
-            s%yaw=atan2(-frame%axes(2,1),frame%axes(1,1))-live_yaw_offset
-        end if
-        s%pitch=atan2(normal(3),horizontal)-live_pitch_offset
+        s%camera_frame=frame%on_plane(s%grid_plane)
+        s%yaw=camera_yaw(6)-live_yaw_offset
+        s%pitch=camera_pitch(6)-live_pitch_offset
         call sync_viewport_orientation(s)
-    end subroutine look_normal_to_frame
+    end subroutine
 
     subroutine set_viewport_orientation(s,orientation)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: orientation
 
         if(orientation<1.or.orientation>size(camera_yaw))return
+        s%camera_frame=coordinate_frame()
+        if(s%working_views)s%camera_frame=s%document%frames%current()
         s%yaw=camera_yaw(orientation)-live_yaw_offset
         s%pitch=camera_pitch(orientation)-live_pitch_offset
         call sync_viewport_orientation(s)
@@ -502,8 +540,9 @@ contains
         integer :: orientation,i,glyph
 
         if(s%widgets%viewport_orientation%isNull().or.s%widgets%free_orbit_action%isNull())return
-        orientation=viewport_orientation(s%yaw,s%pitch)
-        if(orientation==s%widgets%displayed_viewport_orientation)return
+        orientation=viewport_orientation(s)
+        if(orientation==s%widgets%displayed_viewport_orientation.and.(s%working_views.eqv.s%widgets%displayed_working_views))return
+        s%widgets%displayed_working_views=s%working_views
         s%widgets%displayed_viewport_orientation=orientation
         do i=1,size(s%widgets%camera_view_actions)
             call s%widgets%camera_view_actions(i)%setChecked(i==orientation)
@@ -512,7 +551,7 @@ contains
         hint='View orientation · Free orbit'
         glyph=free_orbit_icon
         if(orientation>0)then
-            hint='View orientation · '//trim(camera_names(orientation))
+            hint=trim(merge('Working','World  ',s%working_views))//' · '//trim(camera_names(orientation))
             glyph=camera_icons(orientation)
         end if
         icon=line_icon(glyph)
@@ -522,14 +561,18 @@ contains
         call set_status_hint(s%widgets%viewport_orientation,hint)
     end subroutine sync_viewport_orientation
 
-    pure integer function viewport_orientation(yaw,pitch) result(orientation)
-        real(dp),intent(in) :: yaw,pitch
+    integer function viewport_orientation(s) result(orientation)
+        type(studio_t),intent(in) :: s
+        type(coordinate_frame) :: reference
+        real(dp) :: basis(3,3)
         integer :: i
 
+        reference=coordinate_frame()
+        if(s%working_views)reference=s%document%frames%current()
+        basis=camera_projection(s)
         orientation=0
         do i=1,size(camera_yaw)
-            if(abs(wrap_view_angle(live_yaw_offset+yaw-camera_yaw(i)))>orientation_tolerance)cycle
-            if(abs(wrap_view_angle(live_pitch_offset+pitch-camera_pitch(i)))>orientation_tolerance)cycle
+            if(maxval(abs(basis-view_basis(camera_yaw(i),camera_pitch(i),reference%axes)))>orientation_tolerance)cycle
             orientation=i
             return
         end do
@@ -709,7 +752,7 @@ contains
             return
         end if
         target=[s%live_scene%dimension,s%live_scene%variant]
-        call frame_studio_scene(s%document%scene,s%yaw,s%pitch,include_controls=any(s%layers(3:4)).and.s%selected_multipatch==0, &
+        call frame_studio_scene(s%document%scene,camera_projection(s),include_controls=any(s%layers(3:4)).and.s%selected_multipatch==0, &
                                 control_target=target)
     end subroutine frame_workspace_scene
 
@@ -770,11 +813,8 @@ contains
     pure function rotate_for_view(camera,xyz) result(rotated)
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: xyz(3)
-        real(dp) :: rotated(3),ahead
-        ahead=camera%yaw_sin*xyz(1)+camera%yaw_cos*xyz(2)
-        rotated(1)=camera%yaw_cos*xyz(1)-camera%yaw_sin*xyz(2)
-        rotated(2)=-camera%pitch_sin*ahead-camera%pitch_cos*xyz(3)
-        rotated(3)=-camera%pitch_cos*ahead+camera%pitch_sin*xyz(3)
+        real(dp) :: rotated(3)
+        rotated=matmul(camera%basis,xyz)
     end function rotate_for_view
 
     pure function project_vertex(camera,xyz) result(projected)
@@ -801,8 +841,7 @@ contains
 
         half=0.5_dp*upper-0.5_dp*lower
         center=project_vertex(camera,lower+half)
-        reach=camera%scale*[abs(camera%yaw_cos)*half(1)+abs(camera%yaw_sin)*half(2), &
-            abs(camera%pitch_sin)*(abs(camera%yaw_sin)*half(1)+abs(camera%yaw_cos)*half(2))+abs(camera%pitch_cos)*half(3)]
+        reach=camera%scale*matmul(abs(camera%basis(:2,:)),half)
         bounds=[center(:2)-reach,center(:2)+reach]
     end function project_viewport_box
 

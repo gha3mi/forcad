@@ -17,9 +17,23 @@ Show the control points and select the points to move. Open the arrow beside **S
 
 For example, select a shared control on a tilted flange, choose **Z**, and drag along the blue axis until the status bar reports **5 mm**. The frame and starting point stay fixed for the gesture. Releasing the mouse moves the selected controls together in one Undo step. Amber points preview dependent controls at smooth joins.
 
-The **Snap** menu also offers **Working grid**, **Snap to vertices** and **Snap to closest point**. Set **Grid spacing** in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free grid drag rounds local X and Y at the proposed height. An XY drag keeps the original height. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold **Shift** to use the chosen snap target temporarily.
+The **Snap** menu also offers **Working grid**, **Snap to vertices** and **Snap to closest point**. Set **Grid spacing** in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free drag snaps along both axes of the selected grid and keeps the proposed perpendicular coordinate. An **XY plane** constraint keeps the starting local Z, regardless of the visible grid. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold **Shift** to use the chosen snap target temporarily.
 
-**Inspect a section.** Enable **Working grid** and use **View → Normal to XY** to look straight at the active working plane. On a visible volume mesh, choose **Cut X**, **Cut Y** or **Cut Z** to cut perpendicular to that frame axis. Drag the slider for a percentage of the visible mesh extent, or enter a signed **Offset** in display units and press Enter. The offset is measured from the frame origin. U/V/W cell layers still follow the patch directions.
+### Orient the grid and camera
+
+In **View → Guides**, turn on the grid and choose **XY**, **XZ** or **YZ**. The grid also works in an empty project. Each plane passes through the active frame origin. **Normal to grid** aligns the camera with the chosen plane.
+
+| Grid | Right on screen | Up on screen | Looking from |
+| --- | --- | --- | --- |
+| XY | +X | +Y | +Z |
+| XZ | +X | +Z | −Y |
+| YZ | +Y | +Z | +X |
+
+The **World / Working** selector in **View → Camera** sets the reference for the next standard view. For example, **Working → Top** looks down the active frame’s Z axis with its X axis pointing right. Changing the frame or grid leaves the camera in place until a view is chosen. Switching views retains the current zoom and pan. Each open tab remembers its view.
+
+The Assistant uses the same controls. For example, set the grid with `set_workspace` and `{"grid_plane":"XZ"}`, then use `set_camera` with `{"preset":"normal_to_grid"}`. For a standard view relative to the active frame, use `{"reference":"working","preset":"front"}`. Numeric yaw and pitch use World axes.
+
+**Inspect a section.** On a visible volume mesh, choose **Cut X**, **Cut Y** or **Cut Z** to cut perpendicular to that frame axis. Drag the slider for a percentage of the visible mesh extent, or enter a signed **Offset** in display units and press Enter. The offset is measured from the frame origin. U/V/W cell layers still follow the patch directions.
 
 **One operation.** For a rectangle or another planar primitive, choose **Use selection** in its placement field to orient that operation directly from the selected geometry.
 
@@ -48,5 +62,7 @@ program inclined_rectangle
     call face%set_tetragon([4._rk,2._rk], [2,2], frame=flange)
 end program
 ```
+
+To use the same XZ orientation in Fortran, import `plane_xz` from `forcad` and assign `section = flange%on_plane(plane_xz)` to another `coordinate_frame`.
 
 The block and radial multipatch builders accept the same `frame=` argument. Define all block bounds or radial stations in that one local system. For deformation, `lattice%fit(points,error,frame=flange)` takes world-space 3D controls and fits the lattice along the frame axes.
