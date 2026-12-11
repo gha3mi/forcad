@@ -4,7 +4,7 @@ module studio_assistant_actions
         fit_scene_command, fit_selection_command, reset_controls_command, reset_presentation_command, refine_command, translate_geometry_command, &
         affine_geometry_command, primitive_command, project_isolate_command, project_show_all_command, &
         split_patch_command, extract_patch_command, reverse_patch_command, snap_off_command, &
-        snap_vertex_command, snap_closest_command, generate_mesh_command, mesh_edges_command, &
+        snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, generate_mesh_command, mesh_edges_command, &
         mesh_pick_command, mesh_only_command, physical_knots_command, mesh_shaded_command, &
         edit_controls_command, undo_patch_command, redo_patch_command, insert_knot_command, &
         remove_knot_command, elevate_degree_command, reduce_degree_command, edit_knot_values_command, &
@@ -123,6 +123,12 @@ module studio_assistant_actions
         assistant_action('view.snap-off','Turn snapping off',snap_off_command,dialog_free=.true.), &
         assistant_action('view.snap-vertex','Snap to vertices',snap_vertex_command,dialog_free=.true.), &
         assistant_action('view.snap-closest','Snap to the closest geometry point',snap_closest_command,dialog_free=.true.), &
+        assistant_action('view.snap-grid','Snap ordinary controls to the working grid',snap_grid_command,dialog_free=.true.), &
+        assistant_action('view.control-free','Drag controls freely',control_drag_base,dialog_free=.true.), &
+        assistant_action('view.control-x','Drag controls along working X',control_drag_base+1,dialog_free=.true.), &
+        assistant_action('view.control-y','Drag controls along working Y',control_drag_base+2,dialog_free=.true.), &
+        assistant_action('view.control-z','Drag controls along working Z',control_drag_base+3,dialog_free=.true.), &
+        assistant_action('view.control-xy','Drag controls on working XY',control_drag_base+4,dialog_free=.true.), &
         assistant_action('pick.automatic','Use automatic viewport picking',pick_mode_base,dialog_free=.true.), &
         assistant_action('pick.faces','Pick faces in the viewport',pick_mode_base+1,dialog_free=.true.), &
         assistant_action('pick.edges','Pick edges in the viewport',pick_mode_base+2,dialog_free=.true.), &

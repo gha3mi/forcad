@@ -46,6 +46,7 @@ module studio_ui
     use studio_canvas_input, only: cancel_area_drag
     use studio_preferences, only: clear_preferences
     use studio_workspace_preferences, only: save_preferences
+    use studio_commands, only: snap_grid_command,grid_spacing_command,control_drag_base,control_drag_names,vertex_snap,closest_snap,grid_snap
     use studio_units, only: unitless, unit_mm, unit_symbol, length_caption, model_length, display_length
     use studio_project_file, only: reset_studio_project,reset_project_document,open_project_document,save_project_document
     use studio_document, only: studio_document_t, document_has_changes,document_display_name,mark_document_saved,document_has_patch, &
@@ -161,7 +162,7 @@ module studio_ui
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
     public :: open_studio_sample, load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
     public :: activate_project_tab, close_project_tab, start_project_tab
-    public :: prepare_workspace_deformation,active_length_unit
+    public :: prepare_workspace_deformation,active_length_unit,set_workspace_grid_spacing
     public :: select_patch,select_project_mesh,select_multipatch_group,refresh_rotated_scene, &
         on_assistant_model_created,on_assistant_geometry_changed,available_assistant_tools
 
@@ -1227,6 +1228,11 @@ module studio_ui
             integer, intent(in) :: kind
         end subroutine show_created_patch
 
+        module subroutine set_workspace_grid_spacing(s,spacing)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            real(dp),intent(in) :: spacing
+        end subroutine
         module subroutine change_snap_mode(s,command)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s

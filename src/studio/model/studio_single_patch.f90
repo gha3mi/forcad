@@ -24,7 +24,7 @@ module studio_single_patch
     public :: single_patch_revision, single_patch_mesh_revision, next_patch_revision, copy_single_patch_geometry
     public :: studio_native_patch, publish_native_patches, native_patch_kind, commit_patch_transform
     public :: commit_scene_transforms, scene_transform_step, commit_native_patch_edits
-    public :: read_patch_inspection, project_single_patch
+    public :: read_patch_inspection, project_single_patch, control_snap_tolerance
     public :: read_single_patch_bounds, stage_native_patch_refinement
 
     integer, parameter, public :: scene_rotate=1, scene_translate=2
@@ -69,7 +69,7 @@ module studio_single_patch
     type :: single_patch_scene
         logical :: valid=.false.
         integer :: dimension=0, variant=0, degree(3)=0, sample_counts(3)=1, control_counts(3)=1
-        real(c_double) :: bounds(2,3)=0.0_c_double
+        real(c_double) :: bounds(2,3)=0.0_c_double, world_bounds(3,2)=0.0_c_double
         ! Coordinate rows, with the first parameter direction varying fastest.
         real(c_double), allocatable :: points(:,:), controls(:,:)
         type(single_patch_axis) :: axes(3)=single_patch_axis()
@@ -516,13 +516,15 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine commit_patch_transform
 
-        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error)
+        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error,vertex,normalized)
             implicit none(type, external)
             integer, intent(in) :: kind,id,face
             real(c_double), intent(in) :: query(3)
             type(studio_patch_catalog), intent(inout) :: catalog
             type(patch_projection), intent(out) :: projection
             character(:), allocatable, intent(out) :: error
+            integer, optional, intent(in) :: vertex
+            real(c_double), optional, intent(in) :: normalized(3)
         end subroutine project_single_patch
 
         module subroutine read_patch_inspection(kind,id,catalog,data,knot_offset,knot_limit,control_offset,control_limit)
@@ -682,6 +684,14 @@ module studio_single_patch
     end interface
 
 contains
+
+    pure real(c_double) function control_snap_tolerance(origin,target) result(tolerance)
+        real(c_double),intent(in) :: origin(3),target(3)
+        real(c_double) :: magnitude,half_span
+        magnitude=max(maxval(abs(origin)),maxval(abs(target)))
+        half_span=maxval(abs(0.5_c_double*target-0.5_c_double*origin))
+        tolerance=max(4*spacing(magnitude),64*epsilon(magnitude)*half_span)
+    end function control_snap_tolerance
 
     integer function active_patch_id(kind,catalog) result(patch_id)
         integer, intent(in) :: kind

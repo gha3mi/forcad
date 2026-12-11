@@ -14,7 +14,7 @@ module studio_mcp_view
     use studio_multipatch_collection, only: count_multipatches
     use studio_ui, only: select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
         set_patch_visibility, set_mesh_visibility, set_parameter_probe, set_workspace_mesh_view, set_workspace_mesh_section, &
-        has_visible_meshes, invoke_command
+        has_visible_meshes, invoke_command,set_workspace_grid_spacing
     use studio_commands, only: toggle_assistant_command, canvas_command, toggle_panel_command_base, toggle_inspector_command, &
         knots_u_command, viewport_layer_base, viewport_layer_count, viewport_style_names, viewport_style_commands, &
         physical_knots_command, world_grid_command, basis_functions_command, basis_derivative_command, &
@@ -22,8 +22,8 @@ module studio_mcp_view
         patch_ribbon_tab, multipatch_ribbon_tab, mesh_ribbon_tab, view_ribbon_tab, interactive_quality_command, &
         mesh_pick_command, mesh_shaded_command, mesh_only_command, select_tool_command, orbit_tool_command, &
         box_selection_command, lasso_selection_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
-        snap_off_command, snap_vertex_command, snap_closest_command, show_knots_command, domain_probe_command, domain_select_command
-    use studio_mcp_arguments, only: only_fields, bounded_integer, integer_array_arg, optional_boolean, number_arg, axis_number
+        snap_off_command, snap_vertex_command, snap_closest_command,snap_grid_command,control_drag_base, show_knots_command, domain_probe_command, domain_select_command
+    use studio_mcp_arguments, only: only_fields, bounded_integer, integer_array_arg, optional_boolean, number_arg, axis_number,constraint_keys,unit_name
     use studio_mcp_inspection, only: describe_selection, describe_probe, patch_identity, assembly_identity, mesh_identity, &
         active_rank, patch_kind
     use studio_viewport_camera, only: viewport_camera, workspace_view_bounds, prepare_camera, frame_workspace_scene, &
@@ -53,13 +53,13 @@ module studio_mcp_view
     character(6), parameter :: viewport_tools(*)=[character(6)::'select','orbit']
     character(5), parameter :: selection_tools(area_click:area_lasso)=[character(5)::'click','box','lasso']
     character(10), parameter :: pick_modes(0:5)=[character(10)::'automatic','face','edge','vertex','control','multipatch']
-    character(7), parameter :: snap_modes(*)=[character(7)::'off','vertex','closest']
+    character(7), parameter :: snap_modes(*)=[character(7)::'off','vertex','closest','grid']
     character(11), parameter :: domain_tools(*)=[character(11)::'probe','select_knot','insert_knot','remove_knot']
     integer, parameter :: viewport_commands(*)=[select_tool_command,orbit_tool_command]
     integer, parameter :: selection_commands(*)=[select_tool_command,box_selection_command,lasso_selection_command]
     integer, parameter :: pick_commands(*)=[pick_mode_base,pick_mode_base+1,pick_mode_base+2,pick_mode_base+3, &
         pick_controls_command,pick_multipatch_command]
-    integer, parameter :: snap_commands(*)=[snap_off_command,snap_vertex_command,snap_closest_command]
+    integer, parameter :: snap_commands(*)=[snap_off_command,snap_vertex_command,snap_closest_command,snap_grid_command]
     integer, parameter :: display_mesh_shading=9,display_mesh_only=10,display_mesh_picking=11,display_edges=12
     character(16), parameter :: domain_names(*)=[character(16)::'grid','knots','elements','basis_support','selected_element']
     character(10), parameter :: basis_names(*)=[character(10)::'derivative','legend','probe']
@@ -457,14 +457,15 @@ contains
             basis(size(basis_names)), inspector(size(inspector_names))
         type(QTabWidget) :: tabs
         logical :: canvas, show_panels, mesh_only
-        integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool
+        integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool,constraint
+        real(dp) :: grid_step
         character(:),allocatable :: option
 
         error='Open a ForCAD Studio project before changing its workspace.'
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
-            'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|domain_tool|').or.args%isEmpty())return
+            'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|grid_step|constraint|domain_tool|').or.args%isEmpty())return
 
         style=workspace_choice(args,'display_style',display_styles)
         quality=workspace_choice(args,'viewport_quality',quality_keys)
@@ -472,9 +473,16 @@ contains
         selection=workspace_choice(args,'selection_tool',selection_tools)
         pick=workspace_choice(args,'pick_mode',pick_modes)
         snap=workspace_choice(args,'snap',snap_modes)
+        grid_step=s%grid_spacing
+        if(args%contains('grid_step'))then
+            error='arguments.grid_step: enter a positive grid spacing in model units.'
+            if(.not.number_arg(args,'grid_step',grid_step))return
+            if(grid_step<=0.0_dp)return
+        end if
+        constraint=workspace_choice(args,'constraint',constraint_keys)
         parameter_tool=workspace_choice(args,'domain_tool',domain_tools)
         error='Choose display, viewport, selection, pick, snap and domain options from the values in the tool description.'
-        if(min(style,quality,viewport,selection,pick,snap,parameter_tool)<0)return
+        if(min(style,quality,viewport,selection,pick,snap,parameter_tool,constraint)<0)return
         error='Use Select mode for box or lasso selection.'
         if(viewport==2.and.selection>1)return
 
@@ -577,6 +585,8 @@ contains
         if(selection>0.and.viewport/=2)then
             if(selection-1/=s%area_selection_tool.or.s%surface_tool/=1)call invoke_command(s,selection_commands(selection))
         end if
+        if(grid_step/=s%grid_spacing)call set_workspace_grid_spacing(s,grid_step)
+        if(constraint>0.and.constraint-1/=s%control_constraint)call invoke_command(s,control_drag_base+constraint-1)
         if(snap>0.and.snap/=current_snap_mode(s))call invoke_command(s,snap_commands(snap))
         if(needs_toggle(display(8),s%interactive_quality))call invoke_command(s,interactive_quality_command)
         if(needs_toggle(display(display_mesh_shading),s%mesh_shaded))call invoke_command(s,mesh_shaded_command)
@@ -640,8 +650,7 @@ contains
     integer function current_snap_mode(s) result(mode)
         type(studio_t), intent(in) :: s
 
-        mode=1
-        if(s%snap_enabled)mode=merge(3,2,s%snap_closest)
+        mode=merge(s%snap_target,1,s%snap_enabled)
     end function current_snap_mode
 
     integer function current_domain_tool(s) result(tool)
@@ -710,6 +719,10 @@ contains
         call workspace%insert('selection_tool',trim(selection_tools(s%area_selection_tool)))
         call workspace%insert('pick_mode',trim(pick_modes(s%feature_pick_mode)))
         call workspace%insert('snap',trim(snap_modes(current_snap_mode(s))))
+        call workspace%insert('grid_step',s%grid_spacing)
+        call workspace%insert('grid_unit',unit_name(s%document%model_unit))
+        call workspace%insert('grid_frame',s%document%frames%name_at(s%document%frames%active))
+        call workspace%insert('constraint',trim(constraint_keys(s%control_constraint+1)))
         call workspace%insert('domain_tool',trim(domain_tools(current_domain_tool(s))))
         call workspace%insert('knot_groups',s%domain_edit_knots.and.s%domain_knot_details.and.s%panels(5)%isVisible())
         call workspace%insert('scene_search',s%widgets%project_browser%search%text())

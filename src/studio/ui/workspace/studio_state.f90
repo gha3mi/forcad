@@ -1,4 +1,6 @@
 module studio_state
+    use forcad, only: coordinate_frame
+    use studio_commands, only: vertex_snap
     use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
     use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
@@ -16,7 +18,7 @@ module studio_state
     use studio_interface_preview, only: interface_review
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
-    use studio_selection, only: selection_set_t, selection_target_t, selection_patch
+    use studio_selection, only: selection_set_t, selection_target_t, selection_patch, selection_control
     use studio_status_bar, only: studio_status_t
     use studio_inspector, only: studio_inspector_t
     use studio_workspace_widgets, only: workspace_widgets_t
@@ -32,6 +34,7 @@ module studio_state
     public :: studio_mesh_source_group, studio_mesh_valid, studio_mesh_cell_label, clear_mesh_selection
     public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
     public :: initialize_state, repaint_all, clear_control_dependency_preview
+    public :: selected_patch_controls
     public :: area_click, area_box, area_lasso
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
@@ -62,6 +65,16 @@ module studio_state
         real(dp) :: position(3)=0.0_dp
         character(:), allocatable :: error
     end type control_dependency_source_t
+
+    type :: control_drag_t
+        character(:),allocatable :: frame_name
+        type(coordinate_frame) :: frame
+        real(dp) :: origin(3)=0.0_dp,axes(2,3)=0.0_dp,scale=1.0_dp,grid_spacing=1.0_dp,last_pointer(2)=0.0_dp
+        integer :: constraint=0,snap_target=vertex_snap,point=0,kind=0,patch=0,assembly=0
+        integer(int64) :: stamps(3)=0_int64
+        logical :: free_axes(3)=.true.,projection_visible=.true.,snap_rejected=.false.
+        integer,allocatable :: points(:),member_points(:)
+    end type
 
     type :: viewport_transform_t
         integer :: axis=0,mode=0,kind=0,group=0,viewport_size(2)=0
@@ -170,13 +183,15 @@ module studio_state
         type(viewport_display_cache) :: display_cache
         integer :: area_selection_tool=area_click
         logical :: snap_enabled=.false., control_snapped=.false.
-        logical :: snap_closest=.false.
+        integer :: snap_target=vertex_snap,control_constraint=0
+        real(dp) :: grid_spacing=1.0_dp
+        type(control_drag_t) :: control_drag
         logical :: canvas_only=.false., before_canvas_focus=.true., before_canvas_project=.true., before_canvas_ai=.true.
         real(dp) :: last_x = 0.0_dp, last_y = 0.0_dp
         logical :: dragging = .false., updating = .false., focused_surface = .false.
         integer :: selected_control = 0
         logical :: control_dragging = .false.
-        real(dp) :: control_preview(3) = 0.0_dp, control_drag_basis(3,2) = 0.0_dp
+        real(dp) :: control_preview(3) = 0.0_dp
         type(control_dependency_source_t) :: control_dependency_source
         type(multipatch_control_preview_t) :: control_dependency_preview
         logical :: saved_panels(8) = .true.
@@ -216,6 +231,20 @@ module studio_state
         logical :: live_plot_derivative=.false.
     end type studio_t
 contains
+
+    function selected_patch_controls(s,kind,id,point) result(points)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: kind,id,point
+        integer,allocatable :: points(:)
+
+        if(s%selection%contains(selection_target_t(selection_control,id,kind,item=point)))then
+            associate(items=>s%selection%items)
+                points=pack(items%item,items%category==selection_control.and.items%id==id.and.items%rank==kind)
+            end associate
+        else
+            points=[point]
+        end if
+    end function selected_patch_controls
 
     function callback_workspace(data) result(workspace)
         class(*),intent(inout),optional :: data

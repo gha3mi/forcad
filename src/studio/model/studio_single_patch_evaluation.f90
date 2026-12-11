@@ -35,6 +35,12 @@ contains
 
         error='That patch is unavailable in this project.'
         if(.not.catalog%patch_available(kind,id))return
+        error='Use a finite physical point for snapping.'
+        if(.not.all(ieee_is_finite(query)))return
+        if(present(vertex))then
+            error='Choose a patch vertex from 1 to 2**rank and omit the face.'
+            if(vertex<1.or.vertex>2**kind.or.face/=0)return
+        end if
         first=face
         last=face
         if(kind==3)then
@@ -62,12 +68,30 @@ contains
         subroutine project_entry(entry)
             type(patch_entry), intent(inout) :: entry
             real(c_double) :: position(3),parameters(3),distance
-            integer :: side
+            real(rk),allocatable :: value(:)
+            integer :: side,axis
+
+            if(present(vertex))then
+                parameters=0.0_c_double
+                do axis=1,kind
+                    parameters(axis)=real(entry%bounds(merge(2,1,btest(vertex-1,axis-1)),axis),c_double)
+                end do
+                value=evaluate_patch(entry%geometry,real(parameters,rk),[0,0,0])
+                error='ForCAD could not evaluate that patch vertex.'
+                if(size(value)<1.or.size(value)>3.or..not.all(ieee_is_finite(value)))return
+                position=0.0_c_double
+                position(:size(value))=real(value,c_double)
+                distance=norm2(query-position)
+                if(.not.ieee_is_finite(distance))return
+                projection=patch_projection(position,parameters,distance,0)
+                error=''
+                return
+            end if
 
             error='ForCAD could not project the point onto the requested geometry.'
             do side=first,last
                 if(.not.closest_point_on_patch(entry%geometry,side,real(entry%bounds,c_double), &
-                    query=query,point=position,native_parameters=parameters))return
+                    normalized=normalized,query=query,point=position,native_parameters=parameters))return
                 distance=norm2(query-position)
                 if(.not.ieee_is_finite(distance))return
                 if(side==first.or.distance<projection%distance)then
@@ -248,6 +272,8 @@ contains
         if(.not.present(scene))return
         scene%points=transpose(real(native_points,c_double))
         scene%controls=transpose(real(native_controls,c_double))
+        scene%world_bounds(:,1)=minval(scene%controls,dim=2)
+        scene%world_bounds(:,2)=maxval(scene%controls,dim=2)
         scene%dimension=kind
         scene%variant=patch%patch_id
         scene%degree=patch%degree

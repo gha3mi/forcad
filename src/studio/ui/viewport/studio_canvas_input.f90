@@ -1,7 +1,10 @@
 module studio_canvas_input
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, clear_control_dependency_preview
-    use studio_presentation_text, only: integer_text
+    use studio_commands, only: grid_snap,closest_snap,control_drag_names
+    use studio_units, only: display_length,unit_symbol,unitless
+    use studio_state, only: selected_patch_controls
+    use studio_presentation_text, only: integer_text,number_text
     use studio_selection, only: selection_target_t, selection_replace, selection_toggle, &
         selection_control, selection_mesh, pick_multipatch
     use studio_workspace_selection, only: pointer_selection_mode
@@ -9,7 +12,7 @@ module studio_canvas_input
         ruler_at, volume_probe_at, planar_probe_at, track_coordinates, cube_pitch, min_ruler_length, domain_ruler_gap
     use studio_viewport_camera, only: zoom_live_viewport,reset_live_viewport_zoom,orbit_live_viewport,viewport_zoom_active, &
         settle_camera_frame, camera_drag_active, frame_workspace_scene, workspace_view_hit, workspace_view_bounds, set_viewport_orientation
-    use studio_viewport_scene, only: pick_live_viewport, begin_live_control_drag, update_live_control_drag, pick_scene_patch, &
+    use studio_viewport_scene, only: control_drag_matches,pick_live_viewport, begin_live_control_drag, update_live_control_drag, pick_scene_patch, &
         pick_automatic, pick_control_points, pick_selected_control, viewport_patch_target, multipatch_control_scope, &
         pick_shared_control, viewport_control_position
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
@@ -23,6 +26,7 @@ module studio_canvas_input
         Qt_NoButton, Qt_ShiftModifier, Qt_Key_Escape, Qt_StrongFocus, Qt_ClosedHandCursor, Qt_CrossCursor
     implicit none(type, external)
     private
+    public :: select_control_at_pointer,finish_live_control_drag
 
     public :: connect_canvas_input, zoom_domain_view, reset_domain_view, cancel_area_drag
     public :: min_domain_zoom, max_domain_zoom, domain_pitch_limit
@@ -251,14 +255,36 @@ contains
     function control_drag_activity(s) result(message)
         type(studio_t), intent(in) :: s
         character(:), allocatable :: message
-        integer :: n
+        integer :: n,unit,axis
+        real(dp) :: delta(3)
 
+        if(.not.s%control_drag%projection_visible)then
+            message='Orbit the view to drag along the selected axis or plane.'
+            return
+        end if
         if(s%control_snapped)then
-            message=trim(merge('Snapped to closest point','Snapped to vertex       ',s%snap_closest))
+            select case(s%control_drag%snap_target)
+            case(grid_snap)
+                message='Snapped to working grid'
+            case(closest_snap)
+                message='Snapped to closest point'
+            case default
+                message='Snapped to vertex'
+            end select
+        else if(s%control_drag%snap_rejected)then
+            message='Snap target outside the drag constraint'
         else if(multipatch_control_scope(s))then
             message='Moving selected multipatch controls'
         else
             message='Moving control point'
+        end if
+        axis=s%control_drag%constraint
+        message=message//' · '//s%control_drag%frame_name//' · '//trim(control_drag_names(axis))
+        if(axis>=1.and.axis<=3)then
+            unit=s%document%display_unit
+            if(unit==unitless)unit=s%document%model_unit
+            delta=s%control_drag%frame%vector_to_local(s%control_preview-s%control_drag%origin)
+            message=message//' · '//number_text(display_length(delta(axis),s%document%model_unit,unit))//' '//trim(unit_symbol(unit))
         end if
         associate(source=>s%control_dependency_source,dependent=>s%control_dependency_preview)
             if(.not.source%attempted)return
@@ -347,8 +373,8 @@ contains
         type(QMouseEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
-        integer :: point,kind,variant,element,number,mesh,part,cell,face,mode
-        real(dp) :: position(3),linear(3,3),pivot(3),origin(3)
+        integer :: kind,variant,element,number,mesh,part,cell,face,mode
+        real(dp) :: position(3),linear(3,3),pivot(3)
         logical :: changed,camera_drag
         type(selection_target_t) :: item
         s=>callback_workspace(data)
@@ -437,7 +463,26 @@ contains
             call s%surface%update()
             return
         end if
-        call update_live_control_drag(s,event%x(),event%y(),iand(event%modifiers(),Qt_ShiftModifier)/=0,with_dependencies=.false.)
+        call finish_live_control_drag(s,event%x(),event%y(),iand(event%modifiers(),Qt_ShiftModifier)/=0)
+    end subroutine surface_release
+
+    subroutine finish_live_control_drag(s,x,y,temporary_snap)
+        type(studio_t),intent(inout),target :: s
+        real(dp),intent(in) :: x,y
+        logical,intent(in) :: temporary_snap
+        integer :: point
+        real(dp) :: origin(3),position(3)
+        if(.not.s%control_dragging)return
+        if(.not.control_drag_matches(s))then
+            s%control_dragging=.false.
+            s%control_snapped=.false.
+            call clear_control_dependency_preview(s)
+            call s%surface%update()
+            call s%status%showMessage('Control selection or geometry changed. Start the drag again.',4500)
+            return
+        end if
+        if(any([x,y]/=s%control_drag%last_pointer))call update_live_control_drag(s,x,y,temporary_snap,with_dependencies=.false.)
+        position=s%control_preview
         s%control_dragging=.false.
         s%control_snapped=.false.
         call clear_control_dependency_preview(s)
@@ -445,15 +490,15 @@ contains
         point=s%selected_control
         if(.not.associated(commit_control_move))return
         if(.not.viewport_control_position(s,point,origin))return
-        position=s%control_preview
+        if(any(origin/=s%control_drag%origin))return
         if(any(position/=origin))then
             call commit_control_move(s,point,position)
         else if(multipatch_control_scope(s))then
-            if(hypot(event%x()-s%last_x,event%y()-s%last_y)<orbit_drag_threshold)then
+            if(hypot(x-s%last_x,y-s%last_y)<orbit_drag_threshold)then
                 call change_shared_selection(s,[point],selection_replace)
             end if
         end if
-    end subroutine surface_release
+    end subroutine finish_live_control_drag
 
     subroutine surface_reset(event,data)
         type(QMouseEvent), intent(in) :: event
@@ -652,14 +697,15 @@ contains
         integer, intent(in) :: mode
         logical, intent(in), optional :: drag
         integer :: kind,id,point
+        integer,allocatable :: selected(:)
         logical :: start_drag,already_selected
 
+        start_drag=.false.
+        if(present(drag))start_drag=drag
         if(multipatch_control_scope(s))then
             point=pick_shared_control(s,x,y)
             hit=point>0
             if(.not.hit)return
-            start_drag=.false.
-            if(present(drag))start_drag=drag
             already_selected=.false.
             if(allocated(s%selected_shared_controls))already_selected=any(s%selected_shared_controls==point)
             if(start_drag.and.already_selected)then
@@ -674,6 +720,14 @@ contains
         call pick_selected_control(s,x,y,kind,id,point)
         hit=point>0
         if(.not.hit)return
+        if(start_drag.and.kind==s%entity_kind.and.id==s%live_scene%variant)then
+            selected=selected_patch_controls(s,kind,id,point)
+            if(size(selected)>1)then
+                s%selected_control=point
+                hit=begin_live_control_drag(s,x,y,point)
+                return
+            end if
+        end if
         if(associated(notify_selection))then
             call notify_selection(s,selection_target_t(selection_control,id,kind,item=point),mode)
         else if(kind==s%entity_kind.and.id==s%live_scene%variant)then

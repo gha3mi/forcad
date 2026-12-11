@@ -3,15 +3,120 @@ module studio_mcp_arguments
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use forcad, only: coordinate_frame,make_coordinate_frame
     use studio_coordinate_frames, only: frame_collection
+    use studio_units, only: unitless,unit_ft,unit_symbol,display_length
     use qt, only: QJsonValue_String
     use qt, only: QJsonObject, QJsonArray, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, QJsonValue_Object, qt_string
     implicit none(type, external)
     private
 
+    public :: mcp_coordinates,read_coordinates,describe_coordinates,describe_point,insert_numbers,unit_name
+    character(4),parameter,public :: constraint_keys(5)=[character(4)::"free","x","y","z","xy"]
+    type :: mcp_coordinates
+        type(coordinate_frame) :: frame
+        character(:),allocatable :: name
+        integer :: model_unit,unit
+    contains
+        procedure :: local_position
+    end type
+
     public :: frame_argument,read_geometry_identity
     public :: only_fields, bounded_integer, number_arg, vector_arg, real_array_arg, integer_array_arg, optional_boolean, axis_number
 
 contains
+
+    subroutine read_coordinates(args,frames,model_unit,coordinates,error,lattice_frame)
+        type(QJsonObject),intent(in) :: args
+        type(frame_collection),intent(in) :: frames
+        integer,intent(in) :: model_unit
+        type(mcp_coordinates),intent(out) :: coordinates
+        character(:),allocatable,intent(out) :: error
+        type(coordinate_frame),optional,intent(in) :: lattice_frame
+        character(:),allocatable :: name
+        integer :: id
+        error='arguments.working_frame: supply true or false and omit frame, or use frame on its own.'
+        if(.not.optional_boolean(args,'working_frame'))return
+        if(args%contains('frame').and.args%contains('working_frame'))return
+        coordinates%name='World'
+        if(args%contains('frame'))then
+            name=args%stringValue('frame')
+            if(name=='lattice'.and.present(lattice_frame))then
+                coordinates%frame=lattice_frame
+                coordinates%name='lattice'
+            else
+                error='arguments.frame: supply World, a saved frame name, or a valid temporary frame definition.'
+                if(.not.frame_argument(args,'frame',frames,coordinates%frame))return
+                coordinates%name=trim(adjustl(name))
+                if(args%valueType('frame')==QJsonValue_Object)coordinates%name='Temporary frame'
+            end if
+        else if(args%boolValue('working_frame',.false.))then
+            coordinates%frame=frames%current()
+            coordinates%name=frames%name_at(frames%active)
+        end if
+        coordinates%model_unit=model_unit
+        coordinates%unit=model_unit
+        if(args%contains('unit'))then
+            do id=unitless+1,unit_ft
+                if(args%stringValue('unit')==unit_symbol(id))exit
+            end do
+            error='arguments.unit: choose mm, cm, m, in or ft, or omit unit for project coordinates.'
+            if(id>unit_ft)return
+            error='arguments.unit: set the project model unit before supplying a physical length unit.'
+            if(model_unit==unitless)return
+            coordinates%unit=id
+        end if
+        error=''
+    end subroutine
+
+    subroutine describe_coordinates(args,coordinates,result)
+        type(QJsonObject),intent(in) :: args
+        type(mcp_coordinates),intent(in) :: coordinates
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonObject) :: definition
+        if(args%valueType('frame')==QJsonValue_Object)then
+            definition=args%objectValue('frame')
+            call result%insert('frame',definition)
+            call definition%delete()
+        else
+            call result%insert('frame',coordinates%name)
+        end if
+        call result%insert('unit',unit_name(coordinates%unit))
+        call result%insert('model_unit',unit_name(coordinates%model_unit))
+    end subroutine
+
+    pure function local_position(self,world) result(local)
+        class(mcp_coordinates),intent(in) :: self
+        real(dp),intent(in) :: world(3)
+        real(dp) :: local(3)
+        local=display_length(self%frame%point_to_local(world),self%model_unit,self%unit)
+    end function
+
+    subroutine describe_point(item,world,coordinates)
+        type(QJsonObject),intent(inout) :: item
+        real(dp),intent(in) :: world(3)
+        type(mcp_coordinates),intent(in) :: coordinates
+        call insert_numbers(item,'position',coordinates%local_position(world))
+        call insert_numbers(item,'world_position',world)
+    end subroutine
+
+    subroutine insert_numbers(object,key,numbers)
+        type(QJsonObject),intent(inout) :: object
+        character(*),intent(in) :: key
+        real(dp),intent(in) :: numbers(:)
+        type(QJsonArray) :: values
+
+        values=QJsonArray()
+        call values%appendDoubles(numbers)
+        call object%insert(key,values)
+        call values%delete()
+    end subroutine insert_numbers
+
+    function unit_name(unit) result(name)
+        integer,intent(in) :: unit
+        character(:),allocatable :: name
+
+        name=trim(unit_symbol(unit))
+        if(name=='')name='unitless'
+    end function unit_name
 
     logical function frame_argument(args,key,frames,frame) result(ok)
         type(QJsonObject),intent(in) :: args

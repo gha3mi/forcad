@@ -3,16 +3,21 @@ module studio_viewport_scene
     use studio_commands, only: quality_balanced,quality_fine,quality_presentation
     use studio_display_refinement, only: display_grid_current
     use studio_commands, only: parameter_lines_layer
-    use studio_forcad, only: closest_point_on_patch
+    use, intrinsic :: iso_fortran_env,only: int64
+    use studio_single_patch,only: single_patch_undo_stamp
+    use studio_multipatch_collection,only: multipatch_undo_stamp
+    use studio_commands, only: grid_snap,closest_snap,control_free_axes
+    use studio_single_patch, only: project_single_patch,patch_projection,control_snap_tolerance
+    use studio_viewport_camera, only: gizmo_screen_axes,projected_drag_offset
     use studio_selection, only: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points, pick_multipatch, &
         patch_edge_boundaries, selection_target_t, selection_patch,selection_control,selection_assembly
     use studio_state, only: viewport_wireframe, studio_t, dp, scene_patch_drawn, scene_drawn_patch_count, &
-        clear_control_dependency_preview
+        clear_control_dependency_preview,selected_patch_controls
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t, &
         read_document_multipatch_controls, joined_patch_assembly, assembly_control_id, &
-        preview_document_multipatch_controls, set_multipatch_control_displacement
+        preview_document_multipatch_controls, set_multipatch_control_displacement,assembly_control_ids
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains
-    use studio_single_patch, only: copy_single_patch_geometry,single_patch_scene
+    use studio_single_patch, only: single_patch_scene
     use studio_scene, only: get_studio_material
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, &
         in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_thread_count
@@ -23,6 +28,7 @@ module studio_viewport_scene
     private
 
     public :: projected_patch, project_scene, active_patch_visible, has_controls, has_slice, show_volume_slice
+    public :: control_drag_matches
     public :: pick_scene_patch, pick_live_viewport, begin_live_control_drag, update_live_control_drag, viewport_feature_text
     public :: corner_sample, edge_total, edge_samples, pick_control_point, opaque_patch_depth
     public :: projected_control_patch, project_selected_controls, pick_selected_control, selected_controls_available
@@ -57,13 +63,13 @@ module studio_viewport_scene
 
 contains
 
-    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected)
+    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected,snap_targets)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         type(projected_patch), allocatable, intent(out) :: objects(:)
         logical,intent(in),optional :: preview
         real(dp),intent(in),optional :: clip(4)
-        logical,intent(in),optional :: display,highlights
+        logical,intent(in),optional :: display,highlights,snap_targets
         logical,intent(in),optional :: covered(:,:)
         logical,allocatable,intent(out),optional :: source_selected(:,:)
         integer,allocatable :: targets(:,:)
@@ -73,6 +79,10 @@ contains
         real(dp) :: bounds(4),span,spacing
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
+        logical :: snapping
+
+        snapping=.false.
+        if(present(snap_targets))snapping=snap_targets
         preview_active=.false.
         if(present(preview))preview_active=preview
         rendering=.false.
@@ -94,6 +104,11 @@ contains
                 if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
                 do variant=1,size(s%document%scene%catalog(kind)%entries)
                     if(.not.scene_patch_drawn(s,kind,variant))cycle
+                    if(snapping)then
+                        if(s%live_scene%valid.and.kind==s%live_scene%dimension.and.variant==s%live_scene%variant)cycle
+                        if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
+                        if(s%document%scene%catalog(kind)%entries(variant)%opacity==0)cycle
+                    end if
                     if(present(covered))then
                         if(covered(variant,kind))then
                             if(s%live_scene%dimension/=kind.or.s%live_scene%variant/=variant)then
@@ -106,10 +121,10 @@ contains
                         end if
                     end if
                     span=huge(1.0_dp)
-                    if((present(clip).or.rendering).and..not.(preview_active.or.s%control_dragging))then
+                    if((present(clip).or.rendering).and..not.preview_active.and.(snapping.or..not.s%control_dragging))then
                         associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
                             if(allocated(patch%controls))then
-                                bounds=project_viewport_box(camera,minval(patch%controls,dim=2),maxval(patch%controls,dim=2))
+                                bounds=project_viewport_box(camera,patch%world_bounds(:,1),patch%world_bounds(:,2))
                                 if(present(clip))then
                                     if(.not.viewport_clip_intersects(bounds,clip))cycle
                                 end if
@@ -327,7 +342,7 @@ contains
         logical,allocatable :: coverage(:,:)
         logical,allocatable :: moved(:)
         integer,allocatable :: dependency_rows(:)
-        integer :: kind,id,n,i,member,first,last,j
+        integer :: kind,id,n,i,member,first,last,j,point
         logical :: moving,focused,with_preview,shared
         real(dp) :: displacement(3)
 
@@ -419,8 +434,12 @@ contains
                             end if
                         end associate
                     end if
-                    if(s%selected_control>=1.and.s%selected_control<=size(controls%points,2))then
-                        controls%points(:,s%selected_control)=project_vertex(camera,s%control_preview)
+                    if(allocated(s%control_drag%points))then
+                        displacement=s%control_preview-s%control_drag%origin
+                        do j=1,size(s%control_drag%points)
+                            point=s%control_drag%points(j)
+                            controls%points(:,point)=project_vertex(camera,s%live_scene%controls(:,point)+displacement)
+                        end do
                     end if
                 end if
             end associate
@@ -953,17 +972,67 @@ contains
         if(.not.viewport_control_position(s,s%selected_control,origin))return
         s%control_preview=origin
 
-        ! The screen-plane axes are orthonormal rows of the view rotation.
-        ! Their transpose maps a pixel displacement to a world displacement at fixed depth.
-        s%control_drag_basis(:,1)=[camera%yaw_cos,-camera%yaw_sin,0.0_dp]/camera%scale
-        s%control_drag_basis(:,2)=[-camera%pitch_sin*camera%yaw_sin, &
-            -camera%pitch_sin*camera%yaw_cos,-camera%pitch_cos]/camera%scale
+        associate(drag=>s%control_drag)
+            drag%frame=s%document%frames%current()
+            drag%frame_name=s%document%frames%name_at(s%document%frames%active)
+            drag%origin=origin
+            drag%constraint=s%control_constraint
+            drag%free_axes=control_free_axes(:,drag%constraint)
+            drag%grid_spacing=s%grid_spacing
+            drag%snap_target=s%snap_target
+            drag%scale=camera%scale
+            drag%axes=gizmo_screen_axes(camera,drag%frame)
+            drag%last_pointer=[x,y]
+            drag%projection_visible=.true.
+            drag%point=s%selected_control
+            drag%assembly=merge(s%selected_multipatch,0,multipatch_control_scope(s))
+            drag%kind=s%entity_kind
+            drag%patch=s%live_scene%variant
+            drag%points=drag_selection(s)
+            drag%stamps=geometry_stamps(s)
+            drag%snap_rejected=.false.
+        end associate
         s%last_x=x
         s%last_y=y
         s%control_dragging=.true.
         call begin_control_dependency_preview(s)
         hit=.true.
     end function begin_live_control_drag
+
+    function geometry_stamps(s) result(stamps)
+        type(studio_t),intent(in) :: s
+        integer(int64) :: stamps(3)
+        stamps=[s%document%document_revision,single_patch_undo_stamp(s%document%patches), &
+            multipatch_undo_stamp(s%document%multipatches,s%document%patches)]
+    end function
+
+    function drag_selection(s) result(points)
+        type(studio_t),intent(in) :: s
+        integer,allocatable :: points(:)
+        if(multipatch_control_scope(s))then
+            points=[s%selected_control]
+            if(allocated(s%selected_shared_controls))then
+                if(any(s%selected_shared_controls==s%selected_control))points=s%selected_shared_controls
+            end if
+        else
+            points=selected_patch_controls(s,s%entity_kind,s%live_scene%variant,s%selected_control)
+        end if
+    end function
+
+    logical function control_drag_matches(s) result(matches)
+        type(studio_t),intent(in) :: s
+        integer,allocatable :: points(:)
+        matches=.false.
+        associate(drag=>s%control_drag)
+            if(s%selected_control/=drag%point.or.s%mesh_only)return
+            if(merge(s%selected_multipatch,0,multipatch_control_scope(s))/=drag%assembly)return
+            if(drag%assembly==0.and.(drag%patch/=s%live_scene%variant.or.drag%kind/=s%entity_kind))return
+            if(any(geometry_stamps(s)/=drag%stamps))return
+            points=drag_selection(s)
+            if(size(points)/=size(drag%points))return
+            matches=all(points==drag%points)
+        end associate
+    end function
 
     subroutine begin_control_dependency_preview(s)
         type(studio_t), intent(inout) :: s
@@ -989,6 +1058,7 @@ contains
             if(point<1)return
             source%assembly=assembly
             source%point=point
+            s%control_drag%member_points=assembly_control_ids(controls,s%live_scene%variant,s%control_drag%points)
             source%member_controls=controls
         end associate
     end subroutine begin_control_dependency_preview
@@ -997,26 +1067,44 @@ contains
         type(studio_t), intent(inout) :: s
         real(dp), intent(in) :: x,y
         logical,intent(in),optional :: temporary_snap,with_dependencies
-        real(dp) :: displacement(2),origin(3)
-        logical :: snap,show_dependencies
+        real(dp) :: displacement(2),origin(3),offset(3),candidate(3)
+        logical :: snap,show_dependencies,ok,axes(3)
 
         if(.not.s%control_dragging)return
         if(.not.viewport_control_position(s,s%selected_control,origin))return
-        displacement=[x-s%last_x,y-s%last_y]
-        s%control_preview=origin
-        s%control_snapped=.false.
-        if(norm2(displacement)>=control_drag_slop)then
-            s%control_preview=s%control_preview+matmul(s%control_drag_basis,displacement)
-            snap=s%snap_enabled
-            if(present(temporary_snap))snap=snap.or.temporary_snap
-            if(snap)then
-                if(s%snap_closest)then
-                    call snap_native_closest(s)
-                else
-                    call snap_native_corner(s,origin)
+        associate(drag=>s%control_drag)
+            if(any(origin/=drag%origin))return
+            drag%last_pointer=[x,y]
+            drag%snap_rejected=.false.
+            displacement=[x-s%last_x,y-s%last_y]
+            s%control_preview=origin
+            s%control_snapped=.false.
+            if(norm2(displacement)>=control_drag_slop)then
+                drag%projection_visible=projected_drag_offset(drag%axes,drag%scale,displacement,drag%constraint,offset)
+                if(drag%projection_visible)then
+                    call drag%frame%resolve_edit(origin,candidate,ok,offset=offset)
+                    if(ok)s%control_preview=candidate
+                    snap=s%snap_enabled
+                    if(present(temporary_snap))snap=snap.or.temporary_snap
+                    if(snap.and.ok)then
+                        select case(drag%snap_target)
+                        case(grid_snap)
+                            axes=drag%free_axes
+                            if(drag%constraint==0)axes(3)=.false.
+                            call drag%frame%grid_point(s%control_preview,drag%grid_spacing,candidate,ok,axes)
+                            if(ok)then
+                                s%control_snapped=accept_snap(s,candidate)
+                                if(s%control_snapped)s%control_preview=candidate
+                            end if
+                        case(closest_snap)
+                            call snap_native_closest(s)
+                        case default
+                            call snap_native_corner(s,origin)
+                        end select
+                    end if
                 end if
             end if
-        end if
+        end associate
         show_dependencies=.true.
         if(present(with_dependencies))show_dependencies=with_dependencies
         if(show_dependencies)call update_control_dependency_preview(s,origin)
@@ -1041,7 +1129,7 @@ contains
             source%position=s%control_preview
             if(source%member_controls%valid)then
                 edited=source%member_controls
-                call set_multipatch_control_displacement(edited,source%point,s%control_preview)
+                call set_multipatch_control_displacement(edited,source%point,s%control_preview,s%control_drag%member_points)
                 call preview_document_multipatch_controls(s%document,source%assembly,edited,s%control_dependency_preview, &
                     source%error,interactive=.true.,baseline=source%member_controls)
             else
@@ -1054,25 +1142,48 @@ contains
         end associate
     end subroutine update_control_dependency_preview
 
+    logical function accept_snap(s,target) result(accepted)
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: target(3)
+        associate(drag=>s%control_drag)
+            accepted=drag%frame%accepts_displacement(target-drag%origin,drag%free_axes,control_snap_tolerance(drag%origin,target))
+        end associate
+    end function
+
     subroutine snap_native_corner(s,start)
         type(studio_t), intent(inout) :: s
         real(dp),intent(in) :: start(3)
         type(viewport_camera) :: camera
         real(dp) :: nearest,depth,distance,width,height,candidate(3),screen(3),target(3),snapped(3)
         integer :: kind,variant,corner,node
+        type(patch_projection) :: native
+        character(:),allocatable :: error
+        real(dp) :: clip(4)
 
         width=real(s%surface%width(),dp); height=real(s%surface%height(),dp)
         if(.not.prepare_camera(s,camera))return
         target=project_vertex(camera,s%control_preview)
+        clip=cursor_clip(target(1),target(2))
         nearest=snap_pick_radius**2; depth=-huge(1.0_dp)
         do kind=1,size(s%document%scene%catalog)
             if(.not.allocated(s%document%scene%catalog(kind)%entries))cycle
             do variant=1,size(s%document%scene%catalog(kind)%entries)
                 associate(entry=>s%document%scene%catalog(kind)%entries(variant))
                     if(.not.scene_patch_drawn(s,kind,variant))cycle
+                    if(.not.viewport_clip_intersects(project_viewport_box(camera,entry%patch%world_bounds(:,1), &
+                        entry%patch%world_bounds(:,2)),clip))cycle
                     do corner=1,2**kind
                         node=corner_sample(entry%patch%sample_counts,kind,corner)
                         candidate=entry%patch%points(:,node)
+                        screen=project_vertex(camera,candidate)
+                        if(sum((screen(:2)-target(:2))**2)>snap_pick_radius**2)cycle
+                        call project_single_patch(kind,variant,0,s%control_preview,s%document%patches,native,error,vertex=corner)
+                        if(len(error)>0)cycle
+                        candidate=native%position
+                        if(.not.accept_snap(s,candidate))then
+                            s%control_drag%snap_rejected=.true.
+                            cycle
+                        end if
                         if(all(candidate==start))then
                             if(kind==s%entity_kind.and.variant==s%live_scene%variant)cycle
                             if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
@@ -1094,7 +1205,8 @@ contains
         type(studio_t), intent(inout) :: s
         type(viewport_camera) :: camera
         type(projected_patch), allocatable :: objects(:)
-        class(*), allocatable :: geometry
+        type(patch_projection) :: native
+        character(:),allocatable :: error
         real(dp) :: position(3),target(3),view_normal(3),query(3),candidate(3),screen(3),normalized(3)
         real(dp) :: depth,distance,nearest,nearest_depth
         integer :: i,kind,variant,face
@@ -1105,7 +1217,7 @@ contains
         target=project_vertex(camera,position)
         if (.not.workspace_view_hit(s,target(1),target(2)))return
         view_normal=[-camera%pitch_cos*camera%yaw_sin,-camera%pitch_cos*camera%yaw_cos,camera%pitch_sin]
-        call project_scene(s,camera,objects,clip=cursor_clip(target(1),target(2)),highlights=.false.)
+        call project_scene(s,camera,objects,clip=cursor_clip(target(1),target(2)),highlights=.false.,snap_targets=.true.)
         nearest=snap_pick_radius**2
         nearest_depth=-huge(1.0_dp)
         do i=1,size(objects)
@@ -1124,14 +1236,18 @@ contains
                 if(.not.hit.or.distance>snap_pick_radius**2)cycle
                 ! Locate the cursor at the rendered target's depth before exact native projection.
                 query=position+(depth-target(3))*view_normal
-                call copy_single_patch_geometry(kind,variant,geometry,catalog=s%document%patches)
-                if(.not.allocated(geometry))cycle
-                if(.not.closest_point_on_patch(geometry,face,s%document%scene%catalog(kind)%entries(variant)%patch%bounds, &
-                    normalized,query,candidate))cycle
+                if(kind/=3)face=0
+                call project_single_patch(kind,variant,face,query,s%document%patches,native,error,normalized=normalized)
+                if(len(error)>0)cycle
+                candidate=native%position
                 screen=project_vertex(camera,candidate)
                 if (.not.workspace_view_hit(s,screen(1),screen(2)))cycle
                 distance=sum((screen(:2)-target(:2))**2)
                 if(distance>snap_pick_radius**2)cycle
+                if(.not.accept_snap(s,candidate))then
+                    s%control_drag%snap_rejected=.true.
+                    cycle
+                end if
                 if(s%control_snapped)then
                     ! Within a quarter square pixel, favor the visible front target.
                     if(distance>nearest+0.25_dp)cycle

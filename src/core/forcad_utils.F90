@@ -397,6 +397,7 @@ module forcad_utils
     contains
         procedure :: valid => frame_valid
         procedure :: linear_to_world
+        procedure :: resolve_edit, grid_point, accepts_displacement
         procedure :: point_to_world, point_to_local, vector_to_world, vector_to_local
     end type coordinate_frame
 
@@ -502,6 +503,87 @@ contains
         real(rk) :: value(3)
         value=matmul(transpose(self%axes),vector)
     end function vector_to_local
+
+    !> Resolve an absolute local point or a local displacement to a world target.
+    !! Supply exactly one of position and offset. A rejected edit leaves target
+    !! equal to current. Entering the current local point or a zero vector is exact.
+    pure subroutine resolve_edit(self,current,target,ok,position,offset)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: current(3)
+        real(rk),intent(out) :: target(3)
+        logical,intent(out) :: ok
+        real(rk),optional,intent(in) :: position(:),offset(:)
+
+        ok=.false.
+        target=current
+        if(.not.self%valid().or..not.all(ieee_is_finite(current)))return
+        if(present(position).eqv.present(offset))return
+        if(present(position))then
+            if(size(position)/=3.or..not.all(ieee_is_finite(position)))return
+            if(any(position/=self%point_to_local(current)))target=self%point_to_world(position)
+        else
+            if(size(offset)/=3.or..not.all(ieee_is_finite(offset)))return
+            if(any(offset/=0.0_rk))target=current+self%vector_to_world(offset)
+        end if
+        ok=all(ieee_is_finite(target))
+        if(.not.ok)target=current
+    end subroutine
+
+    !> Snap selected local axes to the nearest grid coordinate. Point and target
+    !! are world XYZ; spacing is a positive model length. Ties round away from
+    !! the frame origin. Apply only the snapped displacement to the original point.
+    pure subroutine grid_point(self,point,spacing,target,ok,axes)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: point(3),spacing
+        real(rk),intent(out) :: target(3)
+        logical,intent(out) :: ok
+        logical,optional,intent(in) :: axes(3)
+        real(rk) :: local(3),delta(3),remainder,gap
+        logical :: selected(3)
+        integer :: i
+
+        target=point
+        ok=.false.
+        if(.not.self%valid().or..not.all(ieee_is_finite(point)).or..not.ieee_is_finite(spacing))return
+        if(spacing<=0.0_rk)return
+        selected=.true.
+        if(present(axes))selected=axes
+        if(any(selected))then
+            local=self%point_to_local(point)
+            delta=0.0_rk
+            do i=1,3
+                if(.not.selected(i))cycle
+                if(.not.ieee_is_finite(local(i)))return
+                ! A real remainder avoids converting an unbounded grid index to integer.
+                remainder=mod(local(i),spacing)
+                gap=spacing-abs(remainder)
+                delta(i)=-remainder
+                if(abs(remainder)>=gap)delta(i)=sign(gap,remainder)
+            end do
+            if(any(delta/=0.0_rk))target=point+self%vector_to_world(delta)
+        end if
+        ok=all(ieee_is_finite(target))
+        if(.not.ok)target=point
+    end subroutine
+
+    !> Check the model-space distance of a world displacement from the allowed
+    !! local axis or plane. False entries in free_axes constrain those components.
+    pure logical function accepts_displacement(self,displacement,free_axes,tolerance) result(ok)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: displacement(3),tolerance
+        logical,intent(in) :: free_axes(3)
+        real(rk) :: residual(3)
+        integer :: i
+
+        ok=.false.
+        if(.not.self%valid().or..not.all(ieee_is_finite(displacement)).or..not.ieee_is_finite(tolerance))return
+        if(tolerance<0.0_rk)return
+        residual=0.0_rk
+        do i=1,3
+            if(.not.free_axes(i))residual(i)=dot_product(self%axes(:,i),displacement)
+        end do
+        if(all(ieee_is_finite(residual)))ok=scaled_norm(residual)<=tolerance
+    end function
 
     pure function linear_to_world(self,linear) result(value)
         class(coordinate_frame),intent(in) :: self

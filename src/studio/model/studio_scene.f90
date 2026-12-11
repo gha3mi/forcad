@@ -342,6 +342,7 @@ contains
             to%sample_counts=from%sample_counts
             to%control_counts=from%control_counts
             to%bounds=from%bounds
+            to%world_bounds=from%world_bounds
             call move_alloc(from%points,to%points)
             call move_alloc(from%controls,to%controls)
             call move_alloc(from%diagnostic,to%diagnostic)

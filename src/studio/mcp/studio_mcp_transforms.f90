@@ -12,6 +12,7 @@ module studio_mcp_transforms
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
     use studio_ui, only: apply_geometry_transform, refresh_rotated_scene
+    use studio_mcp_arguments, only: mcp_coordinates,read_coordinates,describe_coordinates,describe_point
     use studio_mcp_arguments, only: frame_argument,only_fields, number_arg, vector_arg, axis_number,bounded_integer
     use studio_mcp_inspection, only: describe_selection, active_rank,default_scene_page,max_scene_page,insert_numbers,unit_name
     use studio_presentation_text, only: integer_text
@@ -22,10 +23,6 @@ module studio_mcp_transforms
     public :: pattern_selected
     public :: transform_scene, transform_selection, handle_deformation_request
 
-    type :: lattice_coordinates
-        type(coordinate_frame) :: frame
-        integer :: model_unit,unit
-    end type
 
 contains
 
@@ -238,7 +235,7 @@ contains
         type(deformation_edit),allocatable :: edit
         type(QJsonArray) :: steps
         type(QJsonObject) :: item
-        type(lattice_coordinates) :: coordinates
+        type(mcp_coordinates) :: coordinates
         real(dp) :: point(3)
         character(:),allocatable :: name,mode
         integer :: i,offset,control_limit,handle_offset,handle_limit
@@ -372,63 +369,22 @@ contains
     end subroutine
 
     subroutine resolve_lattice_coordinates(s,args,edit,coordinates,result,error)
-        use studio_mcp_arguments,only: optional_boolean
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         type(deformation_edit),intent(in) :: edit
-        type(lattice_coordinates),intent(out) :: coordinates
+        type(mcp_coordinates),intent(out) :: coordinates
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        type(QJsonObject) :: definition
-        character(:),allocatable :: name
-        integer :: id
-
-        error='arguments.working_frame: supply true or false and omit frame, or use frame on its own.'
-        if(.not.optional_boolean(args,'working_frame'))return
-        if(args%contains('frame').and.args%contains('working_frame'))return
-        name='World'
-        if(args%contains('frame'))then
-            name=args%stringValue('frame')
-            if(name=='lattice')then
-                coordinates%frame=edit%lattice%get_frame()
-            else
-                error='arguments.frame: choose lattice, World, a saved frame name, or a valid temporary frame definition.'
-                if(.not.frame_argument(args,'frame',s%document%frames,coordinates%frame))return
-                name=trim(adjustl(name))
-            end if
-        else if(args%boolValue('working_frame',.false.))then
-            coordinates%frame=s%document%frames%current()
-            name=s%document%frames%name_at(s%document%frames%active)
-        end if
-        coordinates%model_unit=s%document%model_unit
-        coordinates%unit=coordinates%model_unit
-        if(args%contains('unit'))then
-            do id=unitless+1,unit_ft
-                if(args%stringValue('unit')==unit_symbol(id))exit
-            end do
-            error='arguments.unit: choose mm, cm, m, in or ft, or omit unit for project coordinates.'
-            if(id>unit_ft)return
-            error='arguments.unit: set the project model unit before supplying a physical length unit.'
-            if(coordinates%model_unit==unitless)return
-            coordinates%unit=id
-        end if
-        if(args%valueType('frame')==QJsonValue_Object)then
-            definition=args%objectValue('frame')
-            call result%insert('frame',definition)
-            call definition%delete()
-        else
-            call result%insert('frame',name)
-        end if
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error,edit%lattice%get_frame())
+        if(len(error)>0)return
+        call describe_coordinates(args,coordinates,result)
         call result%insert('lattice_frame',edit%frame_name)
-        call result%insert('unit',unit_name(coordinates%unit))
-        call result%insert('model_unit',unit_name(coordinates%model_unit))
-        error=''
     end subroutine
 
     subroutine apply_lattice_step(edit,item,coordinates,error)
         type(deformation_edit),intent(inout) :: edit
         type(QJsonObject),intent(in) :: item
-        type(lattice_coordinates),intent(in) :: coordinates
+        type(mcp_coordinates),intent(in) :: coordinates
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: op
         real(dp) :: xyz(3),value,tol,upper
@@ -509,7 +465,7 @@ contains
 
     subroutine describe_lattice(edit,coordinates,result,offset,control_limit,handle_offset,handle_limit)
         type(deformation_edit),intent(in) :: edit
-        type(lattice_coordinates),intent(in) :: coordinates
+        type(mcp_coordinates),intent(in) :: coordinates
         type(QJsonObject),intent(inout) :: result
         integer,intent(in) :: offset,control_limit,handle_offset,handle_limit
         type(QJsonArray) :: handles,axes,values
@@ -528,7 +484,7 @@ contains
             do i=first+1,last
                 item=QJsonObject()
                 call item%insert('id',i)
-                call describe_lattice_point(item,edit%lattice%handle_position(i),coordinates)
+                call describe_point(item,edit%lattice%handle_position(i),coordinates)
                 weight=edit%lattice%volume%get_Wc(i)
                 call item%insert('weight',merge(weight,1.0_dp,weight>0.0_dp))
                 call handles%append(item)
@@ -560,17 +516,10 @@ contains
         if(offset>=0)call describe_geometry_controls(edit,coordinates,offset,control_limit,result)
     end subroutine
 
-    subroutine describe_lattice_point(item,world,coordinates)
-        type(QJsonObject),intent(inout) :: item
-        real(dp),intent(in) :: world(3)
-        type(lattice_coordinates),intent(in) :: coordinates
-        call insert_numbers(item,'position',display_length(coordinates%frame%point_to_local(world),coordinates%model_unit,coordinates%unit))
-        call insert_numbers(item,'world_position',world)
-    end subroutine
 
     subroutine describe_geometry_controls(edit,coordinates,offset,control_limit,result)
         type(deformation_edit),intent(in) :: edit
-        type(lattice_coordinates),intent(in) :: coordinates
+        type(mcp_coordinates),intent(in) :: coordinates
         integer,intent(in) :: offset,control_limit
         type(QJsonObject),intent(inout) :: result
         type(QJsonArray) :: controls
@@ -588,7 +537,7 @@ contains
                 call item%insert('control',i-edit%members(m)%first+1)
                 call item%insert('movable',edit%movable(i))
                 call item%insert('pinned',edit%pinned(i))
-                call describe_lattice_point(item,edit%mapped(i,:),coordinates)
+                call describe_point(item,edit%mapped(i,:),coordinates)
                 call controls%append(item)
                 call item%delete()
             end do

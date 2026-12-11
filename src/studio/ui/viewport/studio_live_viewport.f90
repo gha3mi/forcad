@@ -1,5 +1,6 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
+    use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp,mesh_layer,mesh_lattice,viewport_wireframe
@@ -21,7 +22,8 @@ module studio_live_viewport
     use studio_viewport_mesh, only: projected_mesh_part, project_visible_meshes, paint_mesh_layer_guides, &
         paint_mesh_details, pick_sample_mesh_cell=>pick_mesh_cell,mesh_covered_patches
     use studio_viewport_geometry, only: paint_viewport_geometry
-    use studio_viewport_transform, only: transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, &
+    use studio_commands, only: grid_snap
+    use studio_viewport_transform, only: paint_frame_axes, transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, &
         transform_gizmo_hint, begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, &
         transform_dragging, transform_drag_matches, paint_transform_gizmo,paint_working_frame
     implicit none(type, external)
@@ -194,6 +196,9 @@ contains
         type(viewport_camera) :: camera
         real(dp) :: bounds(4)
         character(:),allocatable :: empty_title
+        integer :: axis
+        real(dp) :: position(3)
+        type(coordinate_frame) :: frame
 
         bounds=workspace_view_bounds(s)
         call painter%save()
@@ -203,6 +208,23 @@ contains
             end if
             call paint_triad(painter,camera,bounds)
             call paint_working_frame(painter,s,camera)
+            axis=s%control_constraint
+            if(s%control_dragging)axis=s%control_drag%constraint
+            if(axis>0.and.s%layers(4).and..not.allocated(s%deformation%draft))then
+                if(viewport_control_position(s,s%selected_control,position))then
+                    frame=s%document%frames%current()
+                    if(s%control_dragging)then
+                        frame=s%control_drag%frame
+                        position=s%control_drag%origin
+                    end if
+                    if(axis==4)then
+                        call paint_frame_axes(painter,camera,frame,position,1)
+                        call paint_frame_axes(painter,camera,frame,position,2)
+                    else
+                        call paint_frame_axes(painter,camera,frame,position,axis)
+                    end if
+                end if
+            end if
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
         else
             empty_title='No visible geometry'
@@ -622,6 +644,8 @@ contains
         real(dp), intent(in) :: width
         real(dp) :: extent,step,origin(2),level,decade,scaled,cursor(3),ray(3),right(3),down(3),point(3),denominator
         integer :: i,n
+        logical :: grid_active
+        real(dp) :: spacing
 
         if(camera%scale<=0.0_dp)return
         extent=0.86_dp*width/camera%scale
@@ -630,9 +654,26 @@ contains
         step=decade
         if(scaled>2.0_dp)step=2.0_dp*decade
         if(scaled>5.0_dp)step=5.0_dp*decade
+        grid_active=s%snap_enabled.and.s%snap_target==grid_snap
+        spacing=s%grid_spacing
         frame=s%document%frames%current()
         level=0.0_dp
-        if(s%document%frames%active==0)level=camera%floor
+        if(s%control_dragging.and.s%control_drag%snap_target==grid_snap.and.(s%snap_enabled.or.s%control_snapped))then
+            grid_active=.true.
+            frame=s%control_drag%frame
+            spacing=s%control_drag%grid_spacing
+            point=frame%point_to_local(s%control_preview)
+            level=point(3)
+        end if
+        if(grid_active)then
+            ! At distant zoom levels draw an integral multiple of the physical snap spacing.
+            if(spacing>=step)then
+                step=spacing
+            else if(step/huge(step)<spacing)then
+                step=max(1.0_dp,anint(step/spacing))*spacing
+            end if
+        end if
+        if(.not.grid_active.and.s%document%frames%active==0)level=camera%floor
         right=[camera%yaw_cos,-camera%yaw_sin,0.0_dp]
         down=[-camera%pitch_sin*camera%yaw_sin,-camera%pitch_sin*camera%yaw_cos,-camera%pitch_cos]
         ray=[-camera%pitch_cos*camera%yaw_sin,-camera%pitch_cos*camera%yaw_cos,camera%pitch_sin]
@@ -643,10 +684,9 @@ contains
             cursor=cursor+ray*((level-point(3))/denominator)
             point=frame%point_to_local(cursor)
         end if
-        origin=point(:2)
-        origin=anint(origin/step)*step
-        n=min(32,ceiling(extent/step))
-        extent=real(n,dp)*step
+        origin=point(:2)-mod(point(:2),step)
+        n=1+ceiling(min(31.0_dp,extent/step))
+        if(step>2.0_dp*extent)n=1
         do i=-n,n
             call painter%setPen(QPen(QColor(100,129,150,28),0.75_dp))
             if(mod(i,5)==0)call painter%setPen(QPen(QColor(112,144,168,51),0.9_dp))
@@ -654,9 +694,9 @@ contains
             call draw_grid_line(2,origin(1)+real(i,dp)*step)
         end do
         call painter%setPen(QPen(QColor(192,109,104,84),1.0_dp))
-        if(abs(origin(2))<=extent)call draw_grid_line(1,0.0_dp)
+        if(abs(point(2))<=extent)call draw_grid_line(1,0.0_dp)
         call painter%setPen(QPen(QColor(100,169,137,86),1.0_dp))
-        if(abs(origin(1))<=extent)call draw_grid_line(2,0.0_dp)
+        if(abs(point(1))<=extent)call draw_grid_line(2,0.0_dp)
 
     contains
 
@@ -666,11 +706,12 @@ contains
             real(dp) :: first(3),last(3),a(3),b(3)
             integer :: fixed
 
-            first=[origin,level]; last=first
             fixed=3-axis
+            if(abs(value-point(fixed))>extent)return
+            first=[point(:2),level]; last=first
             first(fixed)=value; last(fixed)=value
-            first(axis)=origin(axis)-extent
-            last(axis)=origin(axis)+extent
+            first(axis)=point(axis)-extent
+            last(axis)=point(axis)+extent
             a=project_vertex(camera,frame%point_to_world(first))
             b=project_vertex(camera,frame%point_to_world(last))
             call painter%drawLine(a(1),a(2),b(1),b(2))

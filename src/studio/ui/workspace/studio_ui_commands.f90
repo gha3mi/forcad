@@ -329,7 +329,7 @@ contains
             return
         case(color_command,translucent_command)
             call change_material(s,command==color_command)
-        case(snap_command,snap_off_command:snap_closest_command)
+        case(snap_command,snap_off_command:snap_closest_command,snap_grid_command,grid_spacing_command,control_drag_base:control_drag_base+4)
             call change_snap_mode(s,command)
             return
         case(canvas_command,restore_layout_command,show_basis_command,show_inspector_command, &

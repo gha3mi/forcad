@@ -6,7 +6,8 @@ module studio_viewport_transform
     use studio_state, only: studio_t, dp, viewport_transform_t, world_axes=>viewport_world_axes, scene_patch_drawn
     use studio_multipatch_collection, only: count_multipatches
     use studio_single_patch, only: single_patch_revision
-    use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, rotate_for_view, workspace_view_hit
+    use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit
+    use studio_viewport_camera, only: gizmo_screen_axes,axis_drag_amount,screen_drag_offset,min_axis_projection
     use studio_viewport_primitives, only: draw_dot
     use studio_viewport_scene, only: active_patch_visible
     implicit none(type, external)
@@ -17,7 +18,7 @@ module studio_viewport_transform
     public :: begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, transform_dragging
     public :: transform_drag_matches, paint_transform_gizmo
 
-    real(dp), parameter :: gizmo_length=67.0_dp,gizmo_radius=54.0_dp,gizmo_pick=8.0_dp,gizmo_slop=3.0_dp,min_axis_projection=0.18_dp
+    real(dp), parameter :: gizmo_length=67.0_dp,gizmo_radius=54.0_dp,gizmo_pick=8.0_dp,gizmo_slop=3.0_dp
     real(dp), parameter :: pi=acos(-1.0_dp)
     integer, parameter :: gizmo_colors(3,3)=reshape([245,128,125,116,222,171,127,177,247],[3,3])
     character(len=3), parameter :: gizmo_axes='XYZ'
@@ -79,46 +80,6 @@ contains
         end do
         if(all(upper>=lower))pivot=0.5_dp*lower+0.5_dp*upper
     end function transform_gizmo_pivot
-
-    pure function gizmo_screen_axes(camera,frame) result(axes)
-        type(coordinate_frame),intent(in) :: frame
-        type(viewport_camera),intent(in) :: camera
-        real(dp) :: axes(2,3),projected(3)
-        integer :: axis
-
-        do axis=1,3
-            projected=rotate_for_view(camera,frame%axes(:,axis))
-            axes(:,axis)=projected(:2)
-        end do
-    end function gizmo_screen_axes
-
-    pure real(dp) function axis_drag_amount(displacement,projected,scale) result(amount)
-        real(dp),intent(in) :: displacement(2),projected(2),scale
-        real(dp) :: length_sq
-
-        amount=0.0_dp
-        length_sq=dot_product(projected,projected)
-        if(length_sq>=min_axis_projection**2)amount=dot_product(displacement,projected)/(length_sq*scale)
-    end function
-
-    logical function screen_drag_offset(camera,frame,displacement,axis,offset) result(visible)
-        type(viewport_camera),intent(in) :: camera
-        type(coordinate_frame),intent(in) :: frame
-        real(dp),intent(in) :: displacement(2)
-        integer,intent(in) :: axis
-        real(dp),intent(out) :: offset(3)
-        real(dp) :: axes(2,3)
-
-        axes=gizmo_screen_axes(camera,frame)
-        visible=.true.
-        offset=0.0_dp
-        if(axis==0)then
-            offset=matmul(transpose(axes),displacement)/camera%scale
-        else
-            visible=norm2(axes(:,axis))>=min_axis_projection
-            offset(axis)=axis_drag_amount(displacement,axes(:,axis),camera%scale)
-        end if
-    end function
 
     pure function gizmo_ring_plane(axes,axis) result(plane)
         real(dp),intent(in) :: axes(2,3)

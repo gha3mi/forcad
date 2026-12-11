@@ -1,4 +1,5 @@
 module studio_viewport_camera
+    use forcad, only: coordinate_frame
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QIcon,QPoint,QTimer,QWidget,Qt_LeftButton,Qt_MiddleButton,Qt_RightButton
     use studio_icons, only: line_icon,icon_camera_front,icon_camera_back,icon_camera_left,icon_camera_right, &
@@ -36,6 +37,9 @@ module studio_viewport_camera
     character(14), parameter :: camera_names(7)=[character(14):: &
         'Isometric view','Front view','Back view','Left view','Right view','Top view','Bottom view']
     integer, parameter :: zoom_quality_idle_ms=200, interactive_raster_area=300000
+
+    public :: gizmo_screen_axes,axis_drag_amount,screen_drag_offset,projected_drag_offset
+    real(dp),parameter,public :: min_axis_projection=0.18_dp
 
     type :: viewport_camera
         real(dp) :: center(3), screen(2), radius, scale, floor
@@ -708,6 +712,60 @@ contains
         call frame_studio_scene(s%document%scene,s%yaw,s%pitch,include_controls=any(s%layers(3:4)).and.s%selected_multipatch==0, &
                                 control_target=target)
     end subroutine frame_workspace_scene
+
+    pure function gizmo_screen_axes(camera,frame) result(axes)
+        type(coordinate_frame),intent(in) :: frame
+        type(viewport_camera),intent(in) :: camera
+        real(dp) :: axes(2,3),projected(3)
+        integer :: axis
+
+        do axis=1,3
+            projected=rotate_for_view(camera,frame%axes(:,axis))
+            axes(:,axis)=projected(:2)
+        end do
+    end function gizmo_screen_axes
+
+    pure real(dp) function axis_drag_amount(displacement,projected,scale) result(amount)
+        real(dp),intent(in) :: displacement(2),projected(2),scale
+        real(dp) :: length_sq
+
+        amount=0.0_dp
+        length_sq=dot_product(projected,projected)
+        if(length_sq>=min_axis_projection**2)amount=dot_product(displacement,projected)/(length_sq*scale)
+    end function
+
+    logical function screen_drag_offset(camera,frame,displacement,axis,offset) result(visible)
+        type(viewport_camera),intent(in) :: camera
+        type(coordinate_frame),intent(in) :: frame
+        real(dp),intent(in) :: displacement(2)
+        integer,intent(in) :: axis
+        real(dp),intent(out) :: offset(3)
+        visible=projected_drag_offset(gizmo_screen_axes(camera,frame),camera%scale,displacement,axis,offset)
+    end function
+
+    logical function projected_drag_offset(axes,scale,displacement,axis,offset) result(visible)
+        real(dp),intent(in) :: axes(2,3),scale,displacement(2)
+        integer,intent(in) :: axis
+        real(dp),intent(out) :: offset(3)
+        real(dp) :: det
+
+        visible=.true.
+        offset=0.0_dp
+        select case(axis)
+        case(0)
+            offset=matmul(transpose(axes),displacement)/scale
+        case(4)
+            det=axes(1,1)*axes(2,2)-axes(2,1)*axes(1,2)
+            visible=abs(det)>=min_axis_projection
+            if(visible)offset(:2)=[axes(2,2)*displacement(1)-axes(1,2)*displacement(2), &
+                axes(1,1)*displacement(2)-axes(2,1)*displacement(1)]/(scale*det)
+        case(1:3)
+            visible=norm2(axes(:,axis))>=min_axis_projection
+            offset(axis)=axis_drag_amount(displacement,axes(:,axis),scale)
+        case default
+            visible=.false.
+        end select
+    end function
 
     pure function rotate_for_view(camera,xyz) result(rotated)
         type(viewport_camera), intent(in) :: camera

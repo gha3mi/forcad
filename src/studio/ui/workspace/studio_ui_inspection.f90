@@ -291,11 +291,14 @@ contains
     end procedure on_control_selection
 
     subroutine update_control_inspector(s)
+        use forcad, only: coordinate_frame
         type(studio_t), intent(inout) :: s
+        type(coordinate_frame) :: frame
         type(single_patch_controls)::controls
         integer::point
         character(:),allocatable::name
 
+        frame=s%document%frames%current()
         point=s%selected_control
         if(.not.s%updating.and..not.s%applying_selection)call refresh_workspace_status(s)
         if(s%selected_multipatch>0)then
@@ -307,9 +310,10 @@ contains
                         if(size(s%selected_shared_controls)>1)name=integer_text(size(s%selected_shared_controls))// &
                             ' selected · Active '//integer_text(point)
                     end if
+                    name=name//' · '//s%document%frames%name_at(s%document%frames%active)
                     if(active_length_unit(s)/=unitless)name=length_caption(name,active_length_unit(s))
                     call s%inspector%selected_control_label%setText(name//new_line('a')// &
-                        coordinates_text(display_length(s%shared_controls%points(:,point),s%document%model_unit, &
+                        coordinates_text(display_length(frame%point_to_local(s%shared_controls%points(:,point)),s%document%model_unit, &
                             active_length_unit(s)),.false.)//' · Weight '//compact_scalar(s%shared_controls%weights(point)))
                     call s%inspector%selected_control_row%show()
                     return
@@ -323,9 +327,10 @@ contains
             if(controls%valid)then
                 if(point<=size(controls%weights))then
                     name='Control point ('//control_index_text(point,controls%counts,s%entity_kind)//')'
+                    name=name//' · '//s%document%frames%name_at(s%document%frames%active)
                     if(active_length_unit(s)/=unitless)name=length_caption(name,active_length_unit(s))
                     call s%inspector%selected_control_label%setText(name//new_line('a')// &
-                        coordinates_text(display_length(controls%points(:,point),s%document%model_unit,active_length_unit(s)),.false.)// &
+                        coordinates_text(display_length(frame%point_to_local(controls%points(:,point)),s%document%model_unit,active_length_unit(s)),.false.)// &
                         ' · Weight '//compact_scalar(controls%weights(point)))
                     call s%inspector%selected_control_row%show()
                     return

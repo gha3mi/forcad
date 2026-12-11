@@ -3,7 +3,7 @@ module studio_mcp_inspection
     use qt, only: QJsonObject, QJsonArray
     use studio_diagnostics, only: studio_diagnostic_summary
     use studio_edit_history, only: document_undo_stamp, document_can_redo
-    use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,frame_argument
+    use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,insert_numbers,unit_name
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
@@ -13,7 +13,7 @@ module studio_mcp_inspection
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
         read_patch_inspection, patch_projection, project_single_patch
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, studio_mesh_source_group
-    use studio_units, only: unit_symbol
+    use studio_units, only: model_length,display_length
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
     use studio_workspace_selection, only: primary_workspace_target, selection_measurement_targets
     implicit none(type, external)
@@ -319,6 +319,7 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        type(mcp_coordinates) :: coordinates
         type(QJsonObject) :: item,join
         type(QJsonArray) :: joins,flip,derivatives
         integer :: id,offset,limit,total,last,i,control_offset,control_limit
@@ -327,7 +328,7 @@ contains
         logical :: list_members,list_joins,list_controls
 
         error='Supply an assembly ID with summary, members, joins, controls or full detail.'
-        if(.not.only_fields(args,'|id|detail|join_offset|join_limit|control_offset|control_limit|'))return
+        if(.not.only_fields(args,'|id|detail|join_offset|join_limit|control_offset|control_limit|frame|working_frame|unit|'))return
         id=bounded_integer(args,'id',1,count_multipatches(s%document%multipatches))
         offset=bounded_integer(args,'join_offset',0,huge(1),fallback=0)
         limit=bounded_integer(args,'join_limit',1,128,fallback=64)
@@ -348,6 +349,9 @@ contains
         list_members=detail=='members'.or.detail=='full'.or.detail=='paged'
         list_joins=detail=='joins'.or.detail=='full'.or.detail=='paged'
         list_controls=detail=='controls'.or.detail=='full'.or.(detail=='paged'.and.list_controls)
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
+        call describe_coordinates(args,coordinates,result)
         item=assembly_identity(s,id,summary=.not.list_members)
         call result%insert('assembly',item)
         call item%delete()
@@ -355,7 +359,7 @@ contains
         if(allocated(s%document%multipatches%groups(id)%definition%joins))total=size(s%document%multipatches%groups(id)%definition%joins)
         call result%insert('join_count',total)
         error=''
-        if(list_controls)call describe_assembly_controls(s,id,control_offset,control_limit,result,error)
+        if(list_controls)call describe_assembly_controls(s,coordinates,id,control_offset,control_limit,result,error)
         if(.not.list_joins.or.len(error)>0)return
         joins=QJsonArray()
         associate(definition=>s%document%multipatches%groups(id)%definition)
@@ -393,13 +397,14 @@ contains
         call joins%delete()
     end subroutine inspect_assembly
 
-    subroutine describe_assembly_controls(s,id,offset,limit,result,error)
+    subroutine describe_assembly_controls(s,coordinates,id,offset,limit,result,error)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: id,offset,limit
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        type(mcp_coordinates),intent(in) :: coordinates
         type(multipatch_controls_t) :: controls
-        type(QJsonArray) :: items,position
+        type(QJsonArray) :: items
         type(QJsonObject) :: item
         integer :: first,last,count,i
 
@@ -412,14 +417,11 @@ contains
         items=QJsonArray()
         do i=first+1,last
             item=QJsonObject()
-            position=QJsonArray()
-            call position%appendDoubles(controls%points(:,i))
             call item%insert('point',i)
-            call item%insert('position',position)
+            call describe_point(item,controls%points(:,i),coordinates)
             call item%insert('weight',controls%weights(i))
             call item%insert('copies',controls%copies(i))
             call items%append(item)
-            call position%delete()
             call item%delete()
         end do
         call result%insert('controls',items)
@@ -427,7 +429,6 @@ contains
         call result%insert('control_offset',first)
         call result%insert('next_control_offset',last)
         call result%insert('controls_have_more',last<count)
-        call result%insert('unit',unit_name(s%document%model_unit))
         call items%delete()
     end subroutine describe_assembly_controls
 
@@ -586,14 +587,15 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(QJsonObject) :: item,control
-        type(QJsonArray) :: axes,knots,points,coordinates,degree
+        type(QJsonArray) :: axes,knots,points,degree
+        type(mcp_coordinates) :: coordinates
         type(patch_inspection) :: data
         character(:),allocatable :: detail
         logical :: list_knots,list_controls
         integer :: kind,id,offset,limit,i,upper,knot_offset,knot_limit,knot_count,lo,hi
 
         error='Use a patch ID with summary, knots, controls or full detail, or request corners on a curve.'
-        if(.not.only_fields(args, '|kind|id|detail|offset|limit|knot_offset|knot_limit|'))return
+        if(.not.only_fields(args, '|kind|id|detail|offset|limit|knot_offset|knot_limit|frame|working_frame|unit|'))return
         if(s%home_active)return
         kind=patch_kind(args%stringValue('kind'))
         id=bounded_integer(args,'id',1,huge(1))
@@ -619,10 +621,12 @@ contains
         if(.not.project_patch_exists(s%document%show_templates,kind,id,patches=s%document%patches))return
         call read_patch_inspection(kind,id,s%document%patches,data,knot_offset,merge(knot_limit,0,list_knots),offset,merge(limit,0,list_controls))
         if(.not.data%valid)return
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
         item=patch_identity(s,kind,id)
         call result%insert('patch',item)
         call item%delete()
-        call result%insert('unit',unit_name(s%document%model_unit))
+        call describe_coordinates(args,coordinates,result)
         degree=QJsonArray()
         call degree%appendInts(data%degree(:kind))
         call result%insert('degree',degree)
@@ -673,13 +677,10 @@ contains
         upper=lo+size(data%weights)
         do i=1,size(data%weights)
             control=QJsonObject()
-            coordinates=QJsonArray()
-            call coordinates%appendDoubles(real(data%points(:,i),dp))
             call control%insert('point',lo+i)
-            call control%insert('position',coordinates)
+            call describe_point(control,real(data%points(:,i),dp),coordinates)
             call control%insert('weight',real(data%weights(i),dp))
             call points%append(control)
-            call coordinates%delete()
             call control%delete()
         end do
         call result%insert('controls',points)
@@ -691,9 +692,7 @@ contains
     end subroutine inspect_patch
 
     subroutine query_closest_point(s,args,result,error)
-        use forcad, only: coordinate_frame
-        type(coordinate_frame) :: frame
-        type(QJsonObject) :: definition
+        type(mcp_coordinates) :: coordinates
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -702,12 +701,8 @@ contains
         real(dp) :: query(3)
         integer :: kind,id,face
 
-        if(args%contains('frame'))then
-            error='Use a known frame name or a valid frame definition.'
-            if(.not.frame_argument(args,'frame',s%document%frames,frame))return
-        end if
-        error='Supply a patch kind, its ID and a point [x,y,z] in model units.'
-        if(.not.only_fields(args,'|kind|id|point|face|frame|'))return
+        error='Supply a patch kind, its ID and a point [x,y,z] in the requested frame and unit.'
+        if(.not.only_fields(args,'|kind|id|point|face|frame|working_frame|unit|'))return
         if(.not.vector_arg(args,'point',query))return
         kind=patch_kind(args%stringValue('kind'))
         id=bounded_integer(args,'id',1,huge(1))
@@ -716,37 +711,24 @@ contains
         if(s%home_active)return
         if(.not.project_patch_exists(s%document%show_templates,kind,id,s%document%patches))return
         face=bounded_integer(args,'face',1,6,fallback=0)
-        call project_single_patch(kind,id,face,frame%point_to_world(query),s%document%patches,hit,error)
+        if(face<0.or.(args%contains('face').and.kind/=3))then
+            error='arguments.face: choose a face from 1 to 6 on a volume.'
+            return
+        end if
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
+        query=model_length(query,coordinates%model_unit,coordinates%unit)
+        call project_single_patch(kind,id,face,coordinates%frame%point_to_world(query),s%document%patches,hit,error)
         if(len(error)>0)return
         call result%insert('kind',trim(rank_names(kind)))
         call result%insert('id',id)
         if(kind==3)call result%insert('face',hit%face)
-        call result%insert('unit',unit_name(s%document%model_unit))
-        call result%insert('distance',hit%distance)
-        if(args%contains('frame').and.len(args%stringValue('frame'))==0)then
-            definition=args%objectValue('frame')
-            call result%insert('frame',definition)
-            call definition%delete()
-        else if(args%contains('frame'))then
-            call result%insert('frame',args%stringValue('frame'))
-        else
-            call result%insert('frame','World')
-        end if
-        call insert_numbers(result,'position',frame%point_to_local(hit%position))
+        call describe_coordinates(args,coordinates,result)
+        call result%insert('distance',display_length(hit%distance,coordinates%model_unit,coordinates%unit))
+        call describe_point(result,hit%position,coordinates)
         call insert_numbers(result,'parameters',hit%parameters(:kind))
     end subroutine query_closest_point
 
-    subroutine insert_numbers(object,key,numbers)
-        type(QJsonObject),intent(inout) :: object
-        character(*),intent(in) :: key
-        real(dp),intent(in) :: numbers(:)
-        type(QJsonArray) :: values
-
-        values=QJsonArray()
-        call values%appendDoubles(numbers)
-        call object%insert(key,values)
-        call values%delete()
-    end subroutine insert_numbers
 
     subroutine describe_probe(s,kind,result)
         type(studio_t),intent(in) :: s
@@ -803,13 +785,6 @@ contains
         kind=findloc(rank_names,name,dim=1)
     end function patch_kind
 
-    function unit_name(unit) result(name)
-        integer,intent(in) :: unit
-        character(:),allocatable :: name
-
-        name=trim(unit_symbol(unit))
-        if(name=='')name='unitless'
-    end function unit_name
 
     function revision_text(revision) result(text)
         integer(int64),intent(in) :: revision

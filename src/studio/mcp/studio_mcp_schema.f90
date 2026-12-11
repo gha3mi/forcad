@@ -8,6 +8,16 @@ module studio_mcp_schema
 
     character(*), parameter :: lowercase='abcdefghijklmnopqrstuvwxyz', uppercase='ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits='0123456789'
 
+    character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*),parameter :: frame_schema='{"description":"World or a named frame returned by inspect, or a temporary frame in world model units.",'// &
+        '"oneOf":[{"type":"string","minLength":1},{"type":"object","properties":{"origin":'//construct_xyz//',"x_direction":'//construct_xyz// &
+        ',"z_direction":'//construct_xyz//'},"required":["origin","x_direction","z_direction"],"additionalProperties":false}]}'
+
+    character(*),parameter :: coordinate_fields='"frame":'//frame_schema//',"working_frame":{"type":"boolean","description":"Use the active working frame. Omitting both frame fields uses World."},'// &
+        '"unit":{"type":"string","enum":["mm","cm","m","in","ft"],"description":"Requested length unit. Defaults to model units."}'
+    character(*),parameter :: exclusive_frame='"not":{"required":["frame","working_frame"]}'
+    character(*),parameter :: control_constraint='"constraint":{"type":"string","enum":["free","x","y","z","xy"],"description":"Allowed displacement axes in the requested frame. Defaults to free."}'
+
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
         'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
@@ -66,21 +76,21 @@ module studio_mcp_schema
         '{"name":"inspect_patch","description":"Default summary returns degrees, parameter ranges, control and knot counts. '// &
         'Request knots or controls for a local edit. Full returns both. For curve fillets and chamfers, corners returns eligible control indices. Offsets are zero-based. '// &
         'Explicit pagination without detail retains full detail.","inputSchema":{"type":"object",'// &
-        '"properties":{"detail":{"type":"string","enum":["summary","knots","controls","full","corners"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
+        '"properties":{'//coordinate_fields//',"detail":{"type":"string","enum":["summary","knots","controls","full","corners"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
         '"minimum":1,"maximum":2147483647},"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128},"knot_offset":{"type":"integer","minimum":0,'// &
         '"maximum":2147483647},"knot_limit":{"type":"integer","minimum":1,"maximum":128}},"required":["kind","id"],'// &
-        '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+        exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_inspect_assembly = &
         '{"name":"inspect_assembly","description":"Default summary gives identity, validation, member and join counts. '// &
         'For an interface or shared-control edit, request members, joins or controls as needed. Full includes all three. '// &
         'Join and control offsets are zero-based. Explicit pagination without detail keeps the previous detailed response.",'// &
-        '"inputSchema":{"type":"object","properties":{"detail":{"type":"string","enum":["summary","members","joins","controls","full"]},"id":{"type":"integer","minimum":1,"maximum":2147483647},"join_offset":{"type":"integer",'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"detail":{"type":"string","enum":["summary","members","joins","controls","full"]},"id":{"type":"integer","minimum":1,"maximum":2147483647},"join_offset":{"type":"integer",'// &
         '"minimum":0,"maximum":2147483647},"join_limit":{"type":"integer","minimum":1,"maximum":128},'// &
         '"control_offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"control_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
-        '"required":["id"],"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+        '"required":["id"],'//exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_inspect_view = &
         '{"name":"inspect_view","description":"Read the exact camera, drawable viewport bounds, ribbon tab, panel '// &
@@ -98,7 +108,7 @@ module studio_mcp_schema
         '"parameter_axis":{"type":"string","enum":["U","V","W"]},'// &
         '"viewport_tool":{"type":"string","enum":["select","orbit"]},"selection_tool":{"type":"string","enum":["click","box","lasso"]},'// &
         '"pick_mode":{"type":"string","enum":["automatic","face","edge","vertex","control","multipatch"]},'// &
-        '"snap":{"type":"string","enum":["off","vertex","closest"]},'// &
+        '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
         '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot"]},'// &
         '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation"]},'// &
         '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe","fast_shaded"]},"panels":{"type":"object",'// &
@@ -156,11 +166,6 @@ module studio_mcp_schema
         '"properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
-
-    character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
-    character(*),parameter :: frame_schema='{"description":"World or a named frame returned by inspect, or a temporary frame in world model units.",'// &
-        '"oneOf":[{"type":"string","minLength":1},{"type":"object","properties":{"origin":'//construct_xyz//',"x_direction":'//construct_xyz// &
-        ',"z_direction":'//construct_xyz//'},"required":["origin","x_direction","z_direction"],"additionalProperties":false}]}'
 
     character(*), parameter :: scene_transform_rules = &
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value","unit"]},'// &
@@ -298,33 +303,39 @@ module studio_mcp_schema
         '"target":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly","multipatch"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":["kind","id"],"additionalProperties":false}'
 
+    character(*), parameter :: control_snap_schema = &
+        '{"oneOf":[{"type":"object","properties":{"grid_step":{"type":"number","exclusiveMinimum":0}},'// &
+        '"required":["grid_step"],"additionalProperties":false},{"type":"object","properties":{'// &
+        '"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer","minimum":1},'// &
+        '"vertex":{"type":"integer","minimum":1,"maximum":8},"face":{"type":"integer","minimum":1,"maximum":6}},'// &
+        '"not":{"required":["face","vertex"]},"required":["kind","id"],"additionalProperties":false}]}'
     character(*), parameter :: control_fields = &
-        '"point":{"type":"integer","minimum":1,"maximum":2147483647},'// &
-        '"position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
-        '"weight":{"type":"number","exclusiveMinimum":0}'
-
+        '"point":{"type":"integer","minimum":1,"maximum":2147483647},"position":'//construct_xyz//','// &
+        '"snap":'//control_snap_schema//',"weight":{"type":"number","exclusiveMinimum":0}'
+    character(*), parameter :: control_change = '{"required":["position"]},{"required":["offset"]},{"required":["weight"]},{"required":["snap"]}'
     character(*), parameter :: controls_array_schema = &
-        '"controls":{"type":"array","minItems":1,"items":{"type":"object","properties":{'//control_fields// &
-        '},"required":["point"],"anyOf":[{"required":["position"]},{"required":["weight"]}],"additionalProperties":false}}'
-
+        '"controls":{"type":"array","minItems":1,"items":{"type":"object","properties":{'//control_fields//',"offset":'//construct_xyz// &
+        '},"required":["point"],"not":{"required":["position","offset"]},"anyOf":['//control_change//'],"additionalProperties":false}}'
     character(*), parameter :: control_forms = &
         '"oneOf":[{"required":["point"]},{"required":["controls"]}],'// &
-        '"anyOf":[{"required":["position"]},{"required":["weight"]},{"required":["controls"]}],'// &
-        '"dependentRequired":{"position":["point"],"weight":["point"]}'
+        '"anyOf":['//control_change//',{"required":["controls"]}],"dependentRequired":{"position":["point"],"weight":["point"],"snap":["point"]}'
     character(*), parameter :: tool_preview_controls = &
-        '{"name":"preview_controls","description":"Preview a control edit with the same inputs as edit_patch control. '// &
-        'Shows exact dependent XYZ and weights before and after preserving smooth joins, without editing. Use point and position '// &
-        'or weight, or pass several edits in controls. Positions are in model units. Assembly point IDs come from inspect_assembly. '// &
-        'Member point IDs come from inspect_patch. Use next_offset to page through dependent controls.",'// &
+        '{"name":"preview_controls","description":"Preview the exact edit_patch control request, including requested and dependent points and weights. '// &
+        'Use position for an absolute point or offset for a displacement in the requested frame and unit. snap accepts a patch kind and ID plus a vertex '// &
+        '(one-based, U fastest) or optional volume face for closest-point projection, or grid_step in the requested unit. A position or offset supplies the snap '// &
+        'query; otherwise the current point is used. Use page_offset and limit for dependents. Legacy integer offset is a page offset.",'// &
         '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["control"]},'//control_target_schema//','// &
-        control_fields//','//controls_array_schema//','// &
-        '"offset":{"type":"integer","minimum":0,"maximum":2147483647},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
-        control_forms//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+        coordinate_fields//','//control_constraint//','//control_fields//','//controls_array_schema//','// &
+        '"page_offset":{"type":"integer","minimum":0},"offset":{"oneOf":[{"type":"integer","minimum":0},'//construct_xyz//']},'// &
+        '"limit":{"type":"integer","minimum":1,"maximum":128}},'//exclusive_frame//','//control_forms//','// &
+        '"allOf":[{"if":{"required":["position"]},"then":{"properties":{"offset":{"type":"integer","minimum":0}}}},'// &
+        '{"if":{"required":["controls"]},"then":{"properties":{"offset":{"type":"integer","minimum":0}}}}],'// &
+        '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: patch_edit_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","weight","controls"]},'// &
-        control_forms//','// &
-        '"description":"Use point and position (XYZ), weight, or both. For several points send only controls rows."}},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","offset","snap","weight","controls","frame","working_frame","unit","constraint"]},'// &
+        control_forms//',"not":{"required":["position","offset"]},'// &
+        '"description":"Use point with position, offset, snap or weight. For several points send controls rows."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value","count","member"]},'// &
         '"properties":{"axis":{"enum":["U","V","W"]}},'// &
         '"description":"Use an active axis and a knot value in its native interval. An assembly also needs the starting member ID."}},'// &
@@ -359,7 +370,7 @@ module studio_mcp_schema
     character(*), parameter :: tool_edit_patch = &
         '{"name":"edit_patch","description":"Edit a patch. Use target with an exact kind and ID from inspect so '// &
         'the edit follows the intended patch if the user selects another object. Omit target to use the current '// &
-        'selection. Control edits use a one-based point ID and exact position and/or weight. Use a global point '// &
+        'selection. Control edits use a one-based point ID with an absolute position, relative offset, snap target or weight, as in preview_controls. Use a global point '// &
         'from inspect_assembly with kind assembly or multipatch. Linked member IDs use patch-local numbering. '// &
         'Pass controls for several point and weight edits in one Undo. Call preview_controls before applying them. '// &
         'On an assembly, insert_knot or elevate_degree take the starting member patch ID in member, its axis and optional count. '// &
@@ -372,12 +383,12 @@ module studio_mcp_schema
         '"remove_knot","move_knot","set_knot_values","elevate_degree","reduce_degree","refine","set_interval",'// &
         '"reverse","split","extract","extract_section","extract_face"]},'//control_target_schema//','// &
         '"member":{"type":"integer","minimum":1,"maximum":2147483647},"axis":{"type":"string","enum":["U","V","W","all"]},'// &
-        control_fields//','//controls_array_schema//',"value":{"type":"number"},"to":{"type":"number"},'// &
+        coordinate_fields//','//control_constraint//','//control_fields//',"offset":'//construct_xyz//','//controls_array_schema//',"value":{"type":"number"},"to":{"type":"number"},'// &
         '"values":{"type":"array","minItems":1,"items":{"type":"number"}},"count":{"type":"integer","minimum":1,'// &
         '"maximum":2147483647},"tolerance":{"type":"number","minimum":0},"divisions":{"type":"integer","minimum":1,'// &
         '"maximum":2147483647},"degree_steps":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"lower":{"type":"number"},"upper":{"type":"number"},"face":{"type":"integer","minimum":1,"maximum":6}},'// &
-        '"required":["op"],"allOf":'//patch_edit_rules//',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '"required":["op"],'//exclusive_frame//',"allOf":'//patch_edit_rules//',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_preview_interfaces = &
         '{"name":"preview_interfaces","description":"Find complete C0-compatible endpoints, edges or faces with ForCAD before assemble. '// &
@@ -652,12 +663,12 @@ module studio_mcp_schema
     character(*), parameter :: tool_closest_point = &
         '{"name":"closest_point","description":"Project an XYZ point in the supplied frame (World by default) onto the curve or surface with the given ID. '// &
         'For a volume, search its exterior or specify face 1/2 = U min/max, 3/4 = V min/max, 5/6 = W min/max. '// &
-        'Returns a numerical closest-point candidate, distance in model units, and native patch parameters in U/V/W order. '// &
+        'Returns a numerical closest-point candidate, distance in the requested unit, and native patch parameters in U/V/W order. '// &
         'For a volume the returned face and parameters identify the boundary point. Selection and probe stay in place.",'// &
-        '"inputSchema":{"type":"object","properties":{"frame":'//frame_schema//',"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647},"point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6,"description":"Volume only."}},"required":["kind","id","point"],'// &
-        '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+        exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_set_probe = &
         '{"name":"set_probe","description":"Move the selected patch parameter probe and return the evaluated '// &

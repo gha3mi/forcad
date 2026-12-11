@@ -6,11 +6,19 @@ description: Inspect and edit native control coordinates, weights, knots, degree
 # Edit native patches
 
 1. Read the degrees, domains and counts with `inspect_patch`. Request `detail: "knots"` for knot values or `detail: "controls"` for exact coordinates and weights. For local control 5, use `offset: 4, limit: 1`. For a shared control, use `inspect_assembly` with `detail: "controls"` and the relevant control page. Use the IDs returned for the intended target and keep patch-local control IDs distinct from assembly-wide control IDs.
-2. Use `edit_patch` with the appropriate operation and active parameter direction. Control positions use model units. Knot and domain values use the patch’s native parameter coordinates. Use `set_probe` to evaluate a parameter position when a physical point needs confirmation.
+2. Use `edit_patch` with the appropriate operation and active parameter direction. Control positions default to World and model units. Knot and domain values use the patch’s native parameter coordinates. Use `set_probe` to evaluate a parameter position when a physical point needs confirmation.
 3. Run `preview_controls` with the planned control or weight edits and review dependent changes. Batch related control edits when they should share an Undo step. Use `preview_refinement` before assembly knot insertion or degree elevation, using the same starting member and operation as the edit.
 4. For a split, read `split_members` for the retained lower and new upper patch IDs, including splits propagated across joins. Preview the mesh again before remeshing. For an extraction, use the returned `created` object.
 
 For example, to move an existing U knot from 0.5 to 0.25, send `{"op":"move_knot","axis":"U","value":0.5,"to":0.25}` to `edit_patch` on the selected patch, or include its explicit `target`. Preserve the existing knot, requested destination and axis when correcting a rejected call.
+
+## Edit ordinary and shared controls
+
+For `inspect_patch`, `inspect_assembly`, `closest_point`, `preview_controls` and `edit_patch` control operations, use `working_frame:true` for current working axes, or `frame` for World, a saved frame or a temporary frame. A temporary frame's origin is in World model units. Set the request-level `unit` for physical distances (`mm`, `cm`, `m`, `in`, `ft`). A unitless project needs an assigned model unit before interpreting physical distances. Returned `position` and `distance` use the declared frame and unit. `world_position` uses World and `model_unit`.
+
+To move shared control 8 by +5 mm along the active Z axis, inspect the assembly's control page and replace the example IDs with its actual IDs. Send `{"op":"control","target":{"kind":"assembly","id":3},"working_frame":true,"unit":"mm","controls":[{"point":8,"offset":[0,0,5]}]}` to `preview_controls`. Read `updates` for requested points and `dependents` for automatic join corrections. Use `page_offset` and `limit` to page through dependents. After reviewing the result, send the same edit arguments to `edit_patch` for one Undo across all affected members. Use `position` for an absolute point or `offset` for a displacement. Weights are dimensionless.
+
+For an exact snap, add `"snap":{"kind":"surface","id":4,"vertex":2}` to the point edit. Vertex numbers start at 1 and U varies fastest. Omit `vertex` to find a closest point, or give `face` (1–6) on a volume. The `position` or `offset` supplies the projection query; omitting both uses the control's current position. To snap to a grid in the requested frame, supply `"snap":{"grid_step":5}` in the request's length unit. A free grid snap rounds local X and Y and keeps the proposed local Z. An axis constraint rounds that axis. Use `constraint` (`free`, `x`, `y`, `z`, `xy`) to require the resolved displacement to lie along those axes. The viewport's separate snap and drag preferences can be inspected with `inspect_view` or changed with `set_workspace`. Workspace `grid_step` is in model units.
 
 ## Free-form deformation
 

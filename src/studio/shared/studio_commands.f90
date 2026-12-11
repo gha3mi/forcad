@@ -199,6 +199,11 @@ module studio_commands
     integer,parameter,public :: mirror_command=371,linear_pattern_command=372,circular_pattern_command=373
     integer,parameter,public :: fill_surface_command=374,fill_volume_command=375,fillet_command=376,chamfer_command=377
     integer,parameter,public :: frame_choice_command=378,frame_create_command=379,frame_align_command=380,frame_normal_command=381
+    integer,parameter,public :: snap_grid_command=382,grid_spacing_command=383,control_drag_base=384
+    integer,parameter,public :: vertex_snap=2,closest_snap=3,grid_snap=4
+    character(9),parameter,public :: control_drag_names(0:4)=[character(9)::"Free","X","Y","Z","XY plane"]
+    logical,parameter,public :: control_free_axes(3,0:4)=reshape([.true.,.true.,.true., &
+        .true.,.false.,.false., .false.,.true.,.false., .false.,.false.,.true., .true.,.true.,.false.],[3,5])
     type, public :: studio_sample
         character(16) :: key, title
         integer :: command

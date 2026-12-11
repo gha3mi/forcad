@@ -8,6 +8,10 @@ For a new assembly, ask the Assistant to preview the construction. The viewport 
 
 For a mirror or pattern, ask for a preview of the selected patches or assemblies. For example, “Preview six positions around this edge, including the original.” Check the axis, angle between positions and number of new objects before applying. One Undo removes all copies.
 
+For an ordinary or shared geometry control, try “Preview moving point 8 on this assembly 5 mm along the working frame’s Z axis.” The preview shows the requested point before and after the move, plus any controls that must move to preserve a smooth join. Check the frame, units and affected controls before approving. One Undo restores the whole edit.
+
+You can also ask to snap a control to a specific patch vertex, the nearest point on a named surface or volume face, or a grid of a given spacing. Specify a reference point for the nearest-point search if needed. If you ask for movement along an axis or in a plane, Studio checks that the snap target satisfies that constraint.
+
 For a [free-form deformation](../how-to/free-form-deformation.html), specify both the row and its physical direction. For example, ask “Preview moving the U row through handle 14 by 5 mm along the lattice’s local Z axis. Keep the pinned controls fixed.” The fitted axes stay fixed if the current working frame changes. You can also ask for coordinates in the current working frame, World, another named frame, or a temporary frame. You can adjust the same preview in the viewport before applying it in one Undo.
 
 If the model is unitless, use model units or [assign the model’s length unit](../how-to/choose-units.html) before requesting a distance in millimeters, centimeters, meters, inches, or feet.

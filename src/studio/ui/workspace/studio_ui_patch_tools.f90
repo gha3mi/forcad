@@ -54,17 +54,21 @@ contains
     end procedure edit_workspace_controls
 
     module procedure on_control_move
+        use studio_state, only: selected_patch_controls
+        use studio_multipatch_controls, only: assembly_control_ids,set_control_displacement
         type(single_patch_controls)::controls
         type(multipatch_controls_t)::shared
         logical::changed
         character(:),allocatable::error
         integer :: assembly,global_id,moved
+        integer,allocatable :: selected(:),ids(:)
 
         assembly=s%selected_multipatch
         global_id=point
         if(assembly>0)then
             shared=s%shared_controls
         else if(s%live_scene%valid)then
+            selected=selected_patch_controls(s,s%entity_kind,s%live_scene%variant,point)
             assembly=joined_patch_assembly(s%document,s%entity_kind,s%live_scene%variant)
             if(assembly>0)then
                 call read_document_multipatch_controls(s%document,assembly,shared)
@@ -81,6 +85,11 @@ contains
             if(s%selected_multipatch==assembly.and.allocated(s%selected_shared_controls))then
                 if(any(s%selected_shared_controls==global_id))moved=size(s%selected_shared_controls)
                 call set_multipatch_control_displacement(shared,global_id,position,s%selected_shared_controls)
+            else if(allocated(selected))then
+                ids=assembly_control_ids(shared,s%live_scene%variant,selected)
+                if(size(ids)==0)return
+                call set_multipatch_control_displacement(shared,global_id,position,ids)
+                moved=size(ids)
             else
                 call set_multipatch_control_displacement(shared,global_id,position)
             end if
@@ -91,7 +100,7 @@ contains
                 if(moved==1)then
                     call refresh_edited_multipatch(s,assembly,global_id,'Multipatch control point moved')
                 else
-                    call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls moved')
+                    call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls moved',ids)
                 end if
             end if
             return
@@ -101,21 +110,27 @@ contains
         call read_single_patch_controls(s%entity_kind,controls,variant=s%live_scene%variant,catalog=s%document%patches)
         if(.not.controls%valid.or.point<1)return
         if(point>size(controls%weights))return
-        controls%points(:,point)=position
+        call set_control_displacement(controls%points,point,position,selected)
         call commit_single_patch_controls(s%entity_kind,controls,changed,error,catalog=s%document%patches,patch_id=s%live_scene%variant)
         if(len(error)>0)then
             call show_patch_issue(s,error,5000)
         else if(changed)then
             s%live_scene%valid=.false.
-            call select_entity(s,s%entity_kind)
-            call s%status%showMessage('Control point moved',3500)
+            call refresh_inspector(s)
+            call repaint_all(s)
+            if(size(selected)>1)then
+                call s%status%showMessage(integer_text(size(selected))//' control points moved',3500)
+            else
+                call s%status%showMessage('Control point moved',3500)
+            end if
         end if
     end procedure on_control_move
 
-    subroutine refresh_edited_multipatch(s,assembly,point,message)
+    subroutine refresh_edited_multipatch(s,assembly,point,message,selected)
         type(studio_t), intent(inout), target :: s
         integer, intent(in) :: assembly,point
         character(*), intent(in) :: message
+        integer,optional,intent(in) :: selected(:)
 
         s%live_scene%valid=.false.
         if(s%selected_multipatch/=assembly)then
@@ -125,6 +140,7 @@ contains
         end if
         if(s%shared_controls%valid)then
             s%selected_control=point
+            if(present(selected))s%selected_shared_controls=selected
             if(point>0.and..not.allocated(s%selected_shared_controls))s%selected_shared_controls=[point]
             call on_control_selection(s)
         end if

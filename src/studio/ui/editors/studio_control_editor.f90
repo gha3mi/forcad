@@ -375,43 +375,47 @@ contains
         type(QTableWidgetItem) :: item
         character(len=:), allocatable :: text
         integer :: row,column
-        real(c_double) :: value,point(3)
-        logical :: world_axes
+        real(c_double) :: value,local(3),desired(3)
+        logical :: altered(3),ok,world_axes
         type(coordinate_frame) :: world
 
         world_axes=all(editor%frame%axes==world%axes).and.all(editor%frame%origin==world%origin)
         valid=.false.
         candidate=editor%original
         do row=1,size(candidate%weights)
+            local=editor%frame%point_to_local(editor%original%points(:,row))
+            desired=local
+            altered=.false.
             do column=1,weight_column
                 item=editor%table%item(row-1,column)
                 text=item%text()
-                if (text==display_value(component(editor,row,column))) cycle
-                if (.not.decimal_value(editor,text,value)) then
+                if(text==display_value(component(editor,row,column)))cycle
+                if(.not.decimal_value(editor,text,value))then
                     call mark_invalid(editor,row-1,column,'Enter a finite number.')
                     return
                 end if
-                if (column==weight_column) then
-                    if (value<=0.0_c_double) then
+                if(column==weight_column)then
+                    if(value<=0.0_c_double)then
                         call mark_invalid(editor,row-1,column,'Enter a weight greater than zero.')
                         return
                     end if
                     candidate%weights(row)=value
                 else
                     if(value==component(editor,row,column))cycle
-                    value=model_length(value,editor%model_unit,editor%display_unit)
-                    if(.not.ieee_is_finite(value))then
-                        call mark_invalid(editor,row-1,column,'This coordinate exceeds the model range.')
-                        return
-                    end if
-                    if(world_axes)then
-                        candidate%points(column,row)=value
-                    else
-                        point=editor%frame%point_to_local(editor%original%points(:,row))
-                        candidate%points(:,row)=candidate%points(:,row)+editor%frame%axes(:,column)*(value-point(column))
-                    end if
+                    desired(column)=model_length(value,editor%model_unit,editor%display_unit)
+                    altered(column)=.true.
                 end if
             end do
+            if(.not.any(altered))cycle
+            if(world_axes.or.all(altered))then
+                call editor%frame%resolve_edit(editor%original%points(:,row),candidate%points(:,row),ok,position=desired)
+            else
+                call editor%frame%resolve_edit(editor%original%points(:,row),candidate%points(:,row),ok,offset=desired-local)
+            end if
+            if(.not.ok)then
+                call mark_invalid(editor,row-1,findloc(altered,.true.,dim=1),'These coordinates exceed the model range.')
+                return
+            end if
         end do
         valid=.true.
     end function read_control_input

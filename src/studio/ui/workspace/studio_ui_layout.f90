@@ -775,14 +775,24 @@ contains
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target :: s
         type(QMenu)::menu
+        integer :: i
 
         call viewer_menu(row,parent,s%widgets%viewport_snap,menu,'studioViewportSnap','Snap',39,viewport=.true.,split=.true.)
         call make_command(parent,'Snap','',s,snap_command,39,s%widgets%viewport_snap_action)
         call s%widgets%viewport_snap_action%setCheckable(.true.)
         call s%widgets%viewport_snap%setDefaultAction(s%widgets%viewport_snap_action)
+        call viewer_menu_heading(menu,'Snap target')
         call menu_action(menu,'Snap off','',s,snap_off_command,0)
         call menu_action(menu,'Snap to vertices','',s,snap_vertex_command,icon_bounding_vertex)
         call menu_action(menu,'Snap to closest point','',s,snap_closest_command,93)
+        call menu_action(menu,'Working grid','',s,snap_grid_command,0)
+        call menu_action(menu,'Grid spacing…','',s,grid_spacing_command,0,s%widgets%grid_step_action)
+        call viewer_menu_heading(menu,'Control drag constraint',separator=.true.)
+        do i=0,4
+            call menu_action(menu,trim(control_drag_names(i)),'',s,control_drag_base+i,0,s%widgets%control_drag_actions(i))
+            call s%widgets%control_drag_actions(i)%setCheckable(.true.)
+            call s%widgets%control_drag_actions(i)%setObjectName('studioControlDragConstraint'//integer_text(i))
+        end do
     end subroutine build_viewport_snap_menu
 
     subroutine build_selection_filter(row,parent,s)
@@ -1887,6 +1897,10 @@ contains
             s%widgets%export_vtk_action=action
         case(canvas_command)
             s%widgets%canvas_action=action
+            call action%setCheckable(.true.)
+        case(snap_grid_command)
+            s%widgets%snap_mode_actions(grid_snap)=action
+            call action%setObjectName('studioSnapGrid')
             call action%setCheckable(.true.)
         case(snap_off_command:snap_closest_command)
             s%widgets%snap_mode_actions(command-snap_off_command+1)=action

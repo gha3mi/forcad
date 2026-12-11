@@ -11,6 +11,14 @@ Use a working frame to build on an inclined face or enter dimensions along a par
 
 **Copy and deform.** In **Create → Copy patch**, offsets follow the axes named in the dialog. **Model → Deform** fits a new control lattice along the active frame. Its binding stays fixed when the working frame changes.
 
+### Move control points in the working frame
+
+Show the control points and select the points to move. Open the arrow beside **Snap** above the viewport. Under **Control drag constraint**, choose **Free** for a screen-plane drag, **X**, **Y** or **Z** for an axis, or **XY plane** to keep the grabbed control's local Z. The colored axis guides appear at the selected point. Orbit the view if the chosen axis points toward you or the XY plane appears edge-on.
+
+For example, select a shared control on a tilted flange, choose **Z**, and drag along the blue axis until the status bar reports **5 mm**. The frame and starting point stay fixed for the gesture. Releasing the mouse moves the selected controls together in one Undo step. Amber points preview dependent controls at smooth joins.
+
+The **Snap** menu also offers **Working grid**, **Snap to vertices** and **Snap to closest point**. Set **Grid spacing** in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free grid drag rounds local X and Y at the proposed height. An XY drag keeps the original height. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold **Shift** to use the chosen snap target temporarily.
+
 **Inspect a section.** Enable **Working grid** and use **View → Normal to XY** to look straight at the active working plane. On a visible volume mesh, choose **Cut X**, **Cut Y** or **Cut Z** to cut perpendicular to that frame axis. Drag the slider for a percentage of the visible mesh extent, or enter a signed **Offset** in display units and press Enter. The offset is measured from the frame origin. U/V/W cell layers still follow the patch directions.
 
 **One operation.** For a rectangle or another planar primitive, choose **Use selection** in its placement field to orient that operation directly from the selected geometry.

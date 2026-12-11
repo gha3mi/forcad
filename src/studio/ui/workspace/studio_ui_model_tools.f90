@@ -504,7 +504,12 @@ contains
         integer::active,i
 
         active=1
-        if(s%snap_enabled)active=merge(3,2,s%snap_closest)
+        if(s%snap_enabled)active=s%snap_target
+        do i=0,4
+            call s%widgets%control_drag_actions(i)%setChecked(i==s%control_constraint)
+        end do
+        call s%widgets%grid_step_action%setText('Grid spacing · '//number_text(display_length(s%grid_spacing, &
+            s%document%model_unit,active_length_unit(s)))//' '//trim(unit_symbol(active_length_unit(s)))//'…')
         do i=1,size(s%widgets%snap_mode_actions)
             call s%widgets%snap_mode_actions(i)%setChecked(i==active)
         end do
@@ -1389,7 +1394,21 @@ contains
         call s%status%showMessage('Created '//single_patch_name(kind,active_patch_id(kind,catalog=s%document%patches),catalog=s%document%patches),5000)
     end procedure show_created_patch
 
+    module procedure set_workspace_grid_spacing
+        use, intrinsic :: ieee_arithmetic,only: ieee_is_finite
+        if(.not.ieee_is_finite(spacing).or.spacing<=0.0_dp)return
+        s%grid_spacing=spacing
+        if(.not.s%widgets%viewport_snap%isNull())call sync_snap_controls(s)
+        if(.not.s%surface%isNull())call s%surface%update()
+    end procedure
+
     module procedure change_snap_mode
+        use qt,only: QRegularExpressionValidator
+        use studio_parameter_editor,only: parameter_number_pattern,parse_parameter_number
+        type(QRegularExpressionValidator) :: validator
+        real(dp) :: spacing
+        integer :: unit
+        logical :: accepted
         character(:),allocatable::message
 
         select case(command)
@@ -1397,9 +1416,37 @@ contains
             s%snap_enabled=.not.s%snap_enabled
         case(snap_off_command)
             s%snap_enabled=.false.
-        case(snap_vertex_command,snap_closest_command)
+        case(snap_vertex_command,snap_closest_command,snap_grid_command)
             s%snap_enabled=.true.
-            s%snap_closest=command==snap_closest_command
+            select case(command)
+            case(snap_vertex_command)
+                s%snap_target=vertex_snap
+            case(snap_closest_command)
+                s%snap_target=closest_snap
+            case default
+                s%snap_target=grid_snap
+            end select
+        case(control_drag_base:control_drag_base+4)
+            s%control_constraint=command-control_drag_base
+            call sync_snap_controls(s)
+            call s%status%showMessage('Control drag · '//trim(control_drag_names(s%control_constraint))//' · '// &
+                s%document%frames%name_at(s%document%frames%active),4500)
+            call s%surface%update()
+            return
+        case(grid_spacing_command)
+            unit=active_length_unit(s)
+            message=QInputDialog_getText('Working grid',length_caption('Grid spacing',unit), &
+                text=number_text(display_length(s%grid_spacing,s%document%model_unit,unit)),ok=accepted,parent=s%window)
+            if(.not.accepted)return
+            validator=QRegularExpressionValidator(parameter_number_pattern,s%window)
+            accepted=parse_parameter_number(validator,message,spacing)
+            call validator%delete()
+            if(.not.accepted.or.spacing<=0.0_dp)then
+                call s%status%showMessage('Enter a positive finite grid spacing.',4500)
+                return
+            end if
+            call set_workspace_grid_spacing(s,model_length(spacing,s%document%model_unit,unit))
+            return
         case default
             return
         end select
@@ -1407,7 +1454,9 @@ contains
             message='Snap off · Hold Shift to snap temporarily'
         else if(s%transform_mode>0.and.command==snap_command)then
             message='Snap on · Move 0.1 model units · Rotate 15° · Scale 0.1×'
-        else if(s%snap_closest)then
+        else if(s%snap_target==grid_snap)then
+            message='Working grid snap · Free rounds local X and Y at the proposed height · XY holds the starting height'
+        else if(s%snap_target==closest_snap)then
             message='Closest-point snap · Drag a control point near another visible patch'
         else
             message='Vertex snap · Drag a control point near a vertex'

@@ -1079,59 +1079,59 @@ contains
         if(any(native_controls(1,:)/=original(1,:)))error stop 'Native pinned corner moved'
         call close_deformation_controls(state)
 
-        call lattice_tool(state,'deform_selection','{"mode":"preview"}',result)
+        call check_studio_tool(state,'deform_selection','{"mode":"preview"}',result)
         call result%delete()
         state%document%frames%active=0
-        call lattice_tool(state,'deform_selection','{"mode":"preview","frame":"lattice","unit":"mm","edits":['// &
+        call check_studio_tool(state,'deform_selection','{"mode":"preview","frame":"lattice","unit":"mm","edits":['// &
             '{"op":"pin","patch_id":'//integer_text(id)//',"control":1},{"handle":1,"row":"u","offset":[0,0,5]}]}',result)
         if(result%stringValue('frame')/='lattice'.or.result%stringValue('lattice_frame')/='Tilted FFD'.or. &
             result%stringValue('unit')/='mm'.or.result%stringValue('model_unit')/='cm')error stop 'Wrong Assistant frame or units'
-        call check_lattice_xyz(result,'handle_position',expected_world)
-        call check_lattice_xyz(result,'handle_position_in_frame',[0.0_rk,0.0_rk,5.0_rk])
+        call check_result_xyz(result,'handle_position',expected_world)
+        call check_result_xyz(result,'handle_position_in_frame',[0.0_rk,0.0_rk,5.0_rk])
         call result%delete()
         if(maxval(abs(state%deformation%draft%mapped-native_controls))>1.0e-10_rk)error stop 'Assistant/native geometry mismatch'
         if(maxval(abs(state%deformation%draft%lattice%volume%get_Xc()-native_handles))>1.0e-10_rk)error stop 'Assistant/native row mismatch'
         if(any(state%deformation%draft%pinned.neqv.native_pins))error stop 'Assistant/native pin mismatch'
-        call lattice_tool(state,'inspect_lattice','{"frame":"lattice","unit":"mm","control_limit":2}',result)
+        call check_studio_tool(state,'inspect_lattice','{"frame":"lattice","unit":"mm","control_limit":2}',result)
         page=result%arrayValue('geometry_controls')
         item=page%objectAt(0)
         if(.not.item%boolValue('pinned').or.item%intValue('patch_id')/=id)error stop 'Missing pinned control'
-        call check_lattice_xyz(item,'world_position',original(1,:))
+        call check_result_xyz(item,'world_position',original(1,:))
         call item%delete()
         item=page%objectAt(1)
-        call check_lattice_xyz(item,'position',10.0_rk*fitted%point_to_local(native_controls(2,:)))
-        call check_lattice_xyz(item,'world_position',native_controls(2,:))
+        call check_result_xyz(item,'position',10.0_rk*fitted%point_to_local(native_controls(2,:)))
+        call check_result_xyz(item,'world_position',native_controls(2,:))
         call item%delete()
         call page%delete()
         call result%delete()
 
-        call lattice_tool(state,'inspect_lattice','{"frame":"Tilted FFD","unit":"mm","handle_limit":1,'// &
+        call check_studio_tool(state,'inspect_lattice','{"frame":"Tilted FFD","unit":"mm","handle_limit":1,'// &
             '"edits":[{"handle":1,"position":[0,0,15]}]}',result)
         call check_first_handle(result,[0.0_rk,0.0_rk,15.0_rk],fitted%origin+1.5_rk*fitted%axes(:,3))
         call result%delete()
-        call lattice_tool(state,'inspect_lattice','{"frame":{"origin":[1,2,3],"x_direction":[0,1,0],"z_direction":[1,0,0]},'// &
+        call check_studio_tool(state,'inspect_lattice','{"frame":{"origin":[1,2,3],"x_direction":[0,1,0],"z_direction":[1,0,0]},'// &
             '"unit":"mm","handle_limit":1,"edits":[{"handle":1,"position":[0,0,15]}]}',result)
         item=result%objectValue('frame')
-        call check_lattice_xyz(item,'origin',[1.0_rk,2.0_rk,3.0_rk])
+        call check_result_xyz(item,'origin',[1.0_rk,2.0_rk,3.0_rk])
         call item%delete()
         call check_first_handle(result,[0.0_rk,0.0_rk,15.0_rk],[2.5_rk,2.0_rk,3.0_rk])
         call result%delete()
         state%document%frames%active=state%document%frames%index_of('Tilted FFD')
-        call lattice_tool(state,'inspect_lattice','{"working_frame":true,"handle_limit":1,"edits":[{"handle":1,"offset":[0,0,1]}]}',result)
+        call check_studio_tool(state,'inspect_lattice','{"working_frame":true,"handle_limit":1,"edits":[{"handle":1,"offset":[0,0,1]}]}',result)
         if(result%stringValue('frame')/='Tilted FFD')error stop 'Missing active FFD coordinates'
         call check_first_handle(result,[0.0_rk,0.0_rk,1.5_rk],expected_world+fitted%axes(:,3))
         call result%delete()
-        call lattice_tool(state,'inspect_lattice','{"handle_limit":1,"edits":[{"handle":1,"offset":[0,0,1]}]}',result)
+        call check_studio_tool(state,'inspect_lattice','{"handle_limit":1,"edits":[{"handle":1,"offset":[0,0,1]}]}',result)
         if(result%stringValue('frame')/='World'.or.result%stringValue('unit')/='cm')error stop 'Legacy FFD defaults'
         call check_first_handle(result,expected_world+[0.0_rk,0.0_rk,1.0_rk],expected_world+[0.0_rk,0.0_rk,1.0_rk])
         call result%delete()
-        call lattice_tool(state,'inspect_lattice','{"working_frame":true,"frame":"World"}',result,'arguments.working_frame')
+        call check_studio_tool(state,'inspect_lattice','{"working_frame":true,"frame":"World"}',result,'arguments.working_frame')
         call result%delete()
-        call lattice_tool(state,'deform_selection','{"mode":"preview","frame":"Missing frame","edits":[{"handle":1,"offset":[0,0,2]}]}', &
+        call check_studio_tool(state,'deform_selection','{"mode":"preview","frame":"Missing frame","edits":[{"handle":1,"offset":[0,0,2]}]}', &
             result,'arguments.frame')
         call result%delete()
         if(document_undo_stamp(state%document)/=before)error stop 'FFD preview recorded a document edit'
-        call lattice_tool(state,'deform_selection','{"mode":"apply"}',result)
+        call check_studio_tool(state,'deform_selection','{"mode":"apply"}',result)
         if(.not.result%boolValue('changed').or..not.state%document%multipatches%groups(g)%validation%valid)error stop 'Apply FFD to assembly'
         call result%delete()
         do i=1,2
@@ -1148,12 +1148,151 @@ contains
             hi=lo+size(controls%weights)-1
             if(any(transpose(controls%points)/=original(lo:hi,:)))error stop 'FFD Undo failed to restore original controls'
         end do
+        call verify_control_coordinates(state,fitted,g,group,original)
         state%document%model_unit=unitless
-        call lattice_tool(state,'inspect_lattice','{"unit":"mm"}',result,'set the project model unit')
+        call check_studio_tool(state,'inspect_lattice','{"unit":"mm"}',result,'set the project model unit')
         call result%delete()
     end subroutine
 
-    subroutine lattice_tool(state,tool,request,result,expected_error)
+    subroutine verify_control_coordinates(state,frame,assembly_id,group,original)
+        use forcad,only: coordinate_frame
+        use qt,only: QJsonArray,QJsonObject,QJsonDocument,QJsonDocument_fromJson
+        use studio_document,only: activate_working_frame
+        use studio_state,only: studio_t
+        use studio_forcad,only: line_shape
+        use studio_edit_history,only: document_undo_stamp
+        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
+        use studio_multipatch_controls,only: multipatch_controls_t,read_document_multipatch_controls,assembly_control_id
+        use studio_mcp_controls,only: control_approval_summary
+        use studio_presentation_text,only: integer_text
+        use, intrinsic :: iso_fortran_env,only:int64
+        type(studio_t),intent(inout),target :: state
+        type(coordinate_frame),intent(in) :: frame
+        integer,intent(in) :: assembly_id
+        type(multipatch_draft),intent(in) :: group
+        real(rk),intent(in) :: original(:,:)
+        integer :: point,rank,line,i
+        integer(int64) :: before
+        real(rk) :: expected(3)
+        type(multipatch_controls_t) :: shared
+        type(single_patch_controls) :: controls
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: result,item,args
+        character(:),allocatable :: request,target,curve,volume,summary
+
+        call construct_studio_primitive(line_shape,'Snap source',[-1.0_rk,0.0_rk,0.0_rk],[-1.0_rk,2.0_rk,0.0_rk], &
+            rank,line,error,catalog=state%document%patches,frame=frame)
+        call check_error()
+        curve='"target":{"kind":"curve","id":'//integer_text(line)//'}'
+        volume='"kind":"volume","id":'//integer_text(group%members(1))
+        target='"target":{"kind":"assembly","id":'//integer_text(assembly_id)//'}'
+        call read_document_multipatch_controls(state%document,assembly_id,shared)
+        point=assembly_control_id(shared,group%members(1),2)
+        if(point<1)error stop 'Missing shared seam control'
+        before=document_undo_stamp(state%document)
+        request='{"op":"control","working_frame":true,"unit":"mm",'//target//',"controls":[{"point":'//integer_text(point)//',"offset":[0,0,5]}]}'
+        expected=original(2,:)+0.5_rk*frame%axes(:,3)
+        call check_studio_tool(state,'preview_controls',request,result)
+        if(result%stringValue('frame')/='Tilted FFD'.or.result%stringValue('unit')/='mm')error stop 'Control preview frame or unit'
+        call check_control_row(result,'updates',10.0_rk*frame%point_to_local(expected),expected)
+        call result%delete()
+        json=QJsonDocument_fromJson(request)
+        args=json%object()
+        call control_approval_summary(state,args,summary,error)
+        call check_error()
+        if(index(summary,'Tilted FFD')==0.or.index(summary,'mm')==0.or.index(summary,'XYZ')==0)error stop 'Approval lost control coordinates'
+        call args%delete()
+        call json%delete()
+        if(document_undo_stamp(state%document)/=before)error stop 'Control preview or approval edited the model'
+        if(.not.activate_working_frame(state%document,0))error stop 'Activate World before approval'
+        if(document_undo_stamp(state%document)==before)error stop 'Pending control approval survived a working frame change'
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Restore original working frame'
+        call check_studio_tool(state,'edit_patch',request,result)
+        if(.not.result%boolValue('changed'))error stop 'No shared control edit'
+        call result%delete()
+        do i=1,2
+            call read_single_patch_controls(group%kind,controls,group%members(i),state%document%patches)
+            if(norm2(controls%points(:,merge(2,1,i==1))-expected)>1.0e-9_rk)error stop 'Copies of the seam control did not agree'
+        end do
+        call check_studio_tool(state,'inspect_assembly','{"detail":"controls","id":'//integer_text(assembly_id)//',"control_offset":'// &
+            integer_text(point-1)//',"control_limit":1,"frame":"Tilted FFD","unit":"mm"}',result)
+        call check_control_row(result,'controls',10.0_rk*frame%point_to_local(expected),expected)
+        call result%delete()
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Shared control edit needs one Undo'
+        call read_single_patch_controls(group%kind,controls,group%members(2),state%document%patches)
+        if(any(controls%points(:,1)/=original(2,:)))error stop 'Shared side did not undo'
+
+        call check_studio_tool(state,'inspect_patch','{"kind":"curve","id":'//integer_text(line)//',"detail":"controls",'// &
+            '"frame":"Tilted FFD","unit":"mm","limit":1}',result)
+        call check_control_row(result,'controls',[-10.0_rk,0.0_rk,0.0_rk],frame%point_to_world([-1.0_rk,0.0_rk,0.0_rk]))
+        call result%delete()
+        call check_studio_tool(state,'closest_point','{'//volume//',"working_frame":true,"unit":"mm","point":[-5,6,7],"face":1}',result)
+        expected=frame%point_to_world([0.0_rk,0.6_rk,0.7_rk])
+        call check_result_xyz(result,'position',[0.0_rk,6.0_rk,7.0_rk])
+        call check_result_xyz(result,'world_position',expected)
+        if(abs(result%doubleValue('distance')-5.0_rk)>1.0e-8_rk)error stop 'Closest distance did not convert to millimeters'
+        call result%delete()
+        request='{"op":"control",'//curve//',"point":1,"frame":"Tilted FFD","unit":"mm","position":[-5,6,7],"snap":{'//volume//',"face":1}}'
+        call check_studio_tool(state,'preview_controls',request,result)
+        call check_control_row(result,'updates',[0.0_rk,6.0_rk,7.0_rk],expected)
+        call result%delete()
+        call check_studio_tool(state,'edit_patch',request,result)
+        call read_single_patch_controls(rank,controls,line,state%document%patches)
+        if(norm2(controls%points(:,1)-expected)>1.0e-9_rk)error stop 'Committed face snap differs from preview'
+        call result%delete()
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Single control snap Undo'
+
+        call check_studio_tool(state,'preview_controls','{'//curve//',"point":1,"working_frame":true,"unit":"mm","snap":{'//volume//',"vertex":2}}',result)
+        call check_control_row(result,'updates',[20.0_rk,0.0_rk,0.0_rk],original(2,:))
+        call result%delete()
+        call check_studio_tool(state,'edit_patch','{"op":"control",'//curve//',"frame":"Tilted FFD","constraint":"xy","controls":['// &
+            '{"point":1,"offset":[1,0,0]},{"point":2,"snap":{'//volume//',"vertex":8}}]}',result,'outside the requested')
+        call result%delete()
+        call read_single_patch_controls(rank,controls,line,state%document%patches)
+        if(any(controls%points(:,1)/=frame%point_to_world([-1.0_rk,0.0_rk,0.0_rk])))error stop 'Rejected snap partly modified its batch'
+        call check_studio_tool(state,'preview_controls','{'//curve//',"working_frame":true,"unit":"mm","point":1,"position":[12,-7,4],"snap":{"grid_step":5}}',result)
+        call check_control_row(result,'updates',[10.0_rk,-5.0_rk,4.0_rk],frame%point_to_world([1.0_rk,-0.5_rk,0.4_rk]))
+        call result%delete()
+        call check_studio_tool(state,'preview_controls','{'//curve//',"working_frame":true,"constraint":"z","unit":"mm",'// &
+            '"point":1,"offset":[0,0,4],"snap":{"grid_step":5}}',result)
+        call check_control_row(result,'updates',[-10.0_rk,0.0_rk,5.0_rk],frame%point_to_world([-1.0_rk,0.0_rk,0.5_rk]))
+        call result%delete()
+        call check_studio_tool(state,'preview_controls','{'//curve//',"point":1,"position":[1,2,3],"offset":0,"limit":1}',result)
+        call result%delete()
+        call check_studio_tool(state,'set_workspace','{"snap":"grid","constraint":"xy","grid_step":0.5}',result)
+        call result%delete()
+        call check_studio_tool(state,'inspect_view','{}',result)
+        item=result%objectValue('workspace')
+        if(item%stringValue('snap')/='grid'.or.item%stringValue('constraint')/='xy'.or.item%doubleValue('grid_step')/=0.5_rk)error stop 'Workspace control settings'
+        call item%delete()
+        call result%delete()
+        if(document_undo_stamp(state%document)/=before)error stop 'Control inspection, rejected edit or view settings changed geometry'
+    end subroutine
+
+    subroutine check_control_row(result,collection,local,world)
+        use qt,only: QJsonObject,QJsonArray
+        type(QJsonObject),intent(in) :: result
+        character(*),intent(in) :: collection
+        real(rk),intent(in) :: local(3),world(3)
+        type(QJsonArray) :: rows
+        type(QJsonObject) :: item
+        rows=result%arrayValue(collection)
+        item=rows%objectAt(0)
+        if(collection=='updates')then
+            call check_result_xyz(item,'after_position',local)
+            call check_result_xyz(item,'after_world_position',world)
+        else
+            call check_result_xyz(item,'position',local)
+            call check_result_xyz(item,'world_position',world)
+        end if
+        call item%delete()
+        call rows%delete()
+    end subroutine
+
+    subroutine check_studio_tool(state,tool,request,result,expected_error)
         use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
         use studio_mcp_actions,only: execute_studio_mcp
         use studio_state,only: studio_t
@@ -1167,7 +1306,7 @@ contains
         args=json%object()
         call execute_studio_mcp(state,tool,args,result)
         if(present(expected_error))then
-            if(result%boolValue('ok').or.index(result%stringValue('error'),expected_error)==0)error stop 'Missing FFD diagnostic '//expected_error
+            if(result%boolValue('ok').or.index(result%stringValue('error'),expected_error)==0)error stop 'Missing diagnostic '//expected_error
         else
             if(.not.result%boolValue('ok'))error stop tool//' failed: '//result%stringValue('error')
         end if
@@ -1175,15 +1314,15 @@ contains
         call json%delete()
     end subroutine
 
-    subroutine check_lattice_xyz(item,key,expected)
+    subroutine check_result_xyz(item,key,expected)
         use qt,only: QJsonObject
         use studio_mcp_arguments,only: vector_arg
         type(QJsonObject),intent(in) :: item
         character(*),intent(in) :: key
         real(rk),intent(in) :: expected(3)
         real(rk) :: values(3)
-        if(.not.vector_arg(item,key,values))error stop 'Missing FFD coordinate '//key
-        if(norm2(values-expected)>1.0e-9_rk)error stop 'Incorrect FFD coordinate '//key
+        if(.not.vector_arg(item,key,values))error stop 'Missing coordinate '//key
+        if(norm2(values-expected)>1.0e-9_rk)error stop 'Incorrect coordinate '//key
     end subroutine
 
     subroutine check_first_handle(result,position,world)
@@ -1194,8 +1333,8 @@ contains
         type(QJsonObject) :: item
         page=result%arrayValue('handles')
         item=page%objectAt(0)
-        call check_lattice_xyz(item,'position',position)
-        call check_lattice_xyz(item,'world_position',world)
+        call check_result_xyz(item,'position',position)
+        call check_result_xyz(item,'world_position',world)
         call item%delete()
         call page%delete()
     end subroutine
@@ -1471,6 +1610,17 @@ contains
         call check_tool_arguments(catalog,'edit_patch','{"op":"control","controls":[{"point":3}]}','arguments.controls[0]')
         call check_tool_arguments(catalog,'preview_controls','{"point":1,"controls":[{"point":2,"weight":3}]}','exactly one')
         call check_tool_arguments(catalog,'preview_controls','{"controls":[{"point":1,"position":[1,1,1],"weight":2}]}')
+        call check_tool_arguments(catalog,'preview_controls','{"point":2,"offset":[0,0,5],"working_frame":true,"unit":"mm"}')
+        call check_tool_arguments(catalog,'preview_controls','{"controls":[{"point":2,"offset":[0,0,1]}],"offset":2}')
+        call check_tool_arguments(catalog,'preview_controls','{"controls":[{"point":2,"offset":[0,0,1],"position":[0,0,1]}]}','cannot be combined')
+        call check_tool_arguments(catalog,'preview_controls','{"point":1,"position":[1,2,3],"offset":0,"limit":1}')
+        call check_tool_arguments(catalog,'preview_controls','{"point":1,"position":[1,2,3],"offset":[0,0,0]}','arguments.offset')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"position":[1,2,3],"offset":[0,0,0]}','cannot be combined')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"frame":"World","working_frame":true,"weight":1}','cannot be combined')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"snap":{"kind":"volume","id":1,"vertex":5},"constraint":"xy"}')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"snap":{"kind":"volume","id":1,"vertex":5,"face":1}}','arguments.snap')
+        call check_tool_arguments(catalog,'edit_patch','{"op":"control","point":1,"snap":{"grid_step":5},"unit":"mm"}')
+        call check_tool_arguments(catalog,'set_workspace','{"grid_step":2,"constraint":"z","snap":"grid"}')
         call check_tool_arguments(catalog,'preview_refinement','{"op":"insert_knot","member":3,"axis":"V"}','arguments.value')
         call check_tool_arguments(catalog,'preview_refinement','{"op":"elevate_degree","member":3,"axis":"V","offset":10}')
         call check_tool_arguments(catalog,'transform_selection','{"op":"scale","offset":[2,1,1]}','Remove the unsupported field .offset')

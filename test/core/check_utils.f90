@@ -15965,6 +15965,88 @@ contains
         ti=ti+1
     end subroutine check_coordinate_frames
 
+    subroutine check_frame_control_edits(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(coordinate_frame) :: f,world,bad
+        real(rk),parameter :: xyz(3)=[1.0_rk,-2.0_rk,0.5_rk],zero(3)=0.0_rk
+        logical,parameter :: x_only(3)=[.true.,.false.,.false.],none(3)=.false.
+        real(rk) :: current(3),target(3),delta(3),nan
+        logical :: ok,correct
+
+        f%origin=[10.0_rk,-8.0_rk,7.0_rk]
+        f%axes=reshape([0,1,0,0,0,1,1,0,0],[3,3])
+        current=[4.0_rk,5.0_rk,6.0_rk]
+        call f%resolve_edit(current,target,ok,position=xyz)
+        correct=ok.and.all(target==[10.5_rk,-7.0_rk,5.0_rk])
+        call f%resolve_edit(current,target,ok,offset=xyz)
+        correct=correct.and.ok.and.all(target==[4.5_rk,6.0_rk,4.0_rk])
+        call ut%test(ti)%check(name='Frame edits distinguish an absolute point from a vector',group='forcad_utils',res=correct,expected=.true.)
+        ti=ti+1
+
+        f%origin(1)=1.0_rk/epsilon(1.0_rk)
+        current=[tiny(1.0_rk),-0.0_rk,2.0_rk]
+        call f%resolve_edit(current,target,ok,position=f%point_to_local(current))
+        correct=ok.and.all(transfer(current,[0_int8])==transfer(target,[0_int8]))
+        call f%resolve_edit(current,target,ok,offset=zero)
+        correct=correct.and.ok.and.all(transfer(current,[0_int8])==transfer(target,[0_int8]))
+        call f%grid_point(current,1.0_rk,target,ok,axes=none)
+        correct=correct.and.ok.and.all(transfer(current,[0_int8])==transfer(target,[0_int8]))
+        call ut%test(ti)%check(name='Unchanged local edits preserve the original world bits',group='forcad_utils',res=correct,expected=.true.)
+        ti=ti+1
+
+        f%origin(1)=10.0_rk
+        current=f%point_to_world([1.5_rk,-1.5_rk,0.625_rk])
+        call f%grid_point(current,1.0_rk,target,ok)
+        correct=ok.and.all(target==f%point_to_world([2.0_rk,-2.0_rk,1.0_rk]))
+        call f%grid_point(current,1.0_rk,target,ok,axes=x_only)
+        correct=correct.and.ok.and.all(target==current+[0.0_rk,0.5_rk,0.0_rk])
+        call ut%test(ti)%check(name='Rotated frame grid snaps selected axes and rounds signed ties',group='forcad_utils',res=correct,expected=.true.)
+        ti=ti+1
+
+        current=[huge(1.0_rk),tiny(1.0_rk),0.0_rk]
+        call world%grid_point(current,tiny(1.0_rk),target,ok)
+        correct=ok.and.all(target==current)
+        call world%grid_point(current,0.75_rk*huge(1.0_rk),target,ok,axes=x_only)
+        correct=correct.and.ok.and.target(1)==0.75_rk*huge(1.0_rk).and.all(target(2:)==current(2:))
+        call ut%test(ti)%check(name='Snapping handles large grid indices without integer conversion',group='forcad_utils',res=correct,expected=.true.)
+        ti=ti+1
+
+        bad=f
+        bad%axes(:,2)=bad%axes(:,3)
+        nan=ieee_value(0.0_rk,ieee_quiet_nan)
+        correct=.true.
+        call world%resolve_edit(current,target,ok,offset=current)
+        correct=correct.and..not.ok.and.all(target==current)
+        call f%resolve_edit(current,target,ok)
+        correct=correct.and..not.ok.and.all(target==current)
+        call f%resolve_edit(current,target,ok,position=xyz,offset=xyz)
+        correct=correct.and..not.ok.and.all(target==current)
+        call f%resolve_edit(current,target,ok,position=xyz(:2))
+        correct=correct.and..not.ok.and.all(target==current)
+        call bad%resolve_edit(current,target,ok,offset=xyz)
+        correct=correct.and..not.ok.and.all(target==current)
+        call world%grid_point(current,0.6_rk*huge(1.0_rk),target,ok,axes=x_only)
+        correct=correct.and..not.ok.and.all(target==current)
+        call f%grid_point(current,0.0_rk,target,ok)
+        correct=correct.and..not.ok.and.all(target==current)
+        call f%grid_point(current,nan,target,ok)
+        correct=correct.and..not.ok.and.all(target==current)
+        call ut%test(ti)%check(name='Invalid edit arguments and overflowing targets preserve the point',group='forcad_utils',res=correct,expected=.true.)
+        ti=ti+1
+
+        delta=f%vector_to_world([20.0_rk,3.0_rk,4.0_rk])
+        correct=f%accepts_displacement(delta,x_only,5.0_rk).and..not.f%accepts_displacement(delta,x_only,4.99_rk)
+        correct=correct.and.f%accepts_displacement(delta,[.true.,.false.,.true.],3.0_rk)
+        correct=correct.and.f%accepts_displacement(delta,.not.none,0.0_rk).and..not.f%accepts_displacement(delta,none,5.0_rk)
+        correct=correct.and..not.f%accepts_displacement(delta,x_only,-1.0_rk).and..not.f%accepts_displacement(delta,x_only,nan)
+        correct=correct.and..not.bad%accepts_displacement(zero,x_only,1.0_rk)
+        delta(1)=nan
+        correct=correct.and..not.f%accepts_displacement(delta,.not.none,0.0_rk)
+        call ut%test(ti)%check(name='Locked local components obey Euclidean model-space tolerance',group='forcad_utils',res=correct,expected=.true.)
+        ti=ti+1
+    end subroutine
+
     subroutine run_utils_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -15973,6 +16055,7 @@ contains
         real(rk) :: corners(3,8), folded(3,4),value,ratio
         integer :: i,j
         call check_coordinate_frames(ut,ti)
+        call check_frame_control_edits(ut,ti)
         output_dir = export_directory
         do i=1,8
             corners(:,i)=[(real(ibits(i-1,j,1),rk),j=0,2)]

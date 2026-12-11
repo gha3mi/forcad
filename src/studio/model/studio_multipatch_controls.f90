@@ -15,6 +15,7 @@ module studio_multipatch_controls
 
     public :: multipatch_controls_t, read_document_multipatch_controls, commit_document_multipatch_controls
     public :: multipatch_control_preview_t, preview_document_multipatch_controls
+    public :: assembly_control_ids, set_control_displacement
     public :: joined_patch_assembly, assembly_control_id, set_multipatch_control_displacement, scale_control_weight
 
     type :: multipatch_controls_t
@@ -366,28 +367,60 @@ contains
         id=controls%map(controls%offsets(member)+point)
     end function assembly_control_id
 
+    function assembly_control_ids(controls,patch_id,points) result(ids)
+        type(multipatch_controls_t),intent(in) :: controls
+        integer,intent(in) :: patch_id,points(:)
+        integer,allocatable :: ids(:)
+        integer :: member,first,i
+        logical,allocatable :: included(:)
+
+        allocate(ids(0))
+        if(.not.controls%valid)return
+        member=findloc(controls%members,patch_id,dim=1)
+        if(member==0)return
+        first=controls%offsets(member)
+        if(any(points<1).or.any(points>controls%offsets(member+1)-first))return
+        if(size(points)==1)then
+            ids=[controls%map(first+points(1))]
+            return
+        end if
+        allocate(included(size(controls%weights)),source=.false.)
+        do i=1,size(points)
+            included(controls%map(first+points(i)))=.true.
+        end do
+        ids=pack([(i,i=1,size(included))],included)
+    end function assembly_control_ids
+
     subroutine set_multipatch_control_displacement(controls,point,position,selected)
-        type(multipatch_controls_t), intent(inout) :: controls
-        integer, intent(in) :: point
-        real(c_double), intent(in) :: position(3)
-        integer, optional, intent(in) :: selected(:)
+        type(multipatch_controls_t),intent(inout) :: controls
+        integer,intent(in) :: point
+        real(c_double),intent(in) :: position(3)
+        integer,optional,intent(in) :: selected(:)
+        if(.not.controls%valid)return
+        call set_control_displacement(controls%points,point,position,selected)
+    end subroutine set_multipatch_control_displacement
+
+    subroutine set_control_displacement(points,point,position,selected)
+        real(c_double),intent(inout) :: points(:,:)
+        integer,intent(in) :: point
+        real(c_double),intent(in) :: position(3)
+        integer,optional,intent(in) :: selected(:)
         real(c_double) :: displacement(3)
         integer :: i,id
 
-        if(.not.controls%valid.or.point<1)return
-        if(point>size(controls%points,2))return
-        displacement=position-controls%points(:,point)
+        if(point<1.or.point>size(points,2))return
         if(present(selected))then
-            if(any(selected==point))then
+            if(size(selected)>1.and.any(selected==point))then
+                displacement=position-points(:,point)
                 do i=1,size(selected)
                     id=selected(i)
-                    if(id<1.or.id>size(controls%points,2).or.id==point)cycle
-                    controls%points(:,id)=controls%points(:,id)+displacement
+                    if(id<1.or.id>size(points,2).or.id==point)cycle
+                    points(:,id)=points(:,id)+displacement
                 end do
             end if
         end if
-        controls%points(:,point)=position
-    end subroutine set_multipatch_control_displacement
+        points(:,point)=position
+    end subroutine set_control_displacement
 
     logical function same_control_source(edited,current) result(same)
         type(multipatch_controls_t), intent(in) :: edited,current

@@ -3535,6 +3535,9 @@ contains
         integer,optional,intent(in) :: row
         real(rk),optional,intent(in) :: position(:),offset(:),weight
         type(coordinate_frame),optional,intent(in) :: frame
+        type(coordinate_frame) :: coordinates
+        logical :: ok
+        real(rk),parameter :: zero(3)=0.0_rk
         real(rk),allocatable :: trial(:,:),current(:)
         real(rk) :: delta(3),target(3)
         integer :: axis,first,last,stride,i,selected
@@ -3559,6 +3562,7 @@ contains
         if(present(frame))then
             error='Use a valid coordinate frame.'
             if(.not.frame%valid())return
+            coordinates=frame
         end if
         if(present(weight))then
             error='Use a positive finite handle weight.'
@@ -3569,27 +3573,19 @@ contains
             error='Use three finite handle coordinates within the representable range.'
             selected=1+(id-first)/stride
             if(present(position))then
-                if(size(position)/=3.or..not.all(ieee_is_finite(position)))return
-                target=position
-                if(present(frame))then
-                    if(all(position==frame%point_to_local(current)))then
-                        target=current
-                    else
-                        target=frame%point_to_world(position)
-                    end if
-                end if
+                call coordinates%resolve_edit(current,target,ok,position=position)
+                if(.not.ok)return
                 delta=0.0_rk
                 if(first/=last)delta=target-current
             else
-                if(size(offset)/=3.or..not.all(ieee_is_finite(offset)))return
-                delta=offset
-                if(present(frame))delta=frame%vector_to_world(offset)
+                call coordinates%resolve_edit(zero,delta,ok,offset=offset)
+                if(.not.ok)return
             end if
             trial=this%volume%Xc(first:last:stride,:)
             do i=1,size(trial,1)
                 if(present(position).and.i==selected)then
                     trial(i,:)=target
-                else
+                else if(any(delta/=0.0_rk))then
                     trial(i,:)=trial(i,:)+delta
                 end if
             end do

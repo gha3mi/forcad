@@ -498,7 +498,8 @@ contains
                  'display.clean','display.structure','display.shaded','display.wire-layer','display.control-net', &
                  'display.control-points','display.parameter-lines','display.ground-grid','display.isolate','display.physical-knots','display.interactive', &
                  'view.select','view.box','view.lasso','view.orbit','view.move-gizmo','view.rotate-gizmo','view.scale-gizmo', &
-                 'view.end-transform','view.snap','view.snap-off','view.snap-vertex','view.snap-closest', &
+                 'view.end-transform','view.snap','view.snap-off','view.snap-vertex','view.snap-closest','view.snap-grid', &
+                 'view.control-free','view.control-x','view.control-y','view.control-z','view.control-xy', &
                  'pick.automatic','pick.faces','pick.edges','pick.vertices','pick.controls','pick.multipatches', &
                  'mesh.shaded','mesh.only','mesh.pick','mesh.select-source','multipatch.validate','inspector.show','probe.reset', &
                  'domain.probe','domain.reset-view','domain.zoom-in','domain.zoom-out','domain.grid','domain.support', &
