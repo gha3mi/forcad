@@ -140,7 +140,7 @@ contains
         call title%setAccessibleName('Result name')
         call grid%addWidget(title,row,1,1,2)
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,dialog)
-        show_preview=buttons%addButton('Preview',QDialogButtonBox_AcceptRole)
+        show_preview=buttons%addButton('Create',QDialogButtonBox_AcceptRole)
         call show_preview%setObjectName('studioBoundaryPreview')
         call studio_style_primary(show_preview)
         call buttons%accepted%connect(accept,dialog)

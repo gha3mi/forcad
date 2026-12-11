@@ -272,6 +272,7 @@ contains
     end procedure on_control_selection
 
     subroutine update_control_inspector(s)
+        use studio_canvas_controls, only: display_control_fields,hide_control_fields
         use forcad, only: coordinate_frame
         type(studio_t), intent(inout) :: s
         type(coordinate_frame) :: frame
@@ -296,10 +297,12 @@ contains
                     call s%inspector%selected_control_label%setText(name//new_line('a')// &
                         coordinates_text(display_length(frame%point_to_local(s%shared_controls%points(:,point)),s%document%model_unit, &
                             active_length_unit(s)),.false.)//' · Weight '//compact_scalar(s%shared_controls%weights(point)))
+                    call display_control_fields(s,point,s%shared_controls%points(:,point),s%shared_controls%weights(point),active_length_unit(s))
                     call s%inspector%selected_control_row%show()
                     return
                 end if
             end if
+            call hide_control_fields(s)
             call s%inspector%selected_control_row%hide()
             return
         end if
@@ -313,11 +316,13 @@ contains
                     call s%inspector%selected_control_label%setText(name//new_line('a')// &
                         coordinates_text(display_length(frame%point_to_local(controls%points(:,point)),s%document%model_unit,active_length_unit(s)),.false.)// &
                         ' · Weight '//compact_scalar(controls%weights(point)))
+                    call display_control_fields(s,point,controls%points(:,point),controls%weights(point),active_length_unit(s))
                     call s%inspector%selected_control_row%show()
                     return
                 end if
             end if
         end if
+        call hide_control_fields(s)
         call s%inspector%selected_control_row%hide()
     end subroutine update_control_inspector
 
@@ -665,6 +670,8 @@ contains
             select case(s%domain_knot_tool)
             case(knot_insert_tool)
                 hint='Click a gap on the '//axis//' ruler to insert a knot'
+            case(knot_split_tool)
+                hint='Click the '//axis//' ruler to split the patch'
             case(knot_remove_tool)
                 hint='Click an interior '//axis//' knot to remove it'
             case default

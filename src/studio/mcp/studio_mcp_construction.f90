@@ -30,7 +30,7 @@ module studio_mcp_construction
     implicit none(type, external)
     private
 
-    public :: apply_preview_click,discard_preview_click,display_construction_draft
+    public :: apply_preview_click,discard_preview_click,display_construction_draft,finish_gui_construction
     public :: describe_draft,construction_targets
     public :: preview_model,build_model, construct_existing, build_curved_volume
 
@@ -41,39 +41,29 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        type(QJsonArray) :: created
-        type(QJsonObject) :: item
-        type(studio_native_patch),allocatable :: patches(:)
-        character(96),allocatable :: names(:)
-        integer :: i,kind,id,before(3),rank
+        type(construction_draft),allocatable :: draft
 
         if(args%contains('preview_revision'))then
             call apply_construction(s,args,result,error)
             return
         end if
-        if(allocated(s%construction))then
-            error='A construction is on screen. Apply its preview_revision, revise the preview, or discard it before building different steps.'
-            return
+        error='A construction is on screen. Finish or cancel it before starting a new one.'
+        if(allocated(s%construction))return
+        error='Supply steps and optionally outputs, assembly and expected joins.'
+        if(.not.only_fields(args,'|steps|outputs|assembly|expected|'))return
+        if(args%contains('assembly').or.args%contains('expected'))then
+            call prepare_model_draft(s,args,draft,error)
+            if(len(error)>0)return
+        else
+            allocate(draft)
+            draft%assembly=''
+            call parse_construction(s,args,draft%patches,draft%names,error)
+            if(len(error)>0)return
+            draft%ready=.true.
+            draft%summary=''
         end if
-        error='Supply modeling steps or a preview revision.'
-        if(.not.only_fields(args,'|steps|'))return
-        call parse_construction(s,args,patches,names,error)
-        if(len(error)>0)return
-        before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
-        call publish_native_patches(patches,names,kind,id,error,operation='construction',catalog=s%document%patches)
-        if(len(error)>0)return
-        call on_assistant_model_created(s,0,kind,id,0)
-        created=QJsonArray()
-        do rank=1,3
-            do i=before(rank)+1,single_patch_count(rank,catalog=s%document%patches)
-                item=patch_identity(s,rank,i)
-                call created%append(item)
-                call item%delete()
-            end do
-        end do
-        call result%insert('created',created)
-        call created%delete()
-        call describe_selection(s,result)
+        call publish_construction(s,draft,result,error)
+        if(len(error)==0)call describe_selection(s,result)
     end subroutine build_model
 
     subroutine parse_construction(s,args,patches,names,error,specs,boundaries)
@@ -203,14 +193,8 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        type(section_preview_spec),allocatable :: specs(:)
-        type(boundary_preview),allocatable :: boundaries(:)
         type(construction_draft),allocatable :: draft
-        type(studio_native_patch),allocatable :: patches(:)
-        character(96),allocatable :: names(:)
-        type(multipatch_join),allocatable :: expected(:)
-        logical,allocatable :: oriented(:)
-        integer :: rank,offset,limit,i
+        integer :: offset,limit
         if(args%contains('cancel'))then
             error='Supply the current preview revision to cancel.'
             if(.not.only_fields(args,'|cancel|preview_revision|').or..not.args%boolValue('cancel'))return
@@ -235,6 +219,25 @@ contains
         end if
         error='Supply steps, optional output step numbers, and an optional assembly name and intended joins.'
         if(.not.only_fields(args,'|steps|outputs|assembly|expected|offset|limit|'))return
+        call prepare_model_draft(s,args,draft,error)
+        if(len(error)>0)return
+        call display_construction_draft(s,draft)
+        call describe_draft(s%construction,offset,limit,result)
+    end subroutine
+
+    subroutine prepare_model_draft(s,args,draft,error)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        character(:),allocatable,intent(out) :: error
+        type(section_preview_spec),allocatable :: specs(:)
+        type(boundary_preview),allocatable :: boundaries(:)
+        type(construction_draft),allocatable,intent(out) :: draft
+        type(studio_native_patch),allocatable :: patches(:)
+        character(96),allocatable :: names(:)
+        type(multipatch_join),allocatable :: expected(:)
+        logical,allocatable :: oriented(:)
+        integer :: rank,i
+        error='Supply a nonempty assembly name when specifying expected joins.'
         allocate(draft)
         draft%assembly=trim(args%stringValue('assembly'))
         if(args%contains('assembly').and.len(draft%assembly)==0)return
@@ -253,8 +256,6 @@ contains
                 if(b%mode>0)call annotate_boundary_draft(draft,b%mode,b%side_sources,b%side_axes,b%trim_points,i)
             end associate
         end do
-        call display_construction_draft(s,draft)
-        call describe_draft(s%construction,offset,limit,result)
     end subroutine
 
     subroutine display_construction_draft(s,draft)
@@ -396,44 +397,66 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        type(construction_draft),allocatable :: draft
+        error='The construction preview changed. Check the current design before continuing.'
+        if(.not.only_fields(args,'|preview_revision|').or..not.allocated(s%construction))return
+        if(args%stringValue('preview_revision')/=s%construction%ticket.or.s%construction%stamp/=document_undo_stamp(s%document))return
+        call move_alloc(s%construction,draft)
+        call publish_construction(s,draft,result,error)
+        if(len(error)>0)then
+            call move_alloc(draft,s%construction)
+        else
+            call discard_draft(s)
+        end if
+    end subroutine
+
+    subroutine finish_gui_construction(s,d,error)
+        type(studio_t),intent(inout),target :: s
+        type(construction_draft),intent(inout) :: d
+        character(:),allocatable,intent(out) :: error
+        type(QJsonObject) :: result
+        result=QJsonObject()
+        call publish_construction(s,d,result,error)
+        call result%delete()
+    end subroutine
+
+    subroutine publish_construction(s,d,result,error)
+        type(studio_t),intent(inout),target :: s
+        type(construction_draft),intent(inout) :: d
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
         type(QJsonArray) :: list
         type(QJsonObject) :: item
         type(selection_target_t),allocatable :: added(:)
         integer :: group,kind,id,i,before(3)
-        error='The construction preview changed. Preview the intended design again before Apply.'
-        if(.not.only_fields(args,'|preview_revision|').or..not.allocated(s%construction))return
-        associate(d=>s%construction)
-            if(args%stringValue('preview_revision')/=d%ticket.or.d%stamp/=document_undo_stamp(s%document))return
-            error=d%summary
-            if(.not.d%ready)return
-            group=0
-            before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
-            if(allocated(d%pattern))then
-                call publish_pattern_draft(s%document,d,added,error)
-                if(len(error)>0)return
-            else if(d%extension_group>0)then
-                group=d%extension_group
-                call publish_assembly_extension(s%document%multipatches,group,d%patches,d%names,d%extension_join,id,error, &
-                    s%document%patches,s%document%meshes)
-                if(len(error)>0)return
-                kind=3
-                item=assembly_identity(s,group)
-                call result%insert('assembly',item)
-                call item%delete()
-            else if(len(d%assembly)>0)then
-                call publish_constructed_assembly(s%document%multipatches,d%assembly,d%patches,d%names,d%joins,group,error,catalog=s%document%patches)
-                if(len(error)>0)return
-                kind=d%kind
-                id=0
-                item=assembly_identity(s,group)
-                call result%insert('assembly',item)
-                call item%delete()
-            else
-                call publish_native_patches(d%patches,d%names,kind,id,error,operation='construction',catalog=s%document%patches)
-                if(len(error)>0)return
-            end if
-        end associate
-        call discard_draft(s)
+        error=d%summary
+        if(.not.d%ready)return
+        group=0
+        before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
+        if(allocated(d%pattern))then
+            call publish_pattern_draft(s%document,d,added,error)
+            if(len(error)>0)return
+        else if(d%extension_group>0)then
+            group=d%extension_group
+            call publish_assembly_extension(s%document%multipatches,group,d%patches,d%names,d%extension_join,id,error, &
+                s%document%patches,s%document%meshes)
+            if(len(error)>0)return
+            kind=3
+            item=assembly_identity(s,group)
+            call result%insert('assembly',item)
+            call item%delete()
+        else if(len(d%assembly)>0)then
+            call publish_constructed_assembly(s%document%multipatches,d%assembly,d%patches,d%names,d%joins,group,error,catalog=s%document%patches)
+            if(len(error)>0)return
+            kind=d%kind
+            id=0
+            item=assembly_identity(s,group)
+            call result%insert('assembly',item)
+            call item%delete()
+        else
+            call publish_native_patches(d%patches,d%names,kind,id,error,operation='construction',catalog=s%document%patches)
+            if(len(error)>0)return
+        end if
         if(allocated(added))then
             call show_workspace_copies(s,added)
             list=QJsonArray()

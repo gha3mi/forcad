@@ -8,12 +8,12 @@ module studio_single_patch
     private
     public :: single_patch_info, read_single_patch
     public :: single_patch_axis, single_patch_scene, single_patch_plot
-    public :: read_single_patch_scene, read_single_patch_plot, read_single_patch_slice
+    public :: read_single_patch_scene, read_single_patch_plot, read_single_patch_slice, sample_basis_plot
     public :: studio_native_problem
     public :: single_patch_controls, read_single_patch_controls, commit_single_patch_controls
-    public :: commit_single_patch_knot, commit_single_patch_degree
+    public :: commit_single_patch_knot, stage_single_patch_knot, commit_single_patch_degree
     public :: commit_single_patch_refinement, single_patch_refinement_limits
-    public :: commit_single_patch_interval, commit_single_patch_knot_values
+    public :: commit_single_patch_interval, commit_single_patch_knot_values, stage_single_patch_knot_values
     public :: commit_single_patch_split, commit_single_patch_extract, commit_single_patch_reverse
     public :: set_active_patch, active_patch_id
     public :: single_patch_count, single_patch_name, add_single_patch, single_patch_available
@@ -378,6 +378,15 @@ module studio_single_patch
             type(studio_patch_catalog), intent(in), optional :: catalog
         end subroutine read_single_patch_plot
 
+        module subroutine sample_basis_plot(geometry,parameters,axis,bounds,controls,derivative,plot)
+            implicit none(type, external)
+            class(*),intent(inout) :: geometry
+            real(rk),intent(in) :: parameters(3),bounds(2)
+            integer,intent(in) :: axis,controls(3)
+            logical,intent(in) :: derivative
+            type(single_patch_plot),intent(out) :: plot
+        end subroutine sample_basis_plot
+
         module subroutine read_single_patch_slice(normalized,scene,points,catalog)
             implicit none(type, external)
             real(c_double), intent(in) :: normalized(3)
@@ -423,6 +432,18 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_knot
+
+        module subroutine stage_single_patch_knot(kind,axis,knot,repeats,remove,accepted,patch,error,catalog,patch_id)
+            implicit none(type, external)
+            integer, intent(in) :: kind,axis,repeats
+            real(c_double), intent(in) :: knot
+            logical, intent(in) :: remove
+            type(studio_native_patch),intent(out) :: patch
+            integer, intent(out) :: accepted
+            character(:), allocatable, intent(out) :: error
+            type(studio_patch_catalog), intent(inout), optional :: catalog
+            integer, intent(in), optional :: patch_id
+        end subroutine stage_single_patch_knot
 
         module subroutine commit_single_patch_degree(kind,axis,steps,reduce,tolerance,accepted,error_bound,error,catalog,patch_id)
             implicit none(type, external)
@@ -472,6 +493,16 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout), optional :: catalog
             integer, intent(in), optional :: patch_id
         end subroutine commit_single_patch_knot_values
+
+        module subroutine stage_single_patch_knot_values(kind,axis,knots,patch,error,catalog,patch_id)
+            implicit none(type, external)
+            integer, intent(in) :: kind,axis
+            real(c_double), intent(in) :: knots(:)
+            type(studio_native_patch), intent(out) :: patch
+            character(:), allocatable, intent(out) :: error
+            type(studio_patch_catalog), intent(inout), optional :: catalog
+            integer, intent(in), optional :: patch_id
+        end subroutine stage_single_patch_knot_values
 
         module subroutine commit_single_patch_split(kind,axis,value,created,error,catalog,patch_id)
             implicit none(type, external)

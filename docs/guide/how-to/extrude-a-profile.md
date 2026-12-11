@@ -3,10 +3,11 @@ category: Construction
 
 Extrude a curve to make a surface, or extrude a surface to make a volume. The displacement gives both the direction and distance from the original profile.
 
-1. Select a curve or surface under **Scene → Geometry**. To try the example shown here, create a **Rectangle** on the **Create** tab, name it **Base** and keep the default dimensions.
-2. Choose **Create → Extrude**. Check **Input type** and **Profile**, then enter a name for the result.
-3. Set the X, Y and Z components of **Displacement**. For the rectangle in the XY plane, enter **0**, **0**, **0.5** to make a block half a unit high.
-4. Choose **Extrude**. The block appears under **Scene → Geometry → Volumes**, and the original rectangle remains under **Surfaces**.
+1. Select a curve or surface in the viewport or **Scene**, then choose **Create → Extrude**.
+2. Drag the distance handle and release, or enter a signed distance and press **Enter**. For a rectangle in the XY plane, a distance of **0.5** along +Z gives a block half a unit high.
+3. Find the new surface or volume in **Scene**. The original profile remains available. One **Undo** removes the extrusion.
+
+For an exact displacement vector, choose **Options…** while the tool is active. Select the profile, enter the X, Y and Z components, then choose **Extrude**. The example below uses (0, 0, 0.5).
 
 You can also pick an edge or face in the viewport before opening **Extrude**. For a planar face, choose **Planar face normal** and enter a signed distance. Positive distance points outward on an exterior volume face. To add the extension to its volume assembly, select **Extend** and the assembly name under **Result**. The new volume and its join share one Undo step.
 

@@ -8,7 +8,7 @@ module studio_render
     use studio_viewport_selection, only: paint_viewport_selection
     use studio_live_plots, only: paint_live_basis
     use studio_ai_cursor, only: paint_studio_ai_cursor
-    use studio_knot_interaction, only: knot_selection, knot_drag_position
+    use studio_knot_interaction, only: knot_selection, knot_drag_position, knot_edit_in_progress
     use studio_domain_projection, only: domain_rect, curve_domain_line, live_planar_domain, volume_domain_projection, &
         parameter_track, live_volume_projection, project_volume, volume_axis_track, domain_axis_track, volume_domain_point, &
         volume_domain_axis_point, domain_knot_point, domain_knot_fraction, min_ruler_length
@@ -825,7 +825,11 @@ contains
         class(*), intent(inout), optional :: data
         select type(s=>data)
         type is(studio_t)
-            call paint_live_basis(painter,s)
+            if (s%knot_drag_plot%valid.and.knot_edit_in_progress(s)) then
+                call paint_live_basis(painter,s,s%knot_drag_plot)
+            else
+                call paint_live_basis(painter,s,s%live_plot)
+            end if
             call paint_studio_ai_cursor(painter,s,6)
         end select
     end subroutine paint_basis

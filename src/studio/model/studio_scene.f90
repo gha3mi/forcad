@@ -516,8 +516,13 @@ contains
         if(.not.found)return
         half=0.5_dp*(upper-lower)
         scene%center=matmul(transpose(basis),lower_view+0.5_dp*(upper_view-lower_view))
-        scene%radius=max(norm2(half),sqrt(tiny(1.0_dp)))
-        scene%span=max(upper_view(:2)-lower_view(:2),0.12_dp*scene%radius)
+        if(any(upper>lower))then
+            scene%radius=max(norm2(half),sqrt(tiny(1.0_dp)))
+            scene%span=max(upper_view(:2)-lower_view(:2),0.12_dp*scene%radius)
+        else if(.not.scene%framed)then
+            scene%radius=norm2([5.0_dp,5.0_dp,5.0_dp])
+            scene%span=10.0_dp
+        end if
         scene%framed=.true.
     end subroutine frame_studio_scene
 

@@ -2,9 +2,13 @@ submodule(studio_ui) studio_ui_model_tools
     use forcad, only: coordinate_frame
     use studio_construction, only: profile_dimension,selected_coordinate_frame
     use studio_mesh_section, only: section_grid,section_fixed
+    use studio_document, only: document_mesh_valid
     use studio_commands, only: mesh_ribbon_tab
     use studio_state, only: scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
-    use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions
+    use qt, only: QThread_create,QTimer,QCheckBox,QShortcut,Qt_WidgetWithChildrenShortcut
+    use studio_signals,only: connect_notification
+    use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions,document_mesh_job, &
+        prepare_document_mesh,sample_document_mesh,publish_document_mesh
     use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
@@ -988,7 +992,7 @@ contains
             assembly=edit%assembly
             kind=edit%kind
             id=edit%ids(1)
-            call apply_deformation_edit(s%document,edit,changed,error)
+            call apply_deformation_edit(s%document,edit,changed,error,evaluated=s%deformation%evaluated)
         end associate
         if(len(error)>0)then
             call s%status%showMessage(error,6000,warning=.true.)
@@ -1213,10 +1217,9 @@ contains
     module procedure generate_workspace_mesh
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: published
-        character(:),allocatable :: error,caption
+        character(:),allocatable :: error
         type(mesh_sizing_t) :: sizing
         integer,allocatable :: cells(:),member_counts(:,:)
-        integer :: i,slot
         logical :: connected,default_sizing
 
         if(present(mesh_id))mesh_id=0
@@ -1291,6 +1294,17 @@ contains
             return
         end if
 
+        if(present(mesh_id))mesh_id=published%id
+        if(.not.allocated(member_counts).and.sizing%target_size<=0.0_dp)s%widgets%mesh_divisions(:source%kind,source%kind)=cells
+        call show_generated_mesh(s,source,published)
+    end procedure generate_workspace_mesh
+
+    subroutine show_generated_mesh(s,source,published)
+        type(studio_t),intent(inout) :: s
+        type(mesh_source_t),intent(in) :: source
+        type(mesh_publication_t),intent(in) :: published
+        integer :: i,slot
+        character(:),allocatable :: caption
         caption='Generated '
         if(published%remeshed)then
             caption='Remeshed · '
@@ -1309,17 +1323,13 @@ contains
         call sync_patch_visibility_button(s)
         slot=mesh_draft_index(s,source)
         if(slot>0)s%widgets%mesh_drafts(slot)=mesh_sizing_t()
-        if(.not.allocated(member_counts).and.sizing%target_size<=0.0_dp)then
-            s%widgets%mesh_divisions(:source%kind,source%kind)=cells
-        end if
         call update_mesh_ribbon(s)
         call refresh_edit_actions(s)
         call sync_project_title(s)
-        if(present(mesh_id))mesh_id=published%id
         call refresh_workspace_status(s)
         call s%status%showMessage(caption//integer_text(published%cells)//' cells · Scene → Meshes',6000)
         call repaint_all(s)
-    end procedure generate_workspace_mesh
+    end subroutine show_generated_mesh
 
     subroutine reconcile_remeshed_selection(s,previous_id,published)
         type(studio_t), intent(inout) :: s
@@ -1395,6 +1405,10 @@ contains
                 if(allocated(definition%joins))can_join=size(definition%joins)>0
             end associate
         end if
+        if(.not.present(advanced).and..not.s%mesh_tool%bar%isNull())then
+            call open_mesh_sizing(s,source,settings,can_join,start_with_target)
+            return
+        end if
         if(.not.edit_mesh_patch_counts(s%window,source%name,labels,settings%cells, &
             mesh_axis_cell_limit(rank,size(labels)),mesh_axis_cell_limit(rank,1),group>0,settings%per_patch, &
             can_join,settings%conforming,s%document,source,settings%target_size,settings%synchronize,active_length_unit(s), &
@@ -1432,6 +1446,314 @@ contains
             call s%status%showMessage('Cell counts ready to generate',3500)
         end if
     end procedure run_patch_mesh_dialog
+
+    module procedure build_mesh_sizing_strip
+        type(QHBoxLayout) :: row
+        type(QPushButton) :: more,dismiss
+        type(QShortcut) :: escape
+        integer :: i
+        character(3),parameter :: uvw='UVW'
+        associate(t=>s%mesh_tool)
+            t%bar=QWidget(parent)
+            call t%bar%setObjectName('studioMeshSizingStrip')
+            row=QHBoxLayout(t%bar)
+            call row%setContentsMargins(0,0,0,0)
+            call row%setSpacing(3)
+            call row%addStretch()
+            t%caption=QLabel('Cells')
+            call row%addWidget(t%caption)
+            do i=1,3
+                t%axes(i)=QLabel(uvw(i:i))
+                t%counts(i)=QSpinBox(t%bar)
+                call t%counts(i)%setAccessibleName(uvw(i:i)//' cells')
+                call t%counts(i)%setObjectName('studioLiveCells'//uvw(i:i))
+                call t%counts(i)%setFixedWidth(62)
+                call row%addWidget(t%axes(i))
+                call row%addWidget(t%counts(i))
+                call connect_notification(t%counts(i)%valueChanged,mesh_input_changed,s)
+            end do
+            t%physical=QCheckBox('Target size',t%bar)
+            t%size=QLineEdit(parent=t%bar)
+            call t%size%setAccessibleName('Target cell size')
+            call t%size%setFixedWidth(75)
+            t%conforming=QCheckBox('Conforming',t%bar)
+            t%generate=QPushButton('Generate',t%bar)
+            more=QPushButton('Options…',t%bar)
+            dismiss=QPushButton('Close',t%bar)
+            call row%addWidget(t%physical)
+            call row%addWidget(t%size)
+            call row%addWidget(t%conforming)
+            call row%addWidget(t%generate)
+            call row%addWidget(more)
+            call row%addWidget(dismiss)
+            call connect_notification(t%physical%toggled,mesh_input_changed,s)
+            call connect_notification(t%size%textChanged,mesh_input_changed,s)
+            call connect_notification(t%conforming%toggled,mesh_input_changed,s)
+            call t%generate%clicked%connect(request_mesh,s)
+            call t%size%returnPressed%connect(request_mesh,s)
+            call more%clicked%connect(mesh_options,s)
+            call dismiss%clicked%connect(dismiss_mesh,s)
+            escape=QShortcut('Esc',t%bar)
+            call escape%setContext(Qt_WidgetWithChildrenShortcut)
+            call escape%activated%connect(dismiss_mesh,s)
+            t%idle=QTimer(t%bar)
+            call t%idle%setSingleShot(.true.)
+            call t%idle%timeout%connect(request_mesh,s)
+            t%collect=QTimer(t%bar)
+            call t%collect%timeout%connect(collect_mesh,s)
+            call layout%addWidget(t%bar)
+            call t%bar%hide()
+        end associate
+    end procedure build_mesh_sizing_strip
+
+    subroutine open_mesh_sizing(s,source,settings,can_join,physical)
+        type(studio_t),intent(inout) :: s
+        type(mesh_source_t),intent(in) :: source
+        type(mesh_sizing_t),intent(in) :: settings
+        logical,intent(in) :: can_join,physical
+        integer :: i
+        call close_mesh_sizing(s)
+        associate(t=>s%mesh_tool)
+            t%sync=.true.
+            t%active=.true.
+            t%source=source
+            t%cells=settings%cells
+            t%unit=active_length_unit(s)
+            t%stamp=document_undo_stamp(s%document)
+            t%document=s%document%document_revision
+            t%generation=s%document%mesh_generation
+            t%synchronize=settings%synchronize
+            do i=1,source%kind
+                call t%counts(i)%setRange(1,mesh_axis_cell_limit(source%kind,size(source%members)))
+                call t%counts(i)%setValue(t%cells(i,1))
+            end do
+            call t%conforming%setVisible(can_join)
+            call t%conforming%setChecked(can_join.and.settings%conforming)
+            call t%physical%setText(length_caption('Target size',t%unit))
+            call t%physical%setChecked(physical)
+            call t%size%clear()
+            if(settings%target_size>0)call t%size%setText(number_text(display_length(settings%target_size,s%document%model_unit,t%unit)))
+            call t%size%setPlaceholderText(trim(unit_symbol(t%unit)))
+            call t%generate%setVisible(.not.document_mesh_valid(s%document,source%mesh_id))
+            call t%bar%show()
+            call mesh_strip_labels(s)
+            t%sync=.false.
+        end associate
+    end subroutine
+
+    subroutine mesh_strip_labels(s)
+        type(studio_t),intent(inout) :: s
+        integer :: i
+        logical :: physical
+        associate(t=>s%mesh_tool)
+            physical=t%physical%isChecked()
+            call t%size%setVisible(physical)
+            do i=1,3
+                call t%axes(i)%setVisible(.not.physical.and.i<=t%source%kind)
+                call t%counts(i)%setVisible(.not.physical.and.i<=t%source%kind)
+            end do
+            if(physical)then
+                call t%caption%setText('Mesh')
+            else if(any(t%cells/=spread(t%cells(:,1),2,size(t%cells,2))))then
+                call t%caption%setText('Cells · per patch')
+            else
+                call t%caption%setText('Cells')
+            end if
+        end associate
+    end subroutine
+
+    module procedure mesh_sizing_current
+        type(mesh_source_t) :: now
+        current=.false.
+        associate(t=>s%mesh_tool)
+            if(.not.t%active.or.s%home_active)return
+            if(t%document/=s%document%document_revision.or.t%generation/=s%document%mesh_generation)return
+            if(t%stamp/=document_undo_stamp(s%document).or.t%unit/=active_length_unit(s))return
+            now=mesh_source_selection(s)
+            if(now%kind/=t%source%kind.or.now%assembly_id/=t%source%assembly_id.or.now%mesh_id/=t%source%mesh_id)return
+            if(.not.allocated(now%members))return
+            if(size(now%members)/=size(t%source%members))return
+            current=all(now%members==t%source%members)
+        end associate
+    end procedure mesh_sizing_current
+
+    subroutine mesh_input_changed(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%mesh_tool)
+                if(t%sync.or..not.t%active)return
+                call mesh_strip_labels(s)
+                t%serial=t%serial+1
+                t%pending=.false.
+                if(t%source%mesh_id>0)call t%idle%start(350)
+            end associate
+        end select
+    end subroutine
+
+    subroutine dismiss_mesh(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            call close_mesh_sizing(s)
+        end select
+    end subroutine
+
+    subroutine mesh_options(data)
+        class(*),optional,intent(inout) :: data
+        logical :: physical
+        select type(s=>data)
+        type is(studio_t)
+            physical=s%mesh_tool%physical%isChecked()
+            call close_mesh_sizing(s)
+            call run_patch_mesh_dialog(s,physical,generate=.true.,advanced=.true.)
+        end select
+    end subroutine
+
+    module procedure close_mesh_sizing
+        associate(t=>s%mesh_tool)
+            t%active=.false.
+            t%pending=.false.
+            t%serial=t%serial+1
+            if(.not.t%bar%isNull())then
+                call t%idle%stop()
+                call t%bar%hide()
+            end if
+            if(present(shutdown))then
+                if(shutdown.and.associated(t%job))then
+                    call t%collect%stop()
+                    call t%worker%wait()
+                    call t%worker%delete()
+                    deallocate(t%job)
+                end if
+            end if
+        end associate
+    end procedure
+
+    subroutine request_mesh(data)
+        use,intrinsic :: ieee_arithmetic,only: ieee_is_finite
+        class(*),optional,intent(inout) :: data
+        type(mesh_publication_t) :: publication
+        real(dp) :: length
+        integer :: i,ios
+        logical :: joined,per_patch
+        integer,allocatable :: counts(:,:),member_counts(:,:)
+        character(:),allocatable :: text,error
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%mesh_tool)
+                if(.not.mesh_sizing_current(s))then
+                    call close_mesh_sizing(s)
+                    return
+                end if
+                call t%idle%stop()
+                if(associated(t%job))then
+                    t%pending=t%running/=t%serial
+                    return
+                end if
+                length=0
+                if(t%physical%isChecked())then
+                    text=t%size%text()
+                    read(text,*,iostat=ios)length
+                    if(ios/=0.or.verify(trim(adjustl(text)),'0123456789.+-eEdD')/=0)then
+                        call s%status%showMessage('Enter a positive target cell size.',3000)
+                        return
+                    end if
+                    if(.not.ieee_is_finite(length).or.length<=0)then
+                        call s%status%showMessage('Enter a positive target cell size.',3000)
+                        return
+                    end if
+                    length=model_length(length,s%document%model_unit,t%unit)
+                    allocate(counts(t%source%kind,size(t%source%members)),source=1)
+                else
+                    counts=t%cells
+                    do i=1,t%source%kind
+                        if(t%counts(i)%value()/=counts(i,1))counts(i,:)=t%counts(i)%value()
+                    end do
+                end if
+                joined=t%conforming%isChecked()
+                per_patch=any(counts/=spread(counts(:,1),2,size(counts,2))).or.length>0
+                if(document_mesh_valid(s%document,t%source%mesh_id))then
+                    associate(mesh=>s%document%meshes(t%source%mesh_id))
+                        if((joined.eqv.allocated(mesh%connected_cells)).and.length==mesh%target_size)then
+                            if(length>0.or.all(counts==t%cells))return
+                        end if
+                    end associate
+                end if
+                if(per_patch.and.t%source%assembly_id>0)member_counts=counts
+                allocate(t%job)
+                call prepare_document_mesh(s%document,t%source,counts(:,1),joined,t%job,publication,error,member_counts,length,t%synchronize)
+                if(len(error)>0)then
+                    deallocate(t%job)
+                    call show_mesh_diagnostic(s,error)
+                    return
+                end if
+                t%running=t%serial
+                t%pending=.false.
+                t%worker=QThread_create(build_mesh_offscreen,t%job)
+                if(t%worker%isNull())then
+                    deallocate(t%job)
+                    call show_mesh_diagnostic(s,'The mesh worker could not start.')
+                    return
+                end if
+                call t%worker%start()
+                call t%collect%start(40)
+                call s%status%showMessage('Generating mesh…',3000)
+            end associate
+        end select
+    end subroutine
+
+    subroutine build_mesh_offscreen(data)
+        class(*),optional,intent(inout) :: data
+        select type(job=>data)
+        type is(document_mesh_job)
+            call sample_document_mesh(job,estimate_target=.true.)
+        end select
+    end subroutine
+
+    subroutine collect_mesh(data)
+        class(*),optional,intent(inout) :: data
+        type(mesh_publication_t) :: published
+        type(mesh_source_t) :: source
+        character(:),allocatable :: error
+        logical :: retry
+        integer :: i
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%mesh_tool)
+                if(.not.associated(t%job))return
+                if(t%worker%isRunning())return
+                call t%worker%wait()
+                call t%worker%delete()
+                call t%collect%stop()
+                if(t%running==t%serial.and.mesh_sizing_current(s))then
+                    error=t%job%error
+                    source=t%source
+                    if(len(error)==0)call publish_document_mesh(s%document,source,t%job%sample%mesh,s%selected_mesh,s%mesh_only,published,error)
+                    if(len(error)==0)then
+                        t%source%mesh_id=published%id
+                        t%stamp=document_undo_stamp(s%document)
+                        t%generation=s%document%mesh_generation
+                        t%cells=t%job%sample%resolution(:source%kind,:)-1
+                        t%sync=.true.
+                        do i=1,t%source%kind
+                            call t%counts(i)%setValue(t%cells(i,1))
+                        end do
+                        t%sync=.false.
+                        call t%generate%hide()
+                        call show_generated_mesh(s,source,published)
+                        if(t%active)call mesh_strip_labels(s)
+                    else
+                        call show_mesh_diagnostic(s,error)
+                    end if
+                end if
+                deallocate(t%job)
+                retry=t%pending.and.t%active
+                t%pending=.false.
+                if(retry)call t%idle%start(0)
+            end associate
+        end select
+    end subroutine
 
     subroutine show_mesh_diagnostic(s,message)
         type(studio_t),intent(inout) :: s

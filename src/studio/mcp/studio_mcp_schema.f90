@@ -280,11 +280,13 @@ module studio_mcp_schema
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_build_model_prefix = &
-        '{"name":"build_model","description":"Apply an exact staged construction using its preview_revision, or build ordered steps directly. '// &
+        '{"name":"build_model","description":"Build ordered steps directly. Optionally select outputs and create a connected assembly with expected joins. '// &
         'Native construction references are one-based indices of earlier steps. One Undo restores the previous model.",'// &
         '"inputSchema":{"type":"object","properties":{'
     character(*), parameter :: tool_build_model_suffix = &
-        ',"preview_revision":{"type":"string","minLength":1}},'// &
+        ',"outputs":{"type":"array","minItems":1,"items":{"type":"integer","minimum":1}},'// &
+        '"assembly":{"type":"string","minLength":1,"maxLength":96},"expected":{"type":"array","items":'//interface_schema//'},'// &
+        '"preview_revision":{"type":"string","minLength":1}},'// &
         '"oneOf":[{"required":["steps"]},{"required":["preview_revision"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_build_curved_volume = &

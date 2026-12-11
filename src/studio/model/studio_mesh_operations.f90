@@ -7,8 +7,9 @@ module studio_mesh_operations
         append_document_mesh, record_document_mesh_edit, remove_document_mesh
     use studio_forcad, only: rk, check_forcad_mesh_joins, estimate_forcad_mesh_samples
     use studio_geometry_operations, only: read_geometry_target
-    use studio_mesh, only: studio_mesh_t, build_studio_mesh, stitch_studio_volume_mesh, move_studio_mesh, mesh_samples_fit
+    use studio_mesh, only: studio_mesh_t, mesh_sample_job, prepare_studio_mesh, sample_studio_mesh, stitch_studio_volume_mesh, move_studio_mesh, mesh_samples_fit
     use studio_single_patch, only: copy_single_patch_geometry,next_patch_revision,single_patch_revision
+    use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: count_multipatches, refresh_multipatch
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
@@ -23,6 +24,13 @@ module studio_mesh_operations
         integer, allocatable :: members(:)
         character(:), allocatable :: name
     end type mesh_source_t
+
+    type,public :: document_mesh_job
+        type(mesh_sample_job) :: sample
+        type(multipatch_join),allocatable :: joins(:)
+        character(:),allocatable :: error
+    end type
+    public :: prepare_document_mesh, sample_document_mesh, publish_document_mesh
 
     type :: mesh_publication_t
         integer :: id=0, cells=0, failure=0
@@ -97,9 +105,7 @@ contains
         character(:), allocatable, intent(out) :: error
         class(*), allocatable :: patch
         integer, allocatable :: samples(:,:)
-        integer :: kind,group,maximum
-        integer(int64) :: budget,probes,cross_section
-        integer(int64), parameter :: preview_work_bytes=64_int64*1024*1024
+        integer :: kind,group
 
         error='Select a patch or assembly with an available mesh source.'
         if(.not.allocated(source%members))return
@@ -110,37 +116,53 @@ contains
         error='Enter a positive finite target size.'
         if(.not.ieee_is_finite(target_size).or.target_size<=0.0_c_double)return
 
-        budget=mesh_memory_budget()/mesh_sample_bytes(kind)
-        probes=min(budget,preview_work_bytes/mesh_sample_bytes(kind))
-        cross_section=int(size(source%members),int64)*2_int64**(kind-1)
-        maximum=int(min(probes,int(max_xyz_points,int64))/cross_section)
-        error='The target-size preview exceeds the available mesh work budget.'
-        if(maximum<3)return
-
         error='Select a patch or assembly with an available mesh source.'
         if(group==0)then
             if(size(source%members)/=1)return
             if(.not.document_has_patch(document,kind,source%members(1)))return
             call copy_single_patch_geometry(kind,source%members(1),patch,catalog=document%patches)
             if(.not.allocated(patch))return
-            call estimate_forcad_mesh_samples(patch,kind,real(target_size,rk),synchronize,maximum,samples,error)
+            call estimate_mesh_resolution(patch,kind,1,target_size,synchronize,samples,error)
         else
             if(group>count_multipatches(document%multipatches))return
             associate(assembly=>document%multipatches%groups(group))
                 if(.not.allocated(assembly%native))return
                 if(size(assembly%definition%members)/=size(source%members))return
                 if(any(assembly%definition%members/=source%members))return
-                call estimate_forcad_mesh_samples(assembly%native,kind,real(target_size,rk),synchronize,maximum,samples,error)
+                call estimate_mesh_resolution(assembly%native,kind,size(source%members),target_size,synchronize,samples,error)
             end associate
         end if
+        if(len(error)>0)return
+        cells=samples(:kind,:)-1
+        error=''
+    end subroutine estimate_document_mesh_samples
+
+    subroutine estimate_mesh_resolution(geometry,kind,members,target_size,synchronize,samples,error)
+        class(*),intent(in) :: geometry
+        integer,intent(in) :: kind,members
+        real(c_double),intent(in) :: target_size
+        logical,intent(in) :: synchronize
+        integer,allocatable,intent(out) :: samples(:,:)
+        character(:),allocatable,intent(out) :: error
+        integer :: maximum
+        integer(int64) :: budget,probes,cross_section
+        integer(int64), parameter :: preview_work_bytes=64_int64*1024*1024
+
+        budget=mesh_memory_budget()/mesh_sample_bytes(kind)
+        probes=min(budget,preview_work_bytes/mesh_sample_bytes(kind))
+        cross_section=int(members,int64)*2_int64**(kind-1)
+        maximum=int(min(probes,int(max_xyz_points,int64))/cross_section)
+        error='The target-size preview exceeds the available mesh work budget.'
+        if(maximum<3)return
+
+        call estimate_forcad_mesh_samples(geometry,kind,real(target_size,rk),synchronize,maximum,samples,error)
         if(len(error)>0)return
         error='The estimated mesh exceeds the supported node or cell index range. Increase the target size.'
         if(.not.mesh_samples_fit(kind,samples))return
         error='The estimated mesh exceeds the available memory budget. Increase the target size.'
         if(.not.mesh_target_fits_memory(kind,samples))return
-        cells=samples(:kind,:)-1
         error=''
-    end subroutine estimate_document_mesh_samples
+    end subroutine
 
     function mesh_source_revisions(document,source) result(revisions)
         type(studio_document_t), intent(in) :: document
@@ -192,11 +214,30 @@ contains
         type(mesh_publication_t), intent(out) :: published
         character(:), allocatable, intent(out) :: error
         integer, intent(in), optional :: patch_cells(:,:)
-        type(studio_mesh_t) :: candidate
+        type(document_mesh_job) :: job
+
+        call prepare_document_mesh(document,source,cell_counts,conforming,job,published,error,patch_cells,target_size,synchronize)
+        if(len(error)>0)return
+        call sample_document_mesh(job)
+        error=job%error
+        if(len(error)==0)call publish_document_mesh(document,source,job%sample%mesh,selected_mesh,mesh_only,published,error)
+    end subroutine generate_document_mesh
+
+    subroutine prepare_document_mesh(document,source,cell_counts,conforming,job,published,error,patch_cells, &
+        target_size,synchronize)
+        type(studio_document_t), intent(inout) :: document
+        type(mesh_source_t), intent(in) :: source
+        integer, intent(in) :: cell_counts(:)
+        type(document_mesh_job), intent(out) :: job
+        logical, intent(in), optional :: conforming,synchronize
+        real(c_double), intent(in), optional :: target_size
+        type(mesh_publication_t), intent(out) :: published
+        character(:), allocatable, intent(out) :: error
+        integer, intent(in), optional :: patch_cells(:,:)
         integer, allocatable :: patch_samples(:,:)
         integer :: kind,group,variant,mesh_count,i
         integer(int64) :: construction_stamp
-        logical :: connected,saved
+        logical :: connected
 
         error='Select a patch, assembly, or mesh with an available source.'
         published%failure=mesh_source_missing
@@ -256,30 +297,67 @@ contains
                     call check_forcad_mesh_joins(patch_samples,source%members,assembly%definition%joins,error)
                     if(len(error)>0)return
                 end if
-                call build_studio_mesh(kind,0,group,source%members,patch_samples(:,1),candidate,error, &
+                call prepare_studio_mesh(kind,0,group,source%members,patch_samples(:,1),job%sample,error, &
                     assembly%native,catalog=document%patches,patch_samples=patch_samples)
-                candidate%source_group=assembly%definition%name
+                job%sample%mesh%source_group=assembly%definition%name
             end associate
         else
-            call build_studio_mesh(kind,variant,0,source%members,patch_samples(:,1),candidate,error,catalog=document%patches)
+            call prepare_studio_mesh(kind,variant,0,source%members,patch_samples(:,1),job%sample,error,catalog=document%patches)
         end if
         if(len(error)>0)return
-        candidate%per_patch_sizing=present(patch_cells)
-        candidate%construction_stamp=construction_stamp
-        if(present(target_size))candidate%target_size=real(target_size,rk)
-        if(present(synchronize))candidate%synchronize=synchronize
-        if(connected)then
-            call stitch_studio_volume_mesh(candidate,document%multipatches%groups(group)%definition%joins,error)
-            if(len(error)>0)return
-        end if
+        job%sample%mesh%per_patch_sizing=present(patch_cells)
+        job%sample%mesh%construction_stamp=construction_stamp
+        if(present(target_size))job%sample%mesh%target_size=real(target_size,rk)
+        if(present(synchronize))job%sample%mesh%synchronize=synchronize
+        if(connected)job%joins=document%multipatches%groups(group)%definition%joins
+    end subroutine prepare_document_mesh
 
+    subroutine sample_document_mesh(job,estimate_target)
+        type(document_mesh_job),intent(inout) :: job
+        logical,optional,intent(in) :: estimate_target
+        integer,allocatable :: samples(:,:),members(:)
+        integer :: kind
+
+        if(present(estimate_target))then
+            if(estimate_target.and.job%sample%mesh%target_size>0)then
+                associate(mesh=>job%sample%mesh)
+                    kind=mesh%kind
+                    members=mesh%parts%variant
+                    call estimate_mesh_resolution(job%sample%geometry,kind,size(members),real(mesh%target_size,c_double), &
+                        mesh%synchronize,samples,job%error)
+                    if(len(job%error)>0)return
+                    if(allocated(job%joins))then
+                        call check_forcad_mesh_joins(samples,members,job%joins,job%error)
+                        if(len(job%error)>0)return
+                    end if
+                    mesh%samples(:kind)=maxval(samples(:kind,:),dim=2)
+                    call move_alloc(samples,job%sample%resolution)
+                end associate
+            end if
+        end if
+        call sample_studio_mesh(job%sample,job%error)
+        if(len(job%error)>0)return
+        if(allocated(job%joins))call stitch_studio_volume_mesh(job%sample%mesh,job%joins,job%error)
+    end subroutine sample_document_mesh
+
+    subroutine publish_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error)
+        type(studio_document_t),intent(inout) :: document
+        type(mesh_source_t),intent(in) :: source
+        type(studio_mesh_t),intent(inout) :: candidate
+        integer,intent(in) :: selected_mesh
+        logical,intent(in) :: mesh_only
+        type(mesh_publication_t),intent(inout) :: published
+        character(:),allocatable,intent(out) :: error
+        logical :: saved
+
+        error=''
         published%cells=candidate%elements
         if(source%mesh_id>0)then
             call replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error)
             if(len(error)>0)return
         else
             candidate%name=next_mesh_name(document,source%name)
-            published%id=mesh_count+1
+            published%id=document_mesh_count(document)+1
             call record_document_mesh_edit(document,[integer::],published%id,selected_mesh,mesh_only,saved)
             if(.not.saved)then
                 error='Could not write the mesh history.'
@@ -289,7 +367,7 @@ contains
         end if
         document%mesh_generation=document%mesh_generation+1
         published%failure=0
-    end subroutine generate_document_mesh
+    end subroutine publish_document_mesh
 
     subroutine replace_document_mesh(document,source,candidate,selected_mesh,mesh_only,published,error)
         type(studio_document_t), intent(inout) :: document

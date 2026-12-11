@@ -7,7 +7,9 @@ module studio_knot_editor
     use qt, only: QButtonGroup, QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
         QDialogButtonBox_Cancel, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRegularExpressionValidator, &
         QSpinBox, Qt_PlainText, QValidator_Acceptable, QVBoxLayout, QWidget
-    use studio_single_patch, only: studio_patch_catalog, single_patch_info, read_single_patch, commit_single_patch_knot
+    use studio_document, only: studio_document_t
+    use studio_multipatch_refinement, only: edit_document_knots
+    use studio_single_patch, only: single_patch_info, read_single_patch
     use studio_theme, only: studio_style_primary
     use studio_parameter_editor, only: parameter_direction_buttons, check_parameter_direction
     implicit none(type, external)
@@ -26,7 +28,7 @@ module studio_knot_editor
         type(QLabel) :: interval, context
         type(QRegularExpressionValidator) :: decimal
         type(single_patch_info) :: patch
-        type(studio_patch_catalog), pointer :: catalog=>null()
+        type(studio_document_t), pointer :: document=>null()
         real(c_double), allocatable :: groups(:)
         real(c_double) :: probe(3), edited_value=0.0_c_double
         integer, allocatable :: multiplicities(:)
@@ -37,7 +39,7 @@ module studio_knot_editor
 contains
 
     logical function edit_single_patch_knots(parent,kind,axis,probe,removing,accepted,requested,selected_value,edited_value, &
-        catalog,patch_id) result(changed)
+        document,patch_id) result(changed)
         class(QWidget), intent(in) :: parent
         integer, intent(in) :: kind,patch_id
         integer, intent(inout) :: axis
@@ -46,7 +48,7 @@ contains
         integer, intent(out) :: accepted,requested
         real(c_double), optional, intent(in) :: selected_value
         real(c_double), optional, intent(out) :: edited_value
-        type(studio_patch_catalog), intent(inout), target :: catalog
+        type(studio_document_t), intent(inout), target :: document
         type(knot_editor), target :: editor
         type(QVBoxLayout) :: layout
         type(QHBoxLayout) :: direction_row
@@ -64,13 +66,13 @@ contains
         if (present(edited_value)) edited_value=0.0_c_double
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
         ! Knot metadata is populated before ForCAD evaluates the probe and its derivatives.
-        call read_single_patch(kind,probe,axis,editor%patch,patch_id=patch_id,catalog=catalog)
+        call read_single_patch(kind,probe,axis,editor%patch,patch_id=patch_id,catalog=document%patches)
         if (.not.allocated(editor%patch%knots)) return
         if (editor%patch%dimension/=kind.or.size(editor%patch%knots)==0) return
         editor%kind=kind
         editor%axis=axis
         editor%patch_id=patch_id
-        editor%catalog=>catalog
+        editor%document=>document
         editor%removing=removing
         editor%probe=probe
         initial=editor%patch%parameters(axis)
@@ -226,7 +228,7 @@ contains
             if (editor%loading) return
             axis=index_+1
             if (axis<1.or.axis>editor%kind.or.axis==editor%axis) return
-            call read_single_patch(editor%kind,editor%probe,axis,patch,patch_id=editor%patch_id,catalog=editor%catalog)
+            call read_single_patch(editor%kind,editor%probe,axis,patch,patch_id=editor%patch_id,catalog=editor%document%patches)
             if (allocated(patch%knots)) then
                 if (patch%dimension==editor%kind.and.size(patch%knots)>0) then
                     editor%axis=axis
@@ -440,8 +442,7 @@ contains
                 end if
             end if
             requested=editor%count_input%value()
-            call commit_single_patch_knot(editor%kind,editor%axis,knot,requested,editor%removing,accepted,error, &
-                patch_id=editor%patch_id,catalog=editor%catalog)
+            call edit_document_knots(editor%document,editor%kind,editor%patch_id,editor%axis,knot,requested,editor%removing,accepted,error)
             if (len(error)>0) then
                 call show_error(editor,error)
                 return

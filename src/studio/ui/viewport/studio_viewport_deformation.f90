@@ -17,7 +17,7 @@ module studio_viewport_deformation
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
 
-    public :: sync_lattice_preview
+    public :: finish_lattice_drag,sync_lattice_preview
 
     abstract interface
         subroutine canvas_layout_handler(s)
@@ -111,6 +111,7 @@ contains
                 end if
                 call e%field(i)%setObjectName('studioLatticeField'//integer_text(i))
                 call connect_notification(e%field(i)%textChanged,edit_number,s)
+                call e%field(i)%returnPressed%connect(apply,s%callback)
             end do
             e%drag_constraint=QComboBox()
             call e%drag_constraint%setObjectName('studioLatticeDragConstraint')
@@ -176,7 +177,7 @@ contains
             actions=QHBoxLayout()
             button=QPushButton('Cancel')
             call button%clicked%connect(cancel,s)
-            e%apply=QPushButton('Apply')
+            e%apply=QPushButton('Finish')
             call e%apply%setObjectName('studioApplyDeformation')
             call studio_style_primary(e%apply)
             call e%apply%clicked%connect(apply,s%callback)
@@ -227,6 +228,8 @@ contains
             e%target=name
             e%active=1
             e%drag=.false.
+            e%evaluated=.true.
+            e%drag_changed=.false.
             call e%panel%setAccessibleName('Control lattice for '//name)
             call e%page%setCurrentIndex(0)
             call e%sections(1)%show()
@@ -292,19 +295,18 @@ contains
                 s%zoom=e%previous_view(3)
                 s%pan_x=e%previous_view(4)
                 s%pan_y=e%previous_view(5)
-                call s%surface%update()
-            else
-                call s%surface%QtfWidget%update()
             end if
+            call s%surface%update()
         end associate
     end subroutine
 
     subroutine sync_lattice_preview(s)
         type(studio_t),intent(inout) :: s
         s%deformation%revision=s%deformation%revision+1
+        s%deformation%evaluated=.false.
         call load_handles(s)
         call sync_structure(s,.false.)
-        call s%surface%QtfWidget%update()
+        call s%surface%update()
     end subroutine
 
     subroutine load_handles(s)
@@ -495,7 +497,8 @@ contains
                 e%active=minloc([(norm2(e%handles(i,:)-prior),i=1,size(e%handles,1))],dim=1)
                 call sync_fields(s)
                 call sync_structure(s,operation=='domain')
-                call s%surface%QtfWidget%update()
+                e%evaluated=.true.
+                call s%surface%update()
             end associate
         end select
     end subroutine
@@ -587,6 +590,7 @@ contains
             end if
             if(present(weight))call load_weights(e)
             call refresh(s)
+            if(e%drag.and.e%evaluated)e%drag_changed=.true.
         end associate
     end subroutine
 
@@ -596,9 +600,10 @@ contains
         associate(e=>s%deformation)
             e%revision=e%revision+1
             call preview_deformation_edit(e%draft,error)
-            call e%apply%setEnabled(len(error)==0)
+            e%evaluated=len(error)==0
+            call e%apply%setEnabled(e%evaluated)
             if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
-            call s%surface%QtfWidget%update()
+            call s%surface%update()
         end associate
     end subroutine
 
@@ -652,17 +657,10 @@ contains
         type(viewport_camera) :: camera
         real(rk),allocatable :: xy(:,:)
         real(rk) :: q(3)
-        integer :: i,j
+        integer :: i
         if(.not.prepare_camera(s,camera))return
         call p%save()
         associate(e=>s%deformation)
-            call p%setPen(QPen(QColor(144,213,225),1.2_rk))
-            do i=1,size(e%draft%ids)
-                associate(wire=>e%draft%members(i)%wire)
-                    xy=reshape([(project_vertex(camera,wire(j,:)),j=1,size(wire,1))],[3,size(wire,1)])
-                end associate
-                call paint_tensor_lines(p,xy,e%draft%resolution,e%draft%resolution>1,huge(1),e%draft%kind==3)
-            end do
             xy=reshape([(project_vertex(camera,e%handles(i,:)),i=1,size(e%handles,1))],[3,size(e%handles,1)])
             call p%setPen(QPen(QColor(192,148,72),1.0_rk))
             call paint_tensor_lines(p,xy,e%draft%lattice%volume%get_nc(),[.true.,.true.,.true.],huge(1),.false.)
@@ -738,6 +736,7 @@ contains
                 call refresh(s)
             else
                 e%drag=.true.
+                e%drag_changed=.false.
                 e%active=hit
                 call sync_fields(s)
                 call s%surface%QtfWidget%update()
@@ -765,6 +764,15 @@ contains
         if(all(delta==0.0_rk))return
         call change_handles(s,delta,frame)
         call sync_fields(s)
+    end subroutine
+
+    subroutine finish_lattice_drag(s,x,y)
+        type(studio_t),intent(inout) :: s
+        real(rk),intent(in) :: x,y
+        if(.not.s%deformation%drag)return
+        call drag_lattice(s,x,y)
+        s%deformation%drag=.false.
+        if(s%deformation%drag_changed.and.s%deformation%evaluated)call s%deformation%apply%click()
     end subroutine
 
     subroutine cancel(data)

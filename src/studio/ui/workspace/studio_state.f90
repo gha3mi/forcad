@@ -2,6 +2,7 @@ module studio_state
     use forcad, only: coordinate_frame,plane_xy
     use studio_mesh_section,only: mesh_section_settings
     use studio_commands, only: vertex_snap
+    use studio_forcad, only: studio_native_patch
     use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
     use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
@@ -17,6 +18,8 @@ module studio_state
     use studio_scene, only: frame_studio_scene, studio_scene_count, studio_scene_is_visible,scene_has_entry
     use studio_construction_draft, only: construction_draft
     use studio_interface_preview, only: interface_review
+    use qt, only: QThread
+    use studio_mesh_operations,only: mesh_source_t,document_mesh_job
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch, selection_control
@@ -29,7 +32,7 @@ module studio_state
 
     public :: studio_t, studio_action_binding_t, workspace_diagnostic_t, canvas_gesture_t, viewport_transform_t
     public :: callback_workspace
-    public :: dp, knot_select_tool, knot_insert_tool, knot_remove_tool, mesh_exterior, mesh_lattice, mesh_layer
+    public :: dp, knot_select_tool, knot_insert_tool, knot_remove_tool, knot_split_tool, mesh_exterior, mesh_lattice, mesh_layer
     public :: axis_rgb, viewport_world_axes
     public :: studio_mesh_count, append_studio_mesh, adjust_mesh_selection_after_removal
     public :: studio_mesh_source_group, studio_mesh_valid, studio_mesh_cell_label, clear_mesh_selection
@@ -39,7 +42,7 @@ module studio_state
     public :: area_click, area_box, area_lasso
     integer, parameter, public :: default_assistant_width=328
     integer, parameter :: dp = c_double
-    integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2
+    integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2,knot_split_tool=3
     integer, parameter :: mesh_exterior=0,mesh_lattice=1,mesh_layer=2
     character(12),parameter, public :: mesh_presentation_names(mesh_exterior:mesh_layer)=[character(12):: &
         'Exterior','Full lattice','Cell layer']
@@ -59,7 +62,13 @@ module studio_state
         real(dp) :: hover_position(2)=0.0_dp,frame_time_ms=0.0_dp
     end type canvas_gesture_t
 
+    type,public :: live_patch_grid
+        integer :: id=0,counts(3)=1
+        real(dp),allocatable :: points(:,:)
+    end type
+
     type :: control_dependency_source_t
+        type(live_patch_grid),allocatable :: grids(:)
         type(multipatch_controls_t) :: member_controls
         integer :: assembly=0, point=0
         logical :: attempted=.false.
@@ -126,7 +135,52 @@ module studio_state
         type(coordinate_frame) :: previous_camera_frame
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
-        logical :: sync=.false.,drag=.false.,restore_canvas=.false.
+        logical :: sync=.false.,drag=.false.,restore_canvas=.false.,evaluated=.false.,drag_changed=.false.
+    end type
+
+    type :: viewport_control_fields
+        type(QWidget) :: bar
+        type(QLabel) :: label
+        type(QLineEdit) :: field(4)
+        type(QRegularExpressionValidator) :: validator
+        type(coordinate_frame) :: frame
+        integer :: point=0,unit=0,target(3)=0
+        integer(int64) :: stamp=-1,document=-1
+        real(dp) :: values(4)=0,world(3)=0
+        logical :: sync=.false.,editing=.false.
+    end type
+
+    type :: canvas_mesh_sizing
+        type(QWidget) :: bar
+        type(QLabel) :: axes(3),caption
+        type(QSpinBox) :: counts(3)
+        type(QLineEdit) :: size
+        type(QCheckBox) :: physical,conforming
+        type(QPushButton) :: generate
+        type(QTimer) :: idle,collect
+        type(QThread) :: worker
+        type(document_mesh_job),pointer :: job=>null()
+        type(mesh_source_t) :: source
+        integer,allocatable :: cells(:,:)
+        integer(int64) :: stamp=0,document=0,generation=0,serial=0,running=0
+        integer :: unit=0
+        logical :: sync=.false.,active=.false.,pending=.false.,synchronize=.true.
+    end type
+
+    type :: canvas_construction
+        type(QWidget) :: bar
+        type(QLabel) :: prompt
+        type(QLineEdit) :: value
+        type(QPushButton) :: finish
+        type(coordinate_frame) :: frame
+        type(selection_target_t),allocatable :: sources(:)
+        type(studio_native_patch) :: candidate
+        type(live_patch_grid) :: grid
+        character(:),allocatable :: name
+        integer(int64) :: stamp=0,document=0
+        integer :: command=0,phase=0,kind=0,unit=0
+        logical :: sync=.false.,options=.false.,drag=.false.
+        real(dp) :: anchor(3)=0,point(3)=0,direction(3)=0,press(2)=0,amount=0,start_amount=0,radius=0,outer=0,start_angle=0
     end type
 
     type :: studio_t
@@ -138,6 +192,9 @@ module studio_state
         integer(int64) :: interface_serial=0
         integer(int64) :: construction_serial=0
         type(viewport_deformation_editor) :: deformation
+        type(canvas_mesh_sizing) :: mesh_tool
+        type(canvas_construction) :: tool
+        type(viewport_control_fields) :: control_fields
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation
         type(qt_string), allocatable :: isolation_mesh_names(:)
@@ -202,6 +259,7 @@ module studio_state
         integer :: selected_control = 0
         logical :: control_dragging = .false.
         real(dp) :: control_preview(3) = 0.0_dp
+        type(live_patch_grid) :: knot_drag_grid
         type(control_dependency_source_t) :: control_dependency_source
         type(multipatch_control_preview_t) :: control_dependency_preview
         logical :: saved_panels(8) = .true.
@@ -232,7 +290,7 @@ module studio_state
         type(mesh_section_settings) :: section
         logical :: physical_knots=.false.
         type(single_patch_info) :: live_probe
-        type(single_patch_plot) :: live_plot
+        type(single_patch_plot) :: live_plot,knot_drag_plot
         real(dp), allocatable :: live_slice(:,:)
         real(dp) :: live_normalized(3) = -1.0_dp, live_slice_w = -1.0_dp
         integer :: live_probe_axis = 0, live_plot_axis = 0
@@ -406,6 +464,8 @@ contains
         s%domain_zoom=1.0_dp; s%domain_pan_x=0.0_dp; s%domain_pan_y=0.0_dp
         s%domain_edit_knots=.false.; s%domain_knot_details=.false.
         s%domain_knot_tool=knot_select_tool
+        s%knot_drag_grid=live_patch_grid()
+        s%knot_drag_plot=single_patch_plot()
         s%camera_frame=coordinate_frame()
         s%grid_plane=plane_xy
         s%working_views=.false.

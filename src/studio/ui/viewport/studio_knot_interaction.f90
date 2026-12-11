@@ -4,8 +4,11 @@ module studio_knot_interaction
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QAction, QContextMenuEvent, QContextMenuEvent_Keyboard, QKeyEvent, QMenu, QMouseEvent, &
         QPoint, Qt_Key_Delete, Qt_Key_Escape, Qt_LeftButton, Qt_ShiftModifier, Qt_StrongFocus
-    use studio_state, only: dp, studio_t, callback_workspace, knot_select_tool, knot_insert_tool, knot_remove_tool
-    use studio_single_patch, only: commit_single_patch_knot, commit_single_patch_knot_values
+    use studio_state, only: dp, studio_t, callback_workspace, knot_select_tool, knot_insert_tool, knot_remove_tool,knot_split_tool
+    use studio_single_patch, only: stage_single_patch_knot_values,sample_basis_plot,single_patch_plot
+    use studio_multipatch_refinement, only: edit_document_knots,move_document_knots
+    use studio_forcad, only: rk,studio_native_patch,sample_patch_geometry
+    use studio_state, only: live_patch_grid
     use studio_status_hints, only: register_status_menu,set_status_hint
     implicit none(type, external)
     private
@@ -228,11 +231,15 @@ contains
         type(studio_t), intent(inout), target :: s
         real(dp), intent(in) :: x,y
         type(axis_location) :: location
+        real(dp) :: last
+        logical :: was_visible
 
         if (.not.drag_matches(s)) then
             call clear_drag(s)
             return
         end if
+        was_visible=drag%preview_visible
+        last=drag%preview
         drag%preview_visible=.false.
         if (pointer_location(s,x,y,location)) then
             if (abs(location%fraction-drag%pointer_fraction)*location%pixels>=drag_distance) then
@@ -240,8 +247,40 @@ contains
                 drag%preview_visible=ieee_is_finite(drag%preview)
             end if
         end if
+        if (was_visible.eqv.drag%preview_visible) then
+            if (.not.was_visible.or.last==drag%preview) return
+        end if
+        s%knot_drag_grid=live_patch_grid()
+        s%knot_drag_plot=single_patch_plot()
+        if (drag%preview_visible) call sample_knot_drag(s)
+        if (s%basis%isVisible()) call s%basis%update()
         call s%domain%update()
+        call s%surface%update()
     end subroutine update_drag
+
+    subroutine sample_knot_drag(s)
+        type(studio_t),intent(inout) :: s
+        type(studio_native_patch) :: patch
+        real(dp),allocatable :: knots(:)
+        real(rk),allocatable :: points(:,:),controls(:,:)
+        character(:),allocatable :: error
+
+        knots=drag%original
+        where(knots==drag%knot_at_start) knots=drag%preview
+        call stage_single_patch_knot_values(drag%kind,drag%axis,knots,patch,error,s%document%patches,drag%variant)
+        if (.not.allocated(patch%geometry)) return
+        associate(grid=>s%knot_drag_grid)
+            grid%counts=s%live_scene%sample_counts
+            if (.not.sample_patch_geometry(patch%geometry,grid%counts,points,controls)) return
+            allocate(grid%points(3,size(points,1)),source=0.0_dp)
+            grid%points(:size(points,2),:)=transpose(points)
+            grid%id=drag%variant
+        end associate
+        if (s%basis%isVisible().and.s%live_probe%valid) then
+            call sample_basis_plot(patch%geometry,real(s%live_probe%parameters,rk),drag%axis, &
+                real(s%live_scene%bounds(:,drag%axis),rk),s%live_scene%control_counts,s%basis_derivative,s%knot_drag_plot)
+        end if
+    end subroutine sample_knot_drag
 
     subroutine finish_drag(s,x,y)
         type(studio_t), intent(inout), target :: s
@@ -263,8 +302,7 @@ contains
         patch_id=drag%variant
         call clear_drag(s)
         where(candidate==original) candidate=value
-        call commit_single_patch_knot_values(s%entity_kind,s%knot_axis,candidate,changed,error, &
-            patch_id=patch_id,catalog=s%document%patches)
+        call move_document_knots(s%document,s%entity_kind,patch_id,s%knot_axis,candidate,changed,error)
         call report(s,merge(value,original,changed),'Move knot',error,changed)
     end subroutine finish_drag
 
@@ -272,6 +310,14 @@ contains
         type(studio_t), intent(inout) :: s
 
         if (drag%preview_visible) call s%domain%update()
+        if (s%knot_drag_plot%valid) then
+            s%knot_drag_plot=single_patch_plot()
+            call s%basis%update()
+        end if
+        if (allocated(s%knot_drag_grid%points)) then
+            s%knot_drag_grid=live_patch_grid()
+            call s%surface%update()
+        end if
         drag=knot_gesture()
     end subroutine clear_drag
 
@@ -301,8 +347,7 @@ contains
         else
             operation='Insert knot'
         end if
-        call commit_single_patch_knot(s%entity_kind,s%knot_axis,value,1,remove,accepted,error, &
-            patch_id=s%live_scene%variant,catalog=s%document%patches)
+        call edit_document_knots(s%document,s%entity_kind,s%live_scene%variant,s%knot_axis,value,1,remove,accepted,error)
         call report(s,value,operation,error,accepted>0)
     end subroutine change_knot_count
 
@@ -329,6 +374,11 @@ contains
             select case(s%domain_knot_tool)
             case(knot_insert_tool)
                 call insert_at_pointer(s,event%x(),event%y())
+            case(knot_split_tool)
+                call clear_drag(s)
+                if(.not.pointer_location(s,event%x(),event%y(),location))return
+                if(.not.nearest_knot(s,location,value))value=location%lower+location%span*location%fraction
+                if(interior(s,value))call report(s,value,'Split at ruler','',.false.)
             case(knot_remove_tool)
                 call clear_drag(s)
                 if (.not.pointer_location(s,event%x(),event%y(),location)) return

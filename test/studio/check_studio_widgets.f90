@@ -164,6 +164,7 @@ contains
         call initialize_state(s)
         call build_ui(s,empty_document=.true.)
         call set_document_project_directory(s%document,directory)
+        call check_canvas_primitives(ut,ti,s)
         s%document%model_unit=unit_cm
         s%document%display_unit=unit_mm
         call make_coordinate_frame([3,4,5]*1.0_rk,[1,0,1]*1.0_rk,[-1,0,1]*1.0_rk,f,ok)
@@ -181,6 +182,8 @@ contains
         if(len(error)>0)error stop error
         call refresh_studio_scene(s%document%scene,s%document%patches)
         call select_multipatch_group(s,g,reveal=.false.)
+        call check_joined_knot_changes(ut,ti,s,id,other)
+        call check_live_mesh(ut,ti,s,g)
         call check_transform_coordinates(ut,ti,s,g,f,[id,other])
         call check_affine_alignment(ut,ti,s,g,f,[id,other])
         stamp=document_undo_stamp(s%document)
@@ -272,7 +275,257 @@ contains
         end associate
         call close_deformation_controls(s)
         call check_control_drag_coordinates(ut,ti,s,g,f)
+        call check_canvas_construction(ut,ti,s)
+        call check_direct_assembly(s)
         call s%window%delete()
+    end subroutine
+
+    subroutine check_direct_assembly(s)
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_mcp_construction,only: build_model
+        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
+        use,intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),intent(inout),target :: s
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result
+        type(document_undo_result_t) :: undone
+        integer(int64) :: before
+        character(:),allocatable :: error
+        before=document_undo_stamp(s%document)
+        json=QJsonDocument_fromJson('{"assembly":"Pair","outputs":[1,2],"steps":['// &
+            '{"op":"box","name":"Left","origin":[0,0,0],"values":[1,1,1]},'// &
+            '{"op":"box","name":"Right","origin":[1,0,0],"values":[1,1,1]}], '// &
+            '"expected":[{"patch_a":1,"side_a":2,"patch_b":2,"side_b":1}]}')
+        args=json%object()
+        result=QJsonObject()
+        call build_model(s,args,result,error)
+        if(len(error)>0)error stop error
+        if(allocated(s%construction).or..not.result%contains('assembly'))error stop 'Direct assembly required another step'
+        call undo_document_edit(s%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(s%document)/=before)error stop 'Direct assembly did not undo as one edit'
+        call result%delete()
+        call args%delete()
+        call json%delete()
+
+    end subroutine
+
+    subroutine check_joined_knot_changes(ut,ti,s,first,second)
+        use studio_multipatch_refinement,only: edit_document_knots,move_document_knots
+        use studio_single_patch,only: single_patch_scene,read_single_patch_scene
+        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
+        use,intrinsic :: iso_fortran_env,only:int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: first,second
+        type(single_patch_scene) :: shape
+        type(document_undo_result_t) :: undone
+        integer(int64) :: before,after
+        integer :: accepted,i
+        integer :: ids(2)
+        logical :: changed,ok
+        character(:),allocatable :: error
+        real(c_double),allocatable :: knots(:)
+
+        ids=[first,second]
+        before=document_undo_stamp(s%document)
+        call edit_document_knots(s%document,3,first,2,0.5_c_double,1,.false.,accepted,error)
+        ok=len(error)==0.and.accepted==1
+        after=document_undo_stamp(s%document)
+        do i=1,size(ids)
+            call read_single_patch_scene(3,shape,ids(i),s%document%patches)
+            knots=shape%axes(2)%knots
+            ok=ok.and.count(knots==0.5_c_double)==1
+        end do
+        where(knots==0.5_c_double)knots=0.6_c_double
+        call move_document_knots(s%document,3,second,2,knots,changed,error)
+        ok=ok.and..not.changed.and.len(error)>0.and.document_undo_stamp(s%document)==after
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==before
+        call ut%test(ti)%check(name='Knot insertion reaches both joined faces and an incompatible move is rejected',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_live_mesh(ut,ti,s,group)
+        use qt,only: QApplication_processEvents,QThread_msleep
+        use studio_commands,only: open_mesh_dialog_command
+        use studio_ui,only: invoke_command,select_multipatch_group
+        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
+        use,intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        integer,intent(in) :: group
+        type(studio_t),intent(inout),target :: s
+        type(document_undo_result_t) :: undone
+        integer(int64) :: initial,first,manual
+        logical :: ok
+        integer :: i
+        initial=document_undo_stamp(s%document)
+        call select_multipatch_group(s,group,reveal=.false.)
+        call invoke_command(s,open_mesh_dialog_command)
+        if(.not.s%mesh_tool%active)error stop 'Mesh ribbon did not open the viewport controls'
+        do i=1,3
+            call s%mesh_tool%counts(i)%setValue(2)
+        end do
+        call s%mesh_tool%conforming%setChecked(.true.)
+        call s%mesh_tool%generate%click()
+        call settle()
+        if(.not.allocated(s%document%meshes))error stop 'Background mesh did not publish'
+        ok=size(s%document%meshes)==1.and.s%document%meshes(1)%elements==16.and.allocated(s%document%meshes(1)%connected_cells)
+        call ut%test(ti)%check(name='Viewport sizing builds one connected hex mesh',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        first=document_undo_stamp(s%document)
+        call s%mesh_tool%counts(1)%setValue(3)
+        call s%mesh_tool%counts(1)%setValue(4)
+        ok=s%document%meshes(1)%elements==16.and.document_undo_stamp(s%document)==first
+        call settle()
+        ok=ok.and.s%document%meshes(1)%elements==32.and.size(s%document%meshes)==1
+        manual=document_undo_stamp(s%document)
+        call s%mesh_tool%physical%setChecked(.true.)
+        call s%mesh_tool%size%setText('6')
+        call settle()
+        ok=ok.and.s%document%meshes(1)%target_size>0.and.allocated(s%document%meshes(1)%connected_cells)
+        ok=ok.and.all(s%document%meshes(1)%parts(1)%samples-1==s%mesh_tool%cells(:,1))
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==manual.and.s%document%meshes(1)%elements==32
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.s%document%meshes(1)%elements==16.and.document_undo_stamp(s%document)==first
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==initial
+        call ut%test(ti)%check(name='Two quick size changes replace the displayed mesh in one Undo',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call select_multipatch_group(s,group,reveal=.false.)
+    contains
+        subroutine settle()
+            integer(int64) :: start,now,rate
+            call system_clock(start,rate)
+            do
+                call QApplication_processEvents()
+                if(.not.associated(s%mesh_tool%job).and..not.s%mesh_tool%idle%isActive())exit
+                call system_clock(now)
+                if(now-start>15*rate)error stop 'Mesh job did not finish in the Qt event loop'
+                call QThread_msleep(5)
+            end do
+        end subroutine
+    end subroutine
+
+    subroutine check_canvas_primitives(ut,ti,s)
+        use studio_commands,only: primitive_command,undo_patch_command,construction_command
+        use studio_forcad,only: rk,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape,tube_shape, &
+            extrude_operation,revolve_operation
+        use studio_canvas_construction,only: construction_click,construction_move
+        use studio_ui,only: invoke_command,apply_workspace_selection
+        use studio_selection,only: selection_patch,selection_target_t,selection_replace
+        use studio_edit_history,only: document_undo_stamp
+        use studio_viewport_camera,only: look_normal_to_frame
+        use,intrinsic :: iso_fortran_env,only:int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),intent(inout),target :: s
+        integer(int64) :: stamp,profile_stamp
+        integer :: op,i,profile
+        integer,parameter :: shapes(*)=[point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape,tube_shape]
+        logical :: ok,transformed
+
+        call s%surface%resize(960,720)
+        call look_normal_to_frame(s)
+        s%snap_enabled=.false.
+        ok=.true.
+        transformed=.false.
+        stamp=document_undo_stamp(s%document)
+        do i=1,size(shapes)
+            op=shapes(i)
+            call invoke_command(s,primitive_command+op)
+            call construction_click(s,400.0_rk,330.0_rk)
+            if(op/=point_shape)then
+                call construction_move(s,432.0_rk,346.0_rk)
+                call construction_click(s,432.0_rk,346.0_rk)
+            end if
+            if(op==tube_shape)call construction_click(s,464.0_rk,362.0_rk)
+            if(any(op==[arc_shape,box_shape,cylinder_shape,tube_shape]))then
+                call s%tool%value%setText('5')
+                call s%tool%finish%click()
+            end if
+            if(s%tool%command/=0.or.document_undo_stamp(s%document)==stamp)then
+                ok=.false.
+                exit
+            end if
+            if(op==line_shape)then
+                profile=s%live_scene%variant
+                profile_stamp=document_undo_stamp(s%document)
+                transformed=.true.
+                call check_profile(extrude_operation)
+                call check_profile(revolve_operation)
+            end if
+            call invoke_command(s,undo_patch_command)
+            ok=ok.and.document_undo_stamp(s%document)==stamp
+        end do
+        call ut%test(ti)%check(name='All eight viewport primitives can start an empty project',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Inline extrusion and revolution each commit the picked profile once',group='studio_widgets',res=transformed,expected=.true.)
+        ti=ti+1
+    contains
+        subroutine check_profile(operation)
+            integer,intent(in) :: operation
+            call apply_workspace_selection(s,selection_target_t(selection_patch,profile,1),selection_replace)
+            call invoke_command(s,construction_command+operation-1)
+            call s%tool%value%setText('35')
+            transformed=transformed.and.allocated(s%tool%candidate%geometry).and.s%tool%kind==2
+            transformed=transformed.and.document_undo_stamp(s%document)==profile_stamp
+            call s%tool%finish%click()
+            transformed=transformed.and.document_undo_stamp(s%document)/=profile_stamp
+            call invoke_command(s,undo_patch_command)
+            transformed=transformed.and.document_undo_stamp(s%document)==profile_stamp
+        end subroutine
+    end subroutine
+
+    subroutine check_canvas_construction(ut,ti,s)
+        use forcad,only: rk,plane_yz,coordinate_frame
+        use studio_commands,only: primitive_command
+        use studio_forcad,only: rectangle_shape,box_shape
+        use studio_ui,only: invoke_command
+        use studio_canvas_construction,only: construction_click,construction_move,cancel_canvas_construction
+        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
+        use studio_viewport_camera,only: look_normal_to_frame
+        use,intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),intent(inout),target :: s
+        type(document_undo_result_t) :: undone
+        integer(int64) :: stamp
+        type(coordinate_frame) :: work,plane
+        integer :: saved_plane
+        logical :: ok
+        saved_plane=s%grid_plane
+        s%grid_plane=plane_yz
+        work=s%document%frames%current()
+        plane=work%on_plane(plane_yz)
+        call look_normal_to_frame(s)
+        s%snap_enabled=.false.
+        stamp=document_undo_stamp(s%document)
+        call invoke_command(s,primitive_command+rectangle_shape)
+        call construction_click(s,400.0_rk,330.0_rk)
+        call construction_move(s,460.0_rk,375.0_rk)
+        ok=allocated(s%tool%grid%points).and.document_undo_stamp(s%document)==stamp
+        ok=ok.and.all(s%tool%frame%axes==plane%axes)
+        call cancel_canvas_construction(s)
+        ok=ok.and..not.allocated(s%tool%grid%points).and.document_undo_stamp(s%document)==stamp
+        call ut%test(ti)%check(name='The live rectangle follows the pointer and cancels without history',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call invoke_command(s,primitive_command+box_shape)
+        call construction_click(s,400.0_rk,330.0_rk)
+        call construction_move(s,460.0_rk,375.0_rk)
+        ok=allocated(s%tool%grid%points).and.s%tool%kind==2.and..not.allocated(s%tool%candidate%geometry)
+        call construction_click(s,460.0_rk,375.0_rk)
+        call s%tool%value%setText('5')
+        ok=ok.and.s%tool%kind==3.and.document_undo_stamp(s%document)==stamp
+        call s%tool%finish%click()
+        ok=ok.and.s%tool%command==0.and.document_undo_stamp(s%document)/=stamp
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==stamp
+        call ut%test(ti)%check(name='The box footprint and exact height create one undoable volume',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        s%grid_plane=saved_plane
     end subroutine
 
     subroutine check_transform_coordinates(ut,ti,s,group,frame,ids)
@@ -742,6 +995,8 @@ contains
         call drag_to(origin+shift)
         ok=norm2(s%control_preview-origin-shift)<tol.and.document_undo_stamp(s%document)==before
         ok=ok.and.s%control_dependency_source%attempted.and.allocated(s%control_dependency_preview%ids)
+        if(.not.allocated(s%control_dependency_source%grids))error stop 'Missing live G1 patch geometry'
+        ok=ok.and.size(s%control_dependency_source%grids)>=2
         call finish_live_control_drag(s,finish(1),finish(2),.false.)
         call read_document_multipatch_controls(s%document,g,s%shared_controls)
         ok=ok.and.norm2(s%shared_controls%points(:,point)-prior(:,point)-shift)<tol

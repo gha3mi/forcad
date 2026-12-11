@@ -117,7 +117,7 @@ module studio_workspace_widgets
         type(QAction) :: elevate_degree_action, reduce_degree_action
         type(QAction) :: edit_knot_values_action, edit_interval_action
         type(QPushButton) :: domain_probe_button,domain_knots_button,domain_groups_button
-        type(QPushButton) :: domain_knot_buttons(3),domain_values_button,domain_refine_button
+        type(QPushButton) :: domain_knot_buttons(4),domain_values_button,domain_refine_button
         type(QPushButton) :: interval_apply
         type(QLineEdit) :: interval_lower,interval_upper
         type(QLabel) :: interval_label

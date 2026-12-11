@@ -127,6 +127,7 @@ module studio_commands
     integer, parameter, public :: domain_select_command = 255
     integer, parameter, public :: domain_insert_command = 256
     integer, parameter, public :: domain_remove_command = 257
+    integer, parameter, public :: domain_split_command = 258
     integer, parameter, public :: transform_apply_command = 261
     integer, parameter, public :: transform_done_command = 262
     integer, parameter, public :: transform_exact_base = 264

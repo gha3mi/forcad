@@ -169,18 +169,22 @@ contains
 
     module procedure read_single_patch_plot
         type(patch_entry) :: patch
-        real(rk) :: parameters(3),lo,hi,samples(plot_samples)
-        real(rk), allocatable :: samples_u(:),samples_v(:),samples_w(:),values(:,:)
-        integer :: i
         allocate(plot%parameters(0),plot%values(0,0))
         if (kind<1.or.kind>3.or.axis<1.or.axis>kind) return
         if (.not.valid_normalized(kind,normalized)) return
         if (.not.resolve_patch_snapshot(kind,patch,patch_id,catalog)) return
-        lo=patch%bounds(1,axis)
-        hi=patch%bounds(2,axis)
+        call sample_basis_plot(patch%geometry,mapped_parameters(patch,normalized),axis,patch%bounds(:,axis),patch%controls,derivative,plot)
+    end procedure read_single_patch_plot
+
+    module procedure sample_basis_plot
+        real(rk) :: lo,hi,samples(plot_samples)
+        real(rk),allocatable :: samples_u(:),samples_v(:),samples_w(:),values(:,:)
+        integer :: i
+        allocate(plot%parameters(0),plot%values(0,0))
+        lo=bounds(1)
+        hi=bounds(2)
         samples=[(lo+(hi-lo)*(real(i-1,rk)/real(plot_samples-1,rk)),i=1,plot_samples)]
         samples(plot_samples)=hi
-        parameters=mapped_parameters(patch,normalized)
         samples_u=[parameters(1)]
         samples_v=[parameters(2)]
         samples_w=[parameters(3)]
@@ -194,12 +198,12 @@ contains
         case default
             return
         end select
-        if (.not.sample_patch_basis(patch%geometry,samples_u,samples_v,samples_w,axis,derivative,values)) return
-        if (.not.valid_matrix(values,plot_samples,product(patch%controls))) return
+        if (.not.sample_patch_basis(geometry,samples_u,samples_v,samples_w,axis,derivative,values)) return
+        if (.not.valid_matrix(values,plot_samples,product(controls))) return
         plot%parameters=real(samples,c_double)
         plot%values=real(values,c_double)
         plot%valid=.true.
-    end procedure read_single_patch_plot
+    end procedure sample_basis_plot
 
     module procedure read_single_patch_slice
         type(patch_entry) :: patch

@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_commands
     use, intrinsic :: iso_c_binding, only: c_int
+    use studio_canvas_construction, only: start_canvas_construction,cancel_canvas_construction
     use qt, only: QTemporaryDir
     use studio_platform_files, only: last_path_separator,open_directory,current_directory, &
         publish_file,close_file
@@ -10,7 +11,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names
     use studio_document, only: activate_working_frame,set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
-    use studio_mcp_construction, only: display_construction_draft
+    use studio_mcp_construction, only: finish_gui_construction
     use studio_construction_draft, only: construction_draft
     use studio_boundary_dialog, only: edit_boundary_feature
     use studio_boundary_operations, only: boundary_input_rank
@@ -94,6 +95,7 @@ contains
         type(selection_target_t) :: focused
         type(selection_set_t) :: saved_selection
         logical::visible,changed,was_updating
+        if(s%tool%command/=0)call cancel_canvas_construction(s)
         if(any(studio_samples%command==command))then
             call open_studio_sample(s,command,text)
             if(len(text)>0)call s%status%showMessage(text,6500,warning=.true.)
@@ -138,7 +140,7 @@ contains
                  elevate_degree_command,reduce_degree_command,edit_knot_values_command,edit_interval_command, &
                  refine_command,apply_interval_command,domain_zoom_out_command,domain_zoom_in_command, &
                  split_patch_command,extract_patch_command,reverse_patch_command,extract_section_command,extract_face_command, &
-                 domain_select_command:domain_remove_command, &
+                 domain_select_command:domain_split_command, &
                  200:202,inspect_patch_command,basis_legend_command,basis_probe_command)
                 call s%status%showMessage('Select a member to inspect or edit its parameters',3500)
                 return
@@ -301,6 +303,7 @@ contains
             call save_selected_mesh(s)
             return
         case(deform_command)
+            if(s%mesh_tool%active)call close_mesh_sizing(s)
             call run_deformation_editor(s)
             return
         case(transform_command)
@@ -549,18 +552,21 @@ contains
             call s%status%showMessage('Working frame · '//s%document%frames%name_at(s%document%frames%active),4500)
             return
         case(primitive_command:primitive_command+size(primitive_names))
+            if(s%mesh_tool%active)call close_mesh_sizing(s)
+            if(start_canvas_construction(s,command,active_length_unit(s)))return
             i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s), &
                 catalog=s%document%patches,selection=s%selection,frame=s%document%frames%current(), &
                 frame_name=s%document%frames%name_at(s%document%frames%active))
             if(i>0)call show_created_patch(s,i)
             return
         case(construction_command:construction_command+size(construction_names)-1)
+            if(s%mesh_tool%active)call close_mesh_sizing(s)
+            if(start_canvas_construction(s,command,active_length_unit(s)))return
             axis=0
             if(s%selected_multipatch==0.and.s%live_scene%valid)axis=s%entity_kind
             i=create_studio_construction(s%window,command-construction_command+1,axis,active_patch_id(axis,catalog=s%document%patches), &
                 s%document%model_unit,active_length_unit(s),merge(1,3,s%document%show_templates), &
-                selection=s%selection,document=s%document,preview=preview)
-            if(allocated(preview))call display_construction_draft(s,preview)
+                selection=s%selection,document=s%document)
             if(i>0)call show_created_patch(s,i)
             return
         case(toggle_patch_visibility_command)
@@ -573,15 +579,15 @@ contains
                 merge(focused%id,0,focused%rank==boundary_input_rank(command-fill_surface_command+1).and. &
                     (focused%category==selection_patch.or.focused%category==selection_control)), &
                 s%document%model_unit,active_length_unit(s),s%selection,preview,text)
+            if(allocated(preview))call finish_gui_construction(s,preview,text)
             if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
-            if(allocated(preview))call display_construction_draft(s,preview)
             return
         case(mirror_command: circular_pattern_command)
             saved_selection=s%selection
             if(saved_selection%count()==0)call saved_selection%change(primary_workspace_target(s),selection_replace)
             call edit_geometry_pattern(s%window,s%document,saved_selection,command-mirror_command+1,active_length_unit(s),preview,text)
+            if(allocated(preview))call finish_gui_construction(s,preview,text)
             if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
-            if(allocated(preview))call display_construction_draft(s,preview)
             return
         case(project_duplicate_command,project_rename_command)
             call run_project_edit(s,command)
@@ -683,7 +689,7 @@ contains
             call s%domain%setFocus()
             call s%domain%update()
             return
-        case(domain_select_command:domain_remove_command)
+        case(domain_select_command:domain_split_command)
             s%domain_knot_tool=command-domain_select_command
             call sync_controls(s)
             call refresh_domain_readout(s)

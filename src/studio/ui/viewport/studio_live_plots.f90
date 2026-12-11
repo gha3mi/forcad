@@ -3,6 +3,7 @@ module studio_live_plots
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QPainter, QPainter_Antialiasing, QPainter_TextAntialiasing, &
         QPen, Qt_DashDotDotLine, Qt_DashDotLine, Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp, axis_rgb
+    use studio_single_patch, only: single_patch_plot
     use studio_theme, only: studio_divider, studio_frame_edge, studio_heading, studio_secondary_text
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type, external)
@@ -14,9 +15,10 @@ module studio_live_plots
     real(dp), parameter :: legend_swatch_start=13.0_dp, legend_swatch_end=36.0_dp, legend_label_offset=43.0_dp
     integer, parameter :: line_styles(5)=[Qt_SolidLine,Qt_DashLine,Qt_DashDotLine,Qt_DotLine,Qt_DashDotDotLine]
 contains
-    subroutine paint_live_basis(painter,s)
+    subroutine paint_live_basis(painter,s,plot)
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
+        type(single_patch_plot), intent(in) :: plot
         type(QColor) :: colors(key_limit), axis_color
         type(QFontMetrics) :: metrics
         real(dp), allocatable :: xs(:),ys(:),peaks(:)
@@ -31,22 +33,22 @@ contains
         width=real(s%basis%width(),dp)
         height=real(s%basis%height(),dp)
         call backdrop(painter,width,height)
-        if (.not.s%live_scene%valid.or..not.s%live_plot%valid) then
+        if (.not.s%live_scene%valid.or..not.plot%valid) then
             call unavailable(painter,width,height)
             return
         end if
-        if (.not.allocated(s%live_plot%parameters).or..not.allocated(s%live_plot%values)) then
+        if (.not.allocated(plot%parameters).or..not.allocated(plot%values)) then
             call unavailable(painter,width,height)
             return
         end if
-        npoint=size(s%live_plot%parameters)
-        nfunction=size(s%live_plot%values,2)
-        if (npoint<1.or.nfunction<1.or.size(s%live_plot%values,1)/=npoint) then
+        npoint=size(plot%parameters)
+        nfunction=size(plot%values,2)
+        if (npoint<1.or.nfunction<1.or.size(plot%values,1)/=npoint) then
             call unavailable(painter,width,height)
             return
         end if
-        if (.not.all(ieee_is_finite(s%live_plot%parameters)).or. &
-            .not.all(ieee_is_finite(s%live_plot%values))) then
+        if (.not.all(ieee_is_finite(plot%parameters)).or. &
+            .not.all(ieee_is_finite(plot%values))) then
             call unavailable(painter,width,height)
             return
         end if
@@ -74,7 +76,7 @@ contains
         end if
         allocate(peaks(nfunction),xs(npoint),ys(npoint))
         do j=1,nfunction
-            peaks(j)=maxval(abs(s%live_plot%values(:,j)))
+            peaks(j)=maxval(abs(plot%values(:,j)))
         end do
         nactive=count(peaks>0.0_dp)
         colors=[QColor('#76d8ee'),QColor('#f6be6c'),QColor('#9de49b'),QColor('#b29cff'), &
@@ -99,7 +101,7 @@ contains
             call unavailable(painter,width,height)
             return
         end if
-        call ordinate_limits(s%live_plot%values,max(2,min(5,int((b-t)/(font_height+6.0_dp)))),derivative,ylo,yhi,step)
+        call ordinate_limits(plot%values,max(2,min(5,int((b-t)/(font_height+6.0_dp)))),derivative,ylo,yhi,step)
         if (.not.all(ieee_is_finite([ylo,yhi,step])).or.yhi<=ylo.or.step<=0.0_dp) then
             call metrics%delete()
             call unavailable(painter,width,height)
@@ -193,18 +195,18 @@ contains
         end do
 
         ! Point arrays are already evaluated by ForCAD. Only map them to pixels.
-        xs=l+(s%live_plot%parameters-xlo)/(xhi-xlo)*(r-l)
+        xs=l+(plot%parameters-xlo)/(xhi-xlo)*(r-l)
         call painter%save()
         call painter%setClipRect(l-1.0_dp,t-2.0_dp,r-l+2.0_dp,b-t+3.0_dp)
         do j=1,nfunction
             if (any(keys(:nkey)==j).or.peaks(j)==0.0_dp) cycle
-            ys=b-(s%live_plot%values(:,j)-ylo)/(yhi-ylo)*(b-t)
+            ys=b-(plot%values(:,j)-ylo)/(yhi-ylo)*(b-t)
             call painter%setPen(QPen(QColor(151,181,191,85),1.0_dp,line_styles(mod(j-1,5)+1)))
             call draw_trace(painter,xs,ys)
         end do
         do k=1,nkey
             j=keys(k)
-            ys=b-(s%live_plot%values(:,j)-ylo)/(yhi-ylo)*(b-t)
+            ys=b-(plot%values(:,j)-ylo)/(yhi-ylo)*(b-t)
             call painter%setPen(QPen(colors(mod(j-1,key_limit)+1),1.9_dp,line_styles(mod(j-1,5)+1)))
             call draw_trace(painter,xs,ys)
         end do

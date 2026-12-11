@@ -17,7 +17,11 @@ submodule(studio_ui) studio_ui_patch_tools
     end type refinement_inputs
 contains
     module procedure on_control_open
-        call invoke_command(s,edit_controls_command)
+        if(s%control_fields%point>0.and..not.s%control_fields%bar%isNull())then
+            call s%control_fields%field(1)%setFocus()
+        else
+            call invoke_command(s,edit_controls_command)
+        end if
     end procedure on_control_open
 
     module procedure edit_workspace_controls
@@ -54,6 +58,10 @@ contains
     end procedure edit_workspace_controls
 
     module procedure on_control_move
+        call apply_control_values(s,point,position)
+    end procedure on_control_move
+
+    module procedure apply_control_values
         use studio_state, only: selected_patch_controls
         use studio_multipatch_controls, only: assembly_control_ids,set_control_displacement
         type(single_patch_controls)::controls
@@ -93,14 +101,15 @@ contains
             else
                 call set_multipatch_control_displacement(shared,global_id,position)
             end if
+            if(present(weight))shared%weights(global_id)=weight
             call commit_document_multipatch_controls(s%document,assembly,shared,changed,error)
             if(len(error)>0)then
                 call show_patch_issue(s,error,5000)
             else if(changed)then
                 if(moved==1)then
-                    call refresh_edited_multipatch(s,assembly,global_id,'Multipatch control point moved')
+                    call refresh_edited_multipatch(s,assembly,global_id,'Multipatch control edited')
                 else
-                    call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls moved',ids)
+                    call refresh_edited_multipatch(s,assembly,global_id,integer_text(moved)//' multipatch controls edited',ids)
                 end if
             end if
             return
@@ -111,6 +120,7 @@ contains
         if(.not.controls%valid.or.point<1)return
         if(point>size(controls%weights))return
         call set_control_displacement(controls%points,point,position,selected)
+        if(present(weight))controls%weights(point)=weight
         call commit_single_patch_controls(s%entity_kind,controls,changed,error,catalog=s%document%patches,patch_id=s%live_scene%variant)
         if(len(error)>0)then
             call show_patch_issue(s,error,5000)
@@ -119,12 +129,12 @@ contains
             call refresh_inspector(s)
             call repaint_all(s)
             if(size(selected)>1)then
-                call s%status%showMessage(integer_text(size(selected))//' control points moved',3500)
+                call s%status%showMessage(integer_text(size(selected))//' controls edited',3500)
             else
-                call s%status%showMessage('Control point moved',3500)
+                call s%status%showMessage('Control edited',3500)
             end if
         end if
-    end procedure on_control_move
+    end procedure apply_control_values
 
     subroutine refresh_edited_multipatch(s,assembly,point,message,selected)
         type(studio_t), intent(inout), target :: s
@@ -171,7 +181,7 @@ contains
         if(row>0.and.row<=size(s%live_knot_groups))selected=s%live_knot_groups(row)
 
         if(.not.edit_single_patch_knots(s%window,s%entity_kind,axis,probe,removing,accepted,requested,selected,edited, &
-            catalog=s%document%patches,patch_id=s%live_scene%variant))return
+            document=s%document,patch_id=s%live_scene%variant))return
         s%live_scene%valid=.false.
         call select_entity(s,s%entity_kind)
         if(s%knot_axis==axis.and.allocated(s%live_knot_groups))then
@@ -649,7 +659,7 @@ contains
 
         if(.not.can_remove_knot(s,any_direction=.true.))return
         axis=s%knot_axis
-        if(.not.edit_single_patch_knot_values(s%window,s%entity_kind,axis,catalog=s%document%patches,patch_id=s%live_scene%variant))return
+        if(.not.edit_single_patch_knot_values(s%window,s%entity_kind,axis,document=s%document,patch_id=s%live_scene%variant))return
         s%live_scene%valid=.false.
         call select_entity(s,s%entity_kind)
         direction=parameter_directions(axis:axis)
@@ -657,9 +667,14 @@ contains
     end procedure run_knot_values_editor
 
     module procedure on_knot_interaction
-        integer::row
+        integer::row,created
         character(:),allocatable :: text
 
+        if(operation=='Split at ruler')then
+            call apply_patch_range(s,s%knot_axis,value,value,.true.,created,text)
+            if(len(text)>0)call show_patch_issue(s,text,5500)
+            return
+        end if
         if(operation=='Select knot tool')then
             call sync_controls(s)
             call refresh_domain_readout(s)

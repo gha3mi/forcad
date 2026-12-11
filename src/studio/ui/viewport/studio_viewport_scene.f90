@@ -1,4 +1,9 @@
 module studio_viewport_scene
+    use studio_forcad, only: rk,studio_native_patch,sample_patch_geometry,replace_native_controls
+    use studio_single_patch, only: single_patch_controls,read_single_patch_controls,copy_single_patch_geometry
+    use studio_multipatch_controls, only: set_control_displacement
+    use studio_knot_interaction, only: knot_edit_in_progress
+    use studio_state, only: live_patch_grid
     use studio_display_cache, only: display_grid
     use studio_commands, only: quality_balanced,quality_fine,quality_presentation
     use studio_display_refinement, only: display_grid_current
@@ -29,7 +34,7 @@ module studio_viewport_scene
     private
 
     public :: projected_patch, project_scene, active_patch_visible, has_controls, has_slice, show_volume_slice
-    public :: control_drag_matches
+    public :: update_control_dependency_preview,control_drag_matches
     public :: pick_scene_patch, pick_live_viewport, begin_live_control_drag, update_live_control_drag, viewport_feature_text
     public :: corner_sample, edge_total, edge_samples, pick_control_point, opaque_patch_depth
     public :: projected_control_patch, project_selected_controls, pick_selected_control, selected_controls_available
@@ -73,14 +78,15 @@ contains
         logical,intent(in),optional :: display,highlights,snap_targets
         logical,intent(in),optional :: covered(:,:)
         logical,allocatable,intent(out),optional :: source_selected(:,:)
-        integer,allocatable :: targets(:,:)
+        integer,allocatable :: targets(:,:),edit_slots(:)
         real(dp),allocatable :: screen_spans(:)
         type(patch_display_selection),allocatable :: selection(:,:)
         integer :: kind,variant,n,side,i,threads
         real(dp) :: bounds(4),span,spacing
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
-        logical :: snapping
+        logical :: snapping,edited
+        integer :: edit_kind,slot
 
         snapping=.false.
         if(present(snap_targets))snapping=snap_targets
@@ -97,6 +103,32 @@ contains
         if(light)spacing=13.0_dp
         if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
         if(present(source_selected))source_selected=selection%patch.or.selection%member
+        edit_kind=0
+        if(rendering.and..not.s%mesh_only)then
+            if(allocated(s%deformation%draft))then
+                associate(d=>s%deformation%draft)
+                    if(d%samples_current)then
+                        edit_kind=d%kind
+                        allocate(edit_slots(size(s%document%scene%catalog(edit_kind)%entries)),source=0)
+                        do i=1,size(d%ids)
+                            edit_slots(d%ids(i))=i
+                        end do
+                    end if
+                end associate
+            else if((s%control_dragging.or.s%control_fields%editing).and.allocated(s%control_dependency_source%grids))then
+                edit_kind=s%control_drag%kind
+                allocate(edit_slots(size(s%document%scene%catalog(edit_kind)%entries)),source=0)
+                do i=1,size(s%control_dependency_source%grids)
+                    edit_slots(s%control_dependency_source%grids(i)%id)=i
+                end do
+            else if(allocated(s%knot_drag_grid%points))then
+                if(knot_edit_in_progress(s))then
+                    edit_kind=s%entity_kind
+                    allocate(edit_slots(size(s%document%scene%catalog(edit_kind)%entries)),source=0)
+                    edit_slots(s%knot_drag_grid%id)=-1
+                end if
+            end if
+        end if
         allocate(targets(2,scene_drawn_patch_count(s)))
         allocate(screen_spans(size(targets,2)))
         n=0
@@ -110,7 +142,9 @@ contains
                         if(multipatch_contains(s%document%multipatches,s%selected_multipatch,kind,variant))cycle
                         if(s%document%scene%catalog(kind)%entries(variant)%opacity==0)cycle
                     end if
-                    if(present(covered))then
+                    edited=.false.
+                    if(kind==edit_kind)edited=edit_slots(variant)/=0
+                    if(present(covered).and..not.edited)then
                         if(covered(variant,kind))then
                             if(s%live_scene%dimension/=kind.or.s%live_scene%variant/=variant)then
                                 associate(mark=>selection(variant,kind))
@@ -122,7 +156,7 @@ contains
                         end if
                     end if
                     span=huge(1.0_dp)
-                    if((present(clip).or.rendering).and..not.preview_active.and.(snapping.or..not.s%control_dragging))then
+                    if((present(clip).or.rendering).and..not.preview_active.and..not.edited)then
                         associate(patch=>s%document%scene%catalog(kind)%entries(variant)%patch)
                             if(allocated(patch%controls))then
                                 bounds=project_viewport_box(camera,patch%world_bounds(:,1),patch%world_bounds(:,2))
@@ -139,14 +173,36 @@ contains
                 end do
             end do
         end if
-        allocate(objects(n))
+        allocate(objects(n+merge(1,0,rendering.and.allocated(s%tool%grid%points))))
+        if(size(objects)>n)then
+            associate(object=>objects(n+1),grid=>s%tool%grid)
+                object%variant=0
+                object%kind=s%tool%kind
+                object%counts=grid%counts
+                object%points=project_points(s,camera,grid%points)
+                object%selected=.false.
+                object%selection_marked=.false.
+                object%group_member=.false.
+                object%is_point=object%kind==1.and.size(grid%points,2)==1
+                object%rgb=[100,193,201]
+                object%opacity=255
+                object%feature=0
+                object%feature_number=0
+                if(object%kind==3)then
+                    object%boundary_counts=grid%counts
+                    do side=1,6
+                        call copy_coarse_volume_face(object%points,grid%counts,side,object%boundary(side)%points)
+                    end do
+                end if
+            end associate
+        end if
         if(n==0)return
         if((mark_selection.or.preview_active).and..not.allocated(selection))call build_patch_selection(s,selection)
         threads=1
         if(rendering.and..not.light.and.n>=64)threads=viewport_thread_count()
         !$omp parallel do if(threads>1) num_threads(threads) schedule(guided) &
-        !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,rendering,preview_active,spacing) &
-        !$omp private(kind,variant,side,moving,refined)
+        !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,rendering,preview_active,spacing,edit_kind,edit_slots) &
+        !$omp private(kind,variant,side,moving,refined,slot)
         do i=1,n
             kind=targets(1,i)
             variant=targets(2,i)
@@ -174,6 +230,13 @@ contains
                 end if
                 moving=preview_active.and.(object%selected.or.(s%selected_multipatch>0.and.object%group_member))
                 refined=rendering.and..not.light.and.display_grid_current(s,kind,variant)
+                if(kind==edit_kind)then
+                    slot=edit_slots(variant)
+                    if(slot/=0)then
+                        call project_edited_patch(s,camera,slot,object)
+                        cycle
+                    end if
+                end if
                 if(refined.and.kind<3)then
                     object%counts=display%entries(variant)%counts
                     object%points=project_points(s,camera,display%entries(variant)%grids(1)%points,moving)
@@ -197,6 +260,35 @@ contains
         end do
         !$omp end parallel do
     end subroutine project_scene
+
+    subroutine project_edited_patch(s,camera,slot,object)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        integer,intent(in) :: slot
+        type(projected_patch),intent(inout) :: object
+        integer :: side
+
+        if(slot<0)then
+            object%counts=s%knot_drag_grid%counts
+            object%points=project_points(s,camera,s%knot_drag_grid%points)
+        else if(allocated(s%deformation%draft))then
+            associate(d=>s%deformation%draft)
+                object%counts=d%resolution
+                object%points=project_points(s,camera,transpose(d%members(slot)%wire))
+            end associate
+        else
+            associate(grid=>s%control_dependency_source%grids(slot))
+                object%counts=grid%counts
+                object%points=project_points(s,camera,grid%points)
+            end associate
+        end if
+        if(object%kind==3)then
+            object%boundary_counts=object%counts
+            do side=1,6
+                call copy_coarse_volume_face(object%points,object%counts,side,object%boundary(side)%points)
+            end do
+        end if
+    end subroutine
 
     subroutine build_patch_selection(s,selection)
         type(studio_t),intent(in) :: s
@@ -952,6 +1044,7 @@ contains
         hit=.false.
         if(s%mesh_only)return
         s%control_dragging=.false.
+        s%control_fields%editing=.false.
         s%control_snapped=.false.
         call clear_control_dependency_preview(s)
         if(multipatch_control_scope(s))then
@@ -1043,17 +1136,12 @@ contains
 
         associate(source=>s%control_dependency_source)
             if(multipatch_control_scope(s))then
-                if(.not.s%shared_controls%smooth_joins)return
                 source%assembly=s%selected_multipatch
                 source%point=s%selected_control
                 return
             end if
             assembly=joined_patch_assembly(s%document,s%entity_kind,s%live_scene%variant)
             if(assembly==0)return
-            associate(group=>s%document%multipatches%groups(assembly)%definition)
-                if(.not.allocated(group%joins))return
-                if(.not.any(group%joins%continuity>0))return
-            end associate
             call read_document_multipatch_controls(s%document,assembly,controls)
             if(.not.controls%valid)return
             point=assembly_control_id(controls,s%live_scene%variant,s%selected_control)
@@ -1113,34 +1201,71 @@ contains
         call s%surface%update()
     end subroutine update_live_control_drag
 
-    subroutine update_control_dependency_preview(s,origin)
+    subroutine update_control_dependency_preview(s,origin,weight)
         type(studio_t), intent(inout) :: s
         real(dp), intent(in) :: origin(3)
+        real(dp),optional,intent(in) :: weight
         type(multipatch_controls_t) :: edited
 
+        type(studio_native_patch),allocatable :: candidates(:)
+        type(single_patch_controls) :: controls
+        integer,allocatable :: ids(:)
+        type(live_patch_grid),allocatable :: grids(:)
+        real(rk),allocatable :: xyz(:,:),unused(:,:)
+        integer :: i,kind
+        kind=s%control_drag%kind
         associate(source=>s%control_dependency_source)
-            if(source%assembly==0)return
-            if(all(s%control_preview==origin))then
+            if(all(s%control_preview==origin).and..not.present(weight))then
+                if(allocated(source%grids))deallocate(source%grids)
                 source%attempted=.false.
                 source%error=''
                 s%control_dependency_preview=multipatch_control_preview_t()
                 return
             end if
-            if(source%attempted.and.all(source%position==s%control_preview))return
+            if(source%attempted.and.all(source%position==s%control_preview).and..not.present(weight))return
             source%attempted=.true.
             source%position=s%control_preview
-            if(source%member_controls%valid)then
+            if(source%assembly==0)then
+                call read_single_patch_controls(kind,controls,variant=s%control_drag%patch,catalog=s%document%patches)
+                if(.not.controls%valid)return
+                call set_control_displacement(controls%points,s%selected_control,s%control_preview,s%control_drag%points)
+                if(present(weight))controls%weights(s%selected_control)=weight
+                ids=[s%control_drag%patch]
+                allocate(candidates(1))
+                call copy_single_patch_geometry(kind,ids(1),candidates(1)%geometry,catalog=s%document%patches)
+                if(.not.allocated(candidates(1)%geometry))return
+                if(.not.replace_native_controls(candidates(1)%geometry,transpose(real(controls%points,rk)), &
+                    real(controls%weights,rk),.true.,present(weight)))return
+                source%error=''
+            else if(source%member_controls%valid)then
                 edited=source%member_controls
                 call set_multipatch_control_displacement(edited,source%point,s%control_preview,s%control_drag%member_points)
+                if(present(weight))edited%weights(source%point)=weight
                 call preview_document_multipatch_controls(s%document,source%assembly,edited,s%control_dependency_preview, &
-                    source%error,interactive=.true.,baseline=source%member_controls)
+                    source%error,interactive=.true.,baseline=source%member_controls,affected=ids,geometry=candidates)
             else
                 edited=s%shared_controls
                 call set_multipatch_control_displacement(edited,source%point,s%control_preview,s%selected_shared_controls)
+                if(present(weight))edited%weights(source%point)=weight
                 call preview_document_multipatch_controls(s%document,source%assembly,edited,s%control_dependency_preview, &
-                    source%error,interactive=.true.,baseline=s%shared_controls)
+                    source%error,interactive=.true.,baseline=s%shared_controls,affected=ids,geometry=candidates)
             end if
-            if(len(source%error)>0)s%control_dependency_preview=multipatch_control_preview_t()
+            if(len(source%error)>0)then
+                s%control_dependency_preview=multipatch_control_preview_t()
+                return
+            end if
+            if(.not.allocated(ids))return
+            allocate(grids(size(ids)))
+            do i=1,size(ids)
+                associate(grid=>grids(i))
+                    grid%id=ids(i)
+                    grid%counts=s%document%scene%catalog(kind)%entries(ids(i))%patch%sample_counts
+                    if(.not.sample_patch_geometry(candidates(i)%geometry,grid%counts,xyz,unused))return
+                    allocate(grid%points(3,size(xyz,1)),source=0.0_dp)
+                    grid%points(:size(xyz,2),:)=transpose(xyz)
+                end associate
+            end do
+            call move_alloc(grids,source%grids)
         end associate
     end subroutine update_control_dependency_preview
 

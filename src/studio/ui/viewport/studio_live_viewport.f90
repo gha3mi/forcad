@@ -22,7 +22,9 @@ module studio_live_viewport
     use studio_viewport_mesh, only: projected_mesh_part, project_visible_meshes, paint_mesh_layer_guides, &
         paint_mesh_details, pick_sample_mesh_cell=>pick_mesh_cell,mesh_covered_patches
     use studio_viewport_geometry, only: paint_viewport_geometry
-    use studio_commands, only: grid_snap
+    use studio_forcad,only: extrude_operation,revolve_operation
+    use studio_units,only: model_length
+    use studio_commands, only: construction_command,grid_snap
     use studio_viewport_transform, only: paint_frame_axes, transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, &
         transform_gizmo_hint, begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, &
         transform_dragging, transform_drag_matches, paint_transform_gizmo,paint_working_frame
@@ -101,7 +103,7 @@ contains
         if(present(frame_camera))frame_camera=0.0_dp
         if(.not.prepare_camera(s,camera,empty))return
         if(present(frame_camera))frame_camera=[camera%screen,camera%scale]
-        if(empty)then
+        if(empty.and..not.allocated(s%tool%grid%points))then
             if(s%world_grid)then
                 call painter%save()
                 call paint_ground_grid(painter,s,camera,width)
@@ -125,7 +127,7 @@ contains
         allocate(show_guides(size(objects)),source=.true.)
         if(s%section%mode>0)then
             do object=1,size(objects)
-                if(objects(object)%kind/=3)cycle
+                if(objects(object)%kind/=3.or.objects(object)%variant==0)cycle
                 show_guides(object)=.not.mesh_coverage(objects(object)%variant,3)
             end do
         end if
@@ -216,6 +218,7 @@ contains
             end if
             call paint_triad(painter,camera,bounds,s%document%frames%active/=0)
             call paint_working_frame(painter,s,camera)
+            call paint_profile_handle(painter,s,camera)
             axis=s%control_constraint
             if(s%control_dragging)axis=s%control_drag%constraint
             if(axis>0.and.s%layers(4).and..not.allocated(s%deformation%draft))then
@@ -234,7 +237,7 @@ contains
                 end if
             end if
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
-        else
+        else if(s%tool%command==0)then
             empty_title='No visible geometry'
             if(s%mesh_only)empty_title='No visible meshes'
             call painter%setPen(QPen(QColor('#eff9ff')))
@@ -244,6 +247,40 @@ contains
         end if
         call painter%restore()
     end subroutine paint_viewport_hud
+
+    subroutine paint_profile_handle(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp) :: center(3),tip(3),screen(2),direction(2),distance
+        integer :: op
+
+        associate(t=>s%tool)
+            op=t%command-construction_command+1
+            if(.not.any(op==[extrude_operation,revolve_operation]))return
+            if(.not.allocated(t%sources))return
+            if(size(t%sources)==0)return
+            call painter%save()
+            call painter%setPen(QPen(QColor('#69e2dd'),2.0_dp))
+            call painter%setBrush(QColor(0,0,0,0))
+            if(op==revolve_operation)then
+                center=project_vertex(camera,t%frame%origin)
+                call draw_dot(painter,center(:2),38.0_dp)
+                screen=center(:2)+38.0_dp*[cosd(t%amount),-sind(t%amount)]
+            else
+                center=project_vertex(camera,t%anchor)
+                distance=model_length(t%amount,s%document%model_unit,t%unit)
+                tip=project_vertex(camera,t%anchor+t%direction*distance)
+                direction=matmul(camera%basis(:2,:),t%direction)
+                if(norm2(direction)<0.18_dp)direction=[0.0_dp,-1.0_dp]
+                screen=tip(:2)+sign(13.0_dp,t%amount)*direction/norm2(direction)
+            end if
+            call painter%drawLine(center(1),center(2),screen(1),screen(2))
+            call painter%setBrush(QColor('#69e2dd'))
+            call draw_dot(painter,screen,5.0_dp)
+            call painter%restore()
+        end associate
+    end subroutine
 
     subroutine paint_construction(painter,s,camera)
         use studio_interface_preview, only: ambiguous,missing,wrong_orientation,continuity_mismatch,unconstrained,interface_status
@@ -883,7 +920,7 @@ contains
             if(.not.show_guides(i))cycle
             associate(object=>objects(i))
                 if(object%kind/=s%refinement_preview_kind)cycle
-                if(object%variant>size(s%refinement_preview_patches))cycle
+                if(object%variant<1.or.object%variant>size(s%refinement_preview_patches))cycle
                 if(.not.s%refinement_preview_patches(object%variant))cycle
                 if(object%kind==1)then
                     call painter%drawPolyline(object%points(1,:),object%points(2,:))
@@ -924,7 +961,7 @@ contains
             do object=1,size(objects)
                 if(.not.(show_guides(object).and.objects(object)%group_member))cycle
                 if(objects(object)%kind/=kind)cycle
-                visible(objects(object)%variant)=object
+                if(objects(object)%variant>0)visible(objects(object)%variant)=object
             end do
             do join=1,min(size(group%definition%joins),size(group%validation%joins))
                 associate(connection=>group%definition%joins(join))

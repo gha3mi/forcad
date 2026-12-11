@@ -399,7 +399,8 @@ contains
         if(any(available<=0.0_dp))return
         span=mesh_view_span(camera%basis,0.5_dp*(upper-lower))
         center=project_vertex(camera,lower+0.5_dp*(upper-lower))
-        factor=0.88_dp*minval(available/span)/camera%scale
+        factor=1.0_dp
+        if(any(upper>lower))factor=0.88_dp*minval(available/span)/camera%scale
         pan=[s%pan_x,s%pan_y]+0.5_dp*(bounds(:2)+bounds(3:))-camera%screen-factor*(center(:2)-camera%screen)
         s%zoom=s%zoom*factor
         s%pan_x=pan(1); s%pan_y=pan(2)

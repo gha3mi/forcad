@@ -3,6 +3,8 @@ module studio_multipatch_refinement
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t
+    use studio_multipatch_controls, only: joined_patch_assembly
+    use studio_single_patch, only: commit_single_patch_knot,stage_single_patch_knot,commit_single_patch_knot_values,stage_single_patch_knot_values
     use studio_forcad, only: rk,studio_native_patch,multipatch_join_directions
     use studio_multipatch, only: multipatch_draft,multipatch_result,inspect_multipatch
     use studio_multipatch_collection, only: count_multipatches,commit_multipatch_patch_edits,validate_multipatch_patch_edits
@@ -10,6 +12,7 @@ module studio_multipatch_refinement
     implicit none(type, external)
     private
 
+    public :: edit_document_knots,move_document_knots
     public :: commit_multipatch_refinement,multipatch_refinement_bounds,plan_multipatch_refinement
 
     type, public :: multipatch_refinement_row_t
@@ -24,6 +27,51 @@ module studio_multipatch_refinement
     end type multipatch_refinement_plan_t
 
 contains
+
+    subroutine edit_document_knots(document,kind,id,axis,knot,count,remove,accepted,error)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: kind,id,axis,count
+        real(c_double),intent(in) :: knot
+        logical,intent(in) :: remove
+        integer,intent(out) :: accepted
+        character(:),allocatable,intent(out) :: error
+        type(studio_native_patch) :: candidate(1)
+        integer :: group
+        logical :: changed
+
+        group=joined_patch_assembly(document,kind,id)
+        if(group==0)then
+            call commit_single_patch_knot(kind,axis,knot,count,remove,accepted,error,document%patches,id)
+        else if(remove)then
+            call stage_single_patch_knot(kind,axis,knot,count,.true.,accepted,candidate(1),error,document%patches,id)
+            if(accepted==0)return
+            call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot removal',document%patches,changed,error)
+            if(.not.changed)accepted=0
+        else
+            call commit_multipatch_refinement(document,group,id,axis,count,error,changed,knot)
+            accepted=merge(count,0,changed)
+        end if
+    end subroutine
+
+    subroutine move_document_knots(document,kind,id,axis,knots,changed,error)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: kind,id,axis
+        real(c_double),intent(in) :: knots(:)
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        type(studio_native_patch) :: candidate(1)
+        integer :: group
+
+        group=joined_patch_assembly(document,kind,id)
+        if(group==0)then
+            call commit_single_patch_knot_values(kind,axis,knots,changed,error,document%patches,id)
+        else
+            changed=.false.
+            call stage_single_patch_knot_values(kind,axis,knots,candidate(1),error,document%patches,id)
+            if(.not.allocated(candidate(1)%geometry))return
+            call commit_multipatch_patch_edits(document%multipatches,group,kind,[id],candidate,'knot value edit',document%patches,changed,error)
+        end if
+    end subroutine
 
     logical function multipatch_refinement_bounds(document,assembly,member,axis,bounds) result(valid)
         type(studio_document_t), intent(in) :: document

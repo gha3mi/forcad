@@ -4,11 +4,10 @@ module studio_mcp_geometry_edits
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: single_patch_scene, active_patch_id, set_active_patch, add_single_patch, &
-        read_single_patch_scene, commit_single_patch_knot_values, &
-        commit_single_patch_knot, commit_single_patch_degree, commit_single_patch_refinement, commit_single_patch_interval, &
+        read_single_patch_scene,commit_single_patch_degree, commit_single_patch_refinement, commit_single_patch_interval, &
         commit_single_patch_reverse
     use studio_multipatch, only: multipatch_draft
-    use studio_multipatch_refinement, only: commit_multipatch_refinement
+    use studio_multipatch_refinement, only: commit_multipatch_refinement,edit_document_knots,move_document_knots
     use studio_mcp_mesh, only: mesh_plan,prepare_mesh
     use studio_mcp_refinement, only: read_mcp_refinement
     use studio_multipatch_collection, only: count_multipatches, save_multipatch
@@ -108,18 +107,18 @@ contains
             error='That value is absent from the current knot vector.'
             if(.not.any(knots==first))return
             where(knots==first)knots=last
-            call commit_single_patch_knot_values(kind,axis,knots,changed,error,catalog=s%document%patches,patch_id=id)
+            call move_document_knots(s%document,kind,id,axis,knots,changed,error)
         case('set_knot_values')
             if(.not.only_fields(args,'|op|target|axis|values|'))return
             if(axis<1.or.axis>kind)return
             if(.not.real_array_arg(args,'values',knots))return
-            call commit_single_patch_knot_values(kind,axis,knots,changed,error,catalog=s%document%patches,patch_id=id)
+            call move_document_knots(s%document,kind,id,axis,knots,changed,error)
         case('insert_knot','remove_knot')
             if(.not.only_fields(args,'|op|target|axis|value|count|'))return
             if(axis<1.or.axis>kind)return
             repeats=bounded_integer(args,'count',1,huge(1),fallback=1)
             if(repeats<1.or..not.number_arg(args,'value',first))return
-            call commit_single_patch_knot(kind,axis,first,repeats,op=='remove_knot',applied,error,catalog=s%document%patches,patch_id=id)
+            call edit_document_knots(s%document,kind,id,axis,first,repeats,op=='remove_knot',applied,error)
             if(len(error)==0)call result%insert('applied',applied)
             changed=applied>0
         case('elevate_degree','reduce_degree')

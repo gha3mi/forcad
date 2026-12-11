@@ -6,7 +6,7 @@ module studio_control_editor
     use qt, only: QAbstractItemView_AnyKeyPressed, QAbstractItemView_DoubleClicked, QAbstractItemView_NoEditTriggers, &
         QAbstractItemView_EditKeyPressed, QAbstractItemView_SelectItems, QAbstractItemView_SingleSelection, &
         QColor, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
-        QDialogButtonBox_ActionRole, QDialogButtonBox_Cancel, QHBoxLayout, QHeaderView, QHeaderView_ResizeToContents, &
+        QTimer, QDialogButtonBox_Cancel, QHBoxLayout, QHeaderView, QHeaderView_ResizeToContents, &
         QHeaderView_Stretch, QLabel, QPushButton, QRegularExpressionValidator, &
         Qt_AlignCenter, Qt_AlignRight, Qt_AlignVCenter, Qt_ItemIsEditable, Qt_ItemIsEnabled, &
         Qt_ItemIsSelectable, Qt_PlainText, QTableWidget, QTableWidgetItem, &
@@ -29,7 +29,8 @@ module studio_control_editor
     type :: control_editor
         type(QDialog) :: dialog
         type(QTableWidget) :: table, preview_table
-        type(QPushButton) :: apply, preview
+        type(QPushButton) :: apply
+        type(QTimer) :: update_timer
         type(QRegularExpressionValidator) :: decimal
         type(coordinate_frame) :: frame
         character(:),allocatable :: frame_name
@@ -145,7 +146,7 @@ contains
 
         call set_status_hint(editor%dialog,'Edit X, Y, Z, or Weight. Weights must be positive.')
         if(editor%assembly_id>0)call set_status_hint(editor%dialog,'Shared controls update across their connected patches.')
-        if(editor%shared%smooth_joins)call set_status_hint(editor%dialog,'Edit coordinates or weights, then preview the dependent controls.')
+        if(editor%shared%smooth_joins)call set_status_hint(editor%dialog,'Dependent controls update when a coordinate or weight changes.')
 
         editor%table=QTableWidget(count_rows,5,editor%dialog)
         call editor%table%setObjectName('studioControlTable')
@@ -180,13 +181,9 @@ contains
         call editor%apply%setMinimumWidth(80)
         call editor%apply%setEnabled(count_rows>0.and..not.editor%shared%smooth_joins)
         if(editor%shared%smooth_joins)then
-            editor%preview=buttons%addButton('Preview',QDialogButtonBox_ActionRole)
-            call editor%preview%setObjectName('studioControlPreview')
-            call editor%preview%setMinimumWidth(80)
-            call editor%preview%setEnabled(count_rows>0)
-            call editor%preview%setDefault(.true.)
-            call set_status_hint(editor%preview,'Check the joins and list the control point and weight adjustments.')
-            call editor%preview%clicked%connect(preview_controls,editor)
+            editor%update_timer=QTimer(editor%dialog)
+            call editor%update_timer%setSingleShot(.true.)
+            call editor%update_timer%timeout%connect(preview_controls,editor)
         end if
         cancel=buttons%button(QDialogButtonBox_Cancel)
         call cancel%setObjectName('studioControlCancel')
@@ -424,7 +421,6 @@ contains
         type(control_editor), intent(inout) :: editor
 
         call editor%apply%setEnabled(.false.)
-        call editor%preview%setDefault(.true.)
         call editor%preview_table%setRowCount(0)
     end subroutine invalidate_control_preview
 
@@ -437,8 +433,7 @@ contains
 
         select type(editor=>data)
         type is(control_editor)
-            if(.not.editor%preview%isEnabled())return
-            call editor%preview%setFocus()
+            call editor%update_timer%stop()
             call invalidate_control_preview(editor)
             call clear_error(editor)
             if(.not.read_control_input(editor,candidate))return
@@ -627,7 +622,10 @@ contains
             if (editor%updating_feedback.or.column<1.or.column>weight_column) return
             item=editor%table%item(row,column)
             if (item%isNull()) return
-            if(editor%shared%smooth_joins.and.editor%apply%isEnabled())call invalidate_control_preview(editor)
+            if(editor%shared%smooth_joins)then
+                call invalidate_control_preview(editor)
+                call editor%update_timer%start(120)
+            end if
             if (row==editor%invalid_row.and.column==editor%invalid_column) then
                 if (.not.decimal_value(editor,item%text(),value)) return
                 if (column==weight_column.and.value<=0.0_c_double) return

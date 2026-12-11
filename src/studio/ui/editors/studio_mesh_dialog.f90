@@ -2,7 +2,7 @@ module studio_mesh_dialog
     use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use, intrinsic :: iso_c_binding, only: c_double
-    use qt, only: QHeaderView, QHeaderView_Stretch, QHeaderView_ResizeToContents, QHBoxLayout, QLineEdit, QRegularExpressionValidator, QTableWidget, QTableWidgetItem, &
+    use qt, only: QTimer, QHeaderView, QHeaderView_Stretch, QHeaderView_ResizeToContents, QHBoxLayout, QLineEdit, QRegularExpressionValidator, QTableWidget, QTableWidgetItem, &
         QAbstractButton, QAbstractItemView_NoEditTriggers, QButtonGroup, QCheckBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, &
         QDialogButtonBox_Cancel, QGridLayout, QLabel, QPushButton, QScrollArea, QSize, QSizePolicy_Expanding, &
         QSizePolicy_Ignored, QSpinBox, QStackedWidget, Qt_AlignCenter, &
@@ -27,6 +27,7 @@ module studio_mesh_dialog
         type(QCheckBox) :: synchronize
         type(QLineEdit) :: target
         type(QRegularExpressionValidator) :: validator
+        type(QTimer) :: estimate_timer
         type(QTableWidget) :: table
         type(QPushButton) :: apply
         integer :: target_page=0,display_unit=0,method=-1
@@ -214,7 +215,6 @@ contains
         type(QVBoxLayout) :: layout
         type(QHBoxLayout) :: field
         type(QLabel) :: label
-        type(QPushButton) :: estimate
         type(QHeaderView) :: header
         character(8) :: headings(4)
         integer :: axis
@@ -234,13 +234,12 @@ contains
         if(target_size>0.0_c_double)then
             call editor%target%setText(number_text(display_length(target_size,editor%document%model_unit,editor%display_unit)))
         end if
-        estimate=QPushButton('Preview counts',page)
-        call estimate%setObjectName('studioMeshEstimateCounts')
-        call set_status_hint(estimate,'Estimate counts from the patch control geometry.')
-        call set_status_hint(editor%target,'Enter a positive physical size, then preview the estimated counts.')
+        editor%estimate_timer=QTimer(page)
+        call editor%estimate_timer%setSingleShot(.true.)
+        call editor%estimate_timer%timeout%connect(preview_target_counts,editor)
+        call set_status_hint(editor%target,'Cell counts update when you finish typing the target size.')
         call field%addWidget(label)
         call field%addWidget(editor%target,1)
-        call field%addWidget(estimate)
         call layout%addLayout(field)
         editor%synchronize=QCheckBox('Synchronize joined directions',page)
         call editor%synchronize%setObjectName('studioMeshTargetSynchronize')
@@ -272,7 +271,6 @@ contains
 
         call connect_notification(editor%target%textChanged,target_settings_changed,editor)
         call connect_notification(editor%synchronize%toggled,target_settings_changed,editor)
-        call estimate%clicked%connect(preview_target_counts,editor)
     end subroutine add_target_sizing
 
     subroutine preview_target_counts(data)
@@ -286,11 +284,12 @@ contains
         if(.not.present(data))return
         select type(editor=>data)
         type is(mesh_size_editor)
+            call editor%estimate_timer%stop()
+            if(editor%pages%currentIndex()/=editor%target_page)return
             call clear_target_preview(editor)
             valid=parse_parameter_number(editor%validator,editor%target%text(),value)
             if(.not.valid.or.value<=0.0_c_double)then
                 call publish_window_status(editor%dialog,'Enter a positive target size.',warning=.true.,blocking=.true.)
-                call editor%target%setFocus()
                 return
             end if
             editor%estimated_size=model_length(value,editor%document%model_unit,editor%display_unit)
@@ -325,6 +324,7 @@ contains
         select type(editor=>data)
         type is(mesh_size_editor)
             call clear_target_preview(editor)
+            if(editor%pages%currentIndex()==editor%target_page)call editor%estimate_timer%start(160)
         end select
     end subroutine target_settings_changed
 
@@ -449,6 +449,7 @@ contains
                 call page%setSizePolicy(QSizePolicy_Expanding,merge(QSizePolicy_Expanding,QSizePolicy_Ignored,i==index))
             end do
             call editor%pages%setCurrentIndex(index)
+            if(index==editor%target_page.and.len_trim(editor%target%text())>0)call target_settings_changed(editor)
             call update_submit_state(editor)
             if(editor%dialog%isVisible())then
                 preferred=editor%dialog%sizeHint()
@@ -464,7 +465,7 @@ contains
         select type(editor=>data)
         type is(mesh_size_editor)
             if(editor%pages%currentIndex()==editor%target_page)then
-                if(editor%generate_on_accept.and..not.allocated(editor%counts))call preview_target_counts(editor)
+                if(.not.allocated(editor%counts))call preview_target_counts(editor)
                 if(.not.allocated(editor%counts))return
             end if
             call editor%dialog%accept()

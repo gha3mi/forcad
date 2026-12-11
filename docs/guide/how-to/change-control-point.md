@@ -1,7 +1,9 @@
 title: Move a control point
 category: Patch editing
 
-Use the coordinate table when you know the exact position a control point should occupy.
+Show control points in **View**, select a point, and drag it in the viewport. The shape follows the point. Release to keep the move or press **Esc** to cancel. For an exact move, enter X, Y and Z beside the viewport and press **Enter**.
+
+To edit several controls in a table, follow these steps.
 
 1. Select one patch under **Scene → Geometry** and open **Patch → Points + weights** (**Ctrl+E**).
 2. Locate the point by its one-based index. A curve shows U, a surface shows U and V, and a volume shows U, V, and W.

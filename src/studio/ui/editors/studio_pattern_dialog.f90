@@ -188,7 +188,7 @@ contains
         call e%reverse%setObjectName('studioPatternReverse')
         call grid%addWidget(e%reverse,10,1)
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,e%dialog)
-        preview=buttons%addButton('Preview',QDialogButtonBox_AcceptRole)
+        preview=buttons%addButton('Create',QDialogButtonBox_AcceptRole)
         call preview%setObjectName('studioPatternPreview')
         call studio_style_primary(preview)
         call buttons%accepted%connect(accept_pattern,e)

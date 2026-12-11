@@ -4,7 +4,7 @@ category: Construction
 Make a solid block four units wide, two deep and one high. It will appear in **Scene** as a single editable NURBS volume.
 
 1. On Home, choose **New project** and select a working folder. In an open project, use **Project → New** to start another tab.
-2. Choose **Create → Box**. Name the object **Block** and leave **Origin** at `(0, 0, 0)`. Keep the default **XY plane (+Z normal)** for this example.
+2. Choose **Create → Box**. Click opposite corners on the current grid plane, then move the pointer to set the height and click, or type the height and press Enter. For the exact named example, choose **Options…**. Name the object **Block** and leave **Origin** at `(0, 0, 0)`. Keep the default **XY plane (+Z normal)** for this example.
 3. Enter **Width** `4`, **Depth** `2` and **Height** `1`. Choose **Create**.
 4. Select **Scene → Geometry → Volumes → Block**. **Model → Measure** reports a volume of 8 in cubic model units. [Save the project](save-project.html) to keep it.
 

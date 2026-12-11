@@ -298,7 +298,7 @@ contains
                     if(patch_y(2,index)<ymin.or.patch_y(1,index)>ymax)cycle
                 end if
                 suppressed=0
-                if(objects(index)%kind==2.and.allocated(smooth_edges))suppressed=smooth_edges(objects(index)%variant)
+                if(objects(index)%kind==2.and.objects(index)%variant>0.and.allocated(smooth_edges))suppressed=smooth_edges(objects(index)%variant)
                 call draw_patch_lines(s,objects(index),bias,camera%scale,suppressed,buffer,rows)
             end do
         end subroutine paint_patch_edges

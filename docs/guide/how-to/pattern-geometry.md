@@ -12,6 +12,6 @@ title: Mirror or pattern geometry
 
 For numeric placement, **Frame** sets the coordinate system for points and directions. Distance fields show the active display unit and accept scientific notation. When using picked geometry, the order of the points determines the direction.
 
-Choose **Preview** to check the copies in the viewport, then **Apply** to create them. Each multipatch copy preserves its internal joins. **Undo** removes all copies from that Apply in one step.
+Choose **Create** to add the copies. Each multipatch copy preserves its internal joins. **Undo** removes all copies from that operation in one step.
 
 For eight equally spaced instances around a shaft, select its straight axis reference and the objects to repeat. Choose **Circular pattern**, **Full circle** and **7** additional copies. The last copy lands at 315°.

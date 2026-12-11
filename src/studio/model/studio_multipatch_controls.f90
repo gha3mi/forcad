@@ -120,7 +120,7 @@ contains
         controls%message=''
     end subroutine read_document_multipatch_controls
 
-    subroutine preview_document_multipatch_controls(document,id,controls,preview,error,interactive,baseline)
+    subroutine preview_document_multipatch_controls(document,id,controls,preview,error,interactive,baseline,affected,geometry)
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: id
         type(multipatch_controls_t), intent(in) :: controls
@@ -128,6 +128,8 @@ contains
         character(:), allocatable, intent(out) :: error
         logical, optional, intent(in) :: interactive
         type(multipatch_controls_t), optional, intent(in) :: baseline
+        integer,allocatable,optional,intent(out) :: affected(:)
+        type(studio_native_patch),allocatable,optional,intent(out) :: geometry(:)
         type(multipatch_controls_t) :: fresh
         logical :: live
 
@@ -152,14 +154,16 @@ contains
 
             call prepare_control_edit(document,id,controls,current,edit,error)
             if(len(error)>0)return
-            if(.not.live)then
+            if(.not.live.or.(present(affected).and.present(geometry)))then
                 call stage_control_candidates(document,controls,current,edit,targets,candidates,error)
                 if(len(error)>0)return
-                if(allocated(targets))then
+                if(.not.live.and.allocated(targets))then
                     call validate_multipatch_patch_edits(document%multipatches,id,current%kind,targets,candidates,document%patches,error)
                     if(len(error)>0)return
                 end if
             end if
+            if(present(affected))call move_alloc(targets,affected)
+            if(present(geometry))call move_alloc(candidates,geometry)
             call describe_control_dependencies(current,edit,preview,error)
         end subroutine preview_controls
     end subroutine preview_document_multipatch_controls

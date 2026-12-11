@@ -347,6 +347,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(confirm_all_project_tabs(s))then
+            call close_mesh_sizing(s,shutdown=.true.)
             call finish_display_refinement(s)
             if(s%remember_workspace.and..not.s%home_active)call save_preferences(s)
         else

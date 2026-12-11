@@ -1,4 +1,6 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_canvas_controls, only: build_control_fields
+    use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
     use studio_mcp_construction, only: apply_preview_click,discard_preview_click
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
@@ -228,6 +230,12 @@ contains
         character(:),allocatable :: guidance
         integer :: mesh_id
 
+        if(s%mesh_tool%active)then
+            if(.not.mesh_sizing_current(s))call close_mesh_sizing(s)
+        end if
+        if(s%tool%command/=0)then
+            if(.not.construction_current(s).or.s%home_active)call cancel_canvas_construction(s)
+        end if
         if(allocated(s%construction))then
             if(s%construction%stamp/=document_undo_stamp(s%document))deallocate(s%construction)
         end if
@@ -1083,6 +1091,9 @@ contains
         call stack%addLayout(tools_row)
         call build_canvas_mesh_controls(stack,frame,s)
         call build_transform_strip(stack,frame,s)
+        call build_mesh_sizing_strip(s,stack,frame)
+        call build_control_fields(s,stack,frame,apply_control_values)
+        call build_construction_bar(s,stack,frame,show_created_patch,invoke_command)
         s%construction_bar=QWidget(frame)
         actions=QHBoxLayout(s%construction_bar)
         call actions%setContentsMargins(0,0,0,0)
@@ -1838,7 +1849,8 @@ contains
         call domain_button(row,s%widgets%domain_knot_buttons(1),s,domain_select_command,18,'DomainSelectKnot','Select or drag knots')
         call domain_button(row,s%widgets%domain_knot_buttons(2),s,domain_insert_command,30,'DomainInsertKnot','Click a ruler gap to insert')
         call domain_button(row,s%widgets%domain_knot_buttons(3),s,domain_remove_command,36,'DomainRemoveKnot','Click an interior knot to remove')
-        do i=1,3
+        call domain_button(row,s%widgets%domain_knot_buttons(4),s,domain_split_command,74,'DomainSplit','Split at a ruler position')
+        do i=1,size(s%widgets%domain_knot_buttons)
             call s%widgets%domain_knot_buttons(i)%setCheckable(.true.)
         end do
         call row%addStretch()
@@ -2031,7 +2043,7 @@ contains
         if(s%domain_knot_tool==knot_remove_tool)then
             if(.not.can_remove_knot(s))s%domain_knot_tool=knot_select_tool
         end if
-        do i=1,3
+        do i=1,size(s%widgets%domain_knot_buttons)
             call s%widgets%domain_knot_buttons(i)%setChecked(i-1==s%domain_knot_tool)
         end do
         call s%widgets%domain_knot_tools%setVisible(s%domain_edit_knots)

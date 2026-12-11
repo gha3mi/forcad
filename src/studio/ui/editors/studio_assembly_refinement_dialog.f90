@@ -2,7 +2,7 @@ module studio_assembly_refinement_dialog
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QAbstractItemView_NoEditTriggers,QButtonGroup,QComboBox,QDialog,QDialog_Accepted,QDialogButtonBox, &
-        QDialogButtonBox_AcceptRole,QDialogButtonBox_ActionRole,QDialogButtonBox_Cancel,QGridLayout,QHeaderView, &
+        QDialogButtonBox_AcceptRole,QTimer,QDialogButtonBox_Cancel,QGridLayout,QHeaderView, &
         QHeaderView_Stretch,QHeaderView_ResizeToContents,QLabel,QLineEdit,QPushButton,QRegularExpressionValidator, &
         QSizePolicy_Ignored,QSizePolicy_Fixed,QSpinBox,QTableWidget,QTableWidgetItem,Qt_PlainText,QVBoxLayout,QWidget
     use studio_state, only: studio_t,scene_patch_drawn
@@ -29,7 +29,9 @@ module studio_assembly_refinement_dialog
         type(QLineEdit) :: knot
         type(QSpinBox) :: steps
         type(QLabel) :: bounds
-        type(QPushButton) :: apply,preview
+        type(QPushButton) :: apply
+        type(QTimer) :: update_timer
+        logical :: available=.false.
         type(QTableWidget) :: table
         type(QRegularExpressionValidator) :: decimal
         integer,allocatable :: members(:)
@@ -164,12 +166,9 @@ contains
 
 
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
-        editor%preview=buttons%addButton('Preview',QDialogButtonBox_ActionRole)
-        call editor%preview%setObjectName('studioAssemblyRefineCheck')
-        call editor%preview%setMinimumWidth(80)
-        call editor%preview%setDefault(.true.)
-        call set_status_hint(editor%preview,'Check the joins and highlight every visible patch the edit will affect.')
-        call editor%preview%clicked%connect(preview_refinement,editor)
+        editor%update_timer=QTimer(editor%dialog)
+        call editor%update_timer%setSingleShot(.true.)
+        call editor%update_timer%timeout%connect(preview_refinement,editor)
         editor%apply=buttons%addButton(action,QDialogButtonBox_AcceptRole)
         call editor%apply%setObjectName('studioAssemblyRefineApply')
         call editor%apply%setMinimumWidth(80)
@@ -214,7 +213,8 @@ contains
                 call editor%steps%setRange(1,max(1,limit))
                 available=limit>0
             end if
-            call editor%preview%setEnabled(available)
+            editor%available=available
+            if(available)call editor%update_timer%start(120)
             if(.not.available)call show_error(editor,'Refinement is unavailable in this direction.')
         end select
     end subroutine refresh_direction
@@ -226,7 +226,8 @@ contains
         select type(editor=>data)
         type is(refinement_editor)
             call invalidate_preview(editor)
-            call editor%preview%setEnabled(len_trim(text)>0.and.editor%interval(1)<editor%interval(2))
+            editor%available=len_trim(text)>0.and.editor%interval(1)<editor%interval(2)
+            if(editor%available)call editor%update_timer%start(120)
         end select
     end subroutine knot_changed
 
@@ -238,6 +239,7 @@ contains
         select type(editor=>data)
         type is(refinement_editor)
             call invalidate_preview(editor)
+            if(editor%available)call editor%update_timer%start(120)
         end select
     end subroutine steps_changed
 
@@ -245,7 +247,7 @@ contains
         type(refinement_editor),intent(inout) :: editor
 
         call editor%apply%setEnabled(.false.)
-        call editor%preview%setDefault(.true.)
+        call editor%update_timer%stop()
         call editor%table%setRowCount(0)
         call publish_window_status(editor%dialog,'',blocking=.true.)
         call clear_viewport_preview(editor)
@@ -279,7 +281,7 @@ contains
 
         select type(editor=>data)
         type is(refinement_editor)
-            if(.not.editor%preview%isEnabled())return
+            if(.not.editor%available)return
             call invalidate_preview(editor)
             if(.not.current_editor(editor))then
                 call show_error(editor,'The project changed. Reopen refinement to use the current interfaces.')

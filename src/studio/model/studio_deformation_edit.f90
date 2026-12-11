@@ -25,6 +25,7 @@ module studio_deformation_edit
         integer, allocatable :: ids(:)
         type(deformation_member), allocatable :: members(:)
         type(studio_native_patch), allocatable :: candidates(:)
+        logical :: samples_current=.false.
         real(rk), allocatable :: original(:,:),mapped(:,:)
         logical, allocatable :: movable(:),pinned(:)
     end type
@@ -211,38 +212,53 @@ contains
     subroutine preview_deformation_edit(edit,error)
         type(deformation_edit), intent(inout) :: edit
         character(:), allocatable, intent(out) :: error
-        real(rk), allocatable :: points(:,:),unused(:,:)
+        real(rk), allocatable :: points(:,:),samples(:,:),unused(:,:)
         integer :: i
         call edit%lattice%evaluate(points,error,edit%pinned)
         if(len(error)>0)return
         do i=1,size(edit%ids)
             associate(member=>edit%members(i),geometry=>edit%candidates(i)%geometry)
+                if(edit%samples_current.and.allocated(edit%mapped).and.allocated(member%wire))then
+                    if(all(points(member%first:member%last,:)==edit%mapped(member%first:member%last,:)))cycle
+                end if
                 if(.not.replace_native_controls(geometry,points(member%first:member%last,:),member%weights,.true.,.false.))then
+                    edit%samples_current=.false.
                     error='ForCAD could not update the patch control net.'
                     return
                 end if
-                if(.not.sample_patch_geometry(geometry,edit%resolution,member%wire,unused))then
+                if(.not.sample_patch_geometry(geometry,edit%resolution,samples,unused))then
+                    edit%samples_current=.false.
                     error='ForCAD could not sample the deformed patch.'
                     return
                 end if
+                if(allocated(member%wire))deallocate(member%wire)
+                allocate(member%wire(size(samples,1),3),source=0.0_rk)
+                member%wire(:,:size(samples,2))=samples
             end associate
         end do
         call move_alloc(points,edit%mapped)
+        edit%samples_current=.true.
     end subroutine
 
-    subroutine apply_deformation_edit(document,edit,changed,error)
+    subroutine apply_deformation_edit(document,edit,changed,error,evaluated)
         type(studio_document_t), intent(inout) :: document
         type(deformation_edit), intent(inout) :: edit
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
         integer :: i
 
+        logical,optional,intent(in) :: evaluated
+        logical :: ready
+
         changed=.false.
         error='The source geometry changed. Reopen Model → Deform.'
         do i=1,size(edit%ids)
             if(edit%members(i)%revision/=single_patch_revision(edit%kind,edit%ids(i),catalog=document%patches))return
         end do
-        call preview_deformation_edit(edit,error)
+        ready=.false.
+        if(present(evaluated))ready=evaluated.and.allocated(edit%mapped)
+        error=''
+        if(.not.ready)call preview_deformation_edit(edit,error)
         if(len(error)>0)return
         if(all(edit%mapped==edit%original))return
         if(has_unchanged_handles(edit))return

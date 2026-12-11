@@ -35,7 +35,7 @@ module studio_ui
         pick_multipatch,pick_control_points,pick_automatic
     use studio_workspace_selection, only: primary_workspace_target, patch_in_selection, mesh_in_selection, pointer_selection_mode
     use studio_state, only: studio_t, studio_action_binding_t, callback_workspace, dp, knot_select_tool, knot_insert_tool, &
-        knot_remove_tool, mesh_exterior, mesh_layer, studio_mesh_count, &
+        knot_remove_tool,knot_split_tool, mesh_exterior, mesh_layer, studio_mesh_count, &
         initialize_state, adjust_mesh_selection_after_removal, clear_mesh_selection, repaint_all, &
         studio_mesh_cell_label, studio_mesh_valid, area_click, area_box, area_lasso, default_assistant_width
     use studio_icons, only: line_icon,icon_close,icon_minimize,icon_maximize,icon_restore,icon_more, &
@@ -77,7 +77,7 @@ module studio_ui
         basis_probe_command, world_grid_command, fit_around_panels_command, domain_details_command, &
         domain_reset_command, domain_probe_command, basis_functions_command, basis_derivative_command, &
         domain_zoom_out_command, domain_zoom_in_command, apply_interval_command, refine_command, interactive_quality_command, &
-        domain_select_command, domain_insert_command, domain_remove_command, translate_geometry_command, &
+        domain_select_command, domain_insert_command, domain_remove_command,domain_split_command, translate_geometry_command, &
         affine_geometry_command, transform_exact_base, transform_apply_command, transform_done_command, &
         primitive_command, construction_command, project_duplicate_command, project_rename_command, &
         project_remove_command, project_isolate_command, project_show_all_command, project_expand_command, &
@@ -893,6 +893,14 @@ module studio_ui
             real(dp), intent(in) :: position(3)
         end subroutine on_control_move
 
+        module subroutine apply_control_values(s,point,position,weight)
+            implicit none(type, external)
+            type(studio_t), intent(inout), target :: s
+            integer, intent(in) :: point
+            real(dp), intent(in) :: position(3)
+            real(dp),optional,intent(in) :: weight
+        end subroutine apply_control_values
+
         module subroutine on_interval_apply(data)
             implicit none(type, external)
             class(*), intent(inout), optional :: data
@@ -1203,11 +1211,29 @@ module studio_ui
             type(mesh_sizing_t), intent(in), optional :: prepared_sizing
         end subroutine generate_workspace_mesh
 
-        module subroutine run_patch_mesh_dialog(s,by_target_size,generate)
+        module subroutine build_mesh_sizing_strip(s,layout,parent)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            type(QVBoxLayout),intent(inout) :: layout
+            type(QWidget),intent(in) :: parent
+        end subroutine
+
+        module subroutine close_mesh_sizing(s,shutdown)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            logical,optional,intent(in) :: shutdown
+        end subroutine
+
+        module logical function mesh_sizing_current(s) result(current)
+            implicit none(type,external)
+            type(studio_t),intent(in) :: s
+        end function
+
+        module subroutine run_patch_mesh_dialog(s,by_target_size,generate,advanced)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             logical, intent(in) :: by_target_size
-            logical, intent(in), optional :: generate
+            logical, intent(in), optional :: generate,advanced
         end subroutine run_patch_mesh_dialog
 
         module subroutine clamp_mesh_layer(s)

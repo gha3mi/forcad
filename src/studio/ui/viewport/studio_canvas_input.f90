@@ -1,6 +1,8 @@
 module studio_canvas_input
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, clear_control_dependency_preview
+    use studio_canvas_construction, only: cancel_canvas_construction,construction_click,construction_move,construction_release,finish_canvas_construction
+    use qt, only: Qt_Key_Return,Qt_Key_Enter
     use studio_commands, only: grid_snap,closest_snap,control_drag_names
     use studio_units, only: display_length,unit_symbol,unitless
     use studio_state, only: selected_patch_controls
@@ -21,7 +23,7 @@ module studio_canvas_input
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
-    use studio_viewport_deformation, only: press_lattice,drag_lattice,close_deformation_controls
+    use studio_viewport_deformation, only: press_lattice,drag_lattice,finish_lattice_drag,close_deformation_controls
     use qt, only: QMouseEvent, QKeyEvent, QWheelEvent, QTimer, QPoint, Qt_LeftButton, Qt_MiddleButton, Qt_RightButton, &
         Qt_NoButton, Qt_ShiftModifier, Qt_Key_Escape, Qt_StrongFocus, Qt_ClosedHandCursor, Qt_CrossCursor
     implicit none(type, external)
@@ -162,6 +164,11 @@ contains
         if(s%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
         call clear_viewport_hover(s)
+        if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
+            call s%surface%setFocus()
+            call construction_click(s,event%x(),event%y())
+            return
+        end if
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
             call press_lattice(s,event%x(),event%y())
@@ -207,6 +214,10 @@ contains
         real(dp) :: dx,dy
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%tool%command/=0.and..not.s%dragging)then
+            call construction_move(s,event%x(),event%y())
+            return
+        end if
         if(allocated(s%deformation%draft).and..not.s%dragging)then
             if(s%deformation%drag)call drag_lattice(s,event%x(),event%y())
             return
@@ -379,9 +390,12 @@ contains
         type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
+            call construction_release(s,event%x(),event%y())
+            return
+        end if
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
-            if(s%deformation%drag)call drag_lattice(s,event%x(),event%y())
-            s%deformation%drag=.false.
+            call finish_lattice_drag(s,event%x(),event%y())
             return
         end if
         if(.not.s%dragging.or.event%button()/=s%canvas_gesture%pointer_button)return
@@ -543,9 +557,21 @@ contains
         type(QKeyEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
-        if(event%key()/=Qt_Key_Escape)return
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%tool%command/=0)then
+            select case(event%key())
+            case(Qt_Key_Escape)
+                call cancel_canvas_construction(s)
+            case(Qt_Key_Return,Qt_Key_Enter)
+                call finish_canvas_construction(s)
+            case default
+                return
+            end select
+            call event%accept()
+            return
+        end if
+        if(event%key()/=Qt_Key_Escape)return
         if(allocated(s%deformation%draft))then
             call close_deformation_controls(s)
             call event%accept()

@@ -41,9 +41,31 @@ contains
 
     module procedure commit_single_patch_knot
         type(patch_entry) :: candidate
+        character(:),allocatable :: operation
+        call prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id)
+        if(accepted==0)return
+        error='ForCAD could not sample the edited patch.'
+        if(.not.publish_edit(candidate,operation,axis,catalog,error))accepted=0
+    end procedure commit_single_patch_knot
+
+    module procedure stage_single_patch_knot
+        type(patch_entry) :: candidate
+        character(:),allocatable :: operation
+        call prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id)
+        if(accepted>0)call move_alloc(candidate%geometry,patch%geometry)
+    end procedure stage_single_patch_knot
+
+    subroutine prepare_knot_count(kind,axis,knot,repeats,remove,candidate,accepted,operation,error,catalog,patch_id)
+        integer,intent(in) :: kind,axis,repeats
+        real(c_double),intent(in) :: knot
+        logical,intent(in) :: remove
+        type(patch_entry),intent(out) :: candidate
+        integer,intent(out) :: accepted
+        character(:),allocatable,intent(out) :: operation,error
+        type(studio_patch_catalog),optional,intent(inout) :: catalog
+        integer,optional,intent(in) :: patch_id
         real(rk) :: value,lo,hi
         integer :: multiplicity,controls,applied,difference
-        character(:), allocatable :: operation
 
         accepted=0
         error='Choose a parameter direction of the current patch.'
@@ -84,11 +106,9 @@ contains
         difference=merge(-applied,applied,remove)
         if (candidate%controls(axis)/=controls+difference) return
         if (count(candidate%axes(axis)%knots==value)/=multiplicity+difference) return
-        error='ForCAD could not sample the edited patch.'
-        if (.not.publish_edit(candidate,operation,axis,catalog,error)) return
         accepted=applied
         error=''
-    end procedure commit_single_patch_knot
+    end subroutine prepare_knot_count
 
     module procedure commit_single_patch_degree
         type(patch_entry) :: candidate
@@ -420,6 +440,27 @@ contains
 
     module procedure commit_single_patch_knot_values
         type(patch_entry) :: candidate
+        call prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id)
+        if (.not.changed) return
+        error='ForCAD could not sample the edited patch.'
+        changed=publish_edit(candidate,'knot value edit',axis,catalog,error)
+    end procedure commit_single_patch_knot_values
+
+    module procedure stage_single_patch_knot_values
+        type(patch_entry) :: candidate
+        logical :: changed
+        call prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id)
+        if (changed) call move_alloc(candidate%geometry,patch%geometry)
+    end procedure stage_single_patch_knot_values
+
+    subroutine prepare_knot_values(kind,axis,knots,candidate,changed,error,catalog,patch_id)
+        integer,intent(in) :: kind,axis
+        real(c_double),intent(in) :: knots(:)
+        type(patch_entry), intent(out) :: candidate
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        type(studio_patch_catalog),optional,intent(inout) :: catalog
+        integer,optional,intent(in) :: patch_id
         real(rk), allocatable :: values(:)
         integer :: n
 
@@ -449,11 +490,9 @@ contains
         if (.not.replace_native_knot_values(candidate%geometry,candidate%axes,candidate%degree)) return
         if (.not.refresh_patch_metadata(candidate)) return
         if (any(candidate%axes(axis)%knots/=values)) return
-        error='ForCAD could not sample the edited patch.'
-        if (.not.publish_edit(candidate,'knot value edit',axis,catalog,error)) return
         changed=.true.
         error=''
-    end procedure commit_single_patch_knot_values
+    end subroutine prepare_knot_values
 
     module procedure commit_single_patch_split
 
