@@ -148,7 +148,7 @@ contains
     end subroutine construction_axis
 
     subroutine publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog, &
-        attachment,follow_tolerance,match_sections,reference,orientations,candidate)
+        attachment,follow_tolerance,match_sections,reference,orientations,candidate,parameters,profile_frame)
         integer,intent(in) :: operation
         type(selection_target_t),intent(in) :: targets(:)
         character(*),intent(in) :: name
@@ -158,6 +158,8 @@ contains
         type(selection_target_t),intent(in),optional :: spine
         integer,intent(in),optional :: degree
         integer,intent(in),optional :: orientations(:,:)
+        real(rk),contiguous,intent(in),optional :: parameters(:)
+        type(coordinate_frame),intent(in),optional :: profile_frame
         type(studio_native_patch),intent(out),optional :: candidate
         logical,intent(in),optional :: match_sections
         type(studio_patch_catalog),intent(inout),optional :: catalog
@@ -182,7 +184,7 @@ contains
             end if
         end if
         call stage_studio_construction(operation,profiles,objects(1),error,vector,axis_point,angle_degrees,path,degree, &
-            attachment,follow_tolerance,match_sections,reference,orientations)
+            attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame)
         if(len(error)>0)return
         if(present(candidate))then
             created_kind=profile_dimension(targets(1))+1

@@ -4180,6 +4180,54 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_profile_frames(ut,ti)
+        use forcad, only: coordinate_frame,place_profile
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: profile,rail,inclined,placed_rail
+        type(nurbs_surface) :: flat,placed,reference,result
+        type(coordinate_frame) :: frame
+        real(rk),parameter :: k(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+        real(rk) :: c,s,uv(2),difference
+        integer :: i,j
+        logical :: ok
+        c=cos(0.61_rk)
+        s=sin(0.61_rk)
+        frame%axes=reshape([1.0_rk,0.0_rk,0.0_rk,0.0_rk,c,s,0.0_rk,-s,c],[3,3])
+        frame%origin=[4.0_rk,-3.0_rk,7.0_rk]
+        call profile%set(k,reshape([2.0_rk,3.0_rk,0.0_rk,0.0_rk],[2,2]),degree=1)
+        call rail%set(Xc=reshape([2.0_rk,2.0_rk,0.0_rk,0.0_rk,2.0_rk,2.0_rk],[3,2]), &
+            Wc=[1.0_rk,sqrt(0.5_rk),1.0_rk])
+        inclined=place_profile(profile,frame)
+        placed_rail=place_profile(rail,frame)
+        reference=sweep_follow(profile,rail,0.0001_rk)
+        result=sweep_follow(inclined,placed_rail,0.0001_rk)
+        ok=reference%err%ok.and.result%err%ok
+        difference=0.0_rk
+        if (ok) then
+            do i=0,30
+                do j=0,10
+                    uv=[j/10.0_rk,i/30.0_rk]
+                    difference=max(difference,norm2(result%cmp_Xg(uv)-frame%point_to_world(reference%cmp_Xg(uv))))
+                end do
+            end do
+        end if
+        call ut%test(ti)%check(name='rotated minimum-twist quarter circle',res=ok.and.difference<500*epsilon(c),expected=.true., &
+            msg='Changing the rail and profile placement changed sweep twist.',group='forcad_nurbs_construction')
+        ti=ti+1
+        flat=extrude(profile,[0.0_rk,1.0_rk])
+        placed=place_profile(flat,frame)
+        ok=placed%err%ok.and.all(placed%get_degree()==flat%get_degree()).and.size(placed_rail%get_Wc())==3
+        if (ok) ok=norm2(placed%cmp_Xg([0.3_rk,0.7_rk])-frame%point_to_world([2.3_rk,0.7_rk,0.0_rk]))<100*epsilon(c)
+        call ut%test(ti)%check(name='tilted planar profiles',res=ok,expected=.true., &
+            msg='Planar placement lost geometry or spline data.',group='forcad_nurbs_construction')
+        ti=ti+1
+        result=revolve(inclined,frame%origin,frame%axes(:,2),huge(c))
+        call ut%test(ti)%check(name='unrepresentable revolution',res=result%err%ok,expected=.false., &
+            msg='An unrepresentable revolution should return a diagnostic.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
     subroutine check_sweep_coordinates(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -4274,6 +4322,7 @@ contains
         call forcad_nurbs_construction_0063(ut, ti)
         call forcad_nurbs_construction_0064(ut, ti)
         call check_general_construction(ut,ti)
+        call check_profile_frames(ut,ti)
 
     end subroutine run_nurbs_construction_tests
 

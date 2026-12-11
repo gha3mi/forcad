@@ -42,8 +42,11 @@ Pass a JSON object with an ordered `steps` array. Give every step a distinct nam
 | `boundary` | `source`, `side` |
 | `extrude` | `source`, `values` (displacement XYZ) |
 | `revolve` | `source`, `origin` (axis point), `values` (axis direction), `angle` in degrees |
-| `sweep` | `source`, `spine` |
-| `loft`, `fill_surface`, `fill_volume` | `sections` in order |
+| `sweep` | `source`, `spine`. Omit `follow_tolerance` for translation, supply it for minimum twist, or also set `reference` for fixed roll. |
+| `loft` | `sections` in order. Optional `parameters` gives one strictly increasing value per section. Use signed `orientations` with matched sections. |
+| `fill_surface`, `fill_volume` | `sections` in order |
 | `fillet`, `chamfer` | `source`, `corner`, `size` |
+
+Use `profile_frame` only when a source drawn in XY should be placed on another plane before construction. The separate `frame` interprets numeric operation inputs such as a displacement or axis point. Existing world geometry stays in place by default.
 
 Look up optional fields in the operation schema. A validation path such as `arguments.steps[1].values` identifies the second step. Correct that field and resubmit the full construction, including its outputs and assembly settings. Review the new preview before applying its revision. If two corrections produce the same diagnostic, consult the operation contract before retrying.

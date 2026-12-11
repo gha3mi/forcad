@@ -2,7 +2,7 @@ module studio_mcp_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: valid_knot_vector
     use qt, only: QJsonValue_Double,QJsonValue_Bool, QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object
-    use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft
+    use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft,section_preview,section_preview_spec
     use studio_mcp_schema, only: construction_step_hint
     use studio_mcp_interfaces, only: read_expected,interface_item
     use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature
@@ -74,7 +74,8 @@ contains
         call describe_selection(s,result)
     end subroutine build_model
 
-    subroutine parse_construction(s,args,patches,names,error)
+    subroutine parse_construction(s,args,patches,names,error,specs)
+        type(section_preview_spec),allocatable,optional,intent(out) :: specs(:)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         type(studio_native_patch),allocatable,intent(out) :: patches(:)
@@ -129,7 +130,15 @@ contains
         if(len(error)>0)return
         allocate(patches(size(outputs)))
         names=labels(outputs)
+        if(present(specs))allocate(specs(size(outputs)))
         do i=1,size(outputs)
+            if(present(specs))then
+                associate(step=>steps(outputs(i)))
+                    n=0
+                    if(allocated(step%sections))n=size(step%sections)
+                    specs(i)=section_preview(step%op,n,step%parameters)
+                end associate
+            end if
             call move_alloc(candidates(outputs(i))%geometry,patches(i)%geometry)
         end do
     end subroutine
@@ -173,6 +182,7 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
+        type(section_preview_spec),allocatable :: specs(:)
         type(construction_draft),allocatable :: draft
         type(studio_native_patch),allocatable :: patches(:)
         character(96),allocatable :: names(:)
@@ -207,14 +217,14 @@ contains
         draft%assembly=trim(args%stringValue('assembly'))
         if(args%contains('assembly').and.len(draft%assembly)==0)return
         if(args%contains('expected').and.len(draft%assembly)==0)return
-        call parse_construction(s,args,patches,names,error)
+        call parse_construction(s,args,patches,names,error,specs)
         if(len(error)>0)return
         call move_alloc(patches,draft%patches)
         call move_alloc(names,draft%names)
         rank=native_patch_kind(draft%patches(1)%geometry)
         error='Expected joins must identify distinct output boundaries.'
         if(.not.read_expected(args,rank,expected,oriented,error))return
-        call prepare_draft(draft,expected,oriented,error)
+        call prepare_draft(draft,expected,oriented,error,specs)
         if(len(error)>0)return
         call display_construction_draft(s,draft)
         call describe_draft(s%construction,offset,limit,result)
@@ -367,6 +377,7 @@ contains
     subroutine construct_existing(s,args,result,error)
         use forcad, only: coordinate_frame
         type(coordinate_frame) :: placement
+        type(coordinate_frame),allocatable :: profile_frame
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -380,7 +391,7 @@ contains
         type(selection_target_t) :: path
         integer :: operation,kind,i,created_kind,created_id,spine,degree,available,group
         real(dp) :: vector(3),center(3),angle,length
-        real(dp),allocatable :: attachment(:),reference(:),tolerance
+        real(dp),allocatable :: attachment(:),reference(:),tolerance,parameters(:)
         integer,allocatable :: loft_degree,orientations(:,:)
         logical :: matched
         character(:),allocatable :: name
@@ -421,12 +432,17 @@ contains
                 return
             end if
         end if
+        if(args%contains('profile_frame'))then
+            allocate(profile_frame)
+            error='Choose a named or inline frame for the planar XY profile.'
+            if(.not.frame_argument(args,'profile_frame',s%document%frames,profile_frame))return
+        end if
         select case(operation)
         case(1,2)
             if(operation==1)then
-                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|frame|'))return
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|frame|profile_frame|'))return
             else
-                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|frame|'))return
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|frame|profile_frame|'))return
                 if(.not.number_arg(args,'angle_degrees',angle))return
             end if
             if(args%contains('axis_targets'))then
@@ -445,6 +461,7 @@ contains
                 if(.not.number_arg(args,'distance',length))return
                 call construction_normal(profiles(1),vector,error,s%document%patches)
                 if(len(error)>0)return
+                if(allocated(profile_frame))vector=profile_frame%vector_to_world(vector)
                 vector=vector*length
             else
                 if(.not.vector_arg(args,'vector',vector))return
@@ -455,7 +472,7 @@ contains
                 end if
             end if
         case(3)
-            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|spine|path|attachment|follow_tolerance|reference|frame|'))return
+            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|spine|path|attachment|follow_tolerance|reference|frame|profile_frame|'))return
             if(args%contains('path'))then
                 if(args%contains('spine'))return
                 item=args%objectValue('path')
@@ -486,7 +503,11 @@ contains
                 reference=placement%vector_to_world(reference)
             end if
         case(4)
-            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|degree|match_sections|orientations|'))return
+            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|degree|match_sections|orientations|parameters|profile_frame|'))return
+            if(args%contains('parameters'))then
+                error='Supply a numeric loft parameter for each section, in increasing order.'
+                if(.not.real_array_arg(args,'parameters',parameters,size(profiles)))return
+            end if
             degree=bounded_integer(args,'degree',0,size(profiles)-1,fallback=0)
             error='Choose zero for automatic degree or a positive loft degree lower than the section count.'
             if(degree<0)return
@@ -507,6 +528,10 @@ contains
         if(args%boolValue('preview',.false.))allocate(candidate)
         if(args%contains('assembly'))then
             error='An assembly extension requires one exterior volume face and its assembly ID.'
+            if(allocated(profile_frame))then
+                error='An assembly extension uses the existing face in place. Omit profile_frame.'
+                return
+            end if
             group=bounded_integer(args,'assembly',1,huge(1))
             if(group<1.or.size(profiles)/=1)return
             if(profiles(1)%rank/=3.or.profiles(1)%feature/=pick_face)return
@@ -516,12 +541,13 @@ contains
             created_kind=3
         else
             call publish_selected_construction(operation,profiles,name,created_kind,error,vector,center,angle,path,loft_degree, &
-                s%document%patches,attachment,tolerance,matched,reference,orientations,candidate)
+                s%document%patches,attachment,tolerance,matched,reference,orientations,candidate,parameters,profile_frame)
             if(len(error)>0)return
             created_id=active_patch_id(created_kind,catalog=s%document%patches)
         end if
         if(allocated(candidate))then
-            call prepare_single_draft(draft,candidate,name,group,new_join,error)
+            call prepare_single_draft(draft,candidate,name,group,new_join,error, &
+                section_preview(construction_actions(operation),size(profiles),parameters))
             if(len(error)>0)return
             call display_construction_draft(s,draft)
             call describe_draft(s%construction,0,default_scene_page,result)
@@ -670,6 +696,10 @@ contains
             step%frame_name=args%stringValue('frame')
             if(len(step%frame_name)==0)step%frame_name='Temporary'
         end if
+        if(args%contains('profile_frame'))then
+            allocate(step%profile_frame)
+            if(.not.frame_argument(args,'profile_frame',s%document%frames,step%profile_frame))return
+        end if
         if(any(op==primitive_actions))then
             if(.not.only_fields(args,'|op|name|origin|values|normal|frame|'))return
             if(args%contains('normal'))then
@@ -712,12 +742,12 @@ contains
                 step%side=bounded_integer(args,'side',1,6)
                 if(min(step%source,step%side)<1)return
             case('extrude')
-                if(.not.only_fields(args,'|op|name|source|values|frame|'))return
+                if(.not.only_fields(args,'|op|name|source|values|frame|profile_frame|'))return
                 step%source=bounded_integer(args,'source',1,model_plan_max_steps)
                 if(step%source<1.or..not.vector_arg(args,'values',vector))return
                 step%values=vector
             case('revolve')
-                if(.not.only_fields(args,'|op|name|source|origin|values|angle|frame|'))return
+                if(.not.only_fields(args,'|op|name|source|origin|values|angle|frame|profile_frame|'))return
                 step%source=bounded_integer(args,'source',1,model_plan_max_steps)
                 if(step%source<1.or..not.vector_arg(args,'origin',vector))return
                 step%origin=vector
@@ -726,7 +756,7 @@ contains
                 if(.not.number_arg(args,'angle',angle))return
                 step%angle=angle
             case('sweep')
-                if(.not.only_fields(args,'|op|name|source|spine|attachment|follow_tolerance|reference|frame|'))return
+                if(.not.only_fields(args,'|op|name|source|spine|attachment|follow_tolerance|reference|frame|profile_frame|'))return
                 if(args%contains('attachment'))then
                     if(.not.real_array_arg(args,'attachment',step%attachment,3))return
                 end if
@@ -743,7 +773,7 @@ contains
                 step%spine=bounded_integer(args,'spine',1,model_plan_max_steps)
                 if(min(step%source,step%spine)<1)return
             case('loft')
-                if(.not.only_fields(args,'|op|name|sections|degree|match_sections|orientations|'))return
+                if(.not.only_fields(args,'|op|name|sections|degree|match_sections|orientations|parameters|profile_frame|'))return
                 step%match_sections=args%boolValue('match_sections',args%contains('orientations'))
                 if(args%contains('orientations'))then
                     if(.not.step%match_sections.or..not.read_loft_axes(args,step%orientations))return
@@ -751,6 +781,9 @@ contains
                 step%degree=bounded_integer(args,'degree',0,model_plan_max_steps,fallback=0)
                 if(step%degree<0)return
                 if(.not.integer_array_arg(args,'sections',step%sections,2,model_plan_max_steps,model_plan_max_steps))return
+                if(args%contains('parameters'))then
+                    if(.not.real_array_arg(args,'parameters',step%parameters,size(step%sections)))return
+                end if
             case default
                 return
             end select

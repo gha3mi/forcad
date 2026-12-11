@@ -251,6 +251,7 @@ module forcad_nurbs_curve
         procedure :: get_parameter_topology !!> Classify the stored parameter topology.
         procedure :: put_to_nurbs          !!> Map rows by their first coordinate to the parameter interval and cache the curve.
         procedure :: remove_knots          !!> Remove knots that pass an internal roundoff-scaled geometry test.
+        procedure :: in_xy_plane
         procedure :: transform             !!> Apply one affine map to control points and cached geometry.
         procedure :: rotate_Xc             !!> Rotate control points in three-dimensional embedding space.
         procedure :: rotate_Xg             !!> Rotate cached geometry points in three-dimensional embedding space.
@@ -385,6 +386,14 @@ contains
     !! curve. Knots, weights, parameters, and connectivity remain unchanged.
     !! A singular `linear` map is mathematically valid but may reduce geometric
     !! rank and therefore invalidate an IGA mapping.
+    pure logical function in_xy_plane(this) result(planar)
+        class(nurbs_curve),intent(in) :: this
+        planar=.false.
+        if (.not.allocated(this%Xc)) return
+        planar=size(this%Xc,2)==2
+        if(size(this%Xc,2)==3)planar=all(this%Xc(:,3)==0.0_rk)
+    end function
+
     pure subroutine transform(this, linear, translation, center)
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)

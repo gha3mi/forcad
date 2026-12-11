@@ -179,6 +179,8 @@ module studio_mcp_schema
     character(*), parameter :: construction_target = '{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1},"feature":{"type":"string","enum":["face","edge","vertex"]},"index":{"type":"integer","minimum":1}},'// &
         '"required":["kind","id"],"dependentRequired":{"index":["feature"],"feature":["index"]},"additionalProperties":false}'
+    character(*), parameter :: profile_options = &
+        '"profile_frame":'//frame_schema//',"parameters":{"description":"One strictly increasing knot-domain parameter per ordered loft section.","type":"array","minItems":2,"items":{"type":"number"}}'
     character(*), parameter :: loft_axes_schema = '"orientations":{"type":"array","minItems":2,"items":{"type":"array","minItems":1,"maxItems":2,'// &
         '"items":{"type":"integer","minimum":-2,"maximum":2}}}'
     character(*), parameter :: primitive_dimensions = &
@@ -201,13 +203,13 @@ module studio_mcp_schema
         '"description":"Provide one degree and full knot vector per axis, and control points in U-fastest order (X, XY or XYZ; omitted trailing coordinates are zero). Each axis has knot count minus degree minus one controls. If supplied, use one positive weight per point and one wrap flag per axis."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["boundary"]}}},"then":{"required":["source","side"],"propertyNames":{"enum":["op","name","source","side"]},'// &
         '"description":"Use an earlier surface or volume step as source. Number sides U min/max, V min/max, W min/max starting at 1."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":["source","values"],"propertyNames":{"enum":["op","name","source","values","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":["source","values"],"propertyNames":{"enum":["op","name","source","values","frame","profile_frame"]},'// &
         '"description":"Use an earlier source step and values [dx,dy,dz] as the displacement."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["source","origin","values","angle"],"propertyNames":{"enum":["op","name","source","origin","values","angle","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["source","origin","values","angle"],"propertyNames":{"enum":["op","name","source","origin","values","angle","frame","profile_frame"]},'// &
         '"description":"Use an earlier source step, origin as a point on the axis, values as its XYZ direction, and angle in degrees."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":["source","spine"],"propertyNames":{"enum":["op","name","source","spine","attachment","reference","follow_tolerance","frame"]},'// &
-        '"description":"Use an earlier profile step as source and a different earlier curve step as spine. A reference vector requires a positive follow_tolerance."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections","degree","match_sections","orientations"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":["source","spine"],"propertyNames":{"enum":["op","name","source","spine","attachment","reference","follow_tolerance","frame","profile_frame"]},'// &
+        '"description":"Use an earlier profile step as source and a different earlier curve step as spine. Set follow_tolerance alone for minimum twist, or also set reference for a fixed direction."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections","degree","match_sections","orientations","parameters","profile_frame"]},'// &
         '"description":"Use at least two earlier section step numbers in order. When supplying orientations, match_sections must be true or omitted."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections"]},'// &
         '"description":"Supply four earlier boundary curves in U min/max, V min/max order."}},'// &
@@ -224,7 +226,7 @@ module studio_mcp_schema
         '"tube","extrude","revolve","sweep","loft","existing","nurbs","boundary","fill_surface","fill_volume","fillet","chamfer"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
         '"frame":'//frame_schema//',"normal":'//construct_xyz//',"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
         '"target":'//construction_target//',"attachment":'//construct_xyz//',"reference":'//construct_xyz//','// &
-        loft_axes_schema//',"match_sections":{"type":"boolean"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
+        profile_options//','//loft_axes_schema//',"match_sections":{"type":"boolean"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"degrees":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"integer","minimum":0}},'// &
         '"knots":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"points":{"type":"array",'// &
         '"items":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"number"}}},'// &
@@ -529,22 +531,22 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: existing_construction_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","frame"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","frame","profile_frame"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["distance"]}],'// &
         '"dependentRequired":{"axis_targets":["distance"],"assembly":["targets"]},'// &
         '"description":"Extrude one profile with an XYZ vector or a signed normal distance. With a picked axis supply distance."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets","frame","profile_frame"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["axis_targets"]}],'// &
         '"dependentRequired":{"vector":["axis_point"],"axis_point":["vector"]},'// &
         '"description":"Supply angle_degrees and either axis_point plus an XYZ direction vector, or a picked axis."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","path","spine","attachment","reference","follow_tolerance","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","path","spine","attachment","reference","follow_tolerance","frame","profile_frame"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["spine"]},{"required":["path"]}],'// &
         '"dependentRequired":{"reference":["follow_tolerance"]},'// &
-        '"description":"Supply one spine curve ID or a picked path. A reference vector requires a positive follow_tolerance."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","degree","match_sections","orientations"]},'// &
+        '"description":"Supply one spine curve ID or a picked path. Set follow_tolerance alone for minimum twist, or also set reference for a fixed direction."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","degree","match_sections","orientations","parameters","profile_frame"]},'// &
         '"properties":{"profiles":{"minItems":2},"targets":{"minItems":2}},'// &
         '"description":"Choose at least two ordered sections. Omit degree or use zero for automatic degree."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets"]},'// &
@@ -560,7 +562,7 @@ module studio_mcp_schema
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview extrude, revolve, sweep or loft with preview:true, then apply its revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
         'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
-        'for a moving frame. Loft accepts optional degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces as profiles or targets ordered U min/max, V min/max, then W min/max. Fillet/chamfer takes a polyline profile ID, corner index and size (radius/setback). One Undo removes the edit.",'// &
+        'for minimum twist or add reference for fixed-reference following. profile_frame places XY profiles on its working plane. Loft accepts optional increasing parameters, degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces as profiles or targets ordered U min/max, V min/max, then W min/max. Fillet/chamfer takes a polyline profile ID, corner index and size (radius/setback). One Undo removes the edit.",'// &
         '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
         '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface"]},'// &
         '"profiles":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1},"targets":{"type":"array","items":'//construction_target//',"minItems":1},'// &
@@ -568,7 +570,7 @@ module studio_mcp_schema
         '"attachment":'//construct_xyz//',"reference":'//construct_xyz//',"path":'//construction_target//',"assembly":{"type":"integer","minimum":1},'// &
         '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
         '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
-        '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//loft_axes_schema//'},'// &
+        '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//profile_options//','//loft_axes_schema//'},'// &
         '"required":["op","name"],"allOf":'//existing_construction_rules//',"dependentRequired":{"kind":["profiles"],"profiles":["kind"]},"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: deletion_target_properties = &

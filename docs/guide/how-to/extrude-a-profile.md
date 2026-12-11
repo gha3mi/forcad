@@ -10,6 +10,8 @@ Extrude a curve to make a surface, or extrude a surface to make a volume. The di
 
 You can also pick an edge or face in the viewport before opening **Extrude**. For a planar face, choose **Planar face normal** and enter a signed distance. Positive distance points outward on an exterior volume face. To add the extension to its volume assembly, select **Extend** and the assembly name under **Result**. The new volume and its join share one Undo step.
 
+For an extrusion along the working frame, choose **Frame X**, **Frame Y** or **Frame Z** under **Direction** and enter a signed distance. With a local frame active, **Place XY profile on the working plane** treats the source XY coordinates as coordinates on that plane. Leave it clear to use the source in its current position.
+
 <figure class="doc-figure" markdown="1">
 
 [![Extrude dialog with the Base surface selected, the result named Block, and displacement X 0, Y 0, Z 0.5](../../media/extrude-profile.webp)](../../media/extrude-profile.webp)

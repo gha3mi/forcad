@@ -231,6 +231,7 @@ contains
                 stride=[1,o%counts(1),product(o%counts(:2))]
                 call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
                 call paint_tensor_lines(painter,p,o%counts,o%counts>1,3,.true.)
+                if(allocated(o%sections))call paint_section_guides(painter,s,camera,o,rank)
                 mid=1+sum((o%counts/2)*stride)
                 call painter%drawText(p(1,mid),p(2,mid)-5,trim(s%construction%names(i)))
                 do side=1,2*rank
@@ -270,6 +271,56 @@ contains
                 end do
             end associate
         end do
+    end subroutine
+
+    subroutine paint_section_guides(painter,s,camera,outline,rank)
+        use studio_presentation_text, only: integer_text
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(draft_outline),intent(in) :: outline
+        integer,intent(in) :: rank
+        character(5),parameter :: sweep_labels(3)=['Start','Mid  ','End  ']
+        real(dp),allocatable :: points(:,:)
+        integer :: i,j,counts(3)
+        character(:),allocatable :: label
+        counts=outline%counts
+        counts(rank)=1
+        call painter%setPen(QPen(QColor('#ffcc77'),1.8_dp))
+        do i=1,size(outline%sections,3)
+            points=project_points(s,camera,outline%sections(:,:,i))
+            call paint_tensor_lines(painter,points,counts,counts>1,1,.true.)
+            if(outline%sweep)then
+                label=trim(sweep_labels(i))
+            else
+                label=integer_text(i)
+            end if
+            call draw_dot(painter,points(:2,1),2.5_dp)
+            call painter%drawText(points(1,1)+4,points(2,1)-5,label)
+            if(outline%sweep)cycle
+            j=1+counts(1)/2
+            call mark_direction(j,1,'+U')
+            if(rank==3)then
+                j=1+counts(1)*(counts(2)/2)
+                call mark_direction(j,counts(1),'+V')
+            end if
+        end do
+        call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
+    contains
+        subroutine mark_direction(tip,stride,label)
+            integer,intent(in) :: tip,stride
+            character(*),intent(in) :: label
+            real(dp) :: edge(2),side(2),base(2),length
+            edge=points(:2,tip)-points(:2,tip-stride)
+            length=norm2(edge)
+            if(length<1.0_dp)return
+            edge=edge/length
+            side=[-edge(2),edge(1)]*min(3.0_dp,length/3)
+            base=points(:2,tip)-edge*min(6.0_dp,length)
+            call painter%drawLine(base(1)+side(1),base(2)+side(2),points(1,tip),points(2,tip))
+            call painter%drawLine(base(1)-side(1),base(2)-side(2),points(1,tip),points(2,tip))
+            call painter%drawText(points(1,tip)+3,points(2,tip)-3,label)
+        end subroutine
     end subroutine
 
     subroutine paint_control_guides(painter,s,camera,clip,preview,mesh_coverage,focused)

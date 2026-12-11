@@ -9,7 +9,18 @@ Sweep a tilted line around a circular path to make the side of an oblique cylind
 
 The upper end stays one unit farther along X and one unit higher along Z than the lower end throughout the turn. A surface profile swept along a curve produces a volume.
 
-Pick an edge or a face before opening **Sweep** to use it as a profile. A picked edge can also serve as the path. **Set attachment point** specifies the point on the profile to place at the path start. With **Follow path orientation**, the section rotates with the tangent. The tolerance controls the sampled frame approximation in model length units. Choose **Set frame reference** to set a fixed direction for the frame. Use a direction that stays away from every path tangent.
+Pick an edge or a face before opening **Sweep** to use it as a profile. A picked edge can also serve as the path. **Set attachment point** specifies the point on the profile to place at the path start.
+
+Choose an **Orientation** for the section.
+
+| Mode | Behavior |
+| --- | --- |
+| Keep orientation | Translates the profile along the path and preserves its orientation exactly. |
+| Minimum twist | Carries the profile around each bend with the smallest successive rotation between tangents. |
+| Fixed reference | Uses a direction to control roll. Enter a vector, choose a frame axis, or use a preselected straight edge or vertex pair. The direction must stay away from every path tangent. |
+
+For the two rotating modes, **Tolerance** controls the sampled approximation in model length units. Preview shows the start, middle and end sections. Split a path at sharp corners. For a closed path where minimum twist leaves a rotational seam, use a suitable fixed reference.
+
 
 <figure class="doc-figure" markdown="1">
 

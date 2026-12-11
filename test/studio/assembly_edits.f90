@@ -83,6 +83,7 @@ program assembly_edits
     call mesh_group(second)
     call check_assistant_lattice_schema()
     call check_preview_arguments()
+    call check_profile_construction_previews()
     call check_deformation_edit()
     if (.not.allocated(document%meshes(1)%connected_cells)) error stop 'Expected a conforming mesh'
     deallocate(assembly%joins)
@@ -770,6 +771,101 @@ contains
         call mesh_approval_summary(studio,args,summary,error)
         call check_error()
         if(index(summary,'60 hexes')==0.or.interface_preview_revision(studio)/=revision)error stop 'Read-only mesh approval'
+        call result%delete()
+        call args%delete()
+        call json%delete()
+    end subroutine
+
+    subroutine check_profile_construction_previews()
+        use qt,only: QApplication
+        use studio_assistant_system,only: set_process_environment
+        use studio_ui,only: build_ui
+        use studio_state,only: studio_t,initialize_state
+        type(studio_t),target :: state
+        type(QApplication) :: app
+        character(*),parameter :: profile='{"op":"nurbs","name":"Section","degrees":[1],"knots":[[0,0,1,1]],"points":[[1,0,0],[2,0,0]]}'
+        character(*),parameter :: rail='{"op":"nurbs","name":"Rail","degrees":[2],"knots":[[0,0,0,1,1,1]],'// &
+            '"points":[[1,0,0],[1,0,1],[0,0,1]],"weights":[1,0.7071067811865475,1]}'
+        character(*),parameter :: middle='{"op":"nurbs","name":"Middle","degrees":[1],"knots":[[0,0,1,1]],"points":[[1,0,3],[2,0,3]]}'
+        character(*),parameter :: last='{"op":"nurbs","name":"Last","degrees":[1],"knots":[[0,0,1,1]],"points":[[1,0,6],[2,0,6]]}'
+        if(set_process_environment('QT_QPA_PLATFORM','offscreen')/=0)error stop 'Cannot initialize offscreen Qt'
+        app=QApplication()
+        call initialize_state(state)
+        call build_ui(state,empty_document=.true.)
+        call set_document_project_directory(state%document,folder%path())
+        call verify_profile_preview(state,'{"steps":['//profile//',{"op":"extrude","name":"Wall","source":1,"values":[2,0,0],'// &
+            '"profile_frame":{"origin":[4,5,6],"x_direction":[0,1,0],"z_direction":[1,0,0]}}],"outputs":[2]}', &
+            1.0_rk,[6.0_rk,7.0_rk,6.0_rk],0)
+        call verify_profile_preview(state,'{"steps":['//profile//',{"op":"revolve","name":"Turn","source":1,'// &
+            '"origin":[0,0,0],"values":[0,1,0],"angle":-90}],"outputs":[2]}',1.0_rk,[0.0_rk,0.0_rk,2.0_rk],0)
+        call verify_profile_preview(state,'{"steps":['//profile//','//rail//',{"op":"sweep","name":"Follow","source":1,'// &
+            '"spine":2,"follow_tolerance":0.001}],"outputs":[3]}',1.0_rk,[0.0_rk,0.0_rk,2.0_rk],3)
+        call verify_profile_preview(state,'{"steps":['//profile//','//middle//','//last//',{"op":"loft","name":"Through",'// &
+            '"sections":[1,2,3],"parameters":[-1,0.25,2],"match_sections":true}],"outputs":[4]}',0.25_rk,[2.0_rk,0.0_rk,3.0_rk],3)
+        call verify_profile_preview(state,'{"steps":['//profile//','//rail//',{"op":"sweep","name":"Follow","source":1,'// &
+            '"spine":2,"follow_tolerance":0.001,"reference":[0,0,1]}],"outputs":[3]}',1.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'parallel')
+        call verify_profile_preview(state,'{"steps":['//profile//','//middle//','//last//',{"op":"loft","name":"Through",'// &
+            '"sections":[1,2,3],"parameters":[0,0,1]}],"outputs":[4]}',0.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'increasing')
+        call state%window%delete()
+        call app%delete()
+    end subroutine
+
+    subroutine verify_profile_preview(state,request,station,expected,guides,rejection)
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_live_viewport,only: save_viewport_image
+        use studio_state,only: studio_t
+        use studio_mcp_construction,only: preview_model,build_model
+        use studio_edit_history,only: document_undo_stamp
+        use studio_single_patch,only: single_patch_count
+        use studio_forcad,only: evaluate_patch
+        use, intrinsic :: iso_fortran_env,only: int64
+        character(*),intent(in) :: request
+        real(rk),intent(in) :: station,expected(3)
+        integer,intent(in) :: guides
+        character(*),optional,intent(in) :: rejection
+        type(studio_t),intent(inout),target :: state
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result
+        integer(int64) :: before
+        integer :: prior,i
+        real(rk),allocatable :: xyz(:)
+        character(:),allocatable :: revision
+        before=document_undo_stamp(state%document)
+        prior=single_patch_count(2,state%document%patches)
+        json=QJsonDocument_fromJson(request)
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        if(document_undo_stamp(state%document)/=before)error stop 'Profile preview changed the Undo history'
+        if(present(rejection))then
+            if(index(error,rejection)==0)error stop 'Missing actionable construction diagnostic: '//error
+        else
+            call check_error()
+            if(.not.result%boolValue('can_apply'))error stop 'Valid profile construction must be applicable'
+            associate(d=>state%construction)
+                xyz=evaluate_patch(d%patches(1)%geometry,[1.0_rk,station,0.0_rk],[0,0,0])
+                if(maxval(abs(xyz-expected))>1.0e-9_rk)error stop 'Incorrect profile construction coordinates'
+                if(guides>0)then
+                    if(.not.allocated(d%outlines(1)%sections))error stop 'Missing section guides'
+                    if(size(d%outlines(1)%sections,3)/=guides)error stop 'Incorrect number of section guides'
+                    i=merge(guides,2,d%outlines(1)%sweep)
+                    if(maxval(abs(d%outlines(1)%sections(:,9,i)-expected))>1.0e-9_rk)error stop 'Preview section at wrong station'
+                end if
+            end associate
+            if(guides>0)then
+                if(.not.save_viewport_image(state,folder%path()//'/section-preview.png',640))error stop 'Could not render section preview'
+            end if
+            revision=result%stringValue('preview_revision')
+            call args%delete()
+            args=QJsonObject()
+            call args%insert('preview_revision',revision)
+            call build_model(state,args,result,error)
+            call check_error()
+            if(single_patch_count(2,state%document%patches)/=prior+1)error stop 'Apply must publish one constructed surface'
+            call undo_document_edit(state%document,undone)
+            if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Construction was not one Undo step'
+            if(single_patch_count(2,state%document%patches)/=prior)error stop 'Undo left a constructed surface'
+        end if
         call result%delete()
         call args%delete()
         call json%delete()

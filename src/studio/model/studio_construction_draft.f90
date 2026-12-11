@@ -1,6 +1,7 @@
 module studio_construction_draft
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad, only: nurbs_curve,nurbs_surface,nurbs_volume
     use forcad_utils, only: disjoint_set_union,disjoint_set_map
     use studio_forcad, only: rk,studio_native_patch,native_patch_kind,sample_patch_geometry,multipatch_join
     use studio_interface_preview, only: interface_report,preview_patch_interfaces,plan_interface_joins, &
@@ -10,8 +11,17 @@ module studio_construction_draft
     private
     public :: construction_draft,draft_outline,prepare_draft,prepare_single_draft
 
+    public :: section_preview_spec,section_preview
+
+    type :: section_preview_spec
+        real(rk),allocatable :: stations(:)
+        logical :: sweep=.false.
+    end type
+
     type :: draft_outline
         real(rk),allocatable :: points(:,:)
+        real(rk),allocatable :: sections(:,:,:)
+        logical :: sweep=.false.
         integer :: counts(3)=1,status(6)=0
     end type
 
@@ -30,7 +40,76 @@ module studio_construction_draft
     end type
 
 contains
-    subroutine prepare_single_draft(d,patch,name,group,join,error)
+    function section_preview(op,n,parameters) result(spec)
+        character(*),intent(in) :: op
+        integer,intent(in) :: n
+        real(rk),optional,intent(in) :: parameters(:)
+        type(section_preview_spec) :: spec
+        integer :: i
+        select case(op)
+        case('sweep')
+            spec%sweep=.true.
+            spec%stations=[0.0_rk,0.5_rk,1.0_rk]
+        case('loft')
+            if(present(parameters))then
+                spec%stations=parameters
+            else if(n>=2)then
+                spec%stations=[(real(i-1,rk)/real(n-1,rk),i=1,n)]
+            end if
+        case default
+            return
+        end select
+    end function
+
+    subroutine sample_sections(patch,outline,spec)
+        type(studio_native_patch),intent(in) :: patch
+        type(draft_outline),intent(inout) :: outline
+        type(section_preview_spec),intent(in) :: spec
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: surface
+        real(rk),allocatable :: knots(:),points(:,:),controls(:,:)
+        real(rk) :: t,bounds(2)
+        integer :: i,counts(3),rank
+        logical :: ok
+        if(.not.allocated(spec%stations))return
+        rank=count(outline%counts>1)
+        counts=outline%counts
+        counts(rank)=1
+        select type(g=>patch%geometry)
+        type is(nurbs_surface)
+            knots=g%get_knot(2)
+            bounds=knots([g%get_degree(2)+1,g%get_nc(2)+1])
+        type is(nurbs_volume)
+            knots=g%get_knot(3)
+            bounds=knots([g%get_degree(3)+1,g%get_nc(3)+1])
+        class default
+            return
+        end select
+        outline%sweep=spec%sweep
+        allocate(outline%sections(3,product(counts),size(spec%stations)),source=0.0_rk)
+        do i=1,size(spec%stations)
+            t=spec%stations(i)
+            if(spec%sweep)t=(1.0_rk-t)*bounds(1)+t*bounds(2)
+            select type(g=>patch%geometry)
+            type is(nurbs_surface)
+                curve=g%slice(2,t)
+                ok=sample_patch_geometry(curve,counts,points,controls)
+            type is(nurbs_volume)
+                surface=g%slice(3,t)
+                ok=sample_patch_geometry(surface,counts,points,controls)
+            class default
+                ok=.false.
+            end select
+            if(.not.ok)then
+                deallocate(outline%sections)
+                return
+            end if
+            outline%sections(:size(points,2),:,i)=transpose(points)
+        end do
+    end subroutine
+
+    subroutine prepare_single_draft(d,patch,name,group,join,error,spec)
+        type(section_preview_spec),optional,intent(in) :: spec
         type(construction_draft),allocatable,intent(out) :: d
         type(studio_native_patch),intent(inout) :: patch
         character(*),intent(in) :: name
@@ -49,6 +128,7 @@ contains
             deallocate(d)
             return
         end if
+        if(present(spec))call sample_sections(d%patches(1),d%outlines(1),spec)
         d%summary=trim(name)
         if(group>0)then
             d%outlines(1)%status(join%side_b)=matched
@@ -56,7 +136,8 @@ contains
         end if
     end subroutine
 
-    subroutine prepare_draft(d,expected,oriented,error)
+    subroutine prepare_draft(d,expected,oriented,error,specs)
+        type(section_preview_spec),optional,intent(in) :: specs(:)
         type(construction_draft),intent(inout) :: d
         type(multipatch_join),intent(in) :: expected(:)
         logical,intent(in) :: oriented(:)
@@ -84,6 +165,7 @@ contains
                 if(.not.all(ieee_is_finite(xyz)))return
                 allocate(outline%points(3,size(xyz,1)),source=0.0_rk)
                 outline%points(:ndim,:)=transpose(xyz)
+                if(present(specs))call sample_sections(d%patches(i),outline,specs(i))
                 d%lower=min(d%lower,minval(outline%points,dim=2))
                 d%upper=max(d%upper,maxval(outline%points,dim=2))
             end associate

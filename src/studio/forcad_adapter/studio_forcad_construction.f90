@@ -1,7 +1,7 @@
 module studio_forcad_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, extrude, revolve, sweep, loft
-    use forcad_nurbs_construction, only: loft_matched,sweep_follow
+    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, extrude, revolve, sweep
+    use forcad, only: coordinate_frame,place_profile,loft_checked,loft_matched_checked,sweep_follow_checked
     use studio_forcad_transforms, only: studio_native_patch, native_patch_kind
     implicit none(type, external)
     private
@@ -15,7 +15,7 @@ module studio_forcad_construction
     real(rk), parameter :: radians_per_degree=acos(-1.0_rk)/180.0_rk
 contains
     subroutine stage_studio_construction(operation,profiles,object,error,vector,axis_point,angle_degrees,spine,degree, &
-        attachment,follow_tolerance,match_sections,reference,orientations)
+        attachment,follow_tolerance,match_sections,reference,orientations,parameters,profile_frame)
         integer, intent(in) :: operation
         type(studio_native_patch), intent(in) :: profiles(:)
         type(studio_native_patch), intent(out) :: object
@@ -26,7 +26,9 @@ contains
         real(rk),optional,intent(in) :: attachment(3),follow_tolerance,reference(3)
         integer,intent(in),optional :: orientations(:,:)
         logical,optional,intent(in) :: match_sections
-        logical :: matched
+        type(coordinate_frame),optional,intent(in) :: profile_frame
+        real(rk),contiguous,optional,intent(in) :: parameters(:)
+        logical :: matched,placed
         type(nurbs_curve), allocatable :: curves(:)
         type(nurbs_surface), allocatable :: surfaces(:)
         type(nurbs_curve) :: path
@@ -36,6 +38,7 @@ contains
         real(rk), allocatable :: path_start(:,:)
         integer :: i,dimension,kind
 
+        placed=.false.
         matched=.false.
         if(present(match_sections))matched=match_sections
         error='Choose Extrude, Revolve, Sweep, or Loft.'
@@ -52,6 +55,11 @@ contains
         if(operation==loft_operation)then
             error='Choose at least two sections for Loft.'
             if(size(profiles)<2)return
+            if(present(parameters))then
+                error='Supply one finite loft parameter per section, in strictly increasing order.'
+                if(size(parameters)/=size(profiles).or..not.all(ieee_is_finite(parameters)))return
+                if(any(parameters(2:)<=parameters(:size(parameters)-1)))return
+            end if
             if(present(degree))then
                 error='Choose a loft degree lower than the section count.'
                 if(degree<1.or.degree>=size(profiles))return
@@ -105,7 +113,16 @@ contains
             allocate(curves(size(profiles)))
             do i=1,size(profiles)
                 if(.not.load_curve(profiles(i),curves(i)))return
+                if(present(profile_frame))then
+                    if(.not.curves(i)%in_xy_plane())cycle
+                    curves(i)=place_profile(curves(i),profile_frame)
+                    placed=.true.
+                end if
             end do
+            if(present(profile_frame).and..not.placed)then
+                error='Profile placement requires a profile in the XY plane.'
+                return
+            end if
             select case(operation)
             case(extrude_operation)
                 surface=extrude(curves(1),direction)
@@ -113,23 +130,24 @@ contains
                 surface=revolve(curves(1),origin,direction,angle)
             case(sweep_operation)
                 if(present(follow_tolerance))then
-                    surface=sweep_follow(curves(1),path,follow_tolerance,origin=origin,reference=reference)
+                    call sweep_follow_checked(curves(1),path,follow_tolerance,origin=origin,reference=reference,surface=surface,detail=error)
                 else
                     surface=sweep(curves(1),path,origin=origin(:dimension))
                 end if
             case(loft_operation)
                 if(matched)then
                     if(present(orientations))then
-                        surface=loft_matched(curves,degree=degree,axes=orientations(1,:))
+                        call loft_matched_checked(curves,parameters=parameters,degree=degree,axes=orientations(1,:),result=surface,detail=error)
                     else
-                        surface=loft_matched(curves,degree=degree)
+                        call loft_matched_checked(curves,parameters=parameters,degree=degree,result=surface,detail=error)
                     end if
                 else
-                    surface=loft(curves,degree=degree)
+                    call loft_checked(curves,parameters=parameters,degree=degree,surface=surface,detail=error)
                 end if
             case default
                 return
             end select
+            if((present(follow_tolerance).or.operation==loft_operation).and..not.surface%err%ok.and.len(error)>0)return
             if(surface%is_valid())allocate(object%geometry,source=surface)
         case(2)
             allocate(surfaces(size(profiles)))
@@ -139,10 +157,19 @@ contains
                 type is(nurbs_surface)
                     if(.not.profile%is_valid())return
                     surfaces(i)=profile
+                    if(present(profile_frame))then
+                        if(.not.profile%in_xy_plane())cycle
+                        surfaces(i)=place_profile(profile,profile_frame)
+                        placed=.true.
+                    end if
                 class default
                     return
                 end select
             end do
+            if(present(profile_frame).and..not.placed)then
+                error='Profile placement requires a profile in the XY plane.'
+                return
+            end if
             select case(operation)
             case(extrude_operation)
                 volume=extrude(surfaces(1),direction)
@@ -150,19 +177,20 @@ contains
                 volume=revolve(surfaces(1),origin,direction,angle)
             case(sweep_operation)
                 if(present(follow_tolerance))then
-                    volume=sweep_follow(surfaces(1),path,follow_tolerance,origin=origin,reference=reference)
+                    call sweep_follow_checked(surfaces(1),path,follow_tolerance,origin=origin,reference=reference,volume=volume,detail=error)
                 else
                     volume=sweep(surfaces(1),path,origin=origin(:dimension))
                 end if
             case(loft_operation)
                 if(matched)then
-                    volume=loft_matched(surfaces,degree=degree,axes=orientations)
+                    call loft_matched_checked(surfaces,parameters=parameters,degree=degree,axes=orientations,result=volume,detail=error)
                 else
-                    volume=loft(surfaces,degree=degree)
+                    call loft_checked(surfaces,parameters=parameters,degree=degree,volume=volume,detail=error)
                 end if
             case default
                 return
             end select
+            if((present(follow_tolerance).or.operation==loft_operation).and..not.volume%err%ok.and.len(error)>0)return
             if(volume%is_valid())allocate(object%geometry,source=volume)
         case default
             return

@@ -253,6 +253,7 @@ module forcad_nurbs_surface
         procedure :: get_parameter_topology !!> Classify one stored parameter topology.
         procedure :: put_to_nurbs          !!> Map structured points to the current parameter domain and cache them.
         procedure :: remove_knots          !!> Remove directional knots that pass an internal geometry test.
+        procedure :: in_xy_plane
         procedure :: transform             !!> Apply one affine map to control points and cached geometry.
         procedure :: rotate_Xc             !!> Rotate control points in three-dimensional embedding space.
         procedure :: rotate_Xg             !!> Rotate cached geometry points in three-dimensional embedding space.
@@ -381,6 +382,14 @@ contains
     !! original NURBS surface. Knots, weights, parameters, and connectivity are
     !! unchanged. A singular matrix remains an exact map but can reduce surface
     !! rank and invalidate an IGA parameterization.
+    pure logical function in_xy_plane(this) result(planar)
+        class(nurbs_surface),intent(in) :: this
+        planar=.false.
+        if (.not.allocated(this%Xc)) return
+        planar=size(this%Xc,2)==2
+        if(size(this%Xc,2)==3)planar=all(this%Xc(:,3)==0.0_rk)
+    end function
+
     pure subroutine transform(this, linear, translation, center)
         class(nurbs_surface), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)

@@ -679,7 +679,7 @@ contains
         use studio_project_file,only: reset_project_document
         use studio_construction,only: construct_studio_primitive
         use studio_construction_dialog,only: create_studio_construction
-        use studio_forcad,only: line_shape,point_shape,revolve_operation,loft_operation,evaluate_patch,rk
+        use studio_forcad,only: line_shape,point_shape,revolve_operation,loft_operation,sweep_operation,evaluate_patch,rk
         use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,selection_add
         use studio_single_patch,only: single_patch_count,copy_single_patch_geometry
         type(unit_tests),intent(inout) :: ut
@@ -729,19 +729,51 @@ contains
         ready=kind==2.and.choice%s=='Reverse'
         if(ready)then
             call copy_single_patch_geometry(2,single_patch_count(2,project%patches),result,project%patches)
-            xyz=evaluate_patch(result,[0.0_rk,1.0_rk,0.0_rk],[0,0,0])
+            xyz=evaluate_patch(result,[0.0_rk,3.5_rk,0.0_rk],[0,0,0])
             ready=norm2(xyz-[0.0_rk,2.0_rk,0.0_rk])<1.0e-10_rk
         end if
-        call ut%test(ti)%check(name='Matched loft reverses the selected section in the native dialog',group='studio_widgets',res=ready,expected=.true.)
+        call ut%test(ti)%check(name='Native loft respects section reversal and custom parameters',group='studio_widgets',res=ready,expected=.true.)
+        ti=ti+1
+        choice%s='sweep'
+        call QTimer_singleShot(0,inspect_sweep_modes,choice)
+        kind=create_studio_construction(parent,sweep_operation,1,source,first_variant=3,document=project,selection=selection)
+        call ut%test(ti)%check(name='Native sweep presents controls for the selected orientation',group='studio_widgets', &
+            res=kind==0.and.choice%s=='ok',expected=.true.)
         ti=ti+1
     end subroutine check_section_directions
 
+    subroutine inspect_sweep_modes(data)
+        use qt,only: QComboBox
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: mode,picker
+        type(QLineEdit) :: field
+        logical :: ready
+        dialog=QApplication_activeModalWidget()
+        call dialog%findChild('studioConstructionSweepMode',mode)
+        call dialog%findChild('studioConstructionAxisMode',picker)
+        call dialog%findChild('studioConstructionFrameX',field)
+        ready=.not.picker%isVisible().and.mode%currentIndex()==0
+        call mode%setCurrentIndex(1)
+        ready=ready.and..not.picker%isVisible().and..not.field%isVisible()
+        call mode%setCurrentIndex(2)
+        ready=ready.and.picker%isVisible().and.field%isVisible()
+        call picker%setCurrentIndex(picker%count()-1)
+        ready=ready.and..not.field%isVisible()
+        select type(data)
+        type is(qt_string)
+            if(ready)data%s='ok'
+        end select
+        call dialog%close()
+    end subroutine
+
     subroutine apply_section_direction(data)
-        use qt,only: QComboBox,QListWidget,QPushButton
+        use qt,only: QComboBox,QTableWidget,QTableWidgetItem,QPushButton
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
         type(QComboBox) :: options
-        type(QListWidget) :: sections
+        type(QTableWidget) :: sections
+        type(QTableWidgetItem) :: cell
         type(QPushButton) :: apply
         dialog=QApplication_activeModalWidget()
         select type(data)
@@ -749,8 +781,12 @@ contains
             if(data%s=='axis')then
                 call dialog%findChild('studioConstructionAxisMode',options)
             else
+                call dialog%findChild('studioConstructionSpacing',options)
+                call options%setCurrentIndex(1)
                 call dialog%findChild('studioConstructionSections',sections)
-                if(.not.sections%isNull())call sections%setCurrentRow(1)
+                cell=sections%item(1,1)
+                call cell%setText('3.5')
+                if(.not.sections%isNull())call sections%setCurrentCell(1,0)
                 call dialog%findChild('studioConstructionOrientation',options)
             end if
             if(.not.options%isNull())then

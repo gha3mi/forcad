@@ -23,7 +23,7 @@ module studio_model_plan
         character(64) :: name=''
         real(rk) :: origin(3)=0.0_rk, values(3)=0.0_rk, angle=0.0_rk
         type(selection_target_t) :: target=selection_target_t()
-        real(rk),allocatable :: attachment(:),follow_tolerance,reference(:)
+        real(rk),allocatable :: attachment(:),follow_tolerance,reference(:),parameters(:)
         integer,allocatable :: orientations(:,:)
         logical :: match_sections=.false.
         integer :: source=0, spine=0, degree=0
@@ -32,7 +32,7 @@ module studio_model_plan
         integer :: rank=0,side=0,corner=0
         real(rk) :: corner_size=0
         real(rk),allocatable :: normal(:)
-        type(coordinate_frame),allocatable :: frame
+        type(coordinate_frame),allocatable :: frame,profile_frame
         character(:),allocatable :: frame_name
     end type model_step
 
@@ -142,9 +142,11 @@ contains
                 if(any(step%sections(:i-1)==step%sections(i)))return
             end do
             if(step%degree==0)then
-                call stage_studio_construction(construction,earlier(step%sections),result,error,match_sections=step%match_sections,orientations=step%orientations)
+                call stage_studio_construction(construction,earlier(step%sections),result,error,match_sections=step%match_sections,orientations=step%orientations, &
+                    parameters=step%parameters,profile_frame=step%profile_frame)
             else
-                call stage_studio_construction(construction,earlier(step%sections),result,error,degree=step%degree,match_sections=step%match_sections,orientations=step%orientations)
+                call stage_studio_construction(construction,earlier(step%sections),result,error,degree=step%degree,match_sections=step%match_sections,orientations=step%orientations, &
+                    parameters=step%parameters,profile_frame=step%profile_frame)
             end if
             return
         end if
@@ -161,7 +163,7 @@ contains
                 if(allocated(reference))reference=step%frame%vector_to_world(reference)
             end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                spine=earlier(step%spine),attachment=attachment,follow_tolerance=step%follow_tolerance,reference=reference)
+                spine=earlier(step%spine),attachment=attachment,follow_tolerance=step%follow_tolerance,reference=reference,profile_frame=step%profile_frame)
         else
             vector=step%values
             origin=step%origin
@@ -170,7 +172,7 @@ contains
                 origin=step%frame%point_to_world(origin)
             end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                vector=vector,axis_point=origin,angle_degrees=step%angle)
+                vector=vector,axis_point=origin,angle_degrees=step%angle,profile_frame=step%profile_frame)
         end if
     end subroutine stage_derived_step
 
@@ -223,7 +225,10 @@ contains
                 case('sweep')
                     details='Profile '//integer_text(step%source)//' · Path '//integer_text(step%spine)
                     if(allocated(step%attachment))details=details//' · Attachment '//tuple(step%attachment)
-                    if(allocated(step%follow_tolerance))details=details//' · Follow path at tolerance '//number_text(step%follow_tolerance)
+                    if(allocated(step%follow_tolerance))then
+                        if(.not.allocated(step%reference))details=details//' · Minimum twist'
+                        details=details//' · Tolerance '//number_text(step%follow_tolerance)
+                    end if
                     if(allocated(step%reference))details=details//' · Frame reference '//tuple(step%reference)
                 case('loft')
                     details='Sections'
@@ -233,6 +238,7 @@ contains
                             details=details//' '//integer_text(step%sections(j))
                         end do
                     end if
+                    if(allocated(step%parameters))details=details//' · Parameters '//tuple(step%parameters)
                     if(step%match_sections)details=details//' · Match degrees and knots'
                     if(allocated(step%orientations))then
                         do j=1,size(step%orientations,2)

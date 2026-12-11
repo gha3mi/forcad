@@ -24,4 +24,6 @@ end program extrude_a_surface
 
 Run `fpm run --profile release`. The unit square and half-unit displacement give a volume of `0.500` cubic model units. Passing a curve to the same [generic interface](../../interface/extrude.html) produces a surface.
 
+To put a profile drawn in XY onto a local plane, import `place_profile` and pass the desired coordinate frame. For example, `solid = extrude(place_profile(face, frame), distance * frame%axes(:,3))` places a copy of the face on the frame and extrudes along its normal. The same placement works for a curve profile.
+
 **Studio equivalent.** [Extrude a profile](../how-to/extrude-a-profile.html) shows the same block and displacement in the Create ribbon.
