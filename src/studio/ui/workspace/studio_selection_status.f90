@@ -287,7 +287,7 @@ contains
             if(len(cell)>0)then
                 if(target%feature>0)then
                     cell=cell//separator//'Face '//integer_text(target%feature)
-                else if(mesh%kind==3.and.s%mesh_section_axis>0)then
+                else if(mesh%kind==3.and.s%section%mode>0)then
                     cell=cell//separator//'Cut face'
                 end if
                 text=cell//separator//name

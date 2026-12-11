@@ -1,4 +1,7 @@
 submodule(studio_ui) studio_ui_model_tools
+    use forcad, only: coordinate_frame
+    use studio_construction, only: profile_dimension,selected_coordinate_frame
+    use studio_mesh_section, only: section_grid,section_fixed
     use studio_commands, only: mesh_ribbon_tab
     use studio_state, only: scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
     use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions
@@ -293,24 +296,31 @@ contains
 
         associate(hud=>s%widgets%canvas_mesh)
             if(hud%panel%isNull())return
-            call hud%panel%setVisible(extent>0)
-            if(extent<=0)return
-            layer=min(s%mesh_layer_index,extent)
-            offset=nint(100.0_dp*s%mesh_section_fraction)
+            call hud%panel%setVisible(extent>0.or.s%section%mode/=0)
+            call hud%presentation%setEnabled(extent>0)
+            layer=max(1,min(s%mesh_layer_index,extent))
+            offset=nint(100.0_dp*s%section%fraction)
             call hud%presentation%setCurrentIndex(s%mesh_view)
-            call hud%layer_controls%setVisible(s%mesh_view==mesh_layer)
+            call hud%layer_controls%setVisible(extent>0.and.s%mesh_view==mesh_layer)
             call hud%layer_axis%setCurrentIndex(s%mesh_layer_axis-1)
-            call hud%layer_index%setRange(1,extent)
+            call hud%layer_index%setRange(1,max(1,extent))
             call hud%layer_index%setValue(layer)
             call hud%layer_value%setText(integer_text(layer)//' / '//integer_text(extent))
-            call hud%section_axis%setCurrentIndex(s%mesh_section_axis)
-            call hud%section_position%setVisible(s%mesh_section_axis>0)
+            if(s%section%mode==section_fixed)then
+                if(hud%section_axis%count()==section_fixed+1)call hud%section_axis%addItem('Fixed plane')
+                call hud%section_axis%setCurrentIndex(section_fixed+1)
+            else
+                call hud%section_axis%setCurrentIndex(s%section%mode)
+                if(hud%section_axis%count()>section_fixed+1)call hud%section_axis%removeItem(section_fixed+1)
+            end if
+            call hud%section_flip%setChecked(s%section%positive)
+            call hud%section_position%setVisible(s%section%mode>0)
             call hud%section_offset%setValue(offset)
-            call hud%section_value%setVisible(.not.s%mesh_section_exact)
+            call hud%section_value%setVisible(.not.s%section%exact)
             call hud%section_value%setText(integer_text(offset)//'%')
             call hud%section_distance%setPlaceholderText(length_caption('Offset',active_length_unit(s)))
-            if(s%mesh_section_exact)then
-                call hud%section_distance%setText(number_text(display_length(s%mesh_section_distance,s%document%model_unit,active_length_unit(s))))
+            if(s%section%exact)then
+                call hud%section_distance%setText(number_text(display_length(s%section%distance,s%document%model_unit,active_length_unit(s))))
             else
                 call hud%section_distance%setText('')
             end if
@@ -366,20 +376,61 @@ contains
     end procedure volume_mesh_layer_changed
 
     module procedure mesh_section_axis_changed
-        real(dp) :: distance
+        real(dp),allocatable :: distance
+        type(coordinate_frame),allocatable :: fixed
         character(:), allocatable :: error
+        integer :: mode
 
         select type(s=>data)
         type is(studio_t)
             if(s%widgets%syncing_volume_mesh_controls)return
-            if(index>0.and.s%mesh_section_exact)then
-                distance=s%mesh_section_distance
-                call set_workspace_mesh_section(s,index,nint(100.0_dp*s%mesh_section_fraction),error,distance)
-            else
-                call set_workspace_mesh_section(s,index,nint(100.0_dp*s%mesh_section_fraction),error)
+            mode=index
+            if(index>section_fixed)return
+            if(index==section_fixed)then
+                allocate(fixed)
+                call selected_mesh_section_frame(s,fixed,error)
+                if(len(error)>0)then
+                    call sync_volume_mesh_controls(s)
+                    call s%status%showMessage(error,3500,warning=.true.)
+                    return
+                end if
+                mode=section_fixed
+                distance=0.0_dp
+            else if(index>0.and.s%section%exact)then
+                distance=s%section%distance
+            end if
+            call set_workspace_mesh_section(s,mode,nint(100*s%section%fraction),error,distance,fixed)
+            if(len(error)>0)then
+                call sync_volume_mesh_controls(s)
+                call s%status%showMessage(error,3500,warning=.true.)
             end if
         end select
     end procedure mesh_section_axis_changed
+
+    module procedure selected_mesh_section_frame
+        type(selection_target_t) :: target
+        logical :: ok
+        error='Select one planar surface or volume face for the cut.'
+        if(s%selection%count()/=1)return
+        target=primary_workspace_target(s)
+        if(profile_dimension(target)/=2)return
+        call selected_coordinate_frame([target],frame,ok,s%document%patches)
+        if(ok)error=''
+    end procedure
+
+    module procedure mesh_section_flip_clicked
+        character(:),allocatable :: error
+        real(dp),allocatable :: distance
+        select type(s=>data)
+        type is(studio_t)
+            if(s%section%exact)distance=s%section%distance
+            call set_workspace_mesh_section(s,s%section%mode,nint(100*s%section%fraction),error,distance,positive=.not.s%section%positive)
+            if(len(error)>0)then
+                call sync_volume_mesh_controls(s)
+                call s%status%showMessage(error,3500,warning=.true.)
+            end if
+        end select
+    end procedure
 
     module procedure mesh_section_offset_changed
         character(:), allocatable :: error
@@ -387,7 +438,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(s%widgets%syncing_volume_mesh_controls)return
-            call set_workspace_mesh_section(s,s%mesh_section_axis,index,error)
+            call set_workspace_mesh_section(s,s%section%mode,index,error)
         end select
     end procedure mesh_section_offset_changed
 
@@ -402,7 +453,7 @@ contains
                 return
             end if
             value=model_length(value,s%document%model_unit,active_length_unit(s))
-            call set_workspace_mesh_section(s,s%mesh_section_axis,nint(100*s%mesh_section_fraction),error,value)
+            call set_workspace_mesh_section(s,s%section%mode,nint(100*s%section%fraction),error,value)
             if(len(error)>0)call s%status%showMessage(error,3500,warning=.true.)
         end select
     end procedure mesh_section_distance_entered
@@ -411,17 +462,26 @@ contains
         use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
         error='Show a current volume mesh before changing its section.'
-        if(.not.has_visible_meshes(s,3))return
-        error='Choose off, X, Y or Z and a section percentage from 0 to 100.'
-        if(axis<0.or.axis>3.or.percent<0.or.percent>100)return
+        if(axis/=0.and..not.has_visible_meshes(s,3))return
+        error='Choose a section plane and a percentage from 0 to 100.'
+        if(axis<0.or.axis>section_fixed.or.percent<0.or.percent>100)return
+        error='Choose From face or supply a point and normal to define the fixed plane.'
+        if(present(fixed_frame))then
+            if(axis/=section_fixed.or..not.fixed_frame%valid())return
+        else if(axis==section_fixed.and.s%section%mode/=section_fixed)then
+            return
+        end if
         if(present(distance))then
             error='An exact cut needs an active plane and a finite offset.'
             if(axis==0.or..not.ieee_is_finite(distance))return
-            s%mesh_section_distance=distance
+            s%section%distance=distance
         end if
-        s%mesh_section_exact=present(distance)
-        s%mesh_section_axis=axis
-        s%mesh_section_fraction=real(percent,dp)/100.0_dp
+        if(present(fixed_frame))s%section%fixed=fixed_frame
+        if(present(positive))s%section%positive=positive
+        if(axis==0)s%section%positive=.false.
+        s%section%exact=present(distance)
+        s%section%mode=axis
+        s%section%fraction=real(percent,dp)/100.0_dp
         call refresh_volume_mesh_view(s,preserve_cell=.true.)
         error=''
     end procedure set_workspace_mesh_section
@@ -474,13 +534,20 @@ contains
             axis=s%mesh_layer_axis
             description=parameter_directions(axis:axis)//' layer '//integer_text(s%widgets%ribbon%volume_mesh_layer%value())
         end if
-        axis=s%mesh_section_axis
+        axis=s%section%mode
         if(axis>0)then
-            description=description//' · Cut '//world_axes(axis:axis)//' · '//s%document%frames%name_at(s%document%frames%active)
-            if(s%mesh_section_exact)then
-                description=description//' · '//number_text(display_length(s%mesh_section_distance,s%document%model_unit,active_length_unit(s)))//' '//unit_symbol(active_length_unit(s))
+            select case(axis)
+            case(1:3)
+                description=description//' · Cut '//world_axes(axis:axis)//' · '//s%document%frames%name_at(s%document%frames%active)
+            case(section_grid)
+                description=description//' · Grid plane'
+            case default
+                description=description//' · Fixed plane'
+            end select
+            if(s%section%exact)then
+                description=description//' · '//number_text(display_length(s%section%distance,s%document%model_unit,active_length_unit(s)))//' '//unit_symbol(active_length_unit(s))
             else
-                description=description//' · '//integer_text(nint(100.0_dp*s%mesh_section_fraction))//'%'
+                description=description//' · '//integer_text(nint(100.0_dp*s%section%fraction))//'%'
             end if
         end if
         call s%status%showMessage('Volume mesh · '//description,3500)

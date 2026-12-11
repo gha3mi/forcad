@@ -2,7 +2,10 @@ module studio_mcp_view
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
-    use forcad, only: coordinate_frame
+    use forcad, only: coordinate_frame,frame_from_normal
+    use studio_mesh_section, only: section_fixed
+    use studio_viewport_mesh, only: mesh_section_position
+    use studio_units, only: model_length
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
     use studio_ribbon, only: set_viewport_quality
@@ -15,7 +18,7 @@ module studio_mcp_view
     use studio_multipatch_collection, only: count_multipatches
     use studio_ui, only: select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
         set_patch_visibility, set_mesh_visibility, set_parameter_probe, set_workspace_mesh_view, set_workspace_mesh_section, &
-        has_visible_meshes, invoke_command,set_workspace_grid_spacing
+        has_visible_meshes, selected_mesh_section_frame, invoke_command,set_workspace_grid_spacing
     use studio_commands, only: toggle_assistant_command, canvas_command, toggle_panel_command_base, toggle_inspector_command, &
         knots_u_command, viewport_layer_base, viewport_layer_count, viewport_style_names, viewport_style_commands, &
         physical_knots_command, world_grid_command, basis_functions_command, basis_derivative_command, &
@@ -52,7 +55,7 @@ module studio_mcp_view
     character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges','fast_shaded']
     integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command,fast_shaded_display_command]
     character(12), parameter :: quality_keys(*)=[character(12)::'fast','balanced','fine','presentation']
-    character(4), parameter :: section_axes(0:3)=[character(4)::'off','X','Y','Z']
+    character(5), parameter :: section_axes(0:5)=[character(5)::'off','X','Y','Z','grid','fixed']
     character(6), parameter :: viewport_tools(*)=[character(6)::'select','orbit']
     character(5), parameter :: selection_tools(area_click:area_lasso)=[character(5)::'click','box','lasso']
     character(10), parameter :: pick_modes(0:5)=[character(10)::'automatic','face','edge','vertex','control','multipatch']
@@ -422,27 +425,52 @@ contains
         character(:),allocatable,intent(out) :: error
         integer,allocatable :: axis,layer
         real(dp),allocatable :: distance
-        integer :: mode,section,percent
-        logical :: set_presentation,set_section
+        integer :: mode,section,percent,side
+        type(coordinate_frame),allocatable :: fixed
+        type(QJsonObject) :: plane
+        logical :: set_presentation,set_section,positive
+        character(4),parameter :: choices(0:5)=[character(4)::'off','X','Y','Z','grid','face']
 
         error='Supply a mesh presentation or section settings.'
-        if(.not.only_fields(args,'|mode|axis|layer|section_axis|section_percent|section_offset|').or.args%isEmpty())return
-        section=workspace_choice(args,'section_axis',section_axes)
-        percent=bounded_integer(args,'section_percent',0,100,fallback=nint(100.0_dp*s%mesh_section_fraction))
-        error='Choose off, X, Y or Z and a section percentage from 0 to 100.'
+        if(.not.only_fields(args,'|mode|axis|layer|section_axis|section_plane|section_percent|section_offset|keep_side|').or.args%isEmpty())return
+        section=workspace_choice(args,'section_axis',choices)
+        percent=bounded_integer(args,'section_percent',0,100,fallback=nint(100.0_dp*s%section%fraction))
+        error='Choose off, X, Y, Z, grid or face and a whole percentage from 0 to 100.'
         if(section<0.or.percent<0)return
-        set_section=section>0.or.args%contains('section_percent')
-        if(section==0)section=s%mesh_section_axis+1
+        side=workspace_choice(args,'keep_side',[character(8)::'negative','positive'])
+        error='keep_side accepts negative or positive relative to the plane normal.'
+        if(side<0)return
+        positive=s%section%positive
+        if(side>0)positive=side==2
+        set_section=section>0.or.side>0.or.args%contains('section_plane').or.args%contains('section_percent').or.args%contains('section_offset')
+        if(args%contains('section_plane'))then
+            error='Supply either section_axis or a section_plane object with point and normal.'
+            if(section/=0.or.args%valueType('section_plane')/=QJsonValue_Object)return
+            allocate(fixed)
+            plane=args%objectValue('section_plane')
+            call read_mesh_plane(s,plane,fixed,error)
+            call plane%delete()
+            if(len(error)>0)return
+            section=section_fixed+1
+        else if(section==section_fixed+1)then
+            allocate(fixed)
+            call selected_mesh_section_frame(s,fixed,error)
+            if(len(error)>0)return
+        end if
+        if(section==0)section=s%section%mode+1
+        error='Choose a plane before setting its position or retained side.'
+        if(section==1.and.(side>0.or.args%contains('section_offset').or.args%contains('section_percent')))return
         if(args%contains('section_offset'))then
-            error='Use a finite section_offset in model units with a cut axis. Choose either an offset or a percentage.'
-            if(args%contains('section_percent').or.section<=1)return
+            error='Use a finite section_offset in model units or a section_percent, one at a time.'
+            if(args%contains('section_percent'))return
             allocate(distance)
             if(.not.number_arg(args,'section_offset',distance))return
-            set_section=.true.
-        else if(set_section.and.section>1.and.s%mesh_section_exact.and..not.args%contains('section_percent'))then
-            distance=s%mesh_section_distance
+        else if(allocated(fixed).and..not.args%contains('section_percent'))then
+            distance=0.0_dp
+        else if(section>1.and.s%section%exact.and..not.args%contains('section_percent'))then
+            distance=s%section%distance
         end if
-        if(set_section)then
+        if(set_section.and.section>1)then
             error='Show a current volume mesh before changing its section.'
             if(.not.has_visible_meshes(s,3))return
         end if
@@ -466,12 +494,32 @@ contains
             if(len(error)>0)return
         end if
         if(set_section)then
-            call set_workspace_mesh_section(s,section-1,percent,error,distance)
+            call set_workspace_mesh_section(s,section-1,percent,error,distance,fixed,positive)
             if(len(error)>0)return
         end if
         call describe_view(s,result)
         error=''
     end subroutine set_mesh_view
+
+    subroutine read_mesh_plane(s,plane,fixed,error)
+        use studio_mcp_arguments, only: vector_arg,mcp_coordinates,read_coordinates
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: plane
+        type(coordinate_frame),intent(out) :: fixed
+        character(:),allocatable,intent(out) :: error
+        type(mcp_coordinates) :: coordinates
+        real(dp) :: point(3),normal(3)
+        logical :: ok
+        error='section_plane requires a finite point and a nonzero normal, each with three components.'
+        if(.not.only_fields(plane,'|point|normal|frame|working_frame|unit|'))return
+        if(.not.vector_arg(plane,'point',point))return
+        if(.not.vector_arg(plane,'normal',normal))return
+        call read_coordinates(plane,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
+        point=coordinates%frame%point_to_world(model_length(point,s%document%model_unit,coordinates%unit))
+        call frame_from_normal(point,coordinates%frame%vector_to_world(normal),fixed,ok)
+        if(.not.ok)error='Supply a finite section_plane point and nonzero normal.'
+    end subroutine
 
     subroutine set_workspace(s,args,result,error)
         type(studio_t),intent(inout),target :: s
@@ -797,8 +845,9 @@ contains
         type(QJsonArray) :: values
         type(viewport_camera) :: camera
 
-        real(dp) :: yaw,pitch,basis(3,3)
-        integer :: preset
+        type(coordinate_frame) :: section_frame
+        real(dp) :: yaw,pitch,basis(3,3),offset
+        integer :: preset,section
 
         view=QJsonObject()
         call world_camera_angles(s,yaw,pitch)
@@ -832,12 +881,25 @@ contains
         call view%insert('mesh_view',trim(mesh_modes(s%mesh_view)))
         call view%insert('mesh_layer_axis',axes(s%mesh_layer_axis:s%mesh_layer_axis))
         call view%insert('mesh_layer_index',s%mesh_layer_index)
-        call view%insert('mesh_section_axis',trim(section_axes(s%mesh_section_axis)))
-        call view%insert('mesh_section_frame',s%document%frames%name_at(s%document%frames%active))
-        if(s%mesh_section_exact)then
-            call view%insert('mesh_section_offset',s%mesh_section_distance)
+        call view%insert('mesh_section_axis',trim(section_axes(s%section%mode)))
+        if(s%section%mode>0)then
+            if(s%section%mode==section_fixed)then
+                call view%insert('mesh_section_frame','World')
+            else
+                call view%insert('mesh_section_frame',s%document%frames%name_at(s%document%frames%active))
+            end if
+            call view%insert('mesh_section_keep_side',trim(merge('positive','negative',s%section%positive)))
+            call mesh_section_position(s,section_frame,section,offset)
+            if(section>0)then
+                call insert_numbers(view,'mesh_section_point',section_frame%origin+offset*section_frame%axes(:,3))
+                call insert_numbers(view,'mesh_section_normal',section_frame%axes(:,3))
+                call view%insert('mesh_section_unit',unit_name(s%document%model_unit))
+            end if
+        end if
+        if(s%section%exact)then
+            call view%insert('mesh_section_offset',s%section%distance)
         else
-            call view%insert('mesh_section_percent',nint(100.0_dp*s%mesh_section_fraction))
+            call view%insert('mesh_section_percent',nint(100.0_dp*s%section%fraction))
         end if
         values=QJsonArray()
         call values%appendDoubles(viewport_zoom_range(s))

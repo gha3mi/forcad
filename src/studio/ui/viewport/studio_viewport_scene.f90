@@ -356,7 +356,7 @@ contains
         shared=multipatch_control_scope(s).and.s%shared_controls%valid
         if(shared.and.present(preview))call shared_control_preview(s,moved,displacement)
         if(present(preview))call control_dependency_rows(s,dependency_rows)
-        if(s%mesh_section_axis>0.and..not.present(mesh_coverage))call mesh_covered_patches(s,coverage)
+        if(s%section%mode>0.and..not.present(mesh_coverage))call mesh_covered_patches(s,coverage)
         call build_patch_selection(s,selection)
         allocate(targets(2,count(selection%patch.or.selection%member)))
         n=0
@@ -366,7 +366,7 @@ contains
                 associate(mark=>selection(id,kind),patch=>s%document%scene%catalog(kind)%entries(id)%patch)
                     if(.not.(mark%patch.or.mark%member))cycle
                     if(.not.scene_patch_drawn(s,kind,id).or..not.valid_controls(patch))cycle
-                    if(kind==3.and.s%mesh_section_axis>0)then
+                    if(kind==3.and.s%section%mode>0)then
                         if(present(mesh_coverage))then
                             if(mesh_coverage(id,kind))cycle
                         else
@@ -555,7 +555,7 @@ contains
             do member=1,size(base%members)
                 patch=base%members(member)
                 if(.not.scene_patch_drawn(s,rank,patch))cycle
-                if(rank==3.and.s%mesh_section_axis>0)then
+                if(rank==3.and.s%section%mode>0)then
                     if(mesh_coverage(patch,rank))cycle
                 end if
                 do i=base%offsets(member)+1,base%offsets(member+1)
@@ -1420,7 +1420,7 @@ contains
         type(studio_t), intent(in) :: s
         type(projected_patch), intent(in) :: object
         pickable=.not.object%selected.or.any(s%layers([1,2,parameter_lines_layer]))
-        if(s%mesh_section_axis>0.and.object%kind==3)then
+        if(s%section%mode>0.and.object%kind==3)then
             pickable=pickable.and..not.mesh_replaces_patch_fill(s,object%kind,object%variant)
         end if
     end function pickable_object

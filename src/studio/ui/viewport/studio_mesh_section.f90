@@ -1,12 +1,20 @@
 module studio_mesh_section
-    use studio_state, only: dp
+    use forcad, only: dp=>rk,coordinate_frame,plane_xy,plane_yz,hex_plane_section,plane_edge_fraction
     implicit none(type, external)
     private
     public :: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
 
     integer, parameter :: max_polygon_nodes=12
     integer, parameter :: mesh_hex_faces(4,6)=reshape([1,3,7,5, 2,4,8,6, 1,2,6,5, 3,4,8,7, 1,2,4,3, 5,6,8,7],[4,6])
-    integer, parameter :: hex_edges(2,12)=reshape([1,2, 3,4, 5,6, 7,8, 1,3, 2,4, 5,7, 6,8, 1,5, 2,6, 3,7, 4,8],[2,12])
+    integer,parameter,public :: section_grid=4,section_fixed=5
+    type,public :: mesh_section_settings
+        integer :: mode=0
+        logical :: exact=.false.,positive=.false.
+        real(dp) :: distance=0.0_dp,fraction=0.5_dp
+        type(coordinate_frame) :: fixed
+    contains
+        procedure :: reference_frame
+    end type
 
     type :: mesh_section_face
         real(dp) :: points(3,max_polygon_nodes)=0.0_dp
@@ -16,10 +24,31 @@ module studio_mesh_section
 
 contains
 
-    subroutine build_mesh_section(world,screen,cells,counts,lower,upper,axis,coordinate,cap_front,faces)
+    pure function reference_frame(self,working,grid) result(frame)
+        class(mesh_section_settings),intent(in) :: self
+        type(coordinate_frame),intent(in) :: working
+        integer,intent(in) :: grid
+        type(coordinate_frame) :: frame
+        select case(self%mode)
+        case(1)
+            frame=working%on_plane(plane_yz)
+        case(2)
+            frame=working
+            frame%axes=working%axes(:,[3,1,2])
+        case(section_grid)
+            frame=working%on_plane(grid)
+        case(section_fixed)
+            frame=self%fixed
+        case default
+            frame=working%on_plane(plane_xy)
+        end select
+    end function
+
+    subroutine build_mesh_section(world,screen,cells,counts,lower,upper,frame,coordinate,positive,cap_front,faces)
         real(dp), intent(in) :: world(:,:),screen(:,:),coordinate
-        integer, intent(in) :: cells(:,:),counts(3),lower(3),upper(3),axis
-        logical, intent(in) :: cap_front
+        integer, intent(in) :: cells(:,:),counts(3),lower(3),upper(3)
+        type(coordinate_frame),intent(in) :: frame
+        logical, intent(in) :: positive,cap_front
         type(mesh_section_face), allocatable, intent(out) :: faces(:)
         type(mesh_section_face), allocatable :: buffer(:)
         type(mesh_section_face) :: face
@@ -27,13 +56,17 @@ contains
         real(dp) :: tolerance,spacing
         integer :: strides(3),side,cell,nodes(8),corners(4),inside,i,j,k,base,step(2),extent(2),used
 
-        heights=world(axis,:)-coordinate
+        allocate(heights(size(world,2)))
+        do i=1,size(world,2)
+            heights(i)=frame%plane_distance(world(:,i))-coordinate
+        end do
+        if(positive)heights=-heights
         spacing=max(maxval(abs(heights)),tiny(1.0_dp))
         tolerance=32.0_dp*epsilon(1.0_dp)*spacing
         if(all(heights<=tolerance))return
         allocate(buffer(0))
         used=0
-        if(all(heights>tolerance))then
+        if(all(heights>=-tolerance))then
             call move_alloc(buffer,faces)
             return
         end if
@@ -45,6 +78,7 @@ contains
                 do i=0,extent(1)-1
                     cell=base+i*step(1)+j*step(2)
                     nodes=cells(cell,:)
+                    if(all(heights(nodes)>=0.0_dp))cycle
                     corners=nodes(mesh_hex_faces(:,side))
                     inside=nodes(8)
                     if(mod(side,2)==0)inside=nodes(1)
@@ -68,7 +102,7 @@ contains
                     if(all(heights(nodes)<=0.0_dp))then
                         if(on_visible_boundary(nodes,counts,lower,upper,heights))cycle
                     end if
-                    call cut_mesh_cell(world(:,nodes),screen(:,nodes),heights(nodes),axis,face)
+                    call cut_mesh_cell(world(:,nodes),screen(:,nodes),heights(nodes),frame,face)
                     if(face%count<3)cycle
                     face%cell=cell
                     face%front=cap_front
@@ -87,6 +121,7 @@ contains
         real(dp), intent(in) :: screen(3,4),heights(4)
         type(mesh_section_face), intent(out) :: face
         integer :: i,j
+        real(dp) :: t
 
         face=mesh_section_face()
         do i=1,4
@@ -95,71 +130,25 @@ contains
                 face%count=face%count+1
                 face%points(:,face%count)=screen(:,i)
             end if
-            if(.not.crosses_plane(heights(i),heights(j)))cycle
+            if((heights(i)<0.0_dp).eqv.(heights(j)<0.0_dp))cycle
+            if(heights(i)==0.0_dp.or.heights(j)==0.0_dp)cycle
             face%count=face%count+1
-            face%points(:,face%count)=intersection(screen(:,i),screen(:,j),heights(i),heights(j))
+            t=plane_edge_fraction(heights(i),heights(j))
+            face%points(:,face%count)=(1.0_dp-t)*screen(:,i)+t*screen(:,j)
         end do
     end subroutine clip_mesh_face
 
-    pure subroutine cut_mesh_cell(world,screen,heights,axis,face)
-        real(dp), intent(in) :: world(3,8),screen(3,8),heights(8)
-        integer, intent(in) :: axis
-        type(mesh_section_face), intent(out) :: face
-        real(dp) :: profile(3,max_polygon_nodes),center(3),point(3),angle(max_polygon_nodes),bearing
-        integer :: edge,node,first,last,i,j,axes(2),count
-
-        face=mesh_section_face()
-        count=0
-        do node=1,8
-            if(heights(node)/=0.0_dp)cycle
-            count=count+1
-            profile(:,count)=world(:,node)
-            face%points(:,count)=screen(:,node)
+    pure subroutine cut_mesh_cell(world,screen,heights,frame,face)
+        real(dp),intent(in) :: world(3,8),screen(3,8),heights(8)
+        type(coordinate_frame),intent(in) :: frame
+        type(mesh_section_face),intent(out) :: face
+        integer :: ends(2,12),i
+        real(dp) :: t(12)
+        call hex_plane_section(frame,world,heights,ends,t,face%count)
+        do i=1,face%count
+            face%points(:,i)=(1.0_dp-t(i))*screen(:,ends(1,i))+t(i)*screen(:,ends(2,i))
         end do
-        do edge=1,size(hex_edges,2)
-            first=hex_edges(1,edge)
-            last=hex_edges(2,edge)
-            if(.not.crosses_plane(heights(first),heights(last)))cycle
-            count=count+1
-            profile(:,count)=intersection(world(:,first),world(:,last),heights(first),heights(last))
-            face%points(:,count)=intersection(screen(:,first),screen(:,last),heights(first),heights(last))
-        end do
-        if(count<3)return
-
-        face%count=count
-        axes=[mod(axis,3)+1,mod(axis+1,3)+1]
-        center=profile(:,1)+sum(profile(:,:count)-spread(profile(:,1),2,count),dim=2)/real(count,dp)
-        angle(:count)=atan2(profile(axes(2),:count)-center(axes(2)),profile(axes(1),:count)-center(axes(1)))
-        do i=2,count
-            bearing=angle(i)
-            point=face%points(:,i)
-            j=i-1
-            do while(j>=1)
-                if(angle(j)<=bearing)exit
-                angle(j+1)=angle(j)
-                face%points(:,j+1)=face%points(:,j)
-                j=j-1
-            end do
-            angle(j+1)=bearing
-            face%points(:,j+1)=point
-        end do
-    end subroutine cut_mesh_cell
-
-    pure logical function crosses_plane(first,last) result(crosses)
-        real(dp), intent(in) :: first,last
-
-        crosses=(first<0.0_dp.and.last>0.0_dp).or.(first>0.0_dp.and.last<0.0_dp)
-    end function crosses_plane
-
-    pure function intersection(first,last,first_height,last_height) result(point)
-        real(dp), intent(in) :: first(3),last(3),first_height,last_height
-        real(dp) :: point(3),a,b,scale
-
-        scale=max(abs(first_height),abs(last_height))
-        a=abs(first_height)/scale
-        b=abs(last_height)/scale
-        point=(b/(a+b))*first+(a/(a+b))*last
-    end function intersection
+    end subroutine
 
     pure logical function on_visible_boundary(nodes,counts,lower,upper,heights) result(found)
         integer, intent(in) :: nodes(8),counts(3),lower(3),upper(3)

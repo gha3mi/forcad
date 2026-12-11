@@ -168,6 +168,7 @@ module studio_ui
 
     public :: show_workspace_copies
     public :: generate_workspace_mesh
+    public :: selected_mesh_section_frame
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
     public :: import_document_geometry,export_geometry_selection
@@ -1031,8 +1032,24 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine set_workspace_mesh_view
 
-        module subroutine set_workspace_mesh_section(s,axis,percent,error,distance)
+        module subroutine selected_mesh_section_frame(s,frame,error)
+            use forcad, only: coordinate_frame
             implicit none(type, external)
+            type(studio_t),intent(in) :: s
+            type(coordinate_frame),intent(out) :: frame
+            character(:),allocatable,intent(out) :: error
+        end subroutine
+
+        module subroutine mesh_section_flip_clicked(data)
+            implicit none(type, external)
+            class(*),intent(inout),optional :: data
+        end subroutine
+
+        module subroutine set_workspace_mesh_section(s,axis,percent,error,distance,fixed_frame,positive)
+            use forcad, only: coordinate_frame
+            implicit none(type, external)
+            type(coordinate_frame),optional,intent(in) :: fixed_frame
+            logical,optional,intent(in) :: positive
             type(studio_t), intent(inout) :: s
             real(dp),optional,intent(in) :: distance
             integer, intent(in) :: axis,percent

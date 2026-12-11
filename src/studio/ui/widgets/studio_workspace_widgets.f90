@@ -76,6 +76,7 @@ module studio_workspace_widgets
         type(QComboBox) :: presentation, layer_axis, section_axis
         type(QSlider) :: layer_index, section_offset
         type(QLabel) :: layer_value, section_value
+        type(QPushButton) :: section_flip
         type(QLineEdit) :: section_distance
     end type canvas_mesh_controls
 

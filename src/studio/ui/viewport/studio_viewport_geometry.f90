@@ -89,7 +89,7 @@ contains
             call painter%save()
             do object=1,size(objects)
                 associate(patch=>objects(object))
-                    if(s%mesh_section_axis>0.and.patch%kind==3.and..not.cad_fill(object))cycle
+                    if(s%section%mode>0.and.patch%kind==3.and..not.cad_fill(object))cycle
                     call draw_patch_lines(s,patch,0.0_dp,camera%scale,0,painter=painter)
                 end associate
             end do

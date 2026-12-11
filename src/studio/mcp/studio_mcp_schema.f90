@@ -153,11 +153,13 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_set_mesh_view = &
         '{"name":"set_mesh_view","description":"Change the visible volume mesh presentation or its section. Use the U/V/W '// &
-        'axis and one-based index for a layer, or a working-frame X/Y/Z cut with a percentage or signed offset from its origin in model units. '// &
+        'axis and one-based layer, a working-frame axis or grid, a selected planar face, or a fixed point and normal. '// &
+        'A section_offset is signed in model units. keep_side selects the retained half. Results give the resolved World point and unit normal. '// &
         'Set section_axis to off to remove the cut. This changes the view only.",'// &
         '"inputSchema":{"type":"object","properties":{"mode":{"type":"string","enum":["exterior","lattice","layer"]},'// &
         '"axis":{"type":"string","enum":["U","V","W"]},"layer":{"type":"integer","minimum":1,"maximum":2147483647},'// &
-        '"section_axis":{"type":"string","enum":["off","X","Y","Z"]},"section_offset":{"type":"number"},"section_percent":{"type":"integer","minimum":0,"maximum":100}},'// &
+        '"section_axis":{"type":"string","enum":["off","X","Y","Z","grid","face"]},"section_plane":{"type":"object","properties":{'//coordinate_fields//',"point":'//construct_xyz//',"normal":'//construct_xyz//'},'// &
+        '"required":["point","normal"],'//exclusive_frame//',"additionalProperties":false},"keep_side":{"type":"string","enum":["negative","positive"]},"section_offset":{"type":"number"},"section_percent":{"type":"integer","minimum":0,"maximum":100}},'// &
         '"required":[],"minProperties":1,"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_measure = &

@@ -1,5 +1,6 @@
 module studio_state
     use forcad, only: coordinate_frame,plane_xy
+    use studio_mesh_section,only: mesh_section_settings
     use studio_commands, only: vertex_snap
     use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
@@ -224,9 +225,7 @@ module studio_state
         logical :: mesh_pick=.false., mesh_only=.false.
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
-        integer :: mesh_section_axis=0
-        logical :: mesh_section_exact=.false.
-        real(dp) :: mesh_section_distance=0.0_dp, mesh_section_fraction=0.5_dp
+        type(mesh_section_settings) :: section
         logical :: physical_knots=.false.
         type(single_patch_info) :: live_probe
         type(single_patch_plot) :: live_plot
@@ -425,7 +424,7 @@ contains
         s%mesh_only=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
-        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp; s%mesh_section_exact=.false.
+        s%section=mesh_section_settings()
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
         s%viewport_quality=quality_balanced

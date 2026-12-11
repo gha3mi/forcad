@@ -81,6 +81,7 @@ contains
     end procedure reset_document
 
     module procedure prepare_document_view
+        use studio_mesh_section,only: mesh_section_settings
         use forcad,only: coordinate_frame,plane_xy
         type(QTabWidget)::tabs
 
@@ -97,7 +98,7 @@ contains
         s%mesh_pick=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
-        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp; s%mesh_section_exact=.false.
+        s%section=mesh_section_settings()
         s%physical_knots=.false.
         s%selected_control=0
         s%control_dragging=.false.

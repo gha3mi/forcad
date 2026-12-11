@@ -228,7 +228,7 @@ contains
         type(selection_target_t), allocatable, intent(out) :: targets(:)
         type(projected_mesh_part), allocatable :: parts(:)
         logical, allocatable :: included(:),visible(:)
-        integer :: i,id,rank
+        integer :: i,id,rank,f
         logical :: hit
 
         if(region%crossing)then
@@ -241,6 +241,26 @@ contains
         do i=1,size(parts)
             associate(part=>parts(i))
                 id=part%mesh
+                if(allocated(part%section_faces))then
+                    if(.not.any(part%section_faces%front))cycle
+                    visible(id)=.true.
+                    if(included(id).eqv.region%crossing)cycle
+                    do f=1,size(part%section_faces)
+                        associate(face=>part%section_faces(f))
+                            if(.not.face%front)cycle
+                            if(region%crossing)then
+                                hit=footprint_hit(region,face%points(:2,:face%count))
+                            else
+                                hit=box_contains_face(region,face%points(:2,:face%count))
+                            end if
+                        end associate
+                        if(hit.eqv.region%crossing)then
+                            included(id)=hit
+                            exit
+                        end if
+                    end do
+                    cycle
+                end if
                 visible(id)=.true.
                 if(included(id).eqv.region%crossing)cycle
                 rank=s%document%meshes(id)%kind
@@ -335,6 +355,27 @@ contains
         footprint(:,4)=a-normal
         hit=footprint_hit(region,footprint)
     end function segment_hit
+
+    logical function box_contains_face(region,polygon) result(hit)
+        type(viewport_region), intent(in) :: region
+        real(dp), intent(in) :: polygon(:,:)
+        type(QPainterPath) :: shape,excluded,overlap
+        real(dp) :: bounds(4)
+        bounds=[minval(polygon,dim=2),maxval(polygon,dim=2)]
+        hit=all(bounds(:2)>=region%bounds(:2)).and.all(bounds(3:)<=region%bounds(3:))
+        if(.not.hit.or..not.region%has_excluded)return
+        if(.not.boxes_overlap(bounds,region%excluded))return
+        shape=QPainterPath()
+        call shape%addPolygon(polygon(1,:),polygon(2,:))
+        call shape%closeSubpath()
+        excluded=QPainterPath()
+        call excluded%addRect(region%excluded(1),region%excluded(2),region%excluded(3)-region%excluded(1),region%excluded(4)-region%excluded(2))
+        overlap=shape%intersected(excluded)
+        hit=overlap%isEmpty()
+        call overlap%delete()
+        call excluded%delete()
+        call shape%delete()
+    end function
 
     logical function footprint_hit(region,polygon) result(hit)
         type(viewport_region), intent(in) :: region

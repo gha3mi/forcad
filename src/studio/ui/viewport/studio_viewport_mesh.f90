@@ -16,6 +16,7 @@ module studio_viewport_mesh
     private
 
     public :: projected_mesh_part, project_visible_meshes, mesh_replaces_patch_fill, paint_mesh_layer_guides
+    public :: mesh_section_position
     public :: mesh_covered_patches
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
@@ -46,11 +47,11 @@ contains
 
         type(coordinate_frame) :: frame
 
-        frame=s%document%frames%current()
         call mesh_section_position(s,frame,section_axis,section_coordinate)
         section_front=.false.
         if(section_axis>0)then
-            section_normal=frame%axes(:,section_axis)
+            section_normal=frame%axes(:,3)
+            if(s%section%positive)section_normal=-section_normal
             section_normal=rotate_for_view(camera,section_normal)
             section_front=section_normal(3)>0.0_dp
         end if
@@ -67,7 +68,7 @@ contains
         end do
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
         allocate(parts(used))
-        !$omp parallel do default(none) schedule(static) if(used>=256.and.section_axis==0) num_threads(viewport_thread_count()) &
+        !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count()) &
         !$omp shared(s,frame,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
         !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position)
         do i=1,used
@@ -93,13 +94,8 @@ contains
                 if(section_axis>0.and.mesh%kind==3)then
                     world=mesh_world_points(s,piece,transform)
                     projected%points=project_points(s,camera,world)
-                    if(s%document%frames%active/=0)then
-                        do point=1,size(world,2)
-                            world(:,point)=frame%point_to_local(world(:,point))
-                        end do
-                    end if
                     call build_mesh_section(world,projected%points,piece%cells,counts,lower,upper, &
-                        section_axis,section_coordinate,section_front,projected%section_faces)
+                        frame,section_coordinate,s%section%positive,section_front,projected%section_faces)
                 else
                     dimensions=size(piece%points,2)
                     y_column=min(dimensions,2)
@@ -151,7 +147,7 @@ contains
     end function mesh_part_intersects
 
     subroutine mesh_section_position(s,frame,axis,coordinate)
-        type(coordinate_frame),intent(in) :: frame
+        type(coordinate_frame),intent(out) :: frame
         type(studio_t), intent(in) :: s
         integer, intent(out) :: axis
         real(dp), intent(out) :: coordinate
@@ -161,14 +157,15 @@ contains
 
         axis=0
         coordinate=0.0_dp
-        direction=s%mesh_section_axis
-        if(direction<1.or.direction>3)return
-        if(s%mesh_section_exact)then
+        direction=s%section%mode
+        if(direction==0)return
+        frame=s%section%reference_frame(s%document%frames%current(),s%grid_plane)
+        if(s%section%exact)then
             axis=direction
-            coordinate=s%mesh_section_distance
+            coordinate=s%section%distance
             return
         end if
-        if(.not.ieee_is_finite(s%mesh_section_fraction))return
+        if(.not.ieee_is_finite(s%section%fraction))return
         lower=huge(1.0_dp)
         upper=-huge(1.0_dp)
         do mesh=1,studio_mesh_count(s)
@@ -176,13 +173,13 @@ contains
             if(s%document%meshes(mesh)%kind/=3)cycle
             do part=1,size(s%document%meshes(mesh)%parts)
                 associate(points=>s%document%meshes(mesh)%parts(part)%points)
-                    if(size(points,2)<direction)cycle
-                    if(s%document%frames%active==0)then
+                    if(size(points,2)/=3)cycle
+                    if(direction<=3.and.s%document%frames%active==0)then
                         lower=min(lower,real(minval(points(:,direction)),dp))
                         upper=max(upper,real(maxval(points(:,direction)),dp))
-                    else if(size(points,2)==3)then
+                    else
                         do node=1,size(points,1)
-                            height=dot_product(points(node,:)-frame%origin,frame%axes(:,direction))
+                            height=frame%plane_distance(points(node,:))
                             lower=min(lower,height)
                             upper=max(upper,height)
                         end do
@@ -191,7 +188,7 @@ contains
             end do
         end do
         if(upper<=lower.or..not.ieee_is_finite(lower).or..not.ieee_is_finite(upper))return
-        fraction=max(0.0_dp,min(1.0_dp,s%mesh_section_fraction))
+        fraction=max(0.0_dp,min(1.0_dp,s%section%fraction))
         coordinate=(1.0_dp-fraction)*lower+fraction*upper
         axis=direction
     end subroutine mesh_section_position
@@ -204,7 +201,7 @@ contains
         replaces=.false.
         if(kind==1)return
         if(kind==2.and..not.s%mesh_shaded)return
-        if(kind==3.and..not.s%mesh_shaded.and.s%mesh_view==mesh_exterior.and.s%mesh_section_axis==0)return
+        if(kind==3.and..not.s%mesh_shaded.and.s%mesh_view==mesh_exterior.and.s%section%mode==0)return
         do id=1,studio_mesh_count(s)
             if(s%document%meshes(id)%kind/=kind)cycle
             if(.not.mesh_drawable(s,id))cycle
@@ -231,7 +228,7 @@ contains
                 kind=mesh%kind
                 if(kind<2.or.kind>3)cycle
                 if(kind==2.and..not.s%mesh_shaded)cycle
-                if(kind==3.and..not.s%mesh_shaded.and.s%mesh_view==mesh_exterior.and.s%mesh_section_axis==0)cycle
+                if(kind==3.and..not.s%mesh_shaded.and.s%mesh_view==mesh_exterior.and.s%section%mode==0)cycle
                 if(.not.mesh_drawable(s,id))cycle
                 do part=1,size(mesh%parts)
                     variant=mesh%parts(part)%variant
@@ -264,7 +261,7 @@ contains
         logical, optional, intent(in) :: navigating
         integer :: i
 
-        if(size(parts)==0.or.s%mesh_section_axis/=0)return
+        if(size(parts)==0.or.s%section%mode/=0)return
         if(present(navigating))then
             if(navigating)return
         end if

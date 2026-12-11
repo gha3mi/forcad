@@ -1875,6 +1875,9 @@ contains
         call check_tool_arguments(catalog,'closest_point','{"frame":"Flange","kind":"volume","id":1,"point":[0,0,1]}')
         call check_tool_arguments(catalog,'build_curved_volume','{"frame":"Flange","name":"Flange","levels":[{"z":0,"radius":1},{"z":2,"radius":2}]}')
         call check_tool_arguments(catalog,'set_mesh_view','{"section_axis":"Z","section_offset":-1.25}')
+        call check_tool_arguments(catalog,'set_mesh_view','{"section_plane":{"point":[0,0,5],"normal":[0,0,1],"working_frame":true,"unit":"mm"},"keep_side":"positive"}')
+        call check_tool_arguments(catalog,'set_mesh_view','{"section_axis":"grid","section_percent":75}')
+        call check_tool_arguments(catalog,'set_mesh_view','{"section_axis":"face"}')
         call check_tool_arguments(catalog,'transform_scene','{"steps":[{"op":"rotate","axis":"X","value":90,"unit":"m"}]}','arguments.steps[0].unit')
         call check_tool_arguments(catalog,'transform_scene', &
             '{"steps":[{"op":"rotate","axis":"X","value":90},{"op":"move","axis":"Z","value":10,"unit":"cm"}]}')

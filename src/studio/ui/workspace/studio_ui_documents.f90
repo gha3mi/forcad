@@ -265,10 +265,8 @@ contains
                 view%mesh_only=s%mesh_only
                 view%mesh_pick=s%mesh_pick
                 view%mesh_shaded=s%mesh_shaded
-                view%mesh_display=[s%mesh_view,s%mesh_layer_axis,s%mesh_layer_index,s%mesh_section_axis]
-                view%section_fraction=s%mesh_section_fraction
-                view%section_exact=s%mesh_section_exact
-                view%section_distance=s%mesh_section_distance
+                view%mesh_display=[s%mesh_view,s%mesh_layer_axis,s%mesh_layer_index]
+                view%section=s%section
                 view%physical_knots=s%physical_knots
                 call s%workspace%findChild('studioRibbonTabs',ribbon)
                 view%ribbon=ribbon%currentIndex()
@@ -355,10 +353,7 @@ contains
         s%mesh_view=view%mesh_display(1)
         s%mesh_layer_axis=view%mesh_display(2)
         s%mesh_layer_index=view%mesh_display(3)
-        s%mesh_section_axis=view%mesh_display(4)
-        s%mesh_section_fraction=view%section_fraction
-        s%mesh_section_exact=view%section_exact
-        s%mesh_section_distance=view%section_distance
+        s%section=view%section
         s%physical_knots=view%physical_knots
         call enter_workspace(s,s%resume_assistant)
         if(view%selection%count()>0)then

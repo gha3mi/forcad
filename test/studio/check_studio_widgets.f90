@@ -82,6 +82,7 @@ contains
 
         call check_frame_dialog(ut,ti,studio%home_page,output_dir)
         call check_tilted_mesh_cut(ut,ti,studio%home_page,output_dir)
+        call check_multipatch_sections(ut,ti,output_dir)
         call check_boundary_dialogs(ut,ti,studio%home_page,output_dir)
         call check_pattern_dialogs(ut,ti,studio%home_page,output_dir)
         call check_face_extrusion_dialog(ut,ti,studio%home_page,output_dir)
@@ -1188,16 +1189,16 @@ contains
         if(len(error)>0)error stop error
         state%surface%QtfWidget=QtfWidget()
         call state%surface%resize(800,600)
-        state%mesh_section_axis=3
-        state%mesh_section_exact=.true.
-        state%mesh_section_distance=0.75_rk
+        state%section%mode=3
+        state%section%exact=.true.
+        state%section%distance=0.75_rk
         call look_normal_to_frame(state)
         point=f%point_to_world([0.5_rk,0.5_rk,0.75_rk])
         call live_viewport_point(state,point,x,y)
         call pick_mesh_cell(state,x,y,mesh,part,cell,face)
         ok=mesh==published%id.and.part==1.and.cell==1.and.face==0
-        state%mesh_section_exact=.false.
-        state%mesh_section_fraction=0.75_rk
+        state%section%exact=.false.
+        state%section%fraction=0.75_rk
         call pick_mesh_cell(state,x,y,mesh,part,cell,face)
         ok=ok.and.mesh==published%id.and.cell==5.and.face==0
         call ut%test(ti)%check(name='Tilted exact and percentage cuts pick the exposed hex at each depth', &
@@ -1205,7 +1206,7 @@ contains
         ti=ti+1
         call studio_scene_set_visible(state%document%scene,3,id,.true.,state%document%patches)
         call studio_scene_set_visible(state%document%scene,3,copy,.false.,state%document%patches)
-        state%mesh_section_axis=0
+        state%section%mode=0
         call set_grid_plane(state,2)
         call look_normal_to_frame(state)
         call orbit_live_viewport(state,4.0_rk,-3.0_rk)
@@ -1219,6 +1220,178 @@ contains
         ti=ti+1
         call state%surface%delete()
     end subroutine check_tilted_mesh_cut
+
+    subroutine check_multipatch_sections(ut,ti,directory)
+        use forcad,only: coordinate_frame,make_coordinate_frame,rk
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
+        use studio_state,only: initialize_state,area_box,area_lasso
+        use studio_ui,only: build_ui
+        use studio_document,only: set_document_project_directory
+        use studio_edit_history,only: document_undo_stamp
+        use studio_construction,only: construct_studio_primitive
+        use studio_forcad,only: box_shape
+        use studio_single_patch,only: commit_single_patch_split
+        use studio_multipatch,only: multipatch_draft,multipatch_join
+        use studio_multipatch_collection,only: save_multipatch
+        use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
+        use studio_viewport_camera,only: set_viewport_orientation,set_camera_reference,frame_workspace_scene,live_viewport_point,set_grid_plane
+        use studio_viewport_mesh,only: pick_mesh_cell,mesh_section_position
+        use studio_viewport_selection,only: collect_viewport_region
+        use studio_selection,only: selection_target_t,selection_patch,pick_face,selection_replace
+        use studio_mcp_view,only: set_mesh_view
+        use studio_units,only: unit_cm
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: directory
+        type(studio_t),target :: s
+        type(coordinate_frame) :: f,plane
+        type(multipatch_draft) :: group
+        type(mesh_source_t) :: source
+        type(mesh_publication_t) :: mesh
+        type(QJsonObject) :: result,camera
+        type(QJsonArray) :: values
+        type(selection_target_t),allocatable :: targets(:)
+        character(:),allocatable :: error
+        real(rk) :: x,y,point(3),box(2,2),lasso(2,4),offset,screen(2),corner(2),z
+        integer :: kind,id,other,g,side,member,picked,part,cell,face,mode,i
+        integer(int64) :: stamp
+        logical :: exact,area,ok
+        call initialize_state(s)
+        call build_ui(s,empty_document=.true.)
+        call set_document_project_directory(s%document,directory)
+        s%document%model_unit=unit_cm
+        s%document%display_unit=unit_mm
+        call make_coordinate_frame([3,4,5]*1.0_rk,[1,0,1]*1.0_rk,[-1,0,1]*1.0_rk,f,ok)
+        if(.not.s%document%frames%append('Tilted block',f))error stop 'Section frame unavailable'
+        call construct_studio_primitive(box_shape,'Block',[0,0,0]*1.0_rk,[2,1,1]*1.0_rk,kind,id,error,s%document%patches,frame=f)
+        if(len(error)>0)error stop error
+        call commit_single_patch_split(kind,1,0.5_rk,other,error,catalog=s%document%patches,patch_id=id)
+        if(len(error)>0)error stop error
+        group%kind=kind
+        group%name='Joined blocks'
+        group%members=[id,other]
+        group%joins=[multipatch_join(patch_a=id,side_a=2,patch_b=other,side_b=1)]
+        g=0
+        call save_multipatch(s%document%multipatches,g,group,error,s%document%patches)
+        if(len(error)>0)error stop error
+        source=read_document_mesh_source(s%document,kind,id,g,0)
+        call generate_document_mesh(s%document,source,[2,2,2],.true.,0,.false.,mesh,error)
+        if(len(error)>0)error stop error
+        s%mesh_only=.true.
+        call s%surface%resize(960,720)
+        call set_camera_reference(s,.true.)
+        call frame_workspace_scene(s)
+        stamp=document_undo_stamp(s%document)
+        call request('{"section_axis":"Z","section_offset":0.5}')
+        if(len(error)>0)error stop error
+        exact=.true.
+        area=.true.
+        do side=0,1
+            if(side==1)call s%widgets%canvas_mesh%section_flip%click()
+            call set_viewport_orientation(s,6+side)
+            call frame_workspace_scene(s)
+            do member=1,2
+                point=f%point_to_world([member-0.75_rk,0.25_rk,0.5_rk])
+                call live_viewport_point(s,point,x,y)
+                call pick_mesh_cell(s,x,y,picked,part,cell,face)
+                exact=exact.and.picked==mesh%id.and.part==member.and.cell==1+4*side.and.face==0
+            end do
+            call set_viewport_orientation(s,2)
+            call frame_workspace_scene(s)
+            do i=0,1
+                z=0.25_rk+0.5_rk*i
+                call live_viewport_point(s,f%point_to_world([0.75_rk,0.0_rk,z]),x,y)
+                box(:,1)=[x+3,y-3]
+                box(:,2)=[x-3,y+3]
+                call collect_viewport_region(s,box,area_box,targets)
+                area=area.and.(size(targets)==merge(1,0,i==side))
+                lasso=reshape([x-3,y-3,x+4,y-2,x+3,y+3,x-3,y+4],[2,4])
+                call collect_viewport_region(s,lasso,area_lasso,targets)
+                area=area.and.(size(targets)==merge(1,0,i==side))
+            end do
+            z=0.5_rk*side
+            call live_viewport_point(s,f%point_to_world([0.0_rk,0.0_rk,z]),screen(1),screen(2))
+            call live_viewport_point(s,f%point_to_world([2.0_rk,0.0_rk,z+0.5_rk]),corner(1),corner(2))
+            box(:,1)=min(screen,corner)-2
+            box(:,2)=max(screen,corner)+2
+            call collect_viewport_region(s,box,area_box,targets)
+            area=area.and.size(targets)==1
+            box(1,2)=0.5_rk*(screen(1)+corner(1))
+            call collect_viewport_region(s,box,area_box,targets)
+            area=area.and.size(targets)==0
+        end do
+        call check('A 5 mm cut picks the original hex on each retained side of both tilted patches',exact)
+        call check('Crossing boxes, enclosing boxes and lassos follow the retained mesh on both sides',area)
+        call request('{"section_plane":{"point":[0,0,5],"normal":[0,0,2],"working_frame":true,"unit":"mm"},"keep_side":"negative"}')
+        if(len(error)>0)error stop error
+        camera=result%objectValue('camera')
+        values=camera%arrayValue('mesh_section_point')
+        point=[(values%doubleAt(i),i=0,2)]
+        ok=norm2(point-f%point_to_world([0.0_rk,0.0_rk,0.5_rk]))<1.0e-10_rk
+        call values%delete()
+        values=camera%arrayValue('mesh_section_normal')
+        ok=ok.and.norm2([(values%doubleAt(i),i=0,2)]-f%axes(:,3))<1.0e-10_rk
+        call values%delete()
+        call camera%delete()
+        s%document%frames%active=0
+        call mesh_section_position(s,plane,mode,offset)
+        ok=ok.and.norm2(plane%origin-point)<1.0e-10_rk
+        call check('Assistant returns the fixed World plane after converting the local millimetre point',ok)
+        call request('{"mode":"lattice","section_plane":{"point":[0,0,0],"normal":[0,0,0]}}')
+        ok=len(error)>0.and.s%section%mode==5.and.s%mesh_view==0
+        call request('{"section_axis":"off","keep_side":"positive"}')
+        call check('Invalid section requests preserve the presentation and cut',ok.and.len(error)>0.and.s%section%mode==5)
+        s%document%frames%active=s%document%frames%index_of('Tilted block')
+        call request('{"section_axis":"grid","section_offset":0.5}')
+        if(len(error)>0)error stop error
+        call set_grid_plane(s,2)
+        call mesh_section_position(s,plane,mode,offset)
+        call check('Grid cut follows XZ and retains the signed 5 mm offset',norm2(plane%axes(:,3)+f%axes(:,2))<1.0e-10_rk.and.offset==0.5_rk)
+        call s%selection%change(selection_target_t(selection_patch,id,3,item=6,feature=pick_face),selection_replace)
+        call s%widgets%canvas_mesh%section_axis%setCurrentIndex(5)
+        call mesh_section_position(s,plane,mode,offset)
+        call check('A native face cut uses the selected face midpoint and outward normal',mode==5.and.offset==0.and. &
+            norm2(plane%origin-f%point_to_world([0.5_rk,0.5_rk,1.0_rk]))<1.0e-10_rk.and.norm2(plane%axes(:,3)-f%axes(:,3))<1.0e-10_rk)
+        call s%selection%change(selection_target_t(selection_patch,id,3,item=2,feature=pick_face),selection_replace)
+        call request('{"section_axis":"face","keep_side":"negative"}')
+        if(len(error)>0)error stop error
+        exact=.true.
+        do side=0,1
+            if(side==1)call request('{"keep_side":"positive"}')
+            call set_viewport_orientation(s,5-side)
+            call frame_workspace_scene(s)
+            point=f%point_to_world([1.0_rk,0.25_rk,0.25_rk])
+            call live_viewport_point(s,point,x,y)
+            call pick_mesh_cell(s,x,y,picked,part,cell,face)
+            exact=exact.and.len(error)==0.and.picked==mesh%id.and.part==1+side.and.cell==2-side.and.face==2-side
+        end do
+        call check('A cut on the common face picks only the retained member and its native face',exact)
+        s%document%meshes(mesh%id)%visible=.false.
+        call request('{"section_axis":"off"}')
+        call check('Clear a hidden mesh cut without adding an Undo step',len(error)==0.and.s%section%mode==0.and.document_undo_stamp(s%document)==stamp)
+        call result%delete()
+        call s%window%delete()
+    contains
+        subroutine request(json)
+            character(*),intent(in) :: json
+            type(QJsonDocument) :: doc
+            type(QJsonObject) :: args
+            doc=QJsonDocument_fromJson(json)
+            args=doc%object()
+            call result%delete()
+            result=QJsonObject()
+            call set_mesh_view(s,args,result,error)
+            call args%delete()
+            call doc%delete()
+        end subroutine
+        subroutine check(label,pass)
+            character(*),intent(in) :: label
+            logical,intent(in) :: pass
+            call ut%test(ti)%check(name=label,group='studio_widgets',res=pass,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine check_multipatch_sections
 
     subroutine apply_frame_copy(data)
         use qt,only: QDoubleSpinBox,QPushButton

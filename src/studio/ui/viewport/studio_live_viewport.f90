@@ -123,7 +123,7 @@ contains
         dimension=s%live_scene%dimension
         counts=s%live_scene%sample_counts
         allocate(show_guides(size(objects)),source=.true.)
-        if(s%mesh_section_axis>0)then
+        if(s%section%mode>0)then
             do object=1,size(objects)
                 if(objects(object)%kind/=3)cycle
                 show_guides(object)=.not.mesh_coverage(objects(object)%variant,3)

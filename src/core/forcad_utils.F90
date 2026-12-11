@@ -389,6 +389,7 @@ module forcad_utils
         real(rk), allocatable :: points(:,:),weights(:)
     end type
 
+    public :: frame_from_normal,plane_edge_fraction,hex_plane_section
     public :: transfinite_controls
 
     integer, parameter, public :: plane_xy=1,plane_xz=2,plane_yz=3
@@ -399,7 +400,7 @@ module forcad_utils
         real(rk) :: axes(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
     contains
         procedure :: valid => frame_valid
-        procedure :: linear_to_world, on_plane
+        procedure :: linear_to_world, on_plane, plane_distance
         procedure :: resolve_edit, grid_point, accepts_displacement, measure_displacement
         procedure :: point_to_world, point_to_local, vector_to_world, vector_to_local
     end type coordinate_frame
@@ -443,6 +444,89 @@ contains
             frame%axes(:,i)=sign(1,axis)*self%axes(:,abs(axis))
         end do
     end function on_plane
+
+    pure subroutine frame_from_normal(origin,normal,frame,ok)
+        real(rk),intent(in) :: origin(3),normal(3)
+        type(coordinate_frame),intent(out) :: frame
+        logical,intent(out) :: ok
+        real(rk) :: tangent(3)
+
+        tangent=0.0_rk
+        tangent(minloc(abs(normal),dim=1))=1.0_rk
+        call make_coordinate_frame(origin,tangent,normal,frame,ok)
+    end subroutine
+
+    pure function plane_distance(self,point) result(distance)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: point(3)
+        real(rk) :: distance
+        distance=dot_product(point-self%origin,self%axes(:,3))
+    end function
+
+    pure function plane_edge_fraction(a,b) result(t)
+        real(rk),intent(in) :: a,b
+        real(rk) :: t,scale
+        scale=max(abs(a),abs(b))
+        t=0.0_rk
+        if(scale>0.0_rk)t=(abs(a)/scale)/(abs(a)/scale+abs(b)/scale)
+    end function
+
+    !> Intersect a linear tensor-order hex with a plane. Heights are signed node
+    !> distances with coincident nodes set to zero. Edges and fractions identify
+    !> each polygon vertex in cyclic order for interpolation of any nodal field.
+    pure subroutine hex_plane_section(frame,points,heights,ends,fraction,count)
+        type(coordinate_frame),intent(in) :: frame
+        real(rk),intent(in) :: points(3,8),heights(8)
+        integer,intent(out) :: ends(2,12),count
+        real(rk),intent(out) :: fraction(12)
+        integer,parameter :: edges(2,12)=reshape([1,2,3,4,5,6,7,8,1,3,2,4,5,7,6,8,1,5,2,6,3,7,4,8],[2,12])
+        real(rk) :: xy(2,12),angle(12),p(3),center(2),t,bearing
+        integer :: i,j,a,b,pair(2)
+        ends=0
+        fraction=0.0_rk
+        count=0
+        do i=1,8
+            if(heights(i)/=0.0_rk)cycle
+            count=count+1
+            ends(:,count)=i
+        end do
+        do i=1,12
+            a=edges(1,i)
+            b=edges(2,i)
+            if(.not.((heights(a)<0.and.heights(b)>0).or.(heights(a)>0.and.heights(b)<0)))cycle
+            count=count+1
+            ends(:,count)=[a,b]
+            fraction(count)=plane_edge_fraction(heights(a),heights(b))
+        end do
+        if(count<3.or.all(heights==0.0_rk))then
+            count=0
+            return
+        end if
+        do i=1,count
+            a=ends(1,i)
+            b=ends(2,i)
+            p=(points(:,a)-points(:,1))+fraction(i)*(points(:,b)-points(:,a))
+            xy(:,i)=matmul(p,frame%axes(:,:2))
+        end do
+        center=sum(xy(:,:count),dim=2)/real(count,rk)
+        angle(:count)=atan2(xy(2,:count)-center(2),xy(1,:count)-center(1))
+        do i=2,count
+            bearing=angle(i)
+            pair=ends(:,i)
+            t=fraction(i)
+            j=i-1
+            do while(j>=1)
+                if(angle(j)<=bearing)exit
+                angle(j+1)=angle(j)
+                ends(:,j+1)=ends(:,j)
+                fraction(j+1)=fraction(j)
+                j=j-1
+            end do
+            angle(j+1)=bearing
+            ends(:,j+1)=pair
+            fraction(j+1)=t
+        end do
+    end subroutine
 
     pure subroutine make_coordinate_frame(origin,x_direction,z_direction,frame,ok)
         real(rk),intent(in) :: origin(3),x_direction(3),z_direction(3)

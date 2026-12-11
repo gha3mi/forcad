@@ -2,6 +2,7 @@ module studio_document_tabs
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QAction,QShortcut,QTabBar,qt_string
+    use studio_mesh_section,only: mesh_section_settings
     use forcad, only: coordinate_frame,plane_xy
     use studio_status_bar, only: studio_status_log
     use studio_document, only: studio_document_t
@@ -13,13 +14,12 @@ module studio_document_tabs
     type :: studio_document_view_t
         type(selection_set_t) :: selection,isolation
         type(qt_string),allocatable :: isolated_meshes(:)
-        logical :: section_exact=.false.
-        real(dp) :: section_distance=0.0_dp
+        type(mesh_section_settings) :: section
         type(coordinate_frame) :: camera_frame
         integer :: grid_plane=plane_xy
         logical :: working_views=.false.
-        real(dp) :: camera(5)=0.0_dp,domain(5)=0.0_dp,probe(3)=0.0_dp,section_fraction=0.5_dp
-        integer :: ribbon=0,rank=2,axis=1,mesh_display(4)=0,feature(4)=0
+        real(dp) :: camera(5)=0.0_dp,domain(5)=0.0_dp,probe(3)=0.0_dp
+        integer :: ribbon=0,rank=2,axis=1,mesh_display(3)=0,feature(4)=0
         logical :: mesh_only=.false.,mesh_pick=.false.,mesh_shaded=.true.,physical_knots=.false.,derivative=.false.
     end type studio_document_view_t
 

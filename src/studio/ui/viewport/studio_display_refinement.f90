@@ -155,7 +155,7 @@ contains
         incoming%projection=[camera%center,camera%screen,camera%scale, &
             reshape(camera%basis,[9])]
         incoming%clip=[0.0_dp,0.0_dp,real(s%surface%width(),dp),real(s%surface%height(),dp)]
-        incoming%mesh_options=[s%mesh_view,s%mesh_section_axis,merge(1,0,s%mesh_shaded)]
+        incoming%mesh_options=[s%mesh_view,s%section%mode,merge(1,0,s%mesh_shaded)]
         incoming%quality=s%viewport_quality
         incoming%visible_count=studio_scene_count(s%document%scene)
 

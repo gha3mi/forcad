@@ -33,7 +33,7 @@ The **World / Working** selector in **View → Camera** sets the reference for t
 
 The Assistant uses the same controls. For example, set the grid with `set_workspace` and `{"grid_plane":"XZ"}`, then use `set_camera` with `{"preset":"normal_to_grid"}`. For a standard view relative to the active frame, use `{"reference":"working","preset":"front"}`. Numeric yaw and pitch use World axes.
 
-**Inspect a section.** On a visible volume mesh, choose **Cut X**, **Cut Y** or **Cut Z** to cut perpendicular to that frame axis. Drag the slider for a percentage of the visible mesh extent, or enter a signed **Offset** in display units and press Enter. The offset is measured from the frame origin. U/V/W cell layers still follow the patch directions.
+**Inspect a section.** Mesh sections can follow a working-frame axis or the active grid plane. A plane captured from a face stays fixed in World coordinates. See [Inspect a layer of volume mesh cells](inspect-mesh-interior.html) for offsets, flipping and cell picking.
 
 **One operation.** For a rectangle or another planar primitive, choose **Use selection** in its placement field to orient that operation directly from the selected geometry.
 
@@ -44,7 +44,7 @@ The Assistant uses the same controls. For example, set the grid with `set_worksp
  "frame":{"origin":[10,0,5],"x_direction":[1,0,1],"z_direction":[-1,0,1]}}
 ```
 
-The Assistant can also pass a frame to `build_curved_volume`, `transform_scene` and `closest_point`. Those tools default to World. Closest-point positions use the requested frame and U/V/W remain native patch parameters. A mesh cut uses the active working frame and accepts `section_offset` in model units. Frame origins use model units. Axis directions and NURBS weights are dimensionless.
+The Assistant can also pass a frame to `build_curved_volume`, `transform_scene` and `closest_point`. Those tools default to World. Closest-point positions use the requested frame and U/V/W remain native patch parameters. The Assistant accepts working-frame, grid and fixed mesh cuts through `set_mesh_view`. Its `section_offset` uses model units. Frame origins use model units. Axis directions and NURBS weights are dimensionless.
 
 **Fortran API.** Pass the optional frame directly to a primitive constructor. This example creates the same tilted rectangle.
 

@@ -15937,9 +15937,12 @@ contains
 
 
     subroutine check_coordinate_frames(ut,ti)
+        use forcad, only: frame_from_normal,hex_plane_section,plane_edge_fraction
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(coordinate_frame) :: f,world,g
+        real(rk) :: corners(3,8),heights(8),fraction(12),vertex(3)
+        integer :: ends(2,12),n,i,j
         real(rk),parameter :: orig(3)=[2,5,7],x(3)=[1,0,1],z(3)=[-1,0,1],p(3)=[2,-3,4]
         real(rk) :: matrix(3,3),offset(3)
         logical :: ok
@@ -15972,6 +15975,23 @@ contains
         g=world
         g%axes(:,2)=-g%axes(:,2)
         call ut%test(ti)%check(name="Left-handed placement rejected",group="forcad_utils",res=g%valid(),expected=.false.)
+        ti=ti+1
+        call frame_from_normal(orig,[1,1,1]*1.0_rk,g,ok)
+        do i=1,8
+            corners(:,i)=orig+real([(merge(1,-1,btest(i-1,j)),j=0,2)],rk)
+            heights(i)=g%plane_distance(corners(:,i))
+        end do
+        call hex_plane_section(g,corners,heights,ends,fraction,n)
+        ok=ok.and.n==6
+        do i=1,n
+            vertex=corners(:,ends(1,i))+fraction(i)*(corners(:,ends(2,i))-corners(:,ends(1,i)))
+            ok=ok.and.abs(g%plane_distance(vertex))<64*epsilon(1.0_rk)
+        end do
+        call ut%test(ti)%check(name="An oblique plane cuts six cube edges at the same World plane",group="forcad_utils",res=ok,expected=.true.)
+        ti=ti+1
+        call frame_from_normal(orig,0*orig,g,ok)
+        call ut%test(ti)%check(name="Reject zero normals and interpolate large opposite edge heights",group="forcad_utils", &
+            res=.not.ok.and.abs(plane_edge_fraction(-huge(1.0_rk),huge(1.0_rk))-0.5_rk)<epsilon(1.0_rk),expected=.true.)
         ti=ti+1
     end subroutine check_coordinate_frames
 
