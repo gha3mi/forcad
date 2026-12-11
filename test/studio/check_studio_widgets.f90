@@ -484,7 +484,7 @@ contains
             call copy_single_patch_geometry(kind,active_patch_id(kind,catalog=project%patches),rectangle,project%patches)
             corner=evaluate_patch(rectangle,[0.0_rk,0.0_rk,0.0_rk],[0,0,0])
             opposite=evaluate_patch(rectangle,[1.0_rk,1.0_rk,0.0_rk],[0,0,0])
-            ready=maxval(abs(corner-[1.0_rk,1.0_rk,1.5_rk]))<1.e-12_rk.and.abs(opposite(1)-1.0_rk)<1.e-12_rk
+            ready=maxval(abs(corner-[1.0_rk,1.0_rk,1.5_rk]))<1.0e-12_rk.and.abs(opposite(1)-1.0_rk)<1.0e-12_rk
         end if
         call ut%test(ti)%check(name='Create rectangle on picked volume face in native dialog',group='studio_widgets', &
             res=ready,expected=.true.)

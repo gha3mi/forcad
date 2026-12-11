@@ -198,12 +198,6 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine set_active_patch
 
-        module integer function active_patch_id(kind,catalog) result(patch_id)
-            implicit none(type, external)
-            integer, intent(in) :: kind
-            type(studio_patch_catalog), intent(in), optional :: catalog
-        end function active_patch_id
-
         module pure integer function single_patch_count(kind,catalog) result(number)
             implicit none(type, external)
             integer, intent(in) :: kind
@@ -686,6 +680,19 @@ module studio_single_patch
     end interface
 
 contains
+
+    integer function active_patch_id(kind,catalog) result(patch_id)
+        integer, intent(in) :: kind
+        type(studio_patch_catalog), intent(in), optional :: catalog
+
+        patch_id=0
+        if (kind<1.or.kind>size(default_catalog%selection)) return
+        if(present(catalog))then
+            patch_id=catalog%selection(kind)
+        else
+            patch_id=default_catalog%selection(kind)
+        end if
+    end function active_patch_id
 
     integer(int64) function next_patch_revision() result(revision)
         implicit none(type, external)

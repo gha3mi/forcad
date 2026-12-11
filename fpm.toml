@@ -143,4 +143,4 @@ favicon             = "logo/logo.png"
 
 
 [extra.fortitude.check]
-ignore = ["C003", "C051", "C061", "C143", "C191", "E001", "S001", "S061", "S081", "S241"]
+ignore = ["C003", "C051", "C061", "C143", "C191", "S001", "S061", "S081", "S241"]

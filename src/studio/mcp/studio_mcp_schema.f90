@@ -207,7 +207,7 @@ module studio_mcp_schema
         '"description":"Supply six earlier boundary surfaces in U min/max, V min/max, W min/max order."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["fillet","chamfer"]}}},"then":{"required":["source","corner","size"],"propertyNames":{"enum":["op","name","source","corner","size"]},'// &
         '"description":"Use an earlier open planar polyline as source, a one-based interior corner index, and a positive radius or setback."}}]'
-    character(*), parameter :: construction_steps = &
+    character(*), parameter :: construction_steps_prefix = &
         '"steps":{"type":"array","description":"Each step needs op and a distinct name. References (source, spine, sections) are one-based indices of earlier steps. Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
         primitive_dimensions//' '// &
         'Fill takes ordered sections; fillet/chamfer takes source, corner and size. Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
@@ -226,7 +226,8 @@ module studio_mcp_schema
         '"spine":{"type":"integer","minimum":1,"description":"Use the one-based number of the earlier path curve. For the second step write the JSON number 2."},"angle":{"type":"number","minimum":-360,'// &
         '"maximum":360},"degree":{"type":"integer","minimum":0},"sections":{"type":"array","description":"Use an array of earlier step numbers, for example [1,2].",'// &
         '"items":{"type":"integer","minimum":1},"minItems":2}},"required":["op","name"],'// &
-        '"allOf":'//construction_rules//',"additionalProperties":false},"minItems":1}'
+        '"allOf":'
+    character(*), parameter :: construction_steps_suffix = ',"additionalProperties":false},"minItems":1}'
 
     character(*), parameter :: interface_schema = &
         '{"type":"object","properties":{"patch_a":{"type":"integer","minimum":1},"patch_b":{"type":"integer","minimum":1},'// &
@@ -766,7 +767,7 @@ contains
         subroutine add_construction_tool(prefix,suffix)
             character(*), intent(in) :: prefix,suffix
 
-            call add_tool(prefix//construction_steps//suffix)
+            call add_tool(prefix//construction_steps_prefix//construction_rules//construction_steps_suffix//suffix)
         end subroutine add_construction_tool
 
         subroutine add_tool(schema_json)

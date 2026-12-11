@@ -124,17 +124,6 @@ contains
         end if
     end procedure set_active_patch
 
-    module procedure active_patch_id
-
-        patch_id=0
-        if (kind<1.or.kind>size(default_catalog%selection)) return
-        if(present(catalog))then
-            patch_id=catalog%selection(kind)
-        else
-            patch_id=default_catalog%selection(kind)
-        end if
-    end procedure active_patch_id
-
     module procedure single_patch_count
 
         if(present(catalog))then
@@ -236,14 +225,14 @@ contains
         if(len(proposed)==0)return
         error='The patch is no longer available.'
         if(present(catalog))then
-            call rename(catalog)
+            call rename_in_catalog(catalog)
         else
-            call rename(default_catalog)
+            call rename_in_catalog(default_catalog)
         end if
 
     contains
 
-        subroutine rename(owner)
+        subroutine rename_in_catalog(owner)
             type(studio_patch_catalog), intent(inout) :: owner
 
             if(.not.read_catalog_patch(kind,variant,previous,owner))return
@@ -264,7 +253,7 @@ contains
             if(len(error)>0)return
             owner%catalogs(kind)%entries(variant)%name=proposed
             error=''
-        end subroutine rename
+        end subroutine rename_in_catalog
     end procedure rename_single_patch
 
     module procedure remove_single_patch

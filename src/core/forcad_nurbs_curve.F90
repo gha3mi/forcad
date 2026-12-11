@@ -2581,12 +2581,15 @@ contains
         trace=curve_trace(side)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(Xt)
-#else
-        do concurrent (integer :: point = 1:size(Xt))
-#endif
             call evaluate_basis_order(this,Xt(point),order,Dgc(:,point),trace, &
                 first_active=first_active(point))
         end do
+#else
+        do concurrent (integer :: point = 1:size(Xt))
+            call evaluate_basis_order(this,Xt(point),order,Dgc(:,point),trace, &
+                first_active=first_active(point))
+        end do
+#endif
     end subroutine
     !===============================================================================
 
@@ -2690,11 +2693,13 @@ contains
         trace=curve_trace(side)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(parameters)
-#else
-        do concurrent (integer :: point = 1:size(parameters))
-#endif
             call evaluate_basis_order(this,parameters(point),order,Dgc(point,:),trace)
         end do
+#else
+        do concurrent (integer :: point = 1:size(parameters))
+            call evaluate_basis_order(this,parameters(point),order,Dgc(point,:),trace)
+        end do
+#endif
     end subroutine
     !===============================================================================
 
@@ -3648,12 +3653,12 @@ contains
         real(rk), allocatable :: Xksi(:), Wksi(:)
         real(rk) :: basis(0:this%degree), gradient(0:this%degree,1), unused_hessian(0,1,1)
         real(rk), target :: tangent(curve_ncoord(this))
-        real(rk) :: parameter, width, speed, contribution, partial, cell_sum
-        integer :: point, first, nq, invalid_points
+        real(rk) :: partial
+        integer :: nq, invalid_points
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         integer :: span
 #endif
-        logical :: ready, strict_, valid
+        logical :: ready, strict_
 
         length = 0.0_rk
         if (present(err)) then
@@ -3687,13 +3692,43 @@ contains
         invalid_points = 0
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do span = this%degree+1, this%nc
+            call integrate_span(span,basis,gradient,unused_hessian,tangent,length,partial,invalid_points)
+        end do
 #else
         do concurrent (integer :: span = this%degree+1:this%nc) &
-            local(basis,gradient,unused_hessian,tangent,parameter,width,speed,contribution,valid,cell_sum,point,first) &
+            local(basis,gradient,unused_hessian,tangent) &
             reduce(+:length) reduce(max:invalid_points) reduce(max:partial)
+            call integrate_span(span,basis,gradient,unused_hessian,tangent,length,partial,invalid_points)
+        end do
 #endif
+        if (.not. ieee_is_finite(length)) then
+            length = partial
+            invalid_points = max(invalid_points,108)
+        end if
+        if (invalid_points==0) return
+        call diagnostic%set(code=invalid_points,severity=1,category="forcad_nurbs_curve", &
+            message="Some curve quadrature points have unrepresentable, singular or inverted mappings.",location="cmp_length", &
+            suggestion="Use regular geometry and a scale that represents its derivatives and measure.")
+        if (present(err)) then
+            err=diagnostic
+        else
+            this%err=diagnostic
+        end if
+
+    contains
+
+        pure subroutine integrate_span(span,basis,gradient,unused_hessian,tangent,length,partial,invalid_points)
+            integer, intent(in) :: span
+            real(rk), contiguous, intent(out) :: basis(0:), gradient(0:,:), unused_hessian(0:,:,:)
+            real(rk), contiguous, target, intent(out) :: tangent(:)
+            real(rk), intent(inout) :: length, partial
+            integer, intent(inout) :: invalid_points
+            integer :: point, first
+            real(rk) :: parameter, width, speed, contribution, cell_sum
+            logical :: valid
+
             width = this%knot(span+1)-this%knot(span)
-            if (width<=0.0_rk) cycle
+            if (width<=0.0_rk) return
             cell_sum = 0.0_rk
             do point = 1, nq
                 parameter = this%knot(span)+Xksi(point)*width
@@ -3721,20 +3756,7 @@ contains
             end do
             length = length+cell_sum
             partial = max(partial,cell_sum)
-        end do
-        if (.not. ieee_is_finite(length)) then
-            length = partial
-            invalid_points = max(invalid_points,108)
-        end if
-        if (invalid_points==0) return
-        call diagnostic%set(code=invalid_points,severity=1,category="forcad_nurbs_curve", &
-            message="Some curve quadrature points have unrepresentable, singular or inverted mappings.",location="cmp_length", &
-            suggestion="Use regular geometry and a scale that represents its derivatives and measure.")
-        if (present(err)) then
-            err=diagnostic
-        else
-            this%err=diagnostic
-        end if
+        end subroutine integrate_span
     end subroutine cmp_length
     !===============================================================================
 
@@ -3785,7 +3807,7 @@ contains
         real(rk), intent(in), contiguous, optional :: Wc(:)
         real(rk) :: basis(0:degree), gradient(0:degree,1), hessian(0:degree,1,1)
         logical :: wrap
-        integer :: trace, first, local, global, order, npoint
+        integer :: trace, order, npoint
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         integer :: point
 #endif
@@ -3803,9 +3825,22 @@ contains
         if (present(d2Tgc)) allocate(d2Tgc(npoint,nc), source=0.0_rk)
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do point = 1, npoint
+            call store_basis_row(point,Tgc,dTgc,d2Tgc,basis,gradient,hessian)
+        end do
 #else
-        do concurrent (integer :: point = 1:npoint) local(basis,gradient,hessian,first,local,global)
+        do concurrent (integer :: point = 1:npoint) local(basis,gradient,hessian)
+            call store_basis_row(point,Tgc,dTgc,d2Tgc,basis,gradient,hessian)
+        end do
 #endif
+
+    contains
+
+        pure subroutine store_basis_row(point,Tgc,dTgc,d2Tgc,basis,gradient,hessian)
+            integer, intent(in) :: point
+            real(rk), allocatable, optional, intent(inout) :: Tgc(:,:), dTgc(:,:), d2Tgc(:,:)
+            real(rk), contiguous, intent(out) :: basis(0:), gradient(0:,:), hessian(0:,:,:)
+            integer :: first, local, global
+
             call compute_basis_jet(Xt(point),knot,degree,nc,order,first,basis,gradient,hessian,wrap,Wc,trace)
             do local = max(0,1-first), min(degree,nc-first)
                 global = first+local
@@ -3813,7 +3848,7 @@ contains
                 if (present(dTgc)) dTgc(point,global) = gradient(local,1)
                 if (present(d2Tgc)) d2Tgc(point,global) = hessian(local,1,1)
             end do
-        end do
+        end subroutine store_basis_row
     end subroutine compute_basis_data_vector
 
 
@@ -3881,11 +3916,13 @@ contains
         allocate(Xg(ng,size(Xc,2)),source=0.0_rk)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,ng
-#else
-        do concurrent (integer :: point=1:ng)
-#endif
             Xg(point,:)=compute_Xg_scalar(Xt(point),knot,degree,nc,Xc,Wc,wrap,trace)
         end do
+#else
+        do concurrent (integer :: point=1:ng)
+            Xg(point,:)=compute_Xg_scalar(Xt(point),knot,degree,nc,Xc,Wc,wrap,trace)
+        end do
+#endif
     end function compute_Xg_vector
 
 

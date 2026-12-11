@@ -95,7 +95,7 @@ contains
             select type(box=>state%construction%patches(1)%geometry)
             type is(nurbs_volume)
                 endpoint=box%cmp_Xg([0.0_rk,0.0_rk,1.0_rk])
-                correct=all(abs(endpoint-[3.0_rk,7.0_rk,1.0_rk])<1.e-12_rk)
+                correct=all(abs(endpoint-[3.0_rk,7.0_rk,1.0_rk])<1.0e-12_rk)
             end select
         end if
         call ut%test(ti)%check(name='Assistant places box on tilted axis',group='studio_model_plan',res=correct,expected=.true.)

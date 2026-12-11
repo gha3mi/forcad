@@ -321,12 +321,17 @@ contains
             end do
             if(primitive>=circle_shape)then
                 select case(editor%placement%currentIndex())
+                case(0)
+                    continue
                 case(1)
                     normal=[1.0_rk,0.0_rk,0.0_rk]
                 case(2)
                     normal=[0.0_rk,1.0_rk,0.0_rk]
                 case(3)
                     normal=editor%selected_normal
+                case default
+                    call show_error(editor,'Choose a placement plane or axis.')
+                    return
                 end select
             end if
             call construct_studio_primitive(primitive,editor%name%text(),origin,values, &

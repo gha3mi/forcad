@@ -253,13 +253,13 @@ contains
         if(maxval(abs(normal-[1.0_rk,0.0_rk,0.0_rk]))>1.0e-12_rk)error stop 'Outward planar face normal'
         call selected_placement([face],point,direction,error,state%document%patches)
         call check_error()
-        if(maxval(abs(direction-normal))>1.e-12_rk)error stop 'Selected plane direction'
+        if(maxval(abs(direction-normal))>1.0e-12_rk)error stop 'Selected plane direction'
         call resolve_construction_profile(face,boundary,error,state%document%patches)
         call check_error()
         select type(surface=>boundary%geometry)
         type is(nurbs_surface)
             xyz=surface%cmp_Xg([0.5_rk,0.5_rk])
-            if(maxval(abs(point-xyz))>1.e-12_rk)error stop 'Selected plane center'
+            if(maxval(abs(point-xyz))>1.0e-12_rk)error stop 'Selected plane center'
         class default
             error stop 'Selected plane resolution'
         end select
@@ -858,7 +858,7 @@ contains
         use studio_deformation_edit, only: deformation_edit
         use studio_mcp_transforms, only: handle_deformation_request
         type(deformation_edit),intent(in) :: edit
-        type(studio_t) :: studio
+        type(studio_t), target :: studio
         type(QJsonObject) :: args,result,item
         type(QJsonArray) :: page,xyz
         integer :: axis

@@ -2496,17 +2496,19 @@ contains
         do point3 = 1, size(Xt3)
             do point2 = 1, size(Xt2)
                 do point1 = 1, size(Xt1)
+                    call evaluate_basis_order(this,[Xt1(point1),Xt2(point2),Xt3(point3)],order, &
+                        Dgc(:,point1+size(Xt1)*((point2-1)+size(Xt2)*(point3-1))),side, &
+                        first_active=first_active(:,point1+size(Xt1)*((point2-1)+size(Xt2)*(point3-1))))
+                end do
+            end do
+        end do
 #else
         do concurrent (integer :: point3 = 1:size(Xt3), point2 = 1:size(Xt2), point1 = 1:size(Xt1))
-#endif
             call evaluate_basis_order(this,[Xt1(point1),Xt2(point2),Xt3(point3)],order, &
                 Dgc(:,point1+size(Xt1)*((point2-1)+size(Xt2)*(point3-1))),side, &
                 first_active=first_active(:,point1+size(Xt1)*((point2-1)+size(Xt2)*(point3-1))))
-#if defined(__NVCOMPILER_STDPAR_GPU)
-                end do
-            end do
-#endif
         end do
+#endif
     end subroutine
     !===============================================================================
 
@@ -2630,11 +2632,13 @@ contains
         allocate(Dgc(product(ng),product(this%nc)), source=0.0_rk)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point = 1, size(Xt,1)
-#else
-        do concurrent (integer :: point = 1:size(Xt,1))
-#endif
             call evaluate_basis_order(this,Xt(point,:),order,Dgc(point,:),side)
         end do
+#else
+        do concurrent (integer :: point = 1:size(Xt,1))
+            call evaluate_basis_order(this,Xt(point,:),order,Dgc(point,:),side)
+        end do
+#endif
     end subroutine
     !===============================================================================
 
@@ -4359,7 +4363,7 @@ contains
         real(rk) :: gradient(0:merge(product(degree+1),0,order>0)-1,3)
         real(rk) :: hessian(0:merge(product(degree+1),0,order>1)-1,3,3)
         logical :: wrap(3)
-        integer :: npoint, ncp, first(3), local, global, l1, l2, l3, plane, a, b
+        integer :: npoint, ncp
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         integer :: point
 #endif
@@ -4375,9 +4379,23 @@ contains
             wrap_parameters(1:min(3,size(wrap_parameters)))
 #if defined(__NVCOMPILER_STDPAR_GPU) || defined(__GFORTRAN__)
         do point=1,npoint
+            call store_basis_row(point,Tgc,dTgc,d2Tgc,basis,gradient,hessian,ders1,ders2,ders3)
+        end do
 #else
-        do concurrent (integer :: point=1:npoint) local(basis,gradient,hessian,ders1,ders2,ders3,first,local,global,l1,l2,l3,plane,a,b)
+        do concurrent (integer :: point=1:npoint) local(basis,gradient,hessian,ders1,ders2,ders3)
+            call store_basis_row(point,Tgc,dTgc,d2Tgc,basis,gradient,hessian,ders1,ders2,ders3)
+        end do
 #endif
+
+    contains
+
+        pure subroutine store_basis_row(point,Tgc,dTgc,d2Tgc,basis,gradient,hessian,ders1,ders2,ders3)
+            integer, intent(in) :: point
+            real(rk), allocatable, optional, intent(inout) :: Tgc(:,:), dTgc(:,:,:), d2Tgc(:,:,:)
+            real(rk), contiguous, intent(out) :: basis(0:), gradient(0:,:), hessian(0:,:,:)
+            real(rk), contiguous, intent(out) :: ders1(0:,0:), ders2(0:,0:), ders3(0:,0:)
+            integer :: first(3), local, global, l1, l2, l3, plane, a, b
+
             call tensor_basis_jet(Xt(point,:),knot1,knot2,knot3,degree,nc,order,wrap, &
                 first,basis,gradient,hessian,ders1,ders2,ders3,Wc,side=side)
             do local=0,product(degree+1)-1
@@ -4398,7 +4416,7 @@ contains
                     end do
                 end if
             end do
-        end do
+        end subroutine store_basis_row
     end subroutine compute_basis_data_3d_vector
     !===============================================================================
 
@@ -4490,11 +4508,13 @@ contains
         allocate(Xg(npoint,size(Xc,2)),source=0.0_rk)
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,npoint
-#else
-        do concurrent (integer :: point=1:npoint)
-#endif
             Xg(point,:)=compute_Xg_3d_1point(Xt(point,:),knot1,knot2,knot3,degree,nc,Xc,wrap_parameters,Wc,side)
         end do
+#else
+        do concurrent (integer :: point=1:npoint)
+            Xg(point,:)=compute_Xg_3d_1point(Xt(point,:),knot1,knot2,knot3,degree,nc,Xc,wrap_parameters,Wc,side)
+        end do
+#endif
     end function compute_Xg_3d
     !===============================================================================
 
