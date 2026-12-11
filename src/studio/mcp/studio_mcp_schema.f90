@@ -93,7 +93,7 @@ module studio_mcp_schema
         '"required":["id"],'//exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_inspect_view = &
-        '{"name":"inspect_view","description":"Read the exact camera, drawable viewport bounds, ribbon tab, panel '// &
+        '{"name":"inspect_view","description":"Read the exact camera, transform pivot, drawable viewport bounds, ribbon tab, panel '// &
         'visibility, Scene search and display options. Pixel positions are relative to the canvas.",'// &
         '"inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -552,7 +552,7 @@ module studio_mcp_schema
         '"not":{"required":["frame","working_frame"]},"allOf":'//pattern_rules//',"additionalProperties":false}}'
 
     character(*), parameter :: selection_transform_rules = &
-        '[{"if":{"properties":{"op":{"enum":["align"]}}},"then":{"required":["source","destination"],"propertyNames":{"enum":["op","source","destination"]}}},'// &
+        '[{"if":{"properties":{"op":{"enum":["align"]}}},"then":{"required":["destination"],"propertyNames":{"enum":["op","source","destination"]}}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":["offset"],"propertyNames":{"enum":["op","offset","unit","frame","working_frame"]},'// &
         '"description":"Supply offset as [dx,dy,dz] in model units or the explicit unit."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":["angles"],"propertyNames":{"enum":["op","angles","pivot","unit","frame","working_frame"]},'// &
@@ -567,7 +567,8 @@ module studio_mcp_schema
         'offset XYZ. For rotate supply angles in degrees applied about frame X, Y and Z in that order. For scale '// &
         'supply nonzero XYZ factors. For affine supply a 3×3 matrix by row and optionally an offset. Rotate, scale '// &
         'and affine accept selection_center, frame_origin (default) or a pivot point. Offset and pivot use project units unless an '// &
-        'explicit unit is supplied.","inputSchema":{"type":"object","properties":{"op":{"type":"string",'// &
+        'explicit unit is supplied. For align, map source (defaults to the active working frame) onto destination. '// &
+        'Named frames and inline frame definitions are accepted. Inline origins use model units. Alignment maps the two origins directly.","inputSchema":{"type":"object","properties":{"op":{"type":"string",'// &
         '"enum":["move","rotate","scale","affine","align"]},"source":'//frame_schema//',"destination":'//frame_schema//',"working_frame":{"type":"boolean"},"frame":'//frame_schema//',"offset":{"type":"array","items":{"type":"number"},'// &
         '"minItems":3,"maxItems":3},"angles":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
         '"factors":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"matrix":{"type":"array",'// &

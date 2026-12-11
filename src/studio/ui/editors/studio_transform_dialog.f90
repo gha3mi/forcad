@@ -15,11 +15,11 @@ module studio_transform_dialog
 
     character(3), parameter :: axes='XYZ'
     character(16), parameter :: operation_names(0:3)=[character(16) :: 'Move', 'Rotate', 'Scale', 'Transform matrix']
-    character(86), parameter :: operation_hints(0:3)=[character(86) :: &
+    character(96), parameter :: operation_hints(0:3)=[character(96) :: &
         'Enter a displacement along each frame axis.', &
         'Angles are applied about frame X, Y, then Z.', &
         'Enter a scale factor per frame axis.', &
-        'Enter the linear map by row. Translation is applied after the map about its pivot.']
+        'Rows are output axes and columns are input axes. Translation follows the map about the pivot.']
     type :: transform_editor
         type(QDialog) :: dialog
         type(QComboBox) :: operation,pivot_mode
@@ -105,6 +105,7 @@ contains
             call grid%addWidget(label,i,0)
             do j=1,3
                 call set_input(editor%matrix(i,j),'Matrix'//axes(i:i)//axes(j:j),transform%linear(i,j))
+                call editor%matrix(i,j)%setAccessibleName('Output '//axes(i:i)//' from input '//axes(j:j))
                 call grid%addWidget(editor%matrix(i,j),i,j)
             end do
         end do

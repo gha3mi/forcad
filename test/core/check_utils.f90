@@ -15968,6 +15968,16 @@ contains
         call align_frames(f,world,matrix,offset)
         call ut%test(ti)%check(name="Rigid alignment maps the source placement",group="forcad_utils",res=matmul(matrix,f%point_to_world(p))+offset,expected=p)
         ti=ti+1
+        call align_frames(f,f,matrix,offset)
+        call ut%test(ti)%check(name="Alignment with the same tilted frame is exactly identity",group="forcad_utils", &
+            res=all(matrix==world%axes).and.all(offset==0.0_rk),expected=.true.)
+        ti=ti+1
+        g=f
+        g%origin=f%origin+[1,2,-3]
+        call align_frames(f,g,matrix,offset)
+        call ut%test(ti)%check(name="Equally oriented tilted frames translate without rotation",group="forcad_utils", &
+            res=all(matrix==world%axes).and.all(offset==[1,2,-3]),expected=.true.)
+        ti=ti+1
         call make_coordinate_frame(orig,x,2*x,g,ok)
         call ut%test(ti)%check(name="Parallel frame directions rejected",group="forcad_utils",res=ok,expected=.false.)
         ti=ti+1

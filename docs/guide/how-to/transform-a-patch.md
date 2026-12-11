@@ -14,6 +14,8 @@ With **World** active, move a [box](create-a-box.html) two units along world Z. 
 
 **Move**, **Rotate** and **Scale** use the active working frame for both handles and numeric inputs. Drag an axis or enter X, Y and Z in the viewport and choose **Apply values**. With **Snap** enabled (or while holding **Shift**), a move uses the configured grid spacing, rotation uses 15° increments and scaling uses increments of 0.1.
 
-For rotation and scale, choose **Selection center**, **Frame origin** or **Custom point** in the viewport or exact dialog. The selection center is the midpoint of the world bounds of all selected control points, including hidden multipatch members. A custom pivot uses the active frame and display unit. To transform joined patches together, select their multipatch in Scene. One **Undo** restores all its members.
+For rotation, scale and affine transforms, choose **Selection center**, **Frame origin** or **Custom point** in the viewport or exact dialog. The selection center is the midpoint of the world bounds of all selected control points, including hidden multipatch members. A custom pivot uses the active frame and display unit. To transform joined patches together, select their multipatch in Scene. One **Undo** restores all its members.
+
+For a shear, open **Model → Affine**. Each matrix row gives one output axis and each column one input axis in the active frame. Start with the identity matrix and enter `0.5` in row X, column Y. For every unit along Y from the pivot, the geometry moves half a unit along X. With millimetres as the display unit, enter `5` for the Z translation to move the result another 5 mm along local Z in the same edit.
 
 **Fortran equivalent.** [Apply a transform to a volume](../fortran/transform-a-patch.html) and check the coordinates.

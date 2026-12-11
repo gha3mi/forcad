@@ -9,7 +9,7 @@ module studio_mcp_arguments
     implicit none(type, external)
     private
 
-    public :: mcp_coordinates,read_coordinates,describe_coordinates,describe_point,insert_numbers,unit_name
+    public :: describe_frame,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,insert_numbers,unit_name
     character(4),parameter,public :: constraint_keys(5)=[character(4)::"free","x","y","z","xy"]
     type :: mcp_coordinates
         type(coordinate_frame) :: frame
@@ -118,11 +118,22 @@ contains
         if(name=='')name='unitless'
     end function unit_name
 
-    logical function frame_argument(args,key,frames,frame) result(ok)
+    subroutine describe_frame(item,name,frame)
+        type(QJsonObject),intent(inout) :: item
+        character(*),intent(in) :: name
+        type(coordinate_frame),intent(in) :: frame
+        call item%insert('name',name)
+        call insert_numbers(item,'origin',frame%origin)
+        call insert_numbers(item,'x_direction',frame%axes(:,1))
+        call insert_numbers(item,'z_direction',frame%axes(:,3))
+    end subroutine describe_frame
+
+    logical function frame_argument(args,key,frames,frame,name) result(ok)
         type(QJsonObject),intent(in) :: args
         character(*),intent(in) :: key
         type(frame_collection),intent(in) :: frames
         type(coordinate_frame),intent(out) :: frame
+        character(:),allocatable,optional,intent(out) :: name
         type(QJsonObject) :: definition
         real(dp) :: origin(3),x(3),z(3)
         integer :: i
@@ -131,7 +142,8 @@ contains
         case(QJsonValue_String)
             i=frames%index_of(args%stringValue(key))
             if(i<0)return
-            if(i>0)frame=frames%entries(i)%placement
+            frame=frames%placement_at(i)
+            if(present(name))name=frames%name_at(i)
             ok=.true.
         case(QJsonValue_Object)
             definition=args%objectValue(key)
@@ -141,6 +153,7 @@ contains
             if(ok)ok=vector_arg(definition,'z_direction',z)
             call definition%delete()
             if(ok)call make_coordinate_frame(origin,x,z,frame,ok)
+            if(ok.and.present(name))name='Temporary frame'
         case default
             return
         end select

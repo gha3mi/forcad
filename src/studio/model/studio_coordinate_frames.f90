@@ -14,7 +14,7 @@ module studio_coordinate_frames
         type(named_frame),allocatable :: entries(:)
         integer :: active=0
     contains
-        procedure :: count, index_of, current, name_at, append, equivalent
+        procedure :: count, index_of, current, placement_at, matches_placement, name_at, append, equivalent
     end type frame_collection
 
 contains
@@ -47,8 +47,30 @@ contains
     pure function current(self) result(frame)
         class(frame_collection),intent(in) :: self
         type(coordinate_frame) :: frame
-        if(self%active>0.and.self%active<=self%count())frame=self%entries(self%active)%placement
+        frame=self%placement_at(self%active)
     end function current
+
+    pure function placement_at(self,index) result(frame)
+        class(frame_collection),intent(in) :: self
+        integer,intent(in) :: index
+        type(coordinate_frame) :: frame
+        if(index>0.and.index<=self%count())frame=self%entries(index)%placement
+    end function placement_at
+
+    pure logical function matches_placement(self,other,index) result(matches)
+        class(frame_collection),intent(in) :: self
+        type(frame_collection),intent(in) :: other
+        integer,intent(in) :: index
+        type(coordinate_frame) :: a,b
+        integer :: live_index
+        matches=.false.
+        if(index<0.or.index>self%count())return
+        live_index=other%index_of(self%name_at(index))
+        if(live_index<0)return
+        a=self%placement_at(index)
+        b=other%placement_at(live_index)
+        matches=all(a%origin==b%origin).and.all(a%axes==b%axes)
+    end function matches_placement
 
     logical function append(self,name,frame) result(ok)
         class(frame_collection),intent(inout) :: self

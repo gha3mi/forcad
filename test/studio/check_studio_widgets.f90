@@ -182,6 +182,7 @@ contains
         call refresh_studio_scene(s%document%scene,s%document%patches)
         call select_multipatch_group(s,g,reveal=.false.)
         call check_transform_coordinates(ut,ti,s,g,f,[id,other])
+        call check_affine_alignment(ut,ti,s,g,f,[id,other])
         stamp=document_undo_stamp(s%document)
         call invoke_command(s,deform_command)
         if(.not.allocated(s%deformation%draft))error stop 'Cannot open lattice controls'
@@ -468,6 +469,196 @@ contains
             ti=ti+1
         end subroutine
     end subroutine
+
+    subroutine check_affine_alignment(ut,ti,s,group,frame,ids)
+        use forcad,only: coordinate_frame,rk
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
+        use studio_commands,only: affine_geometry_command,frame_align_command
+        use studio_selection,only: selection_target_t,selection_patch,selection_replace
+        use studio_ui,only: apply_workspace_selection_batch
+        use studio_edit_history,only: undo_document_edit,document_undo_stamp,document_undo_result_t
+        use studio_mcp_transforms,only: transform_selection
+        use studio_mcp_view,only: inspect_view
+        use studio_scene,only: refresh_studio_scene
+        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
+        use studio_ui,only: invoke_command,select_multipatch_group
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: group,ids(2)
+        type(coordinate_frame),intent(in) :: frame
+        type(single_patch_controls) :: before(2),current
+        type(document_undo_result_t) :: undone
+        type(QJsonDocument) :: doc
+        type(QJsonObject) :: args,result,item
+        type(QJsonArray) :: values
+        integer(int64) :: stamp
+        real(rk) :: expected(3),local(3)
+        integer :: member,i,route,mode,dialog_mode
+        logical :: ok
+        character(:),allocatable :: error
+        character(*),parameter :: requests(*)=[character(150):: &
+            '{"op":"affine","matrix":[[1,0.5,0],[0,1,0],[0,0,1]],"offset":[0,0,5],"pivot":[10,-20,30],"working_frame":true,"unit":"mm"}', &
+            '{"op":"align","destination":"World"}','{"op":"align","destination":"Flange"}', &
+            '{"op":"align","source":"World","destination":"Flange"}']
+        character(*),parameter :: labels(*)=[character(78):: &
+            'Shear and move 5 mm about a local pivot in the exact dialog and Assistant', &
+            'Align the tilted multipatch to World in the dialog and Assistant', &
+            'Self-alignment preserves all controls and records no Undo in either route', &
+            'Explicit source overrides the working frame in both routes']
+        do member=1,2
+            call read_single_patch_controls(3,before(member),ids(member),s%document%patches)
+        end do
+        stamp=document_undo_stamp(s%document)
+        do mode=1,size(requests)
+            ok=.true.
+            do route=1,2
+                call select_multipatch_group(s,group,reveal=.false.)
+                if(route==1)then
+                    dialog_mode=mode
+                    call QTimer_singleShot(0,fill_affine_alignment,dialog_mode)
+                    call invoke_command(s,merge(affine_geometry_command,frame_align_command,mode==1))
+                    if(mode==1)then
+                        args=QJsonObject()
+                        result=QJsonObject()
+                        call inspect_view(s,args,result,error)
+                        if(len(error)>0)error stop error
+                        item=result%objectValue('transform_pivot')
+                        values=item%arrayValue('custom_point')
+                        ok=ok.and.item%stringValue('mode')=='custom'.and.item%stringValue('frame')=='Flange'.and. &
+                            item%stringValue('unit')=='mm'.and.values%size()==3.and.all([(values%doubleAt(i),i=0,2)]==[10,-20,30])
+                        call values%delete()
+                        call item%delete()
+                        call result%delete()
+                        call args%delete()
+                    end if
+                else
+                    doc=QJsonDocument_fromJson(trim(requests(mode)))
+                    args=doc%object()
+                    result=QJsonObject()
+                    call transform_selection(s,args,result,error)
+                    if(len(error)>0)error stop error
+                    ok=ok.and.(result%boolValue('changed').eqv.(mode/=3))
+                    if(mode/=1)then
+                        item=result%objectValue('source')
+                        ok=ok.and.item%stringValue('name')==trim(merge('World ','Flange',mode==4))
+                        call item%delete()
+                        item=result%objectValue('destination')
+                        ok=ok.and.item%stringValue('name')==trim(merge('World ','Flange',mode==2))
+                        call item%delete()
+                    end if
+                    call result%delete()
+                    call args%delete()
+                    call doc%delete()
+                end if
+                do member=1,2
+                    call read_single_patch_controls(3,current,ids(member),s%document%patches)
+                    ok=ok.and.all(current%weights==before(member)%weights)
+                    do i=1,size(current%weights)
+                        expected=before(member)%points(:,i)
+                        local=frame%point_to_local(expected)
+                        select case(mode)
+                        case(1); expected=expected+0.5_rk*(local(2)+2)*frame%axes(:,1)+0.5_rk*frame%axes(:,3)
+                        case(2); expected=local
+                        case(4); expected=frame%point_to_world(expected)
+                        case default; ok=ok.and.all(current%points(:,i)==expected)
+                        end select
+                        ok=ok.and.norm2(current%points(:,i)-expected)<1.0e-10_rk
+                    end do
+                end do
+                if(mode/=3)then
+                    call undo_document_edit(s%document,undone)
+                    ok=ok.and.undone%changed
+                    do member=1,2
+                        call read_single_patch_controls(3,current,ids(member),s%document%patches)
+                        ok=ok.and.all(current%points==before(member)%points).and.all(current%weights==before(member)%weights)
+                    end do
+                    call refresh_studio_scene(s%document%scene,s%document%patches)
+                end if
+                ok=ok.and.document_undo_stamp(s%document)==stamp.and.s%document%frames%name_at(s%document%frames%active)=='Flange'
+            end do
+            call ut%test(ti)%check(name=trim(labels(mode)),group='studio_widgets',res=ok,expected=.true.)
+            ti=ti+1
+        end do
+        call select_multipatch_group(s,group,reveal=.false.)
+        call QTimer_singleShot(0,change_alignment_destination,s)
+        call invoke_command(s,frame_align_command)
+        s%document%frames%entries(1)%placement=frame
+        ok=document_undo_stamp(s%document)==stamp
+        do member=1,2
+            call read_single_patch_controls(3,current,ids(member),s%document%patches)
+            ok=ok.and.all(current%points==before(member)%points)
+        end do
+        call ut%test(ti)%check(name='Redefining an alignment frame while the dialog is open cancels the edit', &
+            group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call apply_workspace_selection_batch(s,[selection_target_t(selection_patch,ids(1),3), &
+            selection_target_t(selection_patch,ids(2),3)],selection_replace)
+        doc=QJsonDocument_fromJson(trim(requests(1)))
+        args=doc%object()
+        result=QJsonObject()
+        call transform_selection(s,args,result,error)
+        ok=len(error)>0.and.document_undo_stamp(s%document)==stamp.and..not.s%widgets%ribbon%align_frames%isEnabled()
+        call ut%test(ti)%check(name='A multiple selection cannot transform just its last member',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call result%delete()
+        call args%delete()
+        call doc%delete()
+        call select_multipatch_group(s,group,reveal=.false.)
+    end subroutine check_affine_alignment
+
+    subroutine change_alignment_destination(data)
+        use qt,only: QPushButton,QComboBox
+        class(*),optional,intent(inout) :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: options
+        type(QPushButton) :: apply
+        select type(s=>data)
+        type is(studio_t)
+            dialog=QApplication_activeModalWidget()
+            call dialog%findChild('studioAlignFrom',options)
+            call options%setCurrentIndex(0)
+            call dialog%findChild('studioAlignTo',options)
+            call options%setCurrentIndex(1)
+            s%document%frames%entries(1)%placement%origin(1)=s%document%frames%entries(1)%placement%origin(1)+1
+            call dialog%findChild('studioFrameApply',apply)
+            call apply%click()
+        end select
+    end subroutine change_alignment_destination
+
+    subroutine fill_affine_alignment(data)
+        use qt,only: QPushButton,QDoubleSpinBox,QComboBox
+        class(*),optional,intent(inout) :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: options
+        type(QDoubleSpinBox) :: field
+        type(QPushButton) :: apply
+        character(*),parameter :: keys(*)=[character(8)::'MatrixXY','OffsetZ','PivotX','PivotY','PivotZ']
+        real(c_double),parameter :: values(*)=[0.5_c_double,5.0_c_double,10.0_c_double,-20.0_c_double,30.0_c_double]
+        integer :: i
+        dialog=QApplication_activeModalWidget()
+        select type(mode=>data)
+        type is(integer)
+            if(mode==1)then
+                call dialog%findChild('studioTransformPivotMode',options)
+                call options%setCurrentIndex(2)
+                do i=1,size(keys)
+                    call dialog%findChild('studioTransform'//trim(keys(i)),field)
+                    call field%setValue(values(i))
+                end do
+                call dialog%findChild('studioTransformApply',apply)
+            else
+                call dialog%findChild('studioAlignFrom',options)
+                if(options%currentText()/='Flange')error stop 'Expected the active source frame'
+                if(mode==4)call options%setCurrentIndex(0)
+                call dialog%findChild('studioAlignTo',options)
+                call options%setCurrentIndex(merge(0,1,mode==2))
+                call dialog%findChild('studioFrameApply',apply)
+            end if
+            call apply%click()
+        end select
+    end subroutine fill_affine_alignment
 
     subroutine fill_exact_transform(data)
         use qt,only: QPushButton,QDoubleSpinBox
@@ -1653,7 +1844,7 @@ contains
         ti=ti+1
         choice%s='choose'
         call QTimer_singleShot(0,apply_frame_dialog,choice)
-        call choose_frame(parent,project%frames,.false.,index)
+        call choose_frame(parent,project%frames,index)
         call ut%test(ti)%check(name='Native frame selector offers World',group='studio_widgets',res=index,expected=0)
         ti=ti+1
     end subroutine check_frame_dialog

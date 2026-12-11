@@ -1836,6 +1836,8 @@ contains
         call check_tool_arguments(catalog,'transform_selection','{"op":"rotate","angles":[0,0,90],"working_frame":true,"pivot":"selection_center"}')
         call check_tool_arguments(catalog,'transform_scene','{"steps":[{"op":"scale","axis":"X","value":2}],"pivot":"scene_center","working_frame":true}')
         call check_tool_arguments(catalog,'transform_selection','{"op":"align","source":"World","destination":"Flange"}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"align","destination":"World"}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"align","source":"World"}','destination')
         call check_tool_arguments(catalog,'transform_selection','{"op":"move","offset":[0,0,2],"frame":"Flange"}')
         call check_tool_arguments(catalog,'pattern_selection','{"op":"linear","direction":[1,0,0],"copies":2,"frame":"World"}')
         call check_tool_arguments(catalog,'pattern_selection','{"op":"circular","axis":"Z","copies":5,"spacing":"full","preview":true}')

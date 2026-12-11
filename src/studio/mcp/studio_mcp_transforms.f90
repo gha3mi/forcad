@@ -11,9 +11,9 @@ module studio_mcp_transforms
     use studio_single_patch, only: scene_transform_step, scene_rotate, scene_translate,scene_scale, &
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
-    use studio_ui, only: selected_geometry,apply_geometry_transform, refresh_rotated_scene
+    use studio_ui, only: alignment_available,selected_geometry,apply_geometry_transform, refresh_rotated_scene
     use studio_mcp_arguments, only: mcp_coordinates,read_coordinates,describe_coordinates,describe_point
-    use studio_mcp_arguments, only: frame_argument,only_fields, number_arg, vector_arg, axis_number,bounded_integer
+    use studio_mcp_arguments, only: describe_frame,frame_argument,only_fields, number_arg, vector_arg, axis_number,bounded_integer
     use studio_mcp_inspection, only: describe_selection, active_rank,default_scene_page,max_scene_page,insert_numbers,unit_name
     use studio_presentation_text, only: integer_text
     use studio_units, only: unitless, unit_ft, unit_symbol, model_length,display_length
@@ -631,21 +631,33 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(affine_transform_t) :: transform
-        character(:),allocatable :: operation,name
+        type(QJsonObject) :: placement
+        character(:),allocatable :: operation,name,source_name,destination_name
         type(mcp_coordinates) :: coordinates
         real(dp) :: values(3),center(3),pivot(3)
         integer,allocatable :: ids(:)
         integer :: kind,id
         logical :: changed
 
-        error='Choose move, rotate, scale or affine and supply the requested vectors or matrix.'
+        error='Select one patch or multipatch to transform.'
+        if(s%selection%count()>1)return
+        error='Choose move, rotate, scale, affine or align and supply its arguments.'
         operation=args%stringValue('op')
         select case(operation)
         case('align')
-            error='Supply source and destination coordinate frames.'
+            error='Alignment accepts a destination and an optional source frame.'
             if(.not.only_fields(args,'|op|source|destination|'))return
-            if(.not.frame_argument(args,'source',s%document%frames,frame))return
-            if(.not.frame_argument(args,'destination',s%document%frames,destination))return
+            if(args%contains('source'))then
+                error='Choose a known source frame or supply its origin, x_direction and z_direction.'
+                if(.not.frame_argument(args,'source',s%document%frames,frame,source_name))return
+            else
+                frame=s%document%frames%current()
+                source_name=s%document%frames%name_at(s%document%frames%active)
+            end if
+            error='Choose a known destination frame or supply its origin, x_direction and z_direction.'
+            if(.not.frame_argument(args,'destination',s%document%frames,destination,destination_name))return
+            error='Select one independent patch or a validated multipatch to align.'
+            if(.not.alignment_available(s))return
             call align_frames(frame,destination,transform%linear,transform%offset)
         case('move')
             if(.not.only_fields(args,'|op|offset|unit|frame|working_frame|'))return
@@ -704,6 +716,16 @@ contains
         if(operation/='align')then
             call describe_coordinates(args,coordinates,result)
             call insert_numbers(result,'world_pivot',transform%pivot)
+        else
+            placement=QJsonObject()
+            call describe_frame(placement,source_name,frame)
+            call result%insert('source',placement)
+            call placement%delete()
+            placement=QJsonObject()
+            call describe_frame(placement,destination_name,destination)
+            call result%insert('destination',placement)
+            call placement%delete()
+            call result%insert('model_unit',unit_name(s%document%model_unit))
         end if
         call result%insert('undo_available',document_undo_stamp(s%document)>0_int64)
         call describe_selection(s,result)

@@ -5,7 +5,6 @@ submodule(studio_ui) studio_ui_commands
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t
-    use forcad, only: coordinate_frame, align_frames
     use studio_frame_dialog, only: define_frame,choose_frame
     use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
     use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names
@@ -90,8 +89,6 @@ contains
         character(len=:),allocatable::text
         integer::i,result,axis
         type(construction_draft),allocatable :: preview
-        type(affine_transform_t) :: alignment
-        type(coordinate_frame) :: destination
         integer :: frame_index
         integer(int64) :: selected_multipatch_stamp
         type(selection_target_t) :: focused
@@ -531,18 +528,15 @@ contains
             return
         case(frame_choice_command,frame_create_command,frame_align_command)
             if(s%home_active)return
-            if(command==frame_create_command)then
+            if(command==frame_align_command)then
+                call run_geometry_transform(s,align=.true.)
+                return
+            else if(command==frame_create_command)then
                 call define_frame(s%window,s%document,s%selection,active_length_unit(s),changed)
                 if(.not.changed)return
             else
-                call choose_frame(s%window,s%document%frames,command==frame_align_command,frame_index)
+                call choose_frame(s%window,s%document%frames,frame_index)
                 if(frame_index<0.or.frame_index>s%document%frames%count().or.frame_index==s%document%frames%active)return
-                if(command==frame_align_command)then
-                    if(frame_index>0)destination=s%document%frames%entries(frame_index)%placement
-                    call align_frames(s%document%frames%current(),destination,alignment%linear,alignment%offset)
-                    call apply_geometry_transform(s,alignment,fit_after=.false.)
-                    return
-                end if
                 if(.not.activate_working_frame(s%document,frame_index))then
                     call s%status%showMessage('Could not save frame Undo history.',5000,warning=.true.)
                     return

@@ -16,37 +16,55 @@ module studio_frame_dialog
     public :: choose_frame,define_frame
 
 contains
-    subroutine choose_frame(parent,frames,align,index)
+    subroutine choose_frame(parent,frames,index,source)
         class(QWidget),intent(in) :: parent
         type(frame_collection),intent(in) :: frames
-        logical,intent(in) :: align
         integer,intent(out) :: index
+        integer,optional,intent(out) :: source
         type(QDialog),target :: dialog
         type(QGridLayout) :: grid
-        type(QComboBox) :: options
-        type(QLabel) :: label
+        type(QComboBox) :: options,from
         type(QDialogButtonBox) :: buttons
-        integer :: i
+        integer :: i,row
         dialog=QDialog(parent)
-        call dialog%setWindowTitle('Working frame')
         grid=QGridLayout(dialog)
         options=QComboBox(dialog)
-        call options%setObjectName('studioFrameChoice')
         do i=0,frames%count()
             call options%addItem(frames%name_at(i))
         end do
-        call options%setCurrentIndex(frames%active)
-        label=QLabel('Use coordinates in',dialog)
-        if(align)then
+        row=0
+        if(present(source))then
+            source=-1
             call dialog%setWindowTitle('Align selection')
-            call label%setText('Map '//frames%name_at(frames%active)//' to')
+            from=QComboBox(dialog)
+            call from%setObjectName('studioAlignFrom')
+            call from%setAccessibleName('Source frame')
+            do i=0,frames%count()
+                call from%addItem(frames%name_at(i))
+            end do
+            call from%setCurrentIndex(frames%active)
+            call grid%addWidget(QLabel('From',dialog),0,0)
+            call grid%addWidget(from,0,1)
+            row=1
+            call options%setObjectName('studioAlignTo')
+            call options%setAccessibleName('Destination frame')
+            call options%setCurrentIndex(merge(1,0,frames%active==0.and.frames%count()>0))
+            call grid%addWidget(QLabel('To',dialog),row,0)
+        else
+            call dialog%setWindowTitle('Working frame')
+            call options%setObjectName('studioFrameChoice')
+            call options%setAccessibleName('Working frame')
+            call options%setCurrentIndex(frames%active)
+            call grid%addWidget(QLabel('Use coordinates in',dialog),row,0)
         end if
-        call grid%addWidget(label,0,0)
-        call grid%addWidget(options,0,1)
+        call grid%addWidget(options,row,1)
         call add_buttons(dialog,buttons,'Apply')
-        call grid%addWidget(buttons,1,0,1,2)
+        call grid%addWidget(buttons,row+1,0,1,2)
         index=-1
-        if(dialog%exec()==QDialog_Accepted)index=options%currentIndex()
+        if(dialog%exec()==QDialog_Accepted)then
+            index=options%currentIndex()
+            if(present(source))source=from%currentIndex()
+        end if
         call dialog%delete()
     end subroutine choose_frame
 

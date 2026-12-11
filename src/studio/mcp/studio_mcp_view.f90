@@ -5,7 +5,7 @@ module studio_mcp_view
     use forcad, only: coordinate_frame,frame_from_normal
     use studio_mesh_section, only: section_fixed
     use studio_viewport_mesh, only: mesh_section_position
-    use studio_units, only: model_length
+    use studio_units, only: model_length,display_length
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
     use studio_ribbon, only: set_viewport_quality
@@ -16,7 +16,7 @@ module studio_mcp_view
     use studio_domain_projection, only: cube_yaw,cube_pitch
     use studio_scene, only: project_patch_exists
     use studio_multipatch_collection, only: count_multipatches
-    use studio_ui, only: select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
+    use studio_ui, only: active_length_unit,select_patch, select_project_mesh, select_multipatch_group, set_workspace_material, select_workspace_mesh_cell, &
         set_patch_visibility, set_mesh_visibility, set_parameter_probe, set_workspace_mesh_view, set_workspace_mesh_section, &
         has_visible_meshes, selected_mesh_section_frame, invoke_command,set_workspace_grid_spacing
     use studio_commands, only: toggle_assistant_command, canvas_command, toggle_panel_command_base, toggle_inspector_command, &
@@ -266,6 +266,10 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
 
+        type(QJsonObject) :: pivot
+        character(16),parameter :: modes(0:2)=[character(16)::'selection_center','frame_origin','custom']
+        integer :: unit
+
         error='Inspect view takes an empty object.'
         if(.not.args%isEmpty())return
         error='Open a ForCAD Studio project before inspecting its view.'
@@ -273,6 +277,14 @@ contains
         call describe_parameter_view(s,result)
         call describe_view(s,result)
         call describe_workspace(s,result)
+        unit=active_length_unit(s)
+        pivot=QJsonObject()
+        call pivot%insert('mode',trim(modes(s%transform_pivot_mode)))
+        call pivot%insert('frame',s%document%frames%name_at(s%document%frames%active))
+        call pivot%insert('unit',unit_name(unit))
+        if(s%transform_pivot_mode==2)call insert_numbers(pivot,'custom_point',display_length(s%transform_custom_pivot,s%document%model_unit,unit))
+        call result%insert('transform_pivot',pivot)
+        call pivot%delete()
         error=''
     end subroutine inspect_view
 

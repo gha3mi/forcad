@@ -337,6 +337,7 @@ contains
         can_remove=can_edit.and.can_remove_knot(s,any_direction=.true.)
         can_edit_group=.false.
         if(has_group.and.one_selected)can_edit_group=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
+        call sync_alignment_action(s)
         call s%widgets%edit_controls_action%setEnabled(can_edit.or.can_edit_group)
         call s%widgets%undo_patch_action%setEnabled(can_undo)
         can_redo=document_can_redo(s%document)

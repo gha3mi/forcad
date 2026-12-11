@@ -1992,7 +1992,7 @@ contains
         call sync_frame_selector(s)
         if(.not.s%widgets%ribbon%working_frame%isNull())then
             call s%widgets%ribbon%working_frame%setIconText(s%document%frames%name_at(s%document%frames%active))
-            call s%widgets%ribbon%align_frames%setEnabled(s%document%frames%count()>0.and.s%selection%count()>0)
+            call sync_alignment_action(s)
         end if
         preset=0
         if(s%viewport_style==viewport_shaded.and.s%geometry_edges)preset=display_style(s%layers)

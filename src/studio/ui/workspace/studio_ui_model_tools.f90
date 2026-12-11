@@ -1006,7 +1006,13 @@ contains
     end procedure
 
     module procedure run_geometry_transform
-        use forcad, only: coordinate_frame
+        use forcad, only: coordinate_frame,align_frames
+        use studio_coordinate_frames, only: frame_collection
+        use studio_frame_dialog, only: choose_frame
+        type(frame_collection) :: frames
+        logical :: aligning
+        integer :: from,to,model_unit,display_unit
+        integer(int64) :: document_revision
         type(coordinate_frame) :: frame
         type(affine_transform_t)::transform
         integer::kind,id,i,current_kind
@@ -1017,29 +1023,63 @@ contains
         real(dp) :: center(3),custom(3)
         integer :: mode
 
+        aligning=.false.
+        if(present(align))aligning=align
+        if(aligning)then
+            if(.not.alignment_available(s))then
+                call s%status%showMessage('Select one independent patch or a validated multipatch to align.',5000)
+                return
+            end if
+        end if
+        document_revision=s%document%document_revision
+        model_unit=s%document%model_unit
+        display_unit=active_length_unit(s)
         call selected_geometry(s,kind,variants,name)
         if(size(variants)==0)return
         id=s%selected_multipatch
         frame=s%document%frames%current()
         revisions=[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]
-        center=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(variants)),variants)
-        mode=s%transform_pivot_mode
-        custom=s%transform_custom_pivot
-        accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active), &
-            transform,operation,frame%point_to_local(center),s%document%model_unit,active_length_unit(s),mode,custom)
-        if(.not.accepted)return
-        associate(current=>s%document%frames%current())
-            if(any(frame%origin/=current%origin).or.any(frame%axes/=current%axes))then
-                call s%status%showMessage('The working frame changed. Reopen the transform editor.',5500)
+        if(aligning)then
+            frames=s%document%frames
+            call choose_frame(s%window,frames,to,from)
+            if(to<0)return
+            if(.not.frames%matches_placement(s%document%frames,from).or..not.frames%matches_placement(s%document%frames,to))then
+                call s%status%showMessage('A selected frame changed. Reopen Align selection.',5500)
                 return
             end if
-        end associate
-        call transform%resolve_frame(frame)
-        if(mode==0)transform%pivot=center
+            if(.not.alignment_available(s))then
+                call s%status%showMessage('The selection changed. Reopen Align selection.',5500)
+                return
+            end if
+            call align_frames(frames%placement_at(from),frames%placement_at(to),transform%linear,transform%offset)
+        else
+            center=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(variants)),variants)
+            mode=s%transform_pivot_mode
+            custom=s%transform_custom_pivot
+            accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active), &
+                transform,operation,frame%point_to_local(center),model_unit,display_unit,mode,custom)
+            if(.not.accepted)return
+            associate(current=>s%document%frames%current())
+                if(any(frame%origin/=current%origin).or.any(frame%axes/=current%axes))then
+                    call s%status%showMessage('The working frame changed. Reopen the transform editor.',5500)
+                    return
+                end if
+            end associate
+            call transform%resolve_frame(frame)
+            if(mode==0)transform%pivot=center
+        end if
+        if(document_revision/=s%document%document_revision.or.model_unit/=s%document%model_unit)then
+            call s%status%showMessage('The project changed. Reopen the transform editor.',5500)
+            return
+        end if
         call selected_geometry(s,current_kind,current_variants,current_name)
-        if(id==s%selected_multipatch.and.kind==current_kind.and.size(variants)==size(current_variants))then
+        if(s%selection%count()<=1.and.id==s%selected_multipatch.and.kind==current_kind.and.size(variants)==size(current_variants))then
             if(all(variants==current_variants).and. &
                 all(revisions==[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]))then
+                if(aligning)then
+                    call apply_geometry_transform(s,transform,fit_after=.false.)
+                    return
+                end if
                 s%transform_pivot_mode=mode
                 s%transform_custom_pivot=custom
                 call apply_geometry_transform(s,transform,fit_after=s%transform_mode==0)

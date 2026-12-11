@@ -174,7 +174,7 @@ module studio_ui
     public :: import_document_geometry,export_geometry_selection
     public :: apply_patch_range, apply_patch_section, delete_project_patch, delete_project_assembly, delete_project_mesh
     public :: delete_project_selection
-    public :: selected_geometry,apply_geometry_transform, apply_workspace_selection, apply_workspace_selection_batch, clear_workspace_selection
+    public :: alignment_available,selected_geometry,apply_geometry_transform, apply_workspace_selection, apply_workspace_selection_batch, clear_workspace_selection
 
     character(*),parameter::studio_project_filter=studio_product_name//' project (*.fcad)'
 
@@ -1150,10 +1150,11 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
         end subroutine
 
-        module subroutine run_geometry_transform(s,operation)
+        module subroutine run_geometry_transform(s,operation,align)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             integer, intent(in), optional :: operation
+            logical, intent(in), optional :: align
         end subroutine run_geometry_transform
 
         module subroutine apply_geometry_transform(s,transform,fit_after,changed_out,error_out,reveal)
@@ -1257,6 +1258,34 @@ module studio_ui
         end subroutine change_snap_mode
     end interface
 contains
+
+    logical function alignment_available(s) result(available)
+        type(studio_t),intent(in) :: s
+        type(selection_target_t) :: target
+        available=.false.
+        if(s%selected_mesh>0.or.s%selection%count()>1)return
+        target=primary_workspace_target(s)
+        if(target%id<1)return
+        select case(target%category)
+        case(selection_patch)
+            if(s%selected_multipatch/=0.or.target%rank/=s%entity_kind.or.target%id/=selected_patch_id(s))return
+            available=.not.document_patch_in_assembly(s%document,target%rank,target%id)
+        case(selection_assembly)
+            if(target%id/=s%selected_multipatch.or.target%id>count_multipatches(s%document%multipatches))return
+            available=allocated(s%document%multipatches%groups(target%id)%native)
+        case default
+            return
+        end select
+    end function alignment_available
+
+    subroutine sync_alignment_action(s)
+        type(studio_t),intent(inout) :: s
+        logical :: enabled
+        if(s%widgets%ribbon%align_frames%isNull())return
+        enabled=s%document%frames%count()>0
+        if(enabled)enabled=alignment_available(s)
+        call s%widgets%ribbon%align_frames%setEnabled(enabled)
+    end subroutine sync_alignment_action
 
     subroutine selected_geometry(s,kind,patch_ids,name)
         type(studio_t), intent(in) :: s

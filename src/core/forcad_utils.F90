@@ -724,6 +724,12 @@ contains
     pure subroutine align_frames(source,target,linear,offset)
         type(coordinate_frame),intent(in) :: source,target
         real(rk),intent(out) :: linear(3,3),offset(3)
+        type(coordinate_frame) :: world
+        if(all(source%axes==target%axes))then
+            linear=world%axes
+            offset=target%origin-source%origin
+            return
+        end if
         linear=matmul(target%axes,transpose(source%axes))
         offset=target%origin-matmul(linear,source%origin)
     end subroutine align_frames

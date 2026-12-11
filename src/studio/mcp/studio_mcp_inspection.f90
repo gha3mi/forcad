@@ -3,7 +3,7 @@ module studio_mcp_inspection
     use qt, only: QJsonObject, QJsonArray, QJsonValue_Array, QJsonValue_Object
     use studio_diagnostics, only: studio_diagnostic_summary
     use studio_edit_history, only: document_undo_stamp, document_can_redo
-    use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,insert_numbers,unit_name
+    use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,describe_frame,insert_numbers,unit_name
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
@@ -35,7 +35,7 @@ contains
         integer,intent(in) :: offset,limit
         character(*),intent(in) :: scope
         type(QJsonObject) :: item
-        type(QJsonArray) :: objects,assemblies,meshes,frames,coordinates
+        type(QJsonArray) :: objects,assemblies,meshes,frames
         integer,allocatable :: targets(:,:)
         integer :: i,kind,id,total,count,last
         character(:),allocatable :: diagnostic
@@ -52,19 +52,7 @@ contains
             do i=min(count,offset)+1,page_end(offset,limit,count)
                 associate(entry=>s%document%frames%entries(i))
                     item=QJsonObject()
-                    call item%insert('name',entry%name)
-                    coordinates=QJsonArray()
-                    call coordinates%appendDoubles(entry%placement%origin)
-                    call item%insert('origin',coordinates)
-                    call coordinates%delete()
-                    coordinates=QJsonArray()
-                    call coordinates%appendDoubles(entry%placement%axes(:,1))
-                    call item%insert('x_direction',coordinates)
-                    call coordinates%delete()
-                    coordinates=QJsonArray()
-                    call coordinates%appendDoubles(entry%placement%axes(:,3))
-                    call item%insert('z_direction',coordinates)
-                    call coordinates%delete()
+                    call describe_frame(item,entry%name,entry%placement)
                     call frames%append(item)
                     call item%delete()
                 end associate
