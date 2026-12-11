@@ -44,7 +44,8 @@ contains
             end if
         else if(s%live_scene%valid)then
             if(edit_single_patch_controls(s%window,s%entity_kind,point, &
-                s%document%model_unit,active_length_unit(s),catalog=s%document%patches,patch_id=s%live_scene%variant))then
+                s%document%model_unit,active_length_unit(s),catalog=s%document%patches,patch_id=s%live_scene%variant, &
+                frame=s%document%frames%current(),frame_name=s%document%frames%name_at(s%document%frames%active)))then
                 s%live_scene%valid=.false.
                 call select_entity(s,s%entity_kind)
                 call s%status%showMessage('Control edit applied',3500)

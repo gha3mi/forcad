@@ -79,6 +79,7 @@ contains
             res=all(wired), expected=.true.)
         ti = ti + 1
 
+        call check_frame_dialog(ut,ti,studio%home_page,output_dir)
         call check_face_extrusion_dialog(ut,ti,studio%home_page,output_dir)
         call check_section_directions(ut,ti,studio%home_page,output_dir)
 
@@ -490,6 +491,67 @@ contains
             res=ready,expected=.true.)
         ti=ti+1
     end subroutine
+
+    subroutine check_frame_dialog(ut,ti,parent,directory)
+        use studio_frame_dialog,only: define_frame,choose_frame
+        use studio_selection,only: selection_set_t
+        use studio_document,only: studio_document_t,set_document_project_directory
+        use studio_project_file,only: reset_project_document
+        use studio_units,only: unitless
+        use forcad,only: coordinate_frame,rk
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(QWidget),intent(in) :: parent
+        character(*),intent(in) :: directory
+        type(studio_document_t) :: project
+        type(selection_set_t) :: selection
+        type(coordinate_frame) :: f
+        type(qt_string),target :: choice
+        logical :: changed
+        integer :: index
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,directory)
+        choice%s='create'
+        call QTimer_singleShot(0,apply_frame_dialog,choice)
+        call define_frame(parent,project,selection,unitless,changed)
+        f=project%frames%current()
+        call ut%test(ti)%check(name='Native coordinate frame editor creates tilted axes at the entered origin',group='studio_widgets', &
+            res=changed.and.project%frames%index_of('Flange')==1.and.abs(f%origin(1)-3.0_rk)<epsilon(1.0_rk) &
+            .and.abs(f%axes(1,3)+sqrt(0.5_rk))<64*epsilon(1.0_rk),expected=.true.)
+        ti=ti+1
+        choice%s='choose'
+        call QTimer_singleShot(0,apply_frame_dialog,choice)
+        call choose_frame(parent,project%frames,.false.,index)
+        call ut%test(ti)%check(name='Native frame selector offers World',group='studio_widgets',res=index,expected=0)
+        ti=ti+1
+    end subroutine check_frame_dialog
+
+    subroutine apply_frame_dialog(data)
+        use qt,only: QComboBox,QPushButton
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: options
+        type(QPushButton) :: apply
+        type(QLineEdit) :: field
+        dialog=QApplication_activeModalWidget()
+        select type(data)
+        type is(qt_string)
+            if(data%s=='create')then
+                call dialog%findChild('studioFrameName',field)
+                if(.not.field%isNull())call field%setText('Flange')
+                call dialog%findChild('studioFrameRow1X',field)
+                if(.not.field%isNull())call field%setText('3')
+                call dialog%findChild('studioFrameRow3X',field)
+                if(.not.field%isNull())call field%setText('-1')
+            else
+                call dialog%findChild('studioFrameChoice',options)
+                if(.not.options%isNull())call options%setCurrentIndex(0)
+            end if
+            call dialog%findChild('studioFrameApply',apply)
+            if(.not.apply%isNull())call apply%click()
+        end select
+        if(dialog%isVisible())call dialog%close()
+    end subroutine apply_frame_dialog
 
     subroutine apply_selected_placement(data)
         use qt,only: QComboBox,QPushButton

@@ -42,6 +42,7 @@ module studio_ribbon
     use studio_commands, only: screenshot_command, import_iges_command, isometric_view_command, front_view_command, &
         top_view_command, zoom_in_command, zoom_out_command, select_tool_command, orbit_tool_command, shaded_layer_command, &
         wireframe_layer_command, control_net_layer_command, parameter_grid_command, basis_support_command
+    use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command
     use studio_commands, only: deform_command
     implicit none(type, external)
     private
@@ -207,6 +208,10 @@ contains
             call ribbon_group(groups,'Volumes',group,row)
             call primitive_tile(row,group,box_shape,'Box','studioCreateBoxButton')
             call primitive_tile(row,group,tube_shape,'Tube','studioCreateTubeButton')
+            call ribbon_group(groups,'Coordinates',group,row)
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Working frame…','',frame_choice_command,33,'World','studioWorkingFrame',controls%working_frame,column=column)
+            call ribbon_command(row,group,'New coordinate frame…','',frame_create_command,30,'New frame','studioNewFrame',column=column)
             call ribbon_group(groups,'From profiles',group,row)
             call ribbon_command(row,group,'Extrude…','',extrude_command,77,'Extrude','studioExtrudeButton',controls%profile_actions(1))
             call ribbon_command(row,group,'Revolve…','',revolve_command,78,'Revolve','studioRevolveButton',controls%profile_actions(2))
@@ -275,6 +280,8 @@ contains
             call ribbon_command(row,group,'Exact transform…','Ctrl+T',transform_command,38,'Exact transform…','studioNumericTransformButton')
             call ribbon_command(row,group,'Free-form deformation','',deform_command,icon_free_form_deformation, &
                 'Deform','studioDeformButton',controls%deform)
+            call ribbon_command(row,group,'Align selection between frames…','',frame_align_command,33,'Align frames', &
+                'studioAlignFrames',controls%align_frames)
             call ribbon_group(groups,'Copies',group,row)
             call ribbon_command(row,group,'Mirror about a plane…','',mirror_command,icon_mirror,'Mirror','studioMirrorButton',controls%pattern_tools(1))
             call ribbon_column(row,column)

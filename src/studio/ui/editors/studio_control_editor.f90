@@ -16,6 +16,7 @@ module studio_control_editor
     use studio_document, only: studio_document_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t, read_document_multipatch_controls, &
         preview_document_multipatch_controls, commit_document_multipatch_controls
+    use forcad, only: coordinate_frame
     use studio_units, only: unitless,display_length,model_length,length_caption
     use studio_theme, only: studio_active_edge, studio_selected_fill, studio_style_primary
     implicit none(type, external)
@@ -30,6 +31,8 @@ module studio_control_editor
         type(QTableWidget) :: table, preview_table
         type(QPushButton) :: apply, preview
         type(QRegularExpressionValidator) :: decimal
+        type(coordinate_frame) :: frame
+        character(:),allocatable :: frame_name
         type(single_patch_controls) :: original
         type(studio_patch_catalog), pointer :: catalog=>null()
         type(studio_document_t), pointer :: document=>null()
@@ -42,7 +45,9 @@ module studio_control_editor
 
 contains
 
-    logical function edit_single_patch_controls(parent,kind,selected_point,model_unit,display_unit,catalog,patch_id) result(changed)
+    logical function edit_single_patch_controls(parent,kind,selected_point,model_unit,display_unit,catalog,patch_id,frame,frame_name) result(changed)
+        type(coordinate_frame),intent(in),optional :: frame
+        character(*),intent(in),optional :: frame_name
         class(QWidget), intent(in) :: parent
         integer, intent(in) :: kind,patch_id
         integer, optional, intent(in) :: selected_point
@@ -50,6 +55,8 @@ contains
         type(studio_patch_catalog), intent(inout), target :: catalog
         type(control_editor), target :: editor
 
+        if(present(frame))editor%frame=frame
+        if(present(frame_name))editor%frame_name=frame_name
         editor%kind=kind
         if(present(model_unit))editor%model_unit=model_unit
         if(present(display_unit))editor%display_unit=display_unit
@@ -69,6 +76,8 @@ contains
         changed=.false.
         call read_document_multipatch_controls(document,id,editor%shared)
         if(.not.editor%shared%valid)return
+        editor%frame=document%frames%current()
+        editor%frame_name=document%frames%name_at(document%frames%active)
         editor%document=>document
         editor%assembly_id=id
         editor%model_unit=document%model_unit
@@ -119,6 +128,7 @@ contains
         call layout%setSpacing(10)
 
         header=QHBoxLayout()
+        if(allocated(editor%frame_name))name=name//' · '//editor%frame_name
         title=QLabel(name,editor%dialog)
         call title%setObjectName('studioControlTitle')
         call title%setProperty('dialogRole','title')
@@ -295,10 +305,12 @@ contains
     real(c_double) function component(editor,row,column) result(value)
         type(control_editor), intent(in) :: editor
         integer, intent(in) :: row,column
+        real(c_double) :: point(3)
         if (column==weight_column) then
             value=editor%original%weights(row)
         else
-            value=display_length(editor%original%points(column,row),editor%model_unit,editor%display_unit)
+            point=editor%frame%point_to_local(editor%original%points(:,row))
+            value=display_length(point(column),editor%model_unit,editor%display_unit)
         end if
     end function component
 
@@ -363,8 +375,11 @@ contains
         type(QTableWidgetItem) :: item
         character(len=:), allocatable :: text
         integer :: row,column
-        real(c_double) :: value
+        real(c_double) :: value,point(3)
+        logical :: world_axes
+        type(coordinate_frame) :: world
 
+        world_axes=all(editor%frame%axes==world%axes).and.all(editor%frame%origin==world%origin)
         valid=.false.
         candidate=editor%original
         do row=1,size(candidate%weights)
@@ -389,7 +404,12 @@ contains
                         call mark_invalid(editor,row-1,column,'This coordinate exceeds the model range.')
                         return
                     end if
-                    candidate%points(column,row)=value
+                    if(world_axes)then
+                        candidate%points(column,row)=value
+                    else
+                        point=editor%frame%point_to_local(editor%original%points(:,row))
+                        candidate%points(:,row)=candidate%points(:,row)+editor%frame%axes(:,column)*(value-point(column))
+                    end if
                 end if
             end do
         end do
@@ -442,7 +462,7 @@ contains
         type(control_editor), intent(inout) :: editor
         type(multipatch_control_preview_t), intent(in) :: preview
         character(len=:), allocatable :: summary,field
-        real(c_double) :: before,after
+        real(c_double) :: before,after,placed(3),original(3)
         integer :: i,id,column,row
 
         if(size(preview%ids)==0)then
@@ -453,15 +473,17 @@ contains
         if(size(preview%ids)==1)summary='1 dependent control point will adjust.'
         call publish_window_status(editor%dialog,summary)
         call editor%preview_table%setRowCount(count(preview%reweighted)+ &
-            count(preview%points/=editor%original%points(:,preview%ids)))
+            3*size(preview%ids))
         row=0
         do i=1,size(preview%ids)
             id=preview%ids(i)
+            placed=editor%frame%point_to_local(preview%points(:,i))
+            original=editor%frame%point_to_local(editor%original%points(:,id))
             do column=1,3
-                if(preview%points(column,i)==editor%original%points(column,id))cycle
+                if(placed(column)==original(column))cycle
                 field=length_caption(component_names(column),editor%display_unit)
                 before=component(editor,id,column)
-                after=display_length(preview%points(column,i),editor%model_unit,editor%display_unit)
+                after=display_length(placed(column),editor%model_unit,editor%display_unit)
                 call set_preview_change(editor%preview_table,row,id,field,before,after)
                 row=row+1
             end do
@@ -469,6 +491,7 @@ contains
             call set_preview_change(editor%preview_table,row,id,'Weight',editor%original%weights(id),preview%weights(i))
             row=row+1
         end do
+        call editor%preview_table%setRowCount(row)
     end subroutine show_control_preview
 
     subroutine set_preview_change(table,row,id,field,before,after)

@@ -1,7 +1,7 @@
 title: Move a patch by an exact distance
 category: Construction
 
-Move a [box](create-a-box.html) two units along world Z. A model transform changes its control coordinates. Orbiting the camera changes only your view.
+With **World** active, move a [box](create-a-box.html) two units along world Z. A model transform changes its control coordinates. Orbiting the camera changes only your view. To move along a part’s own axes, [activate its working frame](working-frame.html).
 
 1. Select **Block** in Scene. Choose **Model → Exact transform…** (**Ctrl+T**).
 2. Choose **Move**. Leave X and Y at `0` and enter `2` for Z. With physical [project units](choose-units.html), enter the distance in the display unit.

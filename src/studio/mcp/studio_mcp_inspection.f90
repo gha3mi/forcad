@@ -34,7 +34,7 @@ contains
         integer,intent(in) :: offset,limit
         character(*),intent(in) :: scope
         type(QJsonObject) :: item
-        type(QJsonArray) :: objects,assemblies,meshes
+        type(QJsonArray) :: objects,assemblies,meshes,frames,coordinates
         integer,allocatable :: targets(:,:)
         integer :: i,kind,id,total,count,last
         character(:),allocatable :: diagnostic
@@ -42,6 +42,35 @@ contains
         total=0
         call result%insert('project_open',.not.s%home_active)
         call result%insert('unit',unit_name(s%document%model_unit))
+        call result%insert('working_frame',s%document%frames%name_at(s%document%frames%active))
+        if(scope=='all'.or.scope=='frames')then
+            frames=QJsonArray()
+            count=s%document%frames%count()
+            total=count
+            call result%insert('frame_count',count)
+            do i=min(count,offset)+1,page_end(offset,limit,count)
+                associate(entry=>s%document%frames%entries(i))
+                    item=QJsonObject()
+                    call item%insert('name',entry%name)
+                    coordinates=QJsonArray()
+                    call coordinates%appendDoubles(entry%placement%origin)
+                    call item%insert('origin',coordinates)
+                    call coordinates%delete()
+                    coordinates=QJsonArray()
+                    call coordinates%appendDoubles(entry%placement%axes(:,1))
+                    call item%insert('x_direction',coordinates)
+                    call coordinates%delete()
+                    coordinates=QJsonArray()
+                    call coordinates%appendDoubles(entry%placement%axes(:,3))
+                    call item%insert('z_direction',coordinates)
+                    call coordinates%delete()
+                    call frames%append(item)
+                    call item%delete()
+                end associate
+            end do
+            call result%insert('frames',frames)
+            call frames%delete()
+        end if
         call result%insert('document_revision',revision_text(s%document%document_revision))
         if(scope=='all'.or.scope=='objects')then
             objects=QJsonArray()
@@ -58,7 +87,7 @@ contains
             call result%insert('objects',objects)
             call objects%delete()
             call result%insert('object_count',count)
-            total=count
+            total=max(total,count)
         end if
         if(scope=='all'.or.scope=='assemblies')then
             assemblies=QJsonArray()

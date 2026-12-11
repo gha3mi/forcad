@@ -12,7 +12,7 @@ module studio_mcp_schema
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
         'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
         'Use scope assemblies to find a whole assembly by name. Its ID is sufficient to target assembly operations.",'// &
-        '"inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["all","objects","assemblies","meshes"]},'// &
+        '"inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames"]},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -175,29 +175,37 @@ module studio_mcp_schema
         '"id":{"type":"integer","minimum":1},"feature":{"type":"string","enum":["face","edge","vertex"]},"index":{"type":"integer","minimum":1}},'// &
         '"required":["kind","id"],"dependentRequired":{"index":["feature"],"feature":["index"]},"additionalProperties":false}'
     character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*),parameter :: frame_schema='{"description":"World or a named frame returned by inspect, or a temporary frame in world model units.",'// &
+        '"oneOf":[{"type":"string","minLength":1},{"type":"object","properties":{"origin":'//construct_xyz//',"x_direction":'//construct_xyz// &
+        ',"z_direction":'//construct_xyz//'},"required":["origin","x_direction","z_direction"],"additionalProperties":false}]}'
+
     character(*), parameter :: loft_axes_schema = '"orientations":{"type":"array","minItems":2,"items":{"type":"array","minItems":1,"maxItems":2,'// &
         '"items":{"type":"integer","minimum":-2,"maximum":2}}}'
     character(*), parameter :: primitive_dimensions = &
         'For line, values is the second endpoint. Rectangle uses [width,height,0], box [width,depth,height], circle [radius,0,0], '// &
         'arc [radius,start_degrees,sweep_degrees], cylinder [radius,height,0], tube [inner_radius,outer_radius,height].'
+    character(*),parameter :: tool_working_frame='{"name":"set_working_frame","description":"Activate a project frame by name. '// &
+        'Include definition to create and activate a new frame. Frame origins use world model units. One Undo per change.",'// &
+        '"inputSchema":{"type":"object","properties":{"name":{"type":"string","minLength":1},"definition":'//frame_schema// &
+        '},"required":["name"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
     character(*), parameter :: construction_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values","frame"]},'// &
         '"description":"Use origin [x,y,z] in model units."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["line"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["line"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","frame"]},'// &
         '"description":"Use origin [x,y,z] and three numbers in values. '//primitive_dimensions//'"}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","normal"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","normal","frame"]},'// &
         '"description":"Optional normal sets the local positive Z direction. '//primitive_dimensions//'"}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["existing"]}}},"then":{"required":["target"],"propertyNames":{"enum":["op","name","target"]},'// &
         '"description":"Use target with a live kind and id from inspect. For a picked feature provide feature and its one-based index."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["degrees","knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["degrees","knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap","frame"]},'// &
         '"description":"Provide one degree and full knot vector per axis, and control points in U-fastest order (X, XY or XYZ; omitted trailing coordinates are zero). Each axis has knot count minus degree minus one controls. If supplied, use one positive weight per point and one wrap flag per axis."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["boundary"]}}},"then":{"required":["source","side"],"propertyNames":{"enum":["op","name","source","side"]},'// &
         '"description":"Use an earlier surface or volume step as source. Number sides U min/max, V min/max, W min/max starting at 1."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":["source","values"],"propertyNames":{"enum":["op","name","source","values"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":["source","values"],"propertyNames":{"enum":["op","name","source","values","frame"]},'// &
         '"description":"Use an earlier source step and values [dx,dy,dz] as the displacement."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["source","origin","values","angle"],"propertyNames":{"enum":["op","name","source","origin","values","angle"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["source","origin","values","angle"],"propertyNames":{"enum":["op","name","source","origin","values","angle","frame"]},'// &
         '"description":"Use an earlier source step, origin as a point on the axis, values as its XYZ direction, and angle in degrees."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":["source","spine"],"propertyNames":{"enum":["op","name","source","spine","attachment","reference","follow_tolerance"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":["source","spine"],"propertyNames":{"enum":["op","name","source","spine","attachment","reference","follow_tolerance","frame"]},'// &
         '"description":"Use an earlier profile step as source and a different earlier curve step as spine. A reference vector requires a positive follow_tolerance."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections","degree","match_sections","orientations"]},'// &
         '"description":"Use at least two earlier section step numbers in order. When supplying orientations, match_sections must be true or omitted."}},'// &
@@ -214,7 +222,7 @@ module studio_mcp_schema
         '"items":{"type":"object","title":"Construction step",'// &
         '"properties":{"op":{"type":"string","enum":["point","line","circle","arc","rectangle","box","cylinder",'// &
         '"tube","extrude","revolve","sweep","loft","existing","nurbs","boundary","fill_surface","fill_volume","fillet","chamfer"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
-        '"normal":'//construct_xyz//',"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
+        '"frame":'//frame_schema//',"normal":'//construct_xyz//',"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
         '"target":'//construction_target//',"attachment":'//construct_xyz//',"reference":'//construct_xyz//','// &
         loft_axes_schema//',"match_sections":{"type":"boolean"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"degrees":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"integer","minimum":0}},'// &
@@ -482,36 +490,37 @@ module studio_mcp_schema
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: pattern_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["mirror"]}}},"then":{"required":[],"propertyNames":{"enum":["op","direction","origin"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["mirror"]}}},"then":{"required":[],"propertyNames":{"enum":["op","direction","origin","frame"]},'// &
         '"description":"Direction is the mirror plane normal. Origin is an optional point on the plane."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["linear"]}}},"then":{"required":["copies"],"propertyNames":{"enum":["op","direction","copies"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["linear"]}}},"then":{"required":["copies"],"propertyNames":{"enum":["op","direction","copies","frame"]},'// &
         '"description":"Direction is the displacement per additional copy."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["circular"]}}},"then":{"required":["copies","angle"],"propertyNames":{"enum":["op","direction","copies","origin","angle"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["circular"]}}},"then":{"required":["copies","angle"],"propertyNames":{"enum":["op","direction","copies","origin","angle","frame"]},'// &
         '"description":"Supply the number of additional copies and the step angle in degrees about direction."}}]'
     character(*), parameter :: tool_pattern_selection = &
         '{"name":"pattern_selection","description":"Copy the selected patch or whole assembly, preserving joins. Mirror uses a plane normal; '// &
         'linear uses an XYZ displacement per copy in model units; circular uses an axis and step angle in degrees. Origin defaults to zero. '// &
         'Copies is the number of additional instances. One Undo removes the copies.","inputSchema":{"type":"object","properties":{'// &
-        '"op":{"type":"string","enum":["mirror","linear","circular"]},"direction":'//lattice_xyz//',"origin":'//lattice_xyz//','// &
+        '"op":{"type":"string","enum":["mirror","linear","circular"]},"frame":'//frame_schema//',"direction":'//lattice_xyz//',"origin":'//lattice_xyz//','// &
         '"copies":{"type":"integer","minimum":1},"angle":{"type":"number"}},"required":["op","direction"],"allOf":'//pattern_rules//',"additionalProperties":false}}'
 
     character(*), parameter :: selection_transform_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":["offset"],"propertyNames":{"enum":["op","offset","unit"]},'// &
+        '[{"if":{"properties":{"op":{"enum":["align"]}}},"then":{"required":["source","destination"],"propertyNames":{"enum":["op","source","destination"]}}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":["offset"],"propertyNames":{"enum":["op","offset","unit","frame"]},'// &
         '"description":"Supply offset as [dx,dy,dz] in model units or the explicit unit."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":["angles"],"propertyNames":{"enum":["op","angles","pivot","unit"]},'// &
-        '"description":"Supply angles in degrees about world X, Y and Z, in that order. For an X rotation use [degrees,0,0]."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["scale"]}}},"then":{"required":["factors"],"propertyNames":{"enum":["op","factors","pivot","unit"]},'// &
-        '"description":"Supply three nonzero XYZ scale factors. The pivot defaults to the world origin."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["affine"]}}},"then":{"required":["matrix"],"propertyNames":{"enum":["op","matrix","offset","pivot","unit"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":["angles"],"propertyNames":{"enum":["op","angles","pivot","unit","frame"]},'// &
+        '"description":"Supply angles in degrees about frame X, Y and Z, in that order. For an X rotation use [degrees,0,0]."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["scale"]}}},"then":{"required":["factors"],"propertyNames":{"enum":["op","factors","pivot","unit","frame"]},'// &
+        '"description":"Supply three nonzero XYZ scale factors. The pivot defaults to the frame origin."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["affine"]}}},"then":{"required":["matrix"],"propertyNames":{"enum":["op","matrix","offset","pivot","unit","frame"]},'// &
         '"description":"Supply the 3 by 3 linear matrix by rows. Offset is an optional XYZ displacement."}}]'
     character(*), parameter :: tool_transform_selection = &
         '{"name":"transform_selection","description":"Apply an exact Move, Rotate, Scale or Affine transform to '// &
         'the selected patch or validated multipatch assembly. One Undo restores the selection. For move supply '// &
-        'offset XYZ. For rotate supply angles in degrees applied about world X, Y and Z in that order. For scale '// &
+        'offset XYZ. For rotate supply angles in degrees applied about frame X, Y and Z in that order. For scale '// &
         'supply nonzero XYZ factors. For affine supply a 3×3 matrix by row and optionally an offset. Rotate, scale '// &
-        'and affine accept a pivot; it defaults to the world origin. Offset and pivot use project units unless an '// &
+        'and affine accept a pivot; it defaults to the frame origin. Offset and pivot use project units unless an '// &
         'explicit unit is supplied.","inputSchema":{"type":"object","properties":{"op":{"type":"string",'// &
-        '"enum":["move","rotate","scale","affine"]},"offset":{"type":"array","items":{"type":"number"},'// &
+        '"enum":["move","rotate","scale","affine","align"]},"source":'//frame_schema//',"destination":'//frame_schema//',"frame":'//frame_schema//',"offset":{"type":"array","items":{"type":"number"},'// &
         '"minItems":3,"maxItems":3},"angles":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
         '"factors":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"matrix":{"type":"array",'// &
         '"items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"minItems":3,"maxItems":3},'// &
@@ -520,17 +529,17 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: existing_construction_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","frame"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["distance"]}],'// &
         '"dependentRequired":{"axis_targets":["distance"],"assembly":["targets"]},'// &
         '"description":"Extrude one profile with an XYZ vector or a signed normal distance. With a picked axis supply distance."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets","frame"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["axis_targets"]}],'// &
         '"dependentRequired":{"vector":["axis_point"],"axis_point":["vector"]},'// &
         '"description":"Supply angle_degrees and either axis_point plus an XYZ direction vector, or a picked axis."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","path","spine","attachment","reference","follow_tolerance"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["sweep"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","path","spine","attachment","reference","follow_tolerance","frame"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["spine"]},{"required":["path"]}],'// &
         '"dependentRequired":{"reference":["follow_tolerance"]},'// &
@@ -555,7 +564,7 @@ module studio_mcp_schema
         '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
         '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface"]},'// &
         '"profiles":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1},"targets":{"type":"array","items":'//construction_target//',"minItems":1},'// &
-        '"axis_targets":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":2},"vector":'//construct_xyz//',"axis_point":'//construct_xyz//','// &
+        '"frame":'//frame_schema//',"axis_targets":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":2},"vector":'//construct_xyz//',"axis_point":'//construct_xyz//','// &
         '"attachment":'//construct_xyz//',"reference":'//construct_xyz//',"path":'//construction_target//',"assembly":{"type":"integer","minimum":1},'// &
         '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
         '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
@@ -721,6 +730,7 @@ contains
         call add_tool(tool_inspect_assembly)
         call add_tool(tool_inspect_view)
         call add_tool(tool_set_workspace)
+        call add_tool(tool_working_frame)
         call add_tool(tool_set_project_units)
         call add_tool(tool_set_camera)
         call add_tool(tool_set_parameter_view)
@@ -837,7 +847,8 @@ contains
         type(QJsonValue) :: child
         character(:), allocatable :: kind
         real(c_double) :: number
-        integer :: i,n,lo,hi
+        integer :: i,n,lo,hi,matching
+        character(:),allocatable :: detail
 
         valid=.false.
         kind=schema%stringValue('type')
@@ -913,6 +924,23 @@ contains
             end if
         case('boolean')
             valid=value%isBool()
+        case('')
+            if(schema%contains('oneOf'))then
+                array=schema%arrayValue('oneOf')
+                matching=0
+                do i=0,array%size()-1
+                    child_schema=array%objectAt(i)
+                    if(matches_schema(value,child_schema,detail))then
+                        matching=matching+1
+                    else if(value%isObject().and.child_schema%stringValue('type')=='object')then
+                        problem=detail
+                    end if
+                    call child_schema%delete()
+                end do
+                call array%delete()
+                valid=matching==1
+                if(.not.valid.and..not.allocated(problem))problem=': '//schema%stringValue('description','Choose one permitted value type.')
+            end if
         case default
             problem=': unsupported schema type.'
         end select

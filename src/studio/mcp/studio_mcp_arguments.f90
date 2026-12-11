@@ -1,14 +1,45 @@
 module studio_mcp_arguments
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_c_binding, only: dp=>c_double
+    use forcad, only: coordinate_frame,make_coordinate_frame
+    use studio_coordinate_frames, only: frame_collection
+    use qt, only: QJsonValue_String
     use qt, only: QJsonObject, QJsonArray, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, QJsonValue_Object, qt_string
     implicit none(type, external)
     private
 
-    public :: read_geometry_identity
+    public :: frame_argument,read_geometry_identity
     public :: only_fields, bounded_integer, number_arg, vector_arg, real_array_arg, integer_array_arg, optional_boolean, axis_number
 
 contains
+
+    logical function frame_argument(args,key,frames,frame) result(ok)
+        type(QJsonObject),intent(in) :: args
+        character(*),intent(in) :: key
+        type(frame_collection),intent(in) :: frames
+        type(coordinate_frame),intent(out) :: frame
+        type(QJsonObject) :: definition
+        real(dp) :: origin(3),x(3),z(3)
+        integer :: i
+        ok=.false.
+        select case(args%valueType(key))
+        case(QJsonValue_String)
+            i=frames%index_of(args%stringValue(key))
+            if(i<0)return
+            if(i>0)frame=frames%entries(i)%placement
+            ok=.true.
+        case(QJsonValue_Object)
+            definition=args%objectValue(key)
+            ok=only_fields(definition,'|origin|x_direction|z_direction|')
+            if(ok)ok=vector_arg(definition,'origin',origin)
+            if(ok)ok=vector_arg(definition,'x_direction',x)
+            if(ok)ok=vector_arg(definition,'z_direction',z)
+            call definition%delete()
+            if(ok)call make_coordinate_frame(origin,x,z,frame,ok)
+        case default
+            return
+        end select
+    end function frame_argument
 
     logical function only_fields(args,allowed) result(valid)
         type(QJsonObject),intent(in) :: args

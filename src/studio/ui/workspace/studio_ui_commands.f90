@@ -5,7 +5,10 @@ submodule(studio_ui) studio_ui_commands
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t
-    use studio_document, only: set_document_project_directory
+    use forcad, only: coordinate_frame, align_frames
+    use studio_frame_dialog, only: define_frame,choose_frame
+    use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command
+    use studio_document, only: activate_working_frame,set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
     use studio_construction_draft, only: construction_draft
@@ -88,6 +91,9 @@ contains
         integer::i,result,axis
         type(construction_draft),allocatable :: preview
         type(geometry_pattern) :: pattern
+        type(affine_transform_t) :: alignment
+        type(coordinate_frame) :: destination
+        integer :: frame_index
         type(selection_target_t),allocatable :: copies(:)
         integer(int64) :: selected_multipatch_stamp
         type(selection_target_t) :: focused
@@ -522,9 +528,33 @@ contains
                 call s%status%showMessage('Added '//single_patch_name(i,active_patch_id(i,catalog=s%document%patches),catalog=s%document%patches),5000)
             end if
             return
+        case(frame_choice_command,frame_create_command,frame_align_command)
+            if(s%home_active)return
+            if(command==frame_create_command)then
+                call define_frame(s%window,s%document,s%selection,active_length_unit(s),changed)
+                if(.not.changed)return
+            else
+                call choose_frame(s%window,s%document%frames,command==frame_align_command,frame_index)
+                if(frame_index<0.or.frame_index>s%document%frames%count().or.frame_index==s%document%frames%active)return
+                if(command==frame_align_command)then
+                    if(frame_index>0)destination=s%document%frames%entries(frame_index)%placement
+                    call align_frames(s%document%frames%current(),destination,alignment%linear,alignment%offset)
+                    call apply_geometry_transform(s,alignment,fit_after=.false.)
+                    return
+                end if
+                if(.not.activate_working_frame(s%document,frame_index))then
+                    call s%status%showMessage('Could not save frame Undo history.',5000,warning=.true.)
+                    return
+                end if
+            end if
+            call sync_controls(s)
+            call s%surface%update()
+            call s%status%showMessage('Working frame · '//s%document%frames%name_at(s%document%frames%active),4500)
+            return
         case(primitive_command:primitive_command+size(primitive_names))
             i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s), &
-                catalog=s%document%patches,selection=s%selection)
+                catalog=s%document%patches,selection=s%selection,frame=s%document%frames%current(), &
+                frame_name=s%document%frames%name_at(s%document%frames%active))
             if(i>0)call show_created_patch(s,i)
             return
         case(construction_command:construction_command+size(construction_names)-1)
@@ -566,7 +596,11 @@ contains
             else
                 text=s%document%patches%patch_name(focused%rank,focused%id)
             end if
+            destination=s%document%frames%current()
+            text=text//' · '//s%document%frames%name_at(s%document%frames%active)
             if(.not.edit_geometry_pattern(s%window,text,s%document%model_unit,active_length_unit(s),pattern))return
+            pattern%direction=destination%vector_to_world(pattern%direction)
+            pattern%origin=destination%point_to_world(pattern%origin)
             call pattern_geometry(s%document,focused,pattern,copies,text)
             if(len(text)>0)then
                 call s%status%showMessage(text,5000,warning=.true.)

@@ -13,6 +13,7 @@ module studio_project_file
     use studio_units, only: valid_unit_id,unitless
     use studio_document, only: studio_document_t,reset_document_session,mark_document_saved,set_document_project_directory
     use studio_mesh, only: studio_mesh_t
+    use studio_coordinate_frames, only: frame_collection,read_frames,write_frames
     use studio_project_mesh, only: write_project_meshes,read_project_meshes,rebind_project_meshes
     use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units
     use studio_project_folder, only: project_file_folder
@@ -39,6 +40,7 @@ contains
         document%show_templates=include_templates
         document%model_unit=unitless
         document%display_unit=unitless
+        document%frames=frame_collection()
         call reset_document_session(document)
     end subroutine reset_project_document
 
@@ -49,7 +51,7 @@ contains
         type(studio_mesh_t), allocatable :: meshes(:)
 
         call open_studio_project(path,document%scene,document%multipatches,document%model_unit,document%display_unit, &
-            error,document%show_templates,catalog=document%patches,meshes=meshes)
+            error,document%show_templates,catalog=document%patches,meshes=meshes,frames=document%frames)
         if(len(error)/=0)return
         call reset_document_session(document)
         call move_alloc(meshes,document%meshes)
@@ -63,7 +65,7 @@ contains
         logical, intent(in), optional :: remember_path
 
         call save_studio_project(path,document%scene,document%multipatches,document%model_unit,document%display_unit, &
-            error,document%show_templates,catalog=document%patches,meshes=document%meshes)
+            error,document%show_templates,catalog=document%patches,meshes=document%meshes,frames=document%frames)
         if(len(error)/=0.or..not.present(remember_path))return
         if(.not.remember_path)return
         if(allocated(document%project_path).and.allocated(document%project_directory))then
@@ -103,7 +105,7 @@ contains
         end do
     end subroutine reset_studio_project
 
-    subroutine save_studio_project(path,scene,collection,units_id,display_unit,error,include_templates,catalog,meshes)
+    subroutine save_studio_project(path,scene,collection,units_id,display_unit,error,include_templates,catalog,meshes,frames)
         character(*), intent(in) :: path
         type(studio_scene_t), intent(in) :: scene
         type(multipatch_collection), intent(in) :: collection
@@ -111,6 +113,7 @@ contains
         character(:), allocatable, intent(out) :: error
         logical, intent(in), optional :: include_templates
         type(studio_patch_catalog), intent(in), optional :: catalog
+        type(frame_collection), optional,intent(in) :: frames
         type(studio_mesh_t), allocatable, intent(in), optional :: meshes(:)
         character(:),allocatable :: staging,temporary,parent
         integer :: unit,status,closed,templates,separator
@@ -138,6 +141,9 @@ contains
             error='Could not write this project.'
             call write_document(unit,scene,collection,units_id,display_unit,templates,status,catalog)
             if(status==0)call write_project_meshes(unit,meshes,catalog,status)
+            if(status==0.and.present(frames))then
+                if(frames%count()>0)call write_frames(unit,frames,status)
+            end if
             close(unit,iostat=closed)
             if(status==0.and.closed==0)then
                 error='Could not replace the destination project file.'
@@ -189,7 +195,7 @@ contains
         end do
     end subroutine write_document
 
-    subroutine open_studio_project(path,scene,collection,units_id,display_unit,error,include_templates,catalog,meshes)
+    subroutine open_studio_project(path,scene,collection,units_id,display_unit,error,include_templates,catalog,meshes,frames)
         character(*), intent(in) :: path
         type(studio_scene_t), intent(inout) :: scene
         type(multipatch_collection), intent(inout) :: collection
@@ -198,6 +204,8 @@ contains
         logical, intent(inout), optional :: include_templates
         type(studio_patch_catalog), intent(inout), optional :: catalog
         type(studio_mesh_t), allocatable, intent(inout), optional :: meshes(:)
+        type(frame_collection),optional,intent(inout) :: frames
+        type(frame_collection) :: stored_frames
         type(studio_mesh_t), allocatable :: stored_meshes(:)
         type(studio_patch_catalog) :: staged
         type(studio_scene_t) :: replacement
@@ -213,6 +221,12 @@ contains
         if(len(error)==0)then
             call read_project_meshes(unit,staged,stored_meshes,status)
             if(status/=0)error='The project mesh data is incomplete or invalid.'
+        end if
+        if(len(error)==0)then
+            if(remaining_file_units(unit)>0)then
+                call read_frames(unit,stored_frames,status)
+                if(status/=0)error='Invalid coordinate frame data in project.'
+            end if
         end if
         if(len(error)==0)then
             read(unit,iostat=status)extra
@@ -232,6 +246,7 @@ contains
         if(allocated(stored_meshes))call rebind_project_meshes(stored_meshes,catalog)
         call clear_multipatch_history(collection)
         call restore_multipatch_definitions(collection,definitions,catalog=catalog,meshes=stored_meshes)
+        if(present(frames))frames=stored_frames
         if(present(meshes))call move_alloc(stored_meshes,meshes)
         do kind=1,size(replacement%catalog)
             do variant=1,size(replacement%catalog(kind)%entries)

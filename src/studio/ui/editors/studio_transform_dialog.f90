@@ -18,9 +18,9 @@ module studio_transform_dialog
     character(3), parameter :: axes='XYZ'
     character(16), parameter :: operation_names(0:3)=[character(16) :: 'Move', 'Rotate', 'Scale', 'Transform matrix']
     character(86), parameter :: operation_hints(0:3)=[character(86) :: &
-        'Enter a displacement along each world axis.', &
-        'Angles are applied about world X, Y, then Z.', &
-        'Enter a scale factor per world axis.', &
+        'Enter a displacement along each frame axis.', &
+        'Angles are applied about frame X, Y, then Z.', &
+        'Enter a scale factor per frame axis.', &
         'Enter the linear map by row. Translation is applied after the map about its pivot.']
     type :: transform_editor
         type(QDialog) :: dialog

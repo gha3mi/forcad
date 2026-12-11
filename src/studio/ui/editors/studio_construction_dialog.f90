@@ -16,6 +16,7 @@ module studio_construction_dialog
     use studio_parameter_editor, only: parse_parameter_number,parameter_number_pattern
     use studio_construction, only: construction_names,publish_selected_construction,profile_dimension,construction_axis,construction_normal
     use studio_selection, only: selection_target_t,selection_set_t,selection_patch,pick_edge,pick_face,pick_vertex
+    use forcad, only: coordinate_frame
     use studio_document, only: studio_document_t
     use studio_multipatch_collection, only: count_multipatches,multipatch_contains,extend_assembly_face
     use studio_presentation_text, only: integer_text
@@ -35,6 +36,7 @@ module studio_construction_dialog
         integer,allocatable :: orientation_by_source(:)
         type(QCheckBox) :: matched,follow,custom_attachment,custom_reference
         type(QLineEdit) :: tolerance,attachment(3),reference(3),distance
+        type(coordinate_frame) :: frame
         type(studio_document_t),pointer :: document=>null()
         type(selection_set_t) :: selection
         type(selection_target_t),allocatable :: sources(:),paths(:),axis_refs(:)
@@ -79,6 +81,7 @@ contains
         if(present(catalog))editor%catalog=>catalog
         if(present(document))then
             editor%document=>document
+            editor%frame=document%frames%current()
             editor%catalog=>document%patches
         end if
         if(present(selection))editor%selection=selection
@@ -491,7 +494,11 @@ contains
         logical,allocatable :: points(:)
         editor%axis_mode=QComboBox(editor%dialog)
         call editor%axis_mode%setObjectName('studioConstructionAxisMode')
-        call editor%axis_mode%addItem('XYZ vector')
+        if(associated(editor%document))then
+            call editor%axis_mode%addItem('XYZ vector · '//editor%document%frames%name_at(editor%document%frames%active))
+        else
+            call editor%axis_mode%addItem('XYZ vector')
+        end if
         if(editor%operation==extrude_operation)call editor%axis_mode%addItem('Planar face normal')
         n=editor%selection%count()
         allocate(editor%axis_refs(n),points(n))
@@ -875,10 +882,11 @@ contains
                             call show_error(editor,error)
                             return
                         end if
-                        point=model_length(point,editor%model_unit,editor%display_unit)
+                        point=editor%frame%point_to_world(model_length(point,editor%model_unit,editor%display_unit))
                     else
                         vector=model_length(vector,editor%model_unit,editor%display_unit)
                     end if
+                    vector=editor%frame%vector_to_world(vector)
                 else
                     call selected_axis(editor,profile,point,vector,error)
                     if(len(error)>0)then
@@ -916,7 +924,7 @@ contains
                         call show_error(editor,error)
                         return
                     end if
-                    attachment=model_length(point,editor%model_unit,editor%display_unit)
+                    attachment=editor%frame%point_to_world(model_length(point,editor%model_unit,editor%display_unit))
                 end if
                 if(editor%follow%isChecked())then
                     if(.not.parse_parameter_number(editor%decimal,editor%tolerance%text(),length))then
@@ -929,7 +937,7 @@ contains
                             call show_error(editor,error)
                             return
                         end if
-                        reference=vector
+                        reference=editor%frame%vector_to_world(vector)
                     end if
                 end if
                 call publish_selected_construction(editor%operation,editor%sources(profile:profile),name,editor%created_kind,error, &

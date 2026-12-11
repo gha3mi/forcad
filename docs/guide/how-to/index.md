@@ -1,6 +1,7 @@
 title: ForCAD Studio
 ordered_subpage: install.md
 ordered_subpage: create-a-box.md
+ordered_subpage: working-frame.md
 ordered_subpage: choose-units.md
 ordered_subpage: select-objects.md
 ordered_subpage: transform-a-patch.md
@@ -50,7 +51,7 @@ ordered_subpage: exchange-files.md
 | --- | --- |
 | Reuse geometry | [Mirror and patterns](pattern-geometry.html) · [Fill from boundaries](fill-boundaries.html) · [Fillet or chamfer a profile](round-profile-corner.html) |
 | Start a model | [Create a box](create-a-box.html) · [Set units](choose-units.html) |
-| Select and position | [Select objects and features](select-objects.html) · [Move a patch by an exact distance](transform-a-patch.html) |
+| Select and position | [Select objects and features](select-objects.html) · [Work in local coordinates](working-frame.html) · [Move a patch by an exact distance](transform-a-patch.html) |
 | Build from profiles | [Extrude](extrude-a-profile.html) · [Revolve](revolve-a-profile.html) · [Sweep along a curve](sweep-a-profile.html) · [Loft between sections](loft-sections.html) |
 | Change the shape | [Deform using a control lattice](free-form-deformation.html) · [Move a control point](change-control-point.html) · [Change a weight](change-weight.html) |
 | Inspect geometry | [Measure length, area, or volume](measure-geometry.html) · [Probe a patch and read its basis plot](../tutorials/explore-studio.html#inspect-a-volume-patch) |

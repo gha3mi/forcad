@@ -1,4 +1,5 @@
 module studio_viewport_transform
+    use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QPainter, QPen
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_forcad, only: rotation_matrix
@@ -11,6 +12,7 @@ module studio_viewport_transform
     implicit none(type, external)
     private
 
+    public :: paint_working_frame
     public :: transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, transform_gizmo_hint
     public :: begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, transform_dragging
     public :: transform_drag_matches, paint_transform_gizmo
@@ -78,13 +80,14 @@ contains
         if(all(upper>=lower))pivot=0.5_dp*lower+0.5_dp*upper
     end function transform_gizmo_pivot
 
-    pure function gizmo_screen_axes(camera) result(axes)
+    pure function gizmo_screen_axes(camera,frame) result(axes)
+        type(coordinate_frame),intent(in) :: frame
         type(viewport_camera),intent(in) :: camera
         real(dp) :: axes(2,3),projected(3)
         integer :: axis
 
         do axis=1,3
-            projected=rotate_for_view(camera,world_axes(:,axis))
+            projected=rotate_for_view(camera,frame%axes(:,axis))
             axes(:,axis)=projected(:2)
         end do
     end function gizmo_screen_axes
@@ -139,7 +142,7 @@ contains
         if(s%transform_mode<1.or.s%transform_mode>3.or.axis<1.or.axis>4)return
         if(.not.transform_gizmo_available(s).or..not.prepare_camera(s,camera))return
         center=project_vertex(camera,transform_gizmo_pivot(s))
-        if(.not.gizmo_point(gizmo_screen_axes(camera),center(:2),s%transform_mode,axis,fraction,point))return
+        if(.not.gizmo_point(gizmo_screen_axes(camera,s%document%frames%current()),center(:2),s%transform_mode,axis,fraction,point))return
         x=point(1); y=point(2)
         valid=workspace_view_hit(s,x,y)
     end function transform_gizmo_point
@@ -238,7 +241,7 @@ contains
         if(.not.ready.or..not.prepare_camera(s,camera))return
         pivot=transform_gizmo_pivot(s)
         center=project_vertex(camera,pivot)
-        axes=gizmo_screen_axes(camera)
+        axes=gizmo_screen_axes(camera,s%document%frames%current())
         axis=hit_gizmo(axes,center(:2),s%transform_mode,[x,y])
         if(axis==0)return
         s%transform_drag=viewport_transform_t(linear=world_axes)
@@ -273,9 +276,11 @@ contains
         real(dp) :: displacement(2),projected(2),length,amount,angle,angles(3)
         integer :: axis,i
         logical :: snap
+        type(coordinate_frame) :: frame
 
         if(.not.transform_drag_matches(s))return
         if(.not.all(ieee_is_finite([x,y])))return
+        frame=s%document%frames%current()
         axis=s%transform_drag%axis
         displacement=[x,y]-s%transform_drag%start
         if(norm2(displacement)<gizmo_slop)displacement=0.0_dp
@@ -293,19 +298,20 @@ contains
             amount=s%transform_drag%spin_total*(180.0_dp/pi)
             if(snap)amount=anint(amount/15.0_dp)*15.0_dp
             angles=0.0_dp; angles(axis)=amount
-            s%transform_drag%linear=rotation_matrix(angles)
+            s%transform_drag%linear=frame%linear_to_world(rotation_matrix(angles))
         case(1)
             s%transform_drag%offset=0.0_dp
             if(axis==4)then
                 s%transform_drag%offset=matmul(s%transform_drag%basis,displacement)
                 if(snap)s%transform_drag%offset=anint(s%transform_drag%offset/0.1_dp)*0.1_dp
                 amount=norm2(s%transform_drag%offset)
+                s%transform_drag%offset=frame%vector_to_world(s%transform_drag%offset)
             else
                 projected=s%transform_drag%plane(:,1)
                 length=sum(projected**2)*s%transform_drag%plane(1,2)
                 amount=dot_product(displacement,projected)/length
                 if(snap)amount=anint(amount/0.1_dp)*0.1_dp
-                s%transform_drag%offset(axis)=amount
+                s%transform_drag%offset=frame%axes(:,axis)*amount
             end if
         case(3)
             projected=[0.70710678_dp,-0.70710678_dp]
@@ -316,6 +322,7 @@ contains
             s%transform_drag%linear=world_axes
             if(axis<4)then
                 s%transform_drag%linear(axis,axis)=amount
+                s%transform_drag%linear=frame%linear_to_world(s%transform_drag%linear)
             else
                 do i=1,3
                     s%transform_drag%linear(i,i)=amount
@@ -379,6 +386,29 @@ contains
         if(s%transform_drag%snapped)hint=hint//' · Snap'
     end function transform_gizmo_hint
 
+    subroutine paint_working_frame(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(coordinate_frame) :: frame
+        real(dp) :: projected(3),axes(2,3),tip(2)
+        integer :: i
+        if(s%document%frames%active==0)return
+        frame=s%document%frames%current()
+        projected=project_vertex(camera,frame%origin)
+        if(.not.all(ieee_is_finite(projected)))return
+        if(any(abs(projected(:2))>huge(1)/2))return
+        axes=gizmo_screen_axes(camera,frame)
+        call painter%save()
+        do i=1,3
+            tip=projected(:2)+30.0_dp*axes(:,i)
+            call painter%setPen(QPen(QColor(gizmo_colors(1,i),gizmo_colors(2,i),gizmo_colors(3,i)),1.6_dp))
+            call painter%drawLine(projected(1),projected(2),tip(1),tip(2))
+            if(norm2(axes(:,i))>0.25_dp)call painter%drawText(tip(1)+2.0_dp,tip(2),gizmo_axes(i:i))
+        end do
+        call painter%restore()
+    end subroutine paint_working_frame
+
     subroutine paint_transform_gizmo(painter,s,camera,preview)
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
@@ -396,7 +426,7 @@ contains
         if(preview)pivot=s%transform_drag%pivot+s%transform_drag%offset
         projected=project_vertex(camera,pivot)
         center=projected(:2)
-        axes=gizmo_screen_axes(camera)
+        axes=gizmo_screen_axes(camera,s%document%frames%current())
         call painter%setFont(QFont(family='Noto Sans',pointSize=8.5_dp,bold=.true.))
         do axis=1,3
             if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,point))cycle

@@ -3,6 +3,7 @@ module studio_mcp_transforms
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object
     use studio_deformation_edit, only: deformation_edit,edit_lattice_structure,apply_deformation_edit,preview_deformation_edit,change_lattice_handles,pin_geometry_control
+    use forcad, only: coordinate_frame,align_frames
     use studio_forcad, only: affine_transform_t, rotation_matrix
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_geometry_targets
@@ -11,7 +12,7 @@ module studio_mcp_transforms
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
     use studio_ui, only: apply_geometry_transform, refresh_rotated_scene
-    use studio_mcp_arguments, only: only_fields, number_arg, vector_arg, axis_number,bounded_integer
+    use studio_mcp_arguments, only: frame_argument,only_fields, number_arg, vector_arg, axis_number,bounded_integer
     use studio_mcp_inspection, only: describe_selection, active_rank,default_scene_page,max_scene_page
     use studio_presentation_text, only: integer_text
     use studio_units, only: unitless, unit_ft, unit_symbol, model_length
@@ -33,6 +34,7 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(geometry_pattern) :: pattern
+        type(coordinate_frame) :: frame
         type(selection_target_t) :: target
         type(selection_target_t),allocatable :: added(:)
         type(QJsonArray) :: ids
@@ -41,13 +43,13 @@ contains
         select case(args%stringValue('op'))
         case('mirror')
             pattern%mode=mirror_copy
-            if(.not.only_fields(args,'|op|direction|origin|'))return
+            if(.not.only_fields(args,'|op|direction|origin|frame|'))return
         case('linear')
             pattern%mode=linear_pattern
-            if(.not.only_fields(args,'|op|direction|copies|'))return
+            if(.not.only_fields(args,'|op|direction|copies|frame|'))return
         case('circular')
             pattern%mode=circular_pattern
-            if(.not.only_fields(args,'|op|direction|origin|copies|angle|'))return
+            if(.not.only_fields(args,'|op|direction|origin|frame|copies|angle|'))return
             if(.not.number_arg(args,'angle',pattern%angle))return
         case default
             return
@@ -55,6 +57,12 @@ contains
         if(.not.vector_arg(args,'direction',pattern%direction))return
         if(args%contains('origin'))then
             if(.not.vector_arg(args,'origin',pattern%origin))return
+        end if
+        if(args%contains('frame'))then
+            error='Choose a named frame or a valid temporary frame definition.'
+            if(.not.frame_argument(args,'frame',s%document%frames,frame))return
+            pattern%direction=frame%vector_to_world(pattern%direction)
+            pattern%origin=frame%point_to_world(pattern%origin)
         end if
         if(pattern%mode/=mirror_copy)pattern%copies=bounded_integer(args,'copies',1,huge(1)-1)
         error='Select one patch or assembly before creating copies.'
@@ -431,6 +439,7 @@ contains
     end subroutine transform_scene
 
     subroutine transform_selection(s,args,result,error)
+        type(coordinate_frame) :: frame,destination
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -444,15 +453,21 @@ contains
         error='Choose move, rotate, scale or affine and supply the requested vectors or matrix.'
         operation=args%stringValue('op')
         select case(operation)
+        case('align')
+            error='Supply source and destination coordinate frames.'
+            if(.not.only_fields(args,'|op|source|destination|'))return
+            if(.not.frame_argument(args,'source',s%document%frames,frame))return
+            if(.not.frame_argument(args,'destination',s%document%frames,destination))return
+            call align_frames(frame,destination,transform%linear,transform%offset)
         case('move')
-            if(.not.only_fields(args,'|op|offset|unit|'))return
+            if(.not.only_fields(args,'|op|offset|unit|frame|'))return
             if(.not.vector_arg(args,'offset',transform%offset))return
         case('rotate')
-            if(.not.only_fields(args,'|op|angles|pivot|unit|'))return
+            if(.not.only_fields(args,'|op|angles|pivot|unit|frame|'))return
             if(.not.vector_arg(args,'angles',values))return
             transform%linear=rotation_matrix(values)
         case('scale')
-            if(.not.only_fields(args,'|op|factors|pivot|unit|'))return
+            if(.not.only_fields(args,'|op|factors|pivot|unit|frame|'))return
             if(.not.vector_arg(args,'factors',values))return
             if(any(values==0.0_dp))then
                 error='Scale factors must be nonzero.'
@@ -462,7 +477,7 @@ contains
                 transform%linear(axis,axis)=values(axis)
             end do
         case('affine')
-            if(.not.only_fields(args,'|op|matrix|offset|pivot|unit|'))return
+            if(.not.only_fields(args,'|op|matrix|offset|pivot|unit|frame|'))return
             if(.not.transform_matrix_arg(args,transform%linear))return
             if(args%contains('offset'))then
                 if(.not.vector_arg(args,'offset',transform%offset))return
@@ -485,6 +500,15 @@ contains
             end if
             transform%offset=model_length(transform%offset,s%document%model_unit,unit)
             transform%pivot=model_length(transform%pivot,s%document%model_unit,unit)
+        end if
+        if(args%contains('frame'))then
+            if(.not.frame_argument(args,'frame',s%document%frames,frame))then
+                error='Supply a named frame from inspect, or an origin and nonparallel X and Z directions.'
+                return
+            end if
+            transform%offset=frame%vector_to_world(transform%offset)
+            transform%pivot=frame%point_to_world(transform%pivot)
+            transform%linear=frame%linear_to_world(transform%linear)
         end if
 
         ! Transform joined geometry as its assembly so native interface validation stays in effect.

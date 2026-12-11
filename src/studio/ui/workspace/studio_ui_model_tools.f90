@@ -870,6 +870,8 @@ contains
     end procedure
 
     module procedure run_geometry_transform
+        use forcad, only: coordinate_frame
+        type(coordinate_frame) :: frame
         type(affine_transform_t)::transform
         integer::kind,id,i,current_kind
         integer,allocatable::variants(:),current_variants(:)
@@ -880,15 +882,20 @@ contains
         call selected_geometry(s,kind,variants,name)
         if(size(variants)==0)return
         id=s%selected_multipatch
+        frame=s%document%frames%current()
         revisions=[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]
         if(s%transform_mode>0.and.transform_gizmo_available(s))then
-            accepted=edit_studio_transform(s%window,name,transform,operation,transform_gizmo_pivot(s), &
+            accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active), &
+                transform,operation,frame%point_to_local(transform_gizmo_pivot(s)), &
                 s%document%model_unit,active_length_unit(s))
         else
-            accepted=edit_studio_transform(s%window,name,transform,operation, &
+            accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active),transform,operation, &
                 model_unit=s%document%model_unit,display_unit=active_length_unit(s))
         end if
         if(.not.accepted)return
+        transform%linear=frame%linear_to_world(transform%linear)
+        transform%offset=frame%vector_to_world(transform%offset)
+        transform%pivot=frame%point_to_world(transform%pivot)
         call selected_geometry(s,current_kind,current_variants,current_name)
         if(id==s%selected_multipatch.and.kind==current_kind.and.size(variants)==size(current_variants))then
             if(all(variants==current_variants).and. &

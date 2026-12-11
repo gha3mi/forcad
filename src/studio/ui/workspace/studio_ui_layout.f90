@@ -984,6 +984,45 @@ contains
         call row%addWidget(button)
     end subroutine domain_button
 
+    subroutine on_working_frame(index,data)
+        use studio_document, only: activate_working_frame
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(s%updating.or.index<0.or.s%home_active.or.index==s%document%frames%active)return
+            if(.not.activate_working_frame(s%document,index))call s%status%showMessage('Could not save frame Undo history.',5000,warning=.true.)
+            call sync_controls(s)
+            call s%surface%update()
+        end select
+    end subroutine on_working_frame
+
+    subroutine sync_frame_selector(s)
+        type(studio_t),intent(inout) :: s
+        integer :: i,n
+        logical :: rebuild
+        associate(combo=>s%widgets%viewport_frame,frames=>s%document%frames)
+            if(combo%isNull())return
+            n=frames%count()
+            rebuild=combo%count()/=n+1
+            if(.not.rebuild)then
+                do i=1,n
+                    if(combo%itemText(i)==frames%name_at(i))cycle
+                    rebuild=.true.
+                    exit
+                end do
+            end if
+            if(rebuild)then
+                call combo%clear()
+                do i=0,n
+                    call combo%addItem(frames%name_at(i))
+                end do
+            end if
+            call combo%setCurrentIndex(frames%active)
+            call combo%setVisible(n>0)
+        end associate
+    end subroutine sync_frame_selector
+
     subroutine build_viewport_controls(s)
         type(studio_t),intent(inout),target::s
         type(QWidget)::frame
@@ -1002,6 +1041,14 @@ contains
         tools_row=QHBoxLayout()
         call tools_row%addStretch()
         call tools_row%setSpacing(2)
+        s%widgets%viewport_frame=QComboBox(frame)
+        call s%widgets%viewport_frame%setObjectName('studioViewportFrame')
+        call s%widgets%viewport_frame%setAccessibleName('Working coordinate frame')
+        call set_status_hint(s%widgets%viewport_frame,'Working frame · Choose the axes for coordinates and transforms')
+        call s%widgets%viewport_frame%setFixedWidth(96)
+        call s%widgets%viewport_frame%setVisible(.false.)
+        call s%widgets%viewport_frame%currentIndexChanged%connect(on_working_frame,s)
+        call tools_row%addWidget(s%widgets%viewport_frame)
         call build_selection_filter(tools_row,frame,s)
         call build_viewport_snap_menu(tools_row,frame,s)
         call add_viewer_divider(tools_row,frame)
@@ -1863,6 +1910,11 @@ contains
         logical::was_updating
         integer::i,preset
         was_updating=s%updating; s%updating=.true.
+        call sync_frame_selector(s)
+        if(.not.s%widgets%ribbon%working_frame%isNull())then
+            call s%widgets%ribbon%working_frame%setIconText(s%document%frames%name_at(s%document%frames%active))
+            call s%widgets%ribbon%align_frames%setEnabled(s%document%frames%count()>0.and.s%selection%count()>0)
+        end if
         preset=0
         if(s%viewport_style==viewport_shaded.and.s%geometry_edges)preset=display_style(s%layers)
         call sync_viewport_style(s)

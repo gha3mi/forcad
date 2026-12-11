@@ -2,7 +2,7 @@
 module studio_construction
     use studio_forcad, only: rk, studio_native_patch, construction_names, construction_actions, stage_studio_construction, &
         extrude_operation, loft_operation, stage_studio_primitive
-    use forcad, only: nurbs_curve,nurbs_surface,nurbs_volume
+    use forcad, only: coordinate_frame,make_coordinate_frame,frame_from_points,nurbs_curve,nurbs_surface,nurbs_volume
     use studio_selection, only: selection_target_t, selection_patch, pick_edge,pick_face,pick_vertex,patch_edge_boundaries
     use studio_forcad_parameter_parts, only: extract_native_boundaries
     use studio_forcad, only: native_knot_axis,describe_patch,evaluate_patch
@@ -11,7 +11,7 @@ module studio_construction
     private
     public :: construction_names, publish_construction, stage_studio_construction, construction_actions
     public :: publish_selected_construction,resolve_construction_profile,profile_dimension,construction_axis,construction_normal
-    public :: selected_placement, construct_studio_primitive
+    public :: selected_coordinate_frame,selected_placement, construct_studio_primitive
 
 contains
     subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog)
@@ -192,6 +192,42 @@ contains
         call publish_native_patches(objects,[trim(name)],created_kind,variant,error,operation='construction',catalog=catalog)
     end subroutine publish_selected_construction
 
+    subroutine selected_coordinate_frame(targets,frame,ok,catalog)
+        type(selection_target_t),intent(in) :: targets(:)
+        type(coordinate_frame),intent(out) :: frame
+        logical,intent(out) :: ok
+        type(studio_patch_catalog),optional,intent(in) :: catalog
+        real(rk) :: origin(3),x(3),z(3),base(3)
+        integer :: face,edge
+        character(:),allocatable :: error
+
+        ok=.false.
+        if(size(targets)==3)then
+            call construction_axis(targets(:2),origin,x,error,catalog)
+            if(len(error)>0)return
+            call construction_axis(targets([1,3]),base,z,error,catalog)
+            if(len(error)>0)return
+            call frame_from_points([0.0_rk,0.0_rk,0.0_rk],x,z,frame,ok)
+            if(ok)frame%origin=origin
+            return
+        end if
+        if(size(targets)==2.and.any([(profile_dimension(targets(edge))==2,edge=1,size(targets))]))then
+            face=1
+            if(profile_dimension(targets(1))/=2)face=2
+            edge=3-face
+            call selected_placement(targets(face:face),origin,z,error,catalog)
+            if(len(error)>0)return
+            call construction_axis(targets(edge:edge),base,x,error,catalog)
+            if(len(error)>0)return
+        else
+            call selected_placement(targets,origin,z,error,catalog)
+            if(len(error)>0)return
+            x=0.0_rk
+            x(minloc(abs(z),dim=1))=1.0_rk
+        end if
+        call make_coordinate_frame(origin,x,z,frame,ok)
+    end subroutine selected_coordinate_frame
+
     subroutine selected_placement(targets,origin,normal,error,catalog)
         type(selection_target_t), intent(in) :: targets(:)
         type(studio_patch_catalog), intent(in), optional :: catalog
@@ -225,7 +261,8 @@ contains
         call construction_axis(targets,origin,normal,error,catalog)
     end subroutine selected_placement
 
-    subroutine construct_studio_primitive(primitive,name,origin,values,kind,variant,error,catalog,normal)
+    subroutine construct_studio_primitive(primitive,name,origin,values,kind,variant,error,catalog,normal,frame)
+        type(coordinate_frame), intent(in), optional :: frame
         integer, intent(in) :: primitive
         character(*), intent(in) :: name
         real(rk), intent(in) :: origin(3),values(3)
@@ -238,7 +275,7 @@ contains
         kind=0; variant=0
         error='Enter a name for the new object.'
         if(len_trim(name)==0)return
-        call stage_studio_primitive(primitive,origin,values,objects(1),error,normal)
+        call stage_studio_primitive(primitive,origin,values,objects(1),error,normal,frame)
         if(len(error)>0)return
         call publish_native_patches(objects,[trim(name)],kind,variant,error,operation='primitive creation',catalog=catalog)
     end subroutine construct_studio_primitive

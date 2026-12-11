@@ -23,7 +23,7 @@ module studio_live_viewport
     use studio_viewport_geometry, only: paint_viewport_geometry
     use studio_viewport_transform, only: transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, &
         transform_gizmo_hint, begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, &
-        transform_dragging, transform_drag_matches, paint_transform_gizmo
+        transform_dragging, transform_drag_matches, paint_transform_gizmo,paint_working_frame
     implicit none(type, external)
     private
 
@@ -202,6 +202,7 @@ contains
                 if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera)
             end if
             call paint_triad(painter,camera,bounds)
+            call paint_working_frame(painter,s,camera)
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
         else
             empty_title='No visible geometry'

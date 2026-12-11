@@ -10,6 +10,7 @@ module studio_document
         erase_multipatch_definitions,insert_multipatch_definitions,move_multipatch_collection
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_stream, only: save_group_history,load_group_history
+    use studio_coordinate_frames, only: frame_collection
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
     use studio_mesh, only: studio_mesh_t, move_studio_mesh
     use studio_project_mesh, only: write_session_mesh,read_session_mesh
@@ -72,6 +73,7 @@ module studio_document
     end type saved_patch_state
 
     type :: saved_project_state
+        type(frame_collection) :: frames
         type(saved_patch_state), allocatable :: patches(:)
         integer(int64), allocatable :: mesh_revisions(:)
         logical, allocatable :: mesh_visibility(:)
@@ -94,6 +96,7 @@ module studio_document
     end type studio_redo_entry_t
 
     type, public :: studio_document_t
+        type(frame_collection) :: frames
         type(studio_patch_catalog) :: patches
         type(studio_scene_t) :: scene
         type(multipatch_collection) :: multipatches
@@ -123,6 +126,7 @@ module studio_document
     public :: remember_document_redo,take_document_redo,release_document_redo,clear_document_history
     public :: discard_stale_redo,can_restore_document_redo
     public :: record_document_merge,document_merge_undo_stamp,undo_document_merge,redo_document_merge
+    public :: activate_working_frame,commit_working_frames
     public :: record_document_properties,document_properties_undo_stamp,undo_document_properties,redo_document_properties
     public :: stage_document_mesh_removal
     public :: commit_document_deletion,document_deletion_undo_stamp,undo_document_deletion,redo_document_deletion
@@ -177,6 +181,9 @@ contains
         call move_studio_patch_catalog(source%patches,destination%patches)
         call move_studio_scene(source%scene,destination%scene)
         call move_multipatch_collection(source%multipatches,destination%multipatches)
+        destination%frames%active=source%frames%active
+        call move_alloc(source%frames%entries,destination%frames%entries)
+        source%frames%active=0
         call move_alloc(source%meshes,destination%meshes)
         call move_alloc(source%mesh_history,destination%mesh_history)
         call move_alloc(source%merge_history,destination%merge_history)
@@ -286,15 +293,34 @@ contains
         deallocate(document%properties_history)
     end subroutine clear_document_history
 
-    logical function record_document_properties(document,operation,patches,meshes,units) result(saved)
+    logical function commit_working_frames(document,frames,operation) result(ok)
+        type(studio_document_t),intent(inout) :: document
+        type(frame_collection),intent(in) :: frames
+        character(*),intent(in) :: operation
+        ok=.true.
+        if(document%frames%equivalent(frames))return
+        ok=record_document_properties(document,operation,frames=.true.)
+        if(ok)document%frames=frames
+    end function commit_working_frames
+
+    logical function activate_working_frame(document,index) result(ok)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: index
+        ok=index>=0.and.index<=document%frames%count()
+        if(.not.ok.or.index==document%frames%active)return
+        ok=record_document_properties(document,'Set working frame',frames=.true.)
+        if(ok)document%frames%active=index
+    end function activate_working_frame
+
+    logical function record_document_properties(document,operation,patches,meshes,units,frames) result(saved)
         type(studio_document_t), intent(inout) :: document
         character(*), intent(in) :: operation
         integer, intent(in), optional :: patches(:,:),meshes(:)
-        logical, intent(in), optional :: units
+        logical, intent(in), optional :: units,frames
         type(studio_properties_edit) :: edit
         type(studio_property_values) :: values
 
-        call collect_properties(document,values,patches,meshes,units)
+        call collect_properties(document,values,patches,meshes,units,frames)
         saved=save_property_history(values,edit%payload,document%project_directory)
         if(.not.saved)return
         edit%stamp=next_patch_revision()
@@ -303,13 +329,16 @@ contains
         call clear_document_redo(document)
     end function record_document_properties
 
-    subroutine collect_properties(document,values,patches,meshes,units)
+    subroutine collect_properties(document,values,patches,meshes,units,frames)
         type(studio_document_t), intent(in) :: document
         type(studio_property_values), intent(out) :: values
         integer, intent(in), optional :: patches(:,:),meshes(:)
-        logical, intent(in), optional :: units
+        logical, intent(in), optional :: units,frames
         integer :: i
 
+        if(present(frames))then
+            if(frames)values%frames=document%frames
+        end if
         if(present(units))then
             if(units)values%units=[document%model_unit,document%display_unit]
         end if
@@ -384,11 +413,13 @@ contains
         message='Could not read the project property history.'
         if(.not.load_property_history(edit%payload,values))return
         if(any(values%meshes(1,:)<1).or.any(values%meshes(1,:)>document_mesh_count(document)))return
-        call collect_properties(document,current,values%patches(:2,:),values%meshes(1,:),all(values%units>=0))
+        call collect_properties(document,current,values%patches(:2,:),values%meshes(1,:),all(values%units>=0), &
+            allocated(values%frames))
         message='Could not write the project property history.'
         if(.not.save_property_history(current,inverse%payload,document%project_directory))return
         inverse%stamp=edit%stamp
         inverse%operation=edit%operation
+        if(allocated(values%frames))document%frames=values%frames
         if(all(values%units>=0))then
             document%model_unit=values%units(1)
             document%display_unit=values%units(2)
@@ -411,6 +442,7 @@ contains
         targets=project_geometry_targets(document%show_templates,document%patches)
         meshes=document_mesh_count(document)
         associate(saved=>document%saved_project)
+            saved%frames=document%frames
             saved%units=[document%model_unit,document%display_unit]
             saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
             saved%deletion_stamp=document_deletion_undo_stamp(document)
@@ -435,6 +467,7 @@ contains
         if(.not.allocated(document%saved_project))return
         changed=.true.
         associate(saved=>document%saved_project)
+            if(.not.saved%frames%equivalent(document%frames))return
             if(any(saved%units/=[document%model_unit,document%display_unit]))return
             if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return
             if(saved%deletion_stamp/=document_deletion_undo_stamp(document))return

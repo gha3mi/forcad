@@ -1,9 +1,11 @@
 ! Validate and stage ordered native modeling operations without changing the open project.
 module studio_model_plan
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad, only: coordinate_frame
     use studio_forcad, only: rk, studio_native_patch, primitive_actions, primitive_names, stage_studio_primitive, &
         construction_actions, construction_names, stage_studio_construction,native_patch_data,restore_native_patch_data, &
         native_patch_kind,studio_native_problem
+    use studio_forcad_transforms,only: affine_transform_t,transform_patch
     use studio_forcad_parameter_parts, only: extract_native_side
     use studio_boundary_operations, only: boundary_action,stage_boundary_feature
     use studio_selection,only: selection_target_t
@@ -30,6 +32,8 @@ module studio_model_plan
         integer :: rank=0,side=0,corner=0
         real(rk) :: corner_size=0
         real(rk),allocatable :: normal(:)
+        type(coordinate_frame),allocatable :: frame
+        character(:),allocatable :: frame_name
     end type model_step
 
 contains
@@ -52,6 +56,10 @@ contains
                 if(len_trim(step%name)==0.or.any(steps(:i-1)%name==step%name))return
                 error='Use finite coordinates and dimensions.'
                 if(.not.all(ieee_is_finite([step%origin,step%values,step%angle])))return
+                if(allocated(step%frame))then
+                    error='Choose a valid right-handed coordinate frame.'
+                    if(.not.step%frame%valid())return
+                end if
                 primitive=findloc(primitive_actions,step%op,dim=1)
                 construction=findloc(construction_actions,step%op,dim=1)
                 if(step%op=='existing')then
@@ -62,7 +70,15 @@ contains
                         call restore_native_patch_data(step%rank,step%spline,objects(i)%geometry)
                         error='ForCAD rejected the NURBS definition.'
                         if(allocated(objects(i)%geometry))then
-                            if(.not.studio_native_problem(objects(i)%geometry))error=''
+                            if(.not.studio_native_problem(objects(i)%geometry))then
+                                error=''
+                                if(allocated(step%frame))then
+                                    if(.not.transform_patch(objects(i)%geometry, &
+                                            affine_transform_t(linear=step%frame%axes,offset=step%frame%origin)))then
+                                        error='Could not place the NURBS geometry in the specified frame.'
+                                    end if
+                                end if
+                            end if
                         end if
                     end if
                 else if(step%op=='boundary')then
@@ -77,7 +93,7 @@ contains
                         error='Supply three coordinates for the placement normal.'
                         if(size(step%normal)/=3)return
                     end if
-                    call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error,step%normal)
+                    call stage_studio_primitive(primitive,step%origin,step%values,objects(i),error,step%normal,step%frame)
                 else if(construction>0)then
                     call stage_derived_step(step,construction,objects(:i-1),objects(i),error)
                 else
@@ -114,6 +130,8 @@ contains
         type(studio_native_patch), intent(out) :: result
         character(:), allocatable, intent(out) :: error
         integer :: i
+        real(rk) :: vector(3),origin(3)
+        real(rk),allocatable :: attachment(:),reference(:)
 
         if(step%op=='loft')then
             error='Loft needs at least two distinct earlier step numbers as sections.'
@@ -136,11 +154,23 @@ contains
         if(step%op=='sweep')then
             error='The sweep path must refer to an earlier curve step distinct from the profile.'
             if(step%spine<1.or.step%spine>size(earlier).or.step%spine==step%source)return
+            if(allocated(step%attachment))attachment=step%attachment
+            if(allocated(step%reference))reference=step%reference
+            if(allocated(step%frame))then
+                if(allocated(attachment))attachment=step%frame%point_to_world(attachment)
+                if(allocated(reference))reference=step%frame%vector_to_world(reference)
+            end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                spine=earlier(step%spine),attachment=step%attachment,follow_tolerance=step%follow_tolerance,reference=step%reference)
+                spine=earlier(step%spine),attachment=attachment,follow_tolerance=step%follow_tolerance,reference=reference)
         else
+            vector=step%values
+            origin=step%origin
+            if(allocated(step%frame))then
+                vector=step%frame%vector_to_world(vector)
+                origin=step%frame%point_to_world(origin)
+            end if
             call stage_studio_construction(construction,earlier(step%source:step%source),result,error, &
-                vector=step%values,axis_point=step%origin,angle_degrees=step%angle)
+                vector=vector,axis_point=origin,angle_degrees=step%angle)
         end if
     end subroutine stage_derived_step
 
@@ -217,6 +247,7 @@ contains
                 case default
                     details='Unavailable operation'
                 end select
+                if(allocated(step%frame_name))details=details//' · Frame '//step%frame_name
                 if(allocated(step%normal))details=details//' · Plane normal '//tuple(step%normal)
                 description=description//lf//details
             end associate

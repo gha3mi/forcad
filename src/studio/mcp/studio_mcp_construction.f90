@@ -23,7 +23,7 @@ module studio_mcp_construction
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face,publish_assembly_extension
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created
-    use studio_mcp_arguments, only: only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
+    use studio_mcp_arguments, only: frame_argument,only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
     use studio_mcp_inspection, only: describe_selection, patch_identity, assembly_identity, mesh_identity, patch_kind
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
@@ -105,6 +105,7 @@ contains
                 if(.not.valid)then
                     error='Invalid arguments.steps['//integer_text(i-1)//'] ('//item%stringValue('op')//'). '// &
                         construction_step_hint(item%stringValue('op'))
+                    if(item%contains('frame'))error=error//' Use a frame name from inspect or a World origin, X direction and nonparallel Z normal.'
                 end if
                 call item%delete()
             end if
@@ -364,6 +365,8 @@ contains
     end subroutine
 
     subroutine construct_existing(s,args,result,error)
+        use forcad, only: coordinate_frame
+        type(coordinate_frame) :: placement
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -412,12 +415,18 @@ contains
         center=0.0_dp
         angle=0.0_dp
         matched=.false.
+        if(args%contains('frame'))then
+            if(.not.frame_argument(args,'frame',s%document%frames,placement))then
+                error='Supply a named frame from inspect or a valid temporary frame definition.'
+                return
+            end if
+        end if
         select case(operation)
         case(1,2)
             if(operation==1)then
-                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|'))return
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|frame|'))return
             else
-                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|'))return
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|frame|'))return
                 if(.not.number_arg(args,'angle_degrees',angle))return
             end if
             if(args%contains('axis_targets'))then
@@ -439,12 +448,14 @@ contains
                 vector=vector*length
             else
                 if(.not.vector_arg(args,'vector',vector))return
+                vector=placement%vector_to_world(vector)
                 if(operation==2)then
                     if(.not.vector_arg(args,'axis_point',center))return
+                    center=placement%point_to_world(center)
                 end if
             end if
         case(3)
-            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|spine|path|attachment|follow_tolerance|reference|'))return
+            if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|spine|path|attachment|follow_tolerance|reference|frame|'))return
             if(args%contains('path'))then
                 if(args%contains('spine'))return
                 item=args%objectValue('path')
@@ -462,6 +473,7 @@ contains
             end if
             if(args%contains('attachment'))then
                 if(.not.real_array_arg(args,'attachment',attachment,3))return
+                attachment=placement%point_to_world(attachment)
             end if
             if(args%contains('follow_tolerance'))then
                 allocate(tolerance)
@@ -471,6 +483,7 @@ contains
             if(args%contains('reference'))then
                 if(.not.allocated(tolerance))return
                 if(.not.real_array_arg(args,'reference',reference,3))return
+                reference=placement%vector_to_world(reference)
             end if
         case(4)
             if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|degree|match_sections|orientations|'))return
@@ -645,8 +658,14 @@ contains
         name=trim(args%stringValue('name'))
         if(len(name)==0.or.len(name)>len(step%name).or.index(name,achar(0))/=0)return
         step%name=name
+        if(args%contains('frame'))then
+            allocate(step%frame)
+            if(.not.frame_argument(args,'frame',s%document%frames,step%frame))return
+            step%frame_name=args%stringValue('frame')
+            if(len(step%frame_name)==0)step%frame_name='Temporary'
+        end if
         if(any(op==primitive_actions))then
-            if(.not.only_fields(args,'|op|name|origin|values|normal|'))return
+            if(.not.only_fields(args,'|op|name|origin|values|normal|frame|'))return
             if(args%contains('normal'))then
                 if(op=='point'.or.op=='line')return
                 if(.not.real_array_arg(args,'normal',step%normal,3))return
@@ -687,12 +706,12 @@ contains
                 step%side=bounded_integer(args,'side',1,6)
                 if(min(step%source,step%side)<1)return
             case('extrude')
-                if(.not.only_fields(args,'|op|name|source|values|'))return
+                if(.not.only_fields(args,'|op|name|source|values|frame|'))return
                 step%source=bounded_integer(args,'source',1,model_plan_max_steps)
                 if(step%source<1.or..not.vector_arg(args,'values',vector))return
                 step%values=vector
             case('revolve')
-                if(.not.only_fields(args,'|op|name|source|origin|values|angle|'))return
+                if(.not.only_fields(args,'|op|name|source|origin|values|angle|frame|'))return
                 step%source=bounded_integer(args,'source',1,model_plan_max_steps)
                 if(step%source<1.or..not.vector_arg(args,'origin',vector))return
                 step%origin=vector
@@ -701,7 +720,7 @@ contains
                 if(.not.number_arg(args,'angle',angle))return
                 step%angle=angle
             case('sweep')
-                if(.not.only_fields(args,'|op|name|source|spine|attachment|follow_tolerance|reference|'))return
+                if(.not.only_fields(args,'|op|name|source|spine|attachment|follow_tolerance|reference|frame|'))return
                 if(args%contains('attachment'))then
                     if(.not.real_array_arg(args,'attachment',step%attachment,3))return
                 end if
@@ -770,7 +789,7 @@ contains
         real(dp),allocatable :: xyz(:)
         integer :: i,j,n,controls
         valid=.false.
-        if(.not.only_fields(args,'|op|name|degrees|knots|points|weights|wrap|'))return
+        if(.not.only_fields(args,'|op|name|degrees|knots|points|weights|wrap|frame|'))return
         if(.not.integer_array_arg(args,'degrees',degrees,1,3,huge(1)-1,minimum=0))return
         if(args%valueType('knots')/=QJsonValue_Array.or.args%valueType('points')/=QJsonValue_Array)return
         step%rank=size(degrees)

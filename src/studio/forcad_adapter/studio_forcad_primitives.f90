@@ -1,6 +1,6 @@
 module studio_forcad_primitives
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, revolve, extrude, rotation, axis_rotation
+    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, revolve, extrude, rotation, axis_rotation, coordinate_frame
     use studio_forcad_transforms, only: studio_native_patch
     implicit none(type, external)
     private
@@ -21,23 +21,30 @@ module studio_forcad_primitives
 
 contains
 
-    subroutine stage_studio_primitive(primitive,origin,values,object,error,normal)
+    subroutine stage_studio_primitive(primitive,origin,values,object,error,normal,frame)
         integer, intent(in) :: primitive
         real(rk), intent(in) :: origin(3),values(3)
         real(rk), intent(in), optional :: normal(3)
+        type(coordinate_frame), intent(in), optional :: frame
         type(studio_native_patch), intent(out) :: object
         character(:), allocatable, intent(out) :: error
         type(nurbs_curve) :: curve,carrier
         type(nurbs_surface) :: surface,revolved
         type(nurbs_volume) :: volume
         real(rk) :: radial(3),base(3),matrix(3,3),unit(3),axis(3)
-        logical :: valid
+        logical :: valid,place
 
         error='Choose a supported primitive type.'
         if(primitive<1.or.primitive>size(primitive_names))return
         error='Enter finite coordinates and dimensions.'
         if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(values)))return
 
+        place=.false.
+        if(present(frame))then
+            place=any(frame%axes/=identity).or.any(frame%origin/=0)
+            error='Choose a valid right-handed coordinate frame.'
+            if(.not.frame%valid())return
+        end if
         base=origin
         if(present(normal))then
             error='Plane placement requires a surface, volume, circle or arc.'
@@ -106,12 +113,15 @@ contains
         select type(geometry=>object%geometry)
         type is(nurbs_curve)
             if(present(normal))call geometry%transform(matrix,origin)
+            if(place)call geometry%transform(frame%axes,frame%origin)
             valid=geometry%is_valid()
         type is(nurbs_surface)
             if(present(normal))call geometry%transform(matrix,origin)
+            if(place)call geometry%transform(frame%axes,frame%origin)
             valid=geometry%is_valid()
         type is(nurbs_volume)
             if(present(normal))call geometry%transform(matrix,origin)
+            if(place)call geometry%transform(frame%axes,frame%origin)
             valid=geometry%is_valid()
         class default
             valid=.false.

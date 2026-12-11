@@ -1,5 +1,6 @@
 ! Create simple scene objects with ForCAD's native constructors.
 module studio_primitive_dialog
+    use forcad, only: coordinate_frame
     use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use studio_forcad, only: rk, primitive_names, &
@@ -7,7 +8,7 @@ module studio_primitive_dialog
     use qt, only: QComboBox, QDialog, QDialog_Accepted, QDialogButtonBox, QDialogButtonBox_AcceptRole, QDialogButtonBox_Cancel, &
         QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRegularExpressionValidator, QVBoxLayout, QWidget
     use studio_icons, only: line_icon
-    use studio_construction, only: construct_studio_primitive, selected_placement
+    use studio_construction, only: construct_studio_primitive, selected_coordinate_frame
     use studio_selection, only: selection_set_t
     use studio_presentation_text, only: number_text
     use studio_single_patch, only: studio_patch_catalog, single_patch_count, single_patch_name
@@ -26,20 +27,24 @@ module studio_primitive_dialog
         type(QLabel) :: heading, position_caption, input_labels(3)
         type(QRegularExpressionValidator) :: decimal
         type(studio_patch_catalog), pointer :: catalog=>null()
-        real(rk) :: selected_origin(3),selected_normal(3)
-        character(:), allocatable :: suggested_name
+        real(rk) :: selected_origin(3)
+        type(coordinate_frame) :: picked
+        type(coordinate_frame),allocatable :: frame
+        character(:), allocatable :: frame_name,suggested_name
         integer :: created_kind=0,model_unit=unitless,display_unit=unitless
     end type primitive_editor
 
 contains
 
-    integer function create_studio_primitive(parent,primitive,model_unit,display_unit,catalog,selection) result(kind)
+    integer function create_studio_primitive(parent,primitive,model_unit,display_unit,catalog,selection,frame,frame_name) result(kind)
+        type(coordinate_frame),optional,intent(in) :: frame
+        character(*),optional,intent(in) :: frame_name
         class(QWidget), intent(in) :: parent
         integer, intent(in) :: primitive
         integer, intent(in), optional :: model_unit,display_unit
         type(studio_patch_catalog), intent(inout), target, optional :: catalog
         type(selection_set_t), intent(in), optional :: selection
-        character(:), allocatable :: error
+        logical :: ready
         type(primitive_editor), target :: editor
         type(QVBoxLayout) :: body
         type(QHBoxLayout) :: positions
@@ -50,6 +55,8 @@ contains
         character(len=3), parameter :: axes='XYZ'
         integer :: i
 
+        if(present(frame))editor%frame=frame
+        if(present(frame_name))editor%frame_name=frame_name
         kind=0
         if(primitive<0.or.primitive>size(primitive_names))return
         if(present(catalog))editor%catalog=>catalog
@@ -117,11 +124,15 @@ contains
         call editor%placement%setAccessibleName('Placement plane or axis')
         call editor%placement%addItem('XY plane (+Z normal)')
         call editor%placement%addItem('YZ plane (+X normal)')
-        call editor%placement%addItem('XZ plane (+Y normal)')
+        call editor%placement%addItem('ZX plane (+Y normal)')
         if(present(selection).and.(primitive==0.or.primitive>=circle_shape))then
-            if(selection%count()>0.and.selection%count()<=2)then
-                call selected_placement(selection%items,editor%selected_origin,editor%selected_normal,error,catalog)
-                if(len(error)==0)call editor%placement%addItem('Use selected plane or axis')
+            if(selection%count()>0.and.selection%count()<=3)then
+                call selected_coordinate_frame(selection%items,editor%picked,ready,catalog)
+                if(ready)then
+                    editor%selected_origin=editor%picked%origin
+                    if(allocated(editor%frame))editor%selected_origin=editor%frame%point_to_local(editor%picked%origin)
+                    call editor%placement%addItem('Use selection')
+                end if
             end if
         end if
         call editor%placement%currentIndexChanged%connect(on_placement_changed,editor)
@@ -220,6 +231,7 @@ contains
         end select
         call editor%heading%setText('Create '//trim(primitive_names(primitive)))
         call set_status_hint(editor%dialog,note)
+        if(allocated(editor%frame_name))position=trim(position)//' · '//editor%frame_name
         call editor%position_caption%setText(length_caption(position,editor%display_unit))
         do i=1,3
             visible=len_trim(captions(i))>0
@@ -298,7 +310,8 @@ contains
         class(*), intent(inout), optional :: data
         character(:), allocatable :: error
         real(rk) :: origin(3),values(3)
-        real(rk),allocatable :: normal(:)
+        type(coordinate_frame),allocatable :: placement
+        type(coordinate_frame) :: base
         integer :: i,variant,primitive
 
         select type(editor=>data)
@@ -319,23 +332,28 @@ contains
                 end if
                 if(spatial_input(primitive,i))values(i)=model_length(values(i),editor%model_unit,editor%display_unit)
             end do
-            if(primitive>=circle_shape)then
+            if(allocated(editor%frame))then
+                base=editor%frame
+                placement=base
+            end if
+            if(primitive>=circle_shape.and.editor%placement%currentIndex()>0)then
+                placement=base
+                placement%origin=base%point_to_world(origin)
+                origin=0.0_rk
                 select case(editor%placement%currentIndex())
-                case(0)
-                    continue
                 case(1)
-                    normal=[1.0_rk,0.0_rk,0.0_rk]
+                    placement%axes=base%axes(:,[2,3,1])
                 case(2)
-                    normal=[0.0_rk,1.0_rk,0.0_rk]
+                    placement%axes=base%axes(:,[3,1,2])
                 case(3)
-                    normal=editor%selected_normal
+                    placement%axes=editor%picked%axes
                 case default
-                    call show_error(editor,'Choose a placement plane or axis.')
+                    call show_error(editor,'Choose a placement plane.')
                     return
                 end select
             end if
             call construct_studio_primitive(primitive,editor%name%text(),origin,values, &
-                editor%created_kind,variant,error,editor%catalog,normal)
+                editor%created_kind,variant,error,editor%catalog,frame=placement)
             if(editor%created_kind>0)then
                 call editor%dialog%accept()
             else

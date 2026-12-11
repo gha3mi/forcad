@@ -3,6 +3,7 @@ module forcad_test_utils
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan, ieee_positive_inf, ieee_quiet_nan, &
         ieee_value
     use, intrinsic :: iso_fortran_env, only: file_storage_size, int8
+    use forcad, only: coordinate_frame,make_coordinate_frame,frame_from_points,align_frames
     use forcad_kinds, only: rk
     use forcad_utils, only: basis_bspline, basis_bspline_der, basis_bspline_2der, basis_bspline_der_order, &
         basis_bspline_der_all_active, basis_bernstein, compute_multiplicity, ndgrid, dyad, kron, unique, findspan, &
@@ -15935,6 +15936,35 @@ contains
     end subroutine forcad_utils_0174
 
 
+    subroutine check_coordinate_frames(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(coordinate_frame) :: f,world,g
+        real(rk),parameter :: orig(3)=[2,5,7],x(3)=[1,0,1],z(3)=[-1,0,1],p(3)=[2,-3,4]
+        real(rk) :: matrix(3,3),offset(3)
+        logical :: ok
+        call make_coordinate_frame(orig,x+z,2*z,f,ok)
+        call ut%test(ti)%check(name="Tilted right-handed frame",group="forcad_utils",res=ok.and.f%valid(),expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name="Local point round trip",group="forcad_utils",res=f%point_to_local(f%point_to_world(p)),expected=p)
+        ti=ti+1
+        call ut%test(ti)%check(name="Free vector excludes origin",group="forcad_utils",res=f%vector_to_world(p)+orig,expected=f%point_to_world(p))
+        ti=ti+1
+        call frame_from_points(orig,orig+x,orig+[0,2,0],g,ok)
+        call ut%test(ti)%check(name="Three picked points orient XY",group="forcad_utils",res=ok.and.maxval(abs(g%axes-f%axes))<128*epsilon(1.0_rk),expected=.true.)
+        ti=ti+1
+        call align_frames(f,world,matrix,offset)
+        call ut%test(ti)%check(name="Rigid alignment maps the source placement",group="forcad_utils",res=matmul(matrix,f%point_to_world(p))+offset,expected=p)
+        ti=ti+1
+        call make_coordinate_frame(orig,x,2*x,g,ok)
+        call ut%test(ti)%check(name="Parallel frame directions rejected",group="forcad_utils",res=ok,expected=.false.)
+        ti=ti+1
+        g=world
+        g%axes(:,2)=-g%axes(:,2)
+        call ut%test(ti)%check(name="Left-handed placement rejected",group="forcad_utils",res=g%valid(),expected=.false.)
+        ti=ti+1
+    end subroutine check_coordinate_frames
+
     subroutine run_utils_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -15942,6 +15972,7 @@ contains
 
         real(rk) :: corners(3,8), folded(3,4),value,ratio
         integer :: i,j
+        call check_coordinate_frames(ut,ti)
         output_dir = export_directory
         do i=1,8
             corners(:,i)=[(real(ibits(i-1,j,1),rk),j=0,2)]

@@ -118,6 +118,7 @@ program assembly_edits
     call generate_document_mesh(reopened,source,[3,3,3],.true.,1,.false.,publication,error)
     call check_error()
     if (.not.publication%remeshed.or.size(reopened%meshes)/=2) error stop 'Remesh must replace only the renamed assembly mesh'
+    call check_working_frames()
     call check_quality_report()
     call check_picked_fill()
     call check_construction_preview()
@@ -127,6 +128,85 @@ program assembly_edits
     call folder%delete()
 
 contains
+
+    subroutine check_working_frames()
+        use forcad,only: coordinate_frame,make_coordinate_frame,nurbs_volume
+        use studio_document,only: record_document_properties,mark_document_saved,move_studio_document
+        use studio_geometry_operations,only: commit_document_transform
+        use studio_forcad,only: affine_transform_t
+        use studio_state,only: studio_t
+        use studio_single_patch,only: copy_single_patch_geometry
+        use studio_mcp_construction,only: preview_model
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        type(studio_t) :: state
+        type(studio_document_t) :: project,restored
+        type(coordinate_frame) :: frame
+        type(affine_transform_t) :: transform
+        class(*),allocatable :: geom
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result
+        integer :: rank,id
+        real(rk),parameter :: origin(3)=[5,3,-2],zero(3)=0,xyz(3)=[2,4,8]
+        real(rk) :: actual(3)
+        logical :: ok
+        character(:),allocatable :: file
+        file=folder%path()//'/working-frames.fcad'
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,folder%path())
+        call mark_document_saved(project)
+        call make_coordinate_frame(origin,[1.0_rk,0.0_rk,1.0_rk],[-1.0_rk,0.0_rk,1.0_rk],frame,ok)
+        if(.not.ok)error stop 'Tilted frame rejected'
+        if(.not.record_document_properties(project,'Create frame',frames=.true.))error stop 'Frame history'
+        if(.not.project%frames%append('Flange',frame))error stop 'Named frame rejected'
+        if(.not.document_has_changes(project))error stop 'Frame edit did not dirty the project'
+        call undo_document_edit(project,undone)
+        if(.not.undone%changed.or.project%frames%count()/=0.or.document_has_changes(project))error stop 'Undo frame'
+        if(.not.redo_document_edit(project))error stop 'Redo frame'
+        call construct_studio_primitive(box_shape,'Flange block',zero,xyz,rank,id,error,project%patches,frame=frame)
+        call check_error()
+        call copy_single_patch_geometry(rank,id,geom,project%patches)
+        select type(geom)
+        type is(nurbs_volume)
+            actual=geom%cmp_Xg([1.0_rk,1.0_rk,1.0_rk])
+            if(maxval(abs(frame%point_to_local(actual)-xyz))>1.0e-10_rk)error stop 'Tilted box dimensions'
+        class default
+            error stop 'Missing box'
+        end select
+        transform%offset=frame%vector_to_world([0.0_rk,0.0_rk,3.0_rk])
+        call commit_document_transform(project,rank,[id],0,transform,ok,error)
+        call check_error()
+        if(.not.ok)error stop 'Move on local Z'
+        call copy_single_patch_geometry(rank,id,geom,project%patches)
+        select type(geom)
+        type is(nurbs_volume)
+            actual=geom%cmp_Xg(zero)
+            if(maxval(abs(frame%point_to_local(actual)-[0,0,3]))>1.0e-10_rk)error stop 'Incorrect local move'
+        end select
+        call undo_document_edit(project,undone)
+        if(.not.undone%changed.or.project%frames%active/=1)error stop 'Transform Undo changed working frame'
+        call save_project_document(project,file,error)
+        call check_error()
+        call open_project_document(restored,file,error)
+        call check_error()
+        call move_studio_document(restored,state%document)
+        if(.not.project%frames%equivalent(state%document%frames))error stop 'Working frame lost on reopen or tab switch'
+        json=QJsonDocument_fromJson('{"steps":[{"op":"box","name":"Flange","frame":"Flange","origin":[0,0,0],"values":[2,4,8]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        call check_error()
+        if(.not.allocated(state%construction))error stop 'Missing frame preview'
+        select type(g=>state%construction%patches(1)%geometry)
+        type is(nurbs_volume)
+            actual=g%cmp_Xg([1.0_rk,1.0_rk,1.0_rk])
+            if(maxval(abs(frame%point_to_local(actual)-xyz))>1.0e-10_rk)error stop 'Assistant ignored named frame'
+        class default
+            error stop 'Wrong preview geometry'
+        end select
+        call args%delete()
+        call result%delete()
+        call json%delete()
+    end subroutine check_working_frames
 
     subroutine check_quality_report()
         use studio_mcp_mesh, only: inspect_mesh_quality,mesh_finding_revision
@@ -682,6 +762,13 @@ contains
             call object%delete()
             call json%delete()
         end do
+        call check_tool_arguments(catalog,'set_working_frame','{"name":"Flange","definition":{"origin":[1,2,3],"x_direction":[1,1,0],"z_direction":[0,0,1]}}')
+        call check_tool_arguments(catalog,'set_working_frame','{"name":"Flange","definition":{"origin":[1,2,3]}}','arguments.definition.x_direction')
+        call check_tool_arguments(catalog,'preview_model','{"steps":[{"op":"box","name":"Placed","origin":[0,0,0],"values":[1,2,3],"frame":"Flange"}]}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"align","source":"World","destination":"Flange"}')
+        call check_tool_arguments(catalog,'transform_selection','{"op":"move","offset":[0,0,2],"frame":"Flange"}')
+        call check_tool_arguments(catalog,'pattern_selection','{"op":"linear","direction":[1,0,0],"copies":2,"frame":"World"}')
+        call check_tool_arguments(catalog,'construct','{"op":"extrude","name":"Rib","kind":"surface","profiles":[1],"vector":[0,0,1],"frame":"Flange"}')
         call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5}','arguments.to')
         call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5,"to":0.7}')
         call check_tool_arguments(catalog,'edit_patch','{"op":"reverse","axis":"all"}','arguments.axis')

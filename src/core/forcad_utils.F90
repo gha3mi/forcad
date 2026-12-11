@@ -125,6 +125,7 @@ module forcad_utils
 
     private
     public :: ndgrid, hexahedron_Xc, rotation, solve
+    public :: coordinate_frame, make_coordinate_frame, frame_from_points, align_frames
     public :: axis_rotation,plane_reflection
     public :: mesh_cell_quality, bernstein_span
     public :: geometry_jet, map_analysis_point, gradient_sensitivity, jacobian_log_sensitivity
@@ -389,7 +390,120 @@ module forcad_utils
 
     public :: transfinite_controls
 
+    type :: coordinate_frame
+        real(rk) :: origin(3)=0.0_rk
+        real(rk) :: axes(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
+    contains
+        procedure :: valid => frame_valid
+        procedure :: linear_to_world
+        procedure :: point_to_world, point_to_local, vector_to_world, vector_to_local
+    end type coordinate_frame
+
 contains
+
+    pure function frame_cross(a,b) result(c)
+        real(rk),intent(in) :: a(3),b(3)
+        real(rk) :: c(3)
+        c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
+    end function frame_cross
+
+    pure subroutine make_coordinate_frame(origin,x_direction,z_direction,frame,ok)
+        real(rk),intent(in) :: origin(3),x_direction(3),z_direction(3)
+        type(coordinate_frame),intent(out) :: frame
+        logical,intent(out) :: ok
+        real(rk) :: x(3),y(3),z(3),length
+        ok=.false.
+        if(.not.all(ieee_is_finite([origin,x_direction,z_direction])))return
+        if(maxval(abs(x_direction))==0.or.maxval(abs(z_direction))==0)return
+        x=x_direction/maxval(abs(x_direction))
+        z=z_direction/maxval(abs(z_direction))
+        x=x/norm2(x)
+        z=z/norm2(z)
+        y=frame_cross(z,x)
+        length=norm2(y)
+        if(length<=64*epsilon(length))return
+        y=y/length
+        frame%origin=origin
+        frame%axes=reshape([frame_cross(y,z),y,z],[3,3])
+        ok=.true.
+    end subroutine make_coordinate_frame
+
+    pure subroutine frame_from_points(origin,x_point,xy_point,frame,ok)
+        real(rk),intent(in) :: origin(3),x_point(3),xy_point(3)
+        type(coordinate_frame),intent(out) :: frame
+        logical,intent(out) :: ok
+        real(rk) :: x(3),xy(3),z(3)
+        ok=.false.
+        if(.not.all(ieee_is_finite([origin,x_point,xy_point])))return
+        x=x_point-origin
+        xy=xy_point-origin
+        if(.not.all(ieee_is_finite([x,xy])))return
+        if(maxval(abs(x))==0.or.maxval(abs(xy))==0)return
+        x=x/maxval(abs(x))
+        xy=xy/maxval(abs(xy))
+        z=frame_cross(x,xy)
+        if(norm2(z)<=64*epsilon(1.0_rk)*norm2(x)*norm2(xy))return
+        call make_coordinate_frame(origin,x,z,frame,ok)
+    end subroutine frame_from_points
+
+    pure logical function frame_valid(self) result(ok)
+        class(coordinate_frame),intent(in) :: self
+        type(coordinate_frame) :: world
+        real(rk),parameter :: tol=128*epsilon(1.0_rk)
+        ok=all(ieee_is_finite(self%origin)).and.all(ieee_is_finite(self%axes))
+        if(.not.ok)return
+        ok=maxval(abs(self%axes))<=1+tol
+        if(.not.ok)return
+        ok=maxval(abs(matmul(transpose(self%axes),self%axes)-world%axes))<=tol.and. &
+            dot_product(frame_cross(self%axes(:,1),self%axes(:,2)),self%axes(:,3))>0
+    end function frame_valid
+
+    pure function point_to_world(self,point) result(value)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: point(3)
+        real(rk) :: value(3)
+        value=self%origin+self%vector_to_world(point)
+    end function point_to_world
+
+    pure function point_to_local(self,point) result(value)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: point(3)
+        real(rk) :: value(3)
+        value=self%vector_to_local(point-self%origin)
+    end function point_to_local
+
+    pure function vector_to_world(self,vector) result(value)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: vector(3)
+        real(rk) :: value(3)
+        value=matmul(self%axes,vector)
+    end function vector_to_world
+
+    pure function vector_to_local(self,vector) result(value)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: vector(3)
+        real(rk) :: value(3)
+        value=matmul(transpose(self%axes),vector)
+    end function vector_to_local
+
+    pure function linear_to_world(self,linear) result(value)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: linear(3,3)
+        real(rk) :: value(3,3)
+        type(coordinate_frame) :: world
+        if(all(linear==linear(1,1)*world%axes))then
+            value=linear
+        else
+            value=matmul(matmul(self%axes,linear),transpose(self%axes))
+        end if
+    end function linear_to_world
+
+    pure subroutine align_frames(source,target,linear,offset)
+        type(coordinate_frame),intent(in) :: source,target
+        real(rk),intent(out) :: linear(3,3),offset(3)
+        linear=matmul(target%axes,transpose(source%axes))
+        offset=target%origin-matmul(linear,source%origin)
+    end subroutine align_frames
 
     !> Boolean-sum transfinite interpolation in homogeneous spline control space.
     !! Input sides are ordered min/max in each axis, with the remaining axes increasing.

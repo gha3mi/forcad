@@ -55,10 +55,10 @@ contains
                 error='Supply a nonnegative offset and a page limit from 1 to 128.'
             else
                 select case(scope)
-                case('all','objects','assemblies','meshes')
+                case('all','objects','assemblies','meshes','frames')
                     call inspect_scene(s,result,offset,limit,scope)
                 case default
-                    error='Choose all, objects, assemblies or meshes for scope.'
+                    error='Choose all, objects, assemblies, meshes or frames for scope.'
                 end select
             end if
         case('closest_point')
@@ -147,6 +147,8 @@ contains
                     call set_parameter_view(s,arguments,result,error)
                 case('set_workspace')
                     call set_workspace(s,arguments,result,error)
+                case('set_working_frame')
+                    call set_working_frame(s,arguments,result,error)
                 case('set_project_units')
                     call set_project_units(s,arguments,result,error)
                 case('set_mesh_view')
@@ -277,6 +279,43 @@ contains
         call describe_selection(s,result)
         error=''
     end subroutine execute_command
+
+    subroutine set_working_frame(s,args,result,error)
+        use forcad, only: coordinate_frame
+        use studio_coordinate_frames, only: frame_collection
+        use studio_document, only: commit_working_frames
+        use studio_mcp_arguments, only: frame_argument
+        use studio_ui, only: sync_controls
+        type(studio_t),intent(inout) :: s
+        type(QJsonObject),intent(in) :: args
+        type(QJsonObject),intent(inout) :: result
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: name
+        type(coordinate_frame) :: placement
+        type(frame_collection) :: next
+        integer :: index
+        error='Supply an existing frame name, or a new name and frame definition.'
+        if(.not.only_fields(args,'|name|definition|').or.args%valueType('name')/=QJsonValue_String)return
+        name=args%stringValue('name')
+        next=s%document%frames
+        if(args%contains('definition'))then
+            if(.not.frame_argument(args,'definition',next,placement))return
+            error='Choose a unique frame name and two nonparallel directions.'
+            if(.not.next%append(name,placement))return
+        else
+            index=next%index_of(name)
+            if(index<0)return
+            next%active=index
+        end if
+        if(.not.next%equivalent(s%document%frames))then
+            error='Could not save frame Undo history.'
+            if(.not.commit_working_frames(s%document,next,'Set working frame'))return
+            call sync_controls(s)
+            call s%surface%update()
+        end if
+        call result%insert('working_frame',next%name_at(next%active))
+        error=''
+    end subroutine set_working_frame
 
     subroutine set_project_units(s,args,result,error)
         type(studio_t),intent(inout) :: s

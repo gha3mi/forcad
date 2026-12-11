@@ -340,6 +340,8 @@ contains
     end function knot_status_text
 
     function position_text(s,point) result(text)
+        use forcad, only: coordinate_frame
+        type(coordinate_frame) :: frame
         type(studio_t),intent(in) :: s
         real(dp),intent(in) :: point(3)
         character(:),allocatable :: text,units
@@ -352,6 +354,13 @@ contains
         coordinate=display_length(point,s%document%model_unit,unit)
         text='XYZ ('//number_text(coordinate(1))//', '//number_text(coordinate(2))//', '//number_text(coordinate(3))//')'
         if(len(units)>0)text=text//' '//units
+        if(s%document%frames%active>0)then
+            frame=s%document%frames%current()
+            coordinate=display_length(frame%point_to_local(point),s%document%model_unit,unit)
+            text='World '//text//separator//s%document%frames%name_at(s%document%frames%active)//' ('// &
+                number_text(coordinate(1))//', '//number_text(coordinate(2))//', '//number_text(coordinate(3))//')'
+            if(len(units)>0)text=text//' '//units
+        end if
     end function position_text
 
 end module studio_selection_status

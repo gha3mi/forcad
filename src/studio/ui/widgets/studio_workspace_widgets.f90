@@ -8,6 +8,7 @@ module studio_workspace_widgets
     private
 
     type, public :: studio_ribbon_controls
+        type(QAction) :: working_frame,align_frames
         type(QAction) :: assistant_toggle_action,alternate_redo_action
         type(QAction) :: assembly_connect_action,assembly_fit_action,assembly_visibility_action
         type(QAction) :: assembly_refine_actions(2)
@@ -97,6 +98,7 @@ module studio_workspace_widgets
         type(QDoubleSpinBox) :: transform_inputs(3)
         type(QPushButton) :: transform_snap_button
         type(QAction) :: export_iges_action, export_vtk_action, canvas_action, pick_actions(6), snap_mode_actions(3)
+        type(QComboBox) :: viewport_frame
         type(QToolButton) :: viewport_snap,viewport_pick,viewport_fit,viewport_orientation,viewport_visibility
         type(QAction) :: viewport_snap_action,viewport_click_action,camera_view_actions(7),free_orbit_action
         type(QAction) :: viewport_hide_action,viewport_isolate_action,viewport_exit_isolation_action

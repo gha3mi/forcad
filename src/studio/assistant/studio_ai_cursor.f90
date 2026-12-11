@@ -358,6 +358,8 @@ contains
             target%activity='Project history'
         case('save_project','open_project','new_project','export_file')
             target%activity='Project file'
+        case('set_working_frame')
+            target%activity='Working frame'
         case('set_project_units')
             target%activity='Project units'
         case('execute')
