@@ -147,7 +147,7 @@ module forcad_utils
         boundary_axes, boundary_layer_index, interpolatory_boundary_layer, disjoint_set_union, disjoint_set_map, structural_nonzero, &
         scaled_norm, scaled_product, scaled_difference, affine_knot_residual, jacobian_frame, map_basis_derivatives, &
         normalize_field_constraints, equilibrate_field_row, &
-        measure_sensitivity, valid_weights, nonuniform_weights, slice_control_net, isoparametric_grid, restrict_control_net, &
+        measure_sensitivity, valid_control_update, valid_weights, nonuniform_weights, slice_control_net, isoparametric_grid, restrict_control_net, &
         refine_control_lines, coarsen_control_lines, reduce_control_lines, &
         query_parameter_axis, normalize_rational_basis, refinement_operators, pack_refinement_controls, unpack_refinement_controls, &
         map_parameter_values, reparameterize_knots, reorient_patch, reverse_control_order, &
@@ -3117,6 +3117,16 @@ contains
             end do
         end do
     end subroutine isoparametric_grid
+
+    !> A fixed-topology control edit may explicitly promote a 1D or 2D embedding to XYZ.
+    pure logical function valid_control_update(Xc,old_shape,spatial) result(ok)
+        real(rk),intent(in) :: Xc(:,:)
+        integer,intent(in) :: old_shape(2)
+        logical,optional,intent(in) :: spatial
+        ok=size(Xc,2)==old_shape(2)
+        if(present(spatial))ok=ok.or.(spatial.and.old_shape(2)<3.and.size(Xc,2)==3)
+        ok=ok.and.size(Xc,1)==old_shape(1).and.all(ieee_is_finite(Xc))
+    end function valid_control_update
 
     !> NURBS weights are nonempty, finite, and strictly positive.
     pure logical function valid_weights(Wc) result(valid)

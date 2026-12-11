@@ -90,7 +90,7 @@ module forcad_nurbs_curve
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
     use forcad_kinds, only: rk
-    use forcad_utils, only: coordinate_frame,place_frame_controls
+    use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, curve_frame
     use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
         geometry_derivative, coarsen_control_lines, reduce_control_lines, refine_control_net, get_array, &
@@ -1843,19 +1843,21 @@ contains
     !> Atomically replace all control coordinates with the same shape.
     !! Failed validation preserves controls and caches. Success invalidates only
     !! sampled points and display connectivity, retaining the parameter grid.
-    pure subroutine modify_Xc_all(this, Xc)
+    !! Set spatial=.true. to replace one- or two-coordinate controls with XYZ.
+    pure subroutine modify_Xc_all(this, Xc, spatial)
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in) :: Xc(:,:)
+        logical, optional, intent(in) :: spatial
 
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) then
             call this%err%set(code=102, severity=1, category="forcad_nurbs_curve", &
                 message="Control points are not set.", location="modify_Xc", &
                 suggestion="Call set(...) before modifying controls.")
-        else if (any(shape(Xc) /= shape(this%Xc)) .or. .not. all(ieee_is_finite(Xc))) then
+        else if (.not. valid_control_update(Xc,shape(this%Xc),spatial)) then
             call this%err%set(code=101, severity=1, category="forcad_nurbs_curve", &
-                message="Replacement controls must have the existing shape and finite coordinates.", &
-                location="modify_Xc", suggestion="Use shape(Xc) == shape(get_Xc()) and finite coordinates.")
+                message="Invalid control dimensions or nonfinite replacement coordinates.", &
+                location="modify_Xc", suggestion="Keep the current shape, or use spatial=.true. to promote controls to XYZ.")
         else
             this%Xc = Xc
             call invalidate_samples(this)

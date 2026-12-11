@@ -125,6 +125,7 @@ program assembly_edits
     call check_construction_preview()
     call check_partial_join_edit()
     call check_deformation_ranks()
+    call check_planar_deformation_source()
     call finish_history_storage()
     call folder%delete()
 
@@ -864,6 +865,7 @@ contains
             '"sections":[1,2,3],"parameters":[0,0,1]}],"outputs":[4]}',0.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'increasing')
         call verify_boundary_previews(state)
         call verify_pattern_previews(state)
+        call verify_assistant_lattice_frames(state)
         call state%window%delete()
         call app%delete()
     end subroutine
@@ -1011,6 +1013,192 @@ contains
         if(any(vector/=[2,0,0]))error stop 'Working-frame axis was ignored'
         call result%delete()
     end subroutine verify_pattern_previews
+
+    subroutine verify_assistant_lattice_frames(state)
+        use, intrinsic :: iso_fortran_env,only: int64
+        use forcad,only: coordinate_frame,make_coordinate_frame
+        use qt,only: QJsonObject,QJsonArray
+        use studio_state,only: studio_t
+        use studio_units,only: unit_mm,unit_cm,unitless
+        use studio_ui,only: invoke_command,select_multipatch_group
+        use studio_commands,only: deform_command
+        use studio_deformation_edit,only: pin_geometry_control
+        use studio_edit_history,only: document_undo_stamp
+        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
+        use studio_viewport_deformation,only: close_deformation_controls
+        use studio_presentation_text,only: integer_text,number_text
+        type(studio_t),intent(inout),target :: state
+        type(coordinate_frame) :: fitted
+        type(multipatch_draft) :: group
+        type(single_patch_controls) :: controls
+        type(QJsonObject) :: result,item
+        type(QJsonArray) :: page
+        integer :: i,id,other,g,rank,seam,lo,hi
+        integer(int64) :: before
+        real(rk),allocatable :: original(:,:),native_controls(:,:),native_handles(:,:)
+        logical,allocatable :: native_pins(:)
+        real(rk) :: expected_world(3)
+        logical :: valid
+
+        state%document%model_unit=unit_cm
+        state%document%display_unit=unit_mm
+        call make_coordinate_frame([11.0_rk,23.0_rk,37.0_rk],[1.0_rk,0.0_rk,0.0_rk], &
+            [0.0_rk,3.0_rk,4.0_rk],fitted,valid)
+        if(.not.valid)error stop 'Tilted FFD test frame'
+        if(.not.state%document%frames%append('Tilted FFD',fitted))error stop 'Register tilted FFD frame'
+        call construct_studio_primitive(box_shape,'Tilted block',[0.0_rk,0.0_rk,0.0_rk],[4.0_rk,2.0_rk,3.0_rk], &
+            rank,id,error,catalog=state%document%patches,frame=fitted)
+        call check_error()
+        call commit_single_patch_split(rank,1,0.5_rk,other,error,catalog=state%document%patches,patch_id=id)
+        call check_error()
+        group%kind=rank
+        group%members=[id,other]
+        group%joins=[multipatch_join(patch_a=id,side_a=2,patch_b=other,side_b=1)]
+        group%name='Tilted FFD assembly'
+        g=0
+        call save_multipatch(state%document%multipatches,g,group,error,catalog=state%document%patches)
+        call check_error()
+        call select_multipatch_group(state,g,reveal=.false.)
+        before=document_undo_stamp(state%document)
+
+        ! Enter the exact coordinate in the native viewport, then discard that preview.
+        call invoke_command(state,deform_command)
+        if(.not.allocated(state%deformation%draft))error stop 'Open native FFD editor'
+        original=state%deformation%draft%original
+        call pin_geometry_control(state%deformation%draft,1,.true.)
+        call state%deformation%mode%setCurrentIndex(1)
+        call state%deformation%field(3)%setText(number_text(state%deformation%displayed(3)+5.0_rk))
+        native_controls=state%deformation%draft%mapped
+        native_pins=state%deformation%draft%pinned
+        native_handles=state%deformation%draft%lattice%volume%get_Xc()
+        expected_world=fitted%origin+0.5_rk*fitted%axes(:,3)
+        if(norm2(native_handles(1,:)-expected_world)>1.0e-10_rk)error stop 'Native +5 mm local Z handle'
+        seam=state%deformation%draft%members(2)%first
+        if(norm2(native_controls(2,:)-original(2,:)-0.5_rk*fitted%axes(:,3))>1.0e-10_rk)error stop 'Joined corner did not move along local Z'
+        if(norm2(native_controls(2,:)-native_controls(seam,:))>1.0e-10_rk)error stop 'Native row opened seam'
+        if(any(native_controls(1,:)/=original(1,:)))error stop 'Native pinned corner moved'
+        call close_deformation_controls(state)
+
+        call lattice_tool(state,'deform_selection','{"mode":"preview"}',result)
+        call result%delete()
+        state%document%frames%active=0
+        call lattice_tool(state,'deform_selection','{"mode":"preview","frame":"lattice","unit":"mm","edits":['// &
+            '{"op":"pin","patch_id":'//integer_text(id)//',"control":1},{"handle":1,"row":"u","offset":[0,0,5]}]}',result)
+        if(result%stringValue('frame')/='lattice'.or.result%stringValue('lattice_frame')/='Tilted FFD'.or. &
+            result%stringValue('unit')/='mm'.or.result%stringValue('model_unit')/='cm')error stop 'Wrong Assistant frame or units'
+        call check_lattice_xyz(result,'handle_position',expected_world)
+        call check_lattice_xyz(result,'handle_position_in_frame',[0.0_rk,0.0_rk,5.0_rk])
+        call result%delete()
+        if(maxval(abs(state%deformation%draft%mapped-native_controls))>1.0e-10_rk)error stop 'Assistant/native geometry mismatch'
+        if(maxval(abs(state%deformation%draft%lattice%volume%get_Xc()-native_handles))>1.0e-10_rk)error stop 'Assistant/native row mismatch'
+        if(any(state%deformation%draft%pinned.neqv.native_pins))error stop 'Assistant/native pin mismatch'
+        call lattice_tool(state,'inspect_lattice','{"frame":"lattice","unit":"mm","control_limit":2}',result)
+        page=result%arrayValue('geometry_controls')
+        item=page%objectAt(0)
+        if(.not.item%boolValue('pinned').or.item%intValue('patch_id')/=id)error stop 'Missing pinned control'
+        call check_lattice_xyz(item,'world_position',original(1,:))
+        call item%delete()
+        item=page%objectAt(1)
+        call check_lattice_xyz(item,'position',10.0_rk*fitted%point_to_local(native_controls(2,:)))
+        call check_lattice_xyz(item,'world_position',native_controls(2,:))
+        call item%delete()
+        call page%delete()
+        call result%delete()
+
+        call lattice_tool(state,'inspect_lattice','{"frame":"Tilted FFD","unit":"mm","handle_limit":1,'// &
+            '"edits":[{"handle":1,"position":[0,0,15]}]}',result)
+        call check_first_handle(result,[0.0_rk,0.0_rk,15.0_rk],fitted%origin+1.5_rk*fitted%axes(:,3))
+        call result%delete()
+        call lattice_tool(state,'inspect_lattice','{"frame":{"origin":[1,2,3],"x_direction":[0,1,0],"z_direction":[1,0,0]},'// &
+            '"unit":"mm","handle_limit":1,"edits":[{"handle":1,"position":[0,0,15]}]}',result)
+        item=result%objectValue('frame')
+        call check_lattice_xyz(item,'origin',[1.0_rk,2.0_rk,3.0_rk])
+        call item%delete()
+        call check_first_handle(result,[0.0_rk,0.0_rk,15.0_rk],[2.5_rk,2.0_rk,3.0_rk])
+        call result%delete()
+        state%document%frames%active=state%document%frames%index_of('Tilted FFD')
+        call lattice_tool(state,'inspect_lattice','{"working_frame":true,"handle_limit":1,"edits":[{"handle":1,"offset":[0,0,1]}]}',result)
+        if(result%stringValue('frame')/='Tilted FFD')error stop 'Missing active FFD coordinates'
+        call check_first_handle(result,[0.0_rk,0.0_rk,1.5_rk],expected_world+fitted%axes(:,3))
+        call result%delete()
+        call lattice_tool(state,'inspect_lattice','{"handle_limit":1,"edits":[{"handle":1,"offset":[0,0,1]}]}',result)
+        if(result%stringValue('frame')/='World'.or.result%stringValue('unit')/='cm')error stop 'Legacy FFD defaults'
+        call check_first_handle(result,expected_world+[0.0_rk,0.0_rk,1.0_rk],expected_world+[0.0_rk,0.0_rk,1.0_rk])
+        call result%delete()
+        call lattice_tool(state,'inspect_lattice','{"working_frame":true,"frame":"World"}',result,'arguments.working_frame')
+        call result%delete()
+        call lattice_tool(state,'deform_selection','{"mode":"preview","frame":"Missing frame","edits":[{"handle":1,"offset":[0,0,2]}]}', &
+            result,'arguments.frame')
+        call result%delete()
+        if(document_undo_stamp(state%document)/=before)error stop 'FFD preview recorded a document edit'
+        call lattice_tool(state,'deform_selection','{"mode":"apply"}',result)
+        if(.not.result%boolValue('changed').or..not.state%document%multipatches%groups(g)%validation%valid)error stop 'Apply FFD to assembly'
+        call result%delete()
+        do i=1,2
+            call read_single_patch_controls(rank,controls,group%members(i),state%document%patches)
+            lo=merge(1,seam,i==1)
+            hi=lo+size(controls%weights)-1
+            if(maxval(abs(transpose(controls%points)-native_controls(lo:hi,:)))>1.0e-10_rk)error stop 'Committed Assistant geometry mismatch'
+        end do
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Assistant FFD did not undo both members together'
+        do i=1,2
+            call read_single_patch_controls(rank,controls,group%members(i),state%document%patches)
+            lo=merge(1,seam,i==1)
+            hi=lo+size(controls%weights)-1
+            if(any(transpose(controls%points)/=original(lo:hi,:)))error stop 'FFD Undo failed to restore original controls'
+        end do
+        state%document%model_unit=unitless
+        call lattice_tool(state,'inspect_lattice','{"unit":"mm"}',result,'set the project model unit')
+        call result%delete()
+    end subroutine
+
+    subroutine lattice_tool(state,tool,request,result,expected_error)
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_mcp_actions,only: execute_studio_mcp
+        use studio_state,only: studio_t
+        type(studio_t),intent(inout),target :: state
+        character(*),intent(in) :: tool,request
+        type(QJsonObject),intent(out) :: result
+        character(*),optional,intent(in) :: expected_error
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args
+        json=QJsonDocument_fromJson(request)
+        args=json%object()
+        call execute_studio_mcp(state,tool,args,result)
+        if(present(expected_error))then
+            if(result%boolValue('ok').or.index(result%stringValue('error'),expected_error)==0)error stop 'Missing FFD diagnostic '//expected_error
+        else
+            if(.not.result%boolValue('ok'))error stop tool//' failed: '//result%stringValue('error')
+        end if
+        call args%delete()
+        call json%delete()
+    end subroutine
+
+    subroutine check_lattice_xyz(item,key,expected)
+        use qt,only: QJsonObject
+        use studio_mcp_arguments,only: vector_arg
+        type(QJsonObject),intent(in) :: item
+        character(*),intent(in) :: key
+        real(rk),intent(in) :: expected(3)
+        real(rk) :: values(3)
+        if(.not.vector_arg(item,key,values))error stop 'Missing FFD coordinate '//key
+        if(norm2(values-expected)>1.0e-9_rk)error stop 'Incorrect FFD coordinate '//key
+    end subroutine
+
+    subroutine check_first_handle(result,position,world)
+        use qt,only: QJsonArray,QJsonObject
+        type(QJsonObject),intent(in) :: result
+        real(rk),intent(in) :: position(3),world(3)
+        type(QJsonArray) :: page
+        type(QJsonObject) :: item
+        page=result%arrayValue('handles')
+        item=page%objectAt(0)
+        call check_lattice_xyz(item,'position',position)
+        call check_lattice_xyz(item,'world_position',world)
+        call item%delete()
+        call page%delete()
+    end subroutine
 
     subroutine check_pattern_request(state,request,result)
         use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
@@ -1405,6 +1593,14 @@ contains
         call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"handle":2}]}','arguments.edits[0]')
         call check_tool_arguments(catalog,'deform_selection','{"edits":[{"handle":2,"weight":1.5},{"op":"domain","axis":"w","value":0}]}','arguments.edits[1].to')
         call check_tool_arguments(catalog,'inspect_lattice','{"edits":[{"op":"domain","axis":"w","value":0,"to":2}]}')
+        call check_tool_arguments(catalog,'inspect_lattice','{"frame":"Tilted frame","unit":"cm","control_limit":1}')
+        call check_tool_arguments(catalog,'inspect_lattice','{"working_frame":true,"control_limit":1}')
+        call check_tool_arguments(catalog,'inspect_lattice','{"frame":{"origin":[1,2,3],"x_direction":[0,1,0],"z_direction":[1,0,0]}}')
+        call check_tool_arguments(catalog,'inspect_lattice','{"working_frame":true,"frame":"lattice"}','cannot be combined')
+        call check_tool_arguments(catalog,'deform_selection','{"working_frame":false,"frame":"World"}','cannot be combined')
+        call check_tool_arguments(catalog,'deform_selection','{"frame":"lattice","unit":"mm","mode":"preview","edits":[{"handle":1,"row":"u","offset":[0,0,5]}]}')
+        call check_tool_arguments(catalog,'deform_selection','{"mode":"preview","unit":"yard"}','arguments.unit')
+        call check_tool_arguments(catalog,'deform_selection','{"mode":"cancel","frame":"World"}','arguments.frame')
         call catalog%delete()
     end subroutine
 
@@ -1494,6 +1690,53 @@ contains
         call page%delete()
         call result%delete()
         call args%delete()
+    end subroutine
+
+    subroutine check_planar_deformation_source()
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad, only: nurbs_curve
+        use studio_single_patch, only: studio_native_patch,publish_native_patches,copy_single_patch_geometry
+        use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,apply_deformation_edit
+        use studio_edit_history, only: document_undo_stamp
+        type(studio_document_t) :: model
+        type(studio_native_patch) :: source_patches(1)
+        type(nurbs_curve) :: curve
+        type(deformation_edit) :: edit
+        class(*),allocatable :: stored
+        real(rk),parameter :: xy(3,2)=reshape([0,2,4,0,1,0],[3,2]),weights(3)=[1,2,1]
+        integer :: rank,id
+        integer(int64) :: before
+        logical :: changed
+
+        call reset_project_document(model,.false.)
+        call set_document_project_directory(model,folder%path())
+        call curve%set(Xc=xy,Wc=weights,degree=2,nc=3)
+        allocate(source_patches(1)%geometry,source=curve)
+        call publish_native_patches(source_patches,['Planar curve'],rank,id,error,catalog=model%patches)
+        call check_error()
+        call begin_deformation_edit(model,rank,[id],0,edit,error)
+        call check_error()
+        if(any(edit%original(:,1:2)/=xy).or.any(edit%original(:,3)/=0))error stop 'Planar embedding changed the physical coordinates'
+        before=document_undo_stamp(model)
+        call apply_deformation_edit(model,edit,changed,error)
+        call check_error()
+        if(changed.or.document_undo_stamp(model)/=before)error stop 'Fitting the planar source created history'
+        call edit%lattice%edit_handle(1,error,row=1,offset=[0.0_rk,0.0_rk,5.0_rk])
+        call check_error()
+        call apply_deformation_edit(model,edit,changed,error)
+        call check_error()
+        if(.not.changed.or.maxval(edit%mapped(:,3))<=0.0_rk)error stop 'The planar control net stayed in XY'
+        call copy_single_patch_geometry(rank,id,stored,model%patches)
+        select type(stored)
+        type is(nurbs_curve)
+            if(any(stored%get_Xc()/=edit%mapped).or.any(stored%get_Wc()/=weights))error stop 'Spatial edit lost control data'
+            if(any(stored%get_knot()/=curve%get_knot()).or.stored%get_degree()/=curve%get_degree())error stop 'Spatial edit lost the basis'
+        class default
+            error stop 'Planar source lost its curve type'
+        end select
+        if(any(curve%get_Xc()/=xy))error stop 'Publishing modified the original two-coordinate curve'
+        call undo_document_edit(model,undone)
+        if(.not.undone%changed.or.document_undo_stamp(model)/=before)error stop 'The planar deformation needs one Undo'
     end subroutine
 
     subroutine check_deformation_ranks()

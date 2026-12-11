@@ -12,12 +12,12 @@ module studio_viewport_transform
     implicit none(type, external)
     private
 
-    public :: paint_working_frame
+    public :: paint_working_frame,paint_frame_axes,screen_drag_offset
     public :: transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, transform_gizmo_hint
     public :: begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, transform_dragging
     public :: transform_drag_matches, paint_transform_gizmo
 
-    real(dp), parameter :: gizmo_length=67.0_dp,gizmo_radius=54.0_dp,gizmo_pick=8.0_dp,gizmo_slop=3.0_dp
+    real(dp), parameter :: gizmo_length=67.0_dp,gizmo_radius=54.0_dp,gizmo_pick=8.0_dp,gizmo_slop=3.0_dp,min_axis_projection=0.18_dp
     real(dp), parameter :: pi=acos(-1.0_dp)
     integer, parameter :: gizmo_colors(3,3)=reshape([245,128,125,116,222,171,127,177,247],[3,3])
     character(len=3), parameter :: gizmo_axes='XYZ'
@@ -92,6 +92,34 @@ contains
         end do
     end function gizmo_screen_axes
 
+    pure real(dp) function axis_drag_amount(displacement,projected,scale) result(amount)
+        real(dp),intent(in) :: displacement(2),projected(2),scale
+        real(dp) :: length_sq
+
+        amount=0.0_dp
+        length_sq=dot_product(projected,projected)
+        if(length_sq>=min_axis_projection**2)amount=dot_product(displacement,projected)/(length_sq*scale)
+    end function
+
+    logical function screen_drag_offset(camera,frame,displacement,axis,offset) result(visible)
+        type(viewport_camera),intent(in) :: camera
+        type(coordinate_frame),intent(in) :: frame
+        real(dp),intent(in) :: displacement(2)
+        integer,intent(in) :: axis
+        real(dp),intent(out) :: offset(3)
+        real(dp) :: axes(2,3)
+
+        axes=gizmo_screen_axes(camera,frame)
+        visible=.true.
+        offset=0.0_dp
+        if(axis==0)then
+            offset=matmul(transpose(axes),displacement)/camera%scale
+        else
+            visible=norm2(axes(:,axis))>=min_axis_projection
+            offset(axis)=axis_drag_amount(displacement,axes(:,axis),camera%scale)
+        end if
+    end function
+
     pure function gizmo_ring_plane(axes,axis) result(plane)
         real(dp),intent(in) :: axes(2,3)
         integer,intent(in) :: axis
@@ -124,7 +152,7 @@ contains
             valid=.true.
         else
             length=norm2(axes(:,axis))
-            if(length<0.18_dp)return
+            if(length<min_axis_projection)return
             point=center+gizmo_length*fraction*axes(:,axis)/length
             valid=.true.
         end if
@@ -273,7 +301,7 @@ contains
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: x,y
         logical,intent(in) :: temporary_snap
-        real(dp) :: displacement(2),projected(2),length,amount,angle,angles(3)
+        real(dp) :: displacement(2),projected(2),amount,angle,angles(3)
         integer :: axis,i
         logical :: snap
         type(coordinate_frame) :: frame
@@ -308,8 +336,7 @@ contains
                 s%transform_drag%offset=frame%vector_to_world(s%transform_drag%offset)
             else
                 projected=s%transform_drag%plane(:,1)
-                length=sum(projected**2)*s%transform_drag%plane(1,2)
-                amount=dot_product(displacement,projected)/length
+                amount=axis_drag_amount(displacement,projected,s%transform_drag%plane(1,2))
                 if(snap)amount=anint(amount/0.1_dp)*0.1_dp
                 s%transform_drag%offset=frame%axes(:,axis)*amount
             end if
@@ -391,23 +418,36 @@ contains
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         type(coordinate_frame) :: frame
-        real(dp) :: projected(3),axes(2,3),tip(2)
-        integer :: i
         if(s%document%frames%active==0)return
         frame=s%document%frames%current()
-        projected=project_vertex(camera,frame%origin)
+        call paint_frame_axes(painter,camera,frame,frame%origin)
+    end subroutine paint_working_frame
+
+    subroutine paint_frame_axes(painter,camera,frame,origin,axis)
+        type(QPainter),intent(inout) :: painter
+        type(viewport_camera),intent(in) :: camera
+        type(coordinate_frame),intent(in) :: frame
+        real(dp),intent(in) :: origin(3)
+        integer,optional,intent(in) :: axis
+        real(dp) :: projected(3),axes(2,3),tip(2)
+        integer :: i
+
+        projected=project_vertex(camera,origin)
         if(.not.all(ieee_is_finite(projected)))return
         if(any(abs(projected(:2))>huge(1)/2))return
         axes=gizmo_screen_axes(camera,frame)
         call painter%save()
         do i=1,3
+            if(present(axis))then
+                if(i/=axis)cycle
+            end if
             tip=projected(:2)+30.0_dp*axes(:,i)
             call painter%setPen(QPen(QColor(gizmo_colors(1,i),gizmo_colors(2,i),gizmo_colors(3,i)),1.6_dp))
             call painter%drawLine(projected(1),projected(2),tip(1),tip(2))
-            if(norm2(axes(:,i))>0.25_dp)call painter%drawText(tip(1)+2.0_dp,tip(2),gizmo_axes(i:i))
+            if(present(axis).or.norm2(axes(:,i))>0.25_dp)call painter%drawText(tip(1)+2.0_dp,tip(2),gizmo_axes(i:i))
         end do
         call painter%restore()
-    end subroutine paint_working_frame
+    end subroutine paint_frame_axes
 
     subroutine paint_transform_gizmo(painter,s,camera,preview)
         type(QPainter),intent(inout) :: painter

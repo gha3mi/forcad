@@ -1,17 +1,18 @@
 module studio_viewport_deformation
     use studio_signals, only: connect_notification
     use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
-        QLabel,QPushButton,QCheckBox,QMouseEvent,Qt_PlainText,Qt_AlignRight,Qt_AlignBottom,QTimer_singleShot,QSizePolicy_Ignored,QSizePolicy_Fixed, &
+        QLabel,QPushButton,QCheckBox,Qt_PlainText,Qt_AlignRight,Qt_AlignBottom,QTimer_singleShot,QSizePolicy_Ignored,QSizePolicy_Fixed, &
         QPainter,QColor,QPen
-    use forcad, only: rk
-    use studio_deformation_edit, only: preview_deformation_edit,edit_lattice_structure,change_lattice_handles,pin_geometry_control
-    use studio_state, only: studio_t
+    use forcad, only: rk,coordinate_frame
+    use studio_deformation_edit, only: preview_deformation_edit,edit_lattice_structure,pin_geometry_control
+    use studio_state, only: studio_t,viewport_deformation_editor
     use studio_theme, only: build_opaque_panel,studio_viewport_controls_fill,studio_style_primary
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_units, only: display_length,model_length,length_caption
     use studio_presentation_text, only: integer_text,number_text
     use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex,fit_viewport_bounds
     use studio_viewport_primitives, only: paint_tensor_lines,draw_dot
+    use studio_viewport_transform, only: screen_drag_offset,paint_frame_axes
     implicit none(type,external)
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
@@ -41,7 +42,7 @@ contains
         end interface
         type(QWidget) :: frame,page
         type(QVBoxLayout) :: body
-        type(QHBoxLayout) :: header,actions
+        type(QHBoxLayout) :: header,actions,coordinate_line,drag_line
         type(QGridLayout) :: grid
         type(QPushButton) :: button
         integer :: i
@@ -51,7 +52,7 @@ contains
         associate(e=>s%deformation)
             call build_opaque_panel(e%panel,frame,studio_viewport_controls_fill,'studioViewportControlsFrame',s%viewport_aperture)
             call e%panel%setObjectName('studioDeformationControls')
-            call e%panel%setFixedWidth(282)
+            call e%panel%setFixedWidth(300)
             call e%panel%setSizePolicy(QSizePolicy_Fixed,QSizePolicy_Fixed)
             body=QVBoxLayout(frame)
             call body%setContentsMargins(7,6,7,6)
@@ -81,29 +82,52 @@ contains
             grid=QGridLayout(page)
             call grid%setContentsMargins(0,0,0,0)
             call grid%setSpacing(4)
+            coordinate_line=QHBoxLayout()
+            e%coordinate_caption=QLabel('Coordinates')
+            call coordinate_line%addWidget(e%coordinate_caption)
+            e%coordinates=QComboBox()
+            call e%coordinates%setObjectName('studioLatticeCoordinates')
+            call e%coordinates%setAccessibleName('Handle coordinates')
+            call e%coordinates%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call coordinate_line%addWidget(e%coordinates,1)
+            call grid%addLayout(coordinate_line,0,0,1,2)
             e%index=QSpinBox()
             call e%index%setObjectName('studioLatticeHandle')
             call e%index%setPrefix('Handle ')
             call e%index%setAccessibleName('Lattice handle')
-            call grid%addWidget(e%index,0,0)
+            call grid%addWidget(e%index,1,0)
             e%mode=QComboBox()
             call e%mode%setAccessibleName('Handles to move')
             call e%mode%addItem('One handle')
             do i=1,3
                 call e%mode%addItem(uvw(i:i)//' row')
             end do
-            call grid%addWidget(e%mode,0,1)
+            call grid%addWidget(e%mode,1,1)
             do i=1,4
                 if(i<=3)then
-                    call numeric_field(e%field(i),xyz(i:i),grid,1+(i-1)/2,mod(i-1,2))
+                    call numeric_field(e%field(i),xyz(i:i),grid,2+(i-1)/2,mod(i-1,2))
                 else
-                    call numeric_field(e%field(i),'Weight',grid,1+(i-1)/2,mod(i-1,2))
+                    call numeric_field(e%field(i),'Weight',grid,2+(i-1)/2,mod(i-1,2))
                 end if
                 call e%field(i)%setObjectName('studioLatticeField'//integer_text(i))
                 call connect_notification(e%field(i)%textChanged,edit_number,s)
             end do
-            e%pin=QCheckBox('Pin geometry controls')
-            call grid%addWidget(e%pin,3,0,1,2)
+            e%drag_constraint=QComboBox()
+            call e%drag_constraint%setObjectName('studioLatticeDragConstraint')
+            call e%drag_constraint%setAccessibleName('Drag along a coordinate axis')
+            call e%drag_constraint%addItem('Free drag')
+            do i=1,3
+                call e%drag_constraint%addItem('Drag along '//xyz(i:i))
+            end do
+            drag_line=QHBoxLayout()
+            call drag_line%setSpacing(4)
+            call e%drag_constraint%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call drag_line%addWidget(e%drag_constraint,1)
+            e%pin=QCheckBox('Pin controls')
+            call e%pin%setAccessibleName('Pin geometry controls')
+            call e%pin%setToolTip('Pick a geometry control point to pin or release it.')
+            call drag_line%addWidget(e%pin)
+            call grid%addLayout(drag_line,4,0,1,2)
             e%sections(1)=page
             call body%addWidget(page)
 
@@ -162,6 +186,8 @@ contains
             call e%pin%toggled%connect(pin_mode,s)
             call e%index%valueChanged%connect(select_handle,s)
             call e%axis%currentIndexChanged%connect(axis_changed,s)
+            call e%coordinates%currentIndexChanged%connect(coordinates_changed,s)
+            call e%drag_constraint%currentIndexChanged%connect(constraint_changed,s)
             call e%knots%currentIndexChanged%connect(pick_knot,s)
             call e%page%currentIndexChanged%connect(page_changed,s)
             call layout%addWidget(e%panel,alignment=ior(Qt_AlignRight,Qt_AlignBottom))
@@ -209,6 +235,13 @@ contains
             call e%axis%setCurrentIndex(0)
             call e%axis%hide()
             call e%mode%setCurrentIndex(0)
+            call e%coordinate_caption%setText(length_caption('Coordinates',unit))
+            call e%coordinates%clear()
+            call e%coordinates%addItem(e%draft%frame_name)
+            if(e%draft%frame_name/='World')call e%coordinates%addItem('World')
+            call e%coordinates%setCurrentIndex(0)
+            call e%coordinates%setToolTip(e%draft%frame_name)
+            call e%drag_constraint%setCurrentIndex(0)
             call e%pin%setChecked(.false.)
             call e%tolerance%setText(number_text(display_length(1.0e-10_rk,s%document%model_unit,unit)))
             call e%tolerance%setAccessibleName(length_caption('Removal and reduction tolerance',unit))
@@ -277,15 +310,52 @@ contains
         associate(e=>s%deformation)
             e%sync=.true.
             e%handles=e%draft%lattice%volume%get_Xc()
-            e%weights=e%draft%lattice%volume%get_Wc()
-            if(size(e%weights)==0)then
-                deallocate(e%weights)
-                allocate(e%weights(size(e%handles,1)),source=1.0_rk)
-            end if
+            call load_weights(e)
             e%active=min(e%active,size(e%handles,1))
             call e%index%setRange(1,size(e%handles,1))
             call sync_fields(s)
         end associate
+    end subroutine
+
+    subroutine load_weights(e)
+        type(viewport_deformation_editor),intent(inout) :: e
+        e%weights=e%draft%lattice%volume%get_Wc()
+        if(size(e%weights)==0)then
+            deallocate(e%weights)
+            allocate(e%weights(size(e%handles,1)),source=1.0_rk)
+        end if
+    end subroutine
+
+    function handle_frame(e) result(frame)
+        type(viewport_deformation_editor),intent(in) :: e
+        type(coordinate_frame) :: frame
+        if(e%coordinates%currentIndex()==0)frame=e%draft%lattice%get_frame()
+    end function
+
+    subroutine coordinates_changed(i,data)
+        integer,intent(in) :: i
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            associate(e=>s%deformation)
+                if(e%sync.or.i<0.or..not.allocated(e%draft))return
+                e%drag=.false.
+                call e%coordinates%setToolTip(e%coordinates%currentText())
+                call sync_fields(s)
+                call s%surface%QtfWidget%update()
+            end associate
+        end select
+    end subroutine
+
+    subroutine constraint_changed(i,data)
+        integer,intent(in) :: i
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(s%deformation%sync.or.i<0.or..not.allocated(s%deformation%draft))return
+            s%deformation%drag=.false.
+            call s%surface%QtfWidget%update()
+        end select
     end subroutine
 
     subroutine sync_structure(s,reset_value)
@@ -460,12 +530,14 @@ contains
 
     recursive subroutine sync_fields(s)
         type(studio_t),intent(inout) :: s
+        real(rk) :: xyz(3)
         integer :: d
         associate(e=>s%deformation)
             e%sync=.true.
             call e%index%setValue(e%active)
+            xyz=e%draft%lattice%handle_position(e%active,handle_frame(e))
             do d=1,3
-                e%displayed(d)=display_length(e%handles(e%active,d),s%document%model_unit,e%unit)
+                e%displayed(d)=display_length(xyz(d),s%document%model_unit,e%unit)
                 call e%field(d)%setText(number_text(e%displayed(d)))
                 call e%field(d)%setProperty('cursorPosition',0)
             end do
@@ -491,22 +563,27 @@ contains
         end select
     end subroutine
 
-    subroutine change_handles(s,delta,weight,change_weight)
+    subroutine change_handles(s,delta,frame,weight)
         type(studio_t),intent(inout) :: s
-        real(rk), intent(in) :: delta(3),weight
-        logical, intent(in) :: change_weight
+        type(coordinate_frame),intent(in) :: frame
+        real(rk),intent(in) :: delta(3)
+        real(rk),optional,intent(in) :: weight
         character(:),allocatable :: error
         associate(e=>s%deformation)
-            if(change_weight)then
-                call change_lattice_handles(e%draft,e%handles,e%weights,e%active,e%mode%currentIndex(),delta,error,weight)
-            else
-                call change_lattice_handles(e%draft,e%handles,e%weights,e%active,e%mode%currentIndex(),delta,error)
-            end if
+            call e%draft%lattice%edit_handle(e%active,error,row=e%mode%currentIndex(),offset=delta,weight=weight,frame=frame)
             if(len(error)>0)then
                 call e%apply%setEnabled(.false.)
                 call s%status%showMessage(error,5000,warning=.true.)
                 return
             end if
+            if(any(delta/=0.0_rk))then
+                if(e%mode%currentIndex()==0)then
+                    e%handles(e%active,:)=e%draft%lattice%handle_position(e%active)
+                else
+                    e%handles=e%draft%lattice%volume%get_Xc()
+                end if
+            end if
+            if(present(weight))call load_weights(e)
             call refresh(s)
         end associate
     end subroutine
@@ -525,7 +602,8 @@ contains
 
     recursive subroutine edit_number(data)
         class(*),optional,intent(inout) :: data
-        real(rk) :: delta(3),weight,values(4)
+        type(coordinate_frame) :: frame
+        real(rk) :: xyz(3),delta(3),weight,values(4)
         integer :: i
         logical :: changed_weight
         select type(s=>data)
@@ -544,18 +622,24 @@ contains
                     call e%apply%setEnabled(.false.)
                     return
                 end if
+                frame=handle_frame(e)
+                xyz=e%draft%lattice%handle_position(e%active,frame)
                 delta=0.0_rk
                 do i=1,3
                     if(values(i)==e%displayed(i))cycle
-                    delta(i)=model_length(values(i),s%document%model_unit,e%unit)-e%handles(e%active,i)
+                    delta(i)=model_length(values(i),s%document%model_unit,e%unit)-xyz(i)
                 end do
                 changed_weight=weight/=e%displayed(4)
                 if(.not.changed_weight.and.all(delta==0.0_rk))then
                     call e%apply%setEnabled(.true.)
                     return
                 end if
-                e%displayed=values
-                call change_handles(s,delta,weight,changed_weight)
+                if(changed_weight)then
+                    call change_handles(s,delta,frame,weight)
+                else
+                    call change_handles(s,delta,frame)
+                end if
+                if(e%apply%isEnabled())e%displayed=values
             end associate
         end select
     end subroutine
@@ -586,6 +670,9 @@ contains
             end do
             call p%setBrush(QColor(255,244,197))
             call draw_dot(p,xy(:2,e%active),5.0_rk)
+            if(e%drag_constraint%currentIndex()>0.and..not.e%pin%isChecked())then
+                call paint_frame_axes(p,camera,handle_frame(e),e%handles(e%active,:),e%drag_constraint%currentIndex())
+            end if
             if(e%pin%isChecked().or.any(e%draft%pinned))then
                 do i=1,size(e%draft%mapped,1)
                     if(.not.e%draft%movable(i))cycle
@@ -612,16 +699,16 @@ contains
         end select
     end subroutine
 
-    subroutine press_lattice(s,event)
+    subroutine press_lattice(s,x,y)
         type(studio_t),intent(inout) :: s
-        type(QMouseEvent),intent(in) :: event
+        real(rk),intent(in) :: x,y
         type(viewport_camera) :: camera
         real(rk) :: q(3),dist,best,depth
         integer :: i,hit,n
         logical :: pin,state
         if(.not.prepare_camera(s,camera))return
         associate(e=>s%deformation)
-            e%last=[event%x(),event%y()]
+            e%last=[x,y]
             e%drag=.false.
             pin=e%pin%isChecked()
             n=merge(size(e%draft%mapped,1),size(e%handles,1),pin)
@@ -656,19 +743,25 @@ contains
         end associate
     end subroutine
 
-    subroutine drag_lattice(s,event)
+    subroutine drag_lattice(s,x,y)
         type(studio_t),intent(inout) :: s
-        type(QMouseEvent),intent(in) :: event
+        real(rk),intent(in) :: x,y
         type(viewport_camera) :: c
+        type(coordinate_frame) :: frame
         real(rk) :: pos(2),d(2),delta(3)
         if(.not.prepare_camera(s,c))return
-        pos=[event%x(),event%y()]
+        pos=[x,y]
         d=pos-s%deformation%last
         if(all(d==0.0_rk))return
         s%deformation%last=pos
-        delta=[c%yaw_cos*d(1)-c%pitch_sin*c%yaw_sin*d(2), &
-            -c%yaw_sin*d(1)-c%pitch_sin*c%yaw_cos*d(2),-c%pitch_cos*d(2)]/c%scale
-        call change_handles(s,delta,1.0_rk,.false.)
+        frame=handle_frame(s%deformation)
+        if(.not.screen_drag_offset(c,frame,d,s%deformation%drag_constraint%currentIndex(),delta))then
+            call s%status%showMessage('This axis points along the view. Orbit to drag it, or enter its coordinate.',4500)
+            s%deformation%drag=.false.
+            return
+        end if
+        if(all(delta==0.0_rk))return
+        call change_handles(s,delta,frame)
         call sync_fields(s)
     end subroutine
 

@@ -79,7 +79,7 @@
 module forcad_nurbs_volume
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
-    use forcad_utils, only: coordinate_frame,place_frame_controls
+    use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls
     use forcad_kinds, only: rk
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
@@ -281,11 +281,15 @@ module forcad_nurbs_volume
     !> NURBS control lattice for free-form deformation of a shared set of physical control coordinates.
     type :: nurbs_control_lattice
         type(nurbs_volume) :: volume
+        type(coordinate_frame), private :: fit_frame
         real(rk), private, allocatable :: source(:,:), parameters(:,:), rest(:,:)
         integer, private, allocatable :: indices(:)
     contains
         procedure :: fit => fit_lattice
         procedure :: evaluate => evaluate_lattice
+        procedure :: get_frame => get_lattice_frame
+        procedure :: handle_position
+        procedure :: edit_handle
     end type
 
     !> Evaluate polynomial or rational volume points from explicit spline data.
@@ -2110,19 +2114,21 @@ contains
     end subroutine modify_Xc_scalar
 
     !> Replace all finite control coordinates atomically at the current shape.
-    pure subroutine modify_Xc_all(this,Xc)
+    !! Set spatial=.true. to replace one- or two-coordinate controls with XYZ.
+    pure subroutine modify_Xc_all(this, Xc, spatial)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in) :: Xc(:,:)
+        logical, optional, intent(in) :: spatial
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) then
             call this%err%set(code=102,severity=1,category="forcad_nurbs_volume", &
                 message="Control points are not set.",location="modify_Xc",suggestion="Initialize the control lattice first.")
             return
         end if
-        if (any(shape(Xc)/=shape(this%Xc)) .or. .not. all(ieee_is_finite(Xc))) then
+        if (.not. valid_control_update(Xc,shape(this%Xc),spatial)) then
             call this%err%set(code=101,severity=1,category="forcad_nurbs_volume", &
-                message="Replacement controls must have the stored shape and finite coordinates.",location="modify_Xc", &
-                suggestion="Keep the control count and coordinate dimension unchanged.")
+                message="Invalid control dimensions or nonfinite replacement coordinates.",location="modify_Xc", &
+                suggestion="Keep the current shape, or use spatial=.true. to promote controls to XYZ.")
             return
         end if
         this%Xc=Xc
@@ -3381,22 +3387,23 @@ contains
     end subroutine
     !> Bind physical control coordinates to an initially affine box. Rows with
     !! movable=.false. retain their coordinates exactly. A flat axis binds at
-    !! its midpoint. Results retain the input coordinate dimension. Supply XYZ
-    !! controls when a planar geometry needs to bend out of plane. With a frame,
-    !! input and output are world XYZ and the fitted box follows the frame axes.
-    pure subroutine fit_lattice(this,points,error,nc,movable,frame)
+    !! its midpoint. Set spatial=.true. to fill missing world coordinates with
+    !! zeros and return XYZ. Otherwise retain the original coordinate dimension.
+    !! An optional frame orients the box enclosing the world XYZ controls.
+    pure subroutine fit_lattice(this,points,error,nc,movable,frame,spatial)
         class(nurbs_control_lattice), intent(inout) :: this
         real(rk), intent(in) :: points(:,:)
         character(:), allocatable, intent(out) :: error
         integer, optional, intent(in) :: nc(3)
         logical, optional, intent(in) :: movable(:)
         type(coordinate_frame),optional,intent(in) :: frame
+        logical,optional,intent(in) :: spatial
         type(nurbs_volume) :: box
         type(coordinate_frame) :: placement
         integer :: counts(3),degree(3),d,i,j,stride,n,dimension
         integer, allocatable :: ids(:)
         real(rk) :: lo(3),hi(3),width(3),pad,roundoff(3),separation(3),span(3)
-        real(rk), allocatable :: local(:,:),xyz(:,:),parameters(:,:),axis(:),knots(:),rest(:,:),coord(:)
+        real(rk), allocatable :: source(:,:),local(:,:),xyz(:,:),parameters(:,:),axis(:),knots(:),rest(:,:),coord(:)
 
         error='Select at least one control with one, two or three finite coordinates.'
         n=size(points,1)
@@ -3413,22 +3420,28 @@ contains
         if(any(counts<2))return
         if(counts(1)>huge(n)/counts(2))return
         if(counts(1)*counts(2)>huge(n)/counts(3))return
+        if(present(spatial))then
+            if(spatial)dimension=3
+        end if
+        allocate(source(n,dimension),source=0.0_rk)
+        source(:,:size(points,2))=points
         roundoff=0.0_rk
         if(present(frame))then
             error='An oriented lattice requires three-dimensional controls and a valid frame.'
             if(dimension/=3.or..not.frame%valid())return
             placement=frame
-            placement%origin=points(ids(1),:)
+            ! Use a nearby origin for bounds and binding, even when the working frame is remote.
+            placement%origin=source(ids(1),:)
             span=0.0_rk
             allocate(local(size(ids),3))
             do i=1,size(ids)
-                separation=points(ids(i),:)-placement%origin
+                separation=source(ids(i),:)-placement%origin
                 local(i,:)=placement%vector_to_local(separation)
                 span=max(span,abs(separation))
             end do
             roundoff=matmul(span*epsilon(1.0_rk),abs(placement%axes))
         else
-            local=points(ids,:)
+            local=source(ids,:)
         end if
         lo=0.0_rk
         hi=0.0_rk
@@ -3476,10 +3489,119 @@ contains
         rest=box%cmp_Xg(parameters)
         if(any(shape(rest)/=[size(ids),3]).or..not.all(ieee_is_finite(rest)))return
         this%volume=box
-        this%source=points
+        if(present(frame))placement%origin=frame%origin
+        this%fit_frame=placement
+        call move_alloc(source,this%source)
         call move_alloc(parameters,this%parameters)
         call move_alloc(rest,this%rest)
         call move_alloc(ids,this%indices)
+        error=''
+    end subroutine
+
+    !> Return the working frame captured at the last successful fit, or World.
+    pure function get_lattice_frame(this) result(frame)
+        class(nurbs_control_lattice),intent(in) :: this
+        type(coordinate_frame) :: frame
+        frame=this%fit_frame
+    end function
+
+    !> Query a one-based handle in World or a supplied frame. Invalid queries return size zero.
+    pure function handle_position(this,id,frame) result(position)
+        class(nurbs_control_lattice),intent(in) :: this
+        integer,intent(in) :: id
+        type(coordinate_frame),optional,intent(in) :: frame
+        real(rk),allocatable :: position(:)
+        position=this%volume%get_Xc(id)
+        if(size(position)==3)then
+            if(.not.present(frame))return
+            if(frame%valid())then
+                position=frame%point_to_local(position)
+                if(all(ieee_is_finite(position)))return
+            end if
+        end if
+        deallocate(position)
+        allocate(position(0))
+    end function
+
+    !> Move one handle or its U, V or W row, optionally setting its weight.
+    !! Position is a point, offset is a vector, both in World unless a frame
+    !! is supplied. For a row, position targets the selected handle and the
+    !! other row members receive the same displacement. Validate the entire
+    !! edit before writing any coordinates or weights.
+    pure subroutine edit_handle(this,id,error,row,position,offset,weight,frame)
+        class(nurbs_control_lattice),intent(inout) :: this
+        integer,intent(in) :: id
+        character(:),allocatable,intent(out) :: error
+        integer,optional,intent(in) :: row
+        real(rk),optional,intent(in) :: position(:),offset(:),weight
+        type(coordinate_frame),optional,intent(in) :: frame
+        real(rk),allocatable :: trial(:,:),current(:)
+        real(rk) :: delta(3),target(3)
+        integer :: axis,first,last,stride,i,selected
+
+        error='Choose a current XYZ lattice handle and a U, V or W row, or a single handle.'
+        current=this%handle_position(id)
+        if(size(current)/=3)return
+        axis=0
+        if(present(row))axis=row
+        if(axis<0.or.axis>3)return
+        first=id
+        last=id
+        stride=1
+        if(axis>0)then
+            stride=product(this%volume%nc(:axis-1))
+            first=id-mod((id-1)/stride,this%volume%nc(axis))*stride
+            last=first+(this%volume%nc(axis)-1)*stride
+        end if
+        error='Supply a position, an offset, or a weight. Position and offset cannot be combined.'
+        if(present(position).and.present(offset))return
+        if(.not.(present(position).or.present(offset).or.present(weight)))return
+        if(present(frame))then
+            error='Use a valid coordinate frame.'
+            if(.not.frame%valid())return
+        end if
+        if(present(weight))then
+            error='Use a positive finite handle weight.'
+            if(.not.ieee_is_finite(weight))return
+            if(weight<=0.0_rk)return
+        end if
+        if(present(position).or.present(offset))then
+            error='Use three finite handle coordinates within the representable range.'
+            selected=1+(id-first)/stride
+            if(present(position))then
+                if(size(position)/=3.or..not.all(ieee_is_finite(position)))return
+                target=position
+                if(present(frame))then
+                    if(all(position==frame%point_to_local(current)))then
+                        target=current
+                    else
+                        target=frame%point_to_world(position)
+                    end if
+                end if
+                delta=0.0_rk
+                if(first/=last)delta=target-current
+            else
+                if(size(offset)/=3.or..not.all(ieee_is_finite(offset)))return
+                delta=offset
+                if(present(frame))delta=frame%vector_to_world(offset)
+            end if
+            trial=this%volume%Xc(first:last:stride,:)
+            do i=1,size(trial,1)
+                if(present(position).and.i==selected)then
+                    trial(i,:)=target
+                else
+                    trial(i,:)=trial(i,:)+delta
+                end if
+            end do
+            if(.not.all(ieee_is_finite(trial)))return
+            this%volume%Xc(first:last:stride,:)=trial
+        end if
+        if(present(weight))then
+            if(.not.allocated(this%volume%Wc))allocate(this%volume%Wc(size(this%volume%Xc,1)),source=1.0_rk)
+            this%volume%Wc(first:last:stride)=weight
+            this%volume%rational=nonuniform_weights(this%volume%Wc)
+        end if
+        call invalidate_samples(this%volume)
         error=''
     end subroutine
 

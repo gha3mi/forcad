@@ -160,7 +160,7 @@ contains
         call clear_viewport_hover(s)
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
-            call press_lattice(s,event)
+            call press_lattice(s,event%x(),event%y())
             return
         end if
         s%canvas_gesture%pointer_button=event%button()
@@ -204,7 +204,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(allocated(s%deformation%draft).and..not.s%dragging)then
-            if(s%deformation%drag)call drag_lattice(s,event)
+            if(s%deformation%drag)call drag_lattice(s,event%x(),event%y())
             return
         end if
         if(.not.s%dragging)then
@@ -354,7 +354,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(allocated(s%deformation%draft).and.event%button()==Qt_LeftButton)then
-            if(s%deformation%drag)call drag_lattice(s,event)
+            if(s%deformation%drag)call drag_lattice(s,event%x(),event%y())
             s%deformation%drag=.false.
             return
         end if

@@ -20,7 +20,7 @@ module studio_mcp_inspection
     private
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
-    public :: append_selection_target
+    public :: append_selection_target,insert_numbers,unit_name
     public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128

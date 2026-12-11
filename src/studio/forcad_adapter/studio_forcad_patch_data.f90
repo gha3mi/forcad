@@ -18,7 +18,7 @@ contains
 
     logical function get_native_controls(geometry,count,points,weights) result(valid)
         class(*), intent(in) :: geometry
-        integer, intent(in) :: count
+        integer, optional, intent(in) :: count
         real(rk), allocatable, intent(out) :: points(:,:),weights(:)
         valid=.false.
         select type (geometry)
@@ -34,9 +34,12 @@ contains
         class default
             return
         end select
-        if (any(shape(points)/=[count,3]).or..not.all(ieee_is_finite(points))) return
-        if (size(weights)==0) weights=spread(1.0_rk,1,count)
-        valid=size(weights)==count.and.all(ieee_is_finite(weights)).and.all(weights>0.0_rk)
+        if (size(points,1)==0.or.size(points,2)/=3.or..not.all(ieee_is_finite(points))) return
+        if (present(count)) then
+            if (size(points,1)/=count) return
+        end if
+        if (size(weights)==0) weights=spread(1.0_rk,1,size(points,1))
+        valid=size(weights)==size(points,1).and.all(ieee_is_finite(weights)).and.all(weights>0.0_rk)
     end function get_native_controls
 
     logical function read_native_control_page(geometry,offset,points,weights) result(valid)
@@ -260,38 +263,25 @@ contains
     subroutine copy_native_patch(geometry,copy)
         class(*), intent(in) :: geometry
         class(*), allocatable, intent(out) :: copy
-        type(nurbs_curve) :: curve
-        type(nurbs_surface) :: surface
-        real(rk), allocatable :: points(:,:),weights(:)
         integer :: ncoord
 
         select type (geometry)
         type is (nurbs_curve)
-            ncoord=size(geometry%get_Xc(1))
-            if(ncoord>=1.and.ncoord<3.and.geometry%is_valid())then
-                points=xyz_controls(geometry%get_Xc())
-                weights=geometry%get_Wc()
-                if(size(weights)==0)deallocate(weights)
-                call curve%set(knot=geometry%get_knot(),Xc=points,Wc=weights, &
-                    degree=geometry%get_degree(),wrap_parameters=geometry%get_parameter_wrapping())
-                allocate(copy,source=curve)
-            else
-                allocate(copy,source=geometry)
-            end if
+            allocate(copy,source=geometry)
         type is (nurbs_surface)
-            ncoord=size(geometry%get_Xc(1))
-            if(ncoord>=1.and.ncoord<3.and.geometry%is_valid())then
-                points=xyz_controls(geometry%get_Xc())
-                weights=geometry%get_Wc()
-                if(size(weights)==0)deallocate(weights)
-                call surface%set(knot1=geometry%get_knot(1),knot2=geometry%get_knot(2),Xc=points,Wc=weights, &
-                    degree=geometry%get_degree(),wrap_parameters=geometry%get_parameter_wrapping([1,2]))
-                allocate(copy,source=surface)
-            else
-                allocate(copy,source=geometry)
-            end if
+            allocate(copy,source=geometry)
         type is (nurbs_volume)
             allocate(copy,source=geometry)
+        class default
+            return
+        end select
+        select type (copy)
+        type is (nurbs_curve)
+            ncoord=size(copy%get_Xc(1))
+            if(ncoord>=1.and.ncoord<3.and.copy%is_valid())call copy%modify_Xc(xyz_controls(copy%get_Xc()),spatial=.true.)
+        type is (nurbs_surface)
+            ncoord=size(copy%get_Xc(1))
+            if(ncoord>=1.and.ncoord<3.and.copy%is_valid())call copy%modify_Xc(xyz_controls(copy%get_Xc()),spatial=.true.)
         end select
     end subroutine copy_native_patch
 

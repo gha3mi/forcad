@@ -81,7 +81,7 @@
 module forcad_nurbs_surface
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
-    use forcad_utils, only: coordinate_frame,place_frame_controls
+    use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls
     use forcad_kinds, only: rk
@@ -2592,9 +2592,11 @@ contains
     !> Atomically replace a finite control net of the same shape.
     !! Physical samples are cleared; knots and control connectivity remain valid.
     !! create() reuses the retained parameter grid.
-    pure subroutine modify_Xc_all(this, Xc)
+    !! Set spatial=.true. to replace one- or two-coordinate controls with XYZ.
+    pure subroutine modify_Xc_all(this, Xc, spatial)
         class(nurbs_surface), intent(inout) :: this
         real(rk), intent(in) :: Xc(:,:)
+        logical, optional, intent(in) :: spatial
 
         if (.not. this%err%ok) return
         if (.not. allocated(this%Xc)) then
@@ -2603,10 +2605,10 @@ contains
                 suggestion="Call set(...) before replacing control coordinates.")
             return
         end if
-        if (any(shape(Xc)/=shape(this%Xc)) .or. .not. all(ieee_is_finite(Xc))) then
+        if (.not. valid_control_update(Xc,shape(this%Xc),spatial)) then
             call this%err%set(code=101, severity=1, category="forcad_nurbs_surface", &
-                message="Replacement controls must retain their shape and be finite.", location="modify_Xc", &
-                suggestion="Supply a finite Xc array with the current control-net shape.")
+                message="Invalid control dimensions or nonfinite replacement coordinates.", location="modify_Xc", &
+                suggestion="Keep the current shape, or use spatial=.true. to promote controls to XYZ.")
             return
         end if
         this%Xc = Xc

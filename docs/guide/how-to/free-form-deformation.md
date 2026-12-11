@@ -2,8 +2,12 @@ title: Apply free-form deformation
 category: Patch editing
 
 1. Select a curve, surface, volume, or multipatch in **Scene**, then choose **Model → Deform** to start free-form deformation (FFD). The gold control lattice appears over the model in the main 3D view. The cyan wire previews the result. When the viewport is narrow, Studio temporarily enters Canvas Only and restores the layout when you finish. To affect only part of a patch, select its geometry controls before starting.
-2. In **Handles**, drag a gold point or enter its coordinates. Use the handle number to select a point behind another one. **U row**, **V row** and **W row** move a whole row. **Weight** changes its influence. To hold geometry controls in place, turn on **Pin geometry controls** and click them in the viewer. Click a red control again to release it.
-3. Choose **Apply** to commit. ForCAD checks affected joins and records one Undo for the geometry edit. **Cancel** discards the preview. You can orbit, pan and zoom throughout the edit.
+2. In **Handles**, **Coordinates** shows the working frame used to fit the lattice. Enter X, Y and Z in the displayed length unit, or select **World** to read and edit the same handle in world coordinates. Switching coordinates preserves the preview. The lattice keeps its fitted frame even if you change the project's working frame.
+3. Use the handle number to select a gold point behind another one. Leave **Free drag** selected to move the point in the screen plane. Choose **Drag along X**, **Drag along Y** or **Drag along Z** to constrain the motion to one axis of the selected coordinates. The colored axis appears at the active handle. Orbit the view if the axis points toward you.
+4. Choose **U row**, **V row** or **W row** to move every handle in that lattice row together. **Weight** changes a handle's influence. To hold geometry controls in place, turn on **Pin controls** and click them in the viewer. Click a red control again to release it.
+5. Choose **Apply** to commit. ForCAD checks affected joins and records one Undo for the geometry edit. **Cancel** discards the preview.
+
+For example, to raise a U row by 5 mm on a tilted flange, activate the flange's working frame before choosing **Deform**. With millimeters displayed, select a handle on the row, choose **U row**, and add 5 to its current **Z** value. A handle at Z = 30 mm should read 35 mm. Select **World** to see how that move changed its world coordinates.
 
 ### Change the control lattice
 

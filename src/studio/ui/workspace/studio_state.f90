@@ -96,10 +96,10 @@ module studio_state
         type(deformation_edit), allocatable :: draft
         character(:),allocatable :: target
         type(QWidget) :: panel
-        type(QLabel) :: title,degree
+        type(QLabel) :: title,degree,coordinate_caption
         type(QWidget) :: sections(3)
         type(QRegularExpressionValidator) :: decimal
-        type(QComboBox) :: page,axis,knots,mode
+        type(QComboBox) :: page,axis,knots,mode,coordinates,drag_constraint
         type(QSpinBox) :: index
         type(QLineEdit) :: field(4),knot,tolerance,bounds(2)
         type(QCheckBox) :: pin

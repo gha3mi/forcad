@@ -1,18 +1,16 @@
 module studio_deformation_edit
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk,nurbs_control_lattice,nurbs_volume
     use studio_document, only: studio_document_t
-    use studio_single_patch, only: single_patch_controls,read_single_patch_controls,copy_single_patch_geometry, &
-        single_patch_revision
-    use studio_forcad, only: studio_native_patch,replace_native_controls,sample_patch_geometry, &
+    use studio_single_patch, only: copy_single_patch_geometry,single_patch_revision
+    use studio_forcad, only: studio_native_patch,get_native_controls,replace_native_controls,sample_patch_geometry, &
         native_knot_axis,replace_native_knot_values
     use studio_multipatch_collection, only: commit_multipatch_patch_edits
     implicit none(type,external)
     private
     public :: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
 
-    public :: edit_lattice_structure,change_lattice_handles,pin_geometry_control
+    public :: edit_lattice_structure,pin_geometry_control
 
     type :: deformation_member
         integer :: first,last
@@ -22,6 +20,7 @@ module studio_deformation_edit
     type :: deformation_edit
         real(rk), allocatable :: unchanged_handles(:,:),unchanged_weights(:)
         type(nurbs_control_lattice) :: lattice
+        character(:),allocatable :: frame_name
         integer :: kind,assembly,resolution(3)
         integer, allocatable :: ids(:)
         type(deformation_member), allocatable :: members(:)
@@ -37,11 +36,15 @@ contains
         type(deformation_edit), intent(out) :: edit
         character(:), allocatable, intent(out) :: error
         integer, optional, intent(in) :: controls(:,:) ! (patch ID, local control ID)
-        type(single_patch_controls), allocatable :: data(:)
+        type :: member_coordinates
+            real(rk),allocatable :: points(:,:)
+        end type
+        type(member_coordinates),allocatable :: data(:)
         integer :: i,p,total,first,last,k
 
         error='Select a curve, surface, volume, or multipatch.'
         if(kind<1.or.kind>3.or.size(ids)==0)return
+        edit%frame_name=document%frames%name_at(document%frames%active)
         edit%kind=kind
         edit%assembly=assembly
         edit%ids=ids
@@ -49,16 +52,14 @@ contains
         total=0
         do i=1,size(ids)
             if(any(ids(:i-1)==ids(i)))return
-            call read_single_patch_controls(kind,data(i),ids(i),document%patches)
-            if(.not.data(i)%valid)return
             call copy_single_patch_geometry(kind,ids(i),edit%candidates(i)%geometry,catalog=document%patches)
             if(.not.allocated(edit%candidates(i)%geometry))return
+            if(.not.get_native_controls(edit%candidates(i)%geometry,points=data(i)%points,weights=edit%members(i)%weights))return
             edit%members(i)%revision=single_patch_revision(kind,ids(i),catalog=document%patches)
             edit%members(i)%first=total+1
-            if(size(data(i)%weights)>huge(total)-total)return
-            total=total+size(data(i)%weights)
+            if(size(edit%members(i)%weights)>huge(total)-total)return
+            total=total+size(edit%members(i)%weights)
             edit%members(i)%last=total
-            edit%members(i)%weights=data(i)%weights
         end do
         allocate(edit%original(total,3),edit%movable(total))
         allocate(edit%pinned(total),source=.false.)
@@ -66,7 +67,8 @@ contains
         do i=1,size(ids)
             first=edit%members(i)%first
             last=edit%members(i)%last
-            edit%original(first:last,:)=transpose(data(i)%points)
+            edit%original(first:last,:)=data(i)%points
+            deallocate(data(i)%points)
         end do
         if(present(controls))then
             error='Select controls belonging to the active geometry.'
@@ -74,7 +76,7 @@ contains
             do k=1,size(controls,2)
                 p=findloc(ids,controls(1,k),dim=1)
                 if(p==0)return
-                if(controls(2,k)<1.or.controls(2,k)>size(data(p)%weights))return
+                if(controls(2,k)<1.or.controls(2,k)>size(edit%members(p)%weights))return
                 edit%movable(edit%members(p)%first+controls(2,k)-1)=.true.
             end do
         end if
@@ -181,53 +183,6 @@ contains
             end if
         end if
         if(.not.unchanged.and.allocated(edit%unchanged_handles))deallocate(edit%unchanged_handles,edit%unchanged_weights)
-    end subroutine
-
-    subroutine change_lattice_handles(edit,handles,weights,id,row,delta,error,weight)
-        type(deformation_edit),intent(inout) :: edit
-        real(rk),intent(inout) :: handles(:,:)
-        real(rk),allocatable,intent(inout) :: weights(:)
-        integer,intent(in) :: id,row
-        real(rk),intent(in) :: delta(3)
-        character(:),allocatable,intent(out) :: error
-        real(rk),optional,intent(in) :: weight
-        integer :: counts(3),stride,first,last,i
-
-        error='Choose a current handle and a U, V or W row, or a single handle.'
-        if(id<1.or.id>size(handles,1).or.row<0.or.row>3)return
-        first=id
-        last=id
-        stride=1
-        if(row>0)then
-            counts=edit%lattice%volume%get_nc()
-            stride=product(counts(:row-1))
-            first=id-mod((id-1)/stride,counts(row))*stride
-            last=first+(counts(row)-1)*stride
-        end if
-        error='Use finite handle coordinates and positive finite weights.'
-        if(present(weight))then
-            if(.not.ieee_is_finite(weight).or.weight<=0.0_rk)return
-        end if
-        do i=first,last,stride
-            if(.not.all(ieee_is_finite(handles(i,:)+delta)))return
-        end do
-        if(any(delta/=0.0_rk))then
-            do i=first,last,stride
-                handles(i,:)=handles(i,:)+delta
-            end do
-            call edit%lattice%volume%modify_Xc(handles)
-            if(.not.edit%lattice%volume%err%ok)return
-        end if
-        if(present(weight))then
-            if(size(weights)==0)then
-                deallocate(weights)
-                allocate(weights(size(handles,1)),source=1.0_rk)
-            end if
-            weights(first:last:stride)=weight
-            call edit%lattice%volume%modify_Wc(weights)
-            if(.not.edit%lattice%volume%err%ok)return
-        end if
-        error=''
     end subroutine
 
     subroutine pin_geometry_control(edit,control,pinned)

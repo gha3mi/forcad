@@ -120,9 +120,155 @@ contains
         call check_camera_settle(ut, ti, studio)
         call check_panel_scroll(ut, ti)
         call check_refinement_batches(ut, ti)
+        call check_lattice_coordinates(ut,ti,output_dir)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_lattice_coordinates(ut,ti,directory)
+        use forcad,only: coordinate_frame,make_coordinate_frame,rk
+        use qt,only: QApplication_processEvents
+        use studio_commands,only: deform_command
+        use studio_construction,only: construct_studio_primitive
+        use studio_document,only: set_document_project_directory
+        use studio_edit_history,only: document_undo_stamp
+        use studio_forcad,only: box_shape
+        use studio_multipatch,only: multipatch_draft,multipatch_join
+        use studio_multipatch_collection,only: save_multipatch
+        use studio_presentation_text,only: number_text
+        use studio_scene,only: refresh_studio_scene
+        use studio_single_patch,only: commit_single_patch_split
+        use studio_state,only: initialize_state
+        use studio_ui,only: build_ui,invoke_command,select_multipatch_group
+        use studio_units,only: unit_cm
+        use studio_viewport_camera,only: frame_workspace_scene,prepare_camera,project_vertex,viewport_camera,look_normal_to_frame
+        use studio_viewport_deformation,only: press_lattice,drag_lattice,close_deformation_controls
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: directory
+        type(studio_t),target :: s
+        type(coordinate_frame) :: f
+        type(multipatch_draft) :: group
+        type(viewport_camera) :: camera
+        character(:),allocatable :: error
+        real(rk),parameter :: tol=1.0e-10_rk
+        real(rk),allocatable :: handles(:,:),mapped(:,:)
+        real(rk) :: xyz(3),shift(3),start(3),finish(3),screen(3),motion(2)
+        integer(int64) :: stamp,revision
+        integer :: kind,id,other,g,axis,i,seam
+        logical :: ok
+
+        call initialize_state(s)
+        call build_ui(s,empty_document=.true.)
+        call set_document_project_directory(s%document,directory)
+        s%document%model_unit=unit_cm
+        s%document%display_unit=unit_mm
+        call make_coordinate_frame([3,4,5]*1.0_rk,[1,0,1]*1.0_rk,[-1,0,1]*1.0_rk,f,ok)
+        if(.not.ok.or..not.s%document%frames%append('Flange',f))error stop 'Tilted lattice frame'
+        call construct_studio_primitive(box_shape,'Flange block',[1,-2,3]*1.0_rk,[4,2,2]*1.0_rk,kind,id,error,s%document%patches,frame=f)
+        if(len(error)>0)error stop error
+        call commit_single_patch_split(kind,1,0.5_rk,other,error,catalog=s%document%patches,patch_id=id)
+        if(len(error)>0)error stop error
+        group%kind=kind
+        group%name='Joined flange'
+        group%members=[id,other]
+        group%joins=[multipatch_join(patch_a=id,side_a=2,patch_b=other,side_b=1)]
+        g=0
+        call save_multipatch(s%document%multipatches,g,group,error,s%document%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(s%document%scene,s%document%patches)
+        call select_multipatch_group(s,g,reveal=.false.)
+        stamp=document_undo_stamp(s%document)
+        call invoke_command(s,deform_command)
+        if(.not.allocated(s%deformation%draft))error stop 'Cannot open lattice controls'
+        call QApplication_processEvents()
+        call s%surface%resize(960,720)
+        call frame_workspace_scene(s)
+        if(.not.prepare_camera(s,camera))error stop 'Lattice camera unavailable'
+
+        associate(e=>s%deformation)
+            ok=e%coordinates%currentText()=='Flange'.and.e%coordinates%count()==2.and.e%drag_constraint%currentIndex()==0
+            ok=ok.and.norm2(e%displayed(:3)-[10,-20,30])<tol
+            call ut%test(ti)%check(name='Handles open in the fitted frame and display millimeters',group='studio_widgets',res=ok,expected=.true.)
+            ti=ti+1
+
+            call e%pin%setChecked(.true.)
+            screen=project_vertex(camera,e%draft%original(1,:))
+            call press_lattice(s,screen(1),screen(2))
+            call e%pin%setChecked(.false.)
+            handles=e%handles
+            call e%mode%setCurrentIndex(1)
+            call e%field(3)%setText('35')
+            shift=0.5_rk*f%axes(:,3)
+            ok=e%draft%pinned(1).and.all(e%draft%mapped(1,:)==e%draft%original(1,:))
+            do i=1,3
+                ok=ok.and.norm2(e%handles(i,:)-handles(i,:)-shift)<tol
+            end do
+            seam=e%draft%members(2)%first
+            ok=ok.and.all(e%handles(4:,:)==handles(4:,:)).and.norm2(e%draft%mapped(2,:)-e%draft%original(2,:)-shift)<tol
+            ok=ok.and.norm2(e%draft%mapped(seam,:)-e%draft%mapped(2,:))<tol
+            call ut%test(ti)%check(name='A 5 mm local Z U-row move carries the joined corner and keeps the picked pin', &
+                group='studio_widgets',res=ok,expected=.true.)
+            ti=ti+1
+
+            handles=e%handles
+            mapped=e%draft%mapped
+            revision=e%revision
+            s%document%frames%active=0
+            call e%coordinates%setCurrentIndex(1)
+            ok=e%coordinates%currentText()=='World'.and.norm2(e%displayed(:3)-10*handles(1,:))<tol
+            call e%coordinates%setCurrentIndex(0)
+            ok=ok.and.norm2(e%displayed(:3)-[10,-20,35])<tol.and.all(e%handles==handles).and.all(e%draft%mapped==mapped)
+            ok=ok.and.e%revision==revision.and.e%draft%pinned(1).and.document_undo_stamp(s%document)==stamp
+            call e%coordinates%setCurrentIndex(1)
+            call e%field(1)%setText(number_text(e%displayed(1)+2.5_rk))
+            ok=ok.and.norm2(e%handles(1,:)-handles(1,:)-[0.25_rk,0.0_rk,0.0_rk])<tol
+            call e%coordinates%setCurrentIndex(0)
+            ok=ok.and.norm2(e%displayed(:3)-10*f%point_to_local(e%handles(1,:)))<tol
+            call ut%test(ti)%check(name='World and captured coordinates edit the same draft after the working frame changes', &
+                group='studio_widgets',res=ok,expected=.true.)
+            ti=ti+1
+
+            call e%mode%setCurrentIndex(0)
+            ok=.true.
+            do axis=1,3
+                call e%drag_constraint%setCurrentIndex(axis)
+                start=project_vertex(camera,e%handles(1,:))
+                call press_lattice(s,start(1),start(2))
+                xyz=e%handles(e%active,:)
+                finish=project_vertex(camera,xyz+0.125_rk*f%axes(:,axis))
+                motion=finish(:2)-start(:2)
+                ! A perpendicular pointer component must have no effect on constrained movement.
+                motion=motion+0.25_rk*[-motion(2),motion(1)]
+                call drag_lattice(s,start(1)+motion(1),start(2)+motion(2))
+                ok=ok.and.norm2(e%handles(e%active,:)-xyz-0.125_rk*f%axes(:,axis))<tol
+            end do
+            call e%drag_constraint%setCurrentIndex(0)
+            start=project_vertex(camera,e%handles(e%active,:))
+            call press_lattice(s,start(1),start(2))
+            call drag_lattice(s,start(1)+11,start(2)-7)
+            finish=project_vertex(camera,e%handles(e%active,:))
+            ok=ok.and.norm2(finish-start-[11,-7,0])<tol
+            call ut%test(ti)%check(name='X Y Z constraints follow each tilted axis and free drag follows the screen', &
+                group='studio_widgets',res=ok,expected=.true.)
+            ti=ti+1
+
+            s%document%frames%active=s%document%frames%index_of('Flange')
+            call look_normal_to_frame(s)
+            if(.not.prepare_camera(s,camera))error stop 'End-on lattice camera unavailable'
+            call e%drag_constraint%setCurrentIndex(3)
+            handles=e%handles
+            start=project_vertex(camera,handles(1,:))
+            call press_lattice(s,start(1),start(2))
+            call drag_lattice(s,start(1)+12,start(2)+7)
+            ok=all(e%handles==handles).and..not.e%drag.and.document_undo_stamp(s%document)==stamp
+            call ut%test(ti)%check(name='An end-on drag leaves the preview and document intact',group='studio_widgets',res=ok,expected=.true.)
+            ti=ti+1
+        end associate
+        call close_deformation_controls(s)
+        call s%window%delete()
+    end subroutine
 
     subroutine check_quality_finding(ut,ti)
         use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QPushButton

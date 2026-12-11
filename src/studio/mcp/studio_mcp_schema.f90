@@ -457,6 +457,10 @@ module studio_mcp_schema
 
     character(*), parameter :: lattice_axis='{"type":"string","enum":["u","v","w"]}', &
         lattice_xyz='{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*), parameter :: lattice_coordinates = &
+        '"frame":'//frame_schema//',"working_frame":{"type":"boolean","description":"Use the active working frame. '// &
+        'Use frame:lattice for the frame captured at fit. Omit both frame fields for World."},'// &
+        '"unit":{"type":"string","enum":["mm","cm","m","in","ft"],"description":"Length unit for positions, offsets and geometric tolerance. Defaults to model units."}'
     character(*), parameter :: lattice_rules = &
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["insert","remove"]}}},"then":{"required":["axis","value"],'// &
         '"propertyNames":{"enum":["op","axis","value","tolerance"]},"description":"Use a lattice axis and knot value."}},'// &
@@ -484,20 +488,22 @@ module studio_mcp_schema
         '{"name":"inspect_lattice","description":"Inspect free-form deformation handles, weights, degrees and knots '// &
         'of the open viewport lattice or current selection. Optional edits are a read-only trial. Handle IDs are '// &
         'one-based, U fastest. Read handles with handle_offset and handle_limit; continue with next_handle_offset. A control_offset or control_limit requests geometry controls and pins without handles unless both pages are requested. Continue '// &
-        'with next_control_offset if present.","inputSchema":{"type":"object","properties":{'//lattice_edits_property// &
+        'with next_control_offset if present. Each position uses the returned frame and unit. world_position uses World and model_unit. '// &
+        'Use frame=lattice to inspect in the fitted axes named by lattice_frame.","inputSchema":{"type":"object","properties":{'//lattice_coordinates//','//lattice_edits_property// &
         ',"control_offset":{"type":"integer","minimum":0},"control_limit":{"type":"integer","minimum":1,"maximum":128},'// &
         '"handle_offset":{"type":"integer","minimum":0},"handle_limit":{"type":"integer","minimum":1,"maximum":128}},'// &
-        '"additionalProperties":false},"annotations":{"readOnlyHint":true}}'
+        '"not":{"required":["frame","working_frame"]},"additionalProperties":false},"annotations":{"readOnlyHint":true}}'
 
     character(*), parameter :: tool_deform_selection = &
         '{"name":"deform_selection","description":"Free-form deformation of selected curves, surfaces, volumes or a multipatch. '// &
         'Preview opens or updates the live viewport lattice. Apply (default) commits the open draft or supplied edits in one Undo. '// &
-        'Cancel discards an open draft. Handle position or offset uses model units; row translates the row through the handle '// &
+        'Cancel discards an open draft. Handle position is a point and offset is a vector in frame and unit. Use frame=lattice for the fitted axes. The returned handle_position is a World cursor anchor in model units. '// &
+        'handle_position_in_frame uses the returned frame and unit. Row translates the parametric row through the handle '// &
         'and weight sets its weights. Pin/unpin uses patch_id and local geometry control. Insert/remove use value; '// &
         'move takes a stored value and to; domain takes lower value and upper to. Elevate/reduce change one degree. '// &
         'Inspect after structural edits for current handle IDs.","inputSchema":{"type":"object","properties":{'// &
-        lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
-        '"allOf":[{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"not":{"required":["edits"]}}}],'// &
+        lattice_coordinates//','//lattice_edits_property//',"mode":{"type":"string","enum":["preview","apply","cancel"]}},'// &
+        '"not":{"required":["frame","working_frame"]},"allOf":[{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"propertyNames":{"enum":["mode"]}}}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: pattern_common = '"op","targets","references","direction","frame","working_frame","unit","preview"'
