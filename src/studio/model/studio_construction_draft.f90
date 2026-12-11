@@ -22,7 +22,8 @@ module studio_construction_draft
         real(rk),allocatable :: points(:,:)
         real(rk),allocatable :: sections(:,:,:)
         logical :: sweep=.false.
-        integer :: counts(3)=1,status(6)=0
+        integer :: counts(3)=1,status(6)=0,side_sources(6)=0,side_axes(2,6)=0
+        real(rk),allocatable :: trim_points(:,:,:)
     end type
 
     type :: construction_draft

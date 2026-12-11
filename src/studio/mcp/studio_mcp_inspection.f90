@@ -578,6 +578,8 @@ contains
     end function mesh_identity
 
     subroutine inspect_patch(s,args,result,error)
+        use studio_boundary_operations,only: boundary_corners
+        integer,allocatable :: corners(:)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -589,7 +591,7 @@ contains
         logical :: list_knots,list_controls
         integer :: kind,id,offset,limit,i,upper,knot_offset,knot_limit,knot_count,lo,hi
 
-        error='Use a curve, surface or volume ID with summary, knots, controls or full detail.'
+        error='Use a patch ID with summary, knots, controls or full detail, or request corners on a curve.'
         if(.not.only_fields(args, '|kind|id|detail|offset|limit|knot_offset|knot_limit|'))return
         if(s%home_active)return
         kind=patch_kind(args%stringValue('kind'))
@@ -604,6 +606,9 @@ contains
         if(args%contains('detail'))detail=args%stringValue('detail')
         select case(detail)
         case('summary','knots','controls','full')
+        case('corners')
+            error='Corner inspection requires a curve. Use kind curve and a live curve ID.'
+            if(kind/=1)return
         case default
             return
         end select
@@ -647,6 +652,20 @@ contains
         call axes%delete()
         call result%insert('control_count',real(data%control_count,dp))
         error=''
+        if(detail=='corners')then
+            corners=boundary_corners(s%document%patches,selection_target_t(selection_patch,id,kind))
+            lo=min(offset,size(corners))
+            hi=page_end(lo,limit,size(corners))
+            points=QJsonArray()
+            call points%appendInts(corners(lo+1:hi))
+            call result%insert('corners',points)
+            call points%delete()
+            call result%insert('corner_count',size(corners))
+            call result%insert('offset',lo)
+            call result%insert('next_offset',hi)
+            call result%insert('has_more',hi<size(corners))
+            return
+        end if
         if(.not.list_controls)return
         points=QJsonArray()
         lo=int(min(int(offset,int64),data%control_count))

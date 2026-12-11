@@ -3105,6 +3105,112 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_matched_fills(ut,ti)
+        use forcad_nurbs_construction, only: fill_matched_checked
+        use forcad_nurbs_curve, only: nurbs_curve
+        use forcad_nurbs_surface, only: nurbs_surface
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_volume) :: box,volume
+        type(nurbs_surface) :: face(6),input(6),surface
+        type(nurbs_curve) :: edge(4),shuffled(4)
+        real(rk),parameter :: uv(2)=[0.24_rk,0.68_rk],uvw(3)=[0.19_rk,0.41_rk,0.77_rk]
+        real(rk) :: xyz(3),weights(27)
+        integer :: i,j,axis,sources(6),axes(2,6)
+        logical :: ok
+        character(:),allocatable :: error
+
+        call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[3,3,3])
+        call box%insert_knots(1,[0.3_rk],[1])
+        call box%rotate_Xc(29.0_rk,52.0_rk,13.0_rk)
+        do i=1,6
+            face(i)=box%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        do i=1,4
+            edge(i)=face(5)%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        call edge(2)%insert_knots([0.71_rk],[1])
+        edge(2)=edge(2)%reparameterize(-3.0_rk,9.0_rk)
+        call edge(3)%elevate_degree(1)
+        shuffled(1)=edge(3)%reverse()
+        shuffled(2)=edge(1)
+        shuffled(3)=edge(4)
+        shuffled(4)=edge(2)%reverse()
+        call fill_matched_checked(shuffled,surface,error,anchor=2,side_sources=sources,side_axes=axes)
+        ok=surface%err%ok.and.len(error)==0.and.all(sources(:4)==[2,4,1,3]).and.all(axes(1,:4)==[1,-1,-1,1])
+        if (ok) ok=norm2(surface%cmp_Xg(uv)-face(5)%cmp_Xg(uv))<1.0e-10_rk
+        call ut%test(ti)%check(name="Arrange tilted, refined curves around an anchored fill",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        input(1)=face(5)%reparameterize([-2,1])
+        input(2)=face(3)%reparameterize([2,-1])
+        input(3)=face(1)
+        input(4)=face(6)%reparameterize([-1,-2])
+        input(5)=face(2)%reparameterize([2,1])
+        input(6)=face(4)%reparameterize([1,-2])
+        call input(2)%elevate_degree(1,1)
+        call input(6)%insert_knots(1,[0.37_rk],[1])
+        call fill_matched_checked(input,volume,error,anchor=3,side_sources=sources,side_axes=axes)
+        ok=volume%err%ok.and.len(error)==0.and.all(sources==[3,5,2,6,1,4]).and.all(axes(:,5)==[2,-1])
+        if (ok) ok=volume%get_nc(1)==box%get_nc(1)+1.and.norm2(volume%cmp_Xg(uvw)-box%cmp_Xg(uvw))<1.0e-10_rk
+        call ut%test(ti)%check(name="Arrange rotated, individually refined and flipped faces",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        call fill_matched_checked(edge,surface,error,auto_arrange=.false.)
+        ok=surface%err%ok.and.len(error)==0
+        if (ok) ok=norm2(surface%cmp_Xg(uv)-face(5)%cmp_Xg(uv))<1.0e-10_rk
+        edge(1)=edge(1)%reverse()
+        call fill_matched_checked(edge,surface,error,auto_arrange=.false.)
+        ok=ok.and..not.surface%err%ok.and.index(error,'shared')>0
+        call ut%test(ti)%check(name="Ordered fill matches spline spaces and preserves supplied directions",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        shuffled(4)=shuffled(2)
+        call fill_matched_checked(shuffled,surface,error)
+        ok=.not.surface%err%ok.and.len(error)>0
+        call shuffled(4)%translate_Xc([0.1_rk,0.3_rk,0.8_rk])
+        call fill_matched_checked(shuffled,surface,error)
+        ok=ok.and..not.surface%err%ok.and.len(error)>0
+        call ut%test(ti)%check(name="Automatic fill rejects duplicate and disconnected boundaries",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        call box%finalize()
+        weights=[(1.0_rk+0.02_rk*i,i=1,27)]
+        call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[3,3,3],weights)
+        do i=1,6
+            face(i)=box%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        call face(4)%elevate_degree(2,1)
+        call face(1)%insert_knots(2,[0.4_rk],[1])
+        call fill_matched_checked(face,volume,error)
+        ok=volume%err%ok.and.len(error)==0
+        do i=1,6
+            axis=(i+1)/2
+            do j=1,3
+                if (j==axis) then
+                    xyz(j)=real(mod(i+1,2),rk)
+                else
+                    xyz(j)=uv(merge(j,j-1,j<axis))
+                end if
+            end do
+            if (ok) ok=norm2(volume%cmp_Xg(xyz)-box%cmp_Xg(xyz))<1.0e-10_rk
+        end do
+        call ut%test(ti)%check(name="Rational fill preserves the six original face traces",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        input=face
+        call input(1)%modify_Xc(input(1)%get_Xc(2,1)+0.01_rk,2,1)
+        call fill_matched_checked(input,volume,error)
+        ok=.not.volume%err%ok.and.index(error,'shared')>0
+        input=face
+        call input(1)%modify_Wc(input(1)%get_Wc(2)*1.1_rk,2)
+        call fill_matched_checked(input,volume,error)
+        ok=ok.and..not.volume%err%ok.and.index(error,'shared')>0
+        call ut%test(ti)%check(name="Matching corners cannot hide unequal edge traces or weights",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+    end subroutine
+
+
     subroutine check_boundary_operations(ut,ti)
         use forcad_multipatch, only: opposite_side
         use forcad_nurbs_curve, only: nurbs_curve
@@ -3422,6 +3528,7 @@ contains
         call forcad_multipatch_volume_0062(ut, ti)
         call check_face_bernstein_shear(ut, ti)
         call check_boundary_operations(ut,ti)
+        call check_matched_fills(ut,ti)
 
     end subroutine run_multipatch_volume_tests
 

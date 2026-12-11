@@ -334,22 +334,26 @@ contains
 
     !> Fill oriented boundaries in U-min/max, V-min/max order followed by W-min/max.
     !! Opposing parameters need compatible clamped bases. All output parameter intervals are [0,1].
-    pure subroutine fill_boundary(this,faces)
+    pure subroutine fill_boundary(this,faces,detail)
         class(nurbs_volume), intent(inout) :: this
         type(nurbs_surface), intent(in) :: faces(:)
+        character(:),allocatable,optional,intent(out) :: detail
         type(fill_side) :: sides(6)
         type(fill_axis) :: basis(3)
         real(rk), allocatable :: points(:,:),weights(:)
         integer :: i,degree(3),d
+        if (present(detail)) detail=''
         if (size(faces)/=6) then
             call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
                 message="Expected 6 oriented faces.",suggestion="Supply both boundaries for each parameter axis.")
+            if (present(detail)) detail="Expected 6 oriented faces."
             return
         end if
         do i=1,6
             if (.not.faces(i)%is_valid()) then
                 call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
                     message="An input boundary is invalid.",suggestion="Check the boundary geometry and its error state.")
+                if (present(detail)) detail="An input boundary is invalid."
                 return
             end if
             sides(i)%points=faces(i)%get_Xc()
@@ -358,13 +362,14 @@ contains
                 if (faces(i)%get_parameter_wrapping(d)) then
                     call this%err%set(code=108,severity=1,category="forcad_nurbs_volume",location="fill_boundary", &
                         message="A parameter of a supplied boundary is wrapped.",suggestion="Use an open boundary.")
+                    if (present(detail)) detail="A parameter of a supplied boundary is wrapped."
                     return
                 end if
                 sides(i)%basis(d)%degree=faces(i)%get_degree(d)
                 sides(i)%basis(d)%knots=faces(i)%get_knot(d)
             end do
         end do
-        call transfinite_controls(sides,basis,points,weights,this%err)
+        call transfinite_controls(sides,basis,points,weights,this%err,detail)
         if (.not.this%err%ok) return
         degree=basis%degree
         if (all(weights==1.0_rk)) then

@@ -64,9 +64,9 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_inspect_patch = &
         '{"name":"inspect_patch","description":"Default summary returns degrees, parameter ranges, control and knot counts. '// &
-        'For a local edit request knots or controls for the relevant page. Full returns both. Offsets are zero-based. '// &
+        'Request knots or controls for a local edit. Full returns both. For curve fillets and chamfers, corners returns eligible control indices. Offsets are zero-based. '// &
         'Explicit pagination without detail retains full detail.","inputSchema":{"type":"object",'// &
-        '"properties":{"detail":{"type":"string","enum":["summary","knots","controls","full"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
+        '"properties":{"detail":{"type":"string","enum":["summary","knots","controls","full","corners"]},"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer",'// &
         '"minimum":1,"maximum":2147483647},"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128},"knot_offset":{"type":"integer","minimum":0,'// &
         '"maximum":2147483647},"knot_limit":{"type":"integer","minimum":1,"maximum":128}},"required":["kind","id"],'// &
@@ -183,6 +183,13 @@ module studio_mcp_schema
         '"profile_frame":'//frame_schema//',"parameters":{"description":"One strictly increasing knot-domain parameter per ordered loft section.","type":"array","minItems":2,"items":{"type":"number"}}'
     character(*), parameter :: loft_axes_schema = '"orientations":{"type":"array","minItems":2,"items":{"type":"array","minItems":1,"maxItems":2,'// &
         '"items":{"type":"integer","minimum":-2,"maximum":2}}}'
+    character(*), parameter :: boundary_options = &
+        '"auto_arrange":{"type":"boolean","default":true,"description":"Match sides and orientations from shared endpoints or face corners."},'// &
+        '"anchor":{"type":"integer","minimum":1,"description":"One-based input position for U min in automatic mode. Defaults to 1."},'// &
+        '"corner":{"type":"integer","minimum":2},"corners":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"integer","minimum":2}},'// &
+        '"size":{"type":"number","exclusiveMinimum":0},"second_distance":{"type":"number","exclusiveMinimum":0,"description":"Outgoing chamfer setback. Defaults to size."}'
+    character(*), parameter :: corner_choice = '"oneOf":[{"required":["corner"]},{"required":["corners"]}]'
+    character(*), parameter :: corner_hint = 'Supply one interior control index or several distinct indices. The adjacent spans must be straight. Size is a radius for fillet or incoming setback for chamfer.'
     character(*), parameter :: primitive_dimensions = &
         'For line, values is the second endpoint. Rectangle uses [width,height,0], box [width,depth,height], circle [radius,0,0], '// &
         'arc [radius,start_degrees,sweep_degrees], cylinder [radius,height,0], tube [inner_radius,outer_radius,height].'
@@ -211,20 +218,22 @@ module studio_mcp_schema
         '"description":"Use an earlier profile step as source and a different earlier curve step as spine. Set follow_tolerance alone for minimum twist, or also set reference for a fixed direction."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections","degree","match_sections","orientations","parameters","profile_frame"]},'// &
         '"description":"Use at least two earlier section step numbers in order. When supplying orientations, match_sections must be true or omitted."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections"]},'// &
-        '"description":"Supply four earlier boundary curves in U min/max, V min/max order."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_volume"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections"]},'// &
-        '"description":"Supply six earlier boundary surfaces in U min/max, V min/max, W min/max order."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["fillet","chamfer"]}}},"then":{"required":["source","corner","size"],"propertyNames":{"enum":["op","name","source","corner","size"]},'// &
-        '"description":"Use an earlier open planar polyline as source, a one-based interior corner index, and a positive radius or setback."}}]'
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections","auto_arrange","anchor"]},'// &
+        '"properties":{"sections":{"minItems":4,"maxItems":4},"anchor":{"maximum":4}},"description":"Supply 4 earlier curves. Automatic mode matches and orients them. Manual order is U min/max, then V min/max."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_volume"]}}},"then":{"required":["sections"],"propertyNames":{"enum":["op","name","sections","auto_arrange","anchor"]},'// &
+        '"properties":{"sections":{"minItems":6,"maxItems":6},"anchor":{"maximum":6}},"description":"Supply 6 earlier surfaces. Automatic mode matches and orients them. Manual order is U min/max, then V min/max, then W min/max."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fillet"]}}},"then":{"required":["source","size"],"propertyNames":{"enum":["op","name","source","corner","corners","size"]},'// &
+        corner_choice//',"description":"'//corner_hint//'"}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["chamfer"]}}},"then":{"required":["source","size"],"propertyNames":{"enum":["op","name","source","corner","corners","size","second_distance"]},'// &
+        corner_choice//',"description":"'//corner_hint//' Use second_distance for unequal setbacks."}}]'
     character(*), parameter :: construction_steps_prefix = &
         '"steps":{"type":"array","description":"Each step needs op and a distinct name. References (source, spine, sections) are one-based indices of earlier steps. Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
         primitive_dimensions//' '// &
-        'Fill takes ordered sections; fillet/chamfer takes source, corner and size. Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
+        'Fill accepts boundary sections in any order. Fillet/chamfer takes source, corner or corners, and size. Extrude uses source and values as displacement. Boundary takes source and a side numbered U min, U max, V min, V max, W min, W max.",'// &
         '"items":{"type":"object","title":"Construction step",'// &
         '"properties":{"op":{"type":"string","enum":["point","line","circle","arc","rectangle","box","cylinder",'// &
         '"tube","extrude","revolve","sweep","loft","existing","nurbs","boundary","fill_surface","fill_volume","fillet","chamfer"]},"name":{"type":"string","minLength":1,"maxLength":64},'// &
-        '"frame":'//frame_schema//',"normal":'//construct_xyz//',"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
+        '"frame":'//frame_schema//',"normal":'//construct_xyz//','//boundary_options//','// &
         '"target":'//construction_target//',"attachment":'//construct_xyz//',"reference":'//construct_xyz//','// &
         profile_options//','//loft_axes_schema//',"match_sections":{"type":"boolean"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"degrees":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"integer","minimum":0}},'// &
@@ -549,26 +558,27 @@ module studio_mcp_schema
         '{"if":{"required":["op"],"properties":{"op":{"enum":["loft"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","degree","match_sections","orientations","parameters","profile_frame"]},'// &
         '"properties":{"profiles":{"minItems":2},"targets":{"minItems":2}},'// &
         '"description":"Choose at least two ordered sections. Omit degree or use zero for automatic degree."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets"]},'// &
-        '"properties":{"profiles":{"minItems":4,"maxItems":4},"targets":{"minItems":4,"maxItems":4},"kind":{"enum":["curve"]}},'// &
-        '"description":"Supply four ordered curves or edges, U min/max then V min/max. For a preview use preview_model with existing inputs."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_volume"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets"]},'// &
-        '"properties":{"profiles":{"minItems":6,"maxItems":6},"targets":{"minItems":6,"maxItems":6},"kind":{"enum":["surface"]}},'// &
-        '"description":"Supply six ordered surfaces or faces, U min/max, V min/max, W min/max. For a preview use preview_model with existing inputs."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["fillet","chamfer"]}}},"then":{"required":["corner","size"],"propertyNames":{"enum":["op","name","kind","profiles","corner","size"]},'// &
-        '"properties":{"profiles":{"minItems":1,"maxItems":1},"kind":{"enum":["curve"]}},'// &
-        '"description":"Supply one curve profile ID, the interior corner index and a positive radius or setback. For a preview use preview_model with an existing curve."}}]'
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_surface"]}}},"then":{"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","auto_arrange","anchor"]},'// &
+        '"properties":{"profiles":{"minItems":4,"maxItems":4},"targets":{"minItems":4,"maxItems":4},"kind":{"enum":["curve"]},"anchor":{"maximum":4}},'// &
+        '"description":"Supply 4 boundary curves or edges. Use anchor to choose the U min input, or auto_arrange:false for explicit side order and orientation."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fill_volume"]}}},"then":{"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","auto_arrange","anchor"]},'// &
+        '"properties":{"profiles":{"minItems":6,"maxItems":6},"targets":{"minItems":6,"maxItems":6},"kind":{"enum":["surface"]},"anchor":{"maximum":6}},'// &
+        '"description":"Supply 6 boundary surfaces or faces. Use anchor to choose the U min input, or auto_arrange:false for explicit side order and orientation."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["fillet"]}}},"then":{"required":["size"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","corner","corners","size"]},'// &
+        '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1},"kind":{"enum":["curve"]}},'//corner_choice//',"description":"'//corner_hint//'"}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["chamfer"]}}},"then":{"required":["size"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","corner","corners","size","second_distance"]},'// &
+        '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1},"kind":{"enum":["curve"]}},'//corner_choice//',"description":"'//corner_hint//' Use second_distance for unequal setbacks."}}]'
     character(*), parameter :: tool_construct = &
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
-        'Preview extrude, revolve, sweep or loft with preview:true, then apply its revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
+        'Preview any construct operation with preview:true, then apply its preview_revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
         'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
-        'for minimum twist or add reference for fixed-reference following. profile_frame places XY profiles on its working plane. Loft accepts optional increasing parameters, degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces as profiles or targets ordered U min/max, V min/max, then W min/max. Fillet/chamfer takes a polyline profile ID, corner index and size (radius/setback). One Undo removes the edit.",'// &
+        'for minimum twist or add reference for fixed-reference following. profile_frame places XY profiles on its working plane. Loft accepts optional increasing parameters, degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces and matches their orientation. Fillet/chamfer edits one or more corners between straight spans. One Undo removes the edit.",'// &
         '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
         '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface"]},'// &
         '"profiles":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1},"targets":{"type":"array","items":'//construction_target//',"minItems":1},'// &
         '"frame":'//frame_schema//',"axis_targets":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":2},"vector":'//construct_xyz//',"axis_point":'//construct_xyz//','// &
         '"attachment":'//construct_xyz//',"reference":'//construct_xyz//',"path":'//construction_target//',"assembly":{"type":"integer","minimum":1},'// &
-        '"corner":{"type":"integer","minimum":2},"size":{"type":"number","exclusiveMinimum":0},'// &
+        boundary_options//','// &
         '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//profile_options//','//loft_axes_schema//'},'// &
         '"required":["op","name"],"allOf":'//existing_construction_rules//',"dependentRequired":{"kind":["profiles"],"profiles":["kind"]},"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'

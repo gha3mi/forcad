@@ -218,10 +218,11 @@ contains
     subroutine paint_construction(painter,s,camera)
         use studio_interface_preview, only: ambiguous,missing,wrong_orientation,continuity_mismatch,unconstrained,interface_status
         use studio_forcad, only: multipatch_side_label
+        use studio_presentation_text, only: integer_text
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
-        real(dp),allocatable :: p(:,:)
+        real(dp),allocatable :: p(:,:),markers(:,:)
         integer :: i,side,axis,stride(3),pos(3),j,k,n,d,tag,rank,mid
         character(:),allocatable :: label
         do i=1,size(s%construction%outlines)
@@ -232,11 +233,20 @@ contains
                 call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
                 call paint_tensor_lines(painter,p,o%counts,o%counts>1,3,.true.)
                 if(allocated(o%sections))call paint_section_guides(painter,s,camera,o,rank)
+                if(allocated(o%trim_points))then
+                    call painter%setPen(QPen(QColor('#ffcc77'),1.8_dp))
+                    do j=1,size(o%trim_points,3)
+                        markers=project_points(s,camera,o%trim_points(:,:,j))
+                        call draw_dot(painter,markers(:2,1),3.0_dp)
+                        call draw_dot(painter,markers(:2,2),3.0_dp)
+                    end do
+                    call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
+                end if
                 mid=1+sum((o%counts/2)*stride)
                 call painter%drawText(p(1,mid),p(2,mid)-5,trim(s%construction%names(i)))
                 do side=1,2*rank
                     tag=o%status(side)
-                    if(tag==0)cycle
+                    if(tag==0.and.o%side_sources(side)==0)cycle
                     axis=(side+1)/2
                     n=merge(1,o%counts(axis),mod(side,2)==1)
                     select case(tag)
@@ -266,6 +276,13 @@ contains
                     j=1+sum((pos-1)*stride)
                     call draw_dot(painter,p(:2,j),3.0_dp)
                     label=trim(s%construction%names(i))//' '//multipatch_side_label(rank,side)
+                    if(o%side_sources(side)>0)then
+                        label=multipatch_side_label(rank,side)//' · input '//integer_text(o%side_sources(side))
+                        do d=1,rank-1
+                            k=o%side_axes(d,side)
+                            label=label//' '//merge('+','-',k>0)//merge('u','v',abs(k)==1)
+                        end do
+                    end if
                     if(tag>=ambiguous)label=label//' · '//trim(interface_status(tag))
                     call painter%drawText(p(1,j)+4,p(2,j)+merge(13,-6,mod(side,2)==0),label)
                 end do

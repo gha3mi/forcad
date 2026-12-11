@@ -806,8 +806,134 @@ contains
             '"spine":2,"follow_tolerance":0.001,"reference":[0,0,1]}],"outputs":[3]}',1.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'parallel')
         call verify_profile_preview(state,'{"steps":['//profile//','//middle//','//last//',{"op":"loft","name":"Through",'// &
             '"sections":[1,2,3],"parameters":[0,0,1]}],"outputs":[4]}',0.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'increasing')
+        call verify_boundary_previews(state)
         call state%window%delete()
         call app%delete()
+    end subroutine
+
+    subroutine verify_boundary_previews(state)
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
+        use studio_state,only: studio_t
+        use studio_mcp_construction,only: construct_existing,preview_model,build_model
+        use studio_mcp_inspection,only: inspect_patch
+        use studio_edit_history,only: document_undo_stamp
+        use studio_single_patch,only: active_patch_id,single_patch_count
+        use studio_presentation_text,only: integer_text
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),intent(inout),target :: state
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result,row
+        type(QJsonArray) :: array,position
+        real(rk),allocatable :: coords(:)
+        character(:),allocatable :: request,ticket
+        integer(int64) :: before
+        integer :: source,prior
+        character(*),parameter :: polyline='{"op":"nurbs","name":"Spatial profile","degrees":[1],"knots":[[0,0,1,2,3,3]],'// &
+            '"points":[[0,0,0],[4,0,0],[4,4,0],[4,4,4]]}'
+        character(*),parameter :: batch_fill='{"steps":[{"op":"box","name":"Block","origin":[3,4,5],"values":[2,3,4],"normal":[0,1,1]},'// &
+            '{"op":"boundary","name":"A","source":1,"side":4},{"op":"boundary","name":"B","source":1,"side":1},'// &
+            '{"op":"boundary","name":"C","source":1,"side":6},{"op":"boundary","name":"D","source":1,"side":3},'// &
+            '{"op":"boundary","name":"E","source":1,"side":5},{"op":"boundary","name":"F","source":1,"side":2},'// &
+            '{"op":"fill_volume","name":"Filled","sections":[2,3,4,5,6,7],"anchor":2}],"outputs":[8]}'
+
+        json=QJsonDocument_fromJson('{"steps":['//polyline//']}')
+        args=json%object()
+        result=QJsonObject()
+        call build_model(state,args,result,error)
+        call check_error()
+        call args%delete()
+        call json%delete()
+        call result%delete()
+        source=active_patch_id(1,state%document%patches)
+        prior=single_patch_count(1,state%document%patches)
+        before=document_undo_stamp(state%document)
+        json=QJsonDocument_fromJson('{"kind":"curve","id":'//integer_text(source)//',"detail":"corners","offset":1,"limit":1}')
+        args=json%object()
+        result=QJsonObject()
+        call inspect_patch(state,args,result,error)
+        call check_error()
+        array=result%arrayValue('corners')
+        if(array%size()/=1.or.result%intValue('corner_count')/=2)error stop 'Paged corner inspection omitted a spatial turn'
+        if(array%intAt(0)/=3.or.result%boolValue('has_more'))error stop 'Paged corner inspection returned the wrong index'
+        call array%delete()
+        call args%delete()
+        call result%delete()
+        call json%delete()
+        request='{"op":"chamfer","name":"Bevels","kind":"curve","profiles":['//integer_text(source)// &
+            '],"corners":[2,3],"size":0.5,"second_distance":1,"preview":true}'
+        json=QJsonDocument_fromJson(request)
+        args=json%object()
+        result=QJsonObject()
+        call construct_existing(state,args,result,error)
+        call check_error()
+        if(document_undo_stamp(state%document)/=before)error stop 'Direct corner preview modified the source'
+        array=result%arrayValue('corner_trims')
+        if(array%size()/=2)error stop 'Preview must report both corner trims'
+        row=array%objectAt(0)
+        position=row%arrayValue('outgoing')
+        coords=position%toDoubles()
+        if(size(coords)/=3)error stop 'Preview needs the outgoing trim point in XYZ'
+        if(maxval(abs(coords-[4.0_rk,1.0_rk,0.0_rk]))>1.0e-10_rk)error stop 'Wrong outgoing setback in preview'
+        call position%delete()
+        call row%delete()
+        call array%delete()
+        ticket=result%stringValue('preview_revision')
+        call args%delete()
+        call json%delete()
+        args=QJsonObject()
+        call args%insert('preview_revision',ticket)
+        call rename_single_patch(1,source,'Renamed spatial profile',error,state%document%patches)
+        call check_error()
+        call build_model(state,args,result,error)
+        if(index(error,'changed')==0.or.single_patch_count(1,state%document%patches)/=prior)error stop 'Stale corner preview was applied'
+        call args%delete()
+        call result%delete()
+        json=QJsonDocument_fromJson(request)
+        args=json%object()
+        result=QJsonObject()
+        before=document_undo_stamp(state%document)
+        call construct_existing(state,args,result,error)
+        call check_error()
+        ticket=result%stringValue('preview_revision')
+        call args%delete()
+        call json%delete()
+        args=QJsonObject()
+        call args%insert('preview_revision',ticket)
+        call build_model(state,args,result,error)
+        call check_error()
+        if(single_patch_count(1,state%document%patches)/=prior+1)error stop 'Multiple corners must create one curve'
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Multiple corners must undo together'
+        call args%delete()
+        call result%delete()
+
+        json=QJsonDocument_fromJson(batch_fill)
+        args=json%object()
+        result=QJsonObject()
+        prior=single_patch_count(3,state%document%patches)
+        call preview_model(state,args,result,error)
+        call check_error()
+        array=result%arrayValue('boundary_sides')
+        if(array%size()/=6)error stop 'Volume fill preview must identify all six sides'
+        row=array%objectAt(0)
+        if(row%stringValue('side')/='u_min'.or.row%intValue('input')/=2)error stop 'Volume fill preview lost its anchor'
+        position=row%arrayValue('axes')
+        if(position%size()/=2)error stop 'Volume fill preview must report both oriented axes'
+        call position%delete()
+        call row%delete()
+        call array%delete()
+        ticket=result%stringValue('preview_revision')
+        call args%delete()
+        call json%delete()
+        args=QJsonObject()
+        call args%insert('preview_revision',ticket)
+        call build_model(state,args,result,error)
+        call check_error()
+        if(single_patch_count(3,state%document%patches)/=prior+1)error stop 'Batch fill must publish only its requested volume'
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Batch fill must undo in one step'
+        call args%delete()
+        call result%delete()
     end subroutine
 
     subroutine verify_profile_preview(state,request,station,expected,guides,rejection)
@@ -970,11 +1096,21 @@ contains
         call check_tool_arguments(catalog,'construct', &
             '{"name":"Result","kind":"surface","profiles":[1,2,3],"op":"fill_volume"}','arguments.profiles')
         call check_tool_arguments(catalog,'construct', &
-            '{"name":"Result","kind":"curve","profiles":[1],"op":"fillet","corner":2,"size":0.25,"preview":true}','arguments.preview')
+            '{"name":"Result","kind":"curve","profiles":[1],"op":"fillet","corner":2,"size":0.25,"preview":true}')
         call check_tool_arguments(catalog,'construct', &
             '{"name":"Result","kind":"curve","profiles":[1],"op":"chamfer","corner":3,"size":0.5}')
         call check_tool_arguments(catalog,'construct', &
             '{"name":"Side","op":"extrude","targets":[{"kind":"volume","id":1,"feature":"face","index":4}],"assembly":1,"distance":2,"preview":true}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Rounded","kind":"curve","profiles":[1],"op":"fillet","corners":[2,4],"size":0.5}')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Rounded","kind":"curve","profiles":[1],"op":"fillet","corner":2,"corners":[4],"size":0.5}','exactly one')
+        call check_tool_arguments(catalog,'construct', &
+            '{"name":"Rounded","kind":"curve","profiles":[1],"op":"fillet","corner":2,"size":0.5,"second_distance":1}','arguments.second_distance')
+        call check_tool_arguments(catalog,'preview_model', &
+            '{"steps":[{"op":"chamfer","source":1,"name":"Bevel","corners":[2,3],"size":0.5,"second_distance":0.75}]}')
+        call check_tool_arguments(catalog,'preview_model', &
+            '{"steps":[{"op":"fill_surface","name":"Fill","sections":[2,4,3,1],"anchor":5}]}','arguments.steps[0].anchor')
         call schema%delete()
         call catalog%delete()
     end subroutine check_preview_arguments

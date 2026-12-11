@@ -14,9 +14,14 @@ module studio_model_plan
     use studio_presentation_text, only: integer_text, number_text
     implicit none(type, external)
     private
-    public :: model_step, build_model_plan, model_plan_text, model_plan_max_steps
+    public :: boundary_preview, model_step, build_model_plan, model_plan_text, model_plan_max_steps
 
     integer, parameter :: model_plan_max_steps=huge(1)
+
+    type :: boundary_preview
+        integer :: mode=0,side_sources(6)=0,side_axes(2,6)=0
+        real(rk),allocatable :: trim_points(:,:,:)
+    end type
 
     type :: model_step
         character(12) :: op=''
@@ -31,6 +36,10 @@ module studio_model_plan
         type(native_patch_data),allocatable :: spline
         integer :: rank=0,side=0,corner=0
         real(rk) :: corner_size=0
+        integer,allocatable :: corners(:)
+        real(rk),allocatable :: second_distance
+        logical :: auto_arrange=.true.
+        integer :: anchor=1
         real(rk),allocatable :: normal(:)
         type(coordinate_frame),allocatable :: frame,profile_frame
         character(:),allocatable :: frame_name
@@ -38,7 +47,9 @@ module studio_model_plan
 
 contains
 
-    subroutine build_model_plan(steps,patches,names,error,catalog)
+    subroutine build_model_plan(steps,patches,names,error,catalog,boundaries)
+        type(boundary_preview),allocatable,optional,intent(out) :: boundaries(:)
+        type(boundary_preview) :: boundary
         type(studio_patch_catalog),intent(in),optional :: catalog
         type(model_step), intent(in) :: steps(:)
         type(studio_native_patch), allocatable, intent(out) :: patches(:)
@@ -50,6 +61,7 @@ contains
         error='A modeling plan needs at least one operation.'
         if(size(steps)==0)return
         allocate(objects(size(steps)))
+        if(present(boundaries))allocate(boundaries(size(steps)))
         do i=1,size(steps)
             associate(step=>steps(i))
                 error='Every construction step needs a distinct name.'
@@ -86,8 +98,18 @@ contains
                     if(step%source>0.and.step%source<i)call stage_boundary(step,objects(step%source),objects(i),error)
                 else if(any(boundary_action==step%op))then
                     error='Supply boundary sections or a corner profile.'
-                    if(allocated(step%sections))call stage_boundary_feature(findloc(boundary_action,step%op,dim=1), &
-                        objects(:i-1),step%sections,step%corner,step%corner_size,objects(i),error)
+                    if(allocated(step%sections))then
+                        boundary%mode=findloc(boundary_action,step%op,dim=1)
+                        call stage_boundary_feature(boundary%mode,objects(:i-1),step%sections,step%corner,step%corner_size,objects(i),error, &
+                            corners=step%corners,second_distance=step%second_distance,auto_arrange=step%auto_arrange,anchor=step%anchor, &
+                            side_sources=boundary%side_sources,side_axes=boundary%side_axes,trim_points=boundary%trim_points)
+                        if(present(boundaries))then
+                            boundaries(i)%mode=boundary%mode
+                            boundaries(i)%side_sources=boundary%side_sources
+                            boundaries(i)%side_axes=boundary%side_axes
+                            call move_alloc(boundary%trim_points,boundaries(i)%trim_points)
+                        end if
+                    end if
                 else if(primitive>0)then
                     if(allocated(step%normal))then
                         error='Supply three coordinates for the placement normal.'
@@ -192,9 +214,23 @@ contains
                 if(construction>0)description=description//' · '//trim(construction_names(construction))
                 select case(step%op)
                 case('fillet','chamfer')
-                    details='Corner '//integer_text(step%corner)//' · Size '//number_text(step%corner_size)
+                    details='Corners '
+                    if(allocated(step%corners))then
+                        do j=1,size(step%corners)
+                            if(j>1)details=details//', '
+                            details=details//integer_text(step%corners(j))
+                        end do
+                    else
+                        details='Corner '//integer_text(step%corner)
+                    end if
+                    details=details//' · Size '//number_text(step%corner_size)
+                    if(allocated(step%second_distance))details=details//' · Outgoing setback '//number_text(step%second_distance)
                 case('fill_surface','fill_volume')
-                    details='Boundaries in parameter-side order'
+                    if(step%auto_arrange)then
+                        details='Arrange boundaries · U min from input '//integer_text(step%anchor)
+                    else
+                        details='Boundaries in parameter-side order'
+                    end if
                 case('existing')
                     details='Use existing patch '//integer_text(step%target%id)
                     if(step%target%item>0)details=details//' · Boundary '//integer_text(step%target%item)

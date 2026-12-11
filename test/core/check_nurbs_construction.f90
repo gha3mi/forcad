@@ -1,6 +1,7 @@
 module forcad_test_nurbs_construction
 
     use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    use forcad_nurbs_construction, only: fillet_corners_checked, chamfer_corners_checked, corner_candidates
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -4252,6 +4253,133 @@ contains
         ti = ti + 1
     end subroutine check_sweep_coordinates
 
+    subroutine check_spatial_corners(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: profile,rounded,beveled,repeated,rejected
+        real(rk),parameter :: tol=500.0_rk*epsilon(1.0_rk)
+        real(rk),parameter :: k(6)=[0.0_rk,0.0_rk,0.2_rk,0.7_rk,1.0_rk,1.0_rk]
+        real(rk),parameter :: points(4,3)=reshape([0,2,2,2, 0,0,2,2, 0,0,0,2],[4,3])
+        real(rk),allocatable :: ends(:,:,:)
+        real(rk) :: t,center(3),factor,scaled(4,3)
+        real(rk),parameter :: mixed(7,2)=reshape([0,1,2,2,2,3,4, 0,1,0,1,2,2,2],[7,2])
+        integer,allocatable :: choices(:)
+        character(:),allocatable :: detail
+        integer :: i
+        logical :: ok
+
+        call profile%set(k,points,degree=1)
+        choices=corner_candidates(profile)
+        ok=size(choices)==2
+        if(ok)ok=all(choices==[2,3])
+        call fillet_corners_checked(profile,[3,2],0.5_rk,rounded,detail,ends)
+        ok=ok.and.rounded%err%ok.and.allocated(ends)
+        if(ok)then
+            ok=norm2(ends(:,1,1)-[2.0_rk,1.5_rk,0.0_rk])<tol.and. &
+               norm2(ends(:,2,2)-[2.0_rk,0.5_rk,0.0_rk])<tol
+            center=[2.0_rk,1.5_rk,0.5_rk]
+            do i=0,10
+                t=(3.0_rk+real(i,rk)/10)/5
+                ok=ok.and.abs(norm2(rounded%cmp_Xg(t)-center)-0.5_rk)<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='fillets in different turn planes',res=ok,expected=.true., &
+            msg='Spatial turns lost their input order, tangent endpoints or constant radius.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call chamfer_corners_checked(profile,[2,3],0.25_rk,beveled,detail,0.5_rk,ends)
+        ok=beveled%err%ok.and.allocated(ends)
+        if(ok)ok=norm2(ends(:,1,2)-[2.0_rk,1.75_rk,0.0_rk])<tol.and. &
+            norm2(ends(:,2,2)-[2.0_rk,2.0_rk,0.5_rk])<tol.and. &
+            norm2(beveled%cmp_Xg(0.7_rk)-[2.0_rk,1.875_rk,0.25_rk])<tol
+        call ut%test(ti)%check(name='asymmetric spatial chamfers',res=ok,expected=.true., &
+            msg='Incoming or outgoing setback was measured in the wrong direction.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        rounded=fillet_corner(profile,2,0.5_rk)
+        choices=corner_candidates(rounded)
+        ok=size(choices)==1
+        if(ok)ok=choices(1)==7
+        call fillet_corners_checked(rounded,[7],0.25_rk,repeated,detail)
+        ok=ok.and.repeated%err%ok
+        if(ok)then
+            do i=0,10
+                t=1.0_rk+real(i,rk)/10
+                ok=ok.and.norm2(rounded%cmp_Xg(t/4)-repeated%cmp_Xg(t/5))<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='successive exact fillets',res=ok,expected=.true., &
+            msg='Editing a second vertex changed the previously rounded span.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call chamfer_corners_checked(profile,[2,3],0.8_rk,rejected,detail,1.3_rk,ends)
+        ok=.not.rejected%err%ok.and.index(detail,'combined')>0.and..not.allocated(ends)
+        call fillet_corners_checked(profile,[3,2],1.0_rk,rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'combined')>0
+        call ut%test(ti)%check(name='shared span trim budget',res=ok,expected=.true., &
+            msg='Adjacent modifications consumed their shared span without a diagnostic.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call fillet_corners_checked(rounded,[3],0.25_rk,rejected,detail)
+        ok=.not.rejected%err%ok.and.index(detail,'straight')>0
+        call fillet_corners_checked(rounded,[4],0.25_rk,rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'endpoint')>0
+        call chamfer_corners_checked(profile,[2,2],0.25_rk,rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'twice')>0
+        call ut%test(ti)%check(name='invalid corner selections',res=ok,expected=.true., &
+            msg='Curved incident spans, interior Bezier handles or repeated controls were accepted.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call profile%elevate_degree(2)
+        choices=corner_candidates(profile)
+        ok=size(choices)==2
+        if(ok)ok=all(choices==[4,7])
+        call fillet_corners_checked(profile,[4,7],0.5_rk,repeated,detail)
+        ok=ok.and.repeated%err%ok
+        if(ok)then
+            center=[2.0_rk,1.5_rk,0.5_rk]
+            do i=0,10
+                t=(3.0_rk+real(i,rk)/10)/5
+                ok=ok.and.abs(norm2(repeated%cmp_Xg(t)-center)-0.5_rk)<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='degree-elevated spatial fillets',res=ok,expected=.true., &
+            msg='Higher-degree straight incident spans did not retain an exact circular turn.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call profile%set([0.0_rk,0.0_rk,0.0_rk,0.2_rk,0.2_rk,0.7_rk,0.7_rk,1.0_rk,1.0_rk,1.0_rk], &
+            mixed,[2.0_rk,0.8_rk,1.5_rk,2.0_rk,0.6_rk,1.0_rk,3.0_rk],degree=2)
+        call fillet_corners_checked(profile,[5],0.5_rk,repeated,detail)
+        ok=repeated%err%ok
+        if(ok)then
+            do i=0,10
+                t=real(i,rk)/10
+                ok=ok.and.norm2(repeated%cmp_Xg(t/4)-profile%cmp_Xg(t*0.2_rk))<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='preserved rational span',res=ok,expected=.true., &
+            msg='An untouched rational span changed when another corner was rounded.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        ok=.true.
+        do i=-1,1,2
+            factor=scale(1.0_rk,i*maxexponent(1.0_rk)/4)
+            scaled=points*factor
+            call profile%set(k,scaled,degree=1)
+            call fillet_corners_checked(profile,[2,3],0.5_rk*factor,rounded,detail,ends)
+            ok=ok.and.rounded%err%ok
+            if(rounded%err%ok)ok=ok.and.norm2(ends(:,1,1)/factor-[1.5_rk,0.0_rk,0.0_rk])<tol
+        end do
+        scaled=points+64.0_rk
+        call profile%set(k,scaled,degree=1)
+        call chamfer_corners_checked(profile,[2],epsilon(1.0_rk),rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'precision')>0
+        call ut%test(ti)%check(name='corner size and coordinate scales',res=ok,expected=.true., &
+            msg='A resolvable corner failed or coincident trim points were accepted.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
+
     subroutine run_nurbs_construction_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -4322,6 +4450,7 @@ contains
         call forcad_nurbs_construction_0063(ut, ti)
         call forcad_nurbs_construction_0064(ut, ti)
         call check_general_construction(ut,ti)
+        call check_spatial_corners(ut,ti)
         call check_profile_frames(ut,ti)
 
     end subroutine run_nurbs_construction_tests

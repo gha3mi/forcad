@@ -582,10 +582,9 @@ contains
                 merge(1,3,s%document%show_templates), &
                 merge(focused%id,0,focused%rank==boundary_input_rank(command-fill_surface_command+1).and. &
                     (focused%category==selection_patch.or.focused%category==selection_control)), &
-                merge(focused%item,0,focused%category==selection_control.and.focused%rank==1), &
-                s%document%model_unit,active_length_unit(s),i,text,s%selection)
+                s%document%model_unit,active_length_unit(s),s%selection,preview,text)
             if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
-            if(i>0)call show_created_patch(s,i)
+            if(allocated(preview))call display_construction_draft(s,preview)
             return
         case(mirror_command: circular_pattern_command)
             if(s%selection%count()>1)then

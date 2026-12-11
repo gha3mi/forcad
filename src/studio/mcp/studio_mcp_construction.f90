@@ -5,25 +5,25 @@ module studio_mcp_construction
     use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft,section_preview,section_preview_spec
     use studio_mcp_schema, only: construction_step_hint
     use studio_mcp_interfaces, only: read_expected,interface_item
-    use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature
+    use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature,annotate_boundary_draft
     use studio_edit_history, only: document_undo_stamp
     use studio_viewport_camera, only: fit_viewport_bounds
     use studio_mcp_inspection, only: revision_text,default_scene_page,max_scene_page
     use studio_state, only: callback_workspace, repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: studio_native_patch, single_patch_count, active_patch_id, publish_native_patches
-    use studio_model_plan, only: model_step, build_model_plan, model_plan_max_steps
+    use studio_model_plan, only: boundary_preview, model_step, build_model_plan, model_plan_max_steps
     use studio_construction, only: construction_actions, publish_selected_construction,construction_axis,profile_dimension,construction_normal
     use studio_selection, only: selection_target_t, selection_patch,pick_face
     use studio_mcp_selection, only: read_target
     use studio_forcad, only: radial_volume_station, stage_radial_volume, &
         radial_sector_count
-    use studio_forcad, only: native_patch_kind,primitive_actions
+    use studio_forcad, only: native_patch_kind,primitive_actions,multipatch_side_label
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face,publish_assembly_extension
     use studio_mesh, only: studio_mesh_t
     use studio_ui, only: on_assistant_model_created
-    use studio_mcp_arguments, only: frame_argument,only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg
+    use studio_mcp_arguments, only: frame_argument,only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg,optional_boolean
     use studio_mcp_inspection, only: describe_selection, patch_identity, assembly_identity, mesh_identity, patch_kind
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
@@ -74,7 +74,9 @@ contains
         call describe_selection(s,result)
     end subroutine build_model
 
-    subroutine parse_construction(s,args,patches,names,error,specs)
+    subroutine parse_construction(s,args,patches,names,error,specs,boundaries)
+        type(boundary_preview),allocatable,optional,intent(out) :: boundaries(:)
+        type(boundary_preview),allocatable :: all_boundaries(:)
         type(section_preview_spec),allocatable,optional,intent(out) :: specs(:)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(in) :: args
@@ -86,6 +88,7 @@ contains
         type(model_step),allocatable :: steps(:)
         type(studio_native_patch),allocatable :: candidates(:)
         character(96),allocatable :: labels(:)
+        character(:),allocatable :: field_error
         integer,allocatable :: outputs(:)
         integer :: i,n
         logical :: valid
@@ -102,10 +105,11 @@ contains
             if(.not.valid)error='Supply an object for step '//integer_text(i)//'.'
             if(valid)then
                 item=list%objectAt(i-1)
-                valid=parse_model_step(s,item,steps(i))
+                valid=parse_model_step(s,item,steps(i),field_error)
                 if(.not.valid)then
                     error='Invalid arguments.steps['//integer_text(i-1)//'] ('//item%stringValue('op')//'). '// &
                         construction_step_hint(item%stringValue('op'))
+                    if(len(field_error)>0)error=error//new_line('a')//field_error
                     if(item%contains('frame'))error=error//' Use a frame name from inspect or a World origin, X direction and nonparallel Z normal.'
                 end if
                 call item%delete()
@@ -126,7 +130,22 @@ contains
         do i=1,size(outputs)
             if(steps(outputs(i))%op=='existing'.or.any(outputs(:i-1)==outputs(i)))return
         end do
-        call build_model_plan(steps,candidates,labels,error,s%document%patches)
+        if(present(boundaries))then
+            call build_model_plan(steps,candidates,labels,error,s%document%patches,all_boundaries)
+            if(len(error)==0)then
+                allocate(boundaries(size(outputs)))
+                do i=1,size(outputs)
+                    associate(b=>all_boundaries(outputs(i)),o=>boundaries(i))
+                        o%mode=b%mode
+                        o%side_sources=b%side_sources
+                        o%side_axes=b%side_axes
+                        call move_alloc(b%trim_points,o%trim_points)
+                    end associate
+                end do
+            end if
+        else
+            call build_model_plan(steps,candidates,labels,error,s%document%patches)
+        end if
         if(len(error)>0)return
         allocate(patches(size(outputs)))
         names=labels(outputs)
@@ -183,12 +202,13 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(section_preview_spec),allocatable :: specs(:)
+        type(boundary_preview),allocatable :: boundaries(:)
         type(construction_draft),allocatable :: draft
         type(studio_native_patch),allocatable :: patches(:)
         character(96),allocatable :: names(:)
         type(multipatch_join),allocatable :: expected(:)
         logical,allocatable :: oriented(:)
-        integer :: rank,offset,limit
+        integer :: rank,offset,limit,i
         if(args%contains('cancel'))then
             error='Supply the current preview revision to cancel.'
             if(.not.only_fields(args,'|cancel|preview_revision|').or..not.args%boolValue('cancel'))return
@@ -217,7 +237,7 @@ contains
         draft%assembly=trim(args%stringValue('assembly'))
         if(args%contains('assembly').and.len(draft%assembly)==0)return
         if(args%contains('expected').and.len(draft%assembly)==0)return
-        call parse_construction(s,args,patches,names,error,specs)
+        call parse_construction(s,args,patches,names,error,specs,boundaries)
         if(len(error)>0)return
         call move_alloc(patches,draft%patches)
         call move_alloc(names,draft%names)
@@ -226,6 +246,11 @@ contains
         if(.not.read_expected(args,rank,expected,oriented,error))return
         call prepare_draft(draft,expected,oriented,error,specs)
         if(len(error)>0)return
+        do i=1,size(boundaries)
+            associate(b=>boundaries(i))
+                if(b%mode>0)call annotate_boundary_draft(draft,b%mode,b%side_sources,b%side_axes,b%trim_points,i)
+            end associate
+        end do
         call display_construction_draft(s,draft)
         call describe_draft(s%construction,offset,limit,result)
     end subroutine
@@ -261,6 +286,7 @@ contains
         call result%insert('can_apply',draft%ready)
         call result%insert('summary',draft%summary)
         call result%insert('output_count',size(draft%patches))
+        call describe_boundary_outputs(draft,result)
         items=QJsonArray()
         members=[(i,i=1,size(draft%patches))]
         total=0
@@ -278,6 +304,53 @@ contains
         call result%insert('next_offset',last)
         call result%insert('interfaces',items)
         call items%delete()
+    end subroutine
+
+    subroutine describe_boundary_outputs(draft,result)
+        type(construction_draft),intent(in) :: draft
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonObject) :: row
+        type(QJsonArray) :: sides,trims,vector
+        integer :: i,j,rank
+        sides=QJsonArray()
+        trims=QJsonArray()
+        do i=1,size(draft%outlines)
+            associate(o=>draft%outlines(i))
+                rank=native_patch_kind(draft%patches(i)%geometry)
+                do j=1,2*rank
+                    if(o%side_sources(j)==0)cycle
+                    row=QJsonObject()
+                    call row%insert('output',i)
+                    call row%insert('side',multipatch_side_label(rank,j))
+                    call row%insert('input',o%side_sources(j))
+                    vector=QJsonArray()
+                    call vector%appendInts(o%side_axes(:rank-1,j))
+                    call row%insert('axes',vector)
+                    call vector%delete()
+                    call sides%append(row)
+                    call row%delete()
+                end do
+                if(.not.allocated(o%trim_points))cycle
+                do j=1,size(o%trim_points,3)
+                    row=QJsonObject()
+                    call row%insert('output',i)
+                    vector=QJsonArray()
+                    call vector%appendDoubles(o%trim_points(:,1,j))
+                    call row%insert('incoming',vector)
+                    call vector%delete()
+                    vector=QJsonArray()
+                    call vector%appendDoubles(o%trim_points(:,2,j))
+                    call row%insert('outgoing',vector)
+                    call vector%delete()
+                    call trims%append(row)
+                    call row%delete()
+                end do
+            end associate
+        end do
+        if(sides%size()>0)call result%insert('boundary_sides',sides)
+        if(trims%size()>0)call result%insert('corner_trims',trims)
+        call sides%delete()
+        call trims%delete()
     end subroutine
 
     subroutine apply_construction(s,args,result,error)
@@ -339,15 +412,24 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(QJsonObject) :: item
+        type(studio_native_patch),allocatable :: candidate
+        type(construction_draft),allocatable :: draft
+        type(model_step) :: step
+        type(boundary_preview) :: boundary
         integer,allocatable :: ids(:)
         type(selection_target_t),allocatable :: targets(:)
-        integer :: i,n,rank,kind,id,corner
-        real(dp) :: distance
-        error='Supply source profiles or picked boundaries in parameter-side order and a result name.'
+        integer :: i,n,rank,kind,id
+        character(:),allocatable :: name
         n=boundary_input_count(mode)
         rank=boundary_input_rank(mode)
+        name=trim(adjustl(args%stringValue('name')))
+        error='arguments.name: enter a name for the result.'
+        if(len(name)==0.or.index(name,achar(0))/=0)return
+        error='arguments.preview: use true or false.'
+        if(.not.optional_boolean(args,'preview'))return
+        error='Supply targets, or kind and profiles, with the input count required for this operation.'
         if(args%contains('targets'))then
-            if(mode>=3.or.args%contains('profiles').or.args%contains('kind'))return
+            if(args%contains('profiles').or.args%contains('kind'))return
             if(.not.construction_targets(s,args,'targets',targets,error))return
             if(size(targets)/=n)return
         else
@@ -356,23 +438,77 @@ contains
             if(any([(.not.project_patch_exists(s%document%show_templates,rank,ids(i),patches=s%document%patches),i=1,n)]))return
             targets=[(selection_target_t(selection_patch,ids(i),rank),i=1,n)]
         end if
-        corner=0
-        distance=0
-        if(mode>=3)then
-            if(.not.only_fields(args,'|op|name|kind|profiles|corner|size|'))return
-            error='Supply the interior vertex index and a positive radius or setback in model units.'
-            corner=bounded_integer(args,'corner',2,huge(1)-1)
-            if(corner<2.or..not.number_arg(args,'size',distance))return
-        else
-            if(.not.only_fields(args,'|op|name|kind|profiles|targets|'))return
-        end if
-        call publish_boundary_feature(s%document%patches,mode,targets,corner,distance,args%stringValue('name'),kind,id,error)
+        if(.not.boundary_options(args,mode,step,.true.,error))return
+        if(args%boolValue('preview',.false.))allocate(candidate)
+        call publish_boundary_feature(s%document%patches,mode,targets,step%corner,step%corner_size,name,kind,id,error, &
+            corners=step%corners,second_distance=step%second_distance,auto_arrange=step%auto_arrange,anchor=step%anchor, &
+            side_sources=boundary%side_sources,side_axes=boundary%side_axes,trim_points=boundary%trim_points,candidate=candidate)
         if(len(error)>0)return
+        if(allocated(candidate))then
+            call prepare_single_draft(draft,candidate,name,0,multipatch_join(),error)
+            if(len(error)>0)return
+            call annotate_boundary_draft(draft,mode,boundary%side_sources,boundary%side_axes,boundary%trim_points)
+            call display_construction_draft(s,draft)
+            call describe_draft(s%construction,0,default_scene_page,result)
+            return
+        end if
         call on_assistant_model_created(s,0,kind,id,0)
         item=patch_identity(s,kind,id)
         call result%insert('created',item)
         call item%delete()
     end subroutine
+
+    logical function boundary_options(args,mode,step,direct,error) result(valid)
+        type(QJsonObject),intent(in) :: args
+        integer,intent(in) :: mode
+        type(model_step),intent(inout) :: step
+        logical,intent(in) :: direct
+        character(:),allocatable,intent(out) :: error
+        character(:),allocatable :: fields
+        valid=.false.
+        fields='|op|name|'
+        if(direct)then
+            fields=fields//'kind|profiles|targets|preview|'
+        else if(mode<=2)then
+            fields=fields//'sections|'
+        else
+            fields=fields//'source|'
+        end if
+        error='Use only the fields supported by this boundary operation.'
+        if(mode<=2)then
+            if(.not.only_fields(args,fields//'auto_arrange|anchor|'))return
+            error='arguments.auto_arrange: use true or false.'
+            if(.not.optional_boolean(args,'auto_arrange'))return
+            step%auto_arrange=args%boolValue('auto_arrange',.true.)
+            error='arguments.anchor: use a one-based input position in automatic arrangement mode.'
+            if(.not.step%auto_arrange.and.args%contains('anchor'))return
+            step%anchor=bounded_integer(args,'anchor',1,boundary_input_count(mode),fallback=1)
+            if(step%anchor<1)return
+        else
+            fields=fields//'corner|corners|size|'
+            if(mode==4)fields=fields//'second_distance|'
+            if(.not.only_fields(args,fields))return
+            error='Supply one interior control index in corner, or a list of distinct interior indices in corners.'
+            if(args%contains('corner').eqv.args%contains('corners'))return
+            if(args%contains('corners'))then
+                if(.not.integer_array_arg(args,'corners',step%corners,1,huge(1),huge(1),minimum=2))return
+            else
+                step%corner=bounded_integer(args,'corner',2,huge(1))
+                if(step%corner<2)return
+            end if
+            error='arguments.size: supply a positive radius or incoming setback in model units.'
+            if(.not.number_arg(args,'size',step%corner_size))return
+            if(step%corner_size<=0)return
+            if(args%contains('second_distance'))then
+                error='arguments.second_distance: supply a positive outgoing setback in model units.'
+                allocate(step%second_distance)
+                if(.not.number_arg(args,'second_distance',step%second_distance))return
+                if(step%second_distance<=0)return
+            end if
+        end if
+        error=''
+        valid=.true.
+    end function
 
     subroutine construct_existing(s,args,result,error)
         use forcad, only: coordinate_frame
@@ -677,7 +813,8 @@ contains
         call describe_selection(s,result)
     end subroutine build_curved_volume
 
-    logical function parse_model_step(s,args,step) result(valid)
+    logical function parse_model_step(s,args,step,field_error) result(valid)
+        character(:),allocatable,intent(out) :: field_error
         type(studio_t),intent(in) :: s
         type(QJsonObject) :: target
         type(QJsonObject),intent(in) :: args
@@ -686,6 +823,7 @@ contains
         real(dp) :: vector(3),angle
 
         valid=.false.
+        field_error=''
         op=args%stringValue('op')
         name=trim(args%stringValue('name'))
         if(len(name)==0.or.len(name)>len(step%name).or.index(name,achar(0))/=0)return
@@ -715,14 +853,12 @@ contains
         else
             select case(op)
             case('fill_surface','fill_volume','fillet','chamfer')
+                if(.not.boundary_options(args,findloc(boundary_action,op,dim=1),step,.false.,field_error))return
                 if(op=='fillet'.or.op=='chamfer')then
-                    if(.not.only_fields(args,'|op|name|source|corner|size|'))return
                     step%source=bounded_integer(args,'source',1,huge(1))
-                    step%corner=bounded_integer(args,'corner',2,huge(1)-1)
-                    if(step%source<1.or.step%corner<2.or..not.number_arg(args,'size',step%corner_size))return
+                    if(step%source<1)return
                     step%sections=[step%source]
                 else
-                    if(.not.only_fields(args,'|op|name|sections|'))return
                     if(.not.integer_array_arg(args,'sections',step%sections,merge(4,6,op=='fill_surface'), &
                         merge(4,6,op=='fill_surface'),huge(1)))return
                 end if

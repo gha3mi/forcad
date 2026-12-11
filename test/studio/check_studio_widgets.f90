@@ -81,6 +81,7 @@ contains
 
         call check_frame_dialog(ut,ti,studio%home_page,output_dir)
         call check_tilted_mesh_cut(ut,ti,studio%home_page,output_dir)
+        call check_boundary_dialogs(ut,ti,studio%home_page,output_dir)
         call check_face_extrusion_dialog(ut,ti,studio%home_page,output_dir)
         call check_section_directions(ut,ti,studio%home_page,output_dir)
 
@@ -429,6 +430,107 @@ contains
             data = data + 1
         end select
     end subroutine count_changes
+
+    subroutine check_boundary_dialogs(ut,ti,parent,directory)
+        use forcad,only: nurbs_curve,rk
+        use studio_document,only: studio_document_t,set_document_project_directory
+        use studio_project_file,only: reset_project_document
+        use studio_single_patch,only: publish_native_patches,single_patch_count
+        use studio_construction,only: construct_studio_primitive
+        use studio_construction_draft,only: construction_draft
+        use studio_forcad,only: studio_native_patch,rectangle_shape
+        use studio_boundary_dialog,only: edit_boundary_feature
+        use studio_selection,only: selection_set_t,selection_target_t,selection_add,selection_patch,selection_control,pick_edge
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(QWidget),intent(in) :: parent
+        character(*),intent(in) :: directory
+        type(studio_document_t),target :: project
+        type(selection_set_t) :: selection
+        type(construction_draft),allocatable :: draft
+        type(studio_native_patch) :: source(1)
+        type(nurbs_curve) :: curve
+        type(qt_string),target :: mode
+        real(rk) :: xyz(4,3)
+        integer :: i,id,kind,before
+        integer,parameter :: order(4)=[1,4,2,3]
+        integer(int64) :: stamp
+        character(:),allocatable :: error
+        logical :: ready
+
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,directory)
+        xyz(1,:)=[0,0,0]
+        xyz(2,:)=[5,0,0]
+        xyz(3,:)=[5,5,0]
+        xyz(4,:)=[5,5,5]
+        call curve%set([0.0_rk,0.0_rk,0.3_rk,0.7_rk,1.0_rk,1.0_rk],xyz,degree=1)
+        allocate(source(1)%geometry,source=curve)
+        call publish_native_patches(source,['Bent profile'],kind,id,error,catalog=project%patches)
+        if(len(error)>0)error stop error
+        do i=2,3
+            call selection%change(selection_target_t(selection_control,id,1,item=i),selection_add)
+        end do
+        stamp=document_undo_stamp(project)
+        before=single_patch_count(1,project%patches)
+        mode%s='corners'
+        call QTimer_singleShot(0,preview_boundaries,mode)
+        call edit_boundary_feature(parent,project%patches,4,3,id,unit_mm,unit_mm,selection,draft,error)
+        ready=allocated(draft)
+        if(ready)ready=allocated(draft%outlines(1)%trim_points)
+        if(ready)ready=size(draft%outlines(1)%trim_points,3)==2.and.draft%ready
+        if(ready)ready=abs(draft%outlines(1)%trim_points(1,1,1)-4.5_rk)<1.0e-14_rk.and. &
+            abs(draft%outlines(1)%trim_points(2,2,1)-2.5e-9_rk)<1.0e-20_rk
+        call ut%test(ti)%check(name='Native corner preview uses both selected controls without editing the project',group='studio_widgets', &
+            res=ready.and.single_patch_count(1,project%patches)==before.and.document_undo_stamp(project)==stamp,expected=.true.)
+        ti=ti+1
+
+        call construct_studio_primitive(rectangle_shape,'Face',[0.0_rk,0.0_rk,0.0_rk],[3.0_rk,2.0_rk,0.0_rk],kind,id,error,project%patches)
+        if(len(error)>0)error stop error
+        call selection%clear()
+        do i=1,4
+            call selection%change(selection_target_t(selection_patch,id,2,item=order(i),feature=pick_edge),selection_add)
+        end do
+        mode%s='fill'
+        call QTimer_singleShot(0,preview_boundaries,mode)
+        call edit_boundary_feature(parent,project%patches,1,3,0,unit_mm,unit_mm,selection,draft,error)
+        ready=allocated(draft)
+        if(ready)ready=all(draft%outlines(1)%side_sources(:4)==[1,3,4,2]).and.draft%ready
+        call ut%test(ti)%check(name='Native fill preview maps picked edges in arbitrary order',group='studio_widgets',res=ready,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine preview_boundaries(data)
+        use qt,only: QPushButton,QComboBox,QCheckBox
+        class(*),optional,intent(inout) :: data
+        type(QWidget) :: dialog
+        type(QPushButton) :: button
+        type(QComboBox) :: order
+        type(QCheckBox) :: asymmetric
+        type(QLineEdit) :: incoming,outgoing
+        dialog=QApplication_activeModalWidget()
+        select type(data)
+        type is(qt_string)
+            if(data%s=='fill')then
+                call dialog%findChild('studioFillOrder',order)
+                if(order%isNull())error stop 'Missing automatic boundary order control'
+                if(order%currentIndex()/=0)error stop 'Automatic ordering should be the default'
+            else
+                call dialog%findChild('studioCornerSize',incoming)
+                call dialog%findChild('studioOutgoingSetback',outgoing)
+                call dialog%findChild('studioAsymmetricSetback',asymmetric)
+                if(incoming%isNull().or.outgoing%isNull().or.asymmetric%isNull())error stop 'Missing chamfer setback fields'
+                call asymmetric%setChecked(.true.)
+                call incoming%setText('0.5')
+                call outgoing%setText('2.5e-9')
+            end if
+        end select
+        call dialog%findChild('studioBoundaryPreview',button)
+        if(button%isNull())error stop 'Missing boundary preview button'
+        call button%click()
+    end subroutine
 
     subroutine check_face_extrusion_dialog(ut,ti,parent,directory)
         use studio_document,only: studio_document_t,set_document_project_directory

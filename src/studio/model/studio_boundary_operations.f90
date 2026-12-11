@@ -1,29 +1,40 @@
 module studio_boundary_operations
-    use forcad, only: rk,nurbs_curve,nurbs_surface,nurbs_volume,fillet_corner,chamfer_corner
+    use forcad, only: rk,nurbs_curve,nurbs_surface,nurbs_volume,fillet_corners_checked,chamfer_corners_checked,fill_matched_checked,corner_candidates
     use studio_forcad_transforms, only: studio_native_patch
     use studio_single_patch, only: studio_patch_catalog,publish_native_patches
     use studio_selection, only: selection_target_t
     use studio_construction, only: resolve_construction_profile,profile_dimension
+    use studio_construction_draft, only: construction_draft
     implicit none(type,external)
     private
     public :: boundary_action,boundary_label,boundary_input_count,boundary_input_rank,stage_boundary_feature,publish_boundary_feature
+    public :: boundary_corners,annotate_boundary_draft,boundary_side_label
+    character(5),parameter :: boundary_side_label(6)=[character(5)::'U min','U max','V min','V max','W min','W max']
     character(12),parameter :: boundary_action(4)=[character(12)::'fill_surface','fill_volume','fillet','chamfer']
     character(16),parameter :: boundary_label(4)=[character(16)::'Fill surface','Fill volume','Fillet corner','Chamfer corner']
     integer,parameter :: boundary_input_count(4)=[4,6,1,1],boundary_input_rank(4)=[1,2,1,1]
 contains
-    subroutine stage_boundary_feature(mode,objects,refs,corner,length,output,error)
+    subroutine stage_boundary_feature(mode,objects,refs,corner,length,output,error,corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points)
         integer,intent(in) :: mode,refs(:),corner
         real(rk),intent(in) :: length
         type(studio_native_patch),intent(in) :: objects(:)
         type(studio_native_patch),intent(out) :: output
         character(:),allocatable,intent(out) :: error
+        integer,optional,intent(in) :: corners(:),anchor
+        real(rk),optional,intent(in) :: second_distance
+        logical,optional,intent(in) :: auto_arrange
+        integer,optional,intent(out) :: side_sources(:),side_axes(:,:)
+        real(rk),allocatable,optional,intent(out) :: trim_points(:,:,:)
+        integer,allocatable :: vertices(:)
         type(nurbs_curve) :: edges(4),curve
         type(nurbs_surface) :: faces(6),surface
         type(nurbs_volume) :: volume
         integer :: i
+        if(present(side_sources))side_sources=0
+        if(present(side_axes))side_axes=0
         error='Choose a boundary construction.'
         if(mode<1.or.mode>4)return
-        error='Choose the required number of source patches in boundary order.'
+        error='Choose the required number of source patches.'
         if(size(refs)/=boundary_input_count(mode).or.any(refs<1).or.any(refs>size(objects)))return
         do i=1,size(refs)
             if(.not.allocated(objects(refs(i))%geometry))return
@@ -40,23 +51,22 @@ contains
         end do
         select case(mode)
         case(1)
-            call surface%fill_boundary(edges)
-            error='Fill requires four compatible oriented curves with matching endpoints in U−, U+, V−, V+ order.'
-            if(.not.surface%err%ok.or..not.surface%is_valid())return
+            call fill_matched_checked(edges,surface,error,auto_arrange,anchor,side_sources,side_axes)
+            if(.not.surface%err%ok)return
             allocate(output%geometry,source=surface)
         case(2)
-            call volume%fill_boundary(faces)
-            error='Fill requires six compatible oriented faces sharing the same boundary curves in U−, U+, V−, V+, W−, W+ order.'
-            if(.not.volume%err%ok.or..not.volume%is_valid())return
+            call fill_matched_checked(faces,volume,error,auto_arrange,anchor,side_sources,side_axes)
+            if(.not.volume%err%ok)return
             allocate(output%geometry,source=volume)
         case(3,4)
+            vertices=[corner]
+            if(present(corners))vertices=corners
             if(mode==3)then
-                curve=fillet_corner(edges(1),corner,length)
+                call fillet_corners_checked(edges(1),vertices,length,curve,error,trim_points)
             else
-                curve=chamfer_corner(edges(1),corner,length)
+                call chamfer_corners_checked(edges(1),vertices,length,curve,error,second_distance,trim_points)
             end if
-            error='Choose an interior vertex of a planar degree-one polyline and a positive size that fits both segments.'
-            if(.not.curve%err%ok.or..not.curve%is_valid())return
+            if(.not.curve%err%ok)return
             allocate(output%geometry,source=curve)
         case default
             return
@@ -64,7 +74,8 @@ contains
         error=''
     end subroutine
 
-    subroutine publish_boundary_feature(catalog,mode,targets,corner,length,name,kind,created,error)
+    subroutine publish_boundary_feature(catalog,mode,targets,corner,length,name,kind,created,error, &
+        corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points,candidate)
         type(studio_patch_catalog),intent(inout) :: catalog
         integer,intent(in) :: mode,corner
         type(selection_target_t),intent(in) :: targets(:)
@@ -72,8 +83,16 @@ contains
         character(*),intent(in) :: name
         integer,intent(out) :: kind,created
         character(:),allocatable,intent(out) :: error
+        integer,optional,intent(in) :: corners(:),anchor
+        real(rk),optional,intent(in) :: second_distance
+        logical,optional,intent(in) :: auto_arrange
+        integer,optional,intent(out) :: side_sources(:),side_axes(:,:)
+        real(rk),allocatable,optional,intent(out) :: trim_points(:,:,:)
+        type(studio_native_patch),optional,intent(out) :: candidate
         type(studio_native_patch) :: sources(size(targets)),output(1)
         integer :: i
+        if(present(side_sources))side_sources=0
+        if(present(side_axes))side_axes=0
         kind=0
         created=0
         error='Choose a construction and give the result a name.'
@@ -85,8 +104,81 @@ contains
             call resolve_construction_profile(targets(i),sources(i),error,catalog)
             if(len(error)>0)return
         end do
-        call stage_boundary_feature(mode,sources,[(i,i=1,size(targets))],corner,length,output(1),error)
+        call stage_boundary_feature(mode,sources,[(i,i=1,size(targets))],corner,length,output(1),error, &
+            corners,second_distance,auto_arrange,anchor,side_sources,side_axes,trim_points)
         if(len(error)>0)return
+        if(present(candidate))then
+            call move_alloc(output(1)%geometry,candidate%geometry)
+            return
+        end if
         call publish_native_patches(output,[trim(name)],kind,created,error,operation=trim(boundary_label(mode)),catalog=catalog)
+    end subroutine
+    function boundary_corners(catalog,target) result(vertices)
+        type(studio_patch_catalog),intent(in) :: catalog
+        type(selection_target_t),intent(in) :: target
+        integer,allocatable :: vertices(:)
+        type(studio_native_patch) :: patch
+        character(:),allocatable :: error
+        allocate(vertices(0))
+        call resolve_construction_profile(target,patch,error,catalog)
+        if(len(error)>0)return
+        select type(g=>patch%geometry)
+        type is(nurbs_curve)
+            vertices=corner_candidates(g)
+        end select
+    end function
+
+    subroutine annotate_boundary_draft(draft,mode,side_sources,side_axes,trim_points,output_index)
+        type(construction_draft),intent(inout) :: draft
+        integer,intent(in) :: mode,side_sources(:),side_axes(:,:)
+        real(rk),allocatable,intent(in) :: trim_points(:,:,:)
+        integer,optional,intent(in) :: output_index
+        integer :: i,n,rank
+        i=1
+        if(present(output_index))i=output_index
+        associate(o=>draft%outlines(i))
+            if(mode<=2)then
+                n=boundary_input_count(mode)
+                rank=boundary_input_rank(mode)
+                o%side_sources(:n)=side_sources(:n)
+                o%side_axes(:rank,:n)=side_axes(:rank,:n)
+            else if(allocated(trim_points))then
+                allocate(o%trim_points(3,2,size(trim_points,3)),source=0.0_rk)
+                o%trim_points(:size(trim_points,1),:,:)=trim_points
+                select type(g=>draft%patches(i)%geometry)
+                type is(nurbs_curve)
+                    call sample_corner_outline(g,o%points,o%counts(1))
+                end select
+            end if
+        end associate
+    end subroutine
+    subroutine sample_corner_outline(curve,points,count)
+        type(nurbs_curve),intent(in) :: curve
+        real(rk),allocatable,intent(out) :: points(:,:)
+        integer,intent(out) :: count
+        integer :: i,j,k,degree,n,m,samples_per_span
+        real(rk),allocatable :: knots(:),parameters(:),xyz(:,:)
+        degree=curve%get_degree()
+        samples_per_span=merge(1,12,degree==1)
+        n=curve%get_nc()
+        knots=curve%get_knot()
+        m=0
+        do i=degree+1,n
+            if(knots(i+1)>knots(i))m=m+1
+        end do
+        count=1+m*samples_per_span
+        allocate(parameters(count))
+        k=0
+        do i=degree+1,n
+            if(knots(i+1)<=knots(i))cycle
+            do j=0,samples_per_span-1
+                k=k+1
+                parameters(k)=knots(i)+(knots(i+1)-knots(i))*real(j,rk)/samples_per_span
+            end do
+        end do
+        parameters(count)=knots(n+1)
+        xyz=curve%cmp_Xg(parameters)
+        allocate(points(3,count),source=0.0_rk)
+        points(:size(xyz,2),:)=transpose(xyz)
     end subroutine
 end module

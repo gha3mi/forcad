@@ -105,8 +105,8 @@ module studio_command_finder
         command_entry(circular_pattern_command,'Circular pattern…','radial rotate polar array copy'), &
         command_entry(fill_surface_command,'Fill surface from four curves…','boundary transfinite Coons'), &
         command_entry(fill_volume_command,'Fill volume from six faces…','boundary transfinite block'), &
-        command_entry(fillet_command,'Fillet profile corner…','round radius polyline'), &
-        command_entry(chamfer_command,'Chamfer profile corner…','bevel setback polyline'), &
+        command_entry(fillet_command,'Fillet profile corners…','round radius tangent arc polyline'), &
+        command_entry(chamfer_command,'Chamfer profile corners…','bevel asymmetric setback polyline'), &
         command_entry(project_duplicate_command,'Duplicate selected patch','copy object project'), &
         command_entry(project_rename_command,'Rename selected patch','name label object project'), &
         command_entry(project_isolate_command,'Isolate selection','hide other objects visibility scene'), &

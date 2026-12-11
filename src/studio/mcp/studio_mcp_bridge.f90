@@ -486,12 +486,7 @@ contains
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.
         case('construct')
-            select case(args%stringValue('op'))
-            case('extrude','revolve','sweep','loft')
-                required=.not.args%boolValue('preview',.false.)
-            case default
-                return
-            end select
+            required=.not.args%boolValue('preview',.false.)
         case('execute')
             select case(args%stringValue('command'))
             case('workspace.curve','workspace.surface','workspace.volume','workspace.reset', &
