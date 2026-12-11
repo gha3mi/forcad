@@ -42,7 +42,7 @@ module studio_ribbon
     use studio_commands, only: screenshot_command, import_iges_command, isometric_view_command, front_view_command, &
         top_view_command, zoom_in_command, zoom_out_command, select_tool_command, orbit_tool_command, shaded_layer_command, &
         wireframe_layer_command, control_net_layer_command, parameter_grid_command, basis_support_command
-    use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command
+    use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
     use studio_commands, only: deform_command
     implicit none(type, external)
     private
@@ -557,6 +557,10 @@ contains
                 call compact_icon_action(row,group,action,trim(camera_buttons(i)),column)
             end do
 
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Look normal to working XY plane','',frame_normal_command,33, &
+                'Normal to XY','studioViewNormalToFrame',column=column)
+
             call ribbon_group(groups,'Guides',group,row)
             call ribbon_column(row,column)
             call compact_icon_action(row,group,s%viewport_layers(3),'studioControlNetButton',column)
@@ -569,7 +573,7 @@ contains
             call controls%physical_knot_action%setCheckable(.true.)
             call ribbon_column(row,column)
             call compact_icon_action(row,group,s%viewport_layers(2),'studioWireOverlayButton',column)
-            call make_command(s%surface,'Ground grid','',s,world_grid_command,12,s%viewport_grid)
+            call make_command(s%surface,'Working grid','',s,world_grid_command,12,s%viewport_grid)
             call s%viewport_grid%setCheckable(.true.)
             call compact_icon_action(row,group,s%viewport_grid,'studioGroundGridButton',column)
 

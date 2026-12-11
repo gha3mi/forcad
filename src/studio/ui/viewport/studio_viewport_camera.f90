@@ -18,7 +18,7 @@ module studio_viewport_camera
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
     public :: fit_viewport_bounds
-    public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation
+    public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation,look_normal_to_frame
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
     public :: viewport_thread_count
@@ -462,6 +462,24 @@ contains
         wrapped=modulo(angle,2.0_dp*pi)
         if(wrapped>pi)wrapped=wrapped-2.0_dp*pi
     end function wrap_view_angle
+
+    subroutine look_normal_to_frame(s)
+        use forcad, only: coordinate_frame
+        type(studio_t),intent(inout) :: s
+        type(coordinate_frame) :: frame
+        real(dp) :: normal(3),horizontal
+
+        frame=s%document%frames%current()
+        normal=frame%axes(:,3)
+        horizontal=norm2(normal(:2))
+        if(horizontal>epsilon(horizontal))then
+            s%yaw=atan2(-normal(1),-normal(2))-live_yaw_offset
+        else
+            s%yaw=atan2(-frame%axes(2,1),frame%axes(1,1))-live_yaw_offset
+        end if
+        s%pitch=atan2(normal(3),horizontal)-live_pitch_offset
+        call sync_viewport_orientation(s)
+    end subroutine look_normal_to_frame
 
     subroutine set_viewport_orientation(s,orientation)
         type(studio_t),intent(inout) :: s

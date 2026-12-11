@@ -96,7 +96,7 @@ contains
         s%mesh_pick=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
-        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp
+        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp; s%mesh_section_exact=.false.
         s%physical_knots=.false.
         s%selected_control=0
         s%control_dragging=.false.

@@ -127,21 +127,25 @@ contains
         ! Rows identify each distinct catalog entry as (kind, variant).
         type(patch_entry), allocatable :: candidates(:)
         type(patch_edit) :: edit
-        type(patch_edit), allocatable :: stored(:)
+        type(patch_edit) :: stored
         logical, allocatable :: seen(:,:)
         type(affine_transform_t), allocatable :: transforms(:)
         real(c_double) :: angles(3)
         logical, allocatable :: active(:)
-        integer :: i,j,k,axis,kind,variant,total
+        integer :: i,j,axis,kind,variant,total
         character(12) :: step_number
 
         changed=.false.
+        if(present(frame))then
+            error='Choose a valid coordinate frame.'
+            if(.not.frame%valid())return
+        end if
         error='There is no geometry to transform.'
         total=size(targets,2)
         if(size(targets,1)/=2.or.total==0)return
         error='A scene transform needs at least one step and valid project units.'
         if(size(steps)==0.or..not.valid_unit_id(model_unit))return
-        allocate(transforms(size(steps)),active(size(steps)),stored(size(steps)))
+        allocate(transforms(size(steps)),active(size(steps)))
         active=.false.
         do j=1,size(steps)
             associate(step=>steps(j))
@@ -156,12 +160,17 @@ contains
                     angles(axis)=modulo(step%value,360.0_c_double)
                     active(j)=angles(axis)/=0.0_c_double
                     transforms(j)%linear=rotation_matrix(angles)
+                    if(present(frame))then
+                        transforms(j)%linear=frame%linear_to_world(transforms(j)%linear)
+                        transforms(j)%pivot=frame%origin
+                    end if
                 case(scene_translate)
                     error='The move has an invalid length or unit.'
                     if(.not.valid_unit_id(step%unit))return
                     transforms(j)%offset(axis)=model_length(step%value,model_unit,step%unit)
                     if(.not.ieee_is_finite(transforms(j)%offset(axis)))return
                     active(j)=transforms(j)%offset(axis)/=0.0_c_double
+                    if(present(frame))transforms(j)%offset=frame%vector_to_world(transforms(j)%offset)
                 case default
                     error='The scene transform contains an unknown operation.'
                     return
@@ -187,13 +196,12 @@ contains
             if(.not.copy_patch_snapshot(kind,variant,candidates(i),catalog))return
         end do
 
+        edit%kind=targets(1,1)
+        edit%operation='scene transform'
+        call prepare_patch_snapshot_undo(edit,candidates,targets,stored,error,catalog)
+        if(len(error)>0)return
         do j=1,size(steps)
             if(.not.active(j))cycle
-            edit%kind=targets(1,1)
-            edit%operation='scene transform'
-            if(steps(j)%op==scene_rotate)edit%operation='scene rotation'
-            call prepare_patch_snapshot_undo(edit,candidates,targets,stored(j),error,catalog)
-            if(len(error)>0)exit
             do i=1,total
                 if(.not.transform_patch(candidates(i)%geometry,transforms(j)))then
                     write(step_number,'(i0)')j
@@ -210,9 +218,7 @@ contains
             if(len(error)>0)exit
         end do
         if(len(error)>0)then
-            do k=1,j
-                call release_patch_undo(stored(k))
-            end do
+            call release_patch_undo(stored)
             return
         end if
 
@@ -227,9 +233,7 @@ contains
         subroutine commit(owner)
             type(studio_patch_catalog), intent(inout) :: owner
 
-            do j=1,size(stored)
-                if(active(j))call append_patch_undo(owner,stored(j))
-            end do
+            call append_patch_undo(owner,stored)
             do i=1,total
                 kind=targets(1,i)
                 variant=targets(2,i)

@@ -1,4 +1,5 @@
 module studio_viewport_mesh
+    use forcad, only: coordinate_frame
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QBrush, QColor, QPainter, QPen, Qt_DashLine, Qt_NoBrush
     use studio_selection, only: selection_mesh
@@ -43,11 +44,13 @@ contains
         real(dp) :: section_coordinate,section_normal(3),position(3)
         logical :: section_front,transform
 
-        call mesh_section_position(s,section_axis,section_coordinate)
+        type(coordinate_frame) :: frame
+
+        frame=s%document%frames%current()
+        call mesh_section_position(s,frame,section_axis,section_coordinate)
         section_front=.false.
         if(section_axis>0)then
-            section_normal=0.0_dp
-            section_normal(section_axis)=1.0_dp
+            section_normal=frame%axes(:,section_axis)
             section_normal=rotate_for_view(camera,section_normal)
             section_front=section_normal(3)>0.0_dp
         end if
@@ -65,7 +68,7 @@ contains
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
         allocate(parts(used))
         !$omp parallel do default(none) schedule(static) if(used>=256.and.section_axis==0) num_threads(viewport_thread_count()) &
-        !$omp shared(s,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
+        !$omp shared(s,frame,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
         !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position)
         do i=1,used
             id=targets(1,i)
@@ -90,6 +93,11 @@ contains
                 if(section_axis>0.and.mesh%kind==3)then
                     world=mesh_world_points(s,piece,transform)
                     projected%points=project_points(s,camera,world)
+                    if(s%document%frames%active/=0)then
+                        do point=1,size(world,2)
+                            world(:,point)=frame%point_to_local(world(:,point))
+                        end do
+                    end if
                     call build_mesh_section(world,projected%points,piece%cells,counts,lower,upper, &
                         section_axis,section_coordinate,section_front,projected%section_faces)
                 else
@@ -142,17 +150,24 @@ contains
         intersects=viewport_clip_intersects(project_viewport_box(camera,lower,upper),clip)
     end function mesh_part_intersects
 
-    subroutine mesh_section_position(s,axis,coordinate)
+    subroutine mesh_section_position(s,frame,axis,coordinate)
+        type(coordinate_frame),intent(in) :: frame
         type(studio_t), intent(in) :: s
         integer, intent(out) :: axis
         real(dp), intent(out) :: coordinate
         real(dp) :: lower,upper,fraction
-        integer :: mesh,part,direction
+        integer :: mesh,part,direction,node
+        real(dp) :: height
 
         axis=0
         coordinate=0.0_dp
         direction=s%mesh_section_axis
         if(direction<1.or.direction>3)return
+        if(s%mesh_section_exact)then
+            axis=direction
+            coordinate=s%mesh_section_distance
+            return
+        end if
         if(.not.ieee_is_finite(s%mesh_section_fraction))return
         lower=huge(1.0_dp)
         upper=-huge(1.0_dp)
@@ -162,8 +177,16 @@ contains
             do part=1,size(s%document%meshes(mesh)%parts)
                 associate(points=>s%document%meshes(mesh)%parts(part)%points)
                     if(size(points,2)<direction)cycle
-                    lower=min(lower,real(minval(points(:,direction)),dp))
-                    upper=max(upper,real(maxval(points(:,direction)),dp))
+                    if(s%document%frames%active==0)then
+                        lower=min(lower,real(minval(points(:,direction)),dp))
+                        upper=max(upper,real(maxval(points(:,direction)),dp))
+                    else if(size(points,2)==3)then
+                        do node=1,size(points,1)
+                            height=dot_product(points(node,:)-frame%origin,frame%axes(:,direction))
+                            lower=min(lower,height)
+                            upper=max(upper,height)
+                        end do
+                    end if
                 end associate
             end do
         end do

@@ -7,7 +7,8 @@ submodule(studio_ui) studio_ui_commands
     use studio_selection, only: selection_set_t
     use forcad, only: coordinate_frame, align_frames
     use studio_frame_dialog, only: define_frame,choose_frame
-    use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command
+    use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
+    use studio_viewport_camera, only: look_normal_to_frame
     use studio_document, only: activate_working_frame,set_document_project_directory
     use studio_commands, only: fill_surface_command,chamfer_command
     use studio_mcp_construction, only: display_construction_draft
@@ -372,6 +373,11 @@ contains
             s%pan_x=0.0_dp; s%pan_y=0.0_dp
             call frame_workspace_scene(s)
             call s%status%showMessage(trim(camera_names(i)),2500)
+        case(frame_normal_command)
+            call look_normal_to_frame(s)
+            call s%surface%update()
+            call s%status%showMessage('Normal to XY · '//s%document%frames%name_at(s%document%frames%active),2500)
+            return
         case(fit_scene_command)
             s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
             call frame_workspace_scene(s)
@@ -518,7 +524,8 @@ contains
             call run_degree_editor(s,command==reduce_degree_command)
             return
         case(add_patch_command)
-            i=create_studio_patch(s%window,s%entity_kind,s%document%model_unit,active_length_unit(s),catalog=s%document%patches)
+            i=create_studio_patch(s%window,s%entity_kind,s%document%model_unit,active_length_unit(s),s%document%patches, &
+                s%document%frames%current(),s%document%frames%name_at(s%document%frames%active))
             if(i>0)then
                 call rebuild_project_tree(s)
                 call select_entity(s,i)

@@ -1,5 +1,6 @@
 ! Native dialog for adding an independent patch to the current ForCAD Studio session.
 module studio_create_patch
+    use forcad, only: coordinate_frame
     use studio_signals, only: connect_notification
     use studio_status_hints, only: set_status_hint, publish_window_status
     use, intrinsic :: iso_c_binding, only: c_double
@@ -17,6 +18,7 @@ module studio_create_patch
     character(len=7), parameter :: geometry_names(3)=[character(len=7)::'Curve','Surface','Volume']
 
     type :: patch_creator
+        type(coordinate_frame) :: frame
         type(QDialog) :: dialog
         type(QComboBox) :: source
         type(QLineEdit) :: name
@@ -30,11 +32,13 @@ module studio_create_patch
 
 contains
 
-    integer function create_studio_patch(parent,initial_kind,model_unit,display_unit,catalog) result(kind)
+    integer function create_studio_patch(parent,initial_kind,model_unit,display_unit,catalog,frame,frame_name) result(kind)
         class(QWidget), intent(in) :: parent
         integer, intent(in) :: initial_kind
         integer,intent(in),optional::model_unit,display_unit
         type(studio_patch_catalog), intent(inout), target, optional :: catalog
+        type(coordinate_frame),optional,intent(in) :: frame
+        character(*),optional,intent(in) :: frame_name
         type(patch_creator), target :: editor
         type(QVBoxLayout) :: layout
         type(QHBoxLayout) :: placement,types
@@ -47,6 +51,7 @@ contains
         character(3), parameter :: axes='XYZ'
 
         kind=0
+        if(present(frame))editor%frame=frame
         if(present(catalog))editor%catalog=>catalog
         if(present(model_unit))editor%model_unit=model_unit
         if(present(display_unit))editor%display_unit=display_unit
@@ -101,7 +106,8 @@ contains
         call form%addWidget(editor%name,2,1)
 
         label=QLabel(length_caption('Offset',editor%display_unit),editor%dialog)
-        call set_status_hint(label,'Offset from the source patch along the world axes.')
+        if(present(frame_name))call label%setText(length_caption('Offset · '//frame_name,editor%display_unit))
+        call set_status_hint(label,'Displacement along the displayed coordinate axes.')
         call form%addWidget(label,3,0)
         placement=QHBoxLayout()
         call placement%setSpacing(6)
@@ -237,7 +243,7 @@ contains
             source=editor%source_variants(source)
             offset=[(editor%offset(axis)%value(),axis=1,size(editor%offset))]
             call add_single_patch(kind,source,editor%name%text(),variant,error, &
-                model_length(offset,editor%model_unit,editor%display_unit),catalog=editor%catalog)
+                editor%frame%vector_to_world(model_length(offset,editor%model_unit,editor%display_unit)),catalog=editor%catalog)
             if (variant==0) then
                 if (len(error)==0) error='Could not add the patch.'
                 call publish_window_status(editor%dialog,error,warning=.true.,blocking=.true.)

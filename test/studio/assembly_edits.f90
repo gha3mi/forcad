@@ -137,12 +137,24 @@ contains
         use studio_state,only: studio_t
         use studio_single_patch,only: copy_single_patch_geometry
         use studio_mcp_construction,only: preview_model
+        use studio_mcp_inspection,only: query_closest_point
+        use studio_single_patch,only: scene_transform_step,scene_rotate,scene_translate,commit_scene_transforms
+        use studio_edit_history,only: document_undo_stamp
+        use forcad,only: nurbs_control_lattice
+        use, intrinsic :: iso_fortran_env,only:int64
+        use studio_presentation_text,only: integer_text
+        use qt,only: QJsonArray
         use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
         type(studio_t) :: state
         type(studio_document_t) :: project,restored
-        type(coordinate_frame) :: frame
+        type(coordinate_frame) :: frame,identity
         type(affine_transform_t) :: transform
         class(*),allocatable :: geom
+        type(nurbs_control_lattice) :: lattice
+        real(rk),allocatable :: controls(:,:),evaluated(:,:),handles(:,:)
+        type(scene_transform_step) :: steps(2)
+        integer(int64) :: before
+        type(QJsonArray) :: positions
         type(QJsonDocument) :: json
         type(QJsonObject) :: args,result
         integer :: rank,id
@@ -206,6 +218,51 @@ contains
         call args%delete()
         call result%delete()
         call json%delete()
+        state%home_active=.false.
+        json=QJsonDocument_fromJson('{"kind":"volume","id":'//integer_text(id)//',"frame":"Flange","face":6,"point":[1,2,12]}')
+        args=json%object()
+        result=QJsonObject()
+        call query_closest_point(state,args,result,error)
+        call check_error()
+        positions=result%arrayValue('position')
+        actual=[positions%doubleAt(0),positions%doubleAt(1),positions%doubleAt(2)]
+        if(result%stringValue('frame')/='Flange'.or.norm2(actual-[1,2,8])>1.0e-8_rk)error stop 'Closest point returned in wrong frame'
+        call positions%delete()
+        call args%delete()
+        call result%delete()
+        call json%delete()
+
+        before=document_undo_stamp(state%document)
+        steps=[scene_transform_step(op=scene_rotate,axis=3,value=90.0_rk),scene_transform_step(op=scene_translate,axis=3,value=3.0_rk)]
+        call commit_scene_transforms(reshape([rank,id],[2,1]),steps,state%document%model_unit,ok,error,state%document%patches,frame)
+        call check_error()
+        call copy_single_patch_geometry(rank,id,geom,state%document%patches)
+        select type(geom)
+        type is(nurbs_volume)
+            actual=frame%point_to_local(geom%cmp_Xg([1.0_rk,1.0_rk,1.0_rk]))
+            if(norm2(actual-[-4,2,11])>1.0e-9_rk)error stop 'Rotation pivot or move axis used World'
+        end select
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Batch transform needs one Undo'
+        call copy_single_patch_geometry(rank,id,geom,state%document%patches)
+        select type(geom)
+        type is(nurbs_volume)
+            controls=geom%get_Xc()
+            actual=frame%point_to_local(geom%cmp_Xg([1.0_rk,1.0_rk,1.0_rk]))
+            if(norm2(actual-xyz)>1.0e-9_rk)error stop 'Batch transform did not restore original shape'
+        end select
+        call lattice%fit(controls,error,frame=frame)
+        call check_error()
+        handles=lattice%volume%get_Xc()
+        if(norm2(frame%point_to_local(handles(1,:)))>1.0e-9_rk)error stop 'Lattice lower corner in wrong frame'
+        if(norm2(frame%point_to_local(handles(size(handles,1),:))-xyz)>1.0e-9_rk)error stop 'Lattice upper corner in wrong frame'
+        call lattice%evaluate(evaluated,error)
+        call check_error()
+        if(any(evaluated/=controls))error stop 'Binding moved source geometry'
+        call lattice%volume%transform(identity%axes,frame%axes(:,3))
+        call lattice%evaluate(evaluated,error)
+        call check_error()
+        if(maxval(abs(evaluated-controls-spread(frame%axes(:,3),1,size(controls,1))))>1.0e-9_rk)error stop 'Lattice displacement used local XYZ twice'
     end subroutine check_working_frames
 
     subroutine check_quality_report()
@@ -787,6 +844,10 @@ contains
         call check_tool_arguments(catalog,'transform_selection','{"op":"rotate","angles":[90,0,0],"pivot":[1,2,3],"unit":"mm"}')
         call check_tool_arguments(catalog,'transform_selection','{"op":"move","offset":[1,0,0],"pivot":[0,0,0]}','arguments.pivot')
         call check_tool_arguments(catalog,'transform_selection','{"op":"affine","matrix":[[1,0,0],[1,1],[0,0,1]]}','arguments.matrix[1]')
+        call check_tool_arguments(catalog,'transform_scene','{"frame":"Flange","steps":[{"op":"move","axis":"Z","value":2}]}')
+        call check_tool_arguments(catalog,'closest_point','{"frame":"Flange","kind":"volume","id":1,"point":[0,0,1]}')
+        call check_tool_arguments(catalog,'build_curved_volume','{"frame":"Flange","name":"Flange","levels":[{"z":0,"radius":1},{"z":2,"radius":2}]}')
+        call check_tool_arguments(catalog,'set_mesh_view','{"section_axis":"Z","section_offset":-1.25}')
         call check_tool_arguments(catalog,'transform_scene','{"steps":[{"op":"rotate","axis":"X","value":90,"unit":"m"}]}','arguments.steps[0].unit')
         call check_tool_arguments(catalog,'transform_scene', &
             '{"steps":[{"op":"rotate","axis":"X","value":90},{"op":"move","axis":"Z","value":10,"unit":"cm"}]}')

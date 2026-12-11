@@ -574,6 +574,8 @@ contains
     end function construction_targets
 
     subroutine build_curved_volume(s,args,result,error)
+        use forcad, only: coordinate_frame
+        type(coordinate_frame) :: frame
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -590,8 +592,12 @@ contains
         integer :: i,group,mesh_id
         logical :: valid
 
+        if(args%contains('frame'))then
+            error='Use a known frame name or a valid frame definition.'
+            if(.not.frame_argument(args,'frame',s%document%frames,frame))return
+        end if
         error='Supply a name, at least two axial levels, and optional mesh_cells.'
-        if(.not.only_fields(args,'|name|levels|mesh_cells|'))return
+        if(.not.only_fields(args,'|name|levels|mesh_cells|frame|'))return
         name=trim(args%stringValue('name'))
         if(len(name)==0.or.len(name)>96.or.index(name,achar(0))/=0)return
         if(args%valueType('levels')/=QJsonValue_Array)return
@@ -620,7 +626,7 @@ contains
             return
         end do
         call list%delete()
-        call stage_radial_volume(levels,patches,names,joins,error)
+        call stage_radial_volume(levels,patches,names,joins,error,frame)
         if(len(error)>0)return
 
         mesh_id=0

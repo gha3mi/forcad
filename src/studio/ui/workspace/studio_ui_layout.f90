@@ -1307,7 +1307,7 @@ contains
             hud%section_axis=QComboBox(hud%panel)
             call hud%section_axis%setObjectName('studioCanvasMeshSectionAxis')
             call hud%section_axis%setAccessibleName('Mesh section plane')
-            call set_status_hint(hud%section_axis,'Mesh section · Reveal interior cells along a world X, Y, or Z plane')
+            call set_status_hint(hud%section_axis,'Mesh section · Cut perpendicular to an axis of the working frame')
             call hud%section_axis%setFixedSize(108,26)
             call hud%section_axis%addItem('No cut')
             do i=1,3
@@ -1324,6 +1324,13 @@ contains
             hud%section_value=QLabel('',hud%section_position)
             call configure_mesh_value(hud%section_value)
             call section%addWidget(hud%section_value)
+            hud%section_distance=QLineEdit(parent=hud%section_position)
+            call hud%section_distance%setObjectName('studioMeshCutDistance')
+            call hud%section_distance%setAccessibleName('Exact cut offset from the working frame origin')
+            call hud%section_distance%setFixedWidth(88)
+            call set_status_hint(hud%section_distance,'Signed distance from the working frame origin · Enter to apply')
+            call section%addWidget(hud%section_distance)
+            call hud%section_distance%returnPressed%connect(mesh_section_distance_entered,s)
             call row%addWidget(hud%section_position,1)
             call rows%addLayout(row)
 

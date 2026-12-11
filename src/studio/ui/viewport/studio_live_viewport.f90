@@ -546,11 +546,13 @@ contains
     end function dense_mesh_navigation
 
     subroutine paint_ground_grid(painter,s,camera,width)
+        use forcad, only: coordinate_frame
+        type(coordinate_frame) :: frame
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         real(dp), intent(in) :: width
-        real(dp) :: extent,step,origin(2),level,decade,scaled,across,ahead
+        real(dp) :: extent,step,origin(2),level,decade,scaled,cursor(3),ray(3),right(3),down(3),point(3),denominator
         integer :: i,n
 
         if(camera%scale<=0.0_dp)return
@@ -560,15 +562,20 @@ contains
         step=decade
         if(scaled>2.0_dp)step=2.0_dp*decade
         if(scaled>5.0_dp)step=5.0_dp*decade
-        level=camera%floor
-        ! Center the painted portion of the world grid under the viewport as the camera pans.
-        across=-s%pan_x/camera%scale
-        ahead=0.0_dp
-        if(abs(camera%pitch_sin)>0.15_dp) then
-          ahead=(s%pan_y/camera%scale-camera%pitch_cos*(level-camera%center(3)))/camera%pitch_sin
+        frame=s%document%frames%current()
+        level=0.0_dp
+        if(s%document%frames%active==0)level=camera%floor
+        right=[camera%yaw_cos,-camera%yaw_sin,0.0_dp]
+        down=[-camera%pitch_sin*camera%yaw_sin,-camera%pitch_sin*camera%yaw_cos,-camera%pitch_cos]
+        ray=[-camera%pitch_cos*camera%yaw_sin,-camera%pitch_cos*camera%yaw_cos,camera%pitch_sin]
+        cursor=camera%center-(s%pan_x*right+s%pan_y*down)/camera%scale
+        point=frame%point_to_local(cursor)
+        denominator=dot_product(ray,frame%axes(:,3))
+        if(abs(denominator)>0.15_dp)then
+            cursor=cursor+ray*((level-point(3))/denominator)
+            point=frame%point_to_local(cursor)
         end if
-        origin=camera%center(:2)+[camera%yaw_cos*across+camera%yaw_sin*ahead, &
-            -camera%yaw_sin*across+camera%yaw_cos*ahead]
+        origin=point(:2)
         origin=anint(origin/step)*step
         n=min(32,ceiling(extent/step))
         extent=real(n,dp)*step
@@ -596,7 +603,8 @@ contains
             first(fixed)=value; last(fixed)=value
             first(axis)=origin(axis)-extent
             last(axis)=origin(axis)+extent
-            a=project_vertex(camera,first); b=project_vertex(camera,last)
+            a=project_vertex(camera,frame%point_to_world(first))
+            b=project_vertex(camera,frame%point_to_world(last))
             call painter%drawLine(a(1),a(2),b(1),b(2))
         end subroutine draw_grid_line
 

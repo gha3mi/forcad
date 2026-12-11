@@ -3,7 +3,7 @@ module studio_mcp_inspection
     use qt, only: QJsonObject, QJsonArray
     use studio_diagnostics, only: studio_diagnostic_summary
     use studio_edit_history, only: document_undo_stamp, document_can_redo
-    use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg
+    use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,frame_argument
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
@@ -671,6 +671,9 @@ contains
     end subroutine inspect_patch
 
     subroutine query_closest_point(s,args,result,error)
+        use forcad, only: coordinate_frame
+        type(coordinate_frame) :: frame
+        type(QJsonObject) :: definition
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -679,8 +682,12 @@ contains
         real(dp) :: query(3)
         integer :: kind,id,face
 
+        if(args%contains('frame'))then
+            error='Use a known frame name or a valid frame definition.'
+            if(.not.frame_argument(args,'frame',s%document%frames,frame))return
+        end if
         error='Supply a patch kind, its ID and a point [x,y,z] in model units.'
-        if(.not.only_fields(args,'|kind|id|point|face|'))return
+        if(.not.only_fields(args,'|kind|id|point|face|frame|'))return
         if(.not.vector_arg(args,'point',query))return
         kind=patch_kind(args%stringValue('kind'))
         id=bounded_integer(args,'id',1,huge(1))
@@ -689,14 +696,23 @@ contains
         if(s%home_active)return
         if(.not.project_patch_exists(s%document%show_templates,kind,id,s%document%patches))return
         face=bounded_integer(args,'face',1,6,fallback=0)
-        call project_single_patch(kind,id,face,query,s%document%patches,hit,error)
+        call project_single_patch(kind,id,face,frame%point_to_world(query),s%document%patches,hit,error)
         if(len(error)>0)return
         call result%insert('kind',trim(rank_names(kind)))
         call result%insert('id',id)
         if(kind==3)call result%insert('face',hit%face)
         call result%insert('unit',unit_name(s%document%model_unit))
         call result%insert('distance',hit%distance)
-        call insert_numbers(result,'position',hit%position)
+        if(args%contains('frame').and.len(args%stringValue('frame'))==0)then
+            definition=args%objectValue('frame')
+            call result%insert('frame',definition)
+            call definition%delete()
+        else if(args%contains('frame'))then
+            call result%insert('frame',args%stringValue('frame'))
+        else
+            call result%insert('frame','World')
+        end if
+        call insert_numbers(result,'position',frame%point_to_local(hit%position))
         call insert_numbers(result,'parameters',hit%parameters(:kind))
     end subroutine query_closest_point
 

@@ -1,6 +1,6 @@
 ! Native command finder for presentation actions already provided by ForCAD Studio.
 module studio_command_finder
-    use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command, &
+    use studio_commands, only: frame_normal_command,mirror_command,linear_pattern_command,circular_pattern_command, &
         fill_surface_command,fill_volume_command,fillet_command,chamfer_command
     use studio_command_presentation, only: command_visual
     use studio_theme, only: studio_frame_edge, studio_active_edge, studio_selected_fill, studio_style_primary
@@ -85,7 +85,8 @@ module studio_command_finder
         command_entry(physical_knots_command,'Knot lines','geometry viewport physical knot boundaries spans grid'), &
         command_entry(viewport_layer_base+1,'Face grid','display wire overlay surface volume parameter lattice'), &
         command_entry(viewport_layer_base+parameter_lines_layer-1,'Parameter lines','display guides isocurves sample selection'), &
-        command_entry(world_grid_command,'Ground grid','display viewport work plane'), &
+        command_entry(frame_normal_command,'Look normal to working XY plane','camera frame view'), &
+        command_entry(world_grid_command,'Working grid','display viewport work plane'), &
         command_entry(color_command,'Object color…','appearance shading material rgb'), &
         command_entry(translucent_command,'Translucent','material color opaque transparent'), &
         command_entry(transform_command,'Exact transform…','numeric move translate rotation scale matrix affine','Ctrl+T'), &

@@ -13,3 +13,5 @@ category: Meshing
 </figure>
 
 Choose **Exterior** to restore the outside faces or **Full lattice** to see interior edges. Turn off **Meshes only** to show the geometry again.
+
+For a physical cross-section, use **Cut X**, **Cut Y** or **Cut Z** in the viewport. The slider sweeps across the visible mesh. For an exact cut, enter the signed distance from the [working frame](working-frame.html) origin in **Offset** and press Enter. Choose **No cut** to restore the full mesh.

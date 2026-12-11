@@ -90,6 +90,7 @@ module forcad_nurbs_curve
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
     use forcad_kinds, only: rk
+    use forcad_utils, only: coordinate_frame,place_frame_controls
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, curve_frame
     use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
         geometry_derivative, coarsen_control_lines, reduce_control_lines, refine_control_net, get_array, &
@@ -3169,7 +3170,7 @@ contains
     !!
     !! The exact rational construction follows the conic representation in
     !! Piegl and Tiller, *The NURBS Book*, 2nd ed., Springer, 1997, Chapter 7.
-    pure subroutine set_circle(this, center, radius)
+    pure subroutine set_circle(this, center, radius, frame)
         class(nurbs_curve), intent(inout) :: this
             !! Curve replaced by the constructed circle.
         real(rk), intent(in), contiguous :: center(:)
@@ -3177,6 +3178,9 @@ contains
         real(rk), intent(in) :: radius
             !! Finite signed scale; use a nonzero value for a nondegenerate circle.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3202,6 +3206,7 @@ contains
         knot = [0.0_rk, 0.0_rk, 0.0_rk, 1.0_rk/3.0_rk, 1.0_rk/3.0_rk, 2.0_rk/3.0_rk, 2.0_rk/3.0_rk, 1.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot, Xc, Wc)
     end subroutine
     !===============================================================================
@@ -3217,7 +3222,7 @@ contains
     !! radius is `abs(radius)`; a negative value rotates the template by
     !! \(\pi\), while zero collapses it to the center.
     !!
-    pure subroutine set_C(this, center, radius)
+    pure subroutine set_C(this, center, radius, frame)
         class(nurbs_curve), intent(inout) :: this
             !! Curve replaced by the constructed arc.
         real(rk), intent(in), contiguous :: center(:)
@@ -3225,6 +3230,9 @@ contains
         real(rk), intent(in) :: radius
             !! Finite signed scale; use a nonzero value for a nondegenerate arc.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3248,6 +3256,7 @@ contains
         knot = [0.0_rk, 0.0_rk, 0.0_rk, 1.0_rk/2.0_rk, 1.0_rk/2.0_rk, 1.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot, Xc, Wc)
     end subroutine
     !===============================================================================
@@ -3387,7 +3396,7 @@ contains
     !! `[0,1]`; the result is embedded at `center(3)`. A negative template scale
     !! rotates the semicircle by \(\pi\); zero collapses it to the center.
     !!
-    pure subroutine set_half_circle(this, center, radius)
+    pure subroutine set_half_circle(this, center, radius, frame)
         class(nurbs_curve), intent(inout) :: this
             !! Curve replaced by the constructed semicircle.
         real(rk), intent(in), contiguous :: center(:)
@@ -3396,6 +3405,9 @@ contains
             !! Finite legacy template scale. The represented radius is `abs(radius)/2`; use a nonzero value for a
             !! nondegenerate curve.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3420,6 +3432,7 @@ contains
             1.0_rk/2.0_rk, 1.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot, Xc, Wc)
     end subroutine
     !===============================================================================

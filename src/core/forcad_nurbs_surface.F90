@@ -81,6 +81,7 @@
 module forcad_nurbs_surface
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
+    use forcad_utils, only: coordinate_frame,place_frame_controls
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls
     use forcad_kinds, only: rk
@@ -3700,7 +3701,7 @@ contains
     !! The generated knot vectors follow the standard `set(nc=...,Xc=...)`
     !! policy.
     !!
-    pure subroutine set_tetragon(this, L, nc, Wc)
+    pure subroutine set_tetragon(this, L, nc, Wc, frame)
         class(nurbs_surface), intent(inout) :: this
             !! Surface replaced by the generated rectangle.
         real(rk), intent(in), contiguous :: L(:)
@@ -3710,9 +3711,15 @@ contains
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional finite positive weights `[product(nc)]`.
 
+        real(rk), allocatable :: Xc(:,:)
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
+
         if (.not. this%err%ok) return
 
-        call this%set(nc = nc, Xc = tetragon_Xc(L, nc), Wc = Wc)
+        Xc=tetragon_Xc(L,nc)
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
+        call this%set(nc=nc,Xc=Xc,Wc=Wc)
     end subroutine
     !===============================================================================
 
@@ -3870,7 +3877,7 @@ contains
     !! `0<radius1<radius2`). Opposite signs make corresponding radial lines
     !! cross the center; these cases are accepted but are not a regular annulus.
     !!
-    pure subroutine set_ring(this, center, radius1, radius2)
+    pure subroutine set_ring(this, center, radius1, radius2, frame)
         class(nurbs_surface), intent(inout) :: this
             !! Surface replaced by the annulus.
         real(rk), intent(in), contiguous :: center(:)
@@ -3880,6 +3887,9 @@ contains
         real(rk), intent(in) :: radius2
             !! Finite signed scale of the second circular boundary.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3919,6 +3929,7 @@ contains
         knot2 = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot1, knot2, Xc, Wc)
     end subroutine
     !===============================================================================
@@ -3936,7 +3947,7 @@ contains
     !! unequal magnitudes for a regular C-shaped annular sector; opposite signs
     !! create crossing radial lines.
     !!
-    pure subroutine set_C(this, center, radius1, radius2)
+    pure subroutine set_C(this, center, radius1, radius2, frame)
         class(nurbs_surface), intent(inout) :: this
             !! Surface replaced by the annular sector.
         real(rk), intent(in), contiguous :: center(:)
@@ -3946,6 +3957,9 @@ contains
         real(rk), intent(in) :: radius2
             !! Finite signed scale of the second circular boundary.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3981,6 +3995,7 @@ contains
         knot2 = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot1, knot2, Xc, Wc)
     end subroutine
     !===============================================================================
@@ -3998,7 +4013,7 @@ contains
     !! sign rotates the template by \(\pi\); opposite signs produce crossing
     !! radial lines.
     !!
-    pure subroutine set_half_ring(this, center, radius1, radius2)
+    pure subroutine set_half_ring(this, center, radius1, radius2, frame)
         class(nurbs_surface), intent(inout) :: this
             !! Surface replaced by the half-annulus.
         real(rk), intent(in), contiguous :: center(:)
@@ -4008,6 +4023,9 @@ contains
         real(rk), intent(in) :: radius2
             !! Finite legacy second-boundary scale; represented radius `abs(radius2)/2`.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -4044,6 +4062,7 @@ contains
         knot2 = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot1, knot2, Xc, Wc)
     end subroutine
     !===============================================================================

@@ -15,7 +15,6 @@ module studio_forcad_primitives
         'Point','Line','Circle','Arc','Rectangle','Box','Cylinder surface','Tube volume']
     character(len=9), parameter :: primitive_actions(8)=[character(len=9):: &
         'point','line','circle','arc','rectangle','box','cylinder','tube']
-    real(rk), parameter :: identity(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
     real(rk), parameter :: origin_at_zero(3)=0.0_rk,positive_z(3)=[0.0_rk,0.0_rk,1.0_rk]
     real(rk), parameter :: radians_per_degree=acos(-1.0_rk)/180.0_rk
 
@@ -31,21 +30,20 @@ contains
         type(nurbs_curve) :: curve,carrier
         type(nurbs_surface) :: surface,revolved
         type(nurbs_volume) :: volume
-        real(rk) :: radial(3),base(3),matrix(3,3),unit(3),axis(3)
-        logical :: valid,place
+        type(coordinate_frame) :: placement
+        real(rk) :: radial(3),matrix(3,3),unit(3),axis(3)
+        logical :: valid
 
         error='Choose a supported primitive type.'
         if(primitive<1.or.primitive>size(primitive_names))return
         error='Enter finite coordinates and dimensions.'
         if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(values)))return
 
-        place=.false.
         if(present(frame))then
-            place=any(frame%axes/=identity).or.any(frame%origin/=0)
             error='Choose a valid right-handed coordinate frame.'
             if(.not.frame%valid())return
+            placement=frame
         end if
-        base=origin
         if(present(normal))then
             error='Plane placement requires a surface, volume, circle or arc.'
             if(primitive==point_shape.or.primitive==line_shape)return
@@ -56,22 +54,27 @@ contains
             if(all(axis==0.0_rk))axis=[1.0_rk,0.0_rk,0.0_rk]
             call axis_rotation(axis,atan2d(norm2(unit(:2)),unit(3)),matrix,valid)
             if(.not.valid)return
-            base=0.0_rk
+            placement%axes=matmul(placement%axes,matrix)
+        end if
+
+        if(primitive/=line_shape.and.primitive/=point_shape)then
+            placement%origin=origin
+            if(present(frame))placement%origin=frame%point_to_world(origin)
         end if
 
         select case(primitive)
         case(point_shape)
-            call curve%set(knot=[0.0_rk,1.0_rk],Xc=reshape(origin,[1,3]),degree=0)
+            call curve%set(knot=[0.0_rk,1.0_rk],Xc=reshape(placement%point_to_world(origin),[1,3]),degree=0)
             allocate(object%geometry,source=curve)
         case(line_shape)
             error='The endpoints must be different.'
             if(all(origin==values))return
-            call set_segment(curve,origin,values)
+            call set_segment(curve,placement%point_to_world(origin),placement%point_to_world(values))
             allocate(object%geometry,source=curve)
         case(circle_shape)
             error='The radius must be greater than zero.'
             if(values(1)<=0.0_rk)return
-            call curve%set_circle(base,values(1))
+            call curve%set_circle(origin_at_zero,values(1),frame=placement)
             allocate(object%geometry,source=curve)
         case(arc_shape)
             error='Use a positive radius and a nonzero sweep from −360° to 360°.'
@@ -82,47 +85,40 @@ contains
             call set_segment(carrier,radial,radial+positive_z)
             revolved=revolve(carrier,origin_at_zero,positive_z,values(3)*radians_per_degree)
             curve=revolved%slice(1,0.0_rk)
-            call curve%transform(rotation(0.0_rk,0.0_rk,modulo(values(2),360.0_rk)),base)
+            matrix=matmul(placement%axes,rotation(0.0_rk,0.0_rk,modulo(values(2),360.0_rk)))
+            call curve%transform(matrix,placement%origin)
             allocate(object%geometry,source=curve)
         case(rectangle_shape)
             error='Width and height must be greater than zero.'
             if(any(values(:2)<=0.0_rk))return
-            call surface%set_tetragon(values(:2),[2,2])
-            call surface%transform(identity,base)
+            call surface%set_tetragon(values(:2),[2,2],frame=placement)
             allocate(object%geometry,source=surface)
         case(box_shape)
             error='Width, depth and height must be greater than zero.'
             if(any(values<=0.0_rk))return
-            call volume%set_hexahedron(values,[2,2,2])
-            call volume%transform(identity,base)
+            call volume%set_hexahedron(values,[2,2,2],frame=placement)
             allocate(object%geometry,source=volume)
         case(cylinder_shape)
             error='Radius and height must be greater than zero.'
             if(any(values(:2)<=0.0_rk))return
-            call curve%set_circle(base,values(1))
-            surface=extrude(curve,values(2)*positive_z)
+            call curve%set_circle(origin_at_zero,values(1),frame=placement)
+            surface=extrude(curve,values(2)*placement%axes(:,3))
             allocate(object%geometry,source=surface)
         case(tube_shape)
             error='Use a positive inner radius, a larger outer radius and a positive height.'
             if(values(1)<=0.0_rk.or.values(2)<=values(1).or.values(3)<=0.0_rk)return
-            call volume%set_ring(base,values(1),values(2),values(3))
+            call volume%set_ring(origin_at_zero,values(1),values(2),values(3),frame=placement)
             allocate(object%geometry,source=volume)
         case default
             return
         end select
         select type(geometry=>object%geometry)
         type is(nurbs_curve)
-            if(present(normal))call geometry%transform(matrix,origin)
-            if(place)call geometry%transform(frame%axes,frame%origin)
-            valid=geometry%is_valid()
+            valid=geometry%err%ok.and.geometry%is_valid()
         type is(nurbs_surface)
-            if(present(normal))call geometry%transform(matrix,origin)
-            if(place)call geometry%transform(frame%axes,frame%origin)
-            valid=geometry%is_valid()
+            valid=geometry%err%ok.and.geometry%is_valid()
         type is(nurbs_volume)
-            if(present(normal))call geometry%transform(matrix,origin)
-            if(place)call geometry%transform(frame%axes,frame%origin)
-            valid=geometry%is_valid()
+            valid=geometry%err%ok.and.geometry%is_valid()
         class default
             valid=.false.
         end select

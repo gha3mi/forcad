@@ -36,7 +36,7 @@ module forcad_multipatch_volume
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad_utils, only: disjoint_set_union, disjoint_set_map
+    use forcad_utils, only: coordinate_frame, disjoint_set_union, disjoint_set_map
     use forcad_kinds, only: rk
     use forcad_multipatch, only: multipatch_connection, multipatch_growth_capacity, check_new_patch, check_patch_transform
     use forcad_multipatch, only: constraint_rows, valid_multipatch, interface_sampling, sampling_bounds, sample_count
@@ -166,8 +166,10 @@ contains
 
     !> Assemble nonoverlapping axis-aligned blocks, subdividing partial contacts
     !! into matching whole faces. lower and upper have shape (3, number of blocks).
+    !! Bounds are measured along the optional frame axes. The default frame is World.
     !! source_ids optionally identifies the input block for each output patch.
-    subroutine build_block_volume(lower,upper,volume,source_ids,message)
+    subroutine build_block_volume(lower,upper,volume,source_ids,message,frame)
+        type(coordinate_frame), optional, intent(in) :: frame
         real(rk), intent(in) :: lower(:,:),upper(:,:)
         type(nurbs_multipatch_volume), intent(out) :: volume
         integer, optional, allocatable, intent(out) :: source_ids(:)
@@ -182,6 +184,12 @@ contains
         real(rk) :: corner(3),opposite(3)
 
         if (present(message)) message=''
+        if(present(frame))then
+            if(.not.frame%valid())then
+                call reject('Supply a valid right-handed coordinate frame.')
+                return
+            end if
+        end if
         nblocks=size(lower,2)
         if (size(lower,1)/=3.or.any(shape(upper)/=shape(lower)).or.nblocks==0) then
             call reject('Supply lower and upper 3D coordinates for each block.')
@@ -302,6 +310,7 @@ contains
                 end if
             end do
         end do
+        if(present(frame))call volume%transform(frame%axes,frame%origin)
         if (.not.volume%is_valid()) then
             call reject('The block interfaces do not satisfy C0 continuity.')
             return
@@ -409,11 +418,12 @@ contains
         end do
     end subroutine split_block
 
-    !> Construct a face-connected circular solid about the Z axis. Each span uses a
+    !> Construct a face-connected circular solid about the optional frame's Z axis (World by default). Each span uses a
     !! quadratic axial profile and exact rational circular arcs. The optional
     !! patch_ids(section,span) maps four central blocks followed by eight sectors
     !! to assembly IDs, with a zero for each omitted block.
-    subroutine build_radial_volume(levels,volume,patch_ids,message)
+    subroutine build_radial_volume(levels,volume,patch_ids,message,frame)
+        type(coordinate_frame), optional, intent(in) :: frame
         type(radial_volume_station), intent(in) :: levels(:)
         type(nurbs_multipatch_volume), intent(out) :: volume
         integer, optional, allocatable, intent(out) :: patch_ids(:,:)
@@ -427,6 +437,12 @@ contains
         real(rk) :: z(3),radius(3)
 
         if (present(message)) message=''
+        if(present(frame))then
+            if(.not.frame%valid())then
+                call reject('Supply a valid right-handed coordinate frame.')
+                return
+            end if
+        end if
         layers=size(levels)-1
         if (layers<1) then
             call reject('Supply at least two axial levels.')
@@ -533,6 +549,7 @@ contains
             call reject('All spans and selected sectors must connect through matching whole faces.')
             return
         end if
+        if(present(frame))call volume%transform(frame%axes,frame%origin)
         if (.not.volume%err%ok.or..not.volume%is_valid()) then
             call reject('The curved volume interfaces do not satisfy C0 continuity.')
             return

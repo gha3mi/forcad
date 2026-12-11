@@ -205,7 +205,8 @@ module studio_state
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
         integer :: mesh_section_axis=0
-        real(dp) :: mesh_section_fraction=0.5_dp
+        logical :: mesh_section_exact=.false.
+        real(dp) :: mesh_section_distance=0.0_dp, mesh_section_fraction=0.5_dp
         logical :: physical_knots=.false.
         type(single_patch_info) :: live_probe
         type(single_patch_plot) :: live_plot
@@ -387,7 +388,7 @@ contains
         s%mesh_only=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
-        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp
+        s%mesh_section_axis=0; s%mesh_section_fraction=0.5_dp; s%mesh_section_exact=.false.
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
         s%viewport_quality=quality_balanced

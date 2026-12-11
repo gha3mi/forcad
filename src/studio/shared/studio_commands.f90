@@ -198,7 +198,7 @@ module studio_commands
     integer, parameter, public :: deform_command = 362
     integer,parameter,public :: mirror_command=371,linear_pattern_command=372,circular_pattern_command=373
     integer,parameter,public :: fill_surface_command=374,fill_volume_command=375,fillet_command=376,chamfer_command=377
-    integer,parameter,public :: frame_choice_command=378,frame_create_command=379,frame_align_command=380
+    integer,parameter,public :: frame_choice_command=378,frame_create_command=379,frame_align_command=380,frame_normal_command=381
     type, public :: studio_sample
         character(16) :: key, title
         integer :: command

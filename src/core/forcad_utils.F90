@@ -125,6 +125,7 @@ module forcad_utils
 
     private
     public :: ndgrid, hexahedron_Xc, rotation, solve
+    public :: place_frame_controls
     public :: coordinate_frame, make_coordinate_frame, frame_from_points, align_frames
     public :: axis_rotation,plane_reflection
     public :: mesh_cell_quality, bernstein_span
@@ -400,6 +401,22 @@ module forcad_utils
     end type coordinate_frame
 
 contains
+
+    pure subroutine place_frame_controls(points,frame,status)
+        real(rk),intent(inout) :: points(:,:)
+        type(coordinate_frame),intent(in) :: frame
+        type(debug),intent(inout) :: status
+        integer :: i
+
+        if(size(points,2)/=3.or..not.frame%valid())then
+            call status%set(code=101,severity=1,category='coordinate_frame',location='place_frame_controls', &
+                message='Invalid spatial placement.',suggestion='Provide three coordinates and finite right-handed orthonormal axes.')
+            return
+        end if
+        do i=1,size(points,1)
+            points(i,:)=frame%point_to_world(points(i,:))
+        end do
+    end subroutine place_frame_controls
 
     pure function frame_cross(a,b) result(c)
         real(rk),intent(in) :: a(3),b(3)

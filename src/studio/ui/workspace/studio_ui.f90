@@ -1011,6 +1011,11 @@ module studio_ui
             class(*), intent(inout), optional :: data
         end subroutine mesh_section_axis_changed
 
+        module subroutine mesh_section_distance_entered(data)
+            implicit none(type, external)
+            class(*),intent(inout),optional :: data
+        end subroutine mesh_section_distance_entered
+
         module subroutine mesh_section_offset_changed(index,data)
             implicit none(type, external)
             integer, intent(in) :: index
@@ -1025,9 +1030,10 @@ module studio_ui
             character(:), allocatable, intent(out) :: error
         end subroutine set_workspace_mesh_view
 
-        module subroutine set_workspace_mesh_section(s,axis,percent,error)
+        module subroutine set_workspace_mesh_section(s,axis,percent,error,distance)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
+            real(dp),optional,intent(in) :: distance
             integer, intent(in) :: axis,percent
             character(:), allocatable, intent(out) :: error
         end subroutine set_workspace_mesh_section

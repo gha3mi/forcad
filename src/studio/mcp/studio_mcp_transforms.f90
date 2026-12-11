@@ -39,7 +39,7 @@ contains
         type(selection_target_t),allocatable :: added(:)
         type(QJsonArray) :: ids
         integer :: i
-        error='Choose mirror, linear or circular, and supply the direction in world coordinates.'
+        error='Choose mirror, linear or circular, and supply the direction in the specified frame.'
         select case(args%stringValue('op'))
         case('mirror')
             pattern%mode=mirror_copy
@@ -405,11 +405,16 @@ contains
         type(QJsonArray) :: list
         type(QJsonObject) :: item
         type(scene_transform_step),allocatable :: steps(:)
+        type(coordinate_frame) :: frame
         integer :: i
         logical :: valid,changed
 
+        if(args%contains('frame'))then
+            error='Use a known frame name or a valid frame definition.'
+            if(.not.frame_argument(args,'frame',s%document%frames,frame))return
+        end if
         error='Supply at least one rotate or move step.'
-        if(.not.only_fields(args,'|steps|').or.args%valueType('steps')/=QJsonValue_Array)return
+        if(.not.only_fields(args,'|steps|frame|').or.args%valueType('steps')/=QJsonValue_Array)return
         list=args%arrayValue('steps')
         if(list%size()<1)then
             call list%delete()
@@ -430,7 +435,7 @@ contains
         end do
         call list%delete()
         call commit_scene_transforms(project_geometry_targets(s%document%show_templates,patches=s%document%patches), &
-            steps,s%document%model_unit,changed,error,catalog=s%document%patches)
+            steps,s%document%model_unit,changed,error,catalog=s%document%patches,frame=frame)
         if(len(error)>0)return
         if(changed)call refresh_rotated_scene(s)
         call result%insert('changed',changed)

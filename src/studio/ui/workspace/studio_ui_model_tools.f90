@@ -306,7 +306,14 @@ contains
             call hud%section_axis%setCurrentIndex(s%mesh_section_axis)
             call hud%section_position%setVisible(s%mesh_section_axis>0)
             call hud%section_offset%setValue(offset)
+            call hud%section_value%setVisible(.not.s%mesh_section_exact)
             call hud%section_value%setText(integer_text(offset)//'%')
+            call hud%section_distance%setPlaceholderText(length_caption('Offset',active_length_unit(s)))
+            if(s%mesh_section_exact)then
+                call hud%section_distance%setText(number_text(display_length(s%mesh_section_distance,s%document%model_unit,active_length_unit(s))))
+            else
+                call hud%section_distance%setText('')
+            end if
         end associate
     end subroutine sync_canvas_mesh_controls
 
@@ -359,12 +366,18 @@ contains
     end procedure volume_mesh_layer_changed
 
     module procedure mesh_section_axis_changed
+        real(dp) :: distance
         character(:), allocatable :: error
 
         select type(s=>data)
         type is(studio_t)
             if(s%widgets%syncing_volume_mesh_controls)return
-            call set_workspace_mesh_section(s,index,nint(100.0_dp*s%mesh_section_fraction),error)
+            if(index>0.and.s%mesh_section_exact)then
+                distance=s%mesh_section_distance
+                call set_workspace_mesh_section(s,index,nint(100.0_dp*s%mesh_section_fraction),error,distance)
+            else
+                call set_workspace_mesh_section(s,index,nint(100.0_dp*s%mesh_section_fraction),error)
+            end if
         end select
     end procedure mesh_section_axis_changed
 
@@ -378,12 +391,35 @@ contains
         end select
     end procedure mesh_section_offset_changed
 
+    module procedure mesh_section_distance_entered
+        real(dp) :: value
+        character(:),allocatable :: error
+
+        select type(s=>data)
+        type is(studio_t)
+            if(.not.parse_parameter_number(s%widgets%interval_validator,s%widgets%canvas_mesh%section_distance%text(),value))then
+                call s%status%showMessage('Enter a finite cut offset in display units.',3500,warning=.true.)
+                return
+            end if
+            value=model_length(value,s%document%model_unit,active_length_unit(s))
+            call set_workspace_mesh_section(s,s%mesh_section_axis,nint(100*s%mesh_section_fraction),error,value)
+            if(len(error)>0)call s%status%showMessage(error,3500,warning=.true.)
+        end select
+    end procedure mesh_section_distance_entered
+
     module procedure set_workspace_mesh_section
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
         error='Show a current volume mesh before changing its section.'
         if(.not.has_visible_meshes(s,3))return
         error='Choose off, X, Y or Z and a section percentage from 0 to 100.'
         if(axis<0.or.axis>3.or.percent<0.or.percent>100)return
+        if(present(distance))then
+            error='An exact cut needs an active plane and a finite offset.'
+            if(axis==0.or..not.ieee_is_finite(distance))return
+            s%mesh_section_distance=distance
+        end if
+        s%mesh_section_exact=present(distance)
         s%mesh_section_axis=axis
         s%mesh_section_fraction=real(percent,dp)/100.0_dp
         call refresh_volume_mesh_view(s,preserve_cell=.true.)
@@ -440,8 +476,12 @@ contains
         end if
         axis=s%mesh_section_axis
         if(axis>0)then
-            description=description//' · Section '//world_axes(axis:axis)//' · '// &
-                integer_text(nint(100.0_dp*s%mesh_section_fraction))//'%'
+            description=description//' · Cut '//world_axes(axis:axis)//' · '//s%document%frames%name_at(s%document%frames%active)
+            if(s%mesh_section_exact)then
+                description=description//' · '//number_text(display_length(s%mesh_section_distance,s%document%model_unit,active_length_unit(s)))//' '//unit_symbol(active_length_unit(s))
+            else
+                description=description//' · '//integer_text(nint(100.0_dp*s%mesh_section_fraction))//'%'
+            end if
         end if
         call s%status%showMessage('Volume mesh · '//description,3500)
         call s%surface%update()

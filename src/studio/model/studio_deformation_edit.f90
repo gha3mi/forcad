@@ -80,7 +80,7 @@ contains
         end if
         edit%resolution=1
         edit%resolution(:kind)=merge(29,6,kind==1)
-        call edit%lattice%fit(edit%original,error,movable=edit%movable)
+        call edit%lattice%fit(edit%original,error,movable=edit%movable,frame=document%frames%current())
         if(len(error)>0)return
         edit%unchanged_handles=edit%lattice%volume%get_Xc()
         edit%unchanged_weights=edit%lattice%volume%get_Wc()

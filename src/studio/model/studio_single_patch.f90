@@ -560,10 +560,12 @@ module studio_single_patch
             logical, intent(in), optional :: preserve_mesh
         end subroutine commit_native_patch_edits
 
-        module subroutine commit_scene_transforms(targets,steps,model_unit,changed,error,catalog)
+        module subroutine commit_scene_transforms(targets,steps,model_unit,changed,error,catalog,frame)
+            use forcad, only: coordinate_frame
             implicit none(type, external)
             integer, intent(in) :: targets(:,:),model_unit
             type(scene_transform_step), intent(in) :: steps(:)
+            type(coordinate_frame), optional,intent(in) :: frame
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error
             type(studio_patch_catalog), intent(inout), optional :: catalog

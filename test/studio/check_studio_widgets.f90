@@ -80,6 +80,7 @@ contains
         ti = ti + 1
 
         call check_frame_dialog(ut,ti,studio%home_page,output_dir)
+        call check_tilted_mesh_cut(ut,ti,studio%home_page,output_dir)
         call check_face_extrusion_dialog(ut,ti,studio%home_page,output_dir)
         call check_section_directions(ut,ti,studio%home_page,output_dir)
 
@@ -491,6 +492,92 @@ contains
             res=ready,expected=.true.)
         ti=ti+1
     end subroutine
+
+    subroutine check_tilted_mesh_cut(ut,ti,parent,directory)
+        use forcad,only: coordinate_frame,make_coordinate_frame,rk,nurbs_volume
+        use studio_project_file,only: reset_project_document
+        use studio_document,only: set_document_project_directory
+        use studio_construction,only: construct_studio_primitive
+        use studio_forcad,only: box_shape
+        use studio_create_patch,only: create_studio_patch
+        use studio_single_patch,only: active_patch_id,copy_single_patch_geometry
+        use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
+        use studio_viewport_camera,only: look_normal_to_frame,live_viewport_point
+        use studio_viewport_mesh,only: pick_mesh_cell
+        use studio_units,only: unitless
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(QWidget),intent(in) :: parent
+        character(*),intent(in) :: directory
+        type(studio_t) :: state
+        type(mesh_source_t) :: source
+        type(mesh_publication_t) :: published
+        type(coordinate_frame) :: f
+        class(*),allocatable :: geom
+        character(:),allocatable :: error
+        real(rk) :: x,y,point(3)
+        integer :: kind,id,copy,mesh,part,cell,face
+        logical :: ok
+        type(qt_string),target :: input
+        call reset_project_document(state%document,.false.)
+        call set_document_project_directory(state%document,directory)
+        call make_coordinate_frame([3.0_rk,4.0_rk,5.0_rk],[1.0_rk,0.0_rk,1.0_rk],[-1.0_rk,0.0_rk,1.0_rk],f,ok)
+        ok=state%document%frames%append('Fixture',f)
+        if(.not.ok)error stop 'Tilted fixture frame'
+        call construct_studio_primitive(box_shape,'Fixture',[0.0_rk,0.0_rk,0.0_rk],[2.0_rk,2.0_rk,2.0_rk],kind,id,error,state%document%patches,frame=f)
+        if(len(error)>0)error stop error
+        input%s='copy'
+        call QTimer_singleShot(0,apply_frame_copy,input)
+        kind=create_studio_patch(parent,3,unitless,unitless,state%document%patches,f,'Fixture')
+        copy=active_patch_id(3,state%document%patches)
+        call copy_single_patch_geometry(3,copy,geom,state%document%patches)
+        ok=.false.
+        select type(geom)
+        type is(nurbs_volume)
+            point=f%point_to_local(geom%cmp_Xg([0.0_rk,0.0_rk,0.0_rk]))
+            ok=kind==3.and.copy/=id.and.norm2(point-[0,0,3])<1.0e-9_rk
+        end select
+        call ut%test(ti)%check(name='Copy patch dialog displaces along local Z',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+
+        source=read_document_mesh_source(state%document,3,id,0,0)
+        call generate_document_mesh(state%document,source,[2,2,2],.false.,0,.false.,published,error)
+        if(len(error)>0)error stop error
+        state%surface%QtfWidget=QtfWidget()
+        call state%surface%resize(800,600)
+        state%mesh_section_axis=3
+        state%mesh_section_exact=.true.
+        state%mesh_section_distance=0.75_rk
+        call look_normal_to_frame(state)
+        point=f%point_to_world([0.5_rk,0.5_rk,0.75_rk])
+        call live_viewport_point(state,point,x,y)
+        call pick_mesh_cell(state,x,y,mesh,part,cell,face)
+        ok=mesh==published%id.and.part==1.and.cell==1.and.face==0
+        state%mesh_section_exact=.false.
+        state%mesh_section_fraction=0.75_rk
+        call pick_mesh_cell(state,x,y,mesh,part,cell,face)
+        ok=ok.and.mesh==published%id.and.cell==5.and.face==0
+        call ut%test(ti)%check(name='Tilted exact and percentage cuts pick the exposed hex at each depth', &
+            group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call state%surface%delete()
+    end subroutine check_tilted_mesh_cut
+
+    subroutine apply_frame_copy(data)
+        use qt,only: QDoubleSpinBox,QPushButton
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QDoubleSpinBox) :: offset
+        type(QPushButton) :: apply
+        dialog=QApplication_activeModalWidget()
+        call dialog%findChild('studioCreatePatchOffsetZ',offset)
+        call dialog%findChild('studioCreatePatchApply',apply)
+        if(present(data).and..not.offset%isNull().and..not.apply%isNull())then
+            call offset%setValue(3.0_c_double)
+            call apply%click()
+        end if
+        if(dialog%isVisible())call dialog%close()
+    end subroutine apply_frame_copy
 
     subroutine check_frame_dialog(ut,ti,parent,directory)
         use studio_frame_dialog,only: define_frame,choose_frame

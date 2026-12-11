@@ -142,11 +142,11 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_set_mesh_view = &
         '{"name":"set_mesh_view","description":"Change the visible volume mesh presentation or its section. Use the U/V/W '// &
-        'axis and one-based index for a layer, or a world X/Y/Z cut with an integer position percentage from 0 to 100. '// &
+        'axis and one-based index for a layer, or a working-frame X/Y/Z cut with a percentage or signed offset from its origin in model units. '// &
         'Set section_axis to off to remove the cut. This changes the view only.",'// &
         '"inputSchema":{"type":"object","properties":{"mode":{"type":"string","enum":["exterior","lattice","layer"]},'// &
         '"axis":{"type":"string","enum":["U","V","W"]},"layer":{"type":"integer","minimum":1,"maximum":2147483647},'// &
-        '"section_axis":{"type":"string","enum":["off","X","Y","Z"]},"section_percent":{"type":"integer","minimum":0,"maximum":100}},'// &
+        '"section_axis":{"type":"string","enum":["off","X","Y","Z"]},"section_offset":{"type":"number"},"section_percent":{"type":"integer","minimum":0,"maximum":100}},'// &
         '"required":[],"minProperties":1,"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_measure = &
@@ -157,15 +157,20 @@ module studio_mcp_schema
         '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
+    character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
+    character(*),parameter :: frame_schema='{"description":"World or a named frame returned by inspect, or a temporary frame in world model units.",'// &
+        '"oneOf":[{"type":"string","minLength":1},{"type":"object","properties":{"origin":'//construct_xyz//',"x_direction":'//construct_xyz// &
+        ',"z_direction":'//construct_xyz//'},"required":["origin","x_direction","z_direction"],"additionalProperties":false}]}'
+
     character(*), parameter :: scene_transform_rules = &
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value","unit"]},'// &
-        '"description":"Value is a displacement on the chosen world axis. Unit defaults to project units."}},'// &
+        '"description":"Value is a displacement on the chosen frame axis. Unit defaults to project units."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value"]},'// &
-        '"description":"Value is an angle in degrees on the chosen world axis."}}]'
+        '"description":"Value is an angle in degrees on the chosen frame axis."}}]'
     character(*), parameter :: tool_transform_scene = &
-        '{"name":"transform_scene","description":"Apply ordered rotations in degrees about the world origin and '// &
-        'world-axis moves to all scene patches. Undo reverses one transform per call. A move without a unit uses '// &
-        'project coordinates.","inputSchema":{"type":"object","properties":{"steps":{"type":"array","minItems":1,'// &
+        '{"name":"transform_scene","description":"Apply ordered rotations in degrees about the frame origin and '// &
+        'frame-axis moves to all scene patches. Undo reverses one transform per call. A move without a unit uses '// &
+        'project coordinates. The frame defaults to World.","inputSchema":{"type":"object","properties":{"frame":'//frame_schema//',"steps":{"type":"array","minItems":1,'// &
         '"items":{"type":"object","properties":{"op":{"type":"string","enum":["rotate","move"]},'// &
         '"axis":{"type":"string","enum":["X","Y","Z"]},"value":{"type":"number"},"unit":{"type":"string",'// &
         '"enum":["mm","cm","m","in","ft"]}},"required":["op","axis","value"],"allOf":'//scene_transform_rules//',"additionalProperties":false}}},'// &
@@ -174,11 +179,6 @@ module studio_mcp_schema
     character(*), parameter :: construction_target = '{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1},"feature":{"type":"string","enum":["face","edge","vertex"]},"index":{"type":"integer","minimum":1}},'// &
         '"required":["kind","id"],"dependentRequired":{"index":["feature"],"feature":["index"]},"additionalProperties":false}'
-    character(*), parameter :: construct_xyz = '{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}'
-    character(*),parameter :: frame_schema='{"description":"World or a named frame returned by inspect, or a temporary frame in world model units.",'// &
-        '"oneOf":[{"type":"string","minLength":1},{"type":"object","properties":{"origin":'//construct_xyz//',"x_direction":'//construct_xyz// &
-        ',"z_direction":'//construct_xyz//'},"required":["origin","x_direction","z_direction"],"additionalProperties":false}]}'
-
     character(*), parameter :: loft_axes_schema = '"orientations":{"type":"array","minItems":2,"items":{"type":"array","minItems":1,"maxItems":2,'// &
         '"items":{"type":"integer","minimum":-2,"maximum":2}}}'
     character(*), parameter :: primitive_dimensions = &
@@ -268,13 +268,13 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_build_curved_volume = &
         '{"name":"build_curved_volume","description":"Build an exact round NURBS multipatch solid from two or more '// &
-        'user-defined axial levels around the world Z axis. Use strictly ascending z and positive outer radii in '// &
+        'user-defined axial levels around frame Z (World by default). Use strictly ascending z and positive outer radii in '// &
         'project units. Omit control_radius and sectors on the first level. Each later level describes the span '// &
         'ending there. The optional control_radius sets its middle quadratic control radius, defaulting to the '// &
         'linear midpoint. Omit sectors for a full disk span, or select distinct 45-degree annular sectors 1 to 8 '// &
         'counterclockwise from +X for partial spans. Partial spans must connect through matching full faces. '// &
         'mesh_cells optionally builds one conforming hex mesh with the specified cells per patch direction. The '// &
-        'volume and mesh are one undoable edit.","inputSchema":{"type":"object","properties":{"name":{"type":"strin'// &
+        'volume and mesh are one undoable edit.","inputSchema":{"type":"object","properties":{"frame":'//frame_schema//',"name":{"type":"strin'// &
         'g","minLength":1,"maxLength":96},"levels":{"type":"array","items":{"type":"object",'// &
         '"properties":{"z":{"type":"number"},"radius":{"type":"number","exclusiveMinimum":0},'// &
         '"control_radius":{"type":"number","exclusiveMinimum":0},"sectors":{"type":"array",'// &
@@ -617,11 +617,11 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_closest_point = &
-        '{"name":"closest_point","description":"Project a model-space XYZ point onto the curve or surface with the given ID. '// &
+        '{"name":"closest_point","description":"Project an XYZ point in the supplied frame (World by default) onto the curve or surface with the given ID. '// &
         'For a volume, search its exterior or specify face 1/2 = U min/max, 3/4 = V min/max, 5/6 = W min/max. '// &
         'Returns a numerical closest-point candidate, distance in model units, and native patch parameters in U/V/W order. '// &
         'For a volume the returned face and parameters identify the boundary point. Selection and probe stay in place.",'// &
-        '"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"inputSchema":{"type":"object","properties":{"frame":'//frame_schema//',"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647},"point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
         '"face":{"type":"integer","minimum":1,"maximum":6,"description":"Volume only."}},"required":["kind","id","point"],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'

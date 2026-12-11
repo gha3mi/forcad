@@ -13,7 +13,7 @@ module studio_assistant_actions
         canvas_command, pick_mode_base, back_view_command, bottom_view_command, &
         left_view_command, right_view_command, toggle_patch_visibility_command, isometric_view_command, &
         zoom_in_command, zoom_out_command, restore_layout_command, front_view_command, &
-        top_view_command, select_tool_command, orbit_tool_command, reset_probe_command, &
+        frame_normal_command, top_view_command, select_tool_command, orbit_tool_command, reset_probe_command, &
         basis_u_command, basis_v_command, basis_w_command, basis_du_command, &
         basis_dv_command, basis_dw_command, knots_u_command, knots_v_command, &
         knots_w_command, show_knots_command, show_basis_command, show_inspector_command, &
@@ -74,6 +74,7 @@ module studio_assistant_actions
         assistant_action('camera.back','Use back view',back_view_command,dialog_free=.true.), &
         assistant_action('camera.left','Use left view',left_view_command,dialog_free=.true.), &
         assistant_action('camera.right','Use right view',right_view_command,dialog_free=.true.), &
+        assistant_action('camera.frame_normal','Look normal to the working XY plane',frame_normal_command,dialog_free=.true.), &
         assistant_action('camera.top','Use top view',top_view_command,dialog_free=.true.), &
         assistant_action('camera.bottom','Use bottom view',bottom_view_command,dialog_free=.true.), &
         assistant_action('camera.zoom-in','Zoom in',zoom_in_command,dialog_free=.true.), &
@@ -102,7 +103,7 @@ module studio_assistant_actions
         assistant_action('display.control-net','Toggle control net visibility',control_net_layer_command,1,dialog_free=.true.), &
         assistant_action('display.control-points','Toggle control point visibility',viewport_layer_base+3,dialog_free=.true.), &
         assistant_action('display.parameter-lines','Toggle parameter guides on the geometry',viewport_layer_base+parameter_lines_layer-1,dialog_free=.true.), &
-        assistant_action('display.ground-grid','Toggle the 3D ground grid',world_grid_command,dialog_free=.true.), &
+        assistant_action('display.ground-grid','Toggle the working-plane grid',world_grid_command,dialog_free=.true.), &
         assistant_action('display.interactive','Toggle reduced detail during orbit, pan and zoom',interactive_quality_command,dialog_free=.true.), &
         assistant_action('display.color','Open the object color picker',color_command), &
         assistant_action('display.translucency','Toggle object translucency',translucent_command,dialog_free=.true.), &

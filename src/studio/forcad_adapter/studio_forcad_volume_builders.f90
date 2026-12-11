@@ -1,5 +1,5 @@
 module studio_forcad_volume_builders
-    use forcad, only: radial_volume_station, radial_sector_count, &
+    use forcad, only: coordinate_frame, radial_volume_station, radial_sector_count, &
         radial_core_count, build_radial_volume, nurbs_multipatch_volume, multipatch_connection
     use studio_forcad_assembly, only: multipatch_join
     use studio_forcad_transforms, only: studio_native_patch
@@ -9,7 +9,8 @@ module studio_forcad_volume_builders
 
 contains
 
-    subroutine stage_radial_volume(levels,patches,names,joins,error)
+    subroutine stage_radial_volume(levels,patches,names,joins,error,frame)
+        type(coordinate_frame),optional,intent(in) :: frame
         type(radial_volume_station), intent(in) :: levels(:)
         type(studio_native_patch), allocatable, intent(out) :: patches(:)
         character(96), allocatable, intent(out) :: names(:)
@@ -20,7 +21,7 @@ contains
         integer, allocatable :: ids(:,:)
         integer :: i,span,section,id
 
-        call build_radial_volume(levels,solid,ids,error)
+        call build_radial_volume(levels,solid,ids,error,frame)
         if (.not.solid%err%ok) return
         if (solid%get_npatch()<2) then
             error='A curved multipatch needs at least two volume patches.'

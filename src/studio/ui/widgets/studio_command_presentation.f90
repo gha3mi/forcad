@@ -215,7 +215,7 @@ contains
         case(physical_knots_command)
             visual=command_presentation_t('Knot lines',63)
         case(world_grid_command)
-            visual=command_presentation_t('Ground grid',12)
+            visual=command_presentation_t('Working grid',12)
         case(clean_display_command)
             visual=command_presentation_t('Clean preview',8)
         case(control_structure_command)

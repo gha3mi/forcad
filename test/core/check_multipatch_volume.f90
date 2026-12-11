@@ -3222,6 +3222,8 @@ contains
     end subroutine check_boundary_operations
 
     subroutine check_constructed_volumes(ut,ti)
+        use forcad, only: coordinate_frame,make_coordinate_frame
+        type(coordinate_frame) :: placement
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(radial_volume_station) :: levels(14)
@@ -3230,8 +3232,8 @@ contains
         integer, allocatable :: ids(:,:),owners(:)
         character(:), allocatable :: message
         real(rk) :: lower(3,2),upper(3,2),point(3)
-        real(rk), allocatable :: nodes(:,:)
-        integer, allocatable :: hexes(:,:)
+        real(rk), allocatable :: nodes(:,:),reference(:,:)
+        integer, allocatable :: hexes(:,:),reference_cells(:,:),slots(:,:)
         integer :: i
         logical :: ok
 
@@ -3248,6 +3250,29 @@ contains
             ok=abs(norm2(point(:2))-3.0_rk)<100*epsilon(1.0_rk).and.abs(point(3)-1.0_rk)<100*epsilon(1.0_rk)
         end if
         call ut%test(ti)%check(name='Radial assembly preserves the circular boundary and joins', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+
+        call make_coordinate_frame([4.0_rk,-5.0_rk,2.0_rk],[1.0_rk,1.0_rk,0.0_rk],[-1.0_rk,1.0_rk,2.0_rk],placement,ok)
+        slots=ids
+        call solid%create(res=[3,3,3])
+        call solid%get_conforming_mesh(reference,reference_cells,message)
+        call build_radial_volume(levels(:2),solid,ids,message,placement)
+        ok=len(message)==0
+        if(ok)ok=all(ids==slots).and.solid%get_nconnection()==20
+        if(ok)then
+            call solid%create(res=[3,3,3])
+            call solid%get_conforming_mesh(nodes,hexes,message)
+            ok=len(message)==0
+        end if
+        if(ok)ok=all(shape(reference)==shape(nodes)).and.all(shape(reference_cells)==shape(hexes))
+        if(ok)then
+            ok=all(hexes==reference_cells)
+            do i=1,size(nodes,1)
+                ok=ok.and.norm2(nodes(i,:)-placement%point_to_world(reference(i,:)))<200*epsilon(1.0_rk)
+            end do
+        end if
+        call ut%test(ti)%check(name='Oriented radial assembly keeps patch IDs and conforming hex connectivity', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
 
@@ -3290,6 +3315,25 @@ contains
         if (ok) ok=all(shape(nodes)==[16,3]).and.all(shape(hexes)==[3,8])
         if (ok) ok=count([(any(hexes(1,:)==hexes(2,i)),i=1,8)])==4.and.count([(any(hexes(1,:)==hexes(3,i)),i=1,8)])==4
         call ut%test(ti)%check(name='Conforming hex mesh uses four shared node IDs on each joined face', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        reference=nodes
+        reference_cells=hexes
+        call build_block_volume(lower,upper,solid,owners,message,placement)
+        ok=len(message)==0
+        if(ok)ok=all(owners==[1,1,2])
+        if(ok)then
+            call solid%create(res=[2,2,2])
+            call solid%get_conforming_mesh(nodes,hexes,message)
+            ok=len(message)==0
+        end if
+        if(ok)then
+            ok=all(hexes==reference_cells)
+            do i=1,size(nodes,1)
+                ok=ok.and.norm2(nodes(i,:)-placement%point_to_world(reference(i,:)))<200*epsilon(1.0_rk)
+            end do
+        end if
+        call ut%test(ti)%check(name='Oriented block assembly preserves shared face node IDs', &
             res=ok,expected=.true.,group='forcad_multipatch_volume')
         ti=ti+1
         lower(1,2)=0.5_rk

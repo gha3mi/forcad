@@ -396,17 +396,27 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         integer,allocatable :: axis,layer
+        real(dp),allocatable :: distance
         integer :: mode,section,percent
         logical :: set_presentation,set_section
 
         error='Supply a mesh presentation or section settings.'
-        if(.not.only_fields(args,'|mode|axis|layer|section_axis|section_percent|').or.args%isEmpty())return
+        if(.not.only_fields(args,'|mode|axis|layer|section_axis|section_percent|section_offset|').or.args%isEmpty())return
         section=workspace_choice(args,'section_axis',section_axes)
         percent=bounded_integer(args,'section_percent',0,100,fallback=nint(100.0_dp*s%mesh_section_fraction))
         error='Choose off, X, Y or Z and a section percentage from 0 to 100.'
         if(section<0.or.percent<0)return
         set_section=section>0.or.args%contains('section_percent')
         if(section==0)section=s%mesh_section_axis+1
+        if(args%contains('section_offset'))then
+            error='Use a finite section_offset in model units with a cut axis. Choose either an offset or a percentage.'
+            if(args%contains('section_percent').or.section<=1)return
+            allocate(distance)
+            if(.not.number_arg(args,'section_offset',distance))return
+            set_section=.true.
+        else if(set_section.and.section>1.and.s%mesh_section_exact.and..not.args%contains('section_percent'))then
+            distance=s%mesh_section_distance
+        end if
         if(set_section)then
             error='Show a current volume mesh before changing its section.'
             if(.not.has_visible_meshes(s,3))return
@@ -431,7 +441,7 @@ contains
             if(len(error)>0)return
         end if
         if(set_section)then
-            call set_workspace_mesh_section(s,section-1,percent,error)
+            call set_workspace_mesh_section(s,section-1,percent,error,distance)
             if(len(error)>0)return
         end if
         call describe_view(s,result)
@@ -761,7 +771,12 @@ contains
         call view%insert('mesh_layer_axis',axes(s%mesh_layer_axis:s%mesh_layer_axis))
         call view%insert('mesh_layer_index',s%mesh_layer_index)
         call view%insert('mesh_section_axis',trim(section_axes(s%mesh_section_axis)))
-        call view%insert('mesh_section_percent',nint(100.0_dp*s%mesh_section_fraction))
+        call view%insert('mesh_section_frame',s%document%frames%name_at(s%document%frames%active))
+        if(s%mesh_section_exact)then
+            call view%insert('mesh_section_offset',s%mesh_section_distance)
+        else
+            call view%insert('mesh_section_percent',nint(100.0_dp*s%mesh_section_fraction))
+        end if
         values=QJsonArray()
         call values%appendDoubles(viewport_zoom_range(s))
         call view%insert('zoom_range',values)

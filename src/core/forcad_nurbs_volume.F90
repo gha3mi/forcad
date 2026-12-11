@@ -79,6 +79,7 @@
 module forcad_nurbs_volume
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
+    use forcad_utils, only: coordinate_frame,place_frame_controls
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls
     use forcad_kinds, only: rk
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
@@ -3260,7 +3261,7 @@ contains
     !! `[0,L(1)] x [0,L(2)] x [0,L(3)]`; direction 1 varies fastest. Generated
     !! knot vectors follow the standard `set(nc=...,Xc=...)` policy.
     !!
-    pure subroutine set_hexahedron(this, L, nc, Wc)
+    pure subroutine set_hexahedron(this, L, nc, Wc, frame)
         class(nurbs_volume), intent(inout) :: this
             !! Volume replaced by the generated hexahedron.
         real(rk), intent(in), contiguous :: L(:)
@@ -3270,13 +3271,15 @@ contains
         real(rk), intent(in), contiguous, optional :: Wc(:)
             !! Optional finite positive weights `[product(nc)]`.
 
+        real(rk), allocatable :: Xc(:,:)
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
+
         if (.not. this%err%ok) return
 
-        if (present(Wc)) then
-            call this%set(nc, hexahedron_Xc(L, nc), Wc)
-        else
-            call this%set(nc, hexahedron_Xc(L, nc))
-        end if
+        Xc=hexahedron_Xc(L,nc)
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
+        call this%set(nc=nc,Xc=Xc,Wc=Wc)
     end subroutine
     !===============================================================================
 
@@ -3371,18 +3374,21 @@ contains
     !> Bind physical control coordinates to an initially affine box. Rows with
     !! movable=.false. retain their coordinates exactly. A flat axis binds at
     !! its midpoint. Results retain the input coordinate dimension. Supply XYZ
-    !! controls when a planar geometry needs to bend out of plane.
-    pure subroutine fit_lattice(this,points,error,nc,movable)
+    !! controls when a planar geometry needs to bend out of plane. With a frame,
+    !! input and output are world XYZ and the fitted box follows the frame axes.
+    pure subroutine fit_lattice(this,points,error,nc,movable,frame)
         class(nurbs_control_lattice), intent(inout) :: this
         real(rk), intent(in) :: points(:,:)
         character(:), allocatable, intent(out) :: error
         integer, optional, intent(in) :: nc(3)
         logical, optional, intent(in) :: movable(:)
+        type(coordinate_frame),optional,intent(in) :: frame
         type(nurbs_volume) :: box
+        type(coordinate_frame) :: placement
         integer :: counts(3),degree(3),d,i,j,stride,n,dimension
         integer, allocatable :: ids(:)
-        real(rk) :: lo(3),hi(3),width(3),pad
-        real(rk), allocatable :: xyz(:,:),parameters(:,:),axis(:),knots(:),rest(:,:),coord(:)
+        real(rk) :: lo(3),hi(3),width(3),pad,roundoff(3),separation(3),span(3)
+        real(rk), allocatable :: local(:,:),xyz(:,:),parameters(:,:),axis(:),knots(:),rest(:,:),coord(:)
 
         error='Select at least one control with one, two or three finite coordinates.'
         n=size(points,1)
@@ -3399,11 +3405,28 @@ contains
         if(any(counts<2))return
         if(counts(1)>huge(n)/counts(2))return
         if(counts(1)*counts(2)>huge(n)/counts(3))return
+        roundoff=0.0_rk
+        if(present(frame))then
+            error='An oriented lattice requires three-dimensional controls and a valid frame.'
+            if(dimension/=3.or..not.frame%valid())return
+            placement=frame
+            placement%origin=points(ids(1),:)
+            span=0.0_rk
+            allocate(local(size(ids),3))
+            do i=1,size(ids)
+                separation=points(ids(i),:)-placement%origin
+                local(i,:)=placement%vector_to_local(separation)
+                span=max(span,abs(separation))
+            end do
+            roundoff=matmul(span*epsilon(1.0_rk),abs(placement%axes))
+        else
+            local=points(ids,:)
+        end if
         lo=0.0_rk
         hi=0.0_rk
         do d=1,dimension
-            lo(d)=minval(points(ids,d))
-            hi(d)=maxval(points(ids,d))
+            lo(d)=minval(local(:,d))
+            hi(d)=maxval(local(:,d))
         end do
         width=hi-lo
         error='The lattice bounds exceed the representable coordinate range.'
@@ -3412,14 +3435,14 @@ contains
         if(pad==0.0_rk)pad=1.0_rk
         allocate(parameters(size(ids),3))
         do d=1,3
-            if(hi(d)==lo(d))then
+            if(width(d)<=4*roundoff(d))then
                 pad=max(pad,spacing(lo(d)))
                 lo(d)=lo(d)-pad
                 hi(d)=hi(d)+pad
                 width(d)=hi(d)-lo(d)
                 parameters(:,d)=0.5_rk
             else
-                call map_parameter_values(points(ids,d),lo(d),hi(d),0.0_rk,1.0_rk,axis,box%err)
+                call map_parameter_values(local(:,d),lo(d),hi(d),0.0_rk,1.0_rk,axis,box%err)
                 if(.not.box%err%ok)return
                 parameters(:,d)=axis
             end if
@@ -3439,6 +3462,7 @@ contains
             end do
             stride=stride*counts(d)
         end do
+        if(present(frame))call place_frame_controls(xyz,placement,box%err)
         call box%modify_Xc(xyz)
         if(.not.box%err%ok)return
         rest=box%cmp_Xg(parameters)
@@ -3728,7 +3752,7 @@ contains
     !! magnitudes, and a nonzero length. Opposite radius signs make corresponding
     !! radial lines cross the axis. Zero length collapses the third direction.
     !!
-    pure subroutine set_ring(this, center, radius1, radius2, length)
+    pure subroutine set_ring(this, center, radius1, radius2, length, frame)
         class(nurbs_volume), intent(inout) :: this
             !! Volume replaced by the annular extrusion.
         real(rk), intent(in), contiguous :: center(:)
@@ -3740,6 +3764,9 @@ contains
         real(rk), intent(in) :: length
             !! Finite signed extrusion length; use a nonzero value for a nondegenerate volume.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:), knot3(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3802,6 +3829,7 @@ contains
         knot3 = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot1, knot2, knot3, Xc, Wc)
     end subroutine
     !===============================================================================
@@ -3820,7 +3848,7 @@ contains
     !! negative radius sign rotates the template by \(\pi\); opposite signs make
     !! radial lines cross the axis.
     !!
-    pure subroutine set_C(this, center, radius1, radius2, length)
+    pure subroutine set_C(this, center, radius1, radius2, length, frame)
         class(nurbs_volume), intent(inout) :: this
             !! Volume replaced by the C-shaped extrusion.
         real(rk), intent(in), contiguous :: center(:)
@@ -3832,6 +3860,9 @@ contains
         real(rk), intent(in) :: length
             !! Finite signed extrusion length; use a nonzero value for a nondegenerate volume.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:), knot3(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3886,6 +3917,7 @@ contains
         knot3 = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot1, knot2, knot3, Xc, Wc)
     end subroutine
     !===============================================================================
@@ -3904,7 +3936,7 @@ contains
     !! negative common radius sign rotates the template by \(\pi\); opposite
     !! signs create crossing radial lines.
     !!
-    pure subroutine set_half_ring(this, center, radius1, radius2, length)
+    pure subroutine set_half_ring(this, center, radius1, radius2, length, frame)
         class(nurbs_volume), intent(inout) :: this
             !! Volume replaced by the half-annular extrusion.
         real(rk), intent(in), contiguous :: center(:)
@@ -3916,6 +3948,9 @@ contains
         real(rk), intent(in) :: length
             !! Finite signed extrusion length; use a nonzero value for a nondegenerate volume.
         real(rk), allocatable :: Xc(:,:), Wc(:), knot1(:), knot2(:), knot3(:)
+
+        type(coordinate_frame), optional, intent(in) :: frame
+            !! Express the defining coordinates in this frame. Defaults to World.
 
         if (.not. this%err%ok) return
 
@@ -3971,6 +4006,7 @@ contains
         knot3 = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
 
         ! Set knot vector, control points, and weights
+        if(present(frame))call place_frame_controls(Xc,frame,this%err)
         call this%set(knot1, knot2, knot3, Xc, Wc)
     end subroutine
     !===============================================================================
