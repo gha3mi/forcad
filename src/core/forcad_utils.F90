@@ -1311,17 +1311,23 @@ contains
 
     !> Validate and apply one affine map to owned controls and any sampled cache.
     !! All input shapes and finite map entries are checked before either net changes.
-    pure subroutine transform_geometry(Xc, Xg, linear, translation, center, err, category)
+    pure subroutine transform_geometry(Xc, Xg, linear, translation, center, err, category, spatial)
         real(rk), allocatable, intent(inout) :: Xc(:,:), Xg(:,:)
         real(rk), intent(in), contiguous :: linear(:,:)
-        real(rk), intent(in), contiguous, optional :: translation(:), center(:)
+        real(rk), intent(in), contiguous, optional :: translation(:),center(:)
         type(debug), intent(inout) :: err
         character(len=*), intent(in) :: category
-        integer :: ncoord
+        logical, optional, intent(in) :: spatial
+        real(rk) :: offset(size(linear,1))
+        integer :: ncoord,ndim
 
-        if (.not.err%ok .or. .not.allocated(Xc)) return
+        if (.not.err%ok.or..not.allocated(Xc)) return
         ncoord=size(Xc,2)
-        call check_affine_map(ncoord,linear,translation,center,err,category,101,100)
+        ndim=ncoord
+        if (present(spatial)) then
+            if (spatial.and.ncoord<3) ndim=3
+        end if
+        call check_affine_map(ndim,linear,translation,center,err,category,101,100)
         if (.not.err%ok) return
         if (allocated(Xg)) then
             if (size(Xg,2)/=ncoord) then
@@ -1331,9 +1337,29 @@ contains
                 return
             end if
         end if
+        if (ndim>ncoord) then
+            offset=affine_offset(linear,translation,center)
+            if (all(linear(ncoord+1:,:ncoord)==0).and.all(offset(ncoord+1:)==0)) then
+                call transform_points(Xc,linear(:ncoord,:ncoord),offset(:ncoord))
+                if (allocated(Xg)) call transform_points(Xg,linear(:ncoord,:ncoord),offset(:ncoord))
+                return
+            end if
+            call embed_coordinates(Xc,ndim)
+            if (allocated(Xg)) call embed_coordinates(Xg,ndim)
+        end if
         call transform_points(Xc,linear,translation,center)
         if (allocated(Xg)) call transform_points(Xg,linear,translation,center)
     end subroutine transform_geometry
+
+    pure subroutine embed_coordinates(points,dimension)
+        real(rk),allocatable,intent(inout) :: points(:,:)
+        integer,intent(in) :: dimension
+        real(rk),allocatable :: embedded(:,:)
+        allocate(embedded(size(points,1),dimension))
+        embedded(:,:size(points,2))=points
+        embedded(:,size(points,2)+1:)=0
+        call move_alloc(embedded,points)
+    end subroutine
 
     !> Check an affine change of physical coordinates before updating any control net.
     pure subroutine check_affine_map(ncoord,linear,translation,center,err,category,shape_code,value_code)
@@ -5098,6 +5124,23 @@ contains
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
+    pure function affine_offset(linear,translation,center) result(offset)
+        real(rk),intent(in) :: linear(:,:)
+        real(rk),intent(in),optional :: translation(:),center(:)
+        real(rk) :: offset(size(linear,1))
+        integer :: d,j
+        offset=0
+        if (present(center)) then
+            do d=1,size(offset)
+                offset(d)=(1.0_rk-linear(d,d))*center(d)
+                do j=1,size(offset)
+                    if (d/=j) offset(d)=offset(d)-linear(d,j)*center(j)
+                end do
+            end do
+        end if
+        if (present(translation)) offset=offset+translation
+    end function
+
     !> Apply one affine transformation to point rows in place.
     !!
     !! For every point \(\mathbf x\), this routine evaluates
@@ -5121,7 +5164,7 @@ contains
     pure subroutine transform_points(points, linear, translation, center)
         real(rk), intent(inout), contiguous :: points(:,:)
             !! Point rows `[npoint,ncoord]` to transform.
-        real(rk), intent(in), contiguous :: linear(:,:)
+        real(rk), intent(in) :: linear(:,:)
             !! Square linear map `[ncoord,ncoord]`.
         real(rk), intent(in), contiguous, optional :: translation(:)
             !! Translation vector `[ncoord]`.
@@ -5148,16 +5191,7 @@ contains
             if (.not. all(ieee_is_finite(center))) return
         end if
 
-        offset = 0.0_rk
-        if (present(translation)) offset = translation
-        if (present(center)) then
-            do d = 1, ncoord
-                offset(d) = offset(d) + center(d)
-                do j = 1, ncoord
-                    offset(d) = offset(d) - linear(d,j)*center(j)
-                end do
-            end do
-        end if
+        offset=affine_offset(linear,translation,center)
 
         select case (ncoord)
         case (1)
@@ -8788,18 +8822,21 @@ contains
         real(rk),intent(in) :: axis(3),angle
         real(rk),intent(out) :: matrix(3,3)
         logical,intent(out) :: ok
-        real(rk) :: unit(3),c,s,skew(3,3)
+        real(rk) :: unit(3),c,s,one_minus_cos,reduced,skew(3,3)
         integer :: i
         matrix=0
         ok=all(ieee_is_finite(axis)).and.any(axis/=0).and.ieee_is_finite(angle)
         if(.not.ok)return
         unit=axis/maxval(abs(axis))
         unit=unit/norm2(unit)
-        c=cosd(modulo(angle,360.0_rk))
-        s=sind(modulo(angle,360.0_rk))
+        reduced=mod(angle,360.0_rk)
+        c=cosd(reduced)
+        s=sind(reduced)
+        one_minus_cos=1-c
+        if(c>0)one_minus_cos=s*(s/(1+c))
         skew=reshape([0.0_rk,unit(3),-unit(2),-unit(3),0.0_rk,unit(1),unit(2),-unit(1),0.0_rk],[3,3])
         do i=1,3
-            matrix(:,i)=(1-c)*unit(i)*unit+s*skew(:,i)
+            matrix(:,i)=one_minus_cos*unit(i)*unit+s*skew(:,i)
             matrix(i,i)=matrix(i,i)+c
         end do
     end subroutine

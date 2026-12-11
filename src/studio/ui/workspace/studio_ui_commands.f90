@@ -16,8 +16,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_boundary_dialog, only: edit_boundary_feature
     use studio_boundary_operations, only: boundary_input_rank
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
-    use studio_patterns, only: geometry_pattern,pattern_geometry
-    use studio_transform_dialog, only: edit_geometry_pattern
+    use studio_pattern_dialog, only: edit_geometry_pattern
     use studio_commands, only: about_command, studio_samples
     use studio_commands, only: deform_command
     use studio_help_dialog, only: show_interaction_guide, show_about_dialog
@@ -91,11 +90,9 @@ contains
         character(len=:),allocatable::text
         integer::i,result,axis
         type(construction_draft),allocatable :: preview
-        type(geometry_pattern) :: pattern
         type(affine_transform_t) :: alignment
         type(coordinate_frame) :: destination
         integer :: frame_index
-        type(selection_target_t),allocatable :: copies(:)
         integer(int64) :: selected_multipatch_stamp
         type(selection_target_t) :: focused
         type(selection_set_t) :: saved_selection
@@ -587,32 +584,11 @@ contains
             if(allocated(preview))call display_construction_draft(s,preview)
             return
         case(mirror_command: circular_pattern_command)
-            if(s%selection%count()>1)then
-                call s%status%showMessage('Select one patch or multipatch to copy',4000)
-                return
-            end if
-            focused=primary_workspace_target(s)
-            if(focused%category/=selection_patch.and.focused%category/=selection_assembly)then
-                call s%status%showMessage('Select a patch or multipatch to copy',4000)
-                return
-            end if
-            pattern%mode=command-mirror_command+1
-            if(focused%category==selection_assembly)then
-                text=s%document%multipatches%groups(focused%id)%definition%name
-            else
-                text=s%document%patches%patch_name(focused%rank,focused%id)
-            end if
-            destination=s%document%frames%current()
-            text=text//' · '//s%document%frames%name_at(s%document%frames%active)
-            if(.not.edit_geometry_pattern(s%window,text,s%document%model_unit,active_length_unit(s),pattern))return
-            pattern%direction=destination%vector_to_world(pattern%direction)
-            pattern%origin=destination%point_to_world(pattern%origin)
-            call pattern_geometry(s%document,focused,pattern,copies,text)
-            if(len(text)>0)then
-                call s%status%showMessage(text,5000,warning=.true.)
-            else
-                call show_workspace_copies(s,copies)
-            end if
+            saved_selection=s%selection
+            if(saved_selection%count()==0)call saved_selection%change(primary_workspace_target(s),selection_replace)
+            call edit_geometry_pattern(s%window,s%document,saved_selection,command-mirror_command+1,active_length_unit(s),preview,text)
+            if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
+            if(allocated(preview))call display_construction_draft(s,preview)
             return
         case(project_duplicate_command,project_rename_command)
             call run_project_edit(s,command)

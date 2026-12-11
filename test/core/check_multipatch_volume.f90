@@ -283,13 +283,20 @@ contains
 
 
     subroutine forcad_multipatch_volume_0008(ut, ti)
+        use forcad_nurbs_construction, only: geometry_pattern,mirror_copy,apply_pattern_placement,pattern_join
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
         real(rk), parameter :: multipatch_volume_tol = 1.0e-10_rk
         type(nurbs_volume) :: vg2_a
         type(nurbs_volume) :: vg2_b
-        type(nurbs_multipatch_volume) :: mp_g2
+        type(nurbs_multipatch_volume) :: mp_g2,mirrored
+        type(geometry_pattern) :: reflection
+        character(5),parameter :: side_names(2)=['u_min','u_max']
+        character(:),allocatable :: error
+        real(rk) :: derivatives(2)
+        integer :: side_a,side_b
+        logical :: valid
         real(rk) :: xg2_a(12,3)
         real(rk) :: xg2_b(12,3)
         real(rk) :: knot_open(4)
@@ -326,9 +333,24 @@ contains
         call vg2_b%err%print()
         call mp_g2%err%print()
 
+        valid=mp_g2%is_valid(multipatch_volume_tol)
+        reflection=geometry_pattern(mode=mirror_copy,direction=[1.0_rk,-2.0_rk,3.0_rk])
+        call apply_pattern_placement(vg2_a,reflection,1,error)
+        valid=valid.and.len(error)==0
+        call apply_pattern_placement(vg2_b,reflection,1,error)
+        valid=valid.and.len(error)==0
+        side_a=2
+        side_b=1
+        derivatives=[0.5_rk,-0.25_rk]
+        call pattern_join(mirror_copy,3,side_a,side_b,derivatives)
+        call mirrored%add_patch(vg2_a,id1)
+        call mirrored%add_patch(vg2_b,id2)
+        call mirrored%connect(id1,side_names(side_a),id2,side_names(side_b),continuity=2,geometric=.true.,reparameterization=derivatives)
+        valid=valid.and.mirrored%is_valid(multipatch_volume_tol)
+
         call ut%test(ti)%check(&
-            name     = "volume valid G2",&
-            res      = mp_g2%is_valid(multipatch_volume_tol),&
+            name     = "volume G2 before and after a tilted mirror",&
+            res      = valid,&
             expected = .true.,&
             msg      = "nonlinearly reparameterized hexahedral patches should be G2",&
             group    = "forcad_multipatch_volume")

@@ -567,6 +567,7 @@ contains
         real(rk) :: xyz(3),expected(3),uv(3),lo(3),hi(3),a(3),b(3),c(3),det
         integer(int64) :: before
         integer :: i,d,mode,id,ngroups,npatch
+        call check_shared_pattern_sources()
         before=document_undo_stamp(document)
         ngroups=count_multipatches(document%multipatches)
         npatch=document%patches%patch_count(kind)
@@ -640,6 +641,61 @@ contains
         request=geometry_pattern(mode=mirror_copy,direction=[0.0_rk,0.0_rk,0.0_rk])
         call pattern_geometry(document,selection_target_t(selection_patch,left,kind),request,added,error)
         if(len(error)==0.or.document_undo_stamp(document)/=before)error stop 'Invalid mirror edited the document'
+    end subroutine
+
+    subroutine check_shared_pattern_sources()
+        use studio_patterns, only: prepare_pattern_draft,publish_pattern_draft,pattern_geometry,geometry_pattern,circular_pattern,pattern_full
+        use studio_construction_draft, only: construction_draft
+        use studio_selection, only: selection_patch
+        use studio_edit_history, only: document_undo_stamp
+        use studio_forcad, only: line_shape
+        use, intrinsic :: iso_fortran_env, only: int64
+        type(construction_draft),allocatable :: draft,stale
+        type(geometry_pattern) :: request
+        type(selection_target_t) :: targets(5)
+        type(selection_target_t),allocatable :: added(:)
+        integer :: line_rank,line_id,volumes,assemblies,i
+        integer(int64) :: before
+        request=geometry_pattern(mode=circular_pattern,copies=7,direction=[1.0_rk,-1.0_rk,2.0_rk],spacing=pattern_full)
+        call construct_studio_primitive(line_shape,'Pattern line',[1.0_rk,2.0_rk,3.0_rk],[2.0_rk,3.0_rk,3.0_rk], &
+            line_rank,line_id,error,catalog=document%patches)
+        call check_error()
+        before=document_undo_stamp(document)
+        volumes=document%patches%patch_count(kind)
+        assemblies=count_multipatches(document%multipatches)
+        targets=[selection_target_t(selection_patch,line_id,line_rank),selection_target_t(selection_assembly,first), &
+            selection_target_t(selection_assembly,second),selection_target_t(selection_patch,left,kind),selection_target_t(selection_assembly,first)]
+        call prepare_pattern_draft(document,targets,request,draft,error)
+        call check_error()
+        if(document_undo_stamp(document)/=before.or.size(draft%patches)/=21.or.draft%pattern%source_count/=3)then
+            error stop 'Pattern preview must deduplicate repeated selections and shared assembly members'
+        end if
+        call prepare_pattern_draft(document,targets,request,stale,error)
+        call check_error()
+        call publish_pattern_draft(document,draft,added,error)
+        call check_error()
+        if(size(added)/=21.or.document%patches%patch_count(kind)/=volumes+14.or.count_multipatches(document%multipatches)/=assemblies+14)then
+            error stop 'Whole-circle mixed-source publication'
+        end if
+        do i=assemblies+1,assemblies+14,2
+            if(any(document%multipatches%groups(i)%definition%members/=document%multipatches%groups(i+1)%definition%members))then
+                error stop 'Pattern duplicated shared member geometry'
+            end if
+        end do
+        call publish_pattern_draft(document,stale,added,error)
+        if(len(error)==0)error stop 'A stale pattern preview was published'
+        call undo_document_edit(document,undone)
+        if(document_undo_stamp(document)/=before.or.count_multipatches(document%multipatches)/=assemblies.or. &
+            document%patches%patch_count(line_rank)/=line_id.or.document%patches%patch_count(kind)/=volumes)error stop 'Mixed pattern Undo'
+        if(.not.redo_document_edit(document))error stop 'Mixed pattern Redo'
+        if(document%patches%patch_count(line_rank)/=line_id+7.or.count_multipatches(document%multipatches)/=assemblies+14)then
+            error stop 'Mixed pattern Redo lost source objects'
+        end if
+        call undo_document_edit(document,undone)
+        targets(5)=selection_target_t(selection_patch,volumes+1,kind)
+        call pattern_geometry(document,targets,request,added,error)
+        if(len(error)==0.or.document_undo_stamp(document)/=before)error stop 'Partial publication for missing source'
+        call undo_document_edit(document,undone)
     end subroutine
 
     subroutine check_assistant_assembly_inspection()
@@ -807,9 +863,172 @@ contains
         call verify_profile_preview(state,'{"steps":['//profile//','//middle//','//last//',{"op":"loft","name":"Through",'// &
             '"sections":[1,2,3],"parameters":[0,0,1]}],"outputs":[4]}',0.0_rk,[0.0_rk,0.0_rk,0.0_rk],0,'increasing')
         call verify_boundary_previews(state)
+        call verify_pattern_previews(state)
         call state%window%delete()
         call app%delete()
     end subroutine
+
+    subroutine verify_pattern_previews(state)
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
+        use studio_state,only: studio_t
+        use studio_mcp_construction,only: build_model
+        use studio_edit_history,only: document_undo_stamp
+        use studio_single_patch,only: active_patch_id,single_patch_count
+        use studio_presentation_text,only: integer_text
+        use studio_selection,only: selection_patch,selection_add
+        use studio_document,only: commit_working_frames
+        use studio_coordinate_frames,only: frame_collection
+        use forcad,only: coordinate_frame,make_coordinate_frame
+        use studio_units,only: unit_mm
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(studio_t),intent(inout),target :: state
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args,result
+        type(QJsonArray) :: values
+        real(rk),allocatable :: vector(:)
+        character(:),allocatable :: line,box,targets,ticket,stale
+        integer(int64) :: before
+        integer :: prior(2)
+        type(frame_collection) :: frames
+        type(coordinate_frame) :: placement
+        logical :: valid
+
+        state%document%model_unit=unit_mm
+        json=QJsonDocument_fromJson('{"steps":[{"op":"nurbs","name":"Axis","degrees":[1],"knots":[[0,0,1,1]],'// &
+            '"points":[[2,3,4],[3,4,4]]},{"op":"box","name":"Source","origin":[0,0,0],"values":[2,3,4]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call build_model(state,args,result,error)
+        call check_error()
+        call args%delete()
+        call json%delete()
+        call result%delete()
+        line='{"kind":"curve","id":'//integer_text(active_patch_id(1,state%document%patches))//'}'
+        box='{"kind":"volume","id":'//integer_text(active_patch_id(3,state%document%patches))//'}'
+        targets='"targets":['//box//','//line//']'
+        prior=[single_patch_count(1,state%document%patches),single_patch_count(3,state%document%patches)]
+        before=document_undo_stamp(state%document)
+
+        call state%selection%clear()
+        call state%selection%change(selection_target_t(selection_patch,active_patch_id(1,state%document%patches),1),selection_add)
+        call check_pattern_request(state,'{"op":"circular","copies":2,"spacing":"full","preview":true,"references":['//line//']}',result)
+        if(len(error)==0.or.document_undo_stamp(state%document)/=before)error stop 'A selected axis was implicitly copied'
+        call result%delete()
+        call state%selection%change(selection_target_t(selection_patch,active_patch_id(3,state%document%patches),3),selection_add)
+        call check_pattern_request(state,'{"op":"circular","copies":2,"spacing":"full","preview":true,"references":['//line//']}',result)
+        call check_error()
+        if(result%intValue('source_count')/=1.or.result%intValue('created_object_count')/=2)error stop 'A selected reference became a source'
+        call result%delete()
+        call check_pattern_request(state,'{"op":"mirror","preview":true,"targets":['//box//'],"references":['// &
+            box(:len(box)-1)//',"feature":"face","index":1}]}',result)
+        call check_error()
+        if(result%intValue('source_count')/=1.or.result%intValue('created_object_count')/=1)error stop 'Explicit source and face datum'
+        call result%delete()
+        call check_pattern_request(state,'{"op":"linear","copies":2,"spacing":"extent","distance":2,"unit":"cm","preview":true,'// &
+            '"references":['//line//'],'//targets//'}',result)
+        call check_error()
+        values=result%arrayValue('step')
+        vector=values%toDoubles()
+        call values%delete()
+        if(size(vector)/=3)error stop 'Linear pattern did not return its step'
+        if(maxval(abs(vector-[sqrt(50.0_rk),sqrt(50.0_rk),0.0_rk]))>1.0e-10_rk)error stop 'Linear reference, units or extent'
+        stale=result%stringValue('preview_revision')
+        call result%delete()
+
+        call check_pattern_request(state,'{"op":"mirror","plane":"YZ","preview":true,"frame":{"origin":[2,3,4],'// &
+            '"x_direction":[1,1,0],"z_direction":[0,0,1]},'//targets//'}',result)
+        call check_error()
+        values=result%arrayValue('direction')
+        vector=values%toDoubles()
+        call values%delete()
+        if(size(vector)/=3)error stop 'Mirror preview did not return its normal'
+        if(maxval(abs(vector-[1,1,0]/sqrt(2.0_rk)))>1.0e-10_rk)error stop 'Tilted frame mirror normal'
+        call result%delete()
+        call check_pattern_request(state,'{"op":"circular","copies":3,"spacing":"full","reverse":true,"preview":true,'// &
+            '"references":['//line//'],'//targets//'}',result)
+        call check_error()
+        if(result%intValue('instance_count')/=4.or.result%intValue('created_object_count')/=6)error stop 'Circular preview counts'
+        if(abs(result%doubleValue('angle')+90.0_rk)>1.0e-12_rk)error stop 'Full ring repeated its endpoint or changed winding'
+        if(document_undo_stamp(state%document)/=before)error stop 'Pattern preview changed Undo'
+        ticket=result%stringValue('preview_revision')
+        args=QJsonObject()
+        call args%insert('preview_revision',stale)
+        call build_model(state,args,result,error)
+        if(len(error)==0.or.document_undo_stamp(state%document)/=before)error stop 'Superseded pattern ticket accepted'
+        call args%insert('preview_revision',ticket)
+        call build_model(state,args,result,error)
+        call check_error()
+        values=result%arrayValue('created_objects')
+        if(values%size()/=6)error stop 'Pattern Apply omitted typed created objects'
+        call values%delete()
+        if(any([single_patch_count(1,state%document%patches),single_patch_count(3,state%document%patches)]/=prior+3))then
+            error stop 'Pattern Apply lost a source'
+        end if
+        call undo_document_edit(state%document,undone)
+        if(.not.undone%changed.or.document_undo_stamp(state%document)/=before)error stop 'Pattern must undo in one step'
+        if(any([single_patch_count(1,state%document%patches),single_patch_count(3,state%document%patches)]/=prior))then
+            error stop 'Pattern Undo left copies'
+        end if
+        call args%delete()
+        call result%delete()
+
+        call check_pattern_request(state,'{"op":"linear","axis":"Z","distance":1,"copies":1,"preview":true,'//targets//'}',result)
+        call check_error()
+        ticket=result%stringValue('preview_revision')
+        call result%delete()
+        call check_pattern_request(state,'{"op":"linear","axis":"Z","distance":2,"copies":1,'//targets//'}',result)
+        if(len(error)==0.or.document_undo_stamp(state%document)/=before)error stop 'Direct Apply overwrote a pending pattern'
+        call result%delete()
+        frames=state%document%frames
+        call make_coordinate_frame([4.0_rk,5.0_rk,6.0_rk],[0.0_rk,1.0_rk,0.0_rk],[1.0_rk,0.0_rk,0.0_rk],placement,valid)
+        if(.not.valid)error stop 'Test working frame'
+        if(.not.frames%append('Pattern frame',placement))error stop 'Append pattern frame'
+        if(.not.commit_working_frames(state%document,frames,'Set pattern frame'))error stop 'Change pattern working frame'
+        before=document_undo_stamp(state%document)
+        args=QJsonObject()
+        result=QJsonObject()
+        call args%insert('preview_revision',ticket)
+        call build_model(state,args,result,error)
+        if(len(error)==0.or.document_undo_stamp(state%document)/=before)error stop 'Pattern ticket survived a document edit'
+        call args%delete()
+        call result%delete()
+
+        call check_pattern_request(state,'{"op":"linear","axis":"Z","distance":2,"copies":1,"preview":true,'//targets//'}',result)
+        call check_error()
+        values=result%arrayValue('step')
+        vector=values%toDoubles()
+        call values%delete()
+        if(size(vector)/=3)error stop 'Missing World step'
+        if(any(vector/=[0,0,2]))error stop 'Implicit placement must use World'
+        call result%delete()
+        call check_pattern_request(state,'{"op":"linear","axis":"Z","working_frame":true,"distance":2,"copies":1,"preview":true,'// &
+            targets//'}',result)
+        call check_error()
+        values=result%arrayValue('step')
+        vector=values%toDoubles()
+        call values%delete()
+        if(size(vector)/=3)error stop 'Missing local step'
+        if(any(vector/=[2,0,0]))error stop 'Working-frame axis was ignored'
+        call result%delete()
+    end subroutine verify_pattern_previews
+
+    subroutine check_pattern_request(state,request,result)
+        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_state,only: studio_t
+        use studio_mcp_transforms,only: pattern_selected
+        type(studio_t),intent(inout),target :: state
+        character(*),intent(in) :: request
+        type(QJsonObject),intent(out) :: result
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args
+
+        json=QJsonDocument_fromJson(request)
+        args=json%object()
+        result=QJsonObject()
+        call pattern_selected(state,args,result,error)
+        call args%delete()
+        call json%delete()
+    end subroutine check_pattern_request
 
     subroutine verify_boundary_previews(state)
         use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
@@ -1047,6 +1266,11 @@ contains
         call check_tool_arguments(catalog,'transform_selection','{"op":"align","source":"World","destination":"Flange"}')
         call check_tool_arguments(catalog,'transform_selection','{"op":"move","offset":[0,0,2],"frame":"Flange"}')
         call check_tool_arguments(catalog,'pattern_selection','{"op":"linear","direction":[1,0,0],"copies":2,"frame":"World"}')
+        call check_tool_arguments(catalog,'pattern_selection','{"op":"circular","axis":"Z","copies":5,"spacing":"full","preview":true}')
+        call check_tool_arguments(catalog,'pattern_selection','{"op":"mirror","plane":"XY","working_frame":true,"targets":[{"kind":"assembly","id":3}]}')
+        call check_tool_arguments(catalog,'pattern_selection','{"op":"linear","axis":"Y","copies":2}','arguments.distance')
+        call check_tool_arguments(catalog,'pattern_selection','{"op":"mirror","plane":"XY","copies":3}','arguments.copies')
+
         call check_tool_arguments(catalog,'construct','{"op":"extrude","name":"Rib","kind":"surface","profiles":[1],"vector":[0,0,1],"frame":"Flange"}')
         call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5}','arguments.to')
         call check_tool_arguments(catalog,'edit_patch','{"op":"move_knot","axis":"U","value":0.5,"to":0.7}')

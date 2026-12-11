@@ -394,7 +394,7 @@ contains
         if(size(this%Xc,2)==3)planar=all(this%Xc(:,3)==0.0_rk)
     end function
 
-    pure subroutine transform(this, linear, translation, center)
+    pure subroutine transform(this, linear, translation, center, spatial)
         class(nurbs_curve), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)
             !! Square linear map `[ncoord,ncoord]`.
@@ -403,7 +403,10 @@ contains
         real(rk), intent(in), contiguous, optional :: center(:)
             !! Transformation center `[ncoord]`; the origin when absent.
 
-        call transform_geometry(this%Xc,this%Xg,linear,translation,center,this%err,"forcad_nurbs_curve")
+        logical, intent(in), optional :: spatial
+            !! Accept a 3D map on embedded points and add missing physical coordinates when needed.
+
+        call transform_geometry(this%Xc,this%Xg,linear,translation,center,this%err,"forcad_nurbs_curve",spatial)
     end subroutine
     !===============================================================================
 

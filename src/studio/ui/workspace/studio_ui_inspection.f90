@@ -338,7 +338,7 @@ contains
     module procedure refresh_edit_actions
         type(selection_target_t) :: target
         integer::i,kind,variant,rgb(3),opacity
-        logical::can_undo,can_redo,can_remove,can_edit,has_group,has_shape,one_selected,can_measure,has_guides,can_edit_group
+        logical::can_undo,can_redo,can_remove,can_edit,has_group,has_shape,one_selected,can_measure,has_guides,can_edit_group,can_pattern
         type(assistant_action_context) :: context
 
         has_group=s%selected_multipatch>0
@@ -411,9 +411,10 @@ contains
             call s%widgets%ribbon%transform_tools(i)%setEnabled(has_shape)
         end do
         target=primary_workspace_target(s)
+        can_pattern=has_shape.and.(target%category==selection_patch.or.target%category==selection_assembly)
+        if(s%selection%count()>0)can_pattern=all(s%selection%items%category==selection_patch.or.s%selection%items%category==selection_assembly)
         do i=1,size(s%widgets%ribbon%pattern_tools)
-            call s%widgets%ribbon%pattern_tools(i)%setEnabled(has_shape.and. &
-                (target%category==selection_patch.or.target%category==selection_assembly))
+            call s%widgets%ribbon%pattern_tools(i)%setEnabled(can_pattern)
         end do
         call s%widgets%export_iges_action%setEnabled(can_edit.and.kind<3)
         call s%widgets%export_vtk_action%setEnabled(has_shape)

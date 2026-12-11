@@ -500,19 +500,34 @@ module studio_mcp_schema
         '"allOf":[{"if":{"required":["mode"],"properties":{"mode":{"enum":["cancel"]}}},"then":{"not":{"required":["edits"]}}}],'// &
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
+    character(*), parameter :: pattern_common = '"op","targets","references","direction","frame","working_frame","unit","preview"'
+    character(*), parameter :: pattern_sources = '{"type":"array","minItems":1,"items":{"type":"object","properties":{'// &
+        '"kind":{"enum":["curve","surface","volume","assembly"],"type":"string"},"id":{"type":"integer","minimum":1}},'// &
+        '"required":["kind","id"],"additionalProperties":false}}'
     character(*), parameter :: pattern_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["mirror"]}}},"then":{"required":[],"propertyNames":{"enum":["op","direction","origin","frame"]},'// &
-        '"description":"Direction is the mirror plane normal. Origin is an optional point on the plane."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["linear"]}}},"then":{"required":["copies"],"propertyNames":{"enum":["op","direction","copies","frame"]},'// &
-        '"description":"Direction is the displacement per additional copy."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["circular"]}}},"then":{"required":["copies","angle"],"propertyNames":{"enum":["op","direction","copies","origin","angle","frame"]},'// &
-        '"description":"Supply the number of additional copies and the step angle in degrees about direction."}}]'
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["mirror"]}}},"then":{"propertyNames":{"enum":['//pattern_common//',"plane","origin"]},'// &
+        '"description":"Use a plane, normal, planar face, or three points."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["linear"]}}},"then":{"required":["copies"],'// &
+        '"propertyNames":{"enum":['//pattern_common//',"axis","distance","copies","spacing"]},"properties":{"spacing":{"enum":["step","extent"]}},'// &
+        '"dependentRequired":{"axis":["distance"],"references":["distance"]},"description":"Use a displacement or a direction with a signed distance."}},'// &
+        '{"if":{"required":["op","spacing"],"properties":{"op":{"enum":["circular"]},"spacing":{"enum":["full"]}}},"then":{"required":["copies"],'// &
+        '"propertyNames":{"enum":['//pattern_common//',"axis","origin","copies","spacing","reverse"]},"description":"The original occupies the first position on the ring."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["circular"]},"spacing":{"enum":["step","extent"]}}},"then":{"required":["copies","angle"],'// &
+        '"propertyNames":{"enum":['//pattern_common//',"axis","origin","copies","spacing","angle"]},"description":"Use a signed angle in degrees."}}]'
     character(*), parameter :: tool_pattern_selection = &
-        '{"name":"pattern_selection","description":"Copy the selected patch or whole assembly, preserving joins. Mirror uses a plane normal; '// &
-        'linear uses an XYZ displacement per copy in model units; circular uses an axis and step angle in degrees. Origin defaults to zero. '// &
-        'Copies is the number of additional instances. One Undo removes the copies.","inputSchema":{"type":"object","properties":{'// &
-        '"op":{"type":"string","enum":["mirror","linear","circular"]},"frame":'//frame_schema//',"direction":'//lattice_xyz//',"origin":'//lattice_xyz//','// &
-        '"copies":{"type":"integer","minimum":1},"angle":{"type":"number"}},"required":["op","direction"],"allOf":'//pattern_rules//',"additionalProperties":false}}'
+        '{"name":"pattern_selection","description":"Mirror or pattern whole patches and assemblies, preserving joins. Omit targets for the current selection. '// &
+        'Set preview:true to review placements and apply with build_model(preview_revision). One Apply creates all copies in one Undo.",'// &
+        '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["mirror","linear","circular"]},'// &
+        '"targets":'//pattern_sources//',"references":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":3,'// &
+        '"description":"World-space plane from a planar surface or face or three points, or axis from a straight curve or edge or two points, in order."},'// &
+        '"direction":'//lattice_xyz//',"origin":'//lattice_xyz//',"plane":{"type":"string","enum":["XY","YZ","ZX"]},"axis":{"type":"string","enum":["X","Y","Z"]},'// &
+        '"frame":'//frame_schema//',"working_frame":{"type":"boolean","description":"Use the active frame. Omitting both frame fields uses World."},'// &
+        '"distance":{"type":"number"},"unit":{"type":"string","enum":["mm","cm","m","in","ft"]},'// &
+        '"copies":{"type":"integer","minimum":1,"description":"Additional copies per source, excluding the original."},'// &
+        '"spacing":{"type":"string","enum":["step","extent","full"],"default":"step","description":"Spacing per copy, total span to last copy, or a full ring."},'// &
+        '"angle":{"type":"number"},"reverse":{"type":"boolean","description":"Reverse full-circle winding."},"preview":{"type":"boolean"}},'// &
+        '"required":["op"],"oneOf":[{"required":["direction"]},{"required":["references"]},{"required":["plane"]},{"required":["axis"]}],'// &
+        '"not":{"required":["frame","working_frame"]},"allOf":'//pattern_rules//',"additionalProperties":false}}'
 
     character(*), parameter :: selection_transform_rules = &
         '[{"if":{"properties":{"op":{"enum":["align"]}}},"then":{"required":["source","destination"],"propertyNames":{"enum":["op","source","destination"]}}},'// &
@@ -1033,6 +1048,7 @@ contains
                 matches=has_required_keys(object,condition)
                 do j=1,size(keys)
                     if(.not.matches)exit
+                    if(.not.object%contains(keys(j)%s))cycle
                     selector=properties%objectValue(keys(j)%s)
                     matches=valid_string(object%stringValue(keys(j)%s),selector)
                     call selector%delete()

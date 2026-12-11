@@ -1,7 +1,9 @@
 module studio_construction_draft
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad, only: nurbs_curve,nurbs_surface,nurbs_volume
+    use forcad, only: nurbs_curve,nurbs_surface,nurbs_volume,geometry_pattern
+    use studio_multipatch_collection, only: multipatch_collection
+    use studio_selection, only: selection_target_t
     use forcad_utils, only: disjoint_set_union,disjoint_set_map
     use studio_forcad, only: rk,studio_native_patch,native_patch_kind,sample_patch_geometry,multipatch_join
     use studio_interface_preview, only: interface_report,preview_patch_interfaces,plan_interface_joins, &
@@ -26,7 +28,18 @@ module studio_construction_draft
         real(rk),allocatable :: trim_points(:,:,:)
     end type
 
+    type :: pattern_publication
+        type(geometry_pattern) :: request
+        type(multipatch_collection) :: groups
+        type(selection_target_t),allocatable :: added(:)
+        integer,allocatable :: patch_ids(:,:),resolutions(:,:)
+        character(:),allocatable :: names(:)
+        integer :: source_count=0
+        real(rk) :: step(3)=0,step_angle=0
+    end type
+
     type :: construction_draft
+        type(pattern_publication),allocatable :: pattern
         type(studio_native_patch),allocatable :: patches(:)
         type(draft_outline),allocatable :: outlines(:)
         character(96),allocatable :: names(:)

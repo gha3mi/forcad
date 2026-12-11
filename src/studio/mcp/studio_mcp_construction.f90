@@ -22,14 +22,16 @@ module studio_mcp_construction
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: publish_constructed_assembly,extend_assembly_face,publish_assembly_extension
     use studio_mesh, only: studio_mesh_t
-    use studio_ui, only: on_assistant_model_created
+    use studio_ui, only: on_assistant_model_created,show_workspace_copies
+    use studio_patterns, only: publish_pattern_draft,linear_pattern,circular_pattern,pattern_extent,pattern_full
     use studio_mcp_arguments, only: frame_argument,only_fields, bounded_integer, number_arg, vector_arg, integer_array_arg,real_array_arg,optional_boolean
-    use studio_mcp_inspection, only: describe_selection, patch_identity, assembly_identity, mesh_identity, patch_kind
+    use studio_mcp_inspection, only: describe_selection, append_selection_target, patch_identity, assembly_identity, mesh_identity, patch_kind
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
     private
 
     public :: apply_preview_click,discard_preview_click,display_construction_draft
+    public :: describe_draft,construction_targets
     public :: preview_model,build_model, construct_existing, build_curved_volume
 
 contains
@@ -286,6 +288,7 @@ contains
         call result%insert('can_apply',draft%ready)
         call result%insert('summary',draft%summary)
         call result%insert('output_count',size(draft%patches))
+        if(allocated(draft%pattern))call describe_pattern(draft,result)
         call describe_boundary_outputs(draft,result)
         items=QJsonArray()
         members=[(i,i=1,size(draft%patches))]
@@ -304,6 +307,41 @@ contains
         call result%insert('next_offset',last)
         call result%insert('interfaces',items)
         call items%delete()
+    end subroutine
+
+    subroutine describe_pattern(draft,result)
+        type(construction_draft),intent(in) :: draft
+        type(QJsonObject),intent(inout) :: result
+        type(QJsonArray) :: values
+        associate(batch=>draft%pattern)
+            call result%insert('copies',batch%request%copies)
+            call result%insert('instance_count',batch%request%copies+1)
+            call result%insert('source_count',batch%source_count)
+            call result%insert('created_object_count',size(batch%added))
+            select case(batch%request%spacing)
+            case default
+                call result%insert('spacing','step')
+            case(pattern_extent)
+                call result%insert('spacing','extent')
+            case(pattern_full)
+                call result%insert('spacing','full')
+            end select
+            call result%insert('resolved_frame','world')
+            values=QJsonArray()
+            call values%appendDoubles(real(batch%request%direction,dp))
+            call result%insert('direction',values)
+            call values%delete()
+            values=QJsonArray()
+            if(batch%request%mode==linear_pattern)then
+                call values%appendDoubles(real(batch%step,dp))
+                call result%insert('step',values)
+            else
+                call values%appendDoubles(real(batch%request%origin,dp))
+                call result%insert('origin',values)
+            end if
+            call values%delete()
+            if(batch%request%mode==circular_pattern)call result%insert('angle',real(batch%step_angle,dp))
+        end associate
     end subroutine
 
     subroutine describe_boundary_outputs(draft,result)
@@ -360,6 +398,7 @@ contains
         character(:),allocatable,intent(out) :: error
         type(QJsonArray) :: list
         type(QJsonObject) :: item
+        type(selection_target_t),allocatable :: added(:)
         integer :: group,kind,id,i,before(3)
         error='The construction preview changed. Preview the intended design again before Apply.'
         if(.not.only_fields(args,'|preview_revision|').or..not.allocated(s%construction))return
@@ -369,7 +408,10 @@ contains
             if(.not.d%ready)return
             group=0
             before=[(single_patch_count(i,catalog=s%document%patches),i=1,3)]
-            if(d%extension_group>0)then
+            if(allocated(d%pattern))then
+                call publish_pattern_draft(s%document,d,added,error)
+                if(len(error)>0)return
+            else if(d%extension_group>0)then
                 group=d%extension_group
                 call publish_assembly_extension(s%document%multipatches,group,d%patches,d%names,d%extension_join,id,error, &
                     s%document%patches,s%document%meshes)
@@ -392,7 +434,17 @@ contains
             end if
         end associate
         call discard_draft(s)
-        call on_assistant_model_created(s,group,kind,id,0)
+        if(allocated(added))then
+            call show_workspace_copies(s,added)
+            list=QJsonArray()
+            do i=1,size(added)
+                call append_selection_target(list,added(i))
+            end do
+            call result%insert('created_objects',list)
+            call list%delete()
+        else
+            call on_assistant_model_created(s,group,kind,id,0)
+        end if
         list=QJsonArray()
         do kind=1,3
             do i=before(kind)+1,single_patch_count(kind,catalog=s%document%patches)

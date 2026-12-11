@@ -4380,6 +4380,123 @@ contains
     end subroutine
 
 
+    subroutine check_spatial_patterns(ut,ti)
+        use forcad_nurbs_construction, only: geometry_pattern,pattern_placement,apply_pattern_placement,pattern_join, &
+            mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(geometry_pattern) :: p
+        type(nurbs_curve) :: seed,copy
+        type(nurbs_volume) :: solid,reflected
+        real(rk),parameter :: tol=100*epsilon(1.0_rk),pi=acos(-1.0_rk),unit2(2,2)=reshape([1,0,0,1],[2,2])
+        real(rk) :: a(3,3),t(3),c(3),step,theta,angle,v(3),want(3),size_measure
+        real(rk) :: derivatives(4),jet(2,3,3,2),projective(2,3,3),before(2,3),values(3,7)
+        integer :: i,j,sa,sb,signum
+        character(:),allocatable :: detail
+        logical :: ok
+
+        call seed%set(Xc=reshape([0.0_rk,2.0_rk,0.0_rk,1.0_rk],[2,2]),Wc=[1.0_rk,2.0_rk])
+        call seed%create(5)
+        p=geometry_pattern(mode=linear_pattern,copies=4,direction=[4.0_rk,8.0_rk,0.0_rk],spacing=pattern_extent)
+        p%origin=scale(1.0_rk,digits(1.0_rk)+1)
+        call pattern_placement(p,1,a,t,c,detail,step)
+        ok=len(detail)==0.and.all(t==[1,2,0]).and.step==0
+        copy=seed
+        call apply_pattern_placement(copy,p,4,detail)
+        ok=ok.and.len(detail)==0.and.size(copy%get_Xc(1))==2
+        if(ok)ok=all(copy%get_Xc(2)==[6,9]).and.all(copy%get_Xg(1)==[4,8]).and.all(copy%get_Wc()==seed%get_Wc())
+        copy=seed
+        call copy%transform(unit2,t(:2),p%origin(:2))
+        if(ok)ok=all(copy%get_Xc(1)==[1,2])
+        call ut%test(ti)%check(name='linear extent and distant frame origin',res=ok,expected=.true., &
+            msg='A linear copy lost its translation, weights or planar samples.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p=geometry_pattern(mode=mirror_copy,direction=[1.0_rk,0.0_rk,1.0_rk],origin=[2.0_rk,0.0_rk,1.0_rk])
+        copy=seed
+        call apply_pattern_placement(copy,p,1,detail)
+        ok=len(detail)==0.and.size(copy%get_Xc(1))==3.and.size(copy%get_Xg(1))==3
+        if(ok)ok=norm2(copy%get_Xc(2)-[3,1,1])<tol.and.norm2(copy%get_Xg(1)-[3,0,3])<tol
+        call ut%test(ti)%check(name='tilted plane reflects and embeds planar curves',res=ok,expected=.true., &
+            msg='The reflected control net or cached samples missed the mirror plane.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call solid%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[2,2,2])
+        reflected=solid
+        call apply_pattern_placement(reflected,p,1,detail)
+        ok=len(detail)==0
+        if(ok)then
+            v=solid%cmp_Xg([0.7_rk,0.4_rk,0.8_rk])
+            want=[3-v(3),v(2),3-v(1)]
+            ok=norm2(reflected%cmp_Xg([0.3_rk,0.6_rk,0.2_rk])-want)<tol
+            call reflected%cmp_volume(size_measure,strict=.true.)
+            ok=ok.and.abs(size_measure-24)<100*tol
+        end if
+        call ut%test(ti)%check(name='tilted volume mirror preserves volume orientation',res=ok,expected=.true., &
+            msg='The reflected volume has changed shape or inverted orientation.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        sa=1
+        sb=6
+        derivatives=[1,2,3,4]
+        before=reshape([1,2,3,4,5,6],[2,3])
+        jet=0
+        jet(:,:,2,2)=before
+        projective(:,:,1)=before
+        projective(:,:,2)=2*before
+        projective(:,:,3)=3*before
+        call pattern_join(mirror_copy,3,sa,sb,derivatives,jet,projective)
+        ok=sa==2.and.sb==5.and.all(derivatives==[1,-2,3,-4]).and.all(jet(:,:,2,2)==-before(2:1:-1,3:1:-1))
+        ok=ok.and.all(projective(:,:,1)==before(2:1:-1,3:1:-1)).and.all(projective(:,:,2)==-2*before(2:1:-1,3:1:-1))
+        ok=ok.and.all(projective(:,:,3)==3*before(2:1:-1,3:1:-1))
+        call ut%test(ti)%check(name='reflected volume interface derivatives',res=ok,expected=.true., &
+            msg='Reflected boundary sides or interface derivative coefficients are inconsistent.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p=geometry_pattern(mode=circular_pattern,copies=7,direction=[1.0_rk,1.0_rk,0.0_rk], &
+            origin=[2.0_rk,3.0_rk,5.0_rk],spacing=pattern_full)
+        ok=.true.
+        do signum=-1,1,2
+            p%angle=real(signum,rk)
+            do i=1,p%copies
+                call pattern_placement(p,i,a,t,c,detail,step)
+                theta=signum*i*pi/4
+                v=c+a(:,3)+t
+                want=p%origin+[sin(theta)/sqrt(2.0_rk),-sin(theta)/sqrt(2.0_rk),cos(theta)]
+                ok=ok.and.len(detail)==0.and.abs(step-signum*45)<tol.and.norm2(v-want)<tol
+                ok=ok.and.norm2(v-(p%origin+[0,0,1]))>0.5_rk
+                do j=1,i-1
+                    ok=ok.and.norm2(v-values(:,j))>0.5_rk
+                end do
+                values(:,i)=v
+            end do
+        end do
+        call ut%test(ti)%check(name='signed full circles on an inclined axis',res=ok,expected=.true., &
+            msg='Full-circle spacing changed orientation or repeated a position.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p%copies=3
+        p%spacing=pattern_extent
+        p%angle=-90
+        call pattern_placement(p,3,a,t,c,detail,step)
+        ok=len(detail)==0.and.step==-30.and.abs(a(1,3)+1/sqrt(2.0_rk))<tol
+        p%spacing=pattern_step
+        p%direction=[0,0,1]
+        p%angle=-epsilon(1.0_rk)
+        call pattern_placement(p,1,a,t,c,detail)
+        angle=p%angle*pi/180
+        ok=ok.and.len(detail)==0.and.abs(a(2,1)/angle-1)<tol
+        p%direction=[1,1,0]
+        call pattern_placement(p,1,a,t,c,detail)
+        ok=ok.and.len(detail)==0.and.abs(4*(a(1,2)/angle)/angle-1)<tol
+        p%angle=120
+        call pattern_placement(p,3,a,t,c,detail)
+        ok=ok.and.len(detail)>0
+        call ut%test(ti)%check(name='angle precision, extent and coincident copies',res=ok,expected=.true., &
+            msg='The requested angle lost precision or a coincident endpoint was accepted.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
     subroutine run_nurbs_construction_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -4451,6 +4568,7 @@ contains
         call forcad_nurbs_construction_0064(ut, ti)
         call check_general_construction(ut,ti)
         call check_spatial_corners(ut,ti)
+        call check_spatial_patterns(ut,ti)
         call check_profile_frames(ut,ti)
 
     end subroutine run_nurbs_construction_tests

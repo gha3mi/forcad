@@ -485,7 +485,7 @@ contains
              'list_commands','list_project_tabs','studio_skill','inspect_lattice', &
              'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
             required=.false.
-        case('construct')
+        case('construct','pattern_selection')
             required=.not.args%boolValue('preview',.false.)
         case('execute')
             select case(args%stringValue('command'))
@@ -521,7 +521,9 @@ contains
 
         dependent=.false.
         select case(name)
-        case('pattern_selection','transform_selection','set_material','deform_selection','inspect_lattice')
+        case('pattern_selection')
+            dependent=.not.args%contains('targets')
+        case('transform_selection','set_material','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
             dependent=args%boolValue('selection')

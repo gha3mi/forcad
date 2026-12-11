@@ -3,7 +3,7 @@ module studio_mcp_transforms
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Double, QJsonValue_Object
     use studio_deformation_edit, only: deformation_edit,edit_lattice_structure,apply_deformation_edit,preview_deformation_edit,change_lattice_handles,pin_geometry_control
-    use forcad, only: coordinate_frame,align_frames
+    use forcad, only: coordinate_frame,align_frames,geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
     use studio_forcad, only: affine_transform_t, rotation_matrix
     use studio_state, only: studio_t, dp
     use studio_scene, only: project_geometry_targets
@@ -25,61 +25,202 @@ module studio_mcp_transforms
 contains
 
     subroutine pattern_selected(s,args,result,error)
-        use studio_patterns, only: geometry_pattern,pattern_geometry,mirror_copy,linear_pattern,circular_pattern
-        use studio_selection, only: selection_target_t,selection_assembly
+        use studio_patterns, only: pattern_geometry,prepare_pattern_draft
+        use studio_selection, only: selection_target_t,selection_set_t,selection_assembly,selection_patch
+        use studio_construction, only: selected_pattern_sources
         use studio_workspace_selection, only: primary_workspace_target
         use studio_ui, only: show_workspace_copies
+        use studio_construction_draft, only: construction_draft
+        use studio_mcp_construction, only: construction_targets,display_construction_draft,describe_draft
+        use studio_mcp_inspection, only: append_selection_target
+        use studio_mcp_arguments, only: optional_boolean
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(geometry_pattern) :: pattern
-        type(coordinate_frame) :: frame
-        type(selection_target_t) :: target
-        type(selection_target_t),allocatable :: added(:)
-        type(QJsonArray) :: ids
+        type(selection_target_t),allocatable :: targets(:),added(:),refs(:)
+        type(selection_set_t) :: sources
+        type(construction_draft),allocatable :: draft
+        type(QJsonArray) :: ids,objects
         integer :: i
-        error='Choose mirror, linear or circular, and supply the direction in the specified frame.'
-        select case(args%stringValue('op'))
-        case('mirror')
-            pattern%mode=mirror_copy
-            if(.not.only_fields(args,'|op|direction|origin|frame|'))return
-        case('linear')
-            pattern%mode=linear_pattern
-            if(.not.only_fields(args,'|op|direction|copies|frame|'))return
-        case('circular')
-            pattern%mode=circular_pattern
-            if(.not.only_fields(args,'|op|direction|origin|frame|copies|angle|'))return
-            if(.not.number_arg(args,'angle',pattern%angle))return
-        case default
+
+        error='arguments.preview: supply true or false.'
+        if(.not.optional_boolean(args,'preview'))return
+        if(allocated(s%construction).and..not.args%boolValue('preview',.false.))then
+            error='An on-screen preview is pending. Apply its preview_revision, revise the preview, or discard it before creating copies.'
             return
-        end select
-        if(.not.vector_arg(args,'direction',pattern%direction))return
-        if(args%contains('origin'))then
-            if(.not.vector_arg(args,'origin',pattern%origin))return
         end if
-        if(args%contains('frame'))then
-            error='Choose a named frame or a valid temporary frame definition.'
-            if(.not.frame_argument(args,'frame',s%document%frames,frame))return
-            pattern%direction=frame%vector_to_world(pattern%direction)
-            pattern%origin=frame%point_to_world(pattern%origin)
+        call read_pattern_placement(s,args,pattern,refs,error)
+        if(len(error)>0)return
+        if(args%contains('targets'))then
+            if(.not.construction_targets(s,args,'targets',targets,error))return
+        else
+            error='Select the patches or assemblies to copy, or supply targets separately from the references.'
+            if(allocated(s%selection%items))then
+                if(any(s%selection%items%category/=selection_patch.and.s%selection%items%category/=selection_assembly))return
+                call selected_pattern_sources(s%selection%items,refs,sources)
+            else
+                if(size(refs)>0)return
+                call selected_pattern_sources([primary_workspace_target(s)],refs,sources)
+            end if
+            if(sources%count()==0)return
+            call move_alloc(sources%items,targets)
         end if
-        if(pattern%mode/=mirror_copy)pattern%copies=bounded_integer(args,'copies',1,huge(1)-1)
-        error='Select one patch or assembly before creating copies.'
-        if(s%selection%count()>1)return
-        target=primary_workspace_target(s)
-        call pattern_geometry(s%document,target,pattern,added,error)
+        if(args%boolValue('preview',.false.))then
+            call prepare_pattern_draft(s%document,targets,pattern,draft,error)
+            if(len(error)>0)return
+            call display_construction_draft(s,draft)
+            call describe_draft(s%construction,0,default_scene_page,result)
+            return
+        end if
+        call pattern_geometry(s%document,targets,pattern,added,error)
         if(len(error)>0)return
         call show_workspace_copies(s,added)
         ids=QJsonArray()
+        objects=QJsonArray()
         do i=1,size(added)
             call ids%append(added(i)%id)
+            call append_selection_target(objects,added(i))
         end do
         call result%insert('created_ids',ids)
+        call result%insert('created_objects',objects)
+        call result%insert('assemblies',all(added%category==selection_assembly))
+        call result%insert('copies',pattern%copies)
+        call result%insert('created_object_count',size(added))
         call ids%delete()
-        call result%insert('assemblies',target%category==selection_assembly)
-        call result%insert('copies',size(added))
-    end subroutine
+        call objects%delete()
+    end subroutine pattern_selected
+
+    subroutine read_pattern_placement(s,args,pattern,refs,error)
+        use studio_selection, only: selection_target_t
+        use studio_construction, only: resolve_pattern_reference
+        use studio_mcp_construction, only: construction_targets
+        use studio_mcp_arguments, only: optional_boolean
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(in) :: args
+        type(geometry_pattern),intent(out) :: pattern
+        character(:),allocatable,intent(out) :: error
+        character(*),parameter :: common='|op|targets|references|direction|frame|working_frame|unit|preview|'
+        type(coordinate_frame) :: frame
+        type(selection_target_t),allocatable,intent(out) :: refs(:)
+        character(:),allocatable :: units
+        real(dp) :: distance,scale
+        integer :: axis,unit
+        logical :: referenced
+
+        select case(args%stringValue('op'))
+        case('mirror')
+            pattern%mode=mirror_copy
+            error='For mirror supply a plane, normal direction or planar references, and optionally a plane origin.'
+            if(.not.only_fields(args,common//'plane|origin|'))return
+        case('linear')
+            pattern%mode=linear_pattern
+            error='For linear supply copies and a displacement, or an axis or references with a signed distance.'
+            if(.not.only_fields(args,common//'axis|distance|copies|spacing|'))return
+        case('circular')
+            pattern%mode=circular_pattern
+            error='For circular supply copies and an axis. Use signed angle for step or extent, or full spacing with optional reverse.'
+            if(.not.only_fields(args,common//'axis|origin|copies|spacing|angle|reverse|'))return
+        case default
+            error='arguments.op: choose mirror, linear or circular.'
+            return
+        end select
+        if(pattern%mode/=mirror_copy)then
+            error='arguments.copies: supply a positive integer counting additional copies.'
+            pattern%copies=bounded_integer(args,'copies',1,huge(1)-1)
+            if(pattern%copies<1)return
+            error='arguments.spacing: choose step, extent, or full for a circular pattern.'
+            select case(args%stringValue('spacing','step'))
+            case('step'); pattern%spacing=pattern_step
+            case('extent'); pattern%spacing=pattern_extent
+            case('full')
+                if(pattern%mode/=circular_pattern)return
+                pattern%spacing=pattern_full
+            case default; return
+            end select
+        end if
+        if(pattern%mode==circular_pattern)then
+            if(pattern%spacing==pattern_full)then
+                error='Full-circle spacing sets the angle. Omit angle and use reverse:true to change winding.'
+                if(args%contains('angle').or..not.optional_boolean(args,'reverse'))return
+                pattern%angle=merge(-360.0_dp,360.0_dp,args%boolValue('reverse',.false.))
+            else
+                error='arguments.angle: supply a signed angle in degrees for step or extent, and omit reverse.'
+                if(args%contains('reverse').or..not.number_arg(args,'angle',pattern%angle))return
+            end if
+        end if
+        error='Choose exactly one placement input: direction, plane, axis or references.'
+        if(count([args%contains('direction'),args%contains('plane'),args%contains('axis'),args%contains('references')])/=1)return
+        unit=s%document%model_unit
+        if(args%contains('unit'))then
+            units=args%stringValue('unit')
+            do unit=unitless+1,unit_ft
+                if(units==unit_symbol(unit))exit
+            end do
+            error='arguments.unit: use mm, cm, m, in or ft for distances and origin coordinates.'
+            if(unit>unit_ft)return
+        end if
+        referenced=args%contains('references')
+        if(referenced)then
+            error='Picked references determine the placement in World. Omit origin, frame and working_frame.'
+            if(args%contains('origin').or.args%contains('frame').or.args%contains('working_frame'))return
+            if(.not.construction_targets(s,args,'references',refs,error))return
+            call resolve_pattern_reference(s%document%patches,pattern%mode==mirror_copy,refs,pattern%origin,pattern%direction,error)
+            if(len(error)>0)return
+        else
+            allocate(refs(0))
+            if(args%contains('direction'))then
+                error='arguments.direction: supply three finite vector components.'
+                if(.not.vector_arg(args,'direction',pattern%direction))return
+            else
+                error='Choose axis X, Y or Z, or mirror plane XY, YZ or ZX.'
+                if(args%contains('axis'))then
+                    axis=axis_number(args%stringValue('axis'),'XYZ')
+                    if(axis==0)return
+                else
+                    select case(args%stringValue('plane'))
+                    case('XY'); axis=3
+                    case('YZ'); axis=1
+                    case('ZX'); axis=2
+                    case default; return
+                    end select
+                end if
+                pattern%direction=0
+                pattern%direction(axis)=1
+            end if
+            if(args%contains('origin'))then
+                error='arguments.origin: supply three finite coordinates.'
+                if(.not.vector_arg(args,'origin',pattern%origin))return
+                pattern%origin=model_length(pattern%origin,s%document%model_unit,unit)
+            end if
+            error='Use a named or temporary frame, or working_frame:true for the active frame.'
+            if(.not.optional_boolean(args,'working_frame'))return
+            if(args%contains('frame'))then
+                if(args%contains('working_frame'))return
+                if(.not.frame_argument(args,'frame',s%document%frames,frame))return
+            else if(args%boolValue('working_frame',.false.))then
+                frame=s%document%frames%current()
+            end if
+        end if
+        if(pattern%mode==linear_pattern)then
+            if(args%contains('distance').or.referenced.or.args%contains('axis'))then
+                error='arguments.distance: supply a signed distance along the nonzero direction in project or specified units.'
+                if(.not.number_arg(args,'distance',distance))return
+                scale=maxval(abs(pattern%direction))
+                if(scale==0.0_dp)return
+                pattern%direction=pattern%direction/scale
+                pattern%direction=(pattern%direction/norm2(pattern%direction))*model_length(distance,s%document%model_unit,unit)
+            else
+                pattern%direction=model_length(pattern%direction,s%document%model_unit,unit)
+            end if
+        end if
+        if(.not.referenced)then
+            pattern%direction=frame%vector_to_world(pattern%direction)
+            pattern%origin=frame%point_to_world(pattern%origin)
+        end if
+        error=''
+    end subroutine read_pattern_placement
 
     subroutine handle_deformation_request(s,args,result,error,inspect)
         use studio_ui, only: prepare_workspace_deformation,active_length_unit

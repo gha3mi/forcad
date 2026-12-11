@@ -17,7 +17,15 @@ Use `construct` with picked boundaries to extrude, revolve around an edge, or lo
 
 For a four-sided surface or six-sided volume, pass four curves/edges to `fill_surface` or six surfaces/faces to `fill_volume`. ForCAD matches their sides and orientations. Set `anchor` to the one-based input position for U min. Review `boundary_sides` for the input and signed axis map of each output side. To keep explicit U min/max, V min/max, W min/max order and orientations, pass `auto_arrange:false`.
 
-For `fillet` or `chamfer`, choose interior control indices at junctions between straight spans. Find eligible indices on a live curve with `inspect_patch` and `detail:"corners"`. Pass `corner` for one index, or `corners` for several. Use `size` for radius or incoming setback. For an unequal chamfer add `second_distance` for the outgoing setback. The preview reports both trim points in world coordinates. Mirror and repeat an existing patch or assembly with `pattern_selection`. The `copies` field counts additional instances.
+For `fillet` or `chamfer`, choose interior control indices at junctions between straight spans. Find eligible indices on a live curve with `inspect_patch` and `detail:"corners"`. Pass `corner` for one index, or `corners` for several. Use `size` for radius or incoming setback. For an unequal chamfer add `second_distance` for the outgoing setback. The preview reports both trim points in world coordinates.
+
+Use `pattern_selection` to copy one or more live patches and assemblies. Supply typed `targets`, or omit them to use the selection. A picked reference is excluded from an implicit selection. To copy an object about its own edge or face, pass the whole object in `targets` and the feature in `references`. Use `preview:true` to review the effective World direction, origin or step, copy count and output count. Apply the returned ticket with `build_model`. A changed project requires a new preview.
+
+- **Mirror** uses a plane (XY, YZ or ZX) and optional origin, an arbitrary normal in `direction`, or `references` identifying a planar face or three ordered points.
+- **Linear** takes a displacement vector, or a named axis or picked direction with signed `distance`. Use `spacing:"extent"` for the total displacement to the last copy.
+- **Circular** takes an axis or direction and optional origin. A picked straight edge or two ordered points supplies both. Use a signed `angle` for step or extent. For an evenly spaced ring use `spacing:"full"` with optional `reverse:true`. A six-position ring needs five additional copies.
+
+Numeric placement defaults to World. Supply a named or inline `frame`, or `working_frame:true` for the active frame. Picked references are already in World. Distances and origin coordinates use project units unless a `unit` is supplied.
 
 For an extrusion from an existing surface, use `construct` with `kind: "surface"`, `profiles` containing the live surface ID, `name`, and an XYZ `vector`. Set `preview: true` to stage it. A signed `distance` can replace the vector for a normal extrusion.
 

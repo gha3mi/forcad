@@ -11,7 +11,7 @@ module studio_construction
     private
     public :: construction_names, publish_construction, stage_studio_construction, construction_actions
     public :: publish_selected_construction,resolve_construction_profile,profile_dimension,construction_axis,construction_normal
-    public :: selected_coordinate_frame,selected_placement, construct_studio_primitive
+    public :: selected_coordinate_frame,selected_placement,resolve_pattern_reference,selected_pattern_sources,construct_studio_primitive
 
 contains
     subroutine publish_construction(operation,kind,sections,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog)
@@ -146,6 +146,71 @@ contains
         direction=direction/length
         error=''
     end subroutine construction_axis
+
+    subroutine selected_pattern_sources(picks,refs,sources,use_reference_parent)
+        use studio_selection,only: selection_set_t,change_selection_batch,selection_replace
+        type(selection_target_t),intent(in) :: picks(:),refs(:)
+        type(selection_set_t),intent(out) :: sources
+        logical,optional,intent(in) :: use_reference_parent
+        type(selection_set_t) :: excluded
+        type(selection_target_t),allocatable :: targets(:)
+        type(selection_target_t) :: pick
+        integer :: i,n
+        logical :: whole_objects
+
+        excluded%items=refs
+        whole_objects=.false.
+        do i=1,size(picks)
+            if(picks(i)%feature/=0.or.excluded%contains(picks(i)))cycle
+            whole_objects=.true.
+            exit
+        end do
+        allocate(targets(size(picks)))
+        n=0
+        do i=1,size(picks)
+            pick=picks(i)
+            if(excluded%contains(pick))cycle
+            if(whole_objects.and.pick%feature/=0)cycle
+            n=n+1
+            targets(n)=selection_target_t(pick%category,pick%id,pick%rank)
+        end do
+        if(n==0.and.size(picks)==1.and.present(use_reference_parent))then
+            if(use_reference_parent.and.picks(1)%feature/=0)then
+                n=1
+                targets(n)=selection_target_t(picks(1)%category,picks(1)%id,picks(1)%rank)
+            end if
+        end if
+        call change_selection_batch(sources,targets(:n),selection_replace)
+    end subroutine selected_pattern_sources
+
+    subroutine resolve_pattern_reference(catalog,mirror,refs,origin,direction,error)
+        type(studio_patch_catalog),intent(in) :: catalog
+        logical,intent(in) :: mirror
+        type(selection_target_t),intent(in) :: refs(:)
+        real(rk),intent(out) :: origin(3),direction(3)
+        character(:),allocatable,intent(out) :: error
+        type(coordinate_frame) :: frame
+        logical :: ok
+
+        if(.not.mirror)then
+            call construction_axis(refs,origin,direction,error,catalog)
+            return
+        end if
+        error='Choose a planar face or three distinct, noncollinear points for the mirror plane.'
+        select case(size(refs))
+        case(1)
+            if(profile_dimension(refs(1))/=2)return
+            call selected_placement(refs,origin,direction,error,catalog)
+        case(3)
+            call selected_coordinate_frame(refs,frame,ok,catalog)
+            if(.not.ok)return
+            origin=frame%origin
+            direction=frame%axes(:,3)
+            error=''
+        case default
+            return
+        end select
+    end subroutine resolve_pattern_reference
 
     subroutine publish_selected_construction(operation,targets,name,created_kind,error,vector,axis_point,angle_degrees,spine,degree,catalog, &
         attachment,follow_tolerance,match_sections,reference,orientations,candidate,parameters,profile_frame)

@@ -1,168 +1,237 @@
 module studio_patterns
     use, intrinsic :: iso_fortran_env, only: int64
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad, only: rk,nurbs_volume,axis_rotation,plane_reflection,opposite_side
+    use, intrinsic :: iso_c_binding, only: c_double
+    use forcad, only: rk,geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full, &
+        pattern_placement,apply_pattern_placement,pattern_join
     use studio_document, only: studio_document_t,record_document_merge,document_mesh_count
-    use studio_geometry_operations, only: read_geometry_target
-    use studio_forcad_transforms, only: affine_transform_t,transform_patch,studio_native_patch
+    use studio_edit_history, only: document_undo_stamp
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly
+    use studio_project_merge, only: merge_targets,collect_merge_targets,unique_assembly_name
+    use studio_construction_draft, only: construction_draft,prepare_draft
     use studio_single_patch, only: copy_single_patch_geometry,publish_native_patches,single_patch_revision,studio_patch_resolution
-    use studio_multipatch, only: inspect_multipatch
-    use studio_multipatch_collection, only: count_multipatches,multipatch_collection,append_staged_groups
+    use studio_multipatch, only: inspect_multipatch,multipatch_join
+    use studio_multipatch_collection, only: count_multipatches,append_staged_groups
     use studio_scene, only: refresh_studio_scene,get_studio_material,set_studio_material
-    use studio_presentation_text, only: integer_text
+    use studio_presentation_text, only: integer_text,number_text
     implicit none(type,external)
     private
     public :: geometry_pattern,pattern_geometry,mirror_copy,linear_pattern,circular_pattern,pattern_names
-    integer,parameter :: mirror_copy=1,linear_pattern=2,circular_pattern=3
+    public :: pattern_step,pattern_extent,pattern_full,prepare_pattern_draft,publish_pattern_draft
     character(16),parameter :: pattern_names(3)=[character(16)::'Mirror','Linear pattern','Circular pattern']
-    type :: geometry_pattern
-        integer :: mode=0,copies=1
-        real(rk) :: direction(3)=[1.0_rk,0.0_rk,0.0_rk],origin(3)=0,angle=0
-    end type
+    interface pattern_geometry
+        module procedure pattern_one,pattern_selection
+    end interface
 contains
-    subroutine pattern_geometry(document,target,pattern,added,error)
+    subroutine pattern_one(document,target,pattern,added,error)
         type(studio_document_t),intent(inout) :: document
         type(selection_target_t),intent(in) :: target
         type(geometry_pattern),intent(in) :: pattern
         type(selection_target_t),allocatable,intent(out) :: added(:)
         character(:),allocatable,intent(out) :: error
-        type(studio_native_patch),allocatable :: patches(:)
-        type(multipatch_collection) :: staged
-        type(affine_transform_t) :: transform
-        character(:),allocatable :: names(:),label,name,suffix
-        integer,allocatable :: members(:),resolutions(:,:),id_map(:)
-        integer :: n,rank,group,prior,i,j,k,index,base,created,last,serial,stat,opacity,rgb(3)
-        real(rk) :: matrix(3,3)
-        logical :: ok
-        error='Select a patch or a multipatch to copy.'
-        if(target%category/=selection_patch.and.target%category/=selection_assembly)return
-        group=merge(target%id,0,target%category==selection_assembly)
-        if(target%id<1)return
-        call read_geometry_target(document,target%rank,target%id,group,rank,members,name)
-        n=size(members)
-        if(n==0)return
-        error='Choose a pattern with finite coordinates and a nonzero direction.'
-        if(pattern%mode<1.or.pattern%mode>3.or..not.all(ieee_is_finite(pattern%direction)).or. &
-            .not.all(ieee_is_finite(pattern%origin)).or.all(pattern%direction==0))return
-        error='Enter the number of additional copies. Mirror makes one copy.'
-        if(pattern%copies<1.or.(pattern%mode==mirror_copy.and.pattern%copies/=1))return
-        if(pattern%mode==circular_pattern)then
-            error='Enter a finite, nonzero angle between copies.'
-            if(.not.ieee_is_finite(pattern%angle).or.pattern%angle==0)return
-        end if
-        prior=count_multipatches(document%multipatches)
-        base=document%patches%patch_count(rank)
-        error='The requested pattern exceeds the available geometry storage.'
-        if(int(base,int64)+int(n,int64)*pattern%copies>huge(1)-1.or.int(prior,int64)+pattern%copies>huge(1)-1)return
-        allocate(patches(n*pattern%copies),stat=stat)
-        if(stat/=0)return
-        allocate(resolutions(3,n*pattern%copies),stat=stat)
-        if(stat/=0)return
-        allocate(added(pattern%copies),stat=stat)
-        if(stat/=0)return
-        if(group>0)then
-            allocate(id_map(base),source=0)
-            do i=1,n
-                id_map(members(i))=i
-            end do
-            allocate(staged%groups(pattern%copies))
-        end if
-        k=0
-        do i=1,n
-            k=max(k,len(document%patches%patch_name(rank,members(i))))
-        end do
-        allocate(character(k+32)::names(size(patches)))
-        label=trim(pattern_names(pattern%mode))
-        serial=0
-        do i=1,pattern%copies
-            transform%pivot=pattern%origin
-            ok=.true.
-            select case(pattern%mode)
-            case(mirror_copy)
-                call plane_reflection(pattern%direction,matrix,ok)
-                transform%linear=matrix
-            case(linear_pattern)
-                transform%offset=i*pattern%direction
-                ok=all(ieee_is_finite(transform%offset))
-            case(circular_pattern)
-                call axis_rotation(pattern%direction,real(i,rk)*modulo(pattern%angle,360.0_rk),matrix,ok)
-                transform%linear=matrix
-            case default
-                ok=.false.
-            end select
-            error='The pattern transformation is outside the representable range.'
-            if(.not.ok)return
-            serial=serial+1
-            suffix=' · '//label//' '//integer_text(serial)
-            if(group>0)then
-                do while(any([(document%multipatches%groups(j)%definition%name==name//suffix,j=1,prior)]))
-                    serial=serial+1
-                    suffix=' · '//label//' '//integer_text(serial)
-                end do
-            end if
-            do j=1,n
-                index=(i-1)*n+j
-                names(index)=document%patches%patch_name(rank,members(j))//suffix
-                call copy_single_patch_geometry(rank,members(j),patches(index)%geometry,catalog=document%patches)
-                if(.not.allocated(patches(index)%geometry))then
-                    error='The source geometry is unavailable.'
-                    return
-                end if
-                if(.not.transform_patch(patches(index)%geometry,transform))return
-                if(pattern%mode==mirror_copy.and.rank==3)then
-                    select type(volume=>patches(index)%geometry)
-                    type is(nurbs_volume)
-                        volume=volume%reparameterize([-1,-2,-3])
-                        if(.not.volume%err%ok)return
-                    end select
-                end if
-                resolutions(:,index)=studio_patch_resolution(rank,members(j),catalog=document%patches)
-            end do
-            if(group==0)then
-                added(i)=selection_target_t(selection_patch,base+i,rank)
-                cycle
-            end if
-            associate(entry=>staged%groups(i))
-                entry%definition=document%multipatches%groups(group)%definition
-                entry%definition%name=name//suffix
-                entry%definition%members=[(base+(i-1)*n+j,j=1,n)]
-                if(allocated(entry%definition%joins))then
-                    do j=1,size(entry%definition%joins)
-                        associate(join=>entry%definition%joins(j))
-                            join%patch_a=base+(i-1)*n+id_map(join%patch_a)
-                            join%patch_b=base+(i-1)*n+id_map(join%patch_b)
-                            if(pattern%mode==mirror_copy.and.rank==3)then
-                                join%side_a=opposite_side(join%side_a)
-                                join%side_b=opposite_side(join%side_b)
-                            end if
-                        end associate
-                    end do
-                end if
-                call inspect_multipatch(entry%definition,entry%validation,entry%native,patches((i-1)*n+1:i*n), &
-                    patch_ids=entry%definition%members)
-                if(.not.entry%validation%valid)then
-                    error=entry%validation%message
-                    return
-                end if
-            end associate
-            added(i)=selection_target_t(selection_assembly,prior+i)
-        end do
-        call publish_native_patches(patches,names,created,last,error,resolutions=resolutions,operation=label,catalog=document%patches)
+        call pattern_selection(document,[target],pattern,added,error)
+    end subroutine
+
+    subroutine pattern_selection(document,targets,pattern,added,error)
+        type(studio_document_t),intent(inout) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+        type(geometry_pattern),intent(in) :: pattern
+        type(selection_target_t),allocatable,intent(out) :: added(:)
+        character(:),allocatable,intent(out) :: error
+        type(construction_draft) :: draft
+        call stage_pattern(document,targets,pattern,draft,error)
+        if(len(error)==0)call publish_pattern_draft(document,draft,added,error)
+    end subroutine
+
+    subroutine prepare_pattern_draft(document,targets,pattern,draft,error)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+        type(geometry_pattern),intent(in) :: pattern
+        type(construction_draft),allocatable,intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(construction_draft),allocatable :: candidate
+        allocate(candidate)
+        call stage_pattern(document,targets,pattern,candidate,error)
         if(len(error)>0)return
-        if(group>0)then
-            do i=1,pattern%copies
-                staged%groups(i)%revisions=[(single_patch_revision(rank,base+(i-1)*n+j,catalog=document%patches),j=1,n)]
+        candidate%names=candidate%pattern%names
+        candidate%assembly=''
+        call prepare_draft(candidate,[multipatch_join::],[logical::],error)
+        if(len(error)>0)return
+        candidate%summary=trim(pattern_names(pattern%mode))//' · '//integer_text(candidate%pattern%source_count)// &
+            trim(merge(' source ',' sources',candidate%pattern%source_count==1))//', '//integer_text(size(candidate%pattern%added))// &
+            trim(merge(' new object ',' new objects',size(candidate%pattern%added)==1))
+        select case(pattern%mode)
+        case(linear_pattern)
+            candidate%summary=candidate%summary//' · step '//vector_text(candidate%pattern%step)//' (model units)'
+        case(circular_pattern)
+            candidate%summary=candidate%summary//' · '//number_text(real(candidate%pattern%step_angle,c_double))// &
+                '° per copy about '//vector_text(pattern%direction)//' through '//vector_text(pattern%origin)
+        case default
+            candidate%summary=candidate%summary//' · normal '//vector_text(pattern%direction)//' through '//vector_text(pattern%origin)
+        end select
+        call move_alloc(candidate,draft)
+    end subroutine
+
+    function vector_text(value) result(text)
+        real(rk),intent(in) :: value(3)
+        character(:),allocatable :: text
+        text='('//number_text(real(value(1),c_double))//', '//number_text(real(value(2),c_double))//', '// &
+            number_text(real(value(3),c_double))//')'
+    end function
+
+    subroutine stage_pattern(document,targets,pattern,draft,error)
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+        type(geometry_pattern),intent(in) :: pattern
+        type(construction_draft),intent(out) :: draft
+        character(:),allocatable,intent(out) :: error
+        type(merge_targets) :: mask
+        integer,allocatable :: position(:,:),sources(:,:),assembly_ids(:),indices(:)
+        integer :: i,j,rank,id,k,n,objects,groups,copy,slot,group,object,base(3),counts(3),next_id(3),width,stat,prior
+        real(rk) :: matrix(3,3),pivot(3)
+        character(:),allocatable :: suffix,label
+        allocate(draft%pattern)
+        associate(batch=>draft%pattern)
+            batch%request=pattern
+            call pattern_placement(pattern,1,matrix,batch%step,pivot,error,batch%step_angle)
+            if(len(error)>0)return
+            error='Select one or more patches or multipatches.'
+            if(size(targets)==0.or.any(targets%category/=selection_patch.and.targets%category/=selection_assembly))return
+            call collect_merge_targets(document,targets,mask,error)
+            if(len(error)>0)return
+            prior=count_multipatches(document%multipatches)
+            do i=1,prior
+                if(.not.mask%assemblies(i))cycle
+                associate(def=>document%multipatches%groups(i)%definition)
+                    mask%selected_patches(def%members,def%kind)=.false.
+                end associate
             end do
-            call append_staged_groups(document%multipatches,staged)
-        end if
-        call record_document_merge(document,prior,document_mesh_count(document),label)
-        call refresh_studio_scene(document%scene,catalog=document%patches)
-        do j=1,n
-            call get_studio_material(document%scene,rank,members(j),rgb,opacity)
-            do i=1,pattern%copies
-                call set_studio_material(document%scene,rank,base+(i-1)*n+j,rgb,opacity)
+            n=count(mask%patches)
+            groups=count(mask%assemblies)
+            objects=groups+count(mask%selected_patches)
+            counts=count(mask%patches,dim=1)
+            base=[(document%patches%patch_count(i),i=1,3)]
+            error='The requested pattern exceeds the available geometry storage.'
+            if(int(max(n,objects),int64)*pattern%copies>huge(1)-1)return
+            if(any(base+int(counts,int64)*pattern%copies>huge(1)-1).or.prior+int(groups,int64)*pattern%copies>huge(1)-1)return
+            allocate(draft%patches(n*pattern%copies),stat=stat)
+            if(stat/=0)return
+            allocate(batch%patch_ids(3,n*pattern%copies),stat=stat)
+            if(stat/=0)return
+            allocate(batch%resolutions(3,n*pattern%copies),stat=stat)
+            if(stat/=0)return
+            allocate(batch%added(objects*pattern%copies),stat=stat)
+            if(stat/=0)return
+            allocate(batch%groups%groups(groups*pattern%copies),stat=stat)
+            if(stat/=0)return
+            allocate(position(size(mask%patches,1),3),source=0)
+            allocate(sources(2,n))
+            assembly_ids=pack([(i,i=1,prior)],mask%assemblies)
+            k=0
+            width=0
+            do rank=1,3
+                do id=1,base(rank)
+                    if(.not.mask%patches(id,rank))cycle
+                    k=k+1
+                    position(id,rank)=k
+                    sources(:,k)=[rank,id]
+                    width=max(width,len(document%patches%patch_name(rank,id)))
+                end do
             end do
-        end do
+            allocate(character(width+32)::batch%names(size(draft%patches)),stat=stat)
+            if(stat/=0)return
+            label=trim(pattern_names(pattern%mode))
+            batch%source_count=objects
+            group=0
+            object=0
+            next_id=base
+            draft%stamp=document_undo_stamp(document)
+            do copy=1,pattern%copies
+                suffix=' · '//label//' '//integer_text(copy)
+                do k=1,n
+                    rank=sources(1,k)
+                    id=sources(2,k)
+                    slot=(copy-1)*n+k
+                    next_id(rank)=next_id(rank)+1
+                    batch%patch_ids(:,slot)=[rank,id,next_id(rank)]
+                    batch%names(slot)=document%patches%patch_name(rank,id)//suffix
+                    call copy_single_patch_geometry(rank,id,draft%patches(slot)%geometry,catalog=document%patches)
+                    if(.not.allocated(draft%patches(slot)%geometry))then
+                        error='The source geometry is unavailable.'
+                        return
+                    end if
+                    call apply_pattern_placement(draft%patches(slot)%geometry,pattern,copy,error)
+                    if(len(error)>0)return
+                    batch%resolutions(:,slot)=studio_patch_resolution(rank,id,catalog=document%patches)
+                    if(.not.mask%selected_patches(id,rank))cycle
+                    object=object+1
+                    batch%added(object)=selection_target_t(selection_patch,next_id(rank),rank)
+                end do
+                do k=1,size(assembly_ids)
+                    i=assembly_ids(k)
+                    group=group+1
+                    associate(entry=>batch%groups%groups(group),original=>document%multipatches%groups(i)%definition)
+                        rank=original%kind
+                        entry%definition=original
+                        entry%definition%name=unique_assembly_name(original%name//suffix,document%multipatches, &
+                            batch%groups%groups(:group-1)%definition)
+                        indices=(copy-1)*n+position(original%members,rank)
+                        entry%definition%members=batch%patch_ids(3,indices)
+                        if(allocated(entry%definition%joins))then
+                            do j=1,size(entry%definition%joins)
+                                associate(join=>entry%definition%joins(j))
+                                    join%patch_a=batch%patch_ids(3,(copy-1)*n+position(join%patch_a,rank))
+                                    join%patch_b=batch%patch_ids(3,(copy-1)*n+position(join%patch_b,rank))
+                                    call pattern_join(pattern%mode,rank,join%side_a,join%side_b,join%reparameterization)
+                                end associate
+                            end do
+                        end if
+                        call inspect_multipatch(entry%definition,entry%validation,entry%native,draft%patches(indices), &
+                            patch_ids=entry%definition%members)
+                        if(.not.entry%validation%valid)then
+                            error=entry%validation%message
+                            return
+                        end if
+                    end associate
+                    object=object+1
+                    batch%added(object)=selection_target_t(selection_assembly,prior+group)
+                end do
+            end do
+        end associate
+        error=''
+    end subroutine
+
+    subroutine publish_pattern_draft(document,draft,added,error)
+        type(studio_document_t),intent(inout) :: document
+        type(construction_draft),intent(inout) :: draft
+        type(selection_target_t),allocatable,intent(out) :: added(:)
+        character(:),allocatable,intent(out) :: error
+        integer :: prior,i,j,rank,last,created,opacity,rgb(3)
+        character(:),allocatable :: label
+        error='The pattern preview changed. Preview the intended placement again.'
+        if(.not.allocated(draft%pattern).or.document_undo_stamp(document)/=draft%stamp)return
+        associate(batch=>draft%pattern)
+            prior=count_multipatches(document%multipatches)
+            label=trim(pattern_names(batch%request%mode))
+            call publish_native_patches(draft%patches,batch%names,created,last,error,resolutions=batch%resolutions, &
+                operation=label,catalog=document%patches)
+            if(len(error)>0)return
+            do i=1,size(batch%groups%groups)
+                associate(entry=>batch%groups%groups(i))
+                    rank=entry%definition%kind
+                    entry%revisions=[(single_patch_revision(rank,entry%definition%members(j),catalog=document%patches), &
+                        j=1,size(entry%definition%members))]
+                end associate
+            end do
+            if(size(batch%groups%groups)>0)call append_staged_groups(document%multipatches,batch%groups)
+            call record_document_merge(document,prior,document_mesh_count(document),label)
+            call refresh_studio_scene(document%scene,catalog=document%patches)
+            do i=1,size(batch%patch_ids,2)
+                rank=batch%patch_ids(1,i)
+                call get_studio_material(document%scene,rank,batch%patch_ids(2,i),rgb,opacity)
+                call set_studio_material(document%scene,rank,batch%patch_ids(3,i),rgb,opacity)
+            end do
+            call move_alloc(batch%added,added)
+        end associate
+        deallocate(draft%pattern)
     end subroutine
 end module studio_patterns

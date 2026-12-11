@@ -142,7 +142,7 @@ contains
         select case(name)
         case('deform_selection','inspect_lattice')
             label=deformation_action_label(name,args%stringValue('mode'))
-        case('edit_patch','construct','transform_selection')
+        case('edit_patch','construct','transform_selection','pattern_selection')
             label=args%stringValue('op',name)
             if(name=='edit_patch'.and.label=='control')then
                 label='Edit control point'
@@ -199,7 +199,11 @@ contains
             else
                 call read_target(args,target)
             end if
-        case('pattern_selection','transform_selection','set_material','deform_selection','inspect_lattice')
+        case('pattern_selection')
+            if(present(result))call read_selected_target(result,'created_objects',target)
+            if(.not.has_identity(target))call read_selected_target(args,'targets',target)
+            if(.not.has_identity(target))call active_target(s,target)
+        case('transform_selection','set_material','deform_selection','inspect_lattice')
             if(present(result))call read_selected_target(result,'selected_items',target)
             if(.not.has_identity(target))call active_target(s,target)
             if(name=='deform_selection'.and.present(result))then
@@ -294,7 +298,8 @@ contains
             target%activity='New multipatch'
         case('construct','build_model','preview_model')
             if(present(result))then
-                call read_member(result,'created',target)
+                call read_selected_target(result,'created_objects',target)
+                if(.not.has_identity(target))call read_member(result,'created',target)
                 if(.not.has_identity(target))call read_member(result,'selection',target)
             else if(name=='construct')then
                 call source_patch(args,'profiles',target)

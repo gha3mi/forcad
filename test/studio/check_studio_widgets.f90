@@ -82,6 +82,7 @@ contains
         call check_frame_dialog(ut,ti,studio%home_page,output_dir)
         call check_tilted_mesh_cut(ut,ti,studio%home_page,output_dir)
         call check_boundary_dialogs(ut,ti,studio%home_page,output_dir)
+        call check_pattern_dialogs(ut,ti,studio%home_page,output_dir)
         call check_face_extrusion_dialog(ut,ti,studio%home_page,output_dir)
         call check_section_directions(ut,ti,studio%home_page,output_dir)
 
@@ -530,6 +531,164 @@ contains
         call dialog%findChild('studioBoundaryPreview',button)
         if(button%isNull())error stop 'Missing boundary preview button'
         call button%click()
+    end subroutine
+
+    subroutine check_pattern_dialogs(ut,ti,parent,directory)
+        use forcad,only: rk,coordinate_frame,make_coordinate_frame,mirror_copy,linear_pattern,circular_pattern,nurbs_curve
+        use studio_document,only: studio_document_t,set_document_project_directory
+        use studio_project_file,only: reset_project_document
+        use studio_construction,only: construct_studio_primitive
+        use studio_forcad,only: line_shape,box_shape,point_shape
+        use studio_construction_draft,only: construction_draft
+        use studio_pattern_dialog,only: edit_geometry_pattern
+        use studio_selection,only: selection_set_t,selection_target_t,selection_add,selection_patch,pick_face
+        use studio_edit_history,only: document_undo_stamp
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(QWidget),intent(in) :: parent
+        character(*),intent(in) :: directory
+        type(studio_document_t) :: project
+        type(selection_set_t) :: selected
+        type(construction_draft),allocatable :: draft
+        type(coordinate_frame) :: f
+        integer,target :: operation
+        integer :: kind,line,other,face,point1,point2,i,before
+        integer(int64) :: stamp
+        character(:),allocatable :: error
+        real(rk),parameter :: zero(3)=0.0_rk
+        real(rk) :: xyz(3)
+        logical :: ready
+
+        call reset_project_document(project,.false.)
+        call set_document_project_directory(project,directory)
+        project%model_unit=unit_mm
+        before=project%patches%patch_count(1)
+        call construct_studio_primitive(line_shape,'First',[2.0_rk,0.0_rk,0.0_rk],[2.0_rk,0.0_rk,1.0_rk],kind,line,error,project%patches)
+        if(len(error)>0)error stop error
+        call make_coordinate_frame([1.0_rk,0.0_rk,0.0_rk],[0.0_rk,0.0_rk,1.0_rk],[1.0_rk,1.0_rk,0.0_rk],f,ready)
+        if(.not.ready)error stop 'Tilted mirror fixture'
+        call construct_studio_primitive(box_shape,'Tilted block',zero,[2.0_rk,2.0_rk,2.0_rk],kind,face,error,project%patches,frame=f)
+        if(len(error)>0)error stop error
+        call selected%change(selection_target_t(selection_patch,line,1),selection_add)
+        call selected%change(selection_target_t(selection_patch,face,3,item=5,feature=pick_face),selection_add)
+        stamp=document_undo_stamp(project)
+        operation=mirror_copy
+        call QTimer_singleShot(0,preview_pattern,operation)
+        call edit_geometry_pattern(parent,project,selected,operation,unit_mm,draft,error)
+        ready=allocated(draft)
+        if(ready)ready=draft%ready.and.size(draft%patches)==1
+        if(ready)then
+            select type(g=>draft%patches(1)%geometry)
+            type is(nurbs_curve)
+                ready=norm2(g%cmp_Xg(0.0_rk)-[1.0_rk,-1.0_rk,0.0_rk])<1.0e-12_rk
+            class default
+                ready=.false.
+            end select
+        end if
+        operation=0
+        call QTimer_singleShot(0,preview_pattern,operation)
+        call edit_geometry_pattern(parent,project,selected,mirror_copy,unit_mm,draft,error)
+        ready=ready.and..not.allocated(draft).and.len(error)==0
+        call ut%test(ti)%check(name='Native Mirror previews the selected line about a tilted face without editing either',group='studio_widgets', &
+            res=ready.and.document_undo_stamp(project)==stamp.and.project%patches%patch_count(1)==before+1,expected=.true.)
+        ti=ti+1
+
+        call construct_studio_primitive(line_shape,'Second',[4.0_rk,0.0_rk,0.0_rk],[4.0_rk,0.0_rk,1.0_rk],kind,other,error,project%patches)
+        if(len(error)>0)error stop error
+        call selected%clear()
+        call selected%change(selection_target_t(selection_patch,line,1),selection_add)
+        call selected%change(selection_target_t(selection_patch,other,1),selection_add)
+        operation=circular_pattern
+        call QTimer_singleShot(0,preview_pattern,operation)
+        call edit_geometry_pattern(parent,project,selected,operation,unit_mm,draft,error)
+        ready=allocated(draft)
+        if(ready)ready=draft%ready.and.size(draft%patches)==6
+        if(ready)then
+            do i=1,size(draft%patches)
+                select type(g=>draft%patches(i)%geometry)
+                type is(nurbs_curve)
+                    xyz=g%cmp_Xg(0.0_rk)
+                    ready=ready.and.(xyz(1)<-1.0_rk.or.abs(xyz(2))>1.0_rk)
+                class default
+                    ready=.false.
+                end select
+            end do
+        end if
+        call ut%test(ti)%check(name='Native Full circle previews three extra stations per source and leaves the seam open',group='studio_widgets', &
+            res=ready.and.project%patches%patch_count(1)==before+2,expected=.true.)
+        ti=ti+1
+
+        call construct_studio_primitive(point_shape,'Start',zero,zero,kind,point1,error,project%patches)
+        if(len(error)>0)error stop error
+        call construct_studio_primitive(point_shape,'End',[0.0_rk,3.0_rk,4.0_rk],zero,kind,point2,error,project%patches)
+        if(len(error)>0)error stop error
+        call selected%clear()
+        call selected%change(selection_target_t(selection_patch,line,1),selection_add)
+        call selected%change(selection_target_t(selection_patch,point1,1),selection_add)
+        call selected%change(selection_target_t(selection_patch,point2,1),selection_add)
+        operation=linear_pattern
+        call QTimer_singleShot(0,preview_pattern,operation)
+        call edit_geometry_pattern(parent,project,selected,operation,unit_mm,draft,error)
+        ready=allocated(draft)
+        if(ready)ready=draft%ready.and.size(draft%patches)==2
+        if(ready)then
+            select type(g=>draft%patches(2)%geometry)
+            type is(nurbs_curve)
+                ready=norm2(g%cmp_Xg(0.0_rk)-[2.0_rk,-1.2e-6_rk,-1.6e-6_rk])<1.0e-14_rk
+            class default
+                ready=.false.
+            end select
+        end if
+        call ut%test(ti)%check(name='Native Linear pattern resolves two reference points and a signed extent in scientific notation', &
+            group='studio_widgets',res=ready.and.project%patches%patch_count(1)==before+4,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine preview_pattern(data)
+        use forcad,only: mirror_copy,linear_pattern,circular_pattern
+        use qt,only: QComboBox,QSpinBox,QPushButton
+        class(*),optional,intent(inout) :: data
+        type(QWidget) :: dialog
+        type(QComboBox) :: reference,spacing
+        type(QSpinBox) :: copies
+        type(QLineEdit) :: distance
+        type(QPushButton) :: preview
+        dialog=QApplication_activeModalWidget()
+        call dialog%findChild('studioPatternReference',reference)
+        call dialog%findChild('studioPatternPreview',preview)
+        if(reference%isNull().or.preview%isNull())error stop 'Missing pattern placement or preview control'
+        select type(data)
+        type is(integer)
+            if(data==0)then
+                call dialog%close()
+                return
+            end if
+            if(data/=mirror_copy)then
+                call dialog%findChild('studioPatternSpacing',spacing)
+                call dialog%findChild('studioPatternCopies',copies)
+                if(spacing%isNull().or.copies%isNull())error stop 'Missing pattern spacing or copies control'
+            end if
+            select case(data)
+            case(mirror_copy)
+                call reference%setCurrentIndex(4)
+            case(circular_pattern)
+                call reference%setCurrentIndex(3)
+                call spacing%setCurrentIndex(2)
+                call copies%setValue(3)
+            case(linear_pattern)
+                call reference%setCurrentIndex(reference%count()-1)
+                call spacing%setCurrentIndex(1)
+                call copies%setValue(2)
+                call dialog%findChild('studioPatternDistance',distance)
+                if(distance%isNull())error stop 'Missing pattern distance'
+                call distance%setText('-2e-6')
+            case default
+                error stop 'Unknown pattern dialog fixture'
+            end select
+        end select
+        call preview%click()
+        if(dialog%isVisible())call dialog%close()
     end subroutine
 
     subroutine check_face_extrusion_dialog(ut,ti,parent,directory)

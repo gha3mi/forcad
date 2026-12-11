@@ -404,7 +404,7 @@ contains
     !! the original NURBS volume. Knots, weights, parameters, and connectivity
     !! are unchanged. A singular matrix remains an exact map but generally
     !! invalidates the volume as a regular IGA parameterization.
-    pure subroutine transform(this, linear, translation, center)
+    pure subroutine transform(this, linear, translation, center, spatial)
         class(nurbs_volume), intent(inout) :: this
         real(rk), intent(in), contiguous :: linear(:,:)
             !! Square linear map `[ncoord,ncoord]`.
@@ -413,7 +413,10 @@ contains
         real(rk), intent(in), contiguous, optional :: center(:)
             !! Transformation center `[ncoord]`; the origin when absent.
 
-        call transform_geometry(this%Xc,this%Xg,linear,translation,center,this%err,"forcad_nurbs_volume")
+        logical, intent(in), optional :: spatial
+            !! Accept a 3D map on embedded points and add missing physical coordinates when needed.
+
+        call transform_geometry(this%Xc,this%Xg,linear,translation,center,this%err,"forcad_nurbs_volume",spatial)
     end subroutine
     !===============================================================================
 

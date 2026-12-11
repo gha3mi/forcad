@@ -72,6 +72,8 @@ module forcad_nurbs_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fordebug, only: debug
     use forcad_kinds, only: rk
+    use forcad_utils, only: axis_rotation,plane_reflection
+    use forcad_multipatch, only: opposite_side
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume
@@ -83,6 +85,18 @@ module forcad_nurbs_construction
     private
     public fillet_corners_checked, chamfer_corners_checked, corner_candidates
     public extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+
+    public :: geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
+    public :: pattern_placement,apply_pattern_placement,pattern_side,pattern_join
+    integer,parameter :: mirror_copy=1,linear_pattern=2,circular_pattern=3
+    integer,parameter :: pattern_step=1,pattern_extent=2,pattern_full=3
+
+    !> A mirror or indexed sequence of placements for additional copies of a patch.
+    type :: geometry_pattern
+        integer :: mode=0,copies=1
+        real(rk) :: direction(3)=[1.0_rk,0.0_rk,0.0_rk],origin(3)=0,angle=0
+        integer :: spacing=pattern_step
+    end type
 
     public :: loft_checked
     !> Interpolate ordered sections and return a diagnostic when construction fails.
@@ -166,6 +180,145 @@ module forcad_nurbs_construction
     end interface
 
 contains
+
+    !> Return the exact affine placement of additional copy i relative to the original.
+    pure subroutine pattern_placement(pattern,i,linear,offset,pivot,error,step_angle)
+        type(geometry_pattern),intent(in) :: pattern
+        integer,intent(in) :: i
+        real(rk),intent(out) :: linear(3,3),offset(3),pivot(3)
+        character(:),allocatable,intent(out) :: error
+        real(rk),optional,intent(out) :: step_angle
+        real(rk) :: angle,step,factor
+        integer(int64) :: positions,index
+        logical :: ok
+        linear=reshape([1,0,0,0,1,0,0,0,1],[3,3])
+        offset=0
+        pivot=0
+        if (present(step_angle)) step_angle=0
+        error='Choose a copy index between one and the number of additional copies.'
+        if (i<1.or.i>pattern%copies) return
+        error='Supply a nonzero, finite direction.'
+        if (.not.all(ieee_is_finite(pattern%direction)).or.all(pattern%direction==0)) return
+        select case(pattern%mode)
+        case(mirror_copy)
+            error='Mirror creates one reflected copy.'
+            if (pattern%copies/=1.or.pattern%spacing/=pattern_step) return
+            pivot=pattern%origin
+            call plane_reflection(pattern%direction,linear,ok)
+        case(linear_pattern)
+            select case(pattern%spacing)
+            case(pattern_step)
+                factor=real(i,rk)
+            case(pattern_extent)
+                factor=real(i,rk)/real(pattern%copies,rk)
+            case default
+                error='Choose step or total extent for a linear pattern.'
+                return
+            end select
+            error='Linear displacement exceeds the representable range.'
+            if (factor>1) then
+                if (any(abs(pattern%direction)>huge(factor)/factor)) return
+            end if
+            offset=pattern%direction*factor
+            error='The requested linear spacing is too small to represent.'
+            if (all(offset==0)) return
+            ok=all(ieee_is_finite(offset))
+        case(circular_pattern)
+            pivot=pattern%origin
+            error='Supply a finite angle in degrees.'
+            if (.not.ieee_is_finite(pattern%angle)) return
+            select case(pattern%spacing)
+            case(pattern_step)
+                step=pattern%angle
+                angle=real(i,rk)*mod(step,360.0_rk)
+            case(pattern_extent)
+                step=pattern%angle/real(pattern%copies,rk)
+                angle=(real(i,rk)/real(pattern%copies,rk))*pattern%angle
+            case(pattern_full)
+                positions=int(pattern%copies,int64)+1_int64
+                index=i
+                if (index>positions/2) index=index-positions
+                step=sign(360.0_rk,pattern%angle)/real(positions,rk)
+                angle=sign(360.0_rk,pattern%angle)*(real(index,rk)/real(positions,rk))
+            case default
+                error='Choose step, total extent or full circle for a circular pattern.'
+                return
+            end select
+            error='A circular copy coincides with the source. Use full circle to exclude the repeated endpoint.'
+            if (mod(angle,360.0_rk)==0) return
+            if (present(step_angle)) step_angle=step
+            call axis_rotation(pattern%direction,angle,linear,ok)
+        case default
+            error='Choose mirror, linear pattern or circular pattern.'
+            return
+        end select
+        error='The placement needs a finite origin and a representable transform.'
+        if (ok.and.all(ieee_is_finite(pivot))) error=''
+    end subroutine
+
+    !> Apply one placement to a source copy, preserving the orientation of mirrored volumes.
+    pure subroutine apply_pattern_placement(geometry,pattern,i,error)
+        class(*),intent(inout) :: geometry
+        type(geometry_pattern),intent(in) :: pattern
+        integer,intent(in) :: i
+        character(:),allocatable,intent(out) :: error
+        real(rk) :: linear(3,3),offset(3),pivot(3)
+        logical :: ok
+        call pattern_placement(pattern,i,linear,offset,pivot,error)
+        if (len(error)>0) return
+        error='A pattern source must be a valid NURBS curve, surface or volume in physical space.'
+        select type(geometry)
+        type is(nurbs_curve)
+            if (.not.geometry%is_valid()) return
+            call geometry%transform(linear,offset,pivot,spatial=.true.)
+            ok=geometry%is_valid()
+        type is(nurbs_surface)
+            if (.not.geometry%is_valid()) return
+            call geometry%transform(linear,offset,pivot,spatial=.true.)
+            ok=geometry%is_valid()
+        type is(nurbs_volume)
+            if (.not.geometry%is_valid()) return
+            if (pattern%mode==mirror_copy) geometry=geometry%reparameterize([-1,-2,-3])
+            call geometry%transform(linear,offset,pivot,spatial=.true.)
+            ok=geometry%is_valid()
+        class default
+            return
+        end select
+        if (ok) then
+            error=''
+        else
+            error='The patch could not be placed in three-dimensional space.'
+        end if
+    end subroutine
+
+    !> Return the boundary identifier after a pattern placement.
+    elemental integer function pattern_side(mode,rank,side) result(mapped)
+        integer,intent(in) :: mode,rank,side
+        mapped=side
+        if (rank==3.and.mode==mirror_copy) mapped=opposite_side(side)
+    end function
+
+    !> Map interface sides and normalized-coordinate derivative fields to the placed patches.
+    pure subroutine pattern_join(mode,rank,side_a,side_b,reparameterization,transition_jet,projective_jet)
+        integer,intent(in) :: mode,rank
+        integer,intent(inout) :: side_a,side_b
+        real(rk),optional,intent(inout) :: reparameterization(:),transition_jet(:,:,:,:),projective_jet(:,:,:)
+        integer :: i
+        if (rank/=3.or.mode/=mirror_copy) return
+        side_a=pattern_side(mode,rank,side_a)
+        side_b=pattern_side(mode,rank,side_b)
+        if (present(reparameterization)) reparameterization(2::2)=-reparameterization(2::2)
+        if (present(transition_jet)) then
+            do i=1,size(transition_jet,4)
+                transition_jet(:,:,:,i)=(-1)**(i-1)*transition_jet(size(transition_jet,1):1:-1,size(transition_jet,2):1:-1,:,i)
+            end do
+        end if
+        if (present(projective_jet)) then
+            do i=1,size(projective_jet,3)
+                projective_jet(:,:,i)=(-1)**(i-1)*projective_jet(size(projective_jet,1):1:-1,size(projective_jet,2):1:-1,i)
+            end do
+        end if
+    end subroutine
 
     pure function place_curve_profile(profile,frame) result(placed)
         type(nurbs_curve),intent(in) :: profile

@@ -15,7 +15,7 @@ module studio_project_merge
     implicit none(type, external)
     private
 
-    public :: merge_studio_document
+    public :: merge_studio_document,merge_targets,collect_merge_targets,unique_assembly_name
 
     type :: merge_targets
         logical,allocatable :: patches(:,:),selected_patches(:,:),assemblies(:),selected_assemblies(:),meshes(:)

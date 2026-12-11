@@ -25,7 +25,7 @@ With the Assistant, give a physical XYZ point and identify a curve, surface or v
 | [**Create → Loft**](../how-to/loft-sections.html) | [`loft`](../../interface/loft.html) builds geometry through ordered sections. Section matching and signed parameter axes align differently parameterized inputs. [Loft between two circles](../fortran/loft-sections.html). |
 | [**Create → Fill surface / Fill volume**](../how-to/fill-boundaries.html) | [Fill a block](../fortran/fill-from-boundaries.html) from four edges or six faces with `fill_matched_checked` or `fill_boundary`. |
 | [**Create → Fillet / Chamfer**](../how-to/round-profile-corner.html) | [Round or bevel profile corners](../fortran/round-a-profile-corner.html) with `fillet_corner` or `chamfer_corner`. |
-| [**Model → Mirror / Linear pattern / Circular pattern**](../how-to/pattern-geometry.html) | Copy the source patch and pass a translation, a `plane_reflection` matrix or an `axis_rotation` matrix to `transform`. |
+| [**Model → Mirror / Linear pattern / Circular pattern**](../how-to/pattern-geometry.html) | [Define a `geometry_pattern` and call `apply_pattern_placement` on each copy](../fortran/transform-a-patch.html#mirror-and-pattern-copies). |
 | [**Model → Deform**](../how-to/free-form-deformation.html) | [Fit and edit a NURBS control lattice](../fortran/free-form-deformation.html) with `nurbs_control_lattice%fit` and `%evaluate`, then update the patch with `modify_Xc`. |
 | [**Model → Move, Rotate, Scale**](../how-to/transform-a-patch.html) | [Apply a matrix and translation with `transform`](../fortran/transform-a-patch.html). |
 
