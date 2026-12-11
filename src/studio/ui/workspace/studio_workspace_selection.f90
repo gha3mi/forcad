@@ -3,7 +3,7 @@ module studio_workspace_selection
     use studio_multipatch_collection, only: count_multipatches, multipatch_undo_stamp, multipatch_contains
     use qt, only: Qt_ControlModifier, Qt_ShiftModifier
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh, &
-        selection_replace, selection_add, selection_toggle, pick_vertex
+        selection_replace, selection_add, selection_toggle
     use studio_single_patch, only: active_patch_id, single_patch_count, single_patch_revision
     use studio_state, only: studio_t, studio_mesh_count, studio_mesh_source_group, studio_mesh_valid
     implicit none(type, external)
@@ -123,7 +123,7 @@ contains
 
             select case(target%category)
             case(selection_patch)
-                if(target%feature/=pick_vertex)targets=[targets,target]
+                targets=[targets,target]
             case(selection_assembly)
                 call read_geometry_target(s%document,0,0,target%id,rank,ids,name)
                 targets=[targets,(selection_target_t(selection_patch,ids(j),rank),j=1,size(ids))]

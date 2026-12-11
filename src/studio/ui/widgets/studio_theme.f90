@@ -503,7 +503,7 @@ contains
         case(project_show_all_command); description='Show all scene objects and exit isolation.'
         case(scene_exit_isolation_command); description='Restore the visibility settings from before isolation.'
         case(clear_selection_command); description='Deselect every item in the scene and viewport.'
-        case(measure_geometry_command); description='Measure the selected geometry, edge, or face in project units.'
+        case(measure_geometry_command); description='Measure geometry, find a closest point, or measure from the first selected vertex to the second.'
         case(undo_patch_command); description='Reverse the last ForCAD Studio edit.'
         case(redo_patch_command); description='Reapply the last undone edit.'
         case(find_command); description='Search ForCAD Studio commands and run them from the keyboard.'

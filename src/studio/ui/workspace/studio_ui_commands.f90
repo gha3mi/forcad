@@ -551,6 +551,7 @@ contains
                     return
                 end if
             end if
+            call refresh_probe_coordinates(s)
             call sync_controls(s)
             call s%surface%update()
             call s%status%showMessage('Working frame · '//s%document%frames%name_at(s%document%frames%active),4500)
@@ -933,7 +934,7 @@ contains
             call record_studio_diagnostic(s,measurement_warning(measures(3)))
             call refresh_studio_diagnostics(s)
         end if
-        call show_geometry_measure(s%window,s%document,measures,title)
+        call show_geometry_measure(s%window,s%document,measures,title,targets)
     end subroutine measure_selection
 
 end submodule studio_ui_commands

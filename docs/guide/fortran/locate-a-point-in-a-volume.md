@@ -33,4 +33,4 @@ end program
 
 The interior query recovers its position to roundoff. The exterior query reaches the U max face. On a general curved volume the solver can converge to a local minimum. A residual within your physical tolerance verifies a match. A larger residual alone cannot establish that the point lies outside.
 
-**Studio snapping.** On a volume, **Snap to closest point** targets the visible exterior face. For a query restricted to a known face in Fortran, extract that face with `slice`, then [project onto the resulting surface](project-a-point.html).
+**Studio equivalent.** In [Measurements](../how-to/measure-geometry.html), choose **Include interior** for the same search. On a volume, **Snap to closest point** targets the visible exterior face. For a query restricted to a known face in Fortran, extract that face with `slice`, then [project onto the resulting surface](project-a-point.html).

@@ -15,7 +15,7 @@ module studio_selection_status
     implicit none(type,external)
     private
 
-    public :: selection_status_text,probe_status_text,knot_status_text,mesh_counts_text
+    public :: selection_status_text,probe_status_text,knot_status_text,mesh_counts_text,position_text
 
     character(*),parameter :: separator=' · ',axes='UVW'
 

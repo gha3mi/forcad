@@ -1,17 +1,19 @@
 module studio_measurements
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use forcad, only: coordinate_frame
     use studio_document, only: studio_document_t, document_has_patch
     use studio_forcad, only: rk, measure_native_patch
-    use studio_single_patch, only: copy_single_patch_geometry, single_patch_name
+    use studio_single_patch, only: copy_single_patch_geometry, single_patch_name, single_patch_info, patch_projection, project_single_patch
     use studio_selection, only: selection_target_t, selection_set_t, selection_patch, selection_add, &
         pick_face, pick_edge, pick_vertex, patch_edge_boundaries
     use studio_forcad_parameter_parts, only: extract_native_boundaries
-    use studio_units, only: display_length, unit_symbol, unitless
+    use studio_units, only: display_length, model_length, unit_symbol, unitless
     use studio_presentation_text, only: integer_text
     implicit none(type, external)
     private
     public :: measure_document_geometry, measure_document_selection, measurement_label, measurement_unit, measurement_warning
+    public :: vertex_pair, measure_vertices, closest_in_frame, probe_in_frame
     character(6), parameter :: labels(3)=[character(6) :: 'Length','Area','Volume']
     character(*), parameter :: missing_geometry='Select a curve, edge, surface, face, volume, or assembly to measure.'
 
@@ -23,6 +25,75 @@ module studio_measurements
     end type measurement_t
 
 contains
+    pure logical function vertex_pair(targets)
+        type(selection_target_t),intent(in) :: targets(:)
+        vertex_pair=.false.
+        if(size(targets)/=2)return
+        vertex_pair=all(targets%category==selection_patch).and.all(targets%feature==pick_vertex)
+    end function
+
+    subroutine measure_vertices(document,targets,frame,unit,components,distance,error)
+        type(studio_document_t),intent(inout) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+        type(coordinate_frame),intent(in) :: frame
+        integer,intent(in) :: unit
+        real(c_double),intent(out) :: components(3),distance
+        character(:),allocatable,intent(out) :: error
+        type(patch_projection) :: hit
+        real(rk) :: vertices(3,2)
+        integer :: i
+
+        components=0
+        distance=0
+        error='Select two patch vertices in measurement order.'
+        if(.not.vertex_pair(targets))return
+        do i=1,2
+            associate(t=>targets(i))
+                call project_single_patch(t%rank,t%id,0,[0,0,0]*1.0_c_double,document%patches,hit,error,vertex=t%item)
+            end associate
+            if(len(error)>0)return
+            vertices(:,i)=hit%position
+        end do
+        call frame%measure_displacement(vertices(:,1),vertices(:,2),components,distance)
+        components=display_length(components,document%model_unit,unit)
+        distance=display_length(distance,document%model_unit,unit)
+        if(.not.all(ieee_is_finite(components)).or..not.ieee_is_finite(distance))error='Distance exceeds the numeric range.'
+    end subroutine
+
+    subroutine closest_in_frame(document,kind,id,face,interior,frame,unit,query,hit,position,components,error)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: kind,id,face,unit
+        logical,intent(in) :: interior
+        type(coordinate_frame),intent(in) :: frame
+        real(c_double),intent(in) :: query(3)
+        type(patch_projection),intent(out) :: hit
+        real(c_double),intent(out) :: position(3),components(3)
+        character(:),allocatable,intent(out) :: error
+        real(rk) :: world(3)
+
+        world=frame%point_to_world(model_length(query,document%model_unit,unit))
+        call project_single_patch(kind,id,face,world,document%patches,hit,error,include_interior=interior)
+        if(len(error)>0)return
+        components=display_length(frame%vector_to_local(hit%position-world),document%model_unit,unit)
+        position=display_length(frame%point_to_local(hit%position),document%model_unit,unit)
+        if(.not.all(ieee_is_finite(position)).or..not.all(ieee_is_finite(components)).or. &
+            .not.ieee_is_finite(display_length(hit%distance,document%model_unit,unit)))error='Closest-point result exceeds the numeric range.'
+    end subroutine
+
+    pure subroutine probe_in_frame(info,frame,model_unit,unit,point,derivatives)
+        type(single_patch_info),intent(in) :: info
+        type(coordinate_frame),intent(in) :: frame
+        integer,intent(in) :: model_unit,unit
+        real(c_double),intent(out) :: point(3),derivatives(3,3)
+        integer :: i
+
+        point=display_length(frame%point_to_local(info%point),model_unit,unit)
+        derivatives=0
+        do i=1,info%dimension
+            derivatives(:,i)=display_length(frame%vector_to_local(info%jacobian(:,i)),model_unit,unit)
+        end do
+    end subroutine
+
     subroutine measure_document_geometry(document,kind,patch_ids,measure,error,reversed)
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: kind,patch_ids(:)
@@ -47,10 +118,12 @@ contains
         if(present(reversed))reversed=results(kind)%reversed
     end subroutine measure_document_geometry
 
-    subroutine measure_document_selection(document,targets,results)
+    subroutine measure_document_selection(document,targets,results,output_unit)
         type(studio_document_t), intent(in) :: document
         type(selection_target_t), intent(in) :: targets(:)
         type(measurement_t), intent(out) :: results(3)
+        integer,optional,intent(in) :: output_unit
+        integer :: unit
         type(selection_set_t) :: measured
         type(selection_target_t) :: target
         real(rk) :: sums(3),part
@@ -58,6 +131,8 @@ contains
         integer :: i,kind,sides(2)
         logical :: orientation_ok
 
+        unit=document%display_unit
+        if(present(output_unit))unit=output_unit
         sums=0.0_rk
         do i=1,size(targets)
             target=targets(i)
@@ -101,7 +176,7 @@ contains
             associate(result=>results(kind))
                 if(result%count==0)cycle
                 if(len(result%error)>0)cycle
-                result%value=display_length(1.0_c_double,document%model_unit,document%display_unit)**kind*real(sums(kind),c_double)
+                result%value=display_length(1.0_c_double,document%model_unit,unit)**kind*real(sums(kind),c_double)
                 if(.not.ieee_is_finite(result%value))then
                     result%value=0.0_c_double
                     result%error='The measure in display units exceeds the numeric range.'
@@ -155,15 +230,17 @@ contains
         if(kind>=1.and.kind<=size(labels))label=trim(labels(kind))
     end function measurement_label
 
-    pure function measurement_unit(document,kind) result(units)
+    pure function measurement_unit(document,kind,output_unit) result(units)
         type(studio_document_t), intent(in) :: document
         integer, intent(in) :: kind
         character(:), allocatable :: units
         integer :: id
+        integer,optional,intent(in) :: output_unit
 
         units=''
         if(document%model_unit==unitless)return
         id=document%display_unit
+        if(present(output_unit))id=output_unit
         if(id==unitless)id=document%model_unit
         units=trim(unit_symbol(id))
         if(kind==2)units=units//'²'

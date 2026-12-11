@@ -1,19 +1,19 @@
 module studio_mcp_inspection
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QJsonObject, QJsonArray
+    use qt, only: QJsonObject, QJsonArray, QJsonValue_Array, QJsonValue_Object
     use studio_diagnostics, only: studio_diagnostic_summary
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_mcp_arguments, only: only_fields, bounded_integer, vector_arg,mcp_coordinates,read_coordinates,describe_coordinates,describe_point,insert_numbers,unit_name
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t, read_document_multipatch_controls
     use studio_geometry_operations, only: read_geometry_target
-    use studio_measurements, only: measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning
+    use studio_measurements, only: closest_in_frame, probe_in_frame, vertex_pair, measure_vertices, measure_document_selection, measurement_t, measurement_label, measurement_unit, measurement_warning
     use studio_scene, only: project_patch_exists, project_geometry_targets, studio_scene_is_visible, get_studio_material
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_single_patch, only: patch_inspection, single_patch_name, single_patch_revision, &
-        read_patch_inspection, patch_projection, project_single_patch
+        read_patch_inspection, patch_projection
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, studio_mesh_source_group
-    use studio_units, only: model_length,display_length
+    use studio_units, only: display_length,unitless
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
     use studio_workspace_selection, only: primary_workspace_target, selection_measurement_targets
     implicit none(type, external)
@@ -433,7 +433,11 @@ contains
     end subroutine describe_assembly_controls
 
     subroutine measure_geometry(s,args,result,error)
-        type(studio_t),intent(in) :: s
+        type(studio_t),intent(inout) :: s
+        type(mcp_coordinates) :: coordinates
+        real(dp) :: delta(3),distance
+        type(QJsonArray) :: vertices
+        type(QJsonObject) :: vertex
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
@@ -445,9 +449,32 @@ contains
         error='Open a project before measuring geometry.'
         if(s%home_active)return
         error='Measure the selection, or supply an available patch or assembly kind and ID.'
-        if(.not.only_fields(args,'|kind|id|'))return
+        if(.not.only_fields(args,'|kind|id|vertices|frame|working_frame|unit|'))return
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
+        if(.not.args%contains('unit').and.s%document%display_unit/=unitless)coordinates%unit=s%document%display_unit
         name='Selection'
-        if(args%isEmpty())then
+        error='Choose two ordered vertices, a patch or assembly kind and ID, or the current selection.'
+        if(args%contains('vertices'))then
+            if(args%contains('kind').or.args%contains('id').or.args%valueType('vertices')/=QJsonValue_Array)return
+            vertices=args%arrayValue('vertices')
+            allocate(targets(2))
+            if(vertices%size()==2)then
+                do i=1,2
+                    if(vertices%typeAt(i-1)/=QJsonValue_Object)exit
+                    vertex=vertices%objectAt(i-1)
+                    kind=patch_kind(vertex%stringValue('kind'))
+                    id=bounded_integer(vertex,'id',1,huge(1))
+                    patch=bounded_integer(vertex,'vertex',1,2**max(0,kind))
+                    if(.not.only_fields(vertex,'|kind|id|vertex|'))kind=0
+                    call vertex%delete()
+                    if(min(kind,id,patch)<1)exit
+                    targets(i)=selection_target_t(selection_patch,id,kind,item=patch,feature=pick_vertex)
+                end do
+            end if
+            call vertices%delete()
+            if(.not.vertex_pair(targets))return
+        else if(.not.args%contains('kind').and..not.args%contains('id'))then
             targets=selection_measurement_targets(s)
             if(size(targets)==1)name=single_patch_name(targets(1)%rank,targets(1)%id,catalog=s%document%patches)
         else
@@ -468,10 +495,20 @@ contains
             call read_geometry_target(s%document,kind,patch,assembly,rank,members,name)
             targets=[(selection_target_t(selection_patch,members(i),rank),i=1,size(members))]
         end if
-        call measure_items(s,targets,name,result,error)
+        if(vertex_pair(targets))then
+            call measure_vertices(s%document,targets,coordinates%frame,coordinates%unit,delta,distance,error)
+            if(len(error)>0)return
+            call describe_coordinates(args,coordinates,result)
+            call result%insert('quantity','Distance')
+            call result%insert('value',distance)
+            call insert_numbers(result,'displacement',delta)
+        else
+            call measure_items(s,targets,name,coordinates%unit,result,error)
+        end if
     end subroutine measure_geometry
 
-    subroutine measure_items(s,targets,name,result,error)
+    subroutine measure_items(s,targets,name,unit,result,error)
+        integer,intent(in) :: unit
         type(studio_t), intent(in) :: s
         type(selection_target_t), intent(in) :: targets(:)
         character(*), intent(in) :: name
@@ -484,7 +521,7 @@ contains
 
         error='Select a curve, edge, surface, face, volume, or assembly to measure.'
         if(size(targets)==0)return
-        call measure_document_selection(s%document,targets,values)
+        call measure_document_selection(s%document,targets,values,unit)
         if(all(values%count==0))return
         do rank=1,3
             if(values(rank)%count==0)cycle
@@ -495,7 +532,7 @@ contains
         do rank=1,3
             if(values(rank)%count==0)cycle
             item=QJsonObject()
-            call write_measurement(s,rank,values(rank),item)
+            call write_measurement(s,rank,unit,values(rank),item)
             call measurements%append(item)
             call item%delete()
         end do
@@ -504,11 +541,12 @@ contains
         call measurements%delete()
         if(count(values%count>0)==1)then
             rank=findloc(values%count>0,.true.,dim=1)
-            call write_measurement(s,rank,values(rank),result)
+            call write_measurement(s,rank,unit,values(rank),result)
         end if
     end subroutine measure_items
 
-    subroutine write_measurement(s,rank,value,result)
+    subroutine write_measurement(s,rank,unit,value,result)
+        integer,intent(in) :: unit
         type(studio_t), intent(in) :: s
         integer, intent(in) :: rank
         type(measurement_t), intent(in) :: value
@@ -517,7 +555,7 @@ contains
 
         call result%insert('quantity',measurement_label(rank))
         call result%insert('value',value%value)
-        call result%insert('unit',measurement_unit(s%document,rank))
+        call result%insert('unit',measurement_unit(s%document,rank,unit))
         warning=measurement_warning(value)
         if(len(warning)>0)call result%insert('warning',warning)
     end subroutine write_measurement
@@ -698,11 +736,12 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(patch_projection) :: hit
-        real(dp) :: query(3)
+        real(dp) :: query(3),position(3),delta(3)
         integer :: kind,id,face
+        character(:),allocatable :: search
 
         error='Supply a patch kind, its ID and a point [x,y,z] in the requested frame and unit.'
-        if(.not.only_fields(args,'|kind|id|point|face|frame|working_frame|unit|'))return
+        if(.not.only_fields(args,'|kind|id|point|face|search|frame|working_frame|unit|'))return
         if(.not.vector_arg(args,'point',query))return
         kind=patch_kind(args%stringValue('kind'))
         id=bounded_integer(args,'id',1,huge(1))
@@ -717,20 +756,34 @@ contains
         end if
         call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
         if(len(error)>0)return
-        query=model_length(query,coordinates%model_unit,coordinates%unit)
-        call project_single_patch(kind,id,face,coordinates%frame%point_to_world(query),s%document%patches,hit,error)
+        search='exterior'
+        if(args%contains('search'))then
+            search=args%stringValue('search')
+            error='arguments.search: use exterior or include_interior on a volume. A face requires an exterior search.'
+            if(kind/=3.or.(search/='exterior'.and.search/='include_interior'))return
+            if(search=='include_interior'.and.face/=0)return
+        end if
+        call closest_in_frame(s%document,kind,id,face,search=='include_interior',coordinates%frame,coordinates%unit,query, &
+            hit,position,delta,error)
         if(len(error)>0)return
         call result%insert('kind',trim(rank_names(kind)))
         call result%insert('id',id)
-        if(kind==3)call result%insert('face',hit%face)
+        if(kind==3)call result%insert('search',search)
+        if(hit%face>0)call result%insert('face',hit%face)
         call describe_coordinates(args,coordinates,result)
         call result%insert('distance',display_length(hit%distance,coordinates%model_unit,coordinates%unit))
-        call describe_point(result,hit%position,coordinates)
+        call insert_numbers(result,'position',position)
+        call insert_numbers(result,'world_position',hit%position)
+        call insert_numbers(result,'displacement',delta)
         call insert_numbers(result,'parameters',hit%parameters(:kind))
     end subroutine query_closest_point
 
 
-    subroutine describe_probe(s,kind,result)
+    subroutine describe_probe(s,kind,result,args,coordinates)
+        type(QJsonObject),intent(in),optional :: args
+        type(mcp_coordinates),intent(in),optional :: coordinates
+        type(mcp_coordinates) :: space
+        real(dp) :: point(3),partials(3,3)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: kind
         type(QJsonObject),intent(inout) :: result
@@ -740,19 +793,31 @@ contains
         integer :: i
 
         item=QJsonObject()
-        call item%insert('unit',unit_name(s%document%model_unit))
+        space%name='World'
+        space%model_unit=s%document%model_unit
+        space%unit=space%model_unit
+        if(present(coordinates))space=coordinates
+        if(present(args))then
+            call describe_coordinates(args,space,item)
+        else
+            call item%insert('frame',space%name)
+            call item%insert('unit',unit_name(space%unit))
+            call item%insert('model_unit',unit_name(space%model_unit))
+        end if
         call item%insert('valid',s%live_probe%valid)
         normalized=[s%u,s%v,s%w]
         call insert_numbers(item,'normalized',normalized(:kind))
         associate(probe=>s%live_probe)
             if(probe%valid)then
                 call insert_numbers(item,'parameters',probe%parameters(:kind))
-                call insert_numbers(item,'position',probe%point)
+                call probe_in_frame(probe,space%frame,space%model_unit,space%unit,point,partials)
+                call insert_numbers(item,'position',point)
+                call insert_numbers(item,'world_position',probe%point)
                 derivatives=QJsonObject()
                 spans=QJsonObject()
                 support=QJsonObject()
                 do i=1,kind
-                    call insert_numbers(derivatives,axes(i:i),probe%jacobian(:,i))
+                    call insert_numbers(derivatives,axes(i:i),partials(:,i))
                     call insert_numbers(spans,axes(i:i),probe%cell(:,i))
                     call insert_numbers(support,axes(i:i),probe%support(:,i))
                 end do

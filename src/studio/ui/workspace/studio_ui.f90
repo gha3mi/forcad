@@ -54,7 +54,7 @@ module studio_ui
     use studio_document_deletion, only: can_delete_document_patch, delete_document_patch, delete_document_assembly, &
         delete_document_mesh, deleted_mesh_t, document_deletion_error, delete_document_selection
     use studio_project_folder_dialog, only: choose_project_folder
-    use studio_presentation_text, only: entity_name, integer_text, studio_product_name
+    use studio_presentation_text, only: entity_name, integer_text, compact_scalar, studio_product_name
     use studio_project_tree, only: create_project_tree_widgets, build_project_rows, update_project_mesh_rows, &
         mesh_project_id, sync_scene_visibility_icons, sync_scene_visibility_batch, select_project_patch_row, &
         update_project_summary, project_item_identity, apply_project_filter, reveal_project_row, &
@@ -157,7 +157,7 @@ module studio_ui
     character(*),parameter,public :: studio_min_size_message='Minimum supported size is 1180 x 740'
 
     public :: set_workspace_units,capture_workspace
-    public :: build_ui, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
+    public :: build_ui, refresh_probe_coordinates, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
     public :: select_entity, open_studio_scene, show_scene_multipatch, rebuild_project_tree
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
     public :: open_studio_sample, load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
@@ -773,11 +773,11 @@ module studio_ui
     end interface
 
     interface
-        module function compact_scalar(value) result(text)
+        module subroutine refresh_probe_coordinates(s)
             implicit none(type, external)
-            real(dp), intent(in) :: value
-            character(len=:), allocatable :: text
-        end function compact_scalar
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
 
         module subroutine select_entity(s,kind,variant)
             implicit none(type, external)

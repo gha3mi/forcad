@@ -14,15 +14,15 @@ module studio_mcp_schema
         ',"z_direction":'//construct_xyz//'},"required":["origin","x_direction","z_direction"],"additionalProperties":false}]}'
 
     character(*),parameter :: coordinate_fields='"frame":'//frame_schema//',"working_frame":{"type":"boolean","description":"Use the active working frame. Omitting both frame fields uses World."},'// &
-        '"unit":{"type":"string","enum":["mm","cm","m","in","ft"],"description":"Requested length unit. Defaults to model units."}'
+        '"unit":{"type":"string","enum":["mm","cm","m","in","ft"],"description":"Requested length unit. Defaults to model units except measure, which uses the project display unit."}'
     character(*),parameter :: exclusive_frame='"not":{"required":["frame","working_frame"]}'
     character(*),parameter :: control_constraint='"constraint":{"type":"string","enum":["free","x","y","z","xy"],"description":"Allowed displacement axes in the requested frame. Defaults to free."}'
 
     character(*), parameter :: tool_inspect = &
         '{"name":"inspect","description":"Read the live ForCAD Studio design, object IDs, selection, mesh summaries and '// &
         'diagnostics. Each collection is paged using the same zero-based offset. Use next_offset while has_more is true. '// &
-        'Use scope assemblies to find a whole assembly by name. Its ID is sufficient to target assembly operations.",'// &
-        '"inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames"]},'// &
+        'Use assemblies to find an assembly ID. Use probe to read the current probe in an optional frame and unit without moving it.",'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"scope":{"type":"string","enum":["all","objects","assemblies","meshes","frames","probe"]},'// &
         '"offset":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"limit":{"type":"integer","minimum":1,"maximum":128}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
@@ -160,11 +160,12 @@ module studio_mcp_schema
         '"required":[],"minProperties":1,"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_measure = &
-        '{"name":"measure","description":"Measure geometry using ForCAD in project display units. Omit arguments '// &
-        'to measure the current selection. Multiple selections return measurements grouped by dimension. Supply '// &
-        'both kind and ID to measure an exact patch or assembly.","inputSchema":{"type":"object",'// &
-        '"properties":{"kind":{"type":"string","enum":["curve","surface","volume","assembly"]},'// &
-        '"id":{"type":"integer","minimum":1,"maximum":2147483647}},"required":[],"additionalProperties":false},'// &
+        '{"name":"measure","description":"Measure selected geometry or a patch or assembly by kind and id. For distance and signed XYZ displacement, '// &
+        'select two vertices in order or supply vertices. Scalar measures are frame independent. Units default to project display units.",'// &
+        '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"kind":{"type":"string","enum":["curve","surface","volume","assembly"]},'// &
+        '"id":{"type":"integer","minimum":1},"vertices":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"object","properties":{'// &
+        '"kind":{"type":"string","enum":["curve","surface","volume"]},"id":{"type":"integer","minimum":1},"vertex":{"type":"integer","minimum":1,"maximum":8}},'// &
+        '"required":["kind","id","vertex"],"additionalProperties":false}}},'//exclusive_frame//',"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: scene_transform_rules = &
@@ -662,20 +663,20 @@ module studio_mcp_schema
 
     character(*), parameter :: tool_closest_point = &
         '{"name":"closest_point","description":"Project an XYZ point in the supplied frame (World by default) onto the curve or surface with the given ID. '// &
-        'For a volume, search its exterior or specify face 1/2 = U min/max, 3/4 = V min/max, 5/6 = W min/max. '// &
+        'For a volume, search its exterior (default), include its interior, or specify face 1/2 = U min/max, 3/4 = V min/max, 5/6 = W min/max. '// &
         'Returns a numerical closest-point candidate, distance in the requested unit, and native patch parameters in U/V/W order. '// &
-        'For a volume the returned face and parameters identify the boundary point. Selection and probe stay in place.",'// &
+        'Displacement points from query to hit. Exterior volume results identify the boundary face. Selection and probe stay in place.",'// &
         '"inputSchema":{"type":"object","properties":{'//coordinate_fields//',"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1,"maximum":2147483647},"point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
-        '"face":{"type":"integer","minimum":1,"maximum":6,"description":"Volume only."}},"required":["kind","id","point"],'// &
+        '"face":{"type":"integer","minimum":1,"maximum":6,"description":"Volume exterior only."},"search":{"type":"string","enum":["exterior","include_interior"]}},"required":["kind","id","point"],'// &
         exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_set_probe = &
         '{"name":"set_probe","description":"Move the selected patch parameter probe and return the evaluated '// &
         'physical position and first XYZ derivatives per native U/V/W parameter, with knot spans, strongest basis support and any diagnostic. Supply one value per active direction in U, V, W order. Values are in patch parameter '// &
-        'coordinates unless normalized is true.","inputSchema":{"type":"object","properties":{"parameters":{"type":'// &
+        'coordinates unless normalized is true. Frame and unit apply to physical output only.","inputSchema":{"type":"object","properties":{'//coordinate_fields//',"parameters":{"type":'// &
         '"array","items":{"type":"number"},"minItems":1,"maxItems":3},"normalized":{"type":"boolean"}},'// &
-        '"required":["parameters"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '"required":["parameters"],'//exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_mesh_quality = &
         '{"name":"inspect_mesh_quality","description":"Optional diagnostic for suspected or requested cell distortion or inversion. Sample cell corners and centre. Returns inverted and near-degenerate '// &

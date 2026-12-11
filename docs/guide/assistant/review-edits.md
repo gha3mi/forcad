@@ -14,6 +14,10 @@ You can also ask to snap a control to a specific patch vertex, the nearest point
 
 For a [free-form deformation](../how-to/free-form-deformation.html), specify both the row and its physical direction. For example, ask “Preview moving the U row through handle 14 by 5 mm along the lattice’s local Z axis. Keep the pinned controls fixed.” The fitted axes stay fixed if the current working frame changes. You can also ask for coordinates in the current working frame, World, another named frame, or a temporary frame. You can adjust the same preview in the viewport before applying it in one Undo.
 
+For measurements, ask “Measure from the first selected vertex to the second in working-frame millimeters.” The result includes a distance and signed XYZ components. For a volume, specify whether a closest-point search should use its exterior, a particular face, or include the interior.
+
+Use `inspect` with `{"scope":"probe","working_frame":true,"unit":"mm"}` to read the current probe without moving it. `set_probe` takes the same frame and unit options. They apply to physical position and derivatives. U/V/W and knot spans always use the patch’s native parameters.
+
 If the model is unitless, use model units or [assign the model’s length unit](../how-to/choose-units.html) before requesting a distance in millimeters, centimeters, meters, inches, or feet.
 
 For existing geometry, you can [review the joins in an assembly](review-assembly-joins.html) or [compare mesh sizes](preview-mesh-sizing.html) before approving the edit.

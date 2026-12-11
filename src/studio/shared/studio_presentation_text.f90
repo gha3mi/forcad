@@ -3,7 +3,7 @@ module studio_presentation_text
     implicit none(type, external)
     private
 
-    public :: entity_name, integer_text, number_text, without_nul
+    public :: entity_name, integer_text, number_text, compact_scalar, without_nul
     character(*), parameter, public :: studio_product_name='ForCAD Studio'
 #ifdef __GFORTRAN__
     character(*), parameter, public :: studio_version = '&
@@ -69,6 +69,27 @@ contains
             text=text(:last)
         end if
     end function number_text
+
+    function compact_scalar(value) result(text)
+        real(c_double),intent(in) :: value
+        character(:),allocatable :: text
+        character(len=34)::buffer
+        integer::last
+        if(value==0.0_c_double)then
+            text='0'
+            return
+        end if
+        write(buffer,'(g0.7)')value
+        text=trim(buffer)
+        if(index(text,'E')/=0.or.index(text,'.')==0)return
+        last=len(text)
+        do while(last>1)
+            if(text(last:last)/='0')exit
+            last=last-1
+        end do
+        if(text(last:last)=='.')last=last-1
+        text=text(:last)
+    end function compact_scalar
 
     function without_nul(input) result(safe)
         character(*), intent(in) :: input

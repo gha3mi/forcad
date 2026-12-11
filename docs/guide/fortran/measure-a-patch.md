@@ -20,3 +20,5 @@ fpm run --example cmp_volume --profile release
 It prints approximately `8`. The [public API reference](../reference/api.html) links to the optional integration arguments.
 
 **Studio equivalent.** [Measure a selected patch](../how-to/measure-geometry.html) using **Model → Measure**.
+
+For the straight-line distance between two physical points, call `frame%measure_displacement(first, last, components, distance)`. All arguments use model units. The scalar distance is independent of the frame, and the three signed components follow its axes from the first point to the last.

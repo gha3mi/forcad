@@ -42,13 +42,17 @@ contains
         type is(nurbs_surface)
             call project(geometry,[1,2])
         type is(nurbs_volume)
-            if(face<1.or.face>6)return
-            axis=(face+1)/2
-            end_point=2-mod(face,2)
-            parameters(axis)=real(bounds(end_point,axis),rk)
-            boundary=geometry%slice(axis,parameters(axis))
-            if(.not.boundary%err%ok)return
-            call project(boundary,pack([1,2,3],[1,2,3]/=axis))
+            if(face==0)then
+                call project(geometry,[1,2,3])
+            else
+                if(face<1.or.face>6)return
+                axis=(face+1)/2
+                end_point=2-mod(face,2)
+                parameters(axis)=real(bounds(end_point,axis),rk)
+                boundary=geometry%slice(axis,parameters(axis))
+                if(.not.boundary%err%ok)return
+                call project(boundary,pack([1,2,3],[1,2,3]/=axis))
+            end if
         end select
         if(.not.found)return
         point=real(native_point,c_double)
@@ -61,7 +65,7 @@ contains
             real(rk),parameter :: relative_tolerance=sqrt(epsilon(1.0_rk))
             type(debug) :: status
             real(rk) :: uv(size(axes)),lower(size(axes)),upper(size(axes)),tolerance,roundoff_tolerance
-            real(rk),allocatable :: curve_seed,surface_seed(:)
+            real(rk),allocatable :: curve_seed,tensor_seed(:)
             integer :: attempt,ncoord
 
             lower=real(bounds(1,axes),rk)
@@ -82,8 +86,13 @@ contains
                 type is(nurbs_surface)
                     ncoord=size(patch%get_Xc(1))
                     if(ncoord<1.or.ncoord>3)return
-                    if(present(normalized).or.attempt==2)surface_seed=uv
-                    call patch%nearest_point2(target,tolerance,iterations,uv,native_point(:ncoord),surface_seed,status)
+                    if(present(normalized).or.attempt==2)tensor_seed=uv
+                    call patch%nearest_point2(target,tolerance,iterations,uv,native_point(:ncoord),tensor_seed,status)
+                type is(nurbs_volume)
+                    ncoord=size(patch%get_Xc(1))
+                    if(ncoord<1.or.ncoord>3)return
+                    if(present(normalized).or.attempt==2)tensor_seed=uv
+                    call patch%nearest_point2(target,tolerance,iterations,uv,native_point(:ncoord),tensor_seed,status)
                 class default
                     return
                 end select

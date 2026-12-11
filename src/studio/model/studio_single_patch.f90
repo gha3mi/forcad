@@ -516,7 +516,7 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine commit_patch_transform
 
-        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error,vertex,normalized)
+        module subroutine project_single_patch(kind,id,face,query,catalog,projection,error,vertex,normalized,include_interior)
             implicit none(type, external)
             integer, intent(in) :: kind,id,face
             real(c_double), intent(in) :: query(3)
@@ -524,6 +524,7 @@ module studio_single_patch
             type(patch_projection), intent(out) :: projection
             character(:), allocatable, intent(out) :: error
             integer, optional, intent(in) :: vertex
+            logical, optional, intent(in) :: include_interior
             real(c_double), optional, intent(in) :: normalized(3)
         end subroutine project_single_patch
 

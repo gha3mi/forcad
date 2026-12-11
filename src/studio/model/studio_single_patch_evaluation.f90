@@ -32,6 +32,7 @@ contains
     module procedure project_single_patch
         type(patch_entry) :: template
         integer :: first,last
+        logical :: whole_volume
 
         error='That patch is unavailable in this project.'
         if(.not.catalog%patch_available(kind,id))return
@@ -41,12 +42,18 @@ contains
             error='Choose a patch vertex from 1 to 2**rank and omit the face.'
             if(vertex<1.or.vertex>2**kind.or.face/=0)return
         end if
+        whole_volume=.false.
+        if(present(include_interior))whole_volume=include_interior
+        if(whole_volume)then
+            error='Include interior requires a volume and cannot be combined with a face or vertex.'
+            if(kind/=3.or.face/=0.or.present(vertex))return
+        end if
         first=face
         last=face
         if(kind==3)then
             error='Choose a volume face from 1 to 6, or omit face to search the boundary.'
             if(face<0.or.face>6)return
-            if(face==0)then
+            if(face==0.and..not.whole_volume)then
                 first=1
                 last=6
             end if

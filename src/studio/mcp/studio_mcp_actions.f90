@@ -6,11 +6,11 @@ module studio_mcp_actions
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_ui, only: invoke_command, available_assistant_tools, set_workspace_units, copy_project_selection, paste_project_selection
     use studio_units, only: unitless, valid_unit_id
-    use studio_mcp_arguments, only: only_fields, bounded_integer
+    use studio_mcp_arguments, only: only_fields, bounded_integer, mcp_coordinates,read_coordinates
     use studio_mcp_interfaces, only: preview_interfaces
     use studio_mcp_refinement, only: preview_refinement
     use studio_mcp_controls, only: preview_mcp_controls
-    use studio_mcp_inspection, only: inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
+    use studio_mcp_inspection, only: describe_probe,inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
     use studio_mcp_construction, only: preview_model,build_model, construct_existing, build_curved_volume
     use studio_mcp_transforms, only: pattern_selected
@@ -41,7 +41,8 @@ contains
         type(QWidget) :: modal
         character(:),allocatable :: error
         character(:),allocatable :: scope
-        integer :: offset,limit
+        integer :: offset,limit,kind
+        type(mcp_coordinates) :: coordinates
 
         result=QJsonObject()
         error=''
@@ -51,14 +52,24 @@ contains
             limit=bounded_integer(arguments,'limit',1,max_scene_page,fallback=default_scene_page)
             scope='all'
             if(arguments%contains('scope'))scope=arguments%stringValue('scope')
-            if(.not.only_fields(arguments,'|offset|limit|scope|').or.offset<0.or.limit<1)then
+            if(scope=='probe')then
+                kind=active_rank(s)
+                error='Select a patch before inspecting its probe.'
+                if(kind>0)then
+                    error='Probe inspection accepts frame, working_frame and unit.'
+                    if(only_fields(arguments,'|scope|frame|working_frame|unit|'))then
+                        call read_coordinates(arguments,s%document%frames,s%document%model_unit,coordinates,error)
+                        if(len(error)==0)call describe_probe(s,kind,result,arguments,coordinates)
+                    end if
+                end if
+            else if(.not.only_fields(arguments,'|offset|limit|scope|').or.offset<0.or.limit<1)then
                 error='Supply a nonnegative offset and a page limit from 1 to 128.'
             else
                 select case(scope)
                 case('all','objects','assemblies','meshes','frames')
                     call inspect_scene(s,result,offset,limit,scope)
                 case default
-                    error='Choose all, objects, assemblies, meshes or frames for scope.'
+                    error='Choose all, objects, assemblies, meshes, frames or probe for scope.'
                 end select
             end if
         case('closest_point')
@@ -285,7 +296,7 @@ contains
         use studio_coordinate_frames, only: frame_collection
         use studio_document, only: commit_working_frames
         use studio_mcp_arguments, only: frame_argument
-        use studio_ui, only: sync_controls
+        use studio_ui, only: sync_controls,refresh_probe_coordinates
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -310,6 +321,7 @@ contains
         if(.not.next%equivalent(s%document%frames))then
             error='Could not save frame Undo history.'
             if(.not.commit_working_frames(s%document,next,'Set working frame'))return
+            call refresh_probe_coordinates(s)
             call sync_controls(s)
             call s%surface%update()
         end if

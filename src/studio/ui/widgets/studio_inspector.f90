@@ -17,7 +17,7 @@ module studio_inspector
         type(QPushButton) :: headers(2), reset_probe, edit_control, repair_diagnostic
         type(QWidget) :: sections(2), bodies(2), selected_control_row
         type(QLabel) :: context_icon, context_identity, context_dimensions
-        type(QLabel) :: probe_v_label, probe_w_label, selected_control_label
+        type(QLabel) :: probe_v_label, probe_w_label, selected_control_label, probe_frame
         integer :: context_kind=0
     end type studio_inspector_t
 
@@ -92,6 +92,11 @@ contains
         call view%reset_probe%setAccessibleName('Reset selection coordinates')
         call probe_heading%addWidget(view%reset_probe)
         call build_selected_control(section,view)
+        view%probe_frame=QLabel('')
+        call view%probe_frame%setTextFormat(Qt_PlainText)
+        call view%probe_frame%setContentsMargins(10,4,10,0)
+        call view%probe_frame%setVisible(.false.)
+        call section%addWidget(view%probe_frame)
         probe_label=QLabel(''); call probe_label%setAlignment(ior(Qt_AlignLeft,Qt_AlignTop))
         call probe_label%setObjectName('studioProbeValues')
         call probe_label%setAccessibleName('Probe point and first derivatives')

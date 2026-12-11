@@ -1149,9 +1149,154 @@ contains
             if(any(transpose(controls%points)/=original(lo:hi,:)))error stop 'FFD Undo failed to restore original controls'
         end do
         call verify_control_coordinates(state,fitted,g,group,original)
+        call verify_frame_measurements(state,fitted)
         state%document%model_unit=unitless
         call check_studio_tool(state,'inspect_lattice','{"unit":"mm"}',result,'set the project model unit')
         call result%delete()
+    end subroutine
+
+    subroutine verify_frame_measurements(state,frame)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use forcad,only: coordinate_frame
+        use qt,only: QJsonObject,QTimer_singleShot,qt_string
+        use studio_state,only: studio_t
+        use studio_ui,only: invoke_command
+        use studio_commands,only: measure_geometry_command,toggle_panel_command_base
+        use studio_assistant_draft_context,only: capture_assistant_selection
+        use studio_presentation_text,only: integer_text
+        use studio_single_patch,only: commit_single_patch_interval
+        use studio_edit_history,only: document_undo_stamp
+        type(studio_t),intent(inout),target :: state
+        type(coordinate_frame),intent(in) :: frame
+        type(QJsonObject) :: result,probe,derivatives
+        type(qt_string),target :: readout
+        character(:),allocatable :: target,vertices,request,label,details
+        character(*),parameter :: local='"working_frame":true,"unit":"mm"'
+        integer :: kind,id
+        integer(int64) :: before
+        logical :: changed
+
+        call construct_studio_primitive(box_shape,'Measurement fixture',[0,0,0]*1.0_rk,[4.0_rk,2.0_rk,0.5_rk],kind,id,error, &
+            catalog=state%document%patches,frame=frame)
+        call check_error()
+        call commit_single_patch_interval(kind,1,2.0_rk,6.0_rk,changed,error,catalog=state%document%patches,patch_id=id)
+        call check_error()
+        target='"kind":"volume","id":'//integer_text(id)
+        vertices='"vertices":[{'//target//',"vertex":1},{'//target//',"vertex":5}]'
+        before=document_undo_stamp(state%document)
+        call check_studio_tool(state,'measure','{'//local//','//vertices//'}',result)
+        if(abs(result%doubleValue('value')-5)>1.0e-9_rk)error stop 'Tilted vertex distance'
+        call check_result_xyz(result,'displacement',[0,0,5]*1.0_rk)
+        call result%delete()
+        call check_studio_tool(state,'measure','{"unit":"mm",'//vertices//'}',result)
+        call check_result_xyz(result,'displacement',5*frame%axes(:,3))
+        call result%delete()
+        call check_studio_tool(state,'measure','{'//local//','//target//'}',result)
+        if(abs(result%doubleValue('value')-4000)>1.0e-7_rk.or.result%stringValue('unit')/='mm³')error stop 'Tilted volume measure'
+        call result%delete()
+        request='{'//local//','//target//',"point":[10,10,2]'
+        call check_studio_tool(state,'closest_point',request//'}',result)
+        if(result%intValue('face')/=5.or.abs(result%doubleValue('distance')-2)>1.0e-8_rk)error stop 'Tilted exterior distance'
+        call check_result_xyz(result,'displacement',[0,0,-2]*1.0_rk)
+        call check_result_xyz(result,'parameters',[3.0_rk,0.5_rk,0.0_rk])
+        call result%delete()
+        call check_studio_tool(state,'closest_point',request//',"search":"include_interior"}',result)
+        if(result%contains('face').or.result%doubleValue('distance')>1.0e-8_rk)error stop 'Tilted interior residual'
+        call check_result_xyz(result,'position',[10,10,2]*1.0_rk)
+        call check_result_xyz(result,'parameters',[3.0_rk,0.5_rk,0.4_rk])
+        call result%delete()
+        call check_studio_tool(state,'closest_point',request//',"face":6}',result)
+        call check_result_xyz(result,'displacement',[0,0,3]*1.0_rk)
+        call result%delete()
+        call check_studio_tool(state,'closest_point',request//',"face":6,"search":"include_interior"}',result,'exterior')
+        call result%delete()
+        call check_studio_tool(state,'set_selection','{"items":[{'//target//',"feature":"vertex","index":5},{'// &
+            target//',"feature":"vertex","index":1}]}',result)
+        call result%delete()
+        call check_studio_tool(state,'measure','{'//local//'}',result)
+        call check_result_xyz(result,'displacement',[0,0,-5]*1.0_rk)
+        call result%delete()
+        if(.not.state%widgets%ribbon%measure_action%isEnabled())error stop 'Two picked vertices cannot open Measure'
+        readout%s='vertices'
+        call QTimer_singleShot(0,inspect_measure_query,readout)
+        call invoke_command(state,measure_geometry_command)
+        if(index(readout%s,'Distance   5')==0)error stop 'Native vertex distance'
+        call check_studio_tool(state,'set_selection','{"items":[{'//target//'}]}',result)
+        call result%delete()
+        readout%s='projection'
+        call QTimer_singleShot(0,inspect_measure_query,readout)
+        call invoke_command(state,measure_geometry_command)
+        if(readout%s/='passed')error stop 'Native closest point query'
+        call check_studio_tool(state,'set_probe','{'//local//',"parameters":[3,0.5,0.4]}',result)
+        probe=result%objectValue('probe')
+        call check_result_xyz(probe,'position',[10,10,2]*1.0_rk)
+        call check_result_xyz(probe,'parameters',[3.0_rk,0.5_rk,0.4_rk])
+        derivatives=probe%objectValue('derivatives')
+        call check_result_xyz(derivatives,'U',[10,0,0]*1.0_rk)
+        call check_result_xyz(derivatives,'W',[0,0,5]*1.0_rk)
+        call derivatives%delete()
+        call probe%delete()
+        call result%delete()
+        call check_studio_tool(state,'inspect','{"scope":"probe"}',result)
+        probe=result%objectValue('probe')
+        call check_result_xyz(probe,'position',frame%point_to_world([1.0_rk,1.0_rk,0.2_rk]))
+        derivatives=probe%objectValue('derivatives')
+        call check_result_xyz(derivatives,'W',0.5_rk*frame%axes(:,3))
+        call derivatives%delete()
+        call probe%delete()
+        call result%delete()
+        call state%window%show()
+        if(.not.state%panels(5)%isVisible())call invoke_command(state,toggle_panel_command_base+5)
+        call capture_assistant_selection(state,label,details)
+        if(index(details,'Probe U=')==0.or.index(details,'World XYZ')==0.or.index(details,'Tilted FFD (')==0)then
+            error stop 'Attached probe must identify world and working coordinates'
+        end if
+        if(document_undo_stamp(state%document)/=before)error stop 'Measurements or probe reads entered Undo history'
+        call check_studio_tool(state,'set_working_frame','{"name":"World"}',result)
+        call result%delete()
+        if(index(state%inspector%probe_frame%text(),'World')==0)error stop 'Inspector did not switch to World'
+        if(norm2(state%live_probe%point-frame%point_to_world([1.0_rk,1.0_rk,0.2_rk]))>1.0e-9_rk)error stop 'Frame switch moved the probe'
+        call check_studio_tool(state,'set_working_frame','{"name":"Tilted FFD"}',result)
+        call result%delete()
+        if(index(state%inspector%probe_frame%text(),'Tilted FFD')==0)error stop 'Inspector working frame caption'
+
+    end subroutine
+
+    subroutine inspect_measure_query(data)
+        use qt,only: QApplication_activeModalWidget,QWidget,QLabel,QLineEdit,QComboBox,QPushButton,qt_string
+        class(*),intent(inout),optional :: data
+        type(QWidget) :: dialog
+        type(QLabel) :: result
+        type(QLineEdit) :: field
+        type(QPushButton) :: search
+        type(QComboBox) :: mode
+        character(*),parameter :: axes='XYZ'
+        character(2),parameter :: xyz(3)=['10','10','2 ']
+        integer :: i
+        logical :: exterior
+        dialog=QApplication_activeModalWidget()
+        select type(request=>data)
+        type is(qt_string)
+            if(request%s=='vertices')then
+                call dialog%findChild('studioVertexDistance',result)
+                if(.not.result%isNull())request%s=result%text()
+            else
+                call dialog%findChild('studioProjectionMode',mode)
+                call dialog%findChild('studioFindClosest',search)
+                call dialog%findChild('studioClosestResult',result)
+                do i=1,3
+                    call dialog%findChild('studioQuery'//axes(i:i),field)
+                    call field%setText(trim(xyz(i)))
+                end do
+                call search%click()
+                exterior=index(result%text(),'Face 5')>0.and.index(result%text(),'Distance   2')>0
+                call mode%setCurrentIndex(1)
+                if(len(result%text())/=0)error stop 'Changed mode retained old projection'
+                call search%click()
+                if(exterior.and.index(result%text(),'Closest XYZ')>0.and.index(result%text(),'Face')==0)request%s='passed'
+            end if
+        end select
+        call dialog%close()
     end subroutine
 
     subroutine verify_control_coordinates(state,frame,assembly_id,group,original)

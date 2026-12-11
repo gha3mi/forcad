@@ -1002,6 +1002,7 @@ contains
         type is(studio_t)
             if(s%updating.or.index<0.or.s%home_active.or.index==s%document%frames%active)return
             if(.not.activate_working_frame(s%document,index))call s%status%showMessage('Could not save frame Undo history.',5000,warning=.true.)
+            call refresh_probe_coordinates(s)
             call sync_controls(s)
             call s%surface%update()
         end select

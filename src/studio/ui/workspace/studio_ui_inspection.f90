@@ -23,25 +23,6 @@ contains
             'color:#cce3f2;">'//key//'</td><td style="border-bottom:1px solid #33414d;">'//value//'</td></tr>'
     end function html_row
 
-    module procedure compact_scalar
-        character(len=34)::buffer
-        integer::last
-        if(value==0.0_dp)then
-            text='0'
-            return
-        end if
-        write(buffer,'(g0.7)')value
-        text=trim(buffer)
-        if(index(text,'E')/=0.or.index(text,'.')==0)return
-        last=len(text)
-        do while(last>1)
-            if(text(last:last)/='0')exit
-            last=last-1
-        end do
-        if(text(last:last)=='.')last=last-1
-        text=text(:last)
-    end procedure compact_scalar
-
     function coordinates_text(values,precise) result(text)
         real(dp),intent(in)::values(3)
         logical,intent(in)::precise
@@ -431,6 +412,7 @@ contains
     end procedure refresh_edit_actions
 
     logical function has_measurable_selection(s) result(available)
+        use studio_measurements, only: vertex_pair
         use studio_selection, only: pick_vertex
         type(studio_t), intent(in) :: s
         type(selection_target_t) :: target
@@ -441,7 +423,8 @@ contains
             available=measurable(target)
             return
         end if
-        available=.false.
+        available=vertex_pair(s%selection%items)
+        if(available)return
         do i=1,s%selection%count()
             available=measurable(s%selection%items(i))
             if(available)return
@@ -536,9 +519,6 @@ contains
 
     subroutine refresh_probe_widgets(s)
         type(studio_t), intent(inout) :: s
-        character(:), allocatable :: text,parameters,note
-        character(len=3), parameter :: axes='UVW',derivative_axes='uvw'
-        integer :: i
         logical :: was_updating
 
         call refresh_studio_diagnostics(s)
@@ -547,6 +527,17 @@ contains
         was_updating=s%updating; s%updating=.true.
         call s%probe_u%setValue(s%u); call s%probe_v%setValue(s%v); call s%probe_w%setValue(s%w)
         s%updating=was_updating
+        call refresh_probe_coordinates(s)
+    end subroutine refresh_probe_widgets
+
+    module procedure refresh_probe_coordinates
+        use studio_measurements, only: probe_in_frame
+        character(:), allocatable :: text,parameters,note,caption
+        real(dp) :: point(3),derivatives(3,3)
+        character(len=3), parameter :: axes='UVW',derivative_axes='uvw'
+        integer :: i
+
+        call s%inspector%probe_frame%setVisible(s%selected_multipatch==0.and.s%selected_mesh==0.and.s%live_scene%valid.and.s%live_probe%valid)
         if(s%selected_multipatch>0)return
         if(s%selected_mesh>0.or..not.s%live_scene%valid)then
             call set_probe_readout(s%probe_label,'Select a patch to inspect parameters.')
@@ -564,6 +555,9 @@ contains
             call set_status_hint(s%probe_label,note)
             return
         end if
+        caption=length_caption(s%document%frames%name_at(s%document%frames%active),active_length_unit(s))
+        call s%inspector%probe_frame%setText(caption)
+        call probe_in_frame(info,s%document%frames%current(),s%document%model_unit,active_length_unit(s),point,derivatives)
         parameters=''
         do i=1,info%dimension
             if(i>1)parameters=parameters//' · '
@@ -571,20 +565,20 @@ contains
         end do
         text='<p style="margin:3px 0;color:#bdd2de;font-size:12px"><b>Patch parameters</b> · '//parameters//'</p>'// &
             '<table cellspacing="0" cellpadding="3" width="100%">'// &
-            html_row(length_caption('Point',active_length_unit(s)), &
-                coordinates_text(display_length(info%point,s%document%model_unit,active_length_unit(s)),.false.))
-        note=length_caption('Point',active_length_unit(s))//' '// &
-            coordinates_text(display_length(info%point,s%document%model_unit,active_length_unit(s)),.true.)
+            html_row('Point', &
+                coordinates_text(point,.false.))
+        note=caption//' · Point '// &
+            coordinates_text(point,.true.)
         do i=1,info%dimension
             text=text//html_row('∂P/∂'//derivative_axes(i:i), &
-                coordinates_text(display_length(info%jacobian(:,i),s%document%model_unit,active_length_unit(s)),.false.))
+                coordinates_text(derivatives(:,i),.false.))
             note=note//new_line('a')//'∂P/∂'//derivative_axes(i:i)//': '// &
-                coordinates_text(display_length(info%jacobian(:,i),s%document%model_unit,active_length_unit(s)),.true.)
+                coordinates_text(derivatives(:,i),.true.)
         end do
         call set_probe_readout(s%probe_label,text//'</table>')
         call set_status_hint(s%probe_label,note)
         end associate
-    end subroutine refresh_probe_widgets
+    end procedure refresh_probe_coordinates
 
     subroutine set_probe_readout(label,text)
         type(QLabel), intent(inout) :: label

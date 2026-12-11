@@ -1,16 +1,38 @@
 module studio_measure_dialog
+    use, intrinsic :: iso_c_binding, only: dp=>c_double
+    use forcad, only: coordinate_frame
+    use qt, only: QComboBox, QPushButton, QRegularExpressionValidator
+    use studio_parameter_editor, only: parse_parameter_number, parameter_number_pattern
+    use studio_selection, only: selection_target_t, selection_patch, pick_face, pick_edge
+    use studio_single_patch, only: patch_projection
+    use studio_units, only: unitless,display_length,length_caption
     use qt, only: QDialog, QDialogButtonBox, QDialogButtonBox_Close, QFrame, QFrame_HLine, QHBoxLayout, &
         QLabel, QLineEdit, QVBoxLayout, Qt_PlainText, QWidget
     use studio_document, only: studio_document_t
-    use studio_presentation_text, only: number_text
-    use studio_measurements, only: measurement_t, measurement_label, measurement_unit, measurement_warning
+    use studio_presentation_text, only: number_text,integer_text,compact_scalar
+    use studio_measurements, only: measurement_t, measurement_label, measurement_unit, measurement_warning, vertex_pair, measure_vertices, closest_in_frame
     implicit none(type, external)
     private
     public :: show_geometry_measure
+
+    type :: projection_editor
+        type(studio_document_t),pointer :: document=>null()
+        type(coordinate_frame) :: frame
+        type(selection_target_t) :: target
+        type(QLineEdit) :: xyz(3)
+        type(QComboBox) :: mode
+        type(QRegularExpressionValidator) :: decimal
+        type(QLabel) :: result
+        integer :: unit
+    end type
 contains
-    subroutine show_geometry_measure(parent,document,measures,name)
+    subroutine show_geometry_measure(parent,document,measures,name,targets)
         class(QWidget), intent(in) :: parent
-        type(studio_document_t), intent(in) :: document
+        type(studio_document_t), intent(inout),target :: document
+        type(selection_target_t),intent(in),optional :: targets(:)
+        type(projection_editor),target :: editor
+        real(dp) :: delta(3),distance
+        integer :: unit
         type(measurement_t), intent(in) :: measures(3)
         character(*), intent(in) :: name
         type(QDialog), target :: dialog
@@ -78,8 +100,32 @@ contains
                 call layout%addWidget(readout)
             end associate
         end do
+        unit=document%display_unit
+        if(unit==unitless)unit=document%model_unit
+        if(present(targets))then
+            if(vertex_pair(targets))then
+                call measure_vertices(document,targets,document%frames%current(),unit,delta,distance,result)
+                if(len(result)==0)result=length_caption(document%frames%name_at(document%frames%active),unit)//new_line('a')// &
+                    'Distance   '//compact_scalar(distance)//new_line('a')//'ΔX, ΔY, ΔZ   '//format_vector(delta)
+                readout=QLabel(result,dialog)
+                call readout%setObjectName('studioVertexDistance')
+                call readout%setTextFormat(Qt_PlainText)
+                call readout%setWordWrap(.true.)
+                call layout%addWidget(readout)
+                rows=rows+1
+            else if(size(targets)==1)then
+                if(targets(1)%category==selection_patch.and.(targets(1)%feature/=pick_edge.or.targets(1)%rank==1))then
+                    editor%document=>document
+                    editor%target=targets(1)
+                    editor%unit=unit
+                    editor%frame=document%frames%current()
+                    call add_projection_editor(dialog,layout,editor)
+                    rows=rows+1
+                end if
+            end if
+        end if
         if(rows==0)then
-            readout=QLabel('Select a curve, edge, surface, face, volume, or assembly to measure.',dialog)
+            readout=QLabel('Select geometry to measure, or pick two vertices in order for distance.',dialog)
             call readout%setWordWrap(.true.)
             call readout%setProperty('dialogRole','detail')
             call layout%addWidget(readout)
@@ -90,6 +136,122 @@ contains
         dismissed=dialog%exec()
         call dialog%delete()
     end subroutine show_geometry_measure
+    function format_vector(values) result(text)
+        real(dp),intent(in) :: values(:)
+        character(:),allocatable :: text
+        integer :: i
+        text=compact_scalar(values(1))
+        do i=2,size(values)
+            text=text//', '//compact_scalar(values(i))
+        end do
+    end function
+
+    subroutine add_projection_editor(dialog,layout,editor)
+        type(QDialog),intent(inout) :: dialog
+        type(QVBoxLayout),intent(inout) :: layout
+        type(projection_editor),intent(inout),target :: editor
+        type(QHBoxLayout) :: row
+        type(QLabel) :: label
+        type(QPushButton) :: search
+        type(QFrame) :: separator
+        character(*),parameter :: xyz='XYZ'
+        character(16),parameter :: modes(*)=[character(16)::'Exterior','Include interior','Face 1 · U min','Face 2 · U max', &
+            'Face 3 · V min','Face 4 · V max','Face 5 · W min','Face 6 · W max']
+        integer :: i
+        separator=QFrame(dialog)
+        call separator%setFrameShape(QFrame_HLine)
+        call layout%addWidget(separator)
+        label=QLabel('Closest point · '//length_caption(editor%document%frames%name_at(editor%document%frames%active),editor%unit),dialog)
+        call label%setTextFormat(Qt_PlainText)
+        call layout%addWidget(label)
+        editor%decimal=QRegularExpressionValidator(parameter_number_pattern,dialog)
+        row=QHBoxLayout()
+        do i=1,3
+            label=QLabel(xyz(i:i),dialog)
+            call row%addWidget(label)
+            editor%xyz(i)=QLineEdit('0',dialog)
+            call editor%xyz(i)%setObjectName('studioQuery'//xyz(i:i))
+            call editor%xyz(i)%setAccessibleName('Query '//xyz(i:i))
+            call row%addWidget(editor%xyz(i),1)
+        end do
+        call layout%addLayout(row)
+        row=QHBoxLayout()
+        if(editor%target%rank==3)then
+            editor%mode=QComboBox(dialog)
+            call editor%mode%setObjectName('studioProjectionMode')
+            call editor%mode%setAccessibleName('Volume search')
+            do i=1,size(modes)
+                call editor%mode%addItem(trim(modes(i)))
+            end do
+            if(editor%target%feature==pick_face)call editor%mode%setCurrentIndex(1+editor%target%item)
+            call row%addWidget(editor%mode)
+        end if
+        search=QPushButton('Find closest point',dialog)
+        call search%setObjectName('studioFindClosest')
+        call row%addWidget(search)
+        call layout%addLayout(row)
+        editor%result=QLabel('',dialog)
+        call editor%result%setObjectName('studioClosestResult')
+        call editor%result%setTextFormat(Qt_PlainText)
+        call editor%result%setWordWrap(.true.)
+        call layout%addWidget(editor%result)
+        call search%clicked%connect(find_closest,editor)
+        do i=1,3
+            call editor%xyz(i)%textChanged%connect(query_changed,editor)
+        end do
+        if(editor%target%rank==3)call editor%mode%currentIndexChanged%connect(mode_changed,editor)
+    end subroutine
+
+    subroutine query_changed(text,data)
+        character(*),intent(in) :: text
+        class(*),intent(inout),optional :: data
+        select type(editor=>data)
+        type is(projection_editor)
+            if(len_trim(text)==0)then
+                call editor%result%setText('Enter X, Y and Z to find the closest point.')
+            else
+                call editor%result%setText('')
+            end if
+        end select
+    end subroutine
+
+    subroutine mode_changed(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        select type(editor=>data)
+        type is(projection_editor)
+            if(index>=0)call editor%result%setText('')
+        end select
+    end subroutine
+
+    subroutine find_closest(data)
+        class(*),intent(inout),optional :: data
+        type(patch_projection) :: hit
+        real(dp) :: query(3),point(3),delta(3)
+        integer :: i,mode
+        character(:),allocatable :: message
+        select type(editor=>data)
+        type is(projection_editor)
+            do i=1,3
+                if(.not.parse_parameter_number(editor%decimal,editor%xyz(i)%text(),query(i)))then
+                    call editor%result%setText('Enter a finite number for each coordinate.')
+                    return
+                end if
+            end do
+            mode=0
+            if(editor%target%rank==3)mode=editor%mode%currentIndex()
+            call closest_in_frame(editor%document,editor%target%rank,editor%target%id,max(0,mode-1),mode==1,editor%frame, &
+                editor%unit,query,hit,point,delta,message)
+            if(len(message)==0)then
+                message='Closest XYZ   '//format_vector(point)//new_line('a')//'ΔX, ΔY, ΔZ   '//format_vector(delta)//new_line('a')// &
+                    'Distance   '//compact_scalar(display_length(hit%distance,editor%document%model_unit,editor%unit))//new_line('a')// &
+                    'Patch parameters   '//format_vector(hit%parameters(:editor%target%rank))
+                if(hit%face>0)message=message//' · '//'Face '//integer_text(hit%face)
+            end if
+            call editor%result%setText(message)
+        end select
+    end subroutine
+
     subroutine close_measure(data)
         class(*), optional, intent(inout) :: data
 

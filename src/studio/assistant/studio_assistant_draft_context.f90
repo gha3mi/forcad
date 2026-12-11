@@ -6,7 +6,7 @@ module studio_assistant_draft_context
     use studio_single_patch, only: single_patch_name
     use studio_state, only: studio_t, dp, studio_mesh_count
     use studio_multipatch_collection, only: count_multipatches
-    use studio_units, only: length_caption
+    use studio_selection_status, only: position_text
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex, viewport_feature_text
     use studio_workspace_selection, only: primary_workspace_target
     implicit none(type, external)
@@ -132,7 +132,7 @@ contains
         if(orientation_start>0)entry=entry//' ('//orientation(orientation_start+len(' · '):)//')'
         if(target%category==selection_control)then
             if(studio_scene_control_position(s%document%scene,target%rank,target%id,target%item,point,s%document%patches))then
-                entry=entry//' · '//length_caption('Position',s%document%model_unit)//' '//coordinate_tuple(point)
+                entry=entry//' · '//position_text(s,point)
             end if
         end if
     end subroutine describe_selection_item
@@ -182,7 +182,7 @@ contains
             n=n+1
         end if
         details=details//line//'- '//patch//' · Probe '//parameters//' · '// &
-            length_caption('Position',s%document%model_unit)//' '//coordinate_tuple(s%live_probe%point)
+            position_text(s,s%live_probe%point)
     end subroutine append_parameter_context
 
     function coordinate_tuple(values) result(text)

@@ -15971,7 +15971,7 @@ contains
         type(coordinate_frame) :: f,world,bad
         real(rk),parameter :: xyz(3)=[1.0_rk,-2.0_rk,0.5_rk],zero(3)=0.0_rk
         logical,parameter :: x_only(3)=[.true.,.false.,.false.],none(3)=.false.
-        real(rk) :: current(3),target(3),delta(3),nan
+        real(rk) :: current(3),target(3),delta(3),nan,distance
         logical :: ok,correct
 
         f%origin=[10.0_rk,-8.0_rk,7.0_rk]
@@ -15985,6 +15985,10 @@ contains
         ti=ti+1
 
         f%origin(1)=1.0_rk/epsilon(1.0_rk)
+        call f%measure_displacement(current,current+[5.0_rk,0.0_rk,0.0_rk],delta,distance)
+        correct=all(delta==[0.0_rk,0.0_rk,5.0_rk]).and.distance==5.0_rk
+        call ut%test(ti)%check(name='Distance and local displacement ignore the frame origin',group='forcad_utils',res=correct,expected=.true.)
+        ti=ti+1
         current=[tiny(1.0_rk),-0.0_rk,2.0_rk]
         call f%resolve_edit(current,target,ok,position=f%point_to_local(current))
         correct=ok.and.all(transfer(current,[0_int8])==transfer(target,[0_int8]))

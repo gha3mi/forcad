@@ -177,6 +177,8 @@ contains
     end subroutine set_visibility
 
     subroutine set_probe(s,args,result,error)
+        use studio_mcp_arguments, only: mcp_coordinates,read_coordinates
+        type(mcp_coordinates) :: coordinates
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -190,7 +192,7 @@ contains
         error='Select a patch before setting the parameter probe.'
         if(kind<1)return
         error='Supply one parameter per active direction in U, V, W order.'
-        if(.not.only_fields(args,'|parameters|normalized|').or..not.optional_boolean(args,'normalized'))return
+        if(.not.only_fields(args,'|parameters|normalized|frame|working_frame|unit|').or..not.optional_boolean(args,'normalized'))return
         if(args%valueType('parameters')/=QJsonValue_Array)return
         values=args%arrayValue('parameters')
         valid=values%size()==kind
@@ -212,8 +214,10 @@ contains
         error='Every probe parameter must lie within its patch interval.'
         if(any(parameters(:kind)<low(:kind)).or.any(parameters(:kind)>high(:kind)))return
         normalized(:kind)=(parameters(:kind)-low(:kind))/(high(:kind)-low(:kind))
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
         call set_parameter_probe(s,normalized)
-        call describe_probe(s,kind,result)
+        call describe_probe(s,kind,result,args,coordinates)
         error=''
     end subroutine set_probe
 

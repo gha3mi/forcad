@@ -397,7 +397,7 @@ module forcad_utils
     contains
         procedure :: valid => frame_valid
         procedure :: linear_to_world
-        procedure :: resolve_edit, grid_point, accepts_displacement
+        procedure :: resolve_edit, grid_point, accepts_displacement, measure_displacement
         procedure :: point_to_world, point_to_local, vector_to_world, vector_to_local
     end type coordinate_frame
 
@@ -503,6 +503,18 @@ contains
         real(rk) :: value(3)
         value=matmul(transpose(self%axes),vector)
     end function vector_to_local
+
+    !> Measure from first to last in physical space. Components follow the frame axes.
+    pure subroutine measure_displacement(self,first,last,components,distance)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(in) :: first(3),last(3)
+        real(rk),intent(out) :: components(3),distance
+        real(rk) :: displacement(3)
+
+        displacement=last-first
+        components=self%vector_to_local(displacement)
+        distance=norm2(displacement)
+    end subroutine measure_displacement
 
     !> Resolve an absolute local point or a local displacement to a world target.
     !! Supply exactly one of position and offset. A rejected edit leaves target
