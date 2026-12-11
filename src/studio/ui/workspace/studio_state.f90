@@ -79,6 +79,8 @@ module studio_state
     end type
 
     type :: viewport_transform_t
+        type(coordinate_frame) :: frame
+        real(dp) :: grid_spacing=1.0_dp
         integer :: axis=0,mode=0,kind=0,group=0,viewport_size(2)=0
         integer,allocatable :: variants(:)
         integer(int64),allocatable :: revisions(:)
@@ -183,7 +185,9 @@ module studio_state
         real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
         real(dp) :: pan_x = 0.0_dp, pan_y = 0.0_dp
         integer :: feature_pick_mode=0, viewport_feature(4)=0
-        integer :: transform_mode=0
+        logical :: updating_transform_pivot=.false.
+        integer :: transform_mode=0,transform_pivot_mode=0
+        real(dp) :: transform_custom_pivot(3)=0.0_dp
         type(viewport_transform_t) :: transform_drag
         type(canvas_gesture_t) :: canvas_gesture
         type(viewport_display_cache) :: display_cache
@@ -417,6 +421,8 @@ contains
         if(allocated(s%selected_shared_controls))deallocate(s%selected_shared_controls)
         s%viewport_feature=0; s%control_snapped=.false.
         s%transform_mode=0
+        s%transform_pivot_mode=0
+        s%transform_custom_pivot=0.0_dp
         s%transform_drag=viewport_transform_t()
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click

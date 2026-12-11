@@ -98,7 +98,9 @@ module studio_workspace_widgets
         type(QAction) :: material_color_action, translucent_action, transform_action
         type(QWidget) :: transform_strip
         type(QLabel) :: transform_caption
-        type(QDoubleSpinBox) :: transform_inputs(3)
+        type(QDoubleSpinBox) :: transform_inputs(3),transform_pivot_inputs(3)
+        type(QComboBox) :: transform_pivot
+        type(QWidget) :: transform_pivot_row
         type(QPushButton) :: transform_snap_button
         type(QAction) :: export_iges_action, export_vtk_action, canvas_action, pick_actions(6), snap_mode_actions(4),control_drag_actions(0:4),grid_step_action
         type(QComboBox) :: viewport_frame

@@ -4,6 +4,7 @@ module studio_scene
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_single_patch, only: single_patch_scene, single_patch_count, single_patch_revision, read_single_patch_scene, &
         single_patch_available, next_patch_revision, usable_undo_stamp, studio_patch_catalog,patch_history_project
+    use studio_single_patch, only: read_single_patch_controls,single_patch_controls
     use studio_history_storage, only: empty_history_blob,history_blob,release_history_blob
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
     implicit none(type, external)
@@ -34,7 +35,7 @@ module studio_scene
         real(dp) :: center(3)=0.0_dp, span(2)=1.0_dp, radius=1.0_dp
     end type studio_scene_t
 
-    public :: view_basis
+    public :: geometry_center,view_basis
     public :: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, frame_studio_scene
     public :: studio_scene_count, studio_scene_control_position
     public :: studio_scene_set_visibility, project_patch_exists, project_geometry_targets
@@ -99,6 +100,34 @@ contains
             if(present(opacity))entry%opacity=max(0,min(255,opacity))
         end associate
     end subroutine set_studio_material
+
+    function geometry_center(scene,catalog,kinds,ids) result(center)
+        type(studio_scene_t),intent(in) :: scene
+        type(studio_patch_catalog),intent(in) :: catalog
+        integer,intent(in) :: kinds(:),ids(:)
+        type(single_patch_controls) :: controls
+        real(dp) :: center(3),lower(3),upper(3)
+        integer :: i
+        lower=huge(1.0_dp)
+        upper=-lower
+        do i=1,size(ids)
+            if(scene_has_entry(scene,kinds(i),ids(i)))then
+                associate(entry=>scene%catalog(kinds(i))%entries(ids(i)))
+                    if(entry%patch%valid.and.entry%revision==single_patch_revision(kinds(i),ids(i),catalog))then
+                        lower=min(lower,entry%patch%world_bounds(:,1))
+                        upper=max(upper,entry%patch%world_bounds(:,2))
+                        cycle
+                    end if
+                end associate
+            end if
+            call read_single_patch_controls(kinds(i),controls,ids(i),catalog)
+            if(.not.controls%valid)cycle
+            lower=min(lower,minval(controls%points,dim=2))
+            upper=max(upper,maxval(controls%points,dim=2))
+        end do
+        center=0.0_dp
+        if(all(upper>=lower))center=0.5_dp*lower+0.5_dp*upper
+    end function
 
     pure logical function scene_has_entry(scene,kind,id) result(found)
         type(studio_scene_t), intent(in) :: scene

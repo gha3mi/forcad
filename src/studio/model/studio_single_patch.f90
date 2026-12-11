@@ -27,7 +27,7 @@ module studio_single_patch
     public :: read_patch_inspection, project_single_patch, control_snap_tolerance
     public :: read_single_patch_bounds, stage_native_patch_refinement
 
-    integer, parameter, public :: scene_rotate=1, scene_translate=2
+    integer, parameter, public :: scene_rotate=1, scene_translate=2, scene_scale=3
 
     type :: scene_transform_step
         integer :: op=0, axis=0
@@ -563,11 +563,12 @@ module studio_single_patch
             logical, intent(in), optional :: preserve_mesh
         end subroutine commit_native_patch_edits
 
-        module subroutine commit_scene_transforms(targets,steps,model_unit,changed,error,catalog,frame)
+        module subroutine commit_scene_transforms(targets,steps,model_unit,changed,error,catalog,frame,world_pivot)
             use forcad, only: coordinate_frame
             implicit none(type, external)
             integer, intent(in) :: targets(:,:),model_unit
             type(scene_transform_step), intent(in) :: steps(:)
+            real(c_double),optional,intent(in) :: world_pivot(3)
             type(coordinate_frame), optional,intent(in) :: frame
             logical, intent(out) :: changed
             character(:), allocatable, intent(out) :: error

@@ -1001,9 +1001,11 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(s%updating.or.index<0.or.s%home_active.or.index==s%document%frames%active)return
+            if(s%transform_drag%axis>0)call cancel_transform_drag(s)
             if(.not.activate_working_frame(s%document,index))call s%status%showMessage('Could not save frame Undo history.',5000,warning=.true.)
             call refresh_probe_coordinates(s)
             call sync_controls(s)
+            call reset_transform_values(s)
             call s%surface%update()
         end select
     end subroutine on_working_frame
@@ -1384,7 +1386,35 @@ contains
         call label%setMinimumWidth(32)
     end subroutine configure_mesh_value
 
+    subroutine on_transform_pivot_mode(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(s%updating_transform_pivot)return
+            s%transform_pivot_mode=index
+            call s%widgets%transform_pivot_row%setVisible(s%transform_mode>1.and.index==2)
+            call cancel_transform_drag(s)
+        end select
+    end subroutine
+
+    subroutine on_transform_pivot_coordinate(value,data)
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        real(dp),intent(in) :: value
+        class(*),optional,intent(inout) :: data
+        select type(binding=>data)
+        type is(studio_action_binding_t)
+            associate(s=>binding%state)
+                if(s%updating_transform_pivot.or.s%transform_pivot_mode/=2)return
+                if(.not.ieee_is_finite(value))return
+                s%transform_custom_pivot(binding%command)=model_length(value,s%document%model_unit,active_length_unit(s))
+                call cancel_transform_drag(s)
+            end associate
+        end select
+    end subroutine
+
     subroutine build_transform_strip(stack,parent,s)
+        use studio_transform_dialog, only: transform_pivot_selector
         type(QWidget), intent(in) :: parent
         type(QVBoxLayout),intent(inout)::stack
         type(studio_t),intent(inout),target::s
@@ -1431,11 +1461,30 @@ contains
             s%widgets%transform_inputs(i)=QDoubleSpinBox(s%widgets%transform_strip)
             call s%widgets%transform_inputs(i)%setObjectName('studioGizmoValue'//axes(i:i))
             call s%widgets%transform_inputs(i)%setAccessibleName('Exact transform value along '//axes(i:i))
-            call s%widgets%transform_inputs(i)%setDecimals(6)
+            call s%widgets%transform_inputs(i)%setDecimals(9)
             call s%widgets%transform_inputs(i)%setFixedSize(78,28)
             call values%addWidget(s%widgets%transform_inputs(i),1,i-1)
         end do
         call layout%addLayout(values)
+        s%widgets%transform_pivot=transform_pivot_selector('studioGizmoPivotMode')
+        call layout%addWidget(s%widgets%transform_pivot)
+        s%widgets%transform_pivot_row=QWidget()
+        row=QHBoxLayout(s%widgets%transform_pivot_row)
+        call row%setContentsMargins(0,0,0,0)
+        do i=1,3
+            s%widgets%transform_pivot_inputs(i)=QDoubleSpinBox()
+            associate(field=>s%widgets%transform_pivot_inputs(i))
+                call field%setObjectName('studioGizmoPivot'//axes(i:i))
+                call field%setAccessibleName('Pivot '//axes(i:i)//' in display units')
+                call field%setDecimals(9)
+                call field%setRange(-huge(1.0_dp),huge(1.0_dp))
+                call row%addWidget(field)
+                call register_action(s,i)
+                call field%valueChanged%connect(on_transform_pivot_coordinate,s%action_bindings(s%action_count))
+            end associate
+        end do
+        call layout%addWidget(s%widgets%transform_pivot_row)
+        call s%widgets%transform_pivot%currentIndexChanged%connect(on_transform_pivot_mode,s)
         row=QHBoxLayout()
         button=QPushButton('Exact…')
         call button%setObjectName('studioGizmoExact')

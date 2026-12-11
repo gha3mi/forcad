@@ -2,7 +2,9 @@ module studio_viewport_transform
     use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QPainter, QPen
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_forcad, only: rotation_matrix
+    use studio_scene, only: geometry_center
+    use studio_units, only: unitless,unit_symbol,display_length
+    use studio_forcad, only: rotation_matrix,affine_transform_t
     use studio_state, only: studio_t, dp, viewport_transform_t, world_axes=>viewport_world_axes, scene_patch_drawn
     use studio_multipatch_collection, only: count_multipatches
     use studio_single_patch, only: single_patch_revision
@@ -62,23 +64,27 @@ contains
     function transform_gizmo_pivot(s) result(pivot)
         type(studio_t),intent(in) :: s
         real(dp) :: pivot(3)
-        real(dp) :: lower(3),upper(3)
-        integer :: kind,i
+        type(coordinate_frame) :: frame
+        integer :: kind
         integer,allocatable :: variants(:)
         logical :: ready
 
-        pivot=0.0_dp
+        frame=s%document%frames%current()
+        if(s%transform_mode>1)then
+            select case(s%transform_pivot_mode)
+            case(1)
+                pivot=frame%origin
+                return
+            case(2)
+                pivot=frame%point_to_world(s%transform_custom_pivot)
+                return
+            case default
+                continue
+            end select
+        end if
+        pivot=frame%origin
         call selected_transform_target(s,kind,variants,ready)
-        if(.not.ready)return
-        lower=huge(1.0_dp); upper=-huge(1.0_dp)
-        do i=1,size(variants)
-            associate(patch=>s%document%scene%catalog(kind)%entries(variants(i))%patch)
-                if(.not.patch%valid.or..not.allocated(patch%points))cycle
-                lower=min(lower,minval(patch%points,dim=2))
-                upper=max(upper,maxval(patch%points,dim=2))
-            end associate
-        end do
-        if(all(upper>=lower))pivot=0.5_dp*lower+0.5_dp*upper
+        if(allocated(variants))pivot=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(variants)),variants)
     end function transform_gizmo_pivot
 
     pure function gizmo_ring_plane(axes,axis) result(plane)
@@ -202,6 +208,9 @@ contains
 
         matches=.false.
         if(.not.transform_dragging(s).or.s%transform_mode/=s%transform_drag%mode)return
+        associate(frame=>s%document%frames%current())
+            if(any(frame%origin/=s%transform_drag%frame%origin).or.any(frame%axes/=s%transform_drag%frame%axes))return
+        end associate
         if(s%selected_multipatch/=s%transform_drag%group)return
         if(any([s%surface%width(),s%surface%height()]/=s%transform_drag%viewport_size))return
         if(any([s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]/=s%transform_drag%view))return
@@ -234,6 +243,8 @@ contains
         axis=hit_gizmo(axes,center(:2),s%transform_mode,[x,y])
         if(axis==0)return
         s%transform_drag=viewport_transform_t(linear=world_axes)
+        s%transform_drag%frame=s%document%frames%current()
+        s%transform_drag%grid_spacing=s%grid_spacing
         s%transform_drag%axis=axis
         s%transform_drag%mode=s%transform_mode
         s%transform_drag%kind=kind
@@ -263,13 +274,14 @@ contains
         real(dp),intent(in) :: x,y
         logical,intent(in) :: temporary_snap
         real(dp) :: displacement(2),projected(2),amount,angle,angles(3)
-        integer :: axis,i
+        integer :: axis
         logical :: snap
-        type(coordinate_frame) :: frame
+        type(affine_transform_t) :: transform
+        real(dp) :: factors(3),spacing
 
         if(.not.transform_drag_matches(s))return
         if(.not.all(ieee_is_finite([x,y])))return
-        frame=s%document%frames%current()
+        spacing=s%transform_drag%grid_spacing
         axis=s%transform_drag%axis
         displacement=[x,y]-s%transform_drag%start
         if(norm2(displacement)<gizmo_slop)displacement=0.0_dp
@@ -287,38 +299,35 @@ contains
             amount=s%transform_drag%spin_total*(180.0_dp/pi)
             if(snap)amount=anint(amount/15.0_dp)*15.0_dp
             angles=0.0_dp; angles(axis)=amount
-            s%transform_drag%linear=frame%linear_to_world(rotation_matrix(angles))
+            transform%linear=rotation_matrix(angles)
         case(1)
-            s%transform_drag%offset=0.0_dp
             if(axis==4)then
-                s%transform_drag%offset=matmul(s%transform_drag%basis,displacement)
-                if(snap)s%transform_drag%offset=anint(s%transform_drag%offset/0.1_dp)*0.1_dp
-                amount=norm2(s%transform_drag%offset)
-                s%transform_drag%offset=frame%vector_to_world(s%transform_drag%offset)
+                transform%offset=matmul(s%transform_drag%basis,displacement)
+                if(snap)transform%offset=anint(transform%offset/spacing)*spacing
+                amount=norm2(transform%offset)
             else
                 projected=s%transform_drag%plane(:,1)
                 amount=axis_drag_amount(displacement,projected,s%transform_drag%plane(1,2))
-                if(snap)amount=anint(amount/0.1_dp)*0.1_dp
-                s%transform_drag%offset=frame%axes(:,axis)*amount
+                if(snap)amount=anint(amount/spacing)*spacing
+                transform%offset(axis)=amount
             end if
         case(3)
             projected=[0.70710678_dp,-0.70710678_dp]
             if(axis<4)projected=s%transform_drag%plane(:,1)/norm2(s%transform_drag%plane(:,1))
             amount=1.0_dp+dot_product(displacement,projected)/gizmo_length
             if(snap)amount=anint(amount/0.1_dp)*0.1_dp
-            amount=max(0.05_dp,min(100.0_dp,amount))
-            s%transform_drag%linear=world_axes
+            factors=amount
             if(axis<4)then
-                s%transform_drag%linear(axis,axis)=amount
-                s%transform_drag%linear=frame%linear_to_world(s%transform_drag%linear)
-            else
-                do i=1,3
-                    s%transform_drag%linear(i,i)=amount
-                end do
+                factors=1.0_dp
+                factors(axis)=amount
             end if
+            if(amount/=0.0_dp)call transform%set_scale(factors)
         case default
             return
         end select
+        call transform%resolve_frame(s%transform_drag%frame)
+        s%transform_drag%linear=transform%linear
+        s%transform_drag%offset=transform%offset
         s%transform_drag%amount=amount
         call s%surface%update()
     end subroutine update_transform_drag
@@ -336,7 +345,7 @@ contains
             linear=s%transform_drag%linear
             offset=s%transform_drag%offset
             pivot=s%transform_drag%pivot
-            changed=any(abs(linear-world_axes)>1.0e-12_dp).or.any(abs(offset)>1.0e-12_dp)
+            changed=any(linear/=world_axes).or.any(offset/=0.0_dp)
         end if
         call cancel_transform_drag(s)
     end subroutine finish_transform_drag
@@ -353,7 +362,8 @@ contains
         character(:),allocatable :: hint,unit
         character(24) :: value
         character(6),parameter :: modes(3)=[character(6)::'Move','Rotate','Scale']
-        integer :: axis,mode
+        integer :: axis,mode,display_unit
+        real(dp) :: amount
 
         hint=''
         if(s%mesh_only)return
@@ -369,8 +379,17 @@ contains
         unit=''
         if(mode==2)unit='°'
         if(mode==3)unit='×'
-        write(value,'(f20.3)')s%transform_drag%amount
+        amount=s%transform_drag%amount
+        if(mode==1)then
+            display_unit=s%document%display_unit
+            if(display_unit==unitless)display_unit=s%document%model_unit
+            amount=display_length(amount,s%document%model_unit,display_unit)
+            unit=' '//unit_symbol(display_unit)
+        end if
+        write(value,'(g0.6)')amount
         hint=hint//' · '//trim(adjustl(value))//unit
+        hint=hint//' · '//s%document%frames%name_at(s%document%frames%active)
+        if(mode==3.and.amount==0.0_dp)hint=hint//' · Choose a nonzero factor'
         if(s%transform_drag%snapped)hint=hint//' · Snap'
     end function transform_gizmo_hint
 
@@ -423,8 +442,11 @@ contains
         if(.not.transform_gizmo_available(s))return
         mode=s%transform_mode
         if(mode<1.or.mode>3)return
-        pivot=transform_gizmo_pivot(s)
-        if(preview)pivot=s%transform_drag%pivot+s%transform_drag%offset
+        if(preview)then
+            pivot=s%transform_drag%pivot+s%transform_drag%offset
+        else
+            pivot=transform_gizmo_pivot(s)
+        end if
         projected=project_vertex(camera,pivot)
         center=projected(:2)
         axes=gizmo_screen_axes(camera,s%document%frames%current())

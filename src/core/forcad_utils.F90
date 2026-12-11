@@ -400,7 +400,7 @@ module forcad_utils
         real(rk) :: axes(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
     contains
         procedure :: valid => frame_valid
-        procedure :: linear_to_world, on_plane, plane_distance
+        procedure :: resolve_affine, linear_to_world, on_plane, plane_distance
         procedure :: resolve_edit, grid_point, accepts_displacement, measure_displacement
         procedure :: point_to_world, point_to_local, vector_to_world, vector_to_local
     end type coordinate_frame
@@ -699,6 +699,15 @@ contains
         end do
         if(all(ieee_is_finite(residual)))ok=scaled_norm(residual)<=tolerance
     end function
+
+    pure subroutine resolve_affine(self,linear,offset,pivot)
+        class(coordinate_frame),intent(in) :: self
+        real(rk),intent(inout) :: linear(3,3),offset(3),pivot(3)
+
+        linear=self%linear_to_world(linear)
+        offset=self%vector_to_world(offset)
+        pivot=self%point_to_world(pivot)
+    end subroutine resolve_affine
 
     pure function linear_to_world(self,linear) result(value)
         class(coordinate_frame),intent(in) :: self

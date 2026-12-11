@@ -588,13 +588,27 @@ contains
         end if
     end procedure sync_snap_controls
 
+    function transform_input_unit(s) result(unit)
+        type(studio_t),intent(in) :: s
+        character(:),allocatable :: unit
+        select case(s%transform_mode)
+        case(2); unit='Degrees'
+        case(3); unit='Scale factor'
+        case default; unit=project_unit_status(s)
+        end select
+    end function
+
     module procedure sync_transform_controls
         integer::i
         logical::visible
 
         visible=s%transform_mode>0.and.transform_gizmo_available(s)
+        if(visible)call s%widgets%transform_caption%setText(trim(transform_captions(s%transform_mode))//' · '// &
+            s%document%frames%name_at(s%document%frames%active)//' · '//transform_input_unit(s))
         call s%widgets%transform_strip%setVisible(visible)
         call s%widgets%transform_snap_button%setChecked(s%snap_enabled)
+        call s%widgets%transform_pivot%setVisible(s%transform_mode>1)
+        call s%widgets%transform_pivot_row%setVisible(s%transform_mode>1.and.s%transform_pivot_mode==2)
         do i=1,3
             call s%widgets%ribbon%transform_tools(i)%setChecked(visible.and.s%transform_mode==i)
         end do
@@ -603,19 +617,23 @@ contains
     module procedure reset_transform_values
         integer::i
         real(dp),parameter::steps(3)=[0.1_dp,15.0_dp,0.1_dp]
-        character(len=12),parameter::units(3)=[character(len=12)::'World units','Degrees','Scale factor']
+        character(:),allocatable :: caption
 
         if(s%transform_mode<1.or.s%transform_mode>3)return
-        if(s%transform_mode==1)then
-            call s%widgets%transform_caption%setText('Move · '//project_unit_status(s))
-        else
-            call s%widgets%transform_caption%setText(trim(transform_captions(s%transform_mode))//' · '//trim(units(s%transform_mode)))
-        end if
+        caption=transform_input_unit(s)
+        call sync_transform_controls(s)
+        s%updating_transform_pivot=.true.
+        call s%widgets%transform_pivot%setCurrentIndex(s%transform_pivot_mode)
+        do i=1,3
+            call s%widgets%transform_pivot_inputs(i)%setValue(display_length(s%transform_custom_pivot(i), &
+                s%document%model_unit,active_length_unit(s)))
+        end do
+        s%updating_transform_pivot=.false.
         do i=1,3
             call s%widgets%transform_inputs(i)%setRange(-huge(1.0_dp),huge(1.0_dp))
             call s%widgets%transform_inputs(i)%setSingleStep(steps(s%transform_mode))
             call s%widgets%transform_inputs(i)%setValue(merge(1.0_dp,0.0_dp,s%transform_mode==3))
-            call set_status_hint(s%widgets%transform_inputs(i),trim(units(s%transform_mode)))
+            call set_status_hint(s%widgets%transform_inputs(i),caption)
         end do
     end procedure reset_transform_values
 
@@ -667,25 +685,31 @@ contains
     end procedure on_transform_exit
 
     module procedure apply_transform_values
+        use forcad, only: coordinate_frame
+        type(coordinate_frame) :: frame
         type(affine_transform_t)::transform
         integer::i
         real(dp)::values(3)
 
         if(s%transform_mode==0.or..not.transform_gizmo_available(s))return
         values=[(s%widgets%transform_inputs(i)%value(),i=1,3)]
-        transform%pivot=transform_gizmo_pivot(s)
+        frame=s%document%frames%current()
         select case(s%transform_mode)
         case(1)
             transform%offset=model_length(values,s%document%model_unit,active_length_unit(s))
         case(2)
             transform%linear=rotation_matrix(values)
         case(3)
-            do i=1,3
-                transform%linear(i,i)=values(i)
-            end do
+            if(any(values==0.0_dp))then
+                call s%status%showMessage('Choose a nonzero scale factor for each axis.',4000,warning=.true.)
+                return
+            end if
+            call transform%set_scale(values)
         case default
             return
         end select
+        call transform%resolve_frame(frame)
+        transform%pivot=transform_gizmo_pivot(s)
         call apply_geometry_transform(s,transform,fit_after=.false.)
     end procedure apply_transform_values
 
@@ -990,29 +1014,38 @@ contains
         integer(int64),allocatable::revisions(:)
         character(:),allocatable::name,current_name
         logical::accepted
+        real(dp) :: center(3),custom(3)
+        integer :: mode
 
         call selected_geometry(s,kind,variants,name)
         if(size(variants)==0)return
         id=s%selected_multipatch
         frame=s%document%frames%current()
         revisions=[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]
-        if(s%transform_mode>0.and.transform_gizmo_available(s))then
-            accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active), &
-                transform,operation,frame%point_to_local(transform_gizmo_pivot(s)), &
-                s%document%model_unit,active_length_unit(s))
-        else
-            accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active),transform,operation, &
-                model_unit=s%document%model_unit,display_unit=active_length_unit(s))
-        end if
+        center=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(variants)),variants)
+        mode=s%transform_pivot_mode
+        custom=s%transform_custom_pivot
+        accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active), &
+            transform,operation,frame%point_to_local(center),s%document%model_unit,active_length_unit(s),mode,custom)
         if(.not.accepted)return
-        transform%linear=frame%linear_to_world(transform%linear)
-        transform%offset=frame%vector_to_world(transform%offset)
-        transform%pivot=frame%point_to_world(transform%pivot)
+        associate(current=>s%document%frames%current())
+            if(any(frame%origin/=current%origin).or.any(frame%axes/=current%axes))then
+                call s%status%showMessage('The working frame changed. Reopen the transform editor.',5500)
+                return
+            end if
+        end associate
+        call transform%resolve_frame(frame)
+        if(mode==0)transform%pivot=center
         call selected_geometry(s,current_kind,current_variants,current_name)
         if(id==s%selected_multipatch.and.kind==current_kind.and.size(variants)==size(current_variants))then
             if(all(variants==current_variants).and. &
                 all(revisions==[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]))then
+                s%transform_pivot_mode=mode
+                s%transform_custom_pivot=custom
                 call apply_geometry_transform(s,transform,fit_after=s%transform_mode==0)
+                call reset_transform_values(s)
+                call sync_transform_controls(s)
+                call s%surface%update()
                 return
             end if
         end if

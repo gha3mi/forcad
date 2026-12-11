@@ -11,7 +11,7 @@ module studio_transform_dialog
     use studio_theme, only: studio_style_primary
     implicit none(type, external)
     private
-    public :: edit_studio_transform
+    public :: edit_studio_transform,transform_pivot_selector
 
     character(3), parameter :: axes='XYZ'
     character(16), parameter :: operation_names(0:3)=[character(16) :: 'Move', 'Rotate', 'Scale', 'Transform matrix']
@@ -22,19 +22,31 @@ module studio_transform_dialog
         'Enter the linear map by row. Translation is applied after the map about its pivot.']
     type :: transform_editor
         type(QDialog) :: dialog
-        type(QComboBox) :: operation
-        type(QWidget) :: pivot_row
-        logical :: centered_pivot=.false.
+        type(QComboBox) :: operation,pivot_mode
+        type(QWidget) :: pivot_row,translation_row
         type(QStackedWidget) :: forms
         type(QDoubleSpinBox) :: offset(3),pivot(3),angles(3),scale(3),matrix(3,3)
     end type transform_editor
 contains
-    logical function edit_studio_transform(parent,name,transform,operation,initial_pivot,model_unit,display_unit) result(accepted)
+    function transform_pivot_selector(name) result(combo)
+        character(*),intent(in) :: name
+        type(QComboBox) :: combo
+        combo=QComboBox()
+        call combo%setObjectName(name)
+        call combo%setAccessibleName('Transform pivot')
+        call combo%addItem('Pivot · Selection center')
+        call combo%addItem('Pivot · Frame origin')
+        call combo%addItem('Pivot · Custom point')
+    end function
+
+    logical function edit_studio_transform(parent,name,transform,operation,center,model_unit,display_unit,mode,custom) result(accepted)
         class(QWidget), intent(in) :: parent
         character(*), intent(in) :: name
         type(affine_transform_t), intent(out) :: transform
         integer, intent(in), optional :: operation,model_unit,display_unit
-        real(dp), intent(in), optional :: initial_pivot(3)
+        real(dp),intent(in) :: center(3)
+        real(dp),intent(inout) :: custom(3)
+        integer,intent(inout) :: mode
         type(transform_editor), target :: editor
         type(QWidget) :: page
         type(QVBoxLayout) :: layout
@@ -43,7 +55,6 @@ contains
         type(QDialogButtonBox) :: buttons
         type(QPushButton) :: apply
         integer :: i,j,index
-        logical :: show_translation
         real(dp) :: pivot_start(3),pivot_input(3)
         character(:), allocatable :: apply_text
 
@@ -56,8 +67,6 @@ contains
             apply_text=trim(operation_names(index))
             if(index==3)apply_text='Apply matrix'
         end if
-        show_translation=.not.present(operation).or.index==0.or.index==3
-        editor%centered_pivot=present(initial_pivot)
 
         editor%dialog=QDialog(parent)
         call editor%dialog%setObjectName('studioTransformDialog')
@@ -101,17 +110,19 @@ contains
         end do
         call editor%forms%addWidget(page)
         call layout%addWidget(editor%forms)
+        editor%pivot_mode=transform_pivot_selector('studioTransformPivotMode')
+        call editor%pivot_mode%setCurrentIndex(mode)
+        call layout%addWidget(editor%pivot_mode)
         editor%pivot_row=vector_row(length_caption('Pivot',display_unit),'Pivot',0.0_dp,editor%pivot)
         call layout%addWidget(editor%pivot_row)
-        page=vector_row(length_caption('Translation',display_unit),'Offset',0.0_dp,editor%offset)
-        call page%setVisible(show_translation)
-        call layout%addWidget(page)
+        editor%translation_row=vector_row(length_caption('Translation',display_unit),'Offset',0.0_dp,editor%offset)
+        call layout%addWidget(editor%translation_row)
         do i=1,3
             call editor%angles(i)%setSingleStep(5.0_dp)
             call editor%scale(i)%setSingleStep(0.05_dp)
             call editor%pivot(i)%setSingleStep(0.25_dp)
             call editor%offset(i)%setSingleStep(0.25_dp)
-            if(present(initial_pivot))call editor%pivot(i)%setValue(display_length(initial_pivot(i),model_unit,display_unit))
+            call editor%pivot(i)%setValue(display_length(custom(i),model_unit,display_unit))
             pivot_start(i)=editor%pivot(i)%value()
         end do
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
@@ -124,6 +135,7 @@ contains
         call layout%addWidget(buttons)
         call buttons%accepted%connect(accept_editor,editor)
         call buttons%rejected%connect(cancel_editor,editor)
+        call editor%pivot_mode%currentIndexChanged%connect(pivot_changed,editor)
         call editor%operation%currentIndexChanged%connect(mode_changed,editor)
         call mode_changed(index,editor)
         select case(index)
@@ -138,22 +150,26 @@ contains
         end select
         accepted=editor%dialog%exec()==QDialog_Accepted
         if(accepted)then
-            if(show_translation)transform%offset=model_length([(editor%offset(i)%value(),i=1,3)],model_unit,display_unit)
+            index=editor%operation%currentIndex()
+            if(index==0.or.index==3)transform%offset=model_length([(editor%offset(i)%value(),i=1,3)],model_unit,display_unit)
             if(editor%operation%currentIndex()>0)then
-                pivot_input=[(editor%pivot(i)%value(),i=1,3)]
-                transform%pivot=model_length(pivot_input,model_unit,display_unit)
-                if(present(initial_pivot))then
-                    ! An untouched pivot retains its exact model coordinates.
-                    where(pivot_input==pivot_start)transform%pivot=initial_pivot
-                end if
+                mode=editor%pivot_mode%currentIndex()
+                select case(mode)
+                case(1)
+                    transform%pivot=0.0_dp
+                case(2)
+                    pivot_input=[(editor%pivot(i)%value(),i=1,3)]
+                    where(pivot_input/=pivot_start)custom=model_length(pivot_input,model_unit,display_unit)
+                    transform%pivot=custom
+                case default
+                    transform%pivot=center
+                end select
             end if
             select case(editor%operation%currentIndex())
             case(1)
                 transform%linear=rotation_matrix([(editor%angles(i)%value(),i=1,3)])
             case(2)
-                do i=1,3
-                    transform%linear(i,i)=editor%scale(i)%value()
-                end do
+                call transform%set_scale([(editor%scale(i)%value(),i=1,3)])
             case(3)
                 do i=1,3
                     do j=1,3
@@ -207,7 +223,7 @@ contains
         field=QDoubleSpinBox()
         call field%setObjectName('studioTransform'//key)
         call field%setAccessibleName(key)
-        call field%setDecimals(6)
+        call field%setDecimals(12)
         call field%setRange(-huge(1.0_dp),huge(1.0_dp))
         call field%setValue(real(initial,kind(1.0d0)))
         call field%setMinimumHeight(31)
@@ -223,25 +239,35 @@ contains
         select type(editor=>data)
         type is(transform_editor)
             hint=trim(operation_hints(index))
-            if(index>0)then
-                if(editor%centered_pivot)then
-                    hint=hint//' The initial pivot is the center of the selection.'
-                else
-                    hint=hint//' The initial pivot is the origin.'
-                end if
-            end if
             call set_status_hint(editor%dialog,hint)
             call publish_window_status(editor%dialog,hint)
+            call editor%translation_row%setVisible(index==0.or.index==3)
             call editor%forms%setCurrentIndex(index)
             call editor%forms%setVisible(index>0)
-            call editor%pivot_row%setVisible(index>0)
+            call editor%pivot_mode%setVisible(index>0)
+            call editor%pivot_row%setVisible(index>0.and.editor%pivot_mode%currentIndex()==2)
         end select
     end subroutine mode_changed
+
+    subroutine pivot_changed(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+        select type(editor=>data)
+        type is(transform_editor)
+            call editor%pivot_row%setVisible(index==2.and.editor%operation%currentIndex()>0)
+        end select
+    end subroutine
 
     subroutine accept_editor(data)
         class(*),optional,intent(inout) :: data
         select type(editor=>data)
         type is(transform_editor)
+            if(editor%operation%currentIndex()==2)then
+                if(any([editor%scale(1)%value(),editor%scale(2)%value(),editor%scale(3)%value()]==0.0_dp))then
+                    call publish_window_status(editor%dialog,'Choose a nonzero scale factor for each axis.')
+                    return
+                end if
+            end if
             call editor%dialog%accept()
         end select
     end subroutine accept_editor

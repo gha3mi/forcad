@@ -6,12 +6,12 @@ module studio_mcp_transforms
     use forcad, only: coordinate_frame,align_frames,geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
     use studio_forcad, only: affine_transform_t, rotation_matrix
     use studio_state, only: studio_t, dp
-    use studio_scene, only: project_geometry_targets
+    use studio_scene, only: project_geometry_targets,geometry_center
     use studio_document, only: document_patch_in_assembly
-    use studio_single_patch, only: scene_transform_step, scene_rotate, scene_translate, &
+    use studio_single_patch, only: scene_transform_step, scene_rotate, scene_translate,scene_scale, &
         active_patch_id, commit_scene_transforms
     use studio_edit_history, only: document_undo_stamp
-    use studio_ui, only: apply_geometry_transform, refresh_rotated_scene
+    use studio_ui, only: selected_geometry,apply_geometry_transform, refresh_rotated_scene
     use studio_mcp_arguments, only: mcp_coordinates,read_coordinates,describe_coordinates,describe_point
     use studio_mcp_arguments, only: frame_argument,only_fields, number_arg, vector_arg, axis_number,bounded_integer
     use studio_mcp_inspection, only: describe_selection, active_rank,default_scene_page,max_scene_page,insert_numbers,unit_name
@@ -547,6 +547,26 @@ contains
         call controls%delete()
     end subroutine
 
+    subroutine read_transform_pivot(args,coordinates,center_key,center,pivot,error)
+        type(QJsonObject),intent(in) :: args
+        type(mcp_coordinates),intent(in) :: coordinates
+        character(*),intent(in) :: center_key
+        real(dp),intent(in) :: center(3)
+        real(dp),intent(out) :: pivot(3)
+        character(:),allocatable,intent(out) :: error
+        error=''
+        pivot=coordinates%frame%origin
+        if(.not.args%contains('pivot'))return
+        if(args%stringValue('pivot')=='frame_origin')return
+        if(args%stringValue('pivot')==center_key)then
+            pivot=center
+        else if(vector_arg(args,'pivot',pivot))then
+            pivot=coordinates%frame%point_to_world(model_length(pivot,coordinates%model_unit,coordinates%unit))
+        else
+            error='arguments.pivot: choose frame_origin, '//center_key//' or three coordinates in the requested frame and unit.'
+        end if
+    end subroutine
+
     subroutine transform_scene(s,args,result,error)
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -555,16 +575,22 @@ contains
         type(QJsonArray) :: list
         type(QJsonObject) :: item
         type(scene_transform_step),allocatable :: steps(:)
-        type(coordinate_frame) :: frame
+        type(mcp_coordinates) :: coordinates
+        real(dp) :: center(3),pivot(3)
+        integer,allocatable :: targets(:,:)
         integer :: i
         logical :: valid,changed
 
-        if(args%contains('frame'))then
-            error='Use a known frame name or a valid frame definition.'
-            if(.not.frame_argument(args,'frame',s%document%frames,frame))return
-        end if
-        error='Supply at least one rotate or move step.'
-        if(.not.only_fields(args,'|steps|frame|').or.args%valueType('steps')/=QJsonValue_Array)return
+        error='Supply ordered move, rotate or scale steps, with optional frame and pivot.'
+        if(.not.only_fields(args,'|steps|frame|working_frame|unit|pivot|').or.args%valueType('steps')/=QJsonValue_Array)return
+        call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+        if(len(error)>0)return
+        targets=project_geometry_targets(s%document%show_templates,patches=s%document%patches)
+        center=0.0_dp
+        if(args%stringValue('pivot')=='scene_center')center=geometry_center(s%document%scene,s%document%patches,targets(1,:),targets(2,:))
+        call read_transform_pivot(args,coordinates,'scene_center',center,pivot,error)
+        if(len(error)>0)return
+        error='Supply at least one move, rotate or scale step.'
         list=args%arrayValue('steps')
         if(list%size()<1)then
             call list%delete()
@@ -576,19 +602,24 @@ contains
             if(valid)then
                 item=list%objectAt(i-1)
                 valid=parse_transform(item,steps(i))
+                if(valid.and.steps(i)%op==scene_translate)then
+                    if(.not.item%contains('unit'))steps(i)%unit=coordinates%unit
+                    if(steps(i)%unit/=unitless.and.coordinates%model_unit==unitless)valid=.false.
+                end if
                 call item%delete()
             end if
             if(valid)cycle
             call list%delete()
-            error='Transform step '//integer_text(i)//' needs an X, Y or Z axis and a valid rotate or move value.'
+            error='Transform step '//integer_text(i)//' needs an X, Y or Z axis and a valid move, rotation or nonzero scale. Physical distances require project units.'
             return
         end do
         call list%delete()
-        call commit_scene_transforms(project_geometry_targets(s%document%show_templates,patches=s%document%patches), &
-            steps,s%document%model_unit,changed,error,catalog=s%document%patches,frame=frame)
+        call commit_scene_transforms(targets,steps,s%document%model_unit,changed,error,catalog=s%document%patches,frame=coordinates%frame,world_pivot=pivot)
         if(len(error)>0)return
         if(changed)call refresh_rotated_scene(s)
         call result%insert('changed',changed)
+        call describe_coordinates(args,coordinates,result)
+        call insert_numbers(result,'world_pivot',pivot)
         call result%insert('steps',size(steps))
         call result%insert('undo_available',document_undo_stamp(s%document)>0_int64)
     end subroutine transform_scene
@@ -600,9 +631,11 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(affine_transform_t) :: transform
-        character(:),allocatable :: operation, units
-        real(dp) :: values(3)
-        integer :: unit,axis,kind,id
+        character(:),allocatable :: operation,name
+        type(mcp_coordinates) :: coordinates
+        real(dp) :: values(3),center(3),pivot(3)
+        integer,allocatable :: ids(:)
+        integer :: kind,id
         logical :: changed
 
         error='Choose move, rotate, scale or affine and supply the requested vectors or matrix.'
@@ -615,24 +648,22 @@ contains
             if(.not.frame_argument(args,'destination',s%document%frames,destination))return
             call align_frames(frame,destination,transform%linear,transform%offset)
         case('move')
-            if(.not.only_fields(args,'|op|offset|unit|frame|'))return
+            if(.not.only_fields(args,'|op|offset|unit|frame|working_frame|'))return
             if(.not.vector_arg(args,'offset',transform%offset))return
         case('rotate')
-            if(.not.only_fields(args,'|op|angles|pivot|unit|frame|'))return
+            if(.not.only_fields(args,'|op|angles|pivot|unit|frame|working_frame|'))return
             if(.not.vector_arg(args,'angles',values))return
             transform%linear=rotation_matrix(values)
         case('scale')
-            if(.not.only_fields(args,'|op|factors|pivot|unit|frame|'))return
+            if(.not.only_fields(args,'|op|factors|pivot|unit|frame|working_frame|'))return
             if(.not.vector_arg(args,'factors',values))return
             if(any(values==0.0_dp))then
                 error='Scale factors must be nonzero.'
                 return
             end if
-            do axis=1,3
-                transform%linear(axis,axis)=values(axis)
-            end do
+            call transform%set_scale(values)
         case('affine')
-            if(.not.only_fields(args,'|op|matrix|offset|pivot|unit|frame|'))return
+            if(.not.only_fields(args,'|op|matrix|offset|pivot|unit|frame|working_frame|'))return
             if(.not.transform_matrix_arg(args,transform%linear))return
             if(args%contains('offset'))then
                 if(.not.vector_arg(args,'offset',transform%offset))return
@@ -641,29 +672,19 @@ contains
             return
         end select
 
-        if(args%contains('pivot'))then
-            if(.not.vector_arg(args,'pivot',transform%pivot))return
-        end if
-        if(args%contains('unit'))then
-            units=args%stringValue('unit')
-            do unit=unitless+1,unit_ft
-                if(units==trim(unit_symbol(unit)))exit
-            end do
-            if(unit>unit_ft)then
-                error='Use mm, cm, m, in or ft for the offset and pivot.'
-                return
+        if(operation/='align')then
+            call read_coordinates(args,s%document%frames,s%document%model_unit,coordinates,error)
+            if(len(error)>0)return
+            center=0.0_dp
+            if(args%stringValue('pivot')=='selection_center')then
+                call selected_geometry(s,kind,ids,name)
+                center=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(ids)),ids)
             end if
-            transform%offset=model_length(transform%offset,s%document%model_unit,unit)
-            transform%pivot=model_length(transform%pivot,s%document%model_unit,unit)
-        end if
-        if(args%contains('frame'))then
-            if(.not.frame_argument(args,'frame',s%document%frames,frame))then
-                error='Supply a named frame from inspect, or an origin and nonparallel X and Z directions.'
-                return
-            end if
-            transform%offset=frame%vector_to_world(transform%offset)
-            transform%pivot=frame%point_to_world(transform%pivot)
-            transform%linear=frame%linear_to_world(transform%linear)
+            call read_transform_pivot(args,coordinates,'selection_center',center,pivot,error)
+            if(len(error)>0)return
+            transform%offset=model_length(transform%offset,coordinates%model_unit,coordinates%unit)
+            call transform%resolve_frame(coordinates%frame)
+            transform%pivot=pivot
         end if
 
         ! Transform joined geometry as its assembly so native interface validation stays in effect.
@@ -680,6 +701,10 @@ contains
         if(len(error)>0)return
         call result%insert('changed',changed)
         call result%insert('operation',operation)
+        if(operation/='align')then
+            call describe_coordinates(args,coordinates,result)
+            call insert_numbers(result,'world_pivot',transform%pivot)
+        end if
         call result%insert('undo_available',document_undo_stamp(s%document)>0_int64)
         call describe_selection(s,result)
     end subroutine transform_selection
@@ -700,6 +725,9 @@ contains
         case('rotate')
             if(args%contains('unit'))return
             step%op=scene_rotate
+        case('scale')
+            if(args%contains('unit').or.step%value==0.0_dp)return
+            step%op=scene_scale
         case('move')
             if(args%contains('unit'))then
                 name=args%stringValue('unit')

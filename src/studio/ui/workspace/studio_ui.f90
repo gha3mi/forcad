@@ -135,7 +135,7 @@ module studio_ui
         fit_around_panels, fit_framed_scene_in_clear_area, workspace_view_bounds, workspace_view_hit, &
         live_viewport_point, pick_scene_patch, &
         transform_gizmo_available, transform_gizmo_pivot, fit_mesh_selection, cancel_transform_drag
-    use studio_scene, only: commit_studio_material
+    use studio_scene, only: geometry_center,commit_studio_material
     use studio_scene, only: refresh_studio_scene, studio_scene_is_visible, studio_scene_set_visible, studio_scene_count, &
         frame_studio_scene, get_studio_material, set_studio_material, studio_scene_set_visibility
     use studio_multipatch, only: multipatch_draft,multipatch_join
@@ -174,7 +174,7 @@ module studio_ui
     public :: import_document_geometry,export_geometry_selection
     public :: apply_patch_range, apply_patch_section, delete_project_patch, delete_project_assembly, delete_project_mesh
     public :: delete_project_selection
-    public :: apply_geometry_transform, apply_workspace_selection, apply_workspace_selection_batch, clear_workspace_selection
+    public :: selected_geometry,apply_geometry_transform, apply_workspace_selection, apply_workspace_selection_batch, clear_workspace_selection
 
     character(*),parameter::studio_project_filter=studio_product_name//' project (*.fcad)'
 
@@ -1079,7 +1079,7 @@ module studio_ui
 
         module subroutine reset_transform_values(s)
             implicit none(type, external)
-            type(studio_t), intent(in) :: s
+            type(studio_t), intent(inout) :: s
         end subroutine reset_transform_values
 
         module subroutine activate_transform(s,mode)

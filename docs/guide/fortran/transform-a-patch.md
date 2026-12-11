@@ -21,6 +21,8 @@ program transform_a_patch
 end program
 ```
 
+To express the same operation in a working frame, store the matrix, displacement and pivot in variables of kind `rk`. Call `frame%resolve_affine(linear, displacement, pivot)` once, then pass the converted values to the patch or multipatch `transform` method. The displacement follows the frame axes. The pivot also includes its origin.
+
 The corner originally at `(2, 0, 0)` moves to `(1, 1, 3)`. For a point \(\mathbf{x}\), the map is \(\mathbf{c}+A(\mathbf{x}-\mathbf{c})+\mathbf{t}\), where `center` is \(\mathbf{c}\) and `translation` is \(\mathbf{t}\). Both optional vectors default to zero.
 
 A diagonal matrix scales the coordinate axes. Use a square matrix with the same dimension as the physical coordinates. The operation updates the controls and any previously sampled geometry in place. To move connected members together, call the assembly’s `transform` with the same arguments.

@@ -174,16 +174,17 @@ module studio_mcp_schema
     character(*), parameter :: scene_transform_rules = &
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value","unit"]},'// &
         '"description":"Value is a displacement on the chosen frame axis. Unit defaults to project units."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value"]},'// &
-        '"description":"Value is an angle in degrees on the chosen frame axis."}}]'
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate","scale"]}}},"then":{"required":[],"propertyNames":{"enum":["op","axis","value"]},'// &
+        '"description":"Rotate uses degrees. Scale uses a nonzero factor."}}]'
     character(*), parameter :: tool_transform_scene = &
-        '{"name":"transform_scene","description":"Apply ordered rotations in degrees about the frame origin and '// &
-        'frame-axis moves to all scene patches. Undo reverses one transform per call. A move without a unit uses '// &
-        'project coordinates. The frame defaults to World.","inputSchema":{"type":"object","properties":{"frame":'//frame_schema//',"steps":{"type":"array","minItems":1,'// &
-        '"items":{"type":"object","properties":{"op":{"type":"string","enum":["rotate","move"]},'// &
+        '{"name":"transform_scene","description":"Apply ordered rotations, axial scales and '// &
+        'frame-axis moves to all scene patches. One Undo restores the whole call. A move without a step unit uses the request unit or '// &
+        'project coordinates. The frame defaults to World.","inputSchema":{"type":"object","properties":{'//coordinate_fields//','// &
+        '"pivot":{"oneOf":[{"type":"string","enum":["frame_origin","scene_center"]},'//construct_xyz//']},"steps":{"type":"array","minItems":1,'// &
+        '"items":{"type":"object","properties":{"op":{"type":"string","enum":["rotate","move","scale"]},'// &
         '"axis":{"type":"string","enum":["X","Y","Z"]},"value":{"type":"number"},"unit":{"type":"string",'// &
         '"enum":["mm","cm","m","in","ft"]}},"required":["op","axis","value"],"allOf":'//scene_transform_rules//',"additionalProperties":false}}},'// &
-        '"required":["steps"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '"required":["steps"],'//exclusive_frame//',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: construction_target = '{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
         '"id":{"type":"integer","minimum":1},"feature":{"type":"string","enum":["face","edge","vertex"]},"index":{"type":"integer","minimum":1}},'// &
@@ -552,27 +553,27 @@ module studio_mcp_schema
 
     character(*), parameter :: selection_transform_rules = &
         '[{"if":{"properties":{"op":{"enum":["align"]}}},"then":{"required":["source","destination"],"propertyNames":{"enum":["op","source","destination"]}}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":["offset"],"propertyNames":{"enum":["op","offset","unit","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["move"]}}},"then":{"required":["offset"],"propertyNames":{"enum":["op","offset","unit","frame","working_frame"]},'// &
         '"description":"Supply offset as [dx,dy,dz] in model units or the explicit unit."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":["angles"],"propertyNames":{"enum":["op","angles","pivot","unit","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["rotate"]}}},"then":{"required":["angles"],"propertyNames":{"enum":["op","angles","pivot","unit","frame","working_frame"]},'// &
         '"description":"Supply angles in degrees about frame X, Y and Z, in that order. For an X rotation use [degrees,0,0]."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["scale"]}}},"then":{"required":["factors"],"propertyNames":{"enum":["op","factors","pivot","unit","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["scale"]}}},"then":{"required":["factors"],"propertyNames":{"enum":["op","factors","pivot","unit","frame","working_frame"]},'// &
         '"description":"Supply three nonzero XYZ scale factors. The pivot defaults to the frame origin."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["affine"]}}},"then":{"required":["matrix"],"propertyNames":{"enum":["op","matrix","offset","pivot","unit","frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["affine"]}}},"then":{"required":["matrix"],"propertyNames":{"enum":["op","matrix","offset","pivot","unit","frame","working_frame"]},'// &
         '"description":"Supply the 3 by 3 linear matrix by rows. Offset is an optional XYZ displacement."}}]'
     character(*), parameter :: tool_transform_selection = &
         '{"name":"transform_selection","description":"Apply an exact Move, Rotate, Scale or Affine transform to '// &
         'the selected patch or validated multipatch assembly. One Undo restores the selection. For move supply '// &
         'offset XYZ. For rotate supply angles in degrees applied about frame X, Y and Z in that order. For scale '// &
         'supply nonzero XYZ factors. For affine supply a 3×3 matrix by row and optionally an offset. Rotate, scale '// &
-        'and affine accept a pivot; it defaults to the frame origin. Offset and pivot use project units unless an '// &
+        'and affine accept selection_center, frame_origin (default) or a pivot point. Offset and pivot use project units unless an '// &
         'explicit unit is supplied.","inputSchema":{"type":"object","properties":{"op":{"type":"string",'// &
-        '"enum":["move","rotate","scale","affine","align"]},"source":'//frame_schema//',"destination":'//frame_schema//',"frame":'//frame_schema//',"offset":{"type":"array","items":{"type":"number"},'// &
+        '"enum":["move","rotate","scale","affine","align"]},"source":'//frame_schema//',"destination":'//frame_schema//',"working_frame":{"type":"boolean"},"frame":'//frame_schema//',"offset":{"type":"array","items":{"type":"number"},'// &
         '"minItems":3,"maxItems":3},"angles":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},'// &
         '"factors":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"matrix":{"type":"array",'// &
         '"items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"minItems":3,"maxItems":3},'// &
-        '"pivot":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"unit":{"type":"string",'// &
-        '"enum":["mm","cm","m","in","ft"]}},"required":["op"],"allOf":'//selection_transform_rules//',"additionalProperties":false},'// &
+        '"pivot":{"oneOf":[{"type":"string","enum":["frame_origin","selection_center"]},'//construct_xyz//']},"unit":{"type":"string",'// &
+        '"enum":["mm","cm","m","in","ft"]}},"required":["op"],'//exclusive_frame//',"allOf":'//selection_transform_rules//',"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: existing_construction_rules = &

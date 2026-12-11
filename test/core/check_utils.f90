@@ -15941,7 +15941,7 @@ contains
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(coordinate_frame) :: f,world,g
-        real(rk) :: corners(3,8),heights(8),fraction(12),vertex(3)
+        real(rk) :: corners(3,8),heights(8),fraction(12),vertex(3),pivot(3),expected(3)
         integer :: ends(2,12),n,i,j
         real(rk),parameter :: orig(3)=[2,5,7],x(3)=[1,0,1],z(3)=[-1,0,1],p(3)=[2,-3,4]
         real(rk) :: matrix(3,3),offset(3)
@@ -15955,6 +15955,15 @@ contains
         ti=ti+1
         call frame_from_points(orig,orig+x,orig+[0,2,0],g,ok)
         call ut%test(ti)%check(name="Three picked points orient XY",group="forcad_utils",res=ok.and.maxval(abs(g%axes-f%axes))<128*epsilon(1.0_rk),expected=.true.)
+        ti=ti+1
+        matrix=world%axes
+        matrix(1,1)=2.0_rk
+        offset=[0,0,1]
+        pivot=[1,2,3]
+        expected=f%point_to_world(pivot+matmul(matrix,p-pivot)+offset)
+        call f%resolve_affine(matrix,offset,pivot)
+        call ut%test(ti)%check(name="Anisotropic scale about a tilted pivot followed by a local displacement",group="forcad_utils", &
+            res=pivot+matmul(matrix,f%point_to_world(p)-pivot)+offset,expected=expected)
         ti=ti+1
         call align_frames(f,world,matrix,offset)
         call ut%test(ti)%check(name="Rigid alignment maps the source placement",group="forcad_utils",res=matmul(matrix,f%point_to_world(p))+offset,expected=p)

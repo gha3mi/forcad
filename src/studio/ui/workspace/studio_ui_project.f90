@@ -104,6 +104,8 @@ contains
         s%control_dragging=.false.
         s%viewport_feature=0
         s%transform_mode=0
+        s%transform_pivot_mode=0
+        s%transform_custom_pivot=0.0_dp
         s%live_scene%valid=.false.
         s%live_scene%dimension=0
         s%live_scene%variant=0

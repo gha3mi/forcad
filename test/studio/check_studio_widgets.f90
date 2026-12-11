@@ -181,6 +181,7 @@ contains
         if(len(error)>0)error stop error
         call refresh_studio_scene(s%document%scene,s%document%patches)
         call select_multipatch_group(s,g,reveal=.false.)
+        call check_transform_coordinates(ut,ti,s,g,f,[id,other])
         stamp=document_undo_stamp(s%document)
         call invoke_command(s,deform_command)
         if(.not.allocated(s%deformation%draft))error stop 'Cannot open lattice controls'
@@ -271,6 +272,220 @@ contains
         call close_deformation_controls(s)
         call check_control_drag_coordinates(ut,ti,s,g,f)
         call s%window%delete()
+    end subroutine
+
+    subroutine check_transform_coordinates(ut,ti,s,group,frame,ids)
+        use forcad,only: coordinate_frame,rk
+        use qt,only: QMouseEvent,QCoreApplication_sendEvent,QEvent_MouseButtonPress,QEvent_MouseMove,QEvent_MouseButtonRelease, &
+            Qt_LeftButton,Qt_NoButton,QJsonDocument,QJsonDocument_fromJson,QJsonObject
+        use studio_commands,only: translate_geometry_command,transform_exact_base,transform_apply_command,transform_done_command
+        use studio_edit_history,only: undo_document_edit,document_undo_stamp,document_undo_result_t
+        use studio_mcp_transforms,only: transform_selection,transform_scene
+        use studio_scene,only: refresh_studio_scene,geometry_center
+        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
+        use studio_ui,only: invoke_command,select_multipatch_group
+        use studio_viewport_camera,only: set_camera_reference,set_viewport_orientation,frame_workspace_scene, &
+            viewport_camera,prepare_camera,gizmo_screen_axes
+        use studio_viewport_transform,only: transform_gizmo_point,transform_gizmo_pivot
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: group,ids(2)
+        type(coordinate_frame),intent(in) :: frame
+        type(single_patch_controls) :: before(2),current
+        type(document_undo_result_t) :: undone
+        type(viewport_camera) :: camera
+        real(rk) :: center(3),expected(3),delta(3),axes(2,3),start(2),finish(2),values(3)
+        integer :: op,route,member,i,axis,dialog_mode
+        integer(int64) :: stamp
+        logical :: ok,pass
+        character(:),allocatable :: error
+        character(6),parameter :: names(3)=[character(6)::'Move','Rotate','Scale']
+        real(rk),parameter :: tolerance=1.0e-9_rk
+
+        call s%surface%resize(960,720)
+        call set_camera_reference(s,.true.)
+        s%snap_enabled=.true.
+        s%grid_spacing=0.5_rk
+        do member=1,2
+            call read_single_patch_controls(3,before(member),ids(member),s%document%patches)
+        end do
+        center=geometry_center(s%document%scene,s%document%patches,[3,3],ids)
+        stamp=document_undo_stamp(s%document)
+        do op=1,3
+            pass=.true.
+            do route=1,4
+                call select_multipatch_group(s,group,reveal=.false.)
+                call set_viewport_orientation(s,merge(2,6,op==1))
+                call frame_workspace_scene(s)
+                if(s%transform_mode/=op)call invoke_command(s,translate_geometry_command+op-1)
+                if(.not.prepare_camera(s,camera))error stop 'No camera for transform test'
+                axis=merge(1,3,op==3)
+                select case(route)
+                case(1)
+                    ok=transform_gizmo_point(s,axis,0.15_rk,start(1),start(2))
+                    if(op/=2)ok=transform_gizmo_point(s,axis,0.8_rk,start(1),start(2))
+                    if(.not.ok)error stop 'Tilted transform handle is outside the viewport'
+                    axes=gizmo_screen_axes(camera,frame)
+                    select case(op)
+                    case(1); finish=start+0.5_rk*camera%scale*axes(:,axis)
+                    case(2); ok=transform_gizmo_point(s,axis,0.4_rk,finish(1),finish(2))
+                    case default; finish=start+67.0_rk*axes(:,axis)/norm2(axes(:,axis))
+                    end select
+                    call mouse(QEvent_MouseButtonPress,start,Qt_LeftButton,Qt_LeftButton)
+                    if(s%transform_drag%axis/=axis)error stop 'Mouse did not acquire the tilted transform handle'
+                    call mouse(QEvent_MouseMove,finish,Qt_NoButton,Qt_LeftButton)
+                    if(document_undo_stamp(s%document)/=stamp)error stop 'Mouse preview recorded Undo'
+                    call mouse(QEvent_MouseButtonRelease,finish,Qt_LeftButton,Qt_NoButton)
+                case(2)
+                    values=0.0_rk
+                    if(op==1)values(3)=5.0_rk
+                    if(op==2)values(3)=90.0_rk
+                    if(op==3)values=[2,1,1]
+                    do i=1,3
+                        call s%widgets%transform_inputs(i)%setValue(values(i))
+                    end do
+                    call invoke_command(s,transform_apply_command)
+                case(3)
+                    dialog_mode=op
+                    call QTimer_singleShot(0,fill_exact_transform,dialog_mode)
+                    call invoke_command(s,transform_exact_base+op)
+                case default
+                    select case(op)
+                    case(1); call request('{"op":"move","offset":[0,0,5],"unit":"mm","working_frame":true}')
+                    case(2); call request('{"op":"rotate","angles":[0,0,90],"pivot":"selection_center","working_frame":true}')
+                    case default; call request('{"op":"scale","factors":[2,1,1],"pivot":"selection_center","working_frame":true}')
+                    end select
+                    if(len(error)>0)error stop error
+                end select
+                do member=1,2
+                    call read_single_patch_controls(3,current,ids(member),s%document%patches)
+                    pass=pass.and.all(current%weights==before(member)%weights)
+                    do i=1,size(current%weights)
+                        expected=before(member)%points(:,i)
+                        delta=frame%vector_to_local(expected-center)
+                        select case(op)
+                        case(1); expected=expected+0.5_rk*frame%axes(:,3)
+                        case(2); expected=center+frame%vector_to_world([-delta(2),delta(1),delta(3)])
+                        case default; expected=expected+delta(1)*frame%axes(:,1)
+                        end select
+                        pass=pass.and.norm2(expected-current%points(:,i))<tolerance
+                    end do
+                end do
+                call undo_document_edit(s%document,undone)
+                pass=pass.and.undone%changed.and.document_undo_stamp(s%document)==stamp
+                do member=1,2
+                    call read_single_patch_controls(3,current,ids(member),s%document%patches)
+                    pass=pass.and.all(current%points==before(member)%points)
+                end do
+                call refresh_studio_scene(s%document%scene,s%document%patches)
+            end do
+            call check(trim(names(op))//' agrees for Qt drag, quick inputs, exact dialog and Assistant with one assembly Undo',pass)
+        end do
+        call request('{"op":"rotate","angles":[0,0,360],"working_frame":true}')
+        call check('A full turn in a tilted frame preserves the Undo history',len(error)==0.and.document_undo_stamp(s%document)==stamp)
+        call select_multipatch_group(s,group,reveal=.false.)
+        call set_viewport_orientation(s,6)
+        call frame_workspace_scene(s)
+        if(s%transform_mode/=3)call invoke_command(s,translate_geometry_command+2)
+        ok=transform_gizmo_point(s,1,0.8_rk,start(1),start(2))
+        if(.not.ok)error stop 'No scale handle for canceled drag'
+        call mouse(QEvent_MouseButtonPress,start,Qt_LeftButton,Qt_LeftButton)
+        s%document%frames%active=0
+        call mouse(QEvent_MouseButtonRelease,start+[65,0],Qt_LeftButton,Qt_NoButton)
+        call check('Changing the frame during a drag cancels the edit',s%transform_drag%axis==0.and.document_undo_stamp(s%document)==stamp)
+        s%document%frames%active=s%document%frames%index_of('Flange')
+        call s%widgets%transform_pivot%setCurrentIndex(2)
+        do i=1,3
+            call s%widgets%transform_pivot_inputs(i)%setValue(10.0_rk*i)
+        end do
+        pass=norm2(transform_gizmo_pivot(s)-frame%point_to_world([1,2,3]*1.0_rk))<tolerance
+        s%transform_custom_pivot(1)=1.0_rk+1.0e-12_rk
+        call s%widgets%transform_pivot_inputs(2)%setValue(12.5_rk)
+        pass=pass.and.s%transform_custom_pivot(1)==1.0_rk+1.0e-12_rk.and.s%transform_custom_pivot(2)==1.25_rk
+        call s%widgets%transform_pivot%setCurrentIndex(1)
+        pass=pass.and.norm2(transform_gizmo_pivot(s)-frame%origin)<tolerance
+        call check('The handles use the chosen custom pivot in display units or the frame origin',pass)
+        call s%widgets%transform_pivot%setCurrentIndex(0)
+        call request('{"op":"scale","factors":[1,0,1]}')
+        call check('A singular scale is rejected without changing Undo',len(error)>0.and.document_undo_stamp(s%document)==stamp)
+        call request('{"steps":[{"op":"scale","axis":"X","value":2},{"op":"move","axis":"Z","value":5}],'// &
+            '"unit":"mm","working_frame":true,"pivot":[10,-20,30]}',scene=.true.)
+        if(len(error)>0)error stop error
+        center=frame%point_to_world([1,-2,3]*1.0_rk)
+        pass=.true.
+        do member=1,2
+            call read_single_patch_controls(3,current,ids(member),s%document%patches)
+            do i=1,size(current%weights)
+                expected=before(member)%points(:,i)
+                delta=frame%vector_to_local(expected-center)
+                expected=expected+delta(1)*frame%axes(:,1)+0.5_rk*frame%axes(:,3)
+                pass=pass.and.norm2(current%points(:,i)-expected)<tolerance
+            end do
+        end do
+        call undo_document_edit(s%document,undone)
+        call check('Ordered Assistant scene scale and move use one custom pivot and one Undo', &
+            pass.and.undone%changed.and.document_undo_stamp(s%document)==stamp)
+        call refresh_studio_scene(s%document%scene,s%document%patches)
+        call invoke_command(s,transform_done_command)
+        call select_multipatch_group(s,group,reveal=.false.)
+        call set_camera_reference(s,.false.)
+        call set_viewport_orientation(s,1)
+        s%snap_enabled=.false.
+        s%grid_spacing=1.0_rk
+    contains
+        subroutine mouse(event_type,point,button,buttons)
+            integer,intent(in) :: event_type,button,buttons
+            real(rk),intent(in) :: point(2)
+            type(QMouseEvent) :: event
+            logical :: delivered
+            event=QMouseEvent(event_type,point(1),point(2),button,buttons=buttons)
+            delivered=QCoreApplication_sendEvent(s%surface,event)
+            call event%delete()
+        end subroutine
+        subroutine request(json,scene)
+            character(*),intent(in) :: json
+            logical,optional,intent(in) :: scene
+            type(QJsonDocument) :: doc
+            type(QJsonObject) :: args,result
+            doc=QJsonDocument_fromJson(json)
+            args=doc%object()
+            result=QJsonObject()
+            if(present(scene))then
+                call transform_scene(s,args,result,error)
+            else
+                call transform_selection(s,args,result,error)
+            end if
+            call args%delete()
+            call result%delete()
+            call doc%delete()
+        end subroutine
+        subroutine check(label,success)
+            character(*),intent(in) :: label
+            logical,intent(in) :: success
+            call ut%test(ti)%check(name=label,group='studio_widgets',res=success,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine
+
+    subroutine fill_exact_transform(data)
+        use qt,only: QPushButton,QDoubleSpinBox
+        class(*),optional,intent(inout) :: data
+        type(QWidget) :: dialog
+        type(QDoubleSpinBox) :: field
+        type(QPushButton) :: apply
+        dialog=QApplication_activeModalWidget()
+        select type(op=>data)
+        type is(integer)
+            select case(op)
+            case(1); call dialog%findChild('studioTransformOffsetZ',field); call field%setValue(5.0_c_double)
+            case(2); call dialog%findChild('studioTransformAngleZ',field); call field%setValue(90.0_c_double)
+            case default; call dialog%findChild('studioTransformScaleX',field); call field%setValue(2.0_c_double)
+            end select
+            call dialog%findChild('studioTransformApply',apply)
+            call apply%click()
+        end select
     end subroutine
 
     subroutine check_control_drag_coordinates(ut,ti,s,g,frame)

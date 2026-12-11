@@ -130,7 +130,7 @@ contains
         type(patch_edit) :: stored
         logical, allocatable :: seen(:,:)
         type(affine_transform_t), allocatable :: transforms(:)
-        real(c_double) :: angles(3)
+        real(c_double) :: angles(3),factors(3)
         logical, allocatable :: active(:)
         integer :: i,j,axis,kind,variant,total
         character(12) :: step_number
@@ -139,6 +139,10 @@ contains
         if(present(frame))then
             error='Choose a valid coordinate frame.'
             if(.not.frame%valid())return
+        end if
+        if(present(world_pivot))then
+            error='Choose a finite transform pivot.'
+            if(.not.all(ieee_is_finite(world_pivot)))return
         end if
         error='There is no geometry to transform.'
         total=size(targets,2)
@@ -160,21 +164,25 @@ contains
                     angles(axis)=modulo(step%value,360.0_c_double)
                     active(j)=angles(axis)/=0.0_c_double
                     transforms(j)%linear=rotation_matrix(angles)
-                    if(present(frame))then
-                        transforms(j)%linear=frame%linear_to_world(transforms(j)%linear)
-                        transforms(j)%pivot=frame%origin
-                    end if
+                case(scene_scale)
+                    error='Scene scale needs a nonzero dimensionless factor.'
+                    if(step%unit/=unitless.or.step%value==0.0_c_double)return
+                    factors=1.0_c_double
+                    factors(axis)=step%value
+                    call transforms(j)%set_scale(factors)
+                    active(j)=step%value/=1.0_c_double
                 case(scene_translate)
                     error='The move has an invalid length or unit.'
                     if(.not.valid_unit_id(step%unit))return
                     transforms(j)%offset(axis)=model_length(step%value,model_unit,step%unit)
                     if(.not.ieee_is_finite(transforms(j)%offset(axis)))return
                     active(j)=transforms(j)%offset(axis)/=0.0_c_double
-                    if(present(frame))transforms(j)%offset=frame%vector_to_world(transforms(j)%offset)
                 case default
                     error='The scene transform contains an unknown operation.'
                     return
                 end select
+                if(present(frame))call transforms(j)%resolve_frame(frame)
+                if(present(world_pivot))transforms(j)%pivot=world_pivot
             end associate
         end do
         if(.not.any(active))then

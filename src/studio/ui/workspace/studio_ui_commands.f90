@@ -551,6 +551,7 @@ contains
             call refresh_probe_coordinates(s)
             call sync_controls(s)
             call s%surface%update()
+            call reset_transform_values(s)
             call s%status%showMessage('Working frame · '//s%document%frames%name_at(s%document%frames%active),4500)
             return
         case(primitive_command:primitive_command+size(primitive_names))
