@@ -103,10 +103,10 @@ module studio_commands
     integer, parameter, public :: inspect_patch_command = 225
     integer, parameter, public :: viewport_layer_base = 226
     integer, parameter, public :: parameter_lines_layer=5, viewport_layer_count=parameter_lines_layer
-    logical, parameter, public :: default_viewport_layers(viewport_layer_count)=[.true.,.false.,.true.,.true.,.true.]
-    logical,parameter :: clean_layers(viewport_layer_count)=[.true.,.false.,.false.,.false.,.false.]
-    logical,parameter, public :: display_layer_presets(viewport_layer_count,2)= &
-        reshape([clean_layers,default_viewport_layers],[viewport_layer_count,2])
+    logical,parameter,public :: default_viewport_layers(viewport_layer_count)=[.true.,.false.,.false.,.false.,.false.]
+    logical,parameter :: control_layers(viewport_layer_count)=[.true.,.false.,.true.,.true.,.true.]
+    logical,parameter,public :: display_layer_presets(viewport_layer_count,2)= &
+        reshape([default_viewport_layers,control_layers],[viewport_layer_count,2])
     integer, parameter, public :: basis_legend_command = 233
     integer, parameter, public :: basis_probe_command = 234
     integer, parameter, public :: world_grid_command = 235
@@ -201,6 +201,7 @@ module studio_commands
     integer,parameter,public :: fill_surface_command=374,fill_volume_command=375,fillet_command=376,chamfer_command=377
     integer,parameter,public :: frame_choice_command=378,frame_create_command=379,frame_align_command=380,frame_normal_command=381
     integer,parameter,public :: snap_grid_command=382,grid_spacing_command=383,control_drag_base=384
+    integer,parameter,public :: interface_guides_command=389
     integer,parameter,public :: vertex_snap=2,closest_snap=3,grid_snap=4
     character(9),parameter,public :: control_drag_names(0:4)=[character(9)::"Free","X","Y","Z","XY plane"]
     logical,parameter,public :: control_free_axes(3,0:4)=reshape([.true.,.true.,.true., &

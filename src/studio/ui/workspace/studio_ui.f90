@@ -92,7 +92,7 @@ module studio_ui
         import_project_command, copy_geometry_command, paste_geometry_command, close_project_tab_command, &
         undo_patch_command, redo_patch_command, insert_knot_command, remove_knot_command, elevate_degree_command, &
         reduce_degree_command, add_patch_command, edit_knot_values_command, edit_interval_command, &
-        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, remove_multipatch_command, &
+        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command, remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
         export_iges_command, color_command, translucent_command, transform_command, &
         snap_command, canvas_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &

@@ -1,6 +1,7 @@
 submodule(studio_ui) studio_ui_inspection
     use qt, only: QHeaderView, Qt_NoButton
-    use studio_viewport_scene, only: selected_controls_available
+    use studio_knot_interaction, only: edit_exact_knot,cancel_knot_edit
+    use studio_viewport_scene, only: selected_controls_available,show_volume_slice
     use studio_selection_status, only: probe_status_text,knot_status_text
     implicit none(type, external)
 contains
@@ -16,12 +17,25 @@ contains
         text=trim(adjustl(buffer))
     end function fixed
 
-    function html_row(key,value) result(text)
-        character(len=*),intent(in)::key,value
-        character(len=:),allocatable::text
-        text='<tr><td style="border-right:1px solid #364451;border-bottom:1px solid #33414d;'// &
-            'color:#cce3f2;">'//key//'</td><td style="border-bottom:1px solid #33414d;">'//value//'</td></tr>'
-    end function html_row
+    function probe_row(key,values) result(text)
+        character(*),intent(in) :: key
+        real(dp),intent(in) :: values(3)
+        character(:),allocatable :: text,cell
+        character(16) :: buffer
+        integer :: i
+        character(*),parameter :: border='border-bottom:1px solid #33414d;'
+
+        text='<tr><td style="'//border//'color:#cce3f2;">'//key//'</td>'
+        do i=1,3
+            cell=compact_scalar(values(i))
+            if(len(cell)>9)then
+                write(buffer,'(es13.3e3)')values(i)
+                cell=trim(adjustl(buffer))
+            end if
+            text=text//'<td align="right" style="'//border//'font-size:13px;">'//cell//'</td>'
+        end do
+        text=text//'</tr>'
+    end function probe_row
 
     function coordinates_text(values,precise) result(text)
         real(dp),intent(in)::values(3)
@@ -89,15 +103,12 @@ contains
         select case(s%entity_kind)
         case(1)
             parameter_summary='1 parameter · U'
-            call s%panel_titles(5)%setText('Parameter Space (U)')
             call s%domain%setAccessibleName('Curve parameter domain U')
         case(3)
             parameter_summary='3 parameters · U / V / W'
-            call s%panel_titles(5)%setText('Parameter Space (U–V–W)')
             call s%domain%setAccessibleName('Three-dimensional volume parameter domain U, V and W')
         case default
             parameter_summary='2 parameters · U / V'
-            call s%panel_titles(5)%setText('Parameter Space (U–V)')
             call s%domain%setAccessibleName('Surface parameter domain U and V')
         end select
         call s%inspector%context_dimensions%setText(parameter_summary)
@@ -269,6 +280,7 @@ contains
 
     module procedure on_control_selection
         call update_control_inspector(s)
+        if(s%basis%isVisible())call s%basis%update()
     end procedure on_control_selection
 
     subroutine update_control_inspector(s)
@@ -488,7 +500,7 @@ contains
         character(len=:),allocatable::text,degrees,controls
         integer::i
 
-        call s%inspector%sections(1)%setVisible(s%selected_mesh==0.and.s%selected_multipatch==0)
+        call s%inspector%sections(1)%setVisible(s%selected_mesh==0.and.s%selected_multipatch==0.and.s%live_scene%valid)
         if(s%selected_multipatch>0)return
         if(s%selected_mesh>0)then
             associate(mesh=>s%document%meshes(s%selected_mesh))
@@ -546,7 +558,7 @@ contains
         call s%inspector%probe_frame%setVisible(s%selected_multipatch==0.and.s%selected_mesh==0.and.s%live_scene%valid.and.s%live_probe%valid)
         if(s%selected_multipatch>0)return
         if(s%selected_mesh>0.or..not.s%live_scene%valid)then
-            call set_probe_readout(s%probe_label,'Select a patch to inspect parameters.')
+            call set_probe_readout(s%probe_label,'')
             call set_status_hint(s%probe_label,'')
             return
         end if
@@ -571,13 +583,12 @@ contains
         end do
         text='<p style="margin:3px 0;color:#bdd2de;font-size:12px"><b>Patch parameters</b> · '//parameters//'</p>'// &
             '<table cellspacing="0" cellpadding="3" width="100%">'// &
-            html_row('Point', &
-                coordinates_text(point,.false.))
+            '<tr style="color:#a7c0d0;"><td></td><td align="right">X</td><td align="right">Y</td><td align="right">Z</td></tr>'// &
+            probe_row('Point',point)
         note=caption//' · Point '// &
             coordinates_text(point,.true.)
         do i=1,info%dimension
-            text=text//html_row('∂P/∂'//derivative_axes(i:i), &
-                coordinates_text(derivatives(:,i),.false.))
+            text=text//probe_row('∂P/∂'//derivative_axes(i:i),derivatives(:,i))
             note=note//new_line('a')//'∂P/∂'//derivative_axes(i:i)//': '// &
                 coordinates_text(derivatives(:,i),.true.)
         end do
@@ -597,19 +608,39 @@ contains
     end subroutine set_probe_readout
 
     module procedure show_multipatch_inspector_summary
-        character(:),allocatable :: details
-        integer :: id
+        use studio_multipatch_dialog,only: continuity_text
+        character(:),allocatable :: details,continuity
+        integer :: id,i,failed
 
         id=s%selected_multipatch
         if(id<1.or.id>count_multipatches(s%document%multipatches))return
         associate(group=>s%document%multipatches%groups(id))
             call s%inspector%context_identity%setText(group%definition%name)
-            details=entity_name(group%definition%kind)//' multipatch · '//integer_text(size(group%definition%members))//' members · '// &
-                integer_text(group%validation%connections)//' interface'
-            if(group%validation%connections/=1)details=details//'s'
+            details=entity_name(group%definition%kind)//' multipatch · '//integer_text(size(group%definition%members))//' members'
+            if(allocated(group%definition%joins))then
+                associate(joins=>group%definition%joins)
+                    if(size(joins)>0)then
+                        details=details//new_line('a')//integer_text(size(joins))//' interface'
+                        if(size(joins)/=1)details=details//'s'
+                        if(group%validation%valid)then
+                            do i=1,size(joins)
+                                if(i>1)then
+                                    if(joins(i-1)%continuity==joins(i)%continuity.and. &
+                                        (joins(i-1)%geometric.eqv.joins(i)%geometric))cycle
+                                end if
+                                continuity=continuity_text(joins(i))
+                                if(index(details//' ',' · '//continuity//' ')==0)details=details//' · '//continuity
+                            end do
+                        else if(allocated(group%validation%joins))then
+                            failed=count(.not.group%validation%joins%valid)
+                            if(failed>0)details=details//' · '//integer_text(failed)//' invalid'
+                        end if
+                    end if
+                end associate
+            end if
             if(group%validation%valid.and.group%validation%controls>0)details=details//new_line('a')// &
                 integer_text(group%validation%shared_controls)//' unique controls of '//integer_text(group%validation%controls)
-            if(allocated(group%validation%message))then
+            if(.not.group%validation%valid.and.allocated(group%validation%message))then
                 if(len(group%validation%message)>0)details=details//new_line('a')//group%validation%message
             end if
             call s%inspector%context_dimensions%setText(details)
@@ -675,7 +706,7 @@ contains
             case(knot_remove_tool)
                 hint='Click an interior '//axis//' knot to remove it'
             case default
-                hint='Drag a knot · Double-click a gap to insert · Delete to remove'
+                hint='Drag to move · Double-click to edit or insert · Delete to remove'
                 selected_knot=knot_status_text(s)
                 if(len(selected_knot)>0)hint=selected_knot//' · '//hint
             end select
@@ -689,6 +720,7 @@ contains
         integer::row_height,visible_groups
         character(*),parameter::indices_title='Indices',multiplicity_title='Mult.'
 
+        call cancel_knot_edit(s)
         axis_name=achar(iachar('U')+s%knot_axis-1)
         call s%knot_table%setHorizontalHeaderLabels([character(len=12)::indices_title,'Knot '//axis_name,multiplicity_title])
         call refresh_live_knots(s,axis_name)
@@ -731,7 +763,7 @@ contains
         s%live_knot_groups=pack(knots,[.true.,knots(2:n)/=knots(:n-1)])
         call s%domain%update()
         call set_status_hint(s%knot_table,integer_text(n)//' stored '//axis_name// &
-            ' knots. Identical values are grouped. Double-click an interior group to edit knot values.')
+            ' knots · Double-click an interior value or press Enter to move its group')
         call s%knot_table%setRowCount(size(s%live_knot_groups))
         first=1
         row=0
@@ -779,7 +811,7 @@ contains
         if(row<0.or.row>=size(s%live_knot_groups))return
         value=s%live_knot_groups(row+1)
         associate(bounds=>s%live_scene%bounds(:,s%knot_axis))
-            if(value>bounds(1).and.value<bounds(2))call run_knot_values_editor(s)
+            if(value>bounds(1).and.value<bounds(2))call edit_exact_knot(s,value)
         end associate
     end procedure on_knot_double_click
 
@@ -790,6 +822,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             call s%domain%update()
+            if(s%basis%isVisible())call s%basis%update()
             call refresh_domain_readout(s)
             if(s%updating.or..not.(s%domain%hasFocus().or.s%knot_table%hasFocus()))return
             text=knot_status_text(s)
@@ -819,8 +852,9 @@ contains
 
     module procedure set_parameter_probe
         character(:),allocatable :: text
-        logical :: context_changed
+        logical :: context_changed,slice_changed
 
+        slice_changed=normalized(3)/=s%w.and.show_volume_slice(s)
         s%u=normalized(1); s%v=normalized(2); s%w=normalized(3)
         call refresh_live_data(s,context_changed)
         if(context_changed)then
@@ -828,7 +862,13 @@ contains
         else
             call refresh_probe_widgets(s)
         end if
-        call repaint_all(s)
+        if(context_changed.or.slice_changed)then
+            call repaint_all(s)
+        else
+            call s%surface%QtfWidget%update()
+            call s%domain%update()
+            call s%basis%update()
+        end if
         text=probe_status_text(s)
         if(len(text)>0)call s%status%showMessage(text,3500,record=.false.)
     end procedure set_parameter_probe

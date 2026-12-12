@@ -39,7 +39,7 @@ module studio_render
 contains
 
     subroutine connect_canvases(s,control_move,control_selected,control_open,selection_changed, &
-                                transform_committed,viewport_context,transform_exited,region_selected)
+                                transform_committed,viewport_context,transform_exited,region_selected,inspect_selection)
         type(studio_t), intent(inout), target :: s
         procedure(control_move_handler), optional :: control_move
         procedure(control_selection_handler), optional :: control_selected,control_open
@@ -47,7 +47,7 @@ contains
         procedure(region_selection_handler), optional :: region_selected
         procedure(transform_handler), optional :: transform_committed
         procedure(viewport_context_handler), optional :: viewport_context
-        procedure(control_selection_handler), optional :: transform_exited
+        procedure(control_selection_handler), optional :: transform_exited,inspect_selection
 
         call connect_display_refinement(s)
         call connect_viewport_zoom_quality(s)
@@ -59,7 +59,7 @@ contains
         call s%domain%paintEvent%connect(paint_domain,s)
         call s%basis%paintEvent%connect(paint_basis,s)
         call connect_canvas_input(s,control_move,control_selected,control_open,selection_changed, &
-            transform_committed,viewport_context,transform_exited,region_selected)
+            transform_committed,viewport_context,transform_exited,region_selected,inspect_selection)
     end subroutine connect_canvases
     subroutine backdrop(p,w,h,viewport)
         type(QPainter), intent(inout) :: p

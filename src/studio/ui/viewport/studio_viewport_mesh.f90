@@ -4,6 +4,11 @@ module studio_viewport_mesh
     use forcad, only: coordinate_frame
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QBrush, QColor, QPainter, QPen, Qt_DashLine, Qt_NoBrush
+    use qt,only: QFont,Qt_AlignCenter
+    use studio_scene,only: scene_has_entry
+    use studio_presentation_text,only: integer_text
+    use studio_viewport_camera,only: clear_fit_bounds
+    use studio_edit_history,only: document_undo_stamp
     use studio_selection, only: selection_mesh
     use studio_workspace_selection, only: mesh_in_selection, mesh_cell_in_selection
     use studio_state, only: studio_t, dp, studio_mesh_count, mesh_exterior, mesh_lattice, mesh_layer, viewport_wireframe
@@ -19,6 +24,16 @@ module studio_viewport_mesh
 
     public :: projected_mesh_part, project_visible_meshes, mesh_replaces_patch_fill, paint_mesh_layer_guides
     public :: mesh_section_position
+    public :: paint_mesh_sizing_handles,press_mesh_sizing_handle
+
+    type :: sizing_handle
+        real(dp) :: anchor(2)=0,center(2)=0,half_width=0
+        character(:),allocatable :: text
+        logical :: mixed=.false.
+    end type
+    real(dp),parameter :: step_width=24.0_dp,half_height=13.0_dp
+    character(*),parameter :: directions='UVW'
+    character(7),parameter :: axis_colors(3)=['#8ce0db','#a2c7fb','#eda9da']
     public :: mesh_covered_patches
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
@@ -31,6 +46,142 @@ module studio_viewport_mesh
     end type projected_mesh_part
 
 contains
+
+    subroutine mesh_sizing_handles(s,camera,handles)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(sizing_handle),intent(out) :: handles(3)
+        integer :: rank,id,axis,other,n(3),stride(3),first,last,corner,i,j,mid,value
+        real(dp) :: bounds(4),p(3),a(3),b(3),offset(2),center(2),position(2),score,best,half(2)
+        logical :: overlaps
+
+        if(.not.s%mesh_tool%active.or.s%mesh_pick.or.s%transform_mode>0)return
+        if(s%mesh_tool%physical%isChecked().or.s%tool%command/=0.or.allocated(s%deformation%draft))return
+        if(s%section%mode/=0.or.s%mesh_view==mesh_layer)return
+        associate(t=>s%mesh_tool)
+            if(t%document/=s%document%document_revision.or.t%generation/=s%document%mesh_generation)return
+            if(t%stamp/=document_undo_stamp(s%document))return
+            rank=t%source%kind
+            id=t%handle_patch
+            if(.not.scene_has_entry(s%document%scene,rank,id))return
+        end associate
+        bounds=clear_fit_bounds(s)
+        associate(patch=>s%document%scene%catalog(rank)%entries(id)%patch)
+            if(.not.patch%valid.or..not.allocated(patch%points))return
+            n=patch%sample_counts
+            if(any(n(:rank)<2).or.product(n)/=size(patch%points,2))return
+            stride=[1,n(1),n(1)*n(2)]
+            p=project_vertex(camera,0.5_dp*(patch%world_bounds(:,1)+patch%world_bounds(:,2)))
+            center=p(:2)
+            do axis=1,rank
+                associate(h=>handles(axis))
+                    value=s%mesh_tool%counts(axis)%value()
+                    h%mixed=value==0
+                    h%text=directions(axis:axis)//'  '//integer_text(value)
+                    if(h%mixed)h%text=directions(axis:axis)//'  Mixed'
+                    half=[max(25.0_dp,4.0_dp*len(h%text)+8.0_dp),half_height]
+                    if(.not.h%mixed)half(1)=half(1)+step_width
+                    if(any(bounds(3:)-bounds(:2)<2*half))cycle
+                    best=-huge(1.0_dp)
+                    do corner=0,2**(rank-1)-1
+                        first=1
+                        j=0
+                        do other=1,rank
+                            if(other==axis)cycle
+                            if(btest(corner,j))first=first+(n(other)-1)*stride(other)
+                            j=j+1
+                        end do
+                        last=first+(n(axis)-1)*stride(axis)
+                        mid=first+((n(axis)-1)/2)*stride(axis)
+                        a=project_vertex(camera,patch%points(:,first))
+                        b=project_vertex(camera,patch%points(:,last))
+                        p=project_vertex(camera,patch%points(:,mid))
+                        if(mod(n(axis),2)==0)p=0.5_dp*(p+project_vertex(camera,patch%points(:,mid+stride(axis))))
+                        if(any(p(:2)<bounds(:2)).or.any(p(:2)>bounds(3:)))cycle
+                        if(norm2(a(:2)-p(:2))+norm2(b(:2)-p(:2))<24)cycle
+                        offset=p(:2)-center
+                        if(norm2(offset)<4.0_dp)offset=[b(2)-a(2),a(1)-b(1)]
+                        if(norm2(offset)<1.0_dp)offset=[0.0_dp,-1.0_dp]
+                        position=p(:2)+(half+31.0_dp)*offset/norm2(offset)
+                        position=max(bounds(:2)+half,min(position,bounds(3:)-half))
+                        if(all(abs(position-p(:2))<=half))cycle
+                        overlaps=.false.
+                        do i=1,axis-1
+                            if(handles(i)%half_width==0)cycle
+                            if(all(abs(position-handles(i)%center)<half+[handles(i)%half_width,half_height]+5))overlaps=.true.
+                        end do
+                        if(overlaps)cycle
+                        score=norm2(p(:2)-center)+p(3)*camera%scale
+                        if(score<=best)cycle
+                        best=score
+                        h%center=position
+                        h%anchor=p(:2)
+                        h%half_width=half(1)
+                    end do
+                end associate
+            end do
+        end associate
+    end subroutine
+
+    subroutine paint_mesh_sizing_handles(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(sizing_handle) :: handles(3)
+        real(dp) :: x,y,width,height
+        integer :: axis
+
+        call mesh_sizing_handles(s,camera,handles)
+        if(all(handles%half_width==0))return
+        call painter%save()
+        call painter%setFont(QFont(family='Noto Sans',pointSize=9.0_dp,bold=.true.))
+        do axis=1,3
+            associate(h=>handles(axis))
+                if(h%half_width==0)cycle
+                x=h%center(1)-h%half_width
+                y=h%center(2)-half_height
+                width=2*h%half_width
+                height=2*half_height
+                call painter%setPen(QPen(QColor(axis_colors(axis)),1.0_dp))
+                call painter%setBrush(QColor('#162735'))
+                call painter%drawLine(h%anchor(1),h%anchor(2),h%center(1),h%center(2))
+                call draw_dot(painter,h%anchor,3.0_dp)
+                call painter%drawRect(x,y,width,height)
+                call painter%drawText(x,y,width,height,Qt_AlignCenter,h%text)
+                if(h%mixed)cycle
+                call painter%drawText(x,y,step_width,height,Qt_AlignCenter,'−')
+                call painter%drawText(x+width-step_width,y,step_width,height,Qt_AlignCenter,'+')
+            end associate
+        end do
+        call painter%restore()
+    end subroutine
+
+    logical function press_mesh_sizing_handle(s,x,y) result(hit)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: x,y
+        type(viewport_camera) :: camera
+        type(sizing_handle) :: handles(3)
+        integer :: axis
+        real(dp) :: dx
+
+        hit=.false.
+        if(.not.prepare_camera(s,camera))return
+        call mesh_sizing_handles(s,camera,handles)
+        do axis=1,3
+            associate(h=>handles(axis),field=>s%mesh_tool%counts(axis))
+                if(h%half_width==0.or.abs(y-h%center(2))>half_height)cycle
+                dx=x-h%center(1)
+                if(abs(dx)>h%half_width)cycle
+                hit=.true.
+                call field%setFocus()
+                if(.not.h%mixed.and.abs(dx)>h%half_width-step_width)then
+                    call field%setValue(field%value()+merge(1,-1,dx>0))
+                end if
+                call s%status%showMessage('Edit '//directions(axis:axis)//' cells for the selection · Enter to apply',2400)
+                return
+            end associate
+        end do
+    end function
 
     subroutine project_visible_meshes(s,camera,moving,parts,clip)
         type(studio_t), intent(in) :: s

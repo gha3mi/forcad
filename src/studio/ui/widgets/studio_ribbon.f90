@@ -10,6 +10,7 @@ module studio_ribbon
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
     use studio_theme, only: studio_tooltip,studio_ribbon_fill,build_opaque_panel
     use studio_workspace_widgets, only: studio_ribbon_controls
+    use studio_icons, only: icon_frame,icon_add_frame,icon_interfaces
     use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
         icon_measure,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
@@ -32,7 +33,7 @@ module studio_ribbon
         viewport_quality_names,quality_fast,quality_presentation, &
         physical_knots_command,canvas_command,refine_command,split_patch_command,extract_patch_command,reverse_patch_command, &
         extract_section_command,extract_face_command, &
-        new_multipatch_command,edit_multipatch_command,validate_multipatch_command,remove_multipatch_command, &
+        new_multipatch_command,edit_multipatch_command,validate_multipatch_command, interface_guides_command,remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
         extrude_command,revolve_command,sweep_command,loft_command,primitive_command,add_patch_command, &
         clear_selection_command,box_selection_command,lasso_selection_command,pick_multipatch_command,pick_controls_command, &
@@ -48,7 +49,7 @@ module studio_ribbon
     private
 
     public :: studio_ribbon_controls, build_ribbon, set_viewport_quality, sync_quality_controls
-    public :: parameter_directions, camera_commands, camera_names
+    public :: parameter_directions, camera_commands, camera_names, sync_ribbon_density
 
     integer, parameter :: ribbon_tile_height=52, ribbon_stacked_height=24
     character(len=3),parameter :: parameter_directions='UVW'
@@ -91,7 +92,7 @@ contains
         procedure(ribbon_menu_factory)::menu_action
         type(QAction),intent(in)::fullscreen_action
         type(QTabWidget)::tabs
-        type(QAction)::action,save_action,edit_controls_action
+        type(QAction)::action,save_action,edit_controls_action,pick_points_action
         type(QGridLayout)::ribbon_layout
         type(QWidget)::frame,quick
         type(QHBoxLayout)::quick_row
@@ -196,10 +197,11 @@ contains
             type(QVBoxLayout)::column
             type(QAction)::copy_action
 
-            call ribbon_page(tabs,'Create',30,groups)
+            call ribbon_page(tabs,'Create',30,groups,compact=.true.)
             call ribbon_group(groups,'Points & curves',group,row)
-            call primitive_tile(row,group,point_shape,'Point','studioCreatePointButton')
-            call primitive_tile(row,group,line_shape,'Line','studioCreateLineButton')
+            call ribbon_column(row,column)
+            call primitive_tile(row,group,point_shape,'Point','studioCreatePointButton',column)
+            call primitive_tile(row,group,line_shape,'Line','studioCreateLineButton',column)
             call primitive_tile(row,group,circle_shape,'Circle','studioCreateCircleButton')
             call primitive_tile(row,group,arc_shape,'Arc','studioCreateArcButton')
             call ribbon_group(groups,'Surfaces',group,row)
@@ -210,8 +212,8 @@ contains
             call primitive_tile(row,group,tube_shape,'Tube','studioCreateTubeButton')
             call ribbon_group(groups,'Coordinates',group,row)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Working frame…','',frame_choice_command,33,'World','studioWorkingFrame',controls%working_frame,column=column)
-            call ribbon_command(row,group,'New coordinate frame…','',frame_create_command,30,'New frame','studioNewFrame',column=column)
+            call ribbon_command(row,group,'Working frame…','',frame_choice_command,icon_frame,'World','studioWorkingFrame',controls%working_frame,column=column)
+            call ribbon_command(row,group,'New coordinate frame…','',frame_create_command,icon_add_frame,'New frame','studioNewFrame',column=column)
             call ribbon_group(groups,'From profiles',group,row)
             call ribbon_command(row,group,'Extrude…','',extrude_command,77,'Extrude','studioExtrudeButton',controls%profile_actions(1))
             call ribbon_command(row,group,'Revolve…','',revolve_command,78,'Revolve','studioRevolveButton',controls%profile_actions(2))
@@ -231,13 +233,14 @@ contains
             call groups%addStretch()
         end subroutine build_create_ribbon
 
-        subroutine primitive_tile(row,group,shape,caption,name)
+        subroutine primitive_tile(row,group,shape,caption,name,column)
+            type(QVBoxLayout),optional,intent(inout)::column
             type(QHBoxLayout),intent(inout)::row
             type(QWidget),intent(in)::group
             integer,intent(in)::shape
             character(*),intent(in)::caption,name
 
-            call ribbon_command(row,group,trim(primitive_names(shape))//'…','',primitive_command+shape,68+shape,caption,name)
+            call ribbon_command(row,group,trim(primitive_names(shape))//'…','',primitive_command+shape,68+shape,caption,name,column=column)
         end subroutine primitive_tile
 
         subroutine build_model_ribbon(tabs)
@@ -247,9 +250,11 @@ contains
             type(QWidget)::group
             integer::index
 
-            call ribbon_page(tabs,'Model',24,groups)
+            call ribbon_page(tabs,'Model',24,groups,compact=.true.)
             call ribbon_group(groups,'Selection',group,row)
-            call ribbon_action(row,group,s%toolbar_actions(6),'studioModelSelectButton')
+            call ribbon_column(row,column)
+            call ribbon_action(row,group,s%toolbar_actions(6),'studioModelSelectButton',column=column)
+            call ribbon_command(row,group,'Clear selection','',clear_selection_command,icon_close,'Clear','studioModelClearSelectionButton',column=column)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Box selection','',box_selection_command,icon_box_selection,'Box', &
                 'studioBoxSelectionButton',s%widgets%area_selection_actions(1),column=column)
@@ -261,7 +266,6 @@ contains
                 'Drag left to right for enclosed items or right to left for crossed items. Shift adds, Ctrl toggles, Esc cancels.'))
             call set_status_hint(s%widgets%area_selection_actions(2),studio_tooltip('Lasso selection', &
                 'Draw around or across items in the viewport. Shift adds, Ctrl toggles, Esc cancels.'))
-            call ribbon_command(row,group,'Clear selection','',clear_selection_command,icon_close,'Clear','studioModelClearSelectionButton')
             call ribbon_group(groups,'Recall',group,row)
             call ribbon_command(row,group,'Recall last selected curve','Ctrl+1',select_curve_command,23, &
                 'Curve','studioRecallCurveButton')
@@ -273,25 +277,31 @@ contains
             do index=1,size(controls%transform_tools)
                 call make_command(s%surface,trim(transform_labels(index)),'',s,translate_geometry_command+index-1, &
                     transform_icons(index),controls%transform_tools(index))
-                if(index<4)call controls%transform_tools(index)%setCheckable(.true.)
-                call ribbon_action(row,group,controls%transform_tools(index),trim(transform_buttons(index)), &
-                    trim(transform_captions(index)))
+                if(index<4)then
+                    call controls%transform_tools(index)%setCheckable(.true.)
+                    call ribbon_action(row,group,controls%transform_tools(index),trim(transform_buttons(index)),trim(transform_captions(index)))
+                else
+                    call ribbon_column(row,column)
+                    call ribbon_action(row,group,controls%transform_tools(index),trim(transform_buttons(index)),trim(transform_captions(index)),column=column)
+                end if
             end do
-            call ribbon_command(row,group,'Exact transform…','Ctrl+T',transform_command,38,'Exact transform…','studioNumericTransformButton')
+            call ribbon_command(row,group,'Exact transform…','Ctrl+T',transform_command,38,'Exact…','studioNumericTransformButton',column=column)
+            call ribbon_column(row,column)
             call ribbon_command(row,group,'Free-form deformation','',deform_command,icon_free_form_deformation, &
-                'Deform','studioDeformButton',controls%deform)
-            call ribbon_command(row,group,'Align selection between frames…','',frame_align_command,33,'Align frames', &
-                'studioAlignFrames',controls%align_frames)
+                'Deform','studioDeformButton',controls%deform,column=column)
+            call ribbon_command(row,group,'Align selection between frames…','',frame_align_command,icon_frame,'Align frames', &
+                'studioAlignFrames',controls%align_frames,column=column)
             call ribbon_group(groups,'Copies',group,row)
             call ribbon_command(row,group,'Mirror about a plane…','',mirror_command,icon_mirror,'Mirror','studioMirrorButton',controls%pattern_tools(1))
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Linear pattern…','',linear_pattern_command,icon_linear_pattern,'Linear','studioLinearPatternButton',controls%pattern_tools(2),column=column)
             call ribbon_command(row,group,'Circular pattern…','',circular_pattern_command,icon_circular_pattern,'Circular','studioCircularPatternButton',controls%pattern_tools(3),column=column)
             call ribbon_group(groups,'Objects',group,row)
+            call ribbon_column(row,column)
             call ribbon_command(row,group,'Duplicate patch','',project_duplicate_command,11,'Duplicate', &
-                'studioModelDuplicateButton',s%widgets%project_duplicate_action)
+                'studioModelDuplicateButton',s%widgets%project_duplicate_action,column=column)
             call ribbon_command(row,group,'Rename patch…','',project_rename_command,68,'Rename', &
-                'studioModelRenameButton',s%widgets%project_rename_action)
+                'studioModelRenameButton',s%widgets%project_rename_action,column=column)
             call ribbon_command(row,group,'Delete selection','',project_remove_command,icon_delete,'Delete', &
                 'studioModelDeleteButton',s%widgets%project_remove_action)
             call s%widgets%project_remove_action%setObjectName('studioProjectDeleteAction')
@@ -301,7 +311,7 @@ contains
             call groups%addStretch()
         end subroutine build_model_ribbon
 
-        subroutine ribbon_command(row,group,text,shortcut,command,icon_kind,display_text,object_name,action_out,primary,column,minimum_width)
+        subroutine ribbon_command(row,group,text,shortcut,command,icon_kind,display_text,object_name,action_out,primary,column)
             type(QHBoxLayout),intent(inout)::row
             type(QWidget),intent(in)::group
             character(*),intent(in)::text,shortcut
@@ -309,7 +319,6 @@ contains
             character(*),intent(in),optional::display_text,object_name
             type(QAction),intent(out),optional::action_out
             logical,intent(in),optional::primary
-            integer,intent(in),optional::minimum_width
             type(QVBoxLayout),intent(inout),optional::column
             type(QAction)::action
             type(QToolButton)::tile
@@ -317,7 +326,6 @@ contains
             call make_command(s%surface,text,shortcut,s,command,icon_kind,action)
             call ribbon_action(row,group,action,object_name,display_text,tile,column)
             if(present(primary))call tile%setProperty('ribbonPrimary',primary)
-            if(present(minimum_width))call tile%setMinimumWidth(minimum_width)
             if(present(action_out))action_out=action
         end subroutine ribbon_command
 
@@ -380,15 +388,15 @@ contains
             type(QTabWidget),intent(inout)::tabs
             type(QHBoxLayout)::groups,row
             type(QVBoxLayout)::column
-            type(QWidget)::group,page
+            type(QWidget)::group
 
-            call ribbon_page(tabs,'Patch',33,groups)
-            call groups%setSpacing(compact_group_spacing)
-            page=tabs%widget(tabs%count()-1)
-            call page%setProperty('compactCommandRibbon',.true.)
-            call ribbon_group(groups,'Control',group,row)
+            call ribbon_page(tabs,'Patch',33,groups,compact=.true.)
+            call ribbon_group(groups,'Controls',group,row)
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Control points','',pick_controls_command,icon_bounding_vertex, &
+                'Pick points','studioPickPatchControlsButton',pick_points_action,column=column)
             call ribbon_command(row,group,'Control points and weights…','Ctrl+E',edit_controls_command,22, &
-                'Points + weights','studioEditControlsButton',edit_controls_action)
+                'Points + weights','studioEditControlsButton',edit_controls_action,column=column)
 
             call ribbon_group(groups,'Parameters',group,row)
             call ribbon_column(row,column)
@@ -476,9 +484,8 @@ contains
             type(QTabWidget),intent(inout)::tabs
             type(QHBoxLayout)::groups,row
             type(QVBoxLayout)::column
-            type(QWidget)::group,page
+            type(QWidget)::group
             type(QAction)::action
-            type(QToolButton)::guide_button
             integer::i,panel
             integer,parameter::panel_ids(4)=[1,8,5,6],panel_icons(4)=[2,40,63,23]
             character(len=20),parameter::panel_names(4)=[character(len=20)::'Scene','Inspector','Parameter Space','Basis Plot']
@@ -502,10 +509,7 @@ contains
                 call s%viewport_layers(i)%setCheckable(.true.)
             end do
 
-            call ribbon_page(tabs,'View',25,groups)
-            call groups%setSpacing(compact_group_spacing)
-            page=tabs%widget(tabs%count()-1)
-            call page%setProperty('compactCommandRibbon',.true.)
+            call ribbon_page(tabs,'View',25,groups,compact=.true.)
             call ribbon_group(groups,'Display',group,row)
             associate(styles=>s%widgets%viewport_style_actions)
                 do i=viewport_shaded,viewport_style_count
@@ -538,7 +542,7 @@ contains
             call ribbon_command(row,group,'Fit scene','F',fit_scene_command,19,'Fit all','studioViewFitSceneButton',column=column)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Fit selection','Shift+F',fit_selection_command,icon_fit_selection,'Fit selection', &
-                'studioViewFitSelectionButton',controls%view_fit_action,column=column,minimum_width=102)
+                'studioViewFitSelectionButton',controls%view_fit_action,column=column)
             call ribbon_command(row,group,'Fit around panels','',fit_around_panels_command,icon_fit_panels,'Fit area', &
                 'studioFitClearAreaButton',column=column)
             call ribbon_column(row,column)
@@ -566,7 +570,7 @@ contains
             call set_status_hint(controls%camera_reference,'Choose the reference for the next standard view. The camera stays in place.')
             call controls%camera_reference%currentIndexChanged%connect(camera_reference_changed,s)
             call column%addWidget(controls%camera_reference)
-            call ribbon_command(row,group,'Look normal to working grid','',frame_normal_command,33, &
+            call ribbon_command(row,group,'Look normal to working grid','',frame_normal_command,icon_frame, &
                 'Normal to grid','studioViewNormalToFrame',column=column)
 
             call ribbon_group(groups,'Guides',group,row)
@@ -574,8 +578,7 @@ contains
             call compact_icon_action(row,group,s%viewport_layers(3),'studioControlNetButton',column)
             call compact_icon_action(row,group,s%viewport_layers(4),'studioControlPointsButton',column)
             call ribbon_column(row,column)
-            call ribbon_action(row,group,s%viewport_layers(parameter_lines_layer),'studioParameterLinesButton',tile=guide_button,column=column)
-            call guide_button%setMinimumWidth(126)
+            call ribbon_action(row,group,s%viewport_layers(parameter_lines_layer),'studioParameterLinesButton',column=column)
             call ribbon_command(row,group,'Knot boundaries','',physical_knots_command,63, &
                 'Knot lines','studioPhysicalKnotsRibbonButton',controls%physical_knot_action,column=column)
             call controls%physical_knot_action%setCheckable(.true.)
@@ -649,9 +652,9 @@ contains
             call remove_action%setObjectName('studioDissolveMultipatchAction')
 
             call ribbon_group(groups,'Controls',group,row)
-            call ribbon_command(row,group,'Control points','',pick_controls_command,22, &
-                'Pick points','studioPickSharedControlsButton')
-            call ribbon_action(row,group,edit_controls_action,'studioAssemblyControlsButton','Points + weights')
+            call ribbon_column(row,column)
+            call ribbon_action(row,group,pick_points_action,'studioPickSharedControlsButton','Pick points',column=column)
+            call ribbon_action(row,group,edit_controls_action,'studioAssemblyControlsButton','Points + weights',column=column)
 
             call ribbon_group(groups,'Refine',group,row)
             call ribbon_column(row,column)
@@ -661,8 +664,12 @@ contains
                 'Elevate degree','studioAssemblyElevateButton',controls%assembly_refine_actions(2),column=column)
 
             call ribbon_group(groups,'Interfaces',group,row)
+            call ribbon_column(row,column)
             call ribbon_command(row,group,'Check interfaces','',validate_multipatch_command,89, &
-                'Check interfaces','studioAssemblyValidateButton')
+                'Check interfaces','studioAssemblyValidateButton',column=column)
+            call ribbon_command(row,group,'Show interfaces','',interface_guides_command,icon_interfaces, &
+                'Show interfaces','studioAssemblyInterfacesButton',controls%interface_guides_action,column=column)
+            call controls%interface_guides_action%setCheckable(.true.)
 
             call ribbon_group(groups,'Members',group,row)
             call ribbon_column(row,column)
@@ -776,7 +783,37 @@ contains
         end associate
     end subroutine sync_quality_controls
 
-    subroutine ribbon_page(tabs,caption,glyph,groups)
+    subroutine sync_ribbon_density(s)
+        type(studio_t),intent(inout) :: s
+        character(40),parameter :: compact_tools(*)=[character(40)::'studioViewFitSelectionButton','studioFitClearAreaButton', &
+            'studioViewSceneButton','studioViewInspectorButton','studioObjectColorButton','studioTranslucentButton', &
+            'studioSelectionVisibilityButton']
+        character(40),parameter :: narrow_tools(*)=[character(40)::'studioParameterLinesButton','studioPhysicalKnotsRibbonButton', &
+            'studioOrbitToolButton','studioViewFitSceneButton']
+        integer :: width
+
+        width=s%window%width()
+        call style_column_buttons('compactView',width<1510,compact_tools)
+        call style_column_buttons('narrowView',width<1330,narrow_tools)
+    contains
+        subroutine style_column_buttons(property,icons,names)
+            character(*),intent(in) :: property,names(:)
+            logical,intent(in) :: icons
+            type(QToolButton) :: button
+            integer :: i
+
+            if(s%command_ribbon%boolProperty(property).eqv.icons)return
+            call s%command_ribbon%setProperty(property,icons)
+            do i=1,size(names)
+                call s%command_ribbon%findChild(trim(names(i)),button)
+                call button%setMinimumWidth(merge(29,47,icons))
+                call button%setToolButtonStyle(merge(Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon,icons))
+            end do
+        end subroutine
+    end subroutine sync_ribbon_density
+
+    subroutine ribbon_page(tabs,caption,glyph,groups,compact)
+        logical,intent(in),optional :: compact
         type(QTabWidget),intent(inout)::tabs
         character(*),intent(in)::caption
         integer,intent(in)::glyph
@@ -791,6 +828,12 @@ contains
         call groups%setSpacing(5)
         strip=QScrollArea(tabs)
         call strip%setObjectName('studioRibbonStrip')
+        if(present(compact))then
+            if(compact)then
+                call groups%setSpacing(compact_group_spacing)
+                call strip%setProperty('compactCommandRibbon',.true.)
+            end if
+        end if
         call strip%setAccessibleName(caption//' commands')
         call strip%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
         call strip%setFixedHeight(82)
@@ -868,7 +911,7 @@ contains
         call button%setProperty('ribbonQuickAction',.true.)
         call button%setFixedHeight(32)
         call button%setMinimumWidth(32)
-        call button%setIconSize(18,18)
+        call button%setIconSize(20,20)
         call button%setToolButtonStyle(merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,labeled))
     end subroutine style_quick_button
 
@@ -916,11 +959,11 @@ contains
         if(compact)then
             call button%setProperty('ribbonStacked',.true.)
             call button%setFixedHeight(ribbon_stacked_height)
-            call button%setIconSize(17,17)
+            call button%setIconSize(18,18)
             call button%setToolButtonStyle(Qt_ToolButtonTextBesideIcon)
         else
             call button%setFixedHeight(ribbon_tile_height)
-            call button%setIconSize(26,26)
+            call button%setIconSize(29,29)
             call button%setToolButtonStyle(Qt_ToolButtonTextUnderIcon)
         end if
     end subroutine style_ribbon_tile

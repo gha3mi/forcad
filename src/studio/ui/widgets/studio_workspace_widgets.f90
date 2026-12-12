@@ -2,7 +2,7 @@ module studio_workspace_widgets
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: QWidget, QToolButton, QRegularExpressionValidator, QLineEdit, QPushButton, QAction, QLabel, &
-        QCheckBox, QComboBox, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon
+        QCheckBox, QComboBox, QTimer, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon
     use studio_commands, only: viewport_style_count
     implicit none(type, external)
     private
@@ -11,7 +11,7 @@ module studio_workspace_widgets
         type(QComboBox) :: grid_plane,camera_reference
         type(QAction) :: working_frame,align_frames
         type(QAction) :: assistant_toggle_action,alternate_redo_action
-        type(QAction) :: assembly_connect_action,assembly_fit_action,assembly_visibility_action
+        type(QAction) :: assembly_connect_action,assembly_fit_action,assembly_visibility_action,interface_guides_action
         type(QAction) :: assembly_refine_actions(2)
         type(QAction) :: mesh_generate_action,mesh_edges_action,mesh_export_action,mesh_pick_action
         type(QAction) :: mesh_only_action,mesh_shaded_action,physical_knot_action
@@ -54,7 +54,7 @@ module studio_workspace_widgets
         logical :: changing_filter=.false., visibility_dirty=.true.
         type(QLineEdit) :: search
         type(QAction) :: filters(9)
-        type(QToolButton) :: filter_button, exit_isolation
+        type(QToolButton) :: filter_button, isolate
         type(QWidget) :: empty_state
         type(QLabel) :: empty_title
         type(QPushButton) :: empty_clear
@@ -131,6 +131,9 @@ module studio_workspace_widgets
         type(QPushButton) :: insert_knot_button,remove_knot_button
         logical :: inspector_covered_by_chat=.false.
         logical :: inspector_requested=.true.
+        logical :: restore_chat_after_domain=.false.,restore_inspector_after_domain=.false.
+        type(QTimer) :: panel_layout_timer
+        real(c_double) :: before_panel_bounds(4)=0.0_c_double
         logical :: updating_assistant_layout=.false.
     end type workspace_widgets_t
 end module studio_workspace_widgets

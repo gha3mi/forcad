@@ -8,7 +8,7 @@ submodule(studio_ui) studio_ui_project
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
     use studio_icons, only: icon_measure
     use studio_units, only: unit_labels
-    use studio_commands, only: model_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
+    use studio_commands, only: model_ribbon_tab, create_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
     use studio_command_presentation, only: command_visual
     use studio_selection, only: selection_set_t, change_selection_batch
     use studio_state, only: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count, studio_mesh_source_group
@@ -66,6 +66,7 @@ contains
         call reset_project_document(s%document,.false.)
         if(len_trim(folder)>0)call set_document_project_directory(s%document,folder)
         call prepare_document_view(s)
+        call s%widgets%ribbon_tabs%setCurrentIndex(create_ribbon_tab)
         call enter_workspace(s,.true.)
         call pick_document_selection(s)
         if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
@@ -87,6 +88,9 @@ contains
 
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
 
+        s%widgets%before_panel_bounds=0.0_dp
+        s%widgets%restore_chat_after_domain=.false.
+        s%widgets%restore_inspector_after_domain=.false.
         call cancel_transform_drag(s)
         call cancel_area_drag(s)
         call s%selection%clear()
@@ -582,9 +586,19 @@ contains
         call s%widgets%ribbon%view_visibility_action%setIcon(visibility_icon)
         call set_status_hint(s%widgets%ribbon%view_visibility_action,studio_tooltip(label,shortcut='Ctrl+Shift+H'))
         isolated=s%isolation%count()>0
-        if(.not.s%widgets%project_browser%exit_isolation%isNull())then
-            call s%widgets%project_browser%exit_isolation%setVisible(isolated)
-        end if
+        associate(button=>s%widgets%project_browser%isolate)
+            if(.not.button%isNull())then
+                call button%setChecked(isolated)
+                call button%setEnabled(isolated.or.visible_count>0)
+                if(isolated)then
+                    call button%setAccessibleName('Exit isolation')
+                    call set_status_hint(button,'Exit isolation · Restore the previous visibility')
+                else
+                    call button%setAccessibleName('Isolate selection')
+                    call set_status_hint(button,'Isolate selection · Click again to restore the scene')
+                end if
+            end if
+        end associate
         if(.not.s%widgets%viewport_visibility%isNull())then
             call s%widgets%viewport_visibility%setChecked(isolated.or.s%mesh_only)
             call s%widgets%viewport_hide_action%setEnabled(visible_count>0)
@@ -2080,11 +2094,12 @@ contains
         mesh=mesh_project_id(s%widgets%project_browser,item)
         call project_item_identity(s%widgets%project_browser,s,item,kind,variant,group,branch_kind)
         if(mesh>0)then
-            call select_project_mesh(s,mesh)
+            if(s%selected_mesh/=mesh)call select_project_mesh(s,mesh)
+            call invoke_command(s,show_inspector_command)
         else if(group>0)then
             call invoke_command(s,edit_multipatch_command)
-        else if(kind>0.and.s%focused_surface)then
-            call invoke_command(s,inspect_patch_command)
+        else if(kind>0.and.variant>0)then
+            call invoke_command(s,show_inspector_command)
         end if
     end procedure on_tree_open
 

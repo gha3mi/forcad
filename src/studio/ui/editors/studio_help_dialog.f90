@@ -90,22 +90,37 @@ contains
         call add_guide_topic(tabs,'Camera', &
             [character(16)::'Orbit','Pan','Zoom','Fit scene','Fit selection','Isometric'], &
             [character(90)::'Shift+middle-drag or right-drag in the 3D viewer.','Middle-drag in the 3D viewer.', &
-                'Scroll to zoom the viewer under the pointer.','Press F to frame all visible geometry.', &
+                'Scroll to zoom the viewer under the pointer.','Press F to frame all visible objects.', &
                 'Press Shift+F to frame your selection.','Press R to restore the isometric view.'])
         call add_guide_topic(tabs,'Selection', &
             [character(16)::'Pick','Box or Lasso','Combine','Delete','Visibility','Recall'], &
-            [character(100)::'Click an item in the viewer or Scene.','Use Model → Box or Lasso, then drag in the viewer.', &
+            [character(100)::'Click in the viewer or Scene. Double-click an object to inspect it.','Use Model → Box or Lasso, then drag in the viewer.', &
                 'Shift adds, Ctrl toggles, and Esc cancels an area selection.', &
                 'Press Del with the viewer or Scene focused to delete the selected objects.', &
-                'Use the eye next to an item in Scene to show or hide it.', &
+                'Use the eye to hide an item. Isolate in the Scene header toggles the selection alone.', &
                 'Use Ctrl+1, Ctrl+2, or Ctrl+3 to recall the last curve, surface, or volume.'])
-        call add_guide_topic(tabs,'Patch editing', &
-            [character(17)::'Points + weights','Parameter Space','Knots','Set domain','Undo / Redo'], &
-            [character(112)::'Use Control points to drag. Ctrl+E opens exact values.', &
-                'Scroll to zoom. Middle-drag to pan. Shift+middle-drag or right-drag orbits volumes.', &
-                'In Knots mode, drag handles. Use + or − to insert or remove.', &
-                'Use Patch → Set domain to edit parameter bounds.', &
+        call add_guide_topic(tabs,'Model', &
+            [character(16)::'Dimensions','Precision','Transform','Measure','Undo / Redo'], &
+            [character(100)::'Drag a dimension label or type in its field. Hold Shift while dragging for finer steps.', &
+                'Press Enter to accept a value or Esc to cancel the current edit.', &
+                'Drag a handle, or click an axis and enter the exact value.', &
+                'Select geometry or two vertices. In Measure, choose Show on model to keep the result visible.', &
                 'Ctrl+Z undoes. Ctrl+Shift+Z or Ctrl+Y redoes.'])
+        call add_guide_topic(tabs,'Patch', &
+            [character(17)::'Points + weights','Parameter Space','Move knot','Insert / remove','Set domain','Interfaces'], &
+            [character(104)::'Choose Pick points to edit a position or weight. Click again to leave. Cyan points are shared.', &
+                'Scroll to zoom. Middle-drag to pan. Right-drag to orbit a volume.', &
+                'In Knots mode, drag a knot or double-click an interior knot to enter its value.', &
+                'Double-click an empty position to insert a knot. Press Delete to remove a selected knot.', &
+                'Choose an axis in Parameter Space and edit the two range values.', &
+                'Use Multipatch → Show interfaces to see joins. Invalid joins stay orange when guides are off.'])
+        call add_guide_topic(tabs,'Mesh', &
+            [character(16)::'Generate','Sizing','Mixed counts','Remesh','Inspect'], &
+            [character(100)::'Select a patch or multipatch. Choose Mesh → Generate mesh.', &
+                'Use the + and − handles for cell counts, or switch to Target size.', &
+                'Mixed means the patches use different counts. Open Options to edit individual patches.', &
+                'Adjusting a live mesh replaces it after a short pause. Ctrl+Z restores the previous mesh.', &
+                'Choose Pick mesh cells and click a cell to inspect it.'])
         call add_guide_topic(tabs,'Workspace', &
             [character(16)::'Find','Fullscreen','Panels','Assistant','Project tabs','Save As','Screenshot'], &
             [character(108)::'Ctrl+K opens Find command. Ctrl+F searches Scene.', &
@@ -114,7 +129,7 @@ contains
                 'Press Ctrl+Shift+A to show or hide the Assistant.', &
                 'Ctrl+Tab switches to the next project. Ctrl+Shift+Tab switches to the previous one.', &
                 'Ctrl+Shift+S saves the current project under a new name.', &
-                'Ctrl+Alt+S or Project → Capture saves a workspace image.'])
+                'Ctrl+Alt+S or Project → Screenshot saves a workspace image.'])
         call layout%addWidget(tabs,1)
         buttons=QDialogButtonBox(QDialogButtonBox_Close,dialog)
         call buttons%rejected%connect(close_dialog,dialog)

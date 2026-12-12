@@ -17,7 +17,7 @@ module studio_parameter_editor
     implicit none(type, external)
     private
     public :: edit_single_patch_knot_values
-    public :: parse_parameter_number, number_text, parameter_number_pattern
+    public :: parse_parameter_number, number_text, parameter_number_pattern, focus_exact_input
     public :: parameter_direction_buttons, check_parameter_direction
 
     character(len=3), parameter :: directions='UVW'
@@ -40,6 +40,19 @@ module studio_parameter_editor
     end type parameter_editor
 
 contains
+
+    subroutine focus_exact_input(field)
+        use qt,only: QCoreApplication_sendEvent,QKeyEvent,QEvent_KeyPress,Qt_Key_A,Qt_ControlModifier
+        class(QWidget),intent(in) :: field
+        type(QKeyEvent) :: select_all
+        logical :: delivered
+
+        if(field%isNull())return
+        call field%setFocus()
+        select_all=QKeyEvent(QEvent_KeyPress,Qt_Key_A,Qt_ControlModifier)
+        delivered=QCoreApplication_sendEvent(field,select_all)
+        call select_all%delete()
+    end subroutine
 
     function parameter_direction_buttons(parent,kind,axis,object_name,group,changed,data,include_all) result(selector)
         class(QWidget), intent(in) :: parent

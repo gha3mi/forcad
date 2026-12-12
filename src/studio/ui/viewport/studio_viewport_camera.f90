@@ -14,7 +14,7 @@ module studio_viewport_camera
     private
 
     public :: viewport_camera, live_yaw_offset, live_pitch_offset
-    public :: workspace_view_bounds, workspace_view_hit, prepare_camera, rotate_for_view, project_vertex, in_drawable_view
+    public :: clear_fit_bounds, workspace_view_bounds, workspace_view_hit, prepare_camera, rotate_for_view, project_vertex, in_drawable_view
     public :: mesh_drawable, mesh_volume_limits, fit_workspace_selection, fit_mesh_selection, fit_around_panels, fit_framed_scene_in_clear_area
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
     public :: orbit_live_viewport, wrap_view_angle, viewport_zoom_range
@@ -74,6 +74,7 @@ contains
         available=.false.
         if(.not.in_drawable_view(real(s%surface%width(),dp),real(s%surface%height(),dp),x,y))return
         if(covers(s%command_ribbon).or.covers(s%viewport_controls).or.covers(s%lower_row))return
+        if(covers(s%mesh_tool%bar).or.covers(s%tool%bar).or.covers(s%control_fields%bar).or.covers(s%widgets%transform_strip))return
         if(covers(s%assistant_overlay).or.covers(s%deformation%panel))return
         do panel=1,size(s%panels)
             if(panel==4.or.panel==6.or.panel==7)cycle

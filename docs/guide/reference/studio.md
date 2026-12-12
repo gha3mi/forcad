@@ -12,6 +12,8 @@ title: Studio controls
 | Fit all visible geometry | F |
 | Restore the isometric view | R |
 | Fit the selection | Shift+F |
+| Inspect an object | Double-click it in the viewport or Scene |
+| Isolate or restore | Click **Isolate selection** in the Scene header. Click it again to restore visibility. |
 | Add to selection | Shift+click |
 | Toggle an item in the selection | Ctrl+click |
 | Clear the selection or cancel area selection | Esc |
@@ -21,6 +23,18 @@ title: Studio controls
 
 In the viewport's **Snap** menu, **Snap to closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
 
+## Edit in the viewport
+
+| Action | Input |
+| --- | --- |
+| Adjust a dimension | Drag its label. Hold Shift for finer steps, or type the value in its field. |
+| Transform on one axis | Drag the handle, or click the axis and type an exact value. |
+| Edit controls | Choose **Pick points** in **Patch** or **Multipatch**. Click it again to restore the previous display. |
+| Keep a measurement visible | Choose **Show on model** in **Measure**. |
+| Adjust mesh density | In **Generate mesh**, use the + and − handles or switch to **Target size**. **Mixed** means member patches have different counts. Use **Options** to edit them individually. |
+
+Press Enter to accept a value or Esc to cancel the current edit. Undo restores the previous geometry or mesh.
+
 ## Work in Parameter Space
 
 Open **Patch → Parameter panels** with a curve, surface, or volume selected.
@@ -29,8 +43,8 @@ Open **Patch → Parameter panels** with a curve, surface, or volume selected.
 | --- | --- |
 | Zoom or pan the parameter view | Scroll to zoom, middle-drag to pan |
 | Orbit a volume’s parameter cube | Right-drag or Shift+middle-drag |
-| Move a knot group | Choose **Knots**, then drag its handle |
-| Change an exact knot value or its multiplicity | Use the [Patch ribbon commands](../how-to/edit-a-patch.html#refine-or-reparameterize) |
+| Move a knot group | In **Knots**, drag the handle or double-click an interior knot and enter its value. |
+| Change knot multiplicity | Use the [Patch ribbon commands](../how-to/edit-a-patch.html#refine-or-reparameterize) |
 
 The [Chess tutorial](../tutorials/explore-studio.html#inspect-a-volume-patch) shows how the probe corresponds to a point on the geometry.
 
@@ -40,6 +54,7 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 
 | To see | Control |
 | --- | --- |
+| Joins between patches | **Multipatch → Show interfaces**. Invalid joins remain orange with this option off. |
 | Continuous shaded faces | **View → Shaded** |
 | Show or hide patch boundaries | Toggle **View → Edges** in **Shaded** mode. **Wireframe** always draws the outlines and remembers your shaded edge setting. |
 | Geometry outlines | **View → Wireframe** |

@@ -243,13 +243,13 @@ contains
             if(allocated(definition%members))members=size(definition%members)
             interfaces=0
             if(allocated(definition%joins))interfaces=size(definition%joins)
-            text=text//separator//integer_text(members)//' patches'//separator//integer_text(interfaces)//' interface'
+            text=text//separator//integer_text(members)//' patch'
+            if(members/=1)text=text//'es'
+            text=text//separator//integer_text(interfaces)
+            if(group%validation%valid.and.interfaces>0)text=text//' valid'
+            text=text//' interface'
             if(interfaces/=1)text=text//'s'
-            if(group%validation%valid)then
-                if(interfaces>0)text=text//separator//'Interfaces valid'
-            else
-                text=text//separator//'Needs review'
-            end if
+            if(.not.group%validation%valid)text=text//separator//'Needs review'
         end associate
     end function multipatch_status
 

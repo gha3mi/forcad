@@ -17,7 +17,7 @@ module studio_multipatch_dialog
     use studio_theme, only: studio_divider, studio_secondary_text, studio_style_primary
     implicit none(type, external)
     private
-    public :: edit_studio_multipatch
+    public :: edit_studio_multipatch,continuity_text
 
     character(7), parameter :: ranks(3)=[character(7)::'Curve','Surface','Volume']
     character(9), parameter :: interface_types(3)=[character(9)::'endpoints','edges','faces']

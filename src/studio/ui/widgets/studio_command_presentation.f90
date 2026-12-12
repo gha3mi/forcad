@@ -18,7 +18,7 @@ module studio_command_presentation
         edit_interval_command, insert_knot_command, remove_knot_command, edit_knot_values_command, &
         elevate_degree_command, reduce_degree_command, refine_command, split_patch_command, &
         reverse_patch_command, extract_patch_command, extract_section_command, extract_face_command, &
-        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, &
+        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command, &
         remove_multipatch_command, open_mesh_dialog_command, mesh_edges_command, mesh_pick_command, &
         mesh_only_command, mesh_shaded_command, export_mesh_command, physical_knots_command, &
         world_grid_command, clean_display_command, control_structure_command, interactive_quality_command, &
@@ -31,6 +31,7 @@ module studio_command_presentation
         icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, &
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
         icon_bounding_edge, icon_restore, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
+    use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces
     implicit none(type,external)
     private
     public :: command_visual
@@ -77,7 +78,7 @@ contains
         case(save_project_command)
             visual=command_presentation_t('Save project',3)
         case(save_as_command)
-            visual=command_presentation_t('Save project as',3)
+            visual=command_presentation_t('Save project as',icon_save_as)
         case(close_project_tab_command)
             visual=command_presentation_t('Close tab',icon_close)
         case(project_folder_command)
@@ -113,7 +114,7 @@ contains
         case(orbit_tool_command)
             visual=command_presentation_t('Orbit',28)
         case(clear_selection_command)
-            visual=command_presentation_t('Clear selection',icon_close)
+            visual=command_presentation_t('Clear selection',icon_clear_selection)
         case(box_selection_command)
             visual=command_presentation_t('Box selection',icon_box_selection)
         case(lasso_selection_command)
@@ -137,9 +138,9 @@ contains
         case(toggle_inspector_command)
             visual=command_presentation_t('Inspector',40)
         case(toggle_parameter_panels_command)
-            visual=command_presentation_t('Parameter panels',33)
+            visual=command_presentation_t('Parameter panels',icon_parameter_panels)
         case(toggle_patch_inspection_command)
-            visual=command_presentation_t('Parameter panels',33)
+            visual=command_presentation_t('Parameter panels',icon_parameter_panels)
         case(show_basis_command)
             visual=command_presentation_t('Basis Plot',23)
         case(snap_off_command)
@@ -165,7 +166,7 @@ contains
         case(color_command)
             visual=command_presentation_t('Object color…',37)
         case(translucent_command)
-            visual=command_presentation_t('Translucent',21)
+            visual=command_presentation_t('Translucent',icon_translucent)
         case(edit_controls_command)
             visual=command_presentation_t('Points + weights',22)
         case(edit_interval_command)
@@ -196,8 +197,10 @@ contains
             visual=command_presentation_t('New multipatch…',87)
         case(edit_multipatch_command)
             visual=command_presentation_t('Edit multipatch…',88)
+        case(interface_guides_command)
+            visual=command_presentation_t('Show interfaces',icon_interfaces)
         case(validate_multipatch_command)
-            visual=command_presentation_t('Check interfaces',89)
+            visual=command_presentation_t('Check interfaces',icon_interface_check)
         case(remove_multipatch_command)
             visual=command_presentation_t('Dissolve multipatch',36)
         case(open_mesh_dialog_command)

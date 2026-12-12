@@ -325,6 +325,8 @@ contains
         call look_normal_to_frame(w)
         w%snap_enabled=.false.
         call exact_box()
+        call measure_and_isolate()
+        call compact_workspace()
         call ruler_sections()
         call lattice_drags()
         call circle_weight()
@@ -333,6 +335,8 @@ contains
         call w%window%delete()
     contains
         subroutine exact_box()
+            use qt,only: QPoint
+            type(QPoint) :: start
             type(single_patch_controls) :: c
             integer(int64) :: before
             real(rk) :: pos(3)
@@ -344,7 +348,21 @@ contains
             call construction_click(w,430.0_rk,370.0_rk)
             call w%tool%dimension_input(1)%setText('20')
             call w%tool%dimension_input(2)%setText('40')
-            call w%tool%dimension_input(3)%setText('5')
+            call w%tool%dimension_input(3)%setText('5,0')
+            call QApplication_processEvents()
+            start=w%tool%dimension_label(1)%mapToGlobal(QPoint(2,2))
+            call mouse(QEvent_MouseButtonPress,real([start%x,start%y],rk),Qt_LeftButton,Qt_LeftButton,w%tool%dimension_label(1))
+            call mouse(QEvent_MouseMove,real([start%x+12,start%y],rk),Qt_NoButton,Qt_LeftButton,w%tool%dimension_label(1))
+            call mouse(QEvent_MouseButtonRelease,real([start%x+12,start%y],rk),Qt_LeftButton,Qt_NoButton,w%tool%dimension_label(1))
+            ok=w%tool%dimension_drag==0.and.w%tool%point(1)-w%tool%anchor(1)>2.and.w%tool%finish%isEnabled()
+            call check('Dragging Width updates the live box without creating an edit',ok.and.document_undo_stamp(w%document)==before)
+            call key(w%tool%dimension_input(1),Qt_Key_Escape)
+            call check('Escape discards the dragged dimensions',w%tool%command==0.and.document_undo_stamp(w%document)==before)
+            call invoke_command(w,primitive_command+box_shape)
+            call construction_click(w,430.0_rk,370.0_rk)
+            call w%tool%dimension_input(1)%setText('20')
+            call w%tool%dimension_input(2)%setText('40')
+            call w%tool%dimension_input(3)%setText('5,0')
             ok=w%tool%dimension_count==3.and.w%tool%finish%isEnabled().and.document_undo_stamp(w%document)==before
             call key(w%tool%dimension_input(3),Qt_Key_Return)
             box=w%live_scene%variant
@@ -361,6 +379,153 @@ contains
             call invoke_command(w,undo_patch_command)
             call check('Entering three dimensions records one edit',document_undo_stamp(w%document)==before)
             call invoke_command(w,redo_patch_command)
+        end subroutine
+
+        subroutine measure_and_isolate()
+            use studio_commands,only: measure_geometry_command
+            type(qt_string),target :: result
+            type(QToolButton) :: patch_pick,group_pick
+            integer(int64) :: before
+            logical :: ok
+
+            call select_patch(box,3)
+            before=document_undo_stamp(w%document)
+            call QTimer_singleShot(0,read_measurement,result)
+            call invoke_command(w,measure_geometry_command)
+            call w%window%activateWindow()
+            call QApplication_processEvents()
+            ok=w%annotation%matches(w%document,[selection_target_t(selection_patch,box,3)])
+            if(ok)ok=index(w%annotation%text,'Volume')>0.and.index(w%annotation%text,'mm³')>0
+            call check('Measure pins the requested volume to the selected box',ok)
+            w%document%display_unit=unit_cm
+            ok=.not.w%annotation%matches(w%document,[selection_target_t(selection_patch,box,3)])
+            w%document%display_unit=unit_mm
+            ok=ok.and..not.w%annotation%matches(w%document,[selection_target_t(selection_patch,box+1,3)])
+            call check('Measurement labels respect the current units and selection',ok)
+            call w%widgets%project_browser%isolate%click()
+            ok=w%isolation%count()==1.and.w%widgets%project_browser%isolate%isChecked()
+            call w%widgets%project_browser%isolate%click()
+            ok=ok.and.w%isolation%count()==0.and..not.w%widgets%project_browser%isolate%isChecked()
+            call check('Scene isolation toggles in place without recording edits',ok.and.before==document_undo_stamp(w%document))
+            call w%command_ribbon%findChild('studioPickPatchControlsButton',patch_pick)
+            call w%command_ribbon%findChild('studioPickSharedControlsButton',group_pick)
+            ok=.not.w%layers(4)
+            call patch_pick%click()
+            ok=ok.and.w%layers(4).and.group_pick%isChecked()
+            call group_pick%click()
+            ok=ok.and..not.w%layers(4).and..not.patch_pick%isChecked()
+            call check('Patch and Multipatch share a temporary point picking mode',ok.and.before==document_undo_stamp(w%document))
+        end subroutine
+
+        subroutine compact_workspace()
+            use qt,only: QPushButton,QPoint,QEvent_MouseButtonDblClick
+            use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab
+            use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
+            type(QPoint) :: origin
+            type(QPushButton) :: dismiss
+            real(rk) :: initial(3),bounds(4)
+            type(viewport_camera) :: camera
+            logical :: ok
+            integer :: scene_width,mode_x
+
+            call w%window%resize(1180,740)
+            call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
+            call select_patch(box,3)
+            call set_panel_visibility(w,5,.false.)
+            call set_panel_visibility(w,6,.false.)
+            call set_panel_visibility(w,8,.false.)
+            call QApplication_processEvents()
+            call fit_around_panels(w)
+            if(.not.prepare_camera(w,camera))error stop 'No camera to inspect box'
+            initial=project_vertex(camera,f%point_to_world((lo+hi)/2))
+            call mouse(QEvent_MouseButtonDblClick,initial(:2),Qt_LeftButton,Qt_LeftButton,w%surface)
+            call QApplication_processEvents()
+            call check('Double-clicking the tilted volume opens its Inspector',w%panels(8)%isVisible().and.w%live_scene%variant==box)
+            call check('Inspector shows probe inputs for the selected volume',w%inspector%sections(1)%isVisible().and.w%probe_w%isVisible())
+            call QApplication_processEvents()
+            call w%probe_u%setValue(0.625_rk)
+            call check('Moving the probe updates the overlay without invalidating the shaded frame', &
+                abs(w%u-0.625_rk)<tol.and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
+            call invoke_command(w,open_mesh_dialog_command)
+            call QApplication_processEvents()
+            if(.not.w%mesh_tool%bar%isVisible())error stop 'No live mesh toolbar'
+            origin=w%mesh_tool%bar%mapTo(w%surface,QPoint(0,0))
+            ok=w%mesh_tool%bar%width()>w%viewport_aperture%width().and.w%mesh_tool%generate%isVisible()
+            ok=ok.and..not.workspace_view_hit(w,real(origin%x+20,rk),real(origin%y+10,rk))
+            call check('Compact mesh controls span the workspace and block canvas picking',ok)
+            mode_x=w%mesh_tool%physical%x()
+            call w%mesh_tool%physical%click()
+            call QApplication_processEvents()
+            ok=w%mesh_tool%size%isVisible().and..not.w%mesh_tool%counts(1)%isVisible()
+            ok=ok.and.w%mesh_tool%physical%x()==mode_x.and.w%mesh_tool%physical%isChecked()
+            call w%mesh_tool%by_cells%click()
+            call QApplication_processEvents()
+            ok=ok.and..not.w%mesh_tool%size%isVisible().and.w%mesh_tool%counts(1)%isVisible()
+            call check('Switching mesh sizing keeps the mode control in place',ok.and.w%mesh_tool%physical%x()==mode_x)
+            call fit_around_panels(w)
+            initial=[w%zoom,w%pan_x,w%pan_y]
+            scene_width=w%left_column%width()
+            call invoke_command(w,toggle_patch_inspection_command)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            bounds=clear_fit_bounds(w)
+            ok=prepare_camera(w,camera)
+            ok=ok.and.w%panels(5)%isVisible().and.w%panels(6)%isVisible().and..not.w%panels(8)%isVisible()
+            ok=ok.and.w%left_column%width()==scene_width.and.w%viewport_aperture%width()>450
+            ok=ok.and.norm2(camera%screen-0.5_rk*(bounds(:2)+bounds(3:)))<1.0_rk
+            call check('Parameter tools keep the model centered and preserve Scene width',ok)
+            call invoke_command(w,toggle_patch_inspection_command)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            ok=w%panels(8)%isVisible().and.w%panel_actions(8)%isChecked().and..not.w%panels(5)%isVisible()
+            ok=ok.and.norm2(initial-[w%zoom,w%pan_x,w%pan_y])<tol
+            call check('Closing parameter tools restores the Inspector and camera',ok)
+            call w%mesh_tool%bar%findChild('studioMeshSizingClose',dismiss)
+            call dismiss%click()
+            call precise_knot()
+            call w%window%resize(1200,800)
+            call QApplication_processEvents()
+        end subroutine
+
+        subroutine precise_knot()
+            use qt,only: QEvent_MouseButtonDblClick
+            use studio_commands,only: show_knots_command,domain_probe_command
+            use studio_multipatch_refinement,only: edit_document_knots
+            integer(int64) :: before,inserted
+            integer :: accepted
+            real(rk) :: p(2)
+            logical :: ok
+            character(:),allocatable :: error
+
+            before=document_undo_stamp(w%document)
+            call edit_document_knots(w%document,3,box,w%knot_axis,0.5_c_double,1,.false.,accepted,error)
+            if(accepted/=1)error stop 'Knot for the inline editor could not be inserted'
+            inserted=document_undo_stamp(w%document)
+            w%live_scene%valid=.false.
+            call select_patch(box,3)
+            call invoke_command(w,show_knots_command)
+            call set_panel_visibility(w,6,.true.)
+            call QApplication_processEvents()
+            if(.not.domain_knot_anchor(w,w%knot_axis,0.5_rk,p(1),p(2)))error stop 'Missing editable knot'
+            call mouse(QEvent_MouseButtonDblClick,p,Qt_LeftButton,Qt_LeftButton)
+            ok=w%knot_exact%isVisible().and.w%knot_exact%text()=='0.5'
+            call w%knot_exact%setText('0.4')
+            ok=ok.and.allocated(w%knot_drag_grid%points).and.w%knot_drag_plot%valid
+            call key(w%knot_exact,Qt_Key_Escape)
+            ok=ok.and..not.w%knot_exact%isVisible().and..not.allocated(w%knot_drag_grid%points).and..not.w%knot_drag_plot%valid
+            call check('Double-click previews the knot on the volume and basis and Esc cancels it',ok.and.document_undo_stamp(w%document)==inserted)
+            call mouse(QEvent_MouseButtonDblClick,p,Qt_LeftButton,Qt_LeftButton)
+            call w%knot_exact%setText('1')
+            call key(w%knot_exact,Qt_Key_Return)
+            ok=w%knot_exact%isVisible().and.w%knot_exact%text()=='1'.and.document_undo_stamp(w%document)==inserted
+            call w%knot_exact%setText('0.375')
+            call key(w%knot_exact,Qt_Key_Return)
+            ok=ok.and.any(w%live_knot_groups==0.375_rk).and..not.w%knot_exact%isVisible()
+            call invoke_command(w,undo_patch_command)
+            ok=ok.and.document_undo_stamp(w%document)==inserted.and.any(w%live_knot_groups==0.5_rk)
+            call invoke_command(w,undo_patch_command)
+            call check('Exact knot input rejects a boundary collision and saves a valid move as one edit',ok.and.document_undo_stamp(w%document)==before)
+            call invoke_command(w,domain_probe_command)
         end subroutine
 
         subroutine ruler_sections()
@@ -470,12 +635,14 @@ contains
             call QApplication_processEvents()
             call w%basis%repaint()
             ok=w%control_dependency_source%basis_plot%valid.and.c%weights(point)<1
+            ok=ok.and.w%control_fields%apply%isEnabled().and.w%control_fields%reset%isEnabled()
             if(ok)then
                 plot=w%control_dependency_source%basis_plot%values
                 ok=maxval(abs(plot-w%live_plot%values))>tol
             end if
             call key(w%control_fields%field(4),Qt_Key_Escape)
             ok=ok.and..not.w%control_fields%editing.and.document_undo_stamp(w%document)==before
+            ok=ok.and..not.w%control_fields%apply%isEnabled().and..not.w%control_fields%reset%isEnabled()
             call w%control_fields%field(4)%setText('1.5')
             call key(w%control_fields%field(4),Qt_Key_Return)
             call read_single_patch_controls(1,c,circle,w%document%patches)
@@ -511,6 +678,12 @@ contains
                     ok=.not.w%tool%picking_reference.and.maxval(abs(matmul(transpose(f%axes),w%tool%direction)))>1.0_rk-tol
                     call check('A picked box face supplies the mirror plane',ok)
                 else
+                    call w%tool%copies%setValue(2)
+                end if
+                if(op==linear_pattern_command)then
+                    call w%tool%value%setText('-')
+                    call w%tool%copies%setValue(3)
+                    call check('Changing copies cannot revive a pattern with invalid spacing',.not.w%tool%finish%isEnabled())
                     call w%tool%copies%setValue(2)
                 end if
                 call w%tool%value%setText('15')
@@ -581,13 +754,18 @@ contains
             delivered=QCoreApplication_sendEvent(field,event)
             call event%delete()
         end subroutine
-        subroutine mouse(t,p,button,buttons)
+        subroutine mouse(t,p,button,buttons,receiver)
             integer,intent(in) :: t,button,buttons
+            class(QWidget),optional,intent(in) :: receiver
             real(rk),intent(in) :: p(2)
             type(QMouseEvent) :: event
             logical :: delivered
             event=QMouseEvent(t,p(1),p(2),button,buttons=buttons)
-            delivered=QCoreApplication_sendEvent(w%domain,event)
+            if(present(receiver))then
+                delivered=QCoreApplication_sendEvent(receiver,event)
+            else
+                delivered=QCoreApplication_sendEvent(w%domain,event)
+            end if
             call event%delete()
         end subroutine
         subroutine select_patch(id,rank)
@@ -690,6 +868,17 @@ contains
             call s%mesh_tool%counts(i)%setValue(2)
         end do
         call s%mesh_tool%conforming%setChecked(.true.)
+        call s%mesh_tool%physical%click()
+        call s%mesh_tool%size%setText('6')
+        call settle()
+        ok=allocated(s%mesh_tool%target_cells).and.document_undo_stamp(s%document)==initial
+        ok=ok.and..not.s%mesh_tool%by_cells%isChecked()
+        call s%mesh_tool%by_cells%click()
+        call QApplication_processEvents()
+        ok=ok.and.s%mesh_tool%by_cells%isChecked().and..not.s%mesh_tool%physical%isChecked()
+        ok=ok.and.s%mesh_tool%counts_label%text()=='16 cells'
+        call ut%test(ti)%check(name='Live size estimate leaves the document and exact cell inputs intact',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
         call s%mesh_tool%generate%click()
         call settle()
         if(.not.allocated(s%document%meshes))error stop 'Background mesh did not publish'
@@ -2665,11 +2854,15 @@ contains
     end subroutine read_about
 
     subroutine read_measurement(data)
+        use qt,only: QCheckBox
         class(*), intent(inout), optional :: data
+        type(QCheckBox) :: pin
         type(QWidget) :: modal
         type(QLineEdit) :: value
         modal = QApplication_activeModalWidget()
         call modal%findChild('studioMeasureResult', value)
+        call modal%findChild('studioShowMeasurement',pin)
+        if(.not.pin%isNull())call pin%setChecked(.true.)
         select type (data)
         type is (qt_string)
             data%s = ''

@@ -2,6 +2,12 @@
 module studio_knot_interaction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
+    use, intrinsic :: iso_c_binding, only: c_associated
+    use qt, only: QLineEdit,QShortcut,Qt_WidgetShortcut
+    use studio_edit_history, only: document_undo_stamp
+    use studio_parameter_editor, only: parse_parameter_number,number_text,focus_exact_input
+    use studio_icons, only: line_icon
+    use studio_signals, only: connect_notification
     use qt, only: QAction, QContextMenuEvent, QContextMenuEvent_Keyboard, QKeyEvent, QMenu, QMouseEvent, &
         QPoint, Qt_Key_Delete, Qt_Key_Escape, Qt_LeftButton, Qt_ShiftModifier, Qt_StrongFocus
     use studio_state, only: dp, studio_t, callback_workspace, knot_select_tool, knot_insert_tool, knot_remove_tool,knot_split_tool
@@ -16,7 +22,7 @@ module studio_knot_interaction
     private
     public :: connect_knot_interactions, domain_knot_anchor, knot_selection, knot_drag_position
     public :: handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
-    public :: knot_edit_in_progress
+    public :: knot_edit_in_progress,edit_exact_knot,cancel_knot_edit
 
     real(dp), parameter :: pick_radius=8.0_dp, drag_distance=3.0_dp
 
@@ -59,8 +65,8 @@ module studio_knot_interaction
         real(dp) :: yaw=0.0_dp,pitch=0.0_dp
         real(dp) :: zoom=1.0_dp,pan_x=0.0_dp,pan_y=0.0_dp
         integer :: kind=0,axis=0,variant=0,width=0,height=0
-        integer(int64) :: revision=-1_int64
-        logical :: preview_visible=.false.
+        integer(int64) :: revision=-1_int64,document=-1_int64,stamp=-1_int64
+        logical :: preview_visible=.false.,exact=.false.
     end type knot_gesture
 
     type(studio_t), pointer :: workspace=>null()
@@ -77,6 +83,7 @@ contains
         procedure(edit_report) :: callback
         procedure(domain_map), optional :: mapper
         procedure(domain_anchor), optional :: anchor
+        type(QShortcut) :: escape,enter,accept,pad
 
         workspace=>s
         s%callback%workspace=>s
@@ -92,6 +99,26 @@ contains
         call s%domain%mouseDoubleClickEvent%connect(domain_double_click,s%callback)
         call s%domain%keyPressEvent%connect(domain_key_press,s%callback)
         call s%domain%contextMenuEvent%connect(domain_context_menu,s%callback)
+        s%knot_exact=QLineEdit(parent=s%domain)
+        call s%knot_exact%setObjectName('studioExactKnot')
+        call s%knot_exact%setAccessibleName('Exact value of the selected knot group')
+        call s%knot_exact%setMaxLength(128)
+        call set_status_hint(s%knot_exact,'Move this knot group · Enter to apply · Esc to cancel')
+        call connect_notification(s%knot_exact%textChanged,exact_changed,s%callback)
+        accept=QShortcut('Return',s%knot_exact)
+        call accept%setContext(Qt_WidgetShortcut)
+        call accept%activated%connect(commit_exact,s%callback)
+        pad=QShortcut('Enter',s%knot_exact)
+        call pad%setContext(Qt_WidgetShortcut)
+        call pad%activated%connect(commit_exact,s%callback)
+        call s%knot_exact%editingFinished%connect(leave_exact,s%callback)
+        escape=QShortcut('Esc',s%knot_exact)
+        call escape%setContext(Qt_WidgetShortcut)
+        call escape%activated%connect(cancel_exact,s%callback)
+        call s%knot_exact%hide()
+        enter=QShortcut('Return',s%knot_table)
+        call enter%setContext(Qt_WidgetShortcut)
+        call enter%activated%connect(edit_table_knot,s%callback)
     end subroutine connect_knot_interactions
 
     logical function domain_knot_anchor(s,axis,value,x,y) result(valid)
@@ -193,15 +220,23 @@ contains
         type(axis_location) :: location
         real(dp) :: value
 
-        call clear_drag(s)
+        call cancel_knot_edit(s)
         call s%domain%setFocus()
         if (.not.pointer_location(s,x,y,location)) return
         if (.not.nearest_knot(s,location,value)) return
+        call start_knot_edit(s,value)
+        drag%pointer_fraction=location%fraction
+    end subroutine begin_drag
+
+    subroutine start_knot_edit(s,value)
+        type(studio_t),intent(inout),target :: s
+        real(dp),intent(in) :: value
         domain_selection=.true.
         call report(s,value,'Select knot','',.false.)
-        if (.not.interior(s,value)) return
+        if(.not.interior(s,value))return
+        drag%document=s%document%document_revision
+        drag%stamp=document_undo_stamp(s%document)
         drag%original=s%live_knots
-        drag%pointer_fraction=location%fraction
         drag%knot_at_start=value
         drag%kind=s%entity_kind
         drag%axis=s%knot_axis
@@ -214,7 +249,104 @@ contains
         drag%zoom=s%domain_zoom
         drag%pan_x=s%domain_pan_x
         drag%pan_y=s%domain_pan_y
-    end subroutine begin_drag
+    end subroutine start_knot_edit
+
+    subroutine edit_table_knot(data)
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+        real(dp) :: value
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(knot_selection(s,value))call edit_exact_knot(s,value)
+    end subroutine
+
+    subroutine edit_exact_knot(s,value)
+        type(studio_t),intent(inout),target :: s
+        real(dp),intent(in) :: value
+        real(dp) :: x,y
+        integer :: width,top,left
+        if(.not.knots_loaded(s).or.ruler_current(s).or..not.s%domain%isVisible())return
+        if(.not.interior(s,value).or..not.any(s%live_knot_groups==value))return
+        call cancel_knot_edit(s)
+        call start_knot_edit(s,value)
+        editing_pointer=.false.
+        if(.not.domain_knot_anchor(s,s%knot_axis,value,x,y))then
+            x=0.5_dp*drag%width
+            y=0.5_dp*drag%height
+        end if
+        width=min(202,drag%width-12)
+        left=max(6,min(drag%width-width-6,nint(x)-width/2))
+        top=nint(y)-40
+        if(top<6)top=nint(y)+10
+        top=max(6,min(drag%height-36,top))
+        call s%knot_exact%setFixedSize(width,30)
+        call s%knot_exact%move(left,top)
+        call s%knot_exact%setText(number_text(value))
+        drag%exact=.true.
+        call s%knot_exact%show()
+        call focus_exact_input(s%knot_exact)
+        call s%status%showMessage('Move the selected knot · Enter to apply · Esc to cancel',3800,record=.false.)
+    end subroutine
+
+    subroutine exact_changed(data)
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+        real(dp) :: value
+        logical :: valid
+
+        s=>callback_workspace(data)
+        if(.not.associated(s).or..not.drag%exact)return
+        if(.not.drag_matches(s))then
+            call cancel_knot_edit(s)
+            return
+        end if
+        valid=parse_parameter_number(s%widgets%interval_validator,s%knot_exact%text(),value)
+        if(.not.valid)value=drag%knot_at_start
+        call update_knot_view(s,value,value/=drag%knot_at_start)
+    end subroutine
+
+    subroutine commit_exact(data)
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+        real(dp) :: value
+
+        s=>callback_workspace(data)
+        if(.not.associated(s).or..not.drag%exact)return
+        if(.not.drag_matches(s))then
+            call cancel_knot_edit(s)
+            return
+        end if
+        if(.not.parse_parameter_number(s%widgets%interval_validator,s%knot_exact%text(),value))then
+            call s%status%showMessage('Enter a finite knot value.',3500,warning=.true.,record=.false.)
+            return
+        end if
+        if(value/=drag%knot_at_start.and..not.allocated(s%knot_drag_grid%points))then
+            call s%status%showMessage('Keep the knot between the neighboring groups.',3500,warning=.true.,record=.false.)
+            return
+        end if
+        call commit_knot_move(s)
+        call s%domain%setFocus()
+    end subroutine
+
+    subroutine leave_exact(data)
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s).or..not.drag%exact)return
+        if(.not.s%knot_exact%hasFocus())call cancel_knot_edit(s)
+    end subroutine
+
+    subroutine cancel_exact(data)
+        class(*),optional,intent(inout) :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call cancel_knot_edit(s)
+        call s%domain%setFocus()
+    end subroutine
 
     logical function drag_matches(s) result(matches)
         type(studio_t), intent(in) :: s
@@ -224,6 +356,7 @@ contains
         if (.not.knots_loaded(s).or..not.s%domain%isVisible()) return
         if (drag%kind/=s%entity_kind.or.drag%axis/=s%knot_axis.or.drag%variant/=s%live_scene%variant) return
         if (drag%revision/=s%document%patches%patch_revision(drag%kind,drag%variant)) return
+        if (drag%document/=s%document%document_revision.or.drag%stamp/=document_undo_stamp(s%document)) return
         if (drag%kind==3.and.(s%domain_yaw/=drag%yaw.or.s%domain_pitch/=drag%pitch)) return
         if (s%domain_zoom/=drag%zoom.or.s%domain_pan_x/=drag%pan_x.or.s%domain_pan_y/=drag%pan_y) return
         matches=s%domain%width()==drag%width.and.s%domain%height()==drag%height
@@ -233,32 +366,41 @@ contains
         type(studio_t), intent(inout), target :: s
         real(dp), intent(in) :: x,y
         type(axis_location) :: location
-        real(dp) :: last
-        logical :: was_visible
+        real(dp) :: value
+        logical :: visible
 
         if (.not.drag_matches(s)) then
-            call clear_drag(s)
+            call cancel_knot_edit(s)
             return
         end if
-        was_visible=drag%preview_visible
-        last=drag%preview
-        drag%preview_visible=.false.
+        visible=.false.
+        value=drag%knot_at_start
         if (pointer_location(s,x,y,location)) then
             if (abs(location%fraction-drag%pointer_fraction)*location%pixels>=drag_distance) then
-                drag%preview=drag%knot_at_start+(location%fraction-drag%pointer_fraction)*location%span
-                drag%preview_visible=ieee_is_finite(drag%preview)
+                value=drag%knot_at_start+(location%fraction-drag%pointer_fraction)*location%span
+                visible=ieee_is_finite(value)
             end if
         end if
-        if (was_visible.eqv.drag%preview_visible) then
-            if (.not.was_visible.or.last==drag%preview) return
+        call update_knot_view(s,value,visible)
+    end subroutine update_drag
+
+    subroutine update_knot_view(s,value,visible)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: value
+        logical,intent(in) :: visible
+
+        if(visible.eqv.drag%preview_visible)then
+            if(.not.visible.or.value==drag%preview)return
         end if
+        drag%preview=value
+        drag%preview_visible=visible
         s%knot_drag_grid=live_patch_grid()
         s%knot_drag_plot=single_patch_plot()
         if (drag%preview_visible) call sample_knot_drag(s)
         if (s%basis%isVisible()) call s%basis%update()
         call s%domain%update()
         call s%surface%update()
-    end subroutine update_drag
+    end subroutine update_knot_view
 
     subroutine sample_knot_drag(s)
         type(studio_t),intent(inout) :: s
@@ -287,28 +429,34 @@ contains
     subroutine finish_drag(s,x,y)
         type(studio_t), intent(inout), target :: s
         real(dp), intent(in) :: x,y
+
+        call update_drag(s,x,y)
+        call commit_knot_move(s)
+    end subroutine finish_drag
+
+    subroutine commit_knot_move(s)
+        type(studio_t),intent(inout),target :: s
         real(dp), allocatable :: candidate(:)
         real(dp) :: value,original
         logical :: changed
         integer :: patch_id
         character(:), allocatable :: error
 
-        call update_drag(s,x,y)
         if (.not.drag%preview_visible) then
-            call clear_drag(s)
+            call cancel_knot_edit(s)
             return
         end if
         candidate=drag%original
         value=drag%preview
         original=drag%knot_at_start
         patch_id=drag%variant
-        call clear_drag(s)
+        call cancel_knot_edit(s)
         where(candidate==original) candidate=value
         call move_document_knots(s%document,s%entity_kind,patch_id,s%knot_axis,candidate,changed,error)
         call report(s,merge(value,original,changed),'Move knot',error,changed)
-    end subroutine finish_drag
+    end subroutine commit_knot_move
 
-    subroutine clear_drag(s)
+    subroutine cancel_knot_edit(s)
         type(studio_t), intent(inout) :: s
 
         if (drag%preview_visible) call s%domain%update()
@@ -320,8 +468,12 @@ contains
             s%knot_drag_grid=live_patch_grid()
             call s%surface%update()
         end if
+        if(drag%exact)then
+            drag%exact=.false.
+            call s%knot_exact%hide()
+        end if
         drag=knot_gesture()
-    end subroutine clear_drag
+    end subroutine cancel_knot_edit
 
     subroutine insert_at_pointer(s,x,y)
         type(studio_t), intent(inout), target :: s
@@ -329,7 +481,7 @@ contains
         type(axis_location) :: location
         real(dp) :: value
 
-        call clear_drag(s)
+        call cancel_knot_edit(s)
         if (.not.pointer_location(s,x,y,location)) return
         if (nearest_knot(s,location,value)) return
         value=location%lower+location%span*location%fraction
@@ -385,12 +537,12 @@ contains
             case(knot_insert_tool)
                 call insert_at_pointer(s,event%x(),event%y())
             case(knot_split_tool)
-                call clear_drag(s)
+                call cancel_knot_edit(s)
                 if(.not.pointer_location(s,event%x(),event%y(),location))return
                 if(.not.nearest_knot(s,location,value))value=location%lower+location%span*location%fraction
                 if(interior(s,value))call report(s,value,'Split at ruler','',.false.)
             case(knot_remove_tool)
-                call clear_drag(s)
+                call cancel_knot_edit(s)
                 if (.not.pointer_location(s,event%x(),event%y(),location)) return
                 if (.not.nearest_knot(s,location,value)) return
                 if (interior(s,value)) call change_knot_count(s,value,.true.)
@@ -398,7 +550,7 @@ contains
                 call begin_drag(s,event%x(),event%y())
             end select
         else
-            call clear_drag(s)
+            call cancel_knot_edit(s)
         end if
     end function handle_domain_knot_press
 
@@ -440,13 +592,22 @@ contains
         type(QMouseEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
+        type(axis_location) :: location
+        real(dp) :: value
 
         if (event%button()/=Qt_LeftButton) return
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(ruler_current(s))return
         if (.not.editing_knots(s,event%modifiers())) return
-        if(s%domain_knot_tool==knot_select_tool)call insert_at_pointer(s,event%x(),event%y())
+        if(s%domain_knot_tool==knot_select_tool)then
+            if(.not.pointer_location(s,event%x(),event%y(),location))return
+            if(nearest_knot(s,location,value))then
+                call edit_exact_knot(s,value)
+            else
+                call insert_at_pointer(s,event%x(),event%y())
+            end if
+        end if
         call event%accept()
     end subroutine domain_double_click
 
@@ -470,19 +631,23 @@ contains
         select case(event%key())
         case(Qt_Key_Escape)
             if (allocated(drag%original)) then
-                call clear_drag(s)
+                call cancel_knot_edit(s)
             else if (s%domain_knot_tool/=knot_select_tool) then
                 s%domain_knot_tool=knot_select_tool
                 call report(s,0.0_dp,'Select knot tool','',.false.)
             else
                 return
             end if
+        case(Qt_Key_Return,Qt_Key_Enter)
+            if(.not.(s%domain_edit_knots.or.domain_selection))return
+            if(.not.knot_selection(s,value))return
+            call edit_exact_knot(s,value)
         case(Qt_Key_Delete)
             if (.not.(s%domain_edit_knots.or.domain_selection)) return
             if (event%isAutoRepeat()) return
             if (.not.knot_selection(s,value)) return
             if (.not.interior(s,value)) return
-            call clear_drag(s)
+            call cancel_knot_edit(s)
             call change_knot_count(s,value,.true.)
         case default
             return
@@ -495,7 +660,7 @@ contains
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
         type(QMenu) :: menu
-        type(QAction) :: remove,chosen
+        type(QAction) :: edit,add,remove,chosen
         type(QPoint) :: at
         type(axis_location) :: location
         real(dp) :: value,x,y
@@ -524,12 +689,27 @@ contains
         revision=s%document%patches%patch_revision(kind,variant)
         menu=QMenu('Knot',s%domain)
         call register_status_menu(menu)
+        edit=QAction('Edit knot value',menu)
+        call edit%setIcon(line_icon(68))
+        call set_status_hint(edit,'Move the entire knot group to an exact value · Enter')
+        call menu%addAction(edit)
+        add=QAction('Insert one copy',menu)
+        call add%setIcon(line_icon(65))
+        call set_status_hint(add,'Increase the multiplicity of the selected knot by one')
+        call menu%addAction(add)
         remove=QAction('Remove one copy',menu)
+        call remove%setIcon(line_icon(66))
         call set_status_hint(remove,'Remove one occurrence of the selected knot. Undo with Ctrl+Z.')
         call menu%addAction(remove)
         chosen=menu%exec(at%x,at%y)
         if (.not.chosen%isNull().and.s%entity_kind==kind.and.s%knot_axis==axis.and.s%live_scene%variant==variant) then
-            if (s%document%patches%patch_revision(kind,variant)==revision) call change_knot_count(s,value,.true.)
+            if (s%document%patches%patch_revision(kind,variant)==revision)then
+                if(c_associated(chosen%ptr,edit%ptr))then
+                    call edit_exact_knot(s,value)
+                else if(c_associated(chosen%ptr,add%ptr).or.c_associated(chosen%ptr,remove%ptr))then
+                    call change_knot_count(s,value,c_associated(chosen%ptr,remove%ptr))
+                end if
+            end if
         end if
         call menu%delete()
         call event%accept()

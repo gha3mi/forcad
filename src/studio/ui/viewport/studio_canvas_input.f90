@@ -1,7 +1,8 @@
 module studio_canvas_input
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_state, only: callback_workspace,studio_t, dp, repaint_all, area_click, area_box, area_lasso, clear_control_dependency_preview
-    use studio_canvas_construction, only: cancel_canvas_construction,construction_click,construction_move,construction_release,finish_canvas_construction
+    use studio_canvas_construction, only: cancel_canvas_construction,construction_click,construction_move,construction_release, &
+        finish_canvas_construction,focus_exact_input
     use qt, only: Qt_Key_Return,Qt_Key_Enter
     use studio_commands, only: grid_snap,closest_snap,control_drag_names
     use studio_units, only: display_length,unit_symbol,unitless
@@ -20,6 +21,7 @@ module studio_canvas_input
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
         cancel_transform_drag, transform_dragging, transform_gizmo_hint
     use studio_live_viewport, only: pick_mesh_cell
+    use studio_viewport_mesh, only: press_mesh_sizing_handle
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
@@ -93,12 +95,12 @@ module studio_canvas_input
     procedure(region_selection_handler), pointer :: notify_region_selection=>null()
     procedure(transform_handler), pointer :: commit_transform=>null()
     procedure(viewport_context_handler), pointer :: open_viewport_context=>null()
-    procedure(control_selection_handler), pointer :: notify_transform_exit=>null()
+    procedure(control_selection_handler), pointer :: notify_transform_exit=>null(),open_inspector=>null()
 
 contains
 
     subroutine connect_canvas_input(s,control_move,control_selected,control_open,selection_changed, &
-                                transform_committed,viewport_context,transform_exited,region_selected)
+                                transform_committed,viewport_context,transform_exited,region_selected,inspect_selection)
         type(studio_t), intent(inout), target :: s
         procedure(control_move_handler), optional :: control_move
         procedure(control_selection_handler), optional :: control_selected,control_open
@@ -106,11 +108,11 @@ contains
         procedure(region_selection_handler), optional :: region_selected
         procedure(transform_handler), optional :: transform_committed
         procedure(viewport_context_handler), optional :: viewport_context
-        procedure(control_selection_handler), optional :: transform_exited
+        procedure(control_selection_handler), optional :: transform_exited,inspect_selection
 
         s%callback%workspace=>s
         nullify(commit_control_move,notify_control_selection,open_selected_control,notify_selection,notify_region_selection)
-        nullify(commit_transform,open_viewport_context,notify_transform_exit)
+        nullify(commit_transform,open_viewport_context,notify_transform_exit,open_inspector)
         if(present(control_move))commit_control_move=>control_move
         if(present(control_selected))notify_control_selection=>control_selected
         if(present(control_open))open_selected_control=>control_open
@@ -119,6 +121,7 @@ contains
         if(present(transform_committed))commit_transform=>transform_committed
         if(present(viewport_context))open_viewport_context=>viewport_context
         if(present(transform_exited))notify_transform_exit=>transform_exited
+        if(present(inspect_selection))open_inspector=>inspect_selection
         call cancel_transform_drag(s)
         s%canvas_gesture%domain_pointer=0
         s%canvas_gesture%domain_button=Qt_NoButton
@@ -141,6 +144,7 @@ contains
         call s%domain%mouseDoubleClickEvent%connect(domain_reset,s%callback)
         call s%domain%wheelEvent%connect(domain_wheel,s%callback)
         call s%surface%setAccessibleDescription('Click to select, Ctrl to toggle, Shift to add, Esc to clear. '// &
+            'Double-click an object to inspect it or empty space to fit the scene. '// &
             'Right-drag or Shift+middle-drag to orbit, middle-drag to pan, and scroll to zoom.')
         call s%domain%setAccessibleDescription('Drag to probe, scroll to zoom, and middle-drag to pan. '// &
             'Right-drag or Shift+middle-drag to orbit a volume.')
@@ -163,6 +167,9 @@ contains
         if(.not.associated(s))return
         if(s%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
+        if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
+            if(press_mesh_sizing_handle(s,event%x(),event%y()))return
+        end if
         call clear_viewport_hover(s)
         if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
@@ -384,7 +391,7 @@ contains
         type(QMouseEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
-        integer :: kind,variant,element,number,mesh,part,cell,face,mode
+        integer :: mode,axis,feature(4)
         real(dp) :: position(3),linear(3,3),pivot(3)
         logical :: changed,camera_drag
         type(selection_target_t) :: item
@@ -413,9 +420,14 @@ contains
         end if
         call s%surface%update()
         if(transform_dragging(s))then
+            axis=s%transform_drag%axis
             call finish_transform_drag(s,event%x(),event%y(),iand(event%modifiers(),Qt_ShiftModifier)/=0, &
                 linear,position,pivot,changed)
-            if(changed.and.associated(commit_transform))call commit_transform(s,linear,position,pivot)
+            if(changed.and.associated(commit_transform))then
+                call commit_transform(s,linear,position,pivot)
+            else if(axis>=1.and.axis<=3.and.hypot(event%x()-s%last_x,event%y()-s%last_y)<orbit_drag_threshold)then
+                call focus_exact_input(s%widgets%transform_inputs(axis))
+            end if
             return
         end if
         if(allocated(s%deformation%draft))return
@@ -429,20 +441,10 @@ contains
             if(hypot(event%x()-s%last_x,event%y()-s%last_y)>=orbit_drag_threshold)return
             if(.not.associated(notify_selection).or..not.workspace_view_hit(s,event%x(),event%y()))return
             mode=pointer_selection_mode(event%modifiers())
-            if(s%mesh_pick.or.s%mesh_only)then
-                call pick_mesh_cell(s,event%x(),event%y(),mesh,part,cell,face)
-                item=selection_target_t()
-                if(mesh>0)then
-                    item=selection_target_t(selection_mesh,mesh)
-                    if(s%mesh_pick)item=selection_target_t(selection_mesh,mesh,part=part,item=cell,feature=face)
-                end if
-                if(mesh>0.or.mode==selection_replace)call notify_selection(s,item,mode)
-                return
-            end if
             if(picking_controls(s))then
                 if(select_control_at_pointer(s,event%x(),event%y(),mode))return
             end if
-            if(s%feature_pick_mode==pick_control_points)then
+            if(s%feature_pick_mode==pick_control_points.and..not.(s%mesh_pick.or.s%mesh_only))then
                 if(mode==selection_replace)then
                     if(multipatch_control_scope(s))then
                         call change_shared_selection(s,[integer ::],selection_replace)
@@ -452,26 +454,14 @@ contains
                 end if
                 return
             end if
-            call pick_scene_patch(s,event%x(),event%y(),kind,variant,element,number)
-            if(kind==0)then
-                if(mode==selection_replace)call notify_selection(s,selection_target_t(),mode)
-                return
-            end if
-            item=viewport_patch_target(s,kind,variant)
-            if(s%feature_pick_mode==pick_multipatch)then
-                call notify_selection(s,item,mode)
-                return
-            end if
-            if(s%feature_pick_mode/=pick_automatic)then
-                item%feature=element
-                item%item=number
-            end if
-            call notify_selection(s,item,mode)
+            call pick_viewport_item(s,event%x(),event%y(),item,feature)
+            if(item%id>0.or.mode==selection_replace)call notify_selection(s,item,mode)
+            if(item%id==0.or.item%category==selection_mesh.or.s%feature_pick_mode==pick_multipatch)return
             if(mode==selection_replace)then
                 if(s%transform_mode==0.and.s%surface_tool==1.and.s%feature_pick_mode==pick_automatic) then
                     call pick_live_viewport(s,event%x(),event%y())
                 end if
-                s%viewport_feature=[kind,variant,element,number]
+                s%viewport_feature=feature
                 call s%status%setSelection(selection_status_text(s),compact=selection_status_text(s,compact=.true.))
             end if
             call s%surface%update()
@@ -514,14 +504,41 @@ contains
         end if
     end subroutine finish_live_control_drag
 
+    subroutine pick_viewport_item(s,x,y,item,feature)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: x,y
+        type(selection_target_t),intent(out) :: item
+        integer,intent(out),optional :: feature(4)
+        integer :: kind,variant,element,number,mesh,part,cell,face
+
+        item=selection_target_t()
+        if(present(feature))feature=0
+        if(s%mesh_pick.or.s%mesh_only)then
+            call pick_mesh_cell(s,x,y,mesh,part,cell,face)
+            if(mesh<=0)return
+            item=selection_target_t(selection_mesh,mesh)
+            if(s%mesh_pick)item=selection_target_t(selection_mesh,mesh,part=part,item=cell,feature=face)
+        else
+            call pick_scene_patch(s,x,y,kind,variant,element,number)
+            if(kind==0)return
+            item=viewport_patch_target(s,kind,variant)
+            if(present(feature))feature=[kind,variant,element,number]
+            if(s%feature_pick_mode==pick_automatic.or.s%feature_pick_mode==pick_multipatch)return
+            item%feature=element
+            item%item=number
+        end if
+    end subroutine
+
     subroutine surface_reset(event,data)
         type(QMouseEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
+        type(selection_target_t) :: item
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(allocated(s%deformation%draft))return
         if(event%button()==Qt_RightButton)return
+        if(event%button()==Qt_LeftButton.and.s%tool%command/=0)return
         if(shifted_middle_button(event))then
             call surface_press(event,data)
             return
@@ -532,6 +549,9 @@ contains
             return
         end if
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
+        if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
+            if(press_mesh_sizing_handle(s,event%x(),event%y()))return
+        end if
         if(picking_controls(s).and.event%button()==Qt_LeftButton)then
             if(select_control_at_pointer(s,event%x(),event%y(),selection_replace))then
                 s%dragging=.false.
@@ -540,6 +560,17 @@ contains
                 call s%surface%update()
                 if(associated(open_selected_control))call open_selected_control(s)
                 return
+            end if
+        end if
+        if(event%button()==Qt_LeftButton.and.associated(open_inspector))then
+            if(pointer_selection_mode(event%modifiers())/=selection_replace)return
+            if(s%feature_pick_mode/=pick_control_points.or.s%mesh_pick.or.s%mesh_only)then
+                call pick_viewport_item(s,event%x(),event%y(),item)
+                if(item%id>0)then
+                    if(.not.s%selection%contains(item).and.associated(notify_selection))call notify_selection(s,item,selection_replace)
+                    call open_inspector(s)
+                    return
+                end if
             end if
         end if
         call set_viewport_orientation(s,1)

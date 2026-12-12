@@ -4,7 +4,8 @@ module studio_live_plots
         QPen, Qt_DashDotDotLine, Qt_DashDotLine, Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
     use studio_state, only: studio_t, dp, axis_rgb
     use studio_single_patch, only: single_patch_plot
-    use studio_theme, only: studio_divider, studio_frame_edge, studio_heading, studio_secondary_text
+    use studio_theme, only: studio_divider, studio_frame_edge, studio_heading, studio_secondary_text,studio_panel_fill,studio_active_edge
+    use studio_knot_interaction, only: knot_selection,knot_drag_position
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type, external)
     private
@@ -22,13 +23,13 @@ contains
         type(QColor) :: colors(key_limit), axis_color
         type(QFontMetrics) :: metrics
         real(dp), allocatable :: xs(:),ys(:),peaks(:)
-        real(dp) :: width,height,xlo,xhi,ylo,yhi,step,l,r,t,b,probe
+        real(dp) :: width,height,xlo,xhi,ylo,yhi,step,l,r,t,b,probe,knot
         real(dp) :: tick_width,font_height,ascent,descent,title_x,title_half,legend_width,legend_step,legend_first
         real(dp) :: x,y,value,a,legend_text_width,horizontal_tick_width,probe_width,probe_x,badge_left,row_pitch
-        integer :: axis,npoint,nfunction,nactive,nkey,keys(key_limit),i,j,k,ny,nx,legend_rows,legend_capacity,y_stride
+        integer :: axis,npoint,nfunction,nactive,nkey,keys(key_limit),i,j,k,ny,nx,legend_rows,legend_capacity,y_stride,active
         character :: axis_name
         character(:), allocatable :: title,probe_text,legend_summary
-        logical :: derivative,show_probe
+        logical :: derivative,show_probe,show_knot
 
         width=real(s%basis%width(),dp)
         height=real(s%basis%height(),dp)
@@ -124,7 +125,12 @@ contains
         legend_capacity=max(1,int((height-12.0_dp)/legend_step))
         if(nactive>min(key_limit,legend_capacity))legend_capacity=max(1,legend_capacity-1)
         nkey=min(nactive,key_limit,legend_capacity)
-        call choose_keys(peaks,keys,nkey)
+        active=active_basis_column(s)
+        if(active>nfunction)active=0
+        if(active>0)then
+            if(peaks(active)<=0.0_dp)active=0
+        end if
+        call choose_keys(peaks,keys,nkey,active)
         legend_summary=''
         if(nactive>nkey)legend_summary='+'//integer_text(nactive-nkey)//' dimmed'
         legend_rows=nkey
@@ -155,7 +161,7 @@ contains
         nx=4
         if (r-l<max(240.0_dp,4.0_dp*(horizontal_tick_width+8.0_dp))) nx=2
         if (r-l<2.0_dp*(horizontal_tick_width+8.0_dp)) nx=1
-        call painter%fillRect(l,t,r-l,b-t,QColor('#17232c'))
+        call painter%fillRect(l,t,r-l,b-t,QColor(studio_panel_fill))
         call painter%setBrush(QBrush(style=Qt_NoBrush))
         call painter%setPen(QPen(QColor(studio_divider),1.0_dp))
         call painter%drawRect(l,t,r-l,b-t)
@@ -206,10 +212,27 @@ contains
         end do
         do k=1,nkey
             j=keys(k)
+            if(j==active)cycle
             ys=b-(plot%values(:,j)-ylo)/(yhi-ylo)*(b-t)
             call painter%setPen(QPen(colors(mod(j-1,key_limit)+1),1.9_dp,line_styles(mod(j-1,5)+1)))
             call draw_trace(painter,xs,ys)
         end do
+        if(active>0)then
+            ys=b-(plot%values(:,active)-ylo)/(yhi-ylo)*(b-t)
+            call painter%setPen(QPen(QColor(studio_panel_fill),5.0_dp))
+            call draw_trace(painter,xs,ys)
+            call painter%setPen(QPen(QColor(studio_active_edge),2.8_dp))
+            call draw_trace(painter,xs,ys)
+        end if
+        if(s%domain_edit_knots)then
+            show_knot=knot_drag_position(s,knot)
+            if(.not.show_knot)show_knot=knot_selection(s,knot)
+            if(show_knot.and.knot>xlo.and.knot<xhi)then
+                x=l+(knot-xlo)/(xhi-xlo)*(r-l)
+                call painter%setPen(QPen(QColor('#ffbf68'),1.4_dp,Qt_DashLine))
+                call painter%drawLine(x,t,x,b)
+            end if
+        end if
         if (show_probe) then
             probe_x=l+(probe-xlo)/(xhi-xlo)*(r-l)
             call painter%setPen(QPen(QColor(axis_rgb(1,axis),axis_rgb(2,axis),axis_rgb(3,axis),160),1.0_dp,Qt_DotLine))
@@ -237,7 +260,12 @@ contains
             do k=1,nkey
                 j=keys(k)
                 y=legend_first+real(k-1,dp)*legend_step
-                call painter%setPen(QPen(colors(mod(j-1,key_limit)+1),1.9_dp,line_styles(mod(j-1,5)+1)))
+                if(j==active)then
+                    call painter%setPen(QPen(QColor(studio_active_edge),2.8_dp))
+                    call painter%fillRect(r+legend_swatch_start+8.0_dp,y-3.5_dp,7.0_dp,7.0_dp,QColor(studio_active_edge))
+                else
+                    call painter%setPen(QPen(colors(mod(j-1,key_limit)+1),1.9_dp,line_styles(mod(j-1,5)+1)))
+                end if
                 call painter%drawLine(r+legend_swatch_start,y,r+legend_swatch_end,y)
                 call label(painter,r+legend_label_offset,y+0.5_dp*(ascent-descent),series_text(j,derivative),chart_text_size)
             end do
@@ -290,14 +318,33 @@ contains
         upper=real(ceiling(upper/step),dp)*step
     end subroutine ordinate_limits
 
-    subroutine choose_keys(peaks,keys,count)
+    integer function active_basis_column(s)result(column)
+        type(studio_t),intent(in) :: s
+        integer :: member,first,last
+        column=0
+        if(s%selected_control<=0)return
+        if(s%selected_multipatch==0)then
+            column=s%selected_control
+        else if(s%shared_controls%valid)then
+            associate(c=>s%shared_controls)
+                member=findloc(c%members,s%live_scene%variant,dim=1)
+                if(member==0)return
+                first=c%offsets(member)+1
+                last=c%offsets(member+1)
+                column=findloc(c%map(first:last),s%selected_control,dim=1)
+            end associate
+        end if
+    end function active_basis_column
+
+    subroutine choose_keys(peaks,keys,count,active)
         real(dp), intent(in) :: peaks(:)
-        integer, intent(in) :: count
+        integer, intent(in) :: count,active
         integer, intent(out) :: keys(key_limit)
         real(dp), allocatable :: remaining(:)
         integer :: i,j,selected,swap
         keys=0
         remaining=peaks
+        if(active>0)remaining(active)=huge(1.0_dp)
         do i=1,count
             selected=maxloc(remaining,dim=1)
             keys(i)=selected

@@ -1,5 +1,9 @@
 module studio_canvas_construction
-    use qt, only: QWidget,QPoint,QVBoxLayout,QGridLayout,QLabel,QLineEdit,QPushButton,QSpinBox,QShortcut,Qt_WidgetWithChildrenShortcut
+    use qt, only: QWidget,QPoint,QVBoxLayout,QGridLayout,QHBoxLayout,QLabel,QLineEdit,QPushButton,QSpinBox,QShortcut,Qt_WidgetWithChildrenShortcut
+    use qt, only: QtfEventFilter,QMouseEvent,QPointF,QRect,Qt_SizeHorCursor,Qt_LeftButton,Qt_ShiftModifier
+    use studio_icons, only: line_icon,icon_check,icon_settings,icon_close,icon_bounding_edge,icon_bounding_face
+    use studio_status_hints, only: set_status_hint
+    use studio_parameter_editor, only: focus_exact_input
     use studio_state, only: studio_t,dp,callback_workspace
     use forcad, only: coordinate_frame
     use studio_forcad, only: rk,studio_native_patch,stage_studio_primitive,primitive_names,point_shape,line_shape, &
@@ -15,13 +19,13 @@ module studio_canvas_construction
     use studio_canvas_controls,only: hide_control_fields
     use studio_viewport_scene, only: pick_scene_patch
     use studio_edit_history, only: document_undo_stamp
-    use studio_units, only: model_length,display_length,unit_symbol,length_caption
-    use studio_presentation_text, only: number_text,integer_text
+    use studio_units, only: model_length,display_length,length_caption
+    use studio_presentation_text, only: number_text,integer_text,compact_scalar
     use studio_signals, only: connect_notification
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type,external)
     private
-    public :: place_dimension_fields
+    public :: place_dimension_fields,focus_exact_input
     public :: build_construction_bar,start_canvas_construction,cancel_canvas_construction,construction_click, &
         construction_move,construction_release,finish_canvas_construction,construction_current
 
@@ -49,10 +53,12 @@ contains
         type(QWidget),intent(in) :: parent
         procedure(workspace_action) :: created,options
         procedure(feature_writer) :: writer
-        type(QGridLayout) :: row,fields
+        type(QHBoxLayout) :: row
+        type(QGridLayout) :: fields
         integer :: i
         type(QPushButton) :: more,dismiss
         type(QShortcut) :: escape
+        type(QtfEventFilter) :: events
         publish_feature=>writer
         show_result=>created
         open_options=>options
@@ -62,32 +68,42 @@ contains
             escape=QShortcut('Esc',t%bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
             call escape%activated%connect(cancel_click,s)
-            row=QGridLayout(t%bar)
-            call row%setContentsMargins(2,2,2,2)
-            call row%setSpacing(3)
+            call t%bar%setProperty('liveTool',.true.)
+            row=QHBoxLayout(t%bar)
+            call row%setContentsMargins(10,4,10,4)
+            call row%setSpacing(8)
             t%prompt=QLabel('')
-            call t%prompt%setMinimumHeight(22)
+            call t%prompt%setObjectName('studioToolCaption')
             t%value=QLineEdit(parent=t%bar)
             call t%value%setObjectName('studioConstructionValue')
-            call t%value%setFixedWidth(92)
-            t%finish=QPushButton('Finish')
+            call t%value%setFixedWidth(132)
+            call set_status_hint(t%value,'Enter an exact value · Enter to apply · Esc to cancel')
+            t%finish=QPushButton('Apply')
+            call t%finish%setIcon(line_icon(icon_check))
+            call set_status_hint(t%finish,'Apply this edit · Enter')
             more=QPushButton('Options…')
+            call more%setIcon(line_icon(icon_settings))
+            call set_status_hint(more,'Open the full editor for this operation')
             dismiss=QPushButton('Cancel')
-            call row%addWidget(t%prompt,0,0,1,3)
-            call row%addWidget(t%value,1,0)
+            call dismiss%setIcon(line_icon(icon_close))
+            call set_status_hint(dismiss,'Cancel this edit · Esc')
+            call row%addWidget(t%prompt)
+            call row%addWidget(t%value)
             t%copies_label=QLabel('Copies')
             t%copies=QSpinBox(t%bar)
             call t%copies%setRange(1,huge(1)-1)
             call t%copies%setAccessibleName('Additional copies')
             t%reference=QPushButton('Pick reference')
-            call row%addWidget(t%copies_label,1,1)
-            call row%addWidget(t%copies,1,2)
-            call row%addWidget(t%reference,2,0,1,3)
+            call row%addWidget(t%copies_label)
+            call row%addWidget(t%copies)
+            call row%addWidget(t%reference)
             call t%reference%clicked%connect(reference_click,s)
             call t%copies%valueChanged%connect(copies_changed,s)
-            call row%addWidget(t%finish,3,0)
-            call row%addWidget(more,3,1)
-            call row%addWidget(dismiss,3,2)
+            call row%addStretch()
+            call t%finish%setProperty('primary',.true.)
+            call row%addWidget(more)
+            call row%addWidget(t%finish)
+            call row%addWidget(dismiss)
             call t%value%returnPressed%connect(finish_click,s%callback)
             call connect_notification(t%value%textChanged,typed_value,s)
             call t%finish%clicked%connect(finish_click,s%callback)
@@ -97,11 +113,18 @@ contains
             call t%dimensions%setObjectName('studioViewportDimensions')
             fields=QGridLayout(t%dimensions)
             call fields%setContentsMargins(4,3,4,3)
-            call fields%setSpacing(3)
+            call fields%setSpacing(6)
             do i=1,3
                 t%dimension_label(i)=QLabel('')
+                call t%dimension_label(i)%setCursor(Qt_SizeHorCursor)
+                call set_status_hint(t%dimension_label(i),'Drag left or right to adjust · Hold Shift for finer steps')
+                events=QtfEventFilter(t%dimension_label(i))
+                call events%mousePressEvent%connect(begin_dimension_drag,s)
+                call events%mouseMoveEvent%connect(adjust_dimension,s)
+                call events%mouseReleaseEvent%connect(end_dimension_drag,s)
                 t%dimension_input(i)=QLineEdit(parent=t%dimensions)
-                call t%dimension_input(i)%setFixedWidth(69)
+                call t%dimension_input(i)%setFixedWidth(108)
+                call set_status_hint(t%dimension_input(i),'Enter an exact value · Enter to apply · Esc to cancel')
                 call fields%addWidget(t%dimension_label(i),0,i-1)
                 call fields%addWidget(t%dimension_input(i),1,i-1)
                 call connect_notification(t%dimension_input(i)%textChanged,edit_dimensions,s)
@@ -155,6 +178,7 @@ contains
             end if
             t%command=0
             t%dimension_count=0
+            t%dimension_drag=0
             t%exact=.false.
             call t%dimensions%hide()
             t%phase=0
@@ -207,6 +231,7 @@ contains
         call hide_control_fields(s)
         associate(t=>s%tool)
             t%command=command
+            call t%value%setProperty('invalidInput',.false.)
             t%stamp=document_undo_stamp(s%document)
             t%document=s%document%document_revision
             t%unit=unit
@@ -217,6 +242,7 @@ contains
             t%radius=0
             t%outer=0
             t%dimension_count=0
+            t%dimension_drag=0
             t%exact=.false.
             t%start_angle=0
             t%anchor=0
@@ -232,6 +258,7 @@ contains
             call t%reference%hide()
             call t%bar%show()
             if(canvas_feature(command))then
+                call t%reference%setIcon(line_icon(merge(icon_bounding_face,icon_bounding_edge,command==mirror_command)))
                 call start_feature(s)
             else if(command>=construction_command)then
                 op=command-construction_command+1
@@ -243,7 +270,14 @@ contains
             else
                 op=command-primitive_command
                 t%name=trim(primitive_names(op))
-                call t%prompt%setText(t%name//' · Pick first point')
+                select case(op)
+                case(circle_shape,arc_shape,cylinder_shape,tube_shape)
+                    call t%prompt%setText(t%name//' · Pick center')
+                case(box_shape,rectangle_shape)
+                    call t%prompt%setText(t%name//' · Pick first corner')
+                case default
+                    call t%prompt%setText(t%name//' · Pick first point')
+                end select
             end if
             call s%surface%setFocus()
         end associate
@@ -283,7 +317,7 @@ contains
                     call construction_normal(target,t%direction,error,s%document%patches)
                     if(len(error)>0)t%direction=t%frame%axes(:,3)
                     t%amount=1
-                    call t%prompt%setText('Extrude · Distance '//trim(unit_symbol(t%unit)))
+                    call t%prompt%setText('Extrude · '//length_caption('Distance',t%unit))
                 else
                     t%amount=90
                     call t%prompt%setText('Revolve · Angle (°)')
@@ -331,7 +365,8 @@ contains
                 if(i>t%dimension_count)cycle
                 label=trim(names(i))
                 if(index(label,'°')==0)label=length_caption(label,t%unit)
-                call t%dimension_label(i)%setText(label)
+                call t%dimension_label(i)%setText('↔ '//label)
+                call t%dimension_label(i)%setAccessibleName(label)
                 call t%dimension_input(i)%setAccessibleName(label)
                 call t%dimension_input(i)%clear()
             end do
@@ -370,11 +405,103 @@ contains
         end associate
     end subroutine
 
+    logical function input_value(field,value) result(valid)
+        type(QLineEdit),intent(in) :: field
+        real(dp),intent(out) :: value
+        character(:),allocatable :: text
+        integer :: status,comma
+
+        valid=.false.
+        text=trim(adjustl(field%text()))
+        if(len(text)==0.or.verify(text,'0123456789-+.,eEdD')/=0)return
+        comma=index(text,',')
+        if(comma>0)then
+            text(comma:comma)='.'
+            if(index(text,',')>0)return
+        end if
+        read(text,*,iostat=status,decimal='point')value
+        if(status==0)valid=ieee_is_finite(value)
+    end function
+
+    subroutine begin_dimension_drag(event,data)
+        type(QMouseEvent),intent(in) :: event
+        class(*),optional,intent(inout) :: data
+        type(viewport_camera) :: camera
+        type(QPointF) :: cursor
+        type(QPoint) :: point
+        type(QRect) :: bounds
+        integer :: i
+        logical :: empty
+
+        if(event%button()/=Qt_LeftButton)return
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%tool)
+                cursor=event%globalPosition()
+                do i=1,t%dimension_count
+                    point=t%dimension_label(i)%mapFromGlobal(QPoint(nint(cursor%x),nint(cursor%y)))
+                    bounds=t%dimension_label(i)%rect()
+                    if(.not.bounds%contains(point))cycle
+                    if(.not.input_value(t%dimension_input(i),t%dimension_start))t%dimension_start=0
+                    if(index(t%dimension_label(i)%text(),'°')>0)then
+                        t%dimension_step=0.5_dp
+                    else
+                        if(.not.prepare_camera(s,camera,empty))return
+                        t%dimension_step=display_length(1.0_dp/camera%scale,s%document%model_unit,t%unit)
+                    end if
+                    if(iand(event%modifiers(),Qt_ShiftModifier)/=0)t%dimension_step=t%dimension_step/10
+                    t%dimension_drag=i
+                    t%dimension_press=cursor%x
+                    call t%dimension_input(i)%setFocus()
+                    call event%accept()
+                    return
+                end do
+            end associate
+        end select
+    end subroutine
+
+    subroutine adjust_dimension(event,data)
+        type(QMouseEvent),intent(in) :: event
+        class(*),optional,intent(inout) :: data
+        type(QPointF) :: cursor
+        real(dp) :: value
+        integer :: i
+
+        if(iand(event%buttons(),Qt_LeftButton)==0)return
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%tool)
+                i=t%dimension_drag
+                if(i==0.or.i>t%dimension_count)return
+                cursor=event%globalPosition()
+                value=t%dimension_start+(cursor%x-t%dimension_press)*t%dimension_step
+                if(.not.ieee_is_finite(value))return
+                call t%dimension_input(i)%setText(compact_scalar(value))
+                call t%dimension_input(i)%setProperty('cursorPosition',0)
+                call event%accept()
+            end associate
+        end select
+    end subroutine
+
+    subroutine end_dimension_drag(event,data)
+        type(QMouseEvent),intent(in) :: event
+        class(*),optional,intent(inout) :: data
+
+        if(event%button()/=Qt_LeftButton)return
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%tool)
+                if(t%dimension_drag>0)call focus_exact_input(t%dimension_input(t%dimension_drag))
+                t%dimension_drag=0
+            end associate
+            call event%accept()
+        end select
+    end subroutine
+
     subroutine edit_dimensions(data)
         class(*),optional,intent(inout) :: data
         real(dp) :: v(3),length,angle
-        integer :: i,status,op
-        character(:),allocatable :: text
+        integer :: i,op
         select type(s=>data)
         type is(studio_t)
             associate(t=>s%tool)
@@ -384,27 +511,31 @@ contains
                 call clear_candidate(s)
                 v=0
                 do i=1,t%dimension_count
-                    text=trim(t%dimension_input(i)%text())
-                    if(len(text)==0.or.verify(text,'0123456789-+.eEdD')/=0)return
-                    read(text,*,iostat=status)v(i)
-                    if(status/=0)return
-                    if(.not.ieee_is_finite(v(i)))return
+                    if(.not.input_value(t%dimension_input(i),v(i)))return
                 end do
                 op=t%command-primitive_command
                 length=model_length(v(1),s%document%model_unit,t%unit)
                 select case(op)
                 case(line_shape)
-                    if(length<=0)return
+                    if(length<=0)then
+                        call t%prompt%setText(t%name//' · Length must be positive')
+                        return
+                    end if
                     angle=v(2)
                     t%point=t%anchor+length*[cosd(angle),sind(angle),0.0_dp]
                 case(rectangle_shape,box_shape)
-                    if(any(v(:2)==0))return
+                    if(any(v(:2)==0).or.(op==box_shape.and.v(3)==0))then
+                        call t%prompt%setText(t%name//' · Enter nonzero dimensions')
+                        return
+                    end if
                     t%point=t%anchor
                     t%point(:2)=t%anchor(:2)+model_length(v(:2),s%document%model_unit,t%unit)
-                    if(op==box_shape.and.v(3)==0)return
                     t%amount=v(3)
                 case(circle_shape,arc_shape,cylinder_shape,tube_shape)
-                    if(length<=0)return
+                    if(length<=0)then
+                        call t%prompt%setText(t%name//' · Radius must be positive')
+                        return
+                    end if
                     t%radius=length
                     select case(op)
                     case(circle_shape); t%amount=v(1)
@@ -413,7 +544,10 @@ contains
                         t%amount=v(3)
                     case(cylinder_shape); t%amount=v(2)
                     case default
-                        if(v(2)<=v(1))return
+                        if(v(2)<=v(1))then
+                            call t%prompt%setText('Tube · Outer radius must exceed inner radius')
+                            return
+                        end if
                         t%outer=model_length(v(2),s%document%model_unit,t%unit)
                         t%amount=v(3)
                     end select
@@ -421,7 +555,7 @@ contains
                     return
                 end select
                 call update_candidate(s)
-                if(t%finish%isEnabled())call t%prompt%setText(t%name//' · Enter to finish')
+                if(t%finish%isEnabled())call t%prompt%setText(t%name//' · Enter to apply')
             end associate
         end select
     end subroutine
@@ -469,6 +603,7 @@ contains
             t%sync=.true.
             do i=1,n
                 call t%dimension_input(i)%setText(number_text(v(i)))
+                call t%dimension_input(i)%setProperty('cursorPosition',0)
             end do
             t%sync=.false.
         end associate
@@ -483,23 +618,21 @@ contains
 
     subroutine typed_value(data)
         class(*),optional,intent(inout) :: data
-        integer :: status
         real(dp) :: value
-        character(:),allocatable :: text
         select type(s=>data)
         type is(studio_t)
-            if(s%tool%sync.or.s%tool%command==0)return
-            text=trim(s%tool%value%text())
-            if(len(text)>0.and.verify(text,'0123456789-+.eEdD')==0)then
-                read(text,*,iostat=status)value
-                if(status==0)then
-                    if(ieee_is_finite(value))then
-                        s%tool%amount=value
-                        call update_candidate(s)
-                        return
-                    end if
-                end if
+            if(s%tool%command==0)return
+            if(s%tool%sync)then
+                call s%tool%value%setProperty('invalidInput',.false.)
+                return
             end if
+            if(input_value(s%tool%value,value))then
+                call s%tool%value%setProperty('invalidInput',.false.)
+                s%tool%amount=value
+                call update_candidate(s)
+                return
+            end if
+            call s%tool%value%setProperty('invalidInput',.true.)
             call clear_candidate(s)
         end select
     end subroutine
@@ -684,8 +817,13 @@ contains
             if(t%phase==0)then
                 t%anchor=point
                 t%phase=1
-                call t%prompt%setText(t%name//' · Pick second point')
-                if(any(op==[circle_shape,arc_shape,cylinder_shape,tube_shape]))call t%prompt%setText(t%name//' · Pick radius')
+                if(op==box_shape.or.op==rectangle_shape)then
+                    call t%prompt%setText(t%name//' · Pick opposite corner')
+                else
+                    call t%prompt%setText(t%name//' · Pick second point')
+                end if
+                if(any(op==[circle_shape,arc_shape,cylinder_shape]))call t%prompt%setText(t%name//' · Pick radius')
+                if(op==tube_shape)call t%prompt%setText('Tube · Pick inner radius')
                 if(op/=point_shape)then
                     call t%value%hide()
                     call open_dimensions(s,op,x,y)
@@ -704,7 +842,10 @@ contains
                         return
                     end if
                     if(op==tube_shape)then
-                        if(radius<=t%radius)return
+                        if(radius<=t%radius)then
+                            call s%status%showMessage('Pick an outer radius larger than the inner radius.',3000)
+                            return
+                        end if
                         t%outer=radius
                     else
                         t%radius=radius
@@ -714,7 +855,7 @@ contains
                 t%press=[x,y]
                 t%start_amount=0
                 t%amount=1
-                call t%prompt%setText('Height '//trim(unit_symbol(t%unit)))
+                call t%prompt%setText(t%name//' · '//length_caption('Height',t%unit))
                 call t%value%setAccessibleName('Height')
                 if(op==arc_shape)then
                     t%start_angle=atan2d(point(2)-t%anchor(2),point(1)-t%anchor(1))

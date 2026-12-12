@@ -2,6 +2,7 @@
 module studio_live_viewport
     use forcad_utils, only: quad_grid_offsets
     use studio_ruler_extract,only: ruler_current
+    use studio_document,only: document_has_patch
     use studio_canvas_features,only: paint_feature_handles
     use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
@@ -10,19 +11,20 @@ module studio_live_viewport
     use studio_construction_draft, only: draft_outline
     use studio_edit_history, only: document_undo_stamp
     use studio_commands, only: parameter_lines_layer
-    use studio_selection, only: patch_edge_boundaries,selection_control
-    use studio_workspace_selection, only: control_in_selection
+    use studio_selection, only: patch_edge_boundaries,selection_control,pick_control_points
+    use studio_workspace_selection, only: control_in_selection,primary_workspace_target
+    use studio_measure_dialog, only: paint_measurement_annotation
     use studio_physical_knots, only: physical_knot_grid, read_physical_knot_grid
     use studio_viewport_camera, only: viewport_camera, live_yaw_offset, live_pitch_offset, workspace_view_bounds, &
         workspace_view_hit, prepare_camera, rotate_for_view, project_vertex, fit_mesh_selection, fit_around_panels, &
         fit_framed_scene_in_clear_area, zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point, &
         viewport_multisampling,viewport_navigation_active
     use studio_viewport_primitives, only: project_points, preview_transform, draw_dot, paint_tensor_lines,append_tensor_path,volume_face_front
-    use studio_viewport_scene, only: projected_patch, project_scene, has_slice, show_volume_slice, &
+    use studio_viewport_scene, only: projected_patch, project_scene, has_slice, show_volume_slice, active_patch_visible, &
         projected_control_patch,project_selected_controls,project_shared_controls,viewport_control_position,project_control_dependencies, &
         pick_scene_patch, pick_live_viewport,opaque_patch_depth, begin_live_control_drag, update_live_control_drag, viewport_feature_text, &
         pick_automatic, pick_face, pick_edge, pick_vertex, edge_total, projected_edge, projected_face_axes
-    use studio_viewport_mesh, only: projected_mesh_part, project_visible_meshes, paint_mesh_layer_guides, &
+    use studio_viewport_mesh, only: projected_mesh_part, project_visible_meshes, paint_mesh_layer_guides, paint_mesh_sizing_handles, &
         paint_mesh_details, pick_sample_mesh_cell=>pick_mesh_cell,mesh_covered_patches
     use studio_viewport_geometry, only: paint_viewport_geometry
     use studio_forcad,only: extrude_operation,revolve_operation
@@ -161,14 +163,6 @@ contains
         if(any(s%layers(3:4)).and..not.s%mesh_only)then
             call paint_control_guides(painter,s,camera,[0.0_dp,0.0_dp,width,height],preview,mesh_coverage,controls)
         end if
-        if (active_visible.and.s%live_probe%valid.and.any(s%layers(3:))) then
-            marker=s%live_probe%point
-            if(preview)marker=preview_transform(s%transform_drag,marker)
-            marker=project_vertex(camera,marker)
-            call painter%setPen(QPen(QColor(13,43,53),1.8_dp))
-            call painter%setBrush(QColor(247,252,255))
-            call draw_dot(painter,marker(:2),6.0_dp)
-        end if
         if (allocated(controls).and.s%layers(4).and.s%surface_tool==1) then
             call painter%setPen(QPen(QColor('#b9fbf3'),1.6_dp))
             call painter%setBrush(QColor('#264d53'))
@@ -203,13 +197,59 @@ contains
         call painter%restore()
     end subroutine paint_live_viewport
 
+    subroutine paint_probe_marker(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp) :: marker(3)
+        logical :: analyzing
+
+        if(.not.s%live_probe%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0)return
+        if(s%mesh_tool%active.or.s%section%mode/=0.or.s%control_dragging.or.s%selected_control>0)return
+        if(.not.active_patch_visible(s))return
+        analyzing=any(s%layers(3:))
+        if(.not.s%domain%isNull())analyzing=analyzing.or.s%domain%isVisible()
+        if(.not.s%basis%isNull())analyzing=analyzing.or.s%basis%isVisible()
+        if(.not.analyzing)return
+        marker=s%live_probe%point
+        if(transform_drag_matches(s))marker=preview_transform(s%transform_drag,marker)
+        marker=project_vertex(camera,marker)
+        call painter%save()
+        call painter%setPen(QPen(QColor(13,43,53),1.8_dp))
+        call painter%setBrush(QColor(247,252,255))
+        call draw_dot(painter,marker(:2),6.0_dp)
+        call painter%restore()
+    end subroutine paint_probe_marker
+
+    logical function annotation_visible(s) result(visible)
+        use studio_state, only: scene_patch_drawn
+        type(studio_t),intent(in) :: s
+        integer :: i
+
+        visible=.false.
+        if(.not.allocated(s%annotation%text))return
+        if(s%mesh_tool%active.or.s%transform_mode/=0.or.s%tool%command/=0.or.s%control_dragging)return
+        if(allocated(s%deformation%draft).or.allocated(s%construction).or.ruler_current(s))return
+        if(allocated(s%selection%items))then
+            if(.not.s%annotation%matches(s%document,s%selection%items))return
+        else
+            if(.not.s%annotation%matches(s%document,[primary_workspace_target(s)]))return
+        end if
+        do i=1,size(s%annotation%targets)
+            associate(target=>s%annotation%targets(i))
+                if(.not.scene_patch_drawn(s,target%rank,target%id))return
+            end associate
+        end do
+        visible=.true.
+    end function annotation_visible
+
     subroutine paint_viewport_hud(painter,s)
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera) :: camera
         real(dp) :: bounds(4)
         character(:),allocatable :: empty_title
-        integer :: axis
+        integer :: axis,id
         real(dp) :: position(3)
         type(coordinate_frame) :: frame
 
@@ -225,6 +265,9 @@ contains
             end if
             call paint_triad(painter,camera,bounds,s%document%frames%active/=0)
             call paint_working_frame(painter,s,camera)
+            call paint_probe_marker(painter,s,camera)
+            if(annotation_visible(s))call paint_measurement_annotation(painter,s,camera,s%annotation)
+            if(s%mesh_tool%active)call paint_mesh_sizing_handles(painter,s,camera)
             if(ruler_current(s))call paint_extraction(painter,s,camera)
             call paint_profile_handle(painter,s,camera)
             axis=s%control_constraint
@@ -246,10 +289,17 @@ contains
             end if
             if(s%transform_mode>0)call paint_transform_gizmo(painter,s,camera,transform_drag_matches(s))
         else if(s%tool%command==0)then
-            empty_title='No visible geometry'
+            empty_title='Choose a tool in Create'
+            ranks: do axis=1,3
+                do id=1,s%document%patches%patch_count(axis)
+                    if(.not.document_has_patch(s%document,axis,id))cycle
+                    empty_title='No visible geometry'
+                    exit ranks
+                end do
+            end do ranks
             if(s%mesh_only)empty_title='No visible meshes'
-            call painter%setPen(QPen(QColor('#eff9ff')))
-            call painter%setFont(QFont(family='Adwaita Sans',pointSize=17.0_dp,bold=.true.))
+            call painter%setPen(QPen(QColor('#c3d6e1')))
+            call painter%setFont(QFont(family='Noto Sans',pointSize=13.0_dp,bold=.true.))
             call painter%drawText(bounds(1),0.5_dp*(bounds(2)+bounds(4))-15.0_dp,bounds(3)-bounds(1),30.0_dp, &
                 Qt_AlignCenter,empty_title)
         end if
@@ -452,16 +502,17 @@ contains
         integer,allocatable :: patch_index(:,:)
         integer :: i,active,index,point
         real(dp) :: device_scale
-        logical :: motion
+        logical :: motion,subdued
 
         call project_selected_controls(s,camera,clip,patches,preview,mesh_coverage)
         if(size(patches)==0)return
         motion=viewport_navigation_active(s)
         device_scale=s%surface%devicePixelRatio()
-        if(s%layers(3))call paint_control_nets(painter,patches,motion,device_scale==1.0_dp)
+        subdued=s%mesh_tool%active.and.s%feature_pick_mode/=pick_control_points.and..not.s%control_dragging
+        if(s%layers(3))call paint_control_nets(painter,patches,motion,device_scale==1.0_dp,subdued)
         if(.not.s%layers(4))return
         call project_shared_controls(s,camera,patches,shared,shared_visible,preview)
-        call paint_control_points(painter,patches,clip,motion,device_scale,shared,shared_visible,s%shared_controls%copies)
+        call paint_control_points(painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,s%shared_controls%copies)
         if(s%control_dragging)call paint_control_dependencies(painter,s,camera,clip,shared_visible,mesh_coverage)
         if(size(shared_visible)>0)then
             if(s%surface_tool==1.and.allocated(s%selected_shared_controls))then
@@ -540,10 +591,10 @@ contains
         call painter%restore()
     end subroutine paint_control_dependencies
 
-    subroutine paint_control_nets(painter,patches,motion,native_scale)
+    subroutine paint_control_nets(painter,patches,motion,native_scale,subdued)
         type(QPainter),intent(inout) :: painter
         type(projected_control_patch),intent(in) :: patches(:)
-        logical,intent(in) :: motion,native_scale
+        logical,intent(in) :: motion,native_scale,subdued
         type(QPainterPath) :: path
         type(QPen) :: pen
         real(dp) :: width
@@ -553,7 +604,7 @@ contains
         batched=motion.or.native_scale
         width=merge(1.0_dp,1.1_dp,native_scale)
         if(motion)width=0.0_dp
-        pen=QPen(QColor(228,188,89,220),width)
+        pen=QPen(QColor(133,187,248,merge(53,155,subdued)),width)
         call painter%save()
         if(motion)call painter%setRenderHint(QPainter_Antialiasing,.false.)
         if(batched)then
@@ -579,7 +630,7 @@ contains
         call painter%restore()
     end subroutine paint_control_nets
 
-    subroutine paint_control_points(painter,patches,clip,motion,device_scale,shared,shared_visible,shared_copies)
+    subroutine paint_control_points(painter,patches,clip,motion,device_scale,shared,shared_visible,subdued,shared_copies)
         type(QPainter),intent(inout) :: painter
         type(projected_control_patch),intent(in) :: patches(:)
         real(dp),intent(in) :: clip(4)
@@ -587,16 +638,19 @@ contains
         real(dp),intent(in) :: device_scale,shared(:,:)
         logical,intent(in) :: shared_visible(:)
         integer,optional,intent(in) :: shared_copies(:)
+        logical,intent(in) :: subdued
         integer,parameter :: motion_size=9,phase_count=8
-        real(dp),parameter :: radius=3.7_dp,margin=5.0_dp,spacing=4.0_dp,motion_center=0.5_dp*motion_size
+        real(dp),parameter :: margin=5.0_dp,spacing=4.0_dp,motion_center=0.5_dp*motion_size
+        real(dp) :: radius
         type(QImage) :: markers(2),stamps(0:phase_count-1,0:phase_count-1,2)
         type(QColor) :: border(2),fill(2)
         logical,allocatable :: occupied(:,:)
         real(dp) :: lower(2),upper(2)
         integer :: i,j,k,point,cells(2),stamp_origin,stamp_size,palette
 
-        border=[QColor(61,26,35),QColor(17,57,63)]
-        fill=[QColor(248,113,111),QColor(106,226,214)]
+        radius=merge(1.9_dp,3.4_dp,subdued)
+        border=[QColor(10,35,57,merge(140,255,subdued)),QColor(11,54,59,merge(160,255,subdued))]
+        fill=[QColor(142,195,255,merge(136,255,subdued)),QColor(103,231,211,merge(162,255,subdued))]
         lower=clip(:2)-margin
         upper=clip(3:)+margin
         call painter%save()
@@ -985,6 +1039,7 @@ contains
         logical :: valid,unconstrained
 
         associate(group=>s%document%multipatches%groups(s%selected_multipatch))
+            if(.not.s%interface_guides.and.group%validation%valid)return
             if(.not.allocated(group%definition%joins).or..not.allocated(group%validation%joins))return
             if(size(group%definition%joins)==0.or.size(objects)==0)return
             kind=group%definition%kind
@@ -1006,7 +1061,8 @@ contains
                     ink=QColor('#78efbf')
                     if(unconstrained)ink=QColor('#9dcaf1')
                     if(.not.valid)ink=QColor('#ffc092')
-                    call painter%setPen(QPen(ink,2.5_dp,merge(Qt_DashLine,Qt_SolidLine,.not.valid.or.unconstrained)))
+                    if(valid.and..not.s%interface_guides)cycle
+                    call painter%setPen(QPen(ink,merge(1.3_dp,2.5_dp,valid),merge(Qt_DashLine,Qt_SolidLine,.not.valid.or.unconstrained)))
                     call painter%setBrush(ink)
                     if(first>0)call paint_interface_boundary(painter,objects(first),connection%side_a)
                     if(second>0.and.(.not.valid.or.unconstrained))call paint_interface_boundary(painter,objects(second),connection%side_b)

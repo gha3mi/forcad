@@ -11,7 +11,7 @@ module studio_theme
         edit_controls_command, edit_interval_command, insert_knot_command, remove_knot_command, edit_knot_values_command, &
         show_knots_command, domain_details_command, show_basis_command, elevate_degree_command, reduce_degree_command, refine_command, &
         split_patch_command, extract_patch_command, reverse_patch_command, new_multipatch_command, edit_multipatch_command, &
-        validate_multipatch_command, remove_multipatch_command, insert_assembly_knot_command,elevate_assembly_degree_command, &
+        validate_multipatch_command, interface_guides_command, remove_multipatch_command, insert_assembly_knot_command,elevate_assembly_degree_command, &
         generate_mesh_command, open_mesh_dialog_command, mesh_pick_command, &
         extract_section_command, extract_face_command, &
         mesh_only_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
@@ -28,12 +28,15 @@ module studio_theme
 
     public :: studio_style_sheet, studio_tooltip, studio_command_tooltip, studio_style_primary, build_opaque_panel
 
-    character(*), parameter, public :: studio_frame_edge='#3b4d5a', studio_divider='#2e3e4b'
-    character(*), parameter, public :: studio_heading='#202c37', studio_secondary_text='#b4c8d7'
-    character(*), parameter, public :: studio_selected_fill='#244653', studio_active_edge='#76d8d4'
-    character(*), parameter, public :: studio_panel_fill='#19232d', studio_ribbon_fill='#19242e', studio_messages_fill='#1a2732'
-    character(*), parameter, public :: studio_viewport_controls_fill='#182630'
-    character(*), parameter :: popup_fill='#1b2832'
+    character(*), parameter, public :: studio_frame_edge='#34495a', studio_divider='#2a3c4c'
+    character(*), parameter :: studio_primary_text='#edf5fc', studio_muted_text='#9fb7cb'
+    character(*), parameter :: studio_field='#101b26', studio_field_edge='#445c70', studio_hover='#293e50'
+    character(*), parameter :: studio_focus='#91eee4', studio_disabled='#8398ab'
+    character(*), parameter, public :: studio_heading='#1e2d3b', studio_secondary_text='#b8ccdc'
+    character(*), parameter, public :: studio_selected_fill='#1d444d', studio_active_edge='#65dfd2'
+    character(*), parameter, public :: studio_panel_fill='#16222e', studio_ribbon_fill='#172431', studio_messages_fill='#15232e'
+    character(*), parameter, public :: studio_viewport_controls_fill='#182735'
+    character(*), parameter :: popup_fill='#1b2a37'
 
 contains
 
@@ -76,28 +79,28 @@ contains
         open_scene_branch=stylesheet_icon(icon_scene_branch_open,9,9,'image')
         check_mark=stylesheet_icon(icon_check,14,14,'image')
         css = &
-            'QWidget { color:#edf3f7; font-family:"Inter","Noto Sans","Adwaita Sans","Sans Serif"; font-size:14px; }'// &
+            'QWidget { color:'//studio_primary_text//'; font-family:"Inter","Segoe UI","Noto Sans","Adwaita Sans","Helvetica Neue","Sans Serif"; font-size:14px; }'// &
             'QMainWindow,QWidget#workspace,QWidget#root { background:#10161c; }'// &
             'QWidget#studioHome { background:qradialgradient(cx:.56,cy:.25,radius:.88,fx:.56,fy:.25,'// &
-            'stop:0 #223845,stop:.56 #15222c,stop:1 #111820); }'// &
+            'stop:0 #263f51,stop:.56 #132331,stop:1 #0e1821); }'// &
             'QLabel#studioHomeTitle { color:#f3f8fc; font-size:34px; font-weight:700; }'// &
             'QLabel#studioHomeSection { font-size:17px; font-weight:700; }'// &
             'QToolButton[sampleTile="true"] { padding:5px; background:#1b2934; border:1px solid #354c5a; '// &
-            'color:#e7f2f9; font-size:14px; font-weight:600; }'// &
+            'color:'//studio_primary_text//'; font-size:14px; font-weight:600; }'// &
             'QToolButton[sampleTile="true"]:hover { background:#293d49; border-color:#698b9c; }'// &
-            'QToolButton[sampleTile="true"]:focus { border-color:#9cf5e9; }'// &
+            'QToolButton[sampleTile="true"]:focus { border-color:'//studio_focus//'; }'// &
             'QPushButton[welcomeAction="true"] { text-align:left; padding:10px 14px; '// &
-            'background:#202f3a; border-color:#3b505e; color:#e7f2f9; font-size:14px; }'// &
+            'background:#202f3a; border-color:#3b505e; color:'//studio_primary_text//'; font-size:14px; }'// &
             'QPushButton[welcomeAction="true"]:hover { background:#2b414e; border-color:#6a94aa; }'// &
-            'QPushButton[primary="true"]:enabled { background:'//studio_selected_fill//'; color:#f0ffff;'// &
+            'QPushButton[primary="true"]:enabled { background:#146068; color:#f0ffff; font-weight:600;'// &
             'border-color:'//studio_active_edge//'; }'// &
-            'QPushButton[primary="true"]:enabled:hover { background:#2d5561; border-color:#a1e8e4; }'// &
-            'QPushButton[welcomeAction="true"]:focus,QPushButton[primary="true"]:enabled:focus { border-color:#9cf5e9; }'// &
-            'QDialog { background:#19232d; border:1px solid '//studio_frame_edge//'; }'// &
+            'QPushButton[primary="true"]:enabled:hover { background:#18747b; border-color:#a1e8e4; }'// &
+            'QPushButton[welcomeAction="true"]:focus,QPushButton[primary="true"]:enabled:focus { border-color:'//studio_focus//'; }'// &
+            'QDialog { background:'//studio_panel_fill//'; border:1px solid '//studio_frame_edge//'; }'// &
             'QDialogButtonBox,QMessageBox { dialogbuttonbox-buttons-have-icons:0; }'// &
             'QDialogButtonBox QPushButton,QMessageBox QPushButton { min-width:68px; min-height:24px; }'// &
-            'QDialog QPushButton:default:enabled { border-color:#76c4c8; }'// &
-            'QDialog QPushButton:focus:enabled { border-color:#b0f1ec; }'// &
+            'QDialog QPushButton:default:enabled { border-color:'//studio_active_edge//'; }'// &
+            'QDialog QPushButton:focus:enabled { border-color:'//studio_focus//'; }'// &
             'QDialog QTableWidget:focus,QDialog QListWidget:focus { border-color:'//studio_active_edge//'; }'// &
             'QDialog QHeaderView::section { color:#dbe9f3; font-weight:600; }'// &
             'QDialog QGroupBox { color:#dfebf4; font-weight:600; margin-top:10px; padding-top:5px;'// &
@@ -107,7 +110,7 @@ contains
             'QDialog QTabBar::tab:hover:!selected { background:#2a3b47; }'// &
             'QDialog QListWidget,QDialog QTableWidget {'// &
             'selection-background-color:'//studio_selected_fill//'; selection-color:#f5fbff; }'// &
-            'QFileDialog QAbstractItemView { background:#17222c; alternate-background-color:#20303a; color:#edf3f7;'// &
+            'QFileDialog QAbstractItemView { background:'//studio_field//'; alternate-background-color:#20303a; color:'//studio_primary_text//';'// &
             'selection-background-color:#396d82; selection-color:#f5fbff; border:1px solid '//studio_frame_edge//'; }'// &
             'QFileDialog QAbstractItemView:focus { border-color:'//studio_active_edge//'; }'// &
             'QLabel#studioAboutName { color:#f4f9fd; font-size:22px; font-weight:700; }'// &
@@ -115,7 +118,7 @@ contains
             'QTextBrowser#studioAboutInfo { background:transparent; color:#e4edf3; border:0; padding:0; }'// &
             'QDialog QLabel#studioDialogTitle,QDialog QLabel[dialogRole="title"] {'// &
             'color:#f4f9fd; font-size:19px; font-weight:700; padding:5px 9px;'// &
-            'background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #263945,stop:1 #202c37);'// &
+            'background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #233949,stop:1 '//studio_heading//');'// &
             'border:0; border-left:2px solid '//studio_active_edge//'; border-bottom:1px solid #354957; }'// &
             'QMessageBox QLabel#qt_msgbox_label { color:#f1f8fd; font-weight:600; }'// &
             'QLabel[dialogRole="detail"] { color:'//studio_secondary_text//'; }'// &
@@ -123,42 +126,43 @@ contains
             'border-left:2px solid '//studio_active_edge//'; padding:5px 8px; }'// &
             'QLabel[dialogRole="error"] { color:#ffd5ce; background:#382831; border:1px solid #69505a;'// &
             'border-left:2px solid #e49b9d; padding:6px 8px; }'// &
-            'QWidget#brand { background:#171f28; border-bottom:1px solid '//studio_divider//'; }'// &
+            'QWidget#brand { background:#111c27; border-bottom:1px solid '//studio_divider//'; }'// &
             'QLabel#brandTitle { font-size:17px; font-weight:650; background:transparent; }'// &
             'QLabel#studioDocumentTitle { color:'//studio_secondary_text//'; padding-left:8px; font-size:13px; font-weight:500; }'// &
             'QWidget#panel { border:1px solid '//studio_frame_edge//'; background:'//studio_panel_fill//'; }'// &
-            'QWidget#panelHeader { font-weight:700; font-size:14px;'// &
+            'QWidget#panelHeader { font-weight:600; font-size:14px;'// &
             'border:0; border-bottom:1px solid '//studio_divider//'; background:'//studio_heading//'; }'// &
-            'QLabel#panelTitle { color:#f2f7fb; font-size:14px; font-weight:700; border:0; background:transparent; }'// &
-            'QWidget#transformStrip { background:#1b2934; border:1px solid #435b6b; }'// &
-            'QLabel#transformCaption { font-weight:650; color:#daedf9; }'// &
+            'QLabel#panelTitle { color:'//studio_primary_text//'; font-size:14px; font-weight:600; border:0; background:transparent; }'// &
+            'QWidget[liveTool="true"] { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge// &
+            '; border-left:3px solid '//studio_active_edge//'; }'// &
+            'QLabel#studioToolCaption { font-weight:600; color:#daedf9; padding-right:6px; }'// &
             'QLabel#sectionHeader { font-size:14px; font-weight:600; padding:8px 12px;'// &
-            'background:#22303b; border:0; }'// &
-            'QWidget#inspectorSection { background:#1b2630; border:1px solid '//studio_divider//'; }'// &
-            'QWidget#entityContext { background:#1c2a34; border:1px solid '//studio_divider//';'// &
+            'background:'//studio_heading//'; border:0; }'// &
+            'QWidget#inspectorSection { background:'//studio_panel_fill//'; border:0; }'// &
+            'QWidget#entityContext { background:'//studio_heading//'; border:0;'// &
             'border-left:3px solid '//studio_active_edge//'; }'// &
-            'QLabel#contextIdentity { font-size:16px; font-weight:700; color:#edf3f7; }'// &
-            'QLabel#contextDimensions { font-size:12px; color:#bfd0dc; }'// &
-            'QLabel#studioNormalizedProbe { font-size:12px; color:#bfd0dc; }'// &
+            'QLabel#contextIdentity { font-size:16px; font-weight:700; color:'//studio_primary_text//'; }'// &
+            'QLabel#contextDimensions { font-size:12px; color:'//studio_secondary_text//'; }'// &
+            'QLabel#studioNormalizedProbe { font-size:12px; color:'//studio_secondary_text//'; }'// &
             'QLabel[probeAxis] { font-size:12px; font-weight:700; }'// &
             'QLabel[probeAxis="U"],QPushButton[parameterAxis="U"] { color:#8ce0db; }'// &
             'QLabel[probeAxis="V"],QPushButton[parameterAxis="V"] { color:#a2c7fb; }'// &
             'QLabel[probeAxis="W"],QPushButton[parameterAxis="W"] { color:#eda9da; }'// &
             'QPushButton#sectionToggle { text-align:left; font-size:13px; font-weight:600;'// &
-            'padding:3px 9px; min-height:20px; border:1px solid transparent; background:#22303b; }'// &
-            'QPushButton#sectionToggle:hover { background:#2a3944; }'// &
+            'padding:3px 9px; min-height:20px; border:1px solid transparent; background:'//studio_heading//'; }'// &
+            'QPushButton#sectionToggle:hover { background:'//studio_hover//'; }'// &
             'QPushButton#sectionToggle:checked { border:1px solid transparent; padding:3px 9px; background:'//studio_heading//'; }'// &
-            'QPushButton#sectionToggle:focus { border-color:#8de5e1; }'// &
+            'QPushButton#sectionToggle:focus { border-color:'//studio_focus//'; }'// &
             'QPushButton#probeReset { background:#22313d; padding:2px 6px; }'// &
-            'QPushButton#probeReset:hover { background:#314756; }'// &
+            'QPushButton#probeReset:hover { background:'//studio_hover//'; }'// &
             'QPushButton#studioRepairDiagnostic { margin-bottom:7px; }'// &
             'QLabel { background:transparent; border:0; }'// &
             'QLabel#muted { color:'//studio_secondary_text//'; }'// &
             'QWidget#studioSelectedControl { background:#1c2f39; border-top:1px solid #345463; }'// &
-            'QLabel#muted:disabled { color:#758391; }'
+            'QLabel#muted:disabled { color:'//studio_disabled//'; }'
 
         css = css//( &
-            'QMenu { color:#edf3f7; background:'//popup_fill//'; border:1px solid '//studio_frame_edge//'; padding:4px; }'// &
+            'QMenu { color:'//studio_primary_text//'; background:'//popup_fill//'; border:1px solid '//studio_frame_edge//'; padding:4px; }'// &
             'QMenu::item { padding:5px 27px 5px 10px; border-left:2px solid transparent; }'// &
             'QMenu::item:selected:enabled { color:#f5fbff; background:'//studio_selected_fill//';'// &
             'border-left-color:'//studio_active_edge//'; }'// &
@@ -171,16 +175,16 @@ contains
 
         css = css//( &
             'QTabWidget#studioRibbonTabs::pane { border:0; background:transparent; }'// &
-            'QWidget#studioRibbonPage { background:transparent; border:0; }'// &
+            'QWidget#studioRibbonPage { background:'//studio_ribbon_fill//'; border:0; }'// &
             'QScrollArea#studioRibbonStrip { border-top:1px solid '//studio_divider//'; }'// &
             'QScrollArea#studioRibbonStrip QScrollBar:horizontal { height:7px; }'// &
             'QScrollArea#studioRibbonStrip QScrollBar::handle:horizontal:hover { background:#6f8e9e; }'// &
             'QTabWidget#studioRibbonTabs QTabBar { background:transparent; border:0; }'// &
-            'QTabWidget#studioRibbonTabs QTabBar::tab { color:#bdcddd; background:transparent;'// &
+            'QTabWidget#studioRibbonTabs QTabBar::tab { color:'//studio_muted_text//'; background:transparent;'// &
             'padding:5px 11px; margin-right:3px; min-height:19px; '// &
             'border:1px solid transparent; border-bottom-width:2px; font-size:13px; font-weight:600; }'// &
             'QTabWidget#studioRibbonTabs QTabBar::tab:hover { background:#223846; color:#edf8ff; }'// &
-            'QTabWidget#studioRibbonTabs QTabBar::tab:selected { color:#edf8ff; background:#243642;'// &
+            'QTabWidget#studioRibbonTabs QTabBar::tab:selected { color:#edf8ff; background:#213847;'// &
             'border-bottom-color:'//studio_active_edge//'; }'// &
             'QTabWidget#studioRibbonTabs QTabBar::tab:selected:focus { border-color:'//studio_active_edge//'; }')
 
@@ -199,23 +203,23 @@ contains
             'background:#defcff; }'// &
             'QWidget#studioPlotControls { border-bottom:1px solid '//studio_divider//'; }'// &
             'QToolButton { border:1px solid transparent; padding:3px;'// &
-            'background:transparent; } QToolButton:hover { background:#314252; }'// &
+            'background:transparent; } QToolButton:hover { background:'//studio_hover//'; }'// &
             'QToolButton:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
             'QToolButton#studioDomainKnotMenu { padding:0; }'// &
             'QToolButton#studioDomainKnotMenu::menu-indicator { image:none; width:0; }'// &
             'QToolButton#studioProjectActionsButton,QToolButton#studioSceneFilterButton { padding:0; }'// &
             'QToolButton#studioProjectActionsButton::menu-indicator,'// &
             'QToolButton#studioSceneFilterButton::menu-indicator { image:none; width:0; }'// &
-            'QToolButton#studioSceneFilterButton { background:#202f3a; border-color:#3a4f60; }'// &
-            'QToolButton#studioSceneFilterButton:hover { background:#304352; border-color:#5f7f90; }'// &
-            'QToolButton#studioSceneFilterButton:checked { background:#214853; border-color:#62b6ba; }'// &
-            'QToolButton#studioSceneFilterButton:focus { border-color:#8de5e1; }'// &
+            'QToolButton#studioSceneFilterButton { background:#202f3a; border-color:'//studio_field_edge//'; }'// &
+            'QToolButton#studioSceneFilterButton:hover { background:'//studio_hover//'; border-color:#5f7f90; }'// &
+            'QToolButton#studioSceneFilterButton:checked { background:'//studio_selected_fill//'; border-color:#62b6ba; }'// &
+            'QToolButton#studioSceneFilterButton:focus { border-color:'//studio_focus//'; }'// &
             'QToolButton#studioSceneExitIsolation { color:#f7d8a4; background:#352e25;'// &
             'border-color:#6c5943; margin:0 8px 4px; }'// &
             'QToolButton#studioSceneExitIsolation:hover { background:#493b2b; border-color:#ac895b; }'// &
             'QLabel#studioSceneEmptyTitle { color:#c9d9e4; font-weight:600; padding-bottom:3px; }'// &
             'QToolButton[viewerSettings="true"] { padding:0; background:transparent; }'// &
-            'QToolButton[viewerSettings="true"]:hover,QToolButton[viewerSettings="true"]:pressed { background:#314756; }'// &
+            'QToolButton[viewerSettings="true"]:hover,QToolButton[viewerSettings="true"]:pressed { background:'//studio_hover//'; }'// &
             'QToolButton[viewerSettings="true"]::menu-indicator { image:none; width:0; }'// &
             'QToolButton[viewportMenu="true"] { padding:0 11px 0 1px; }'// &
             'QToolButton[viewportMenu="true"]:focus { border-color:'//studio_active_edge//'; }'// &
@@ -223,90 +227,90 @@ contains
             'subcontrol-origin:border; subcontrol-position:right center; right:3px; width:7px; height:5px; }'// &
             'QToolButton[viewportSplit="true"] { padding:0 12px 0 0; }'// &
             'QToolButton[viewportSplit="true"]::menu-button { width:11px; border-left:1px solid '//studio_divider//'; }'// &
-            'QToolButton[viewportSplit="true"]::menu-button:hover { background:#314756; }'// &
+            'QToolButton[viewportSplit="true"]::menu-button:hover { background:'//studio_hover//'; }'// &
             'QToolButton[viewportSplit="true"]::menu-arrow { '//down_arrow//' width:7px; height:5px; }'// &
             'QToolButton#studioViewportSnapButton:checked,QToolButton#studioViewportVisibilityButton:checked {'// &
             'background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
-            'QToolButton#studioViewportPickButton { background:#202c37;'// &
+            'QToolButton#studioViewportPickButton { background:'//studio_heading//';'// &
             'border-color:'//studio_divider//'; }'// &
-            'QToolButton#studioViewportPickButton:hover { background:#314756; border-color:'//studio_frame_edge//'; }'// &
+            'QToolButton#studioViewportPickButton:hover { background:'//studio_hover//'; border-color:'//studio_frame_edge//'; }'// &
             'QToolButton#studioViewportPickButton:focus { border-color:'//studio_active_edge//'; }'// &
             'QPushButton#studioExitCanvasOnly { padding:0; }'// &
-            'QWidget#studioDomainKnotTools { background:#19232d; border-top:1px solid '//studio_divider//'; }')
+            'QWidget#studioDomainKnotTools { background:'//studio_panel_fill//'; border-top:1px solid '//studio_divider//'; }')
 
         css = css//( &
-            'QToolButton:focus,QPushButton:focus { border-color:#8de5e1; }'// &
-            'QPushButton { border:1px solid #405463; min-height:22px;'// &
+            'QToolButton:focus,QPushButton:focus { border-color:'//studio_focus//'; }'// &
+            'QPushButton { border:1px solid '//studio_field_edge//'; min-height:22px;'// &
             'padding:2px 9px; background:#25323d; }'// &
-            'QPushButton:hover { background:#30414d; border-color:#6d8b9c; }'// &
+            'QPushButton:hover { background:'//studio_hover//'; border-color:#6d8b9c; }'// &
             'QPushButton:pressed { background:#1d4b53; }'// &
-            'QPushButton:checked { background:#173e46; border:1px solid #58cfc9; }')
+            'QPushButton:checked { background:'//studio_selected_fill//'; border:1px solid '//studio_active_edge//'; }')
 
         css = css//( &
-            'QWidget#studioRibbonFrame { background:'//studio_ribbon_fill//'; border:1px solid '//studio_frame_edge//'; }'// &
+            'QWidget#studioRibbonFrame { background:'//studio_ribbon_fill//'; border:0; border-bottom:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#ribbonGroup { background:transparent; border:0; border-left:1px solid '//studio_divider//'; }'// &
             'QWidget#ribbonGroup[firstRibbonGroup="true"] { border-left:0; }'// &
             'QWidget#studioRibbonQuickDivider { background:'//studio_divider//'; }'// &
             'QToolButton[ribbonQuickAction="true"] { padding:3px 7px; font-size:13px;'// &
             ' color:#dce9f1; background:transparent; border:1px solid transparent; }'// &
-            'QToolButton[ribbonQuickAction="true"]:hover { background:#2b3d4a; }'// &
+            'QToolButton[ribbonQuickAction="true"]:hover { background:'//studio_hover//'; }'// &
             'QToolButton[ribbonQuickAction="true"]:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
-            'QToolButton[ribbonQuickAction="true"]:focus { border-color:#8de5e1; }'// &
-            'QToolButton[ribbonQuickAction="true"]:disabled { color:#8296a7; }'// &
-            'QLabel#ribbonCaption { color:#c4d5e0; font-size:12px; font-weight:600;'// &
+            'QToolButton[ribbonQuickAction="true"]:focus { border-color:'//studio_focus//'; }'// &
+            'QToolButton[ribbonQuickAction="true"]:disabled { color:'//studio_disabled//'; }'// &
+            'QLabel#ribbonCaption { color:'//studio_muted_text//'; font-size:12px; font-weight:500;'// &
             'padding:0 4px; background:transparent; }'// &
             'QToolButton[ribbonTile="true"] { padding:2px 4px; '// &
-            'font-size:13px; font-weight:600; color:#e9f2fa; }'// &
+            'font-size:13px; font-weight:600; color:'//studio_primary_text//'; }'// &
             'QToolButton[ribbonStacked="true"] { padding:0 4px; }'// &
             'QScrollArea[compactCommandRibbon="true"] QToolButton[ribbonStacked="true"] { padding:0; }'// &
-            'QToolButton[ribbonTile="true"]:hover { background:#32495a; border-color:#537388; }'// &
+            'QToolButton[ribbonTile="true"]:hover { background:'//studio_hover//'; border-color:#537388; }'// &
             'QToolButton[ribbonTile="true"]:pressed { background:#203743; border-color:#76a5b7; }'// &
             'QToolButton[ribbonTile="true"]:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
-            'QToolButton[ribbonTile="true"]:focus { border-color:#9ee7eb; }'// &
-            'QToolButton[ribbonTile="true"]:disabled { color:#8296a7; background:transparent; border-color:transparent; }'// &
+            'QToolButton[ribbonTile="true"]:focus { border-color:'//studio_focus//'; }'// &
+            'QToolButton[ribbonTile="true"]:disabled { color:'//studio_disabled//'; background:transparent; border-color:transparent; }'// &
             'QToolButton[ribbonPrimary="true"] { background:#244b53; border-color:#447a80; }'// &
             'QToolButton[ribbonPrimary="true"]:hover { background:#2c5d65; border-color:#6fa5aa; }'// &
             'QToolButton[ribbonTile="true"]::menu-indicator { '//down_arrow// &
             'width:8px; height:5px; subcontrol-origin:padding; subcontrol-position:top right; top:4px; right:2px; }'// &
             'QToolButton[ribbonTile="true"]::menu-button { width:13px; border:0; border-left:1px solid #3a5366; }'// &
-            'QToolButton[ribbonTile="true"]::menu-button:hover { background:#32495a; }'// &
+            'QToolButton[ribbonTile="true"]::menu-button:hover { background:'//studio_hover//'; }'// &
             'QToolButton[ribbonTile="true"]::menu-arrow { '//down_arrow//' width:8px; height:5px; }')
 
         css = css//( &
             'QPushButton#axisTab { min-height:26px; padding:1px 8px; font-size:13px;'// &
-            'background:#202c37; border-color:'//studio_frame_edge//'; }'// &
-            'QPushButton#axisTab:hover { background:#314756; }'// &
+            'background:'//studio_heading//'; border-color:'//studio_frame_edge//'; }'// &
+            'QPushButton#axisTab:hover { background:'//studio_hover//'; }'// &
             'QPushButton#axisTab:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
-            'QPushButton#axisTab:focus { border-color:#9ee7eb; }'// &
-            'QPushButton#entity:checked { border-bottom:3px solid #58cfc9; padding-bottom:0; font-weight:600; }'// &
+            'QPushButton#axisTab:focus { border-color:'//studio_focus//'; }'// &
+            'QPushButton#entity:checked { border-bottom:3px solid '//studio_active_edge//'; padding-bottom:0; font-weight:600; }'// &
             'QPushButton#titleControl,QPushButton#panelClose { padding:0; border:1px solid transparent;'// &
             'background:transparent; }'// &
             'QPushButton#titleControl:hover,QPushButton#panelClose:hover { background:#2c4050; }'// &
             'QPushButton#titleControl[windowClose="true"]:hover { background:#703744; }'// &
-            'QPushButton#titleControl:focus,QPushButton#panelClose:focus { border-color:#8de5e1; }'// &
+            'QPushButton#titleControl:focus,QPushButton#panelClose:focus { border-color:'//studio_focus//'; }'// &
             'QPushButton#viewportTool,QPushButton[viewerTool="true"] {'// &
             'min-height:22px; padding:0; background:transparent; border:1px solid transparent; }'// &
-            'QPushButton#viewportTool:hover,QPushButton[viewerTool="true"]:hover { background:#314756; }'// &
+            'QPushButton#viewportTool:hover,QPushButton[viewerTool="true"]:hover { background:'//studio_hover//'; }'// &
             'QPushButton#viewportTool:checked,QPushButton[viewerTool="true"]:checked {'// &
             'background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
-            'QPushButton#viewportTool:focus,QPushButton[viewerTool="true"]:focus { border-color:#9ee7eb; }'// &
-            'QWidget:disabled,QPushButton:disabled { color:#758391; }'// &
-            'QDoubleSpinBox,QSpinBox,QLineEdit,QTextEdit,QPlainTextEdit { background:#121c25; border:1px solid #465c6b;'// &
+            'QPushButton#viewportTool:focus,QPushButton[viewerTool="true"]:focus { border-color:'//studio_focus//'; }'// &
+            'QWidget:disabled,QPushButton:disabled { color:'//studio_disabled//'; }'// &
+            'QDoubleSpinBox,QSpinBox,QLineEdit,QTextEdit,QPlainTextEdit { background:'//studio_field//'; border:1px solid '//studio_field_edge//';'// &
             'min-height:20px; padding:2px 7px; selection-background-color:#256176; }'// &
             'QDoubleSpinBox:hover,QSpinBox:hover,QLineEdit:hover { border-color:#6a8799; }'// &
-            'QDoubleSpinBox:focus,QSpinBox:focus,QLineEdit:focus,QTextEdit:focus,QPlainTextEdit:focus { border-color:#8de5e1; }'// &
-            'QLineEdit#studioSceneSearch { background:#151f29; border-color:#465c6e; padding:2px 8px; }'// &
+            'QDoubleSpinBox:focus,QSpinBox:focus,QLineEdit:focus,QTextEdit:focus,QPlainTextEdit:focus { border-color:'//studio_focus//'; }'// &
+            'QLineEdit#studioSceneSearch { background:'//studio_field//'; border-color:'//studio_field_edge//'; padding:2px 8px; }'// &
             'QLineEdit#studioSceneSearch:hover { border-color:#607f93; }'// &
-            'QLineEdit#studioSceneSearch:focus { border-color:#83d8d8; }')
+            'QLineEdit#studioSceneSearch:focus { border-color:'//studio_focus//'; }')
 
         css = css//( &
-            'QComboBox { background:#1a2933; border:1px solid #465c6b; '// &
+            'QComboBox { background:'//studio_field//'; border:1px solid '//studio_field_edge//'; '// &
             'padding:3px 24px 3px 8px; min-height:22px; }'// &
-            'QComboBox:hover,QComboBox:focus { border-color:#8de5e1; }'// &
+            'QComboBox:hover,QComboBox:focus { border-color:'//studio_focus//'; }'// &
             'QComboBox::drop-down { width:22px; border:0; }'// &
             'QComboBox::down-arrow { '//down_arrow//' width:8px; height:5px; }'// &
             'QComboBox QAbstractItemView { background:'//popup_fill//'; border:1px solid '//studio_frame_edge//';'// &
-            'selection-background-color:'//studio_selected_fill//'; selection-color:#edf3f7; }'// &
+            'selection-background-color:'//studio_selected_fill//'; selection-color:'//studio_primary_text//'; }'// &
             'QDoubleSpinBox::up-button,QSpinBox::up-button { width:14px; border:0; background:#1c2832; }'// &
             'QDoubleSpinBox::down-button,QSpinBox::down-button { width:14px; border:0; background:#1c2832; }'// &
             'QDoubleSpinBox::up-arrow,QSpinBox::up-arrow { '//up_arrow// &
@@ -317,41 +321,41 @@ contains
             'QCheckBox::indicator { width:13px; height:13px; border:1px solid #bac8d4;'// &
             'background:#17212a; }'// &
             'QCheckBox::indicator:checked {'// &
-            'background:#187f8b; border:1px solid #58cfc9;'// &
+            'background:#187f8b; border:1px solid '//studio_active_edge//';'// &
             check_mark//' }'// &
-            'QCheckBox:focus::indicator { border-color:#8de5e1; }')
+            'QCheckBox:focus::indicator { border-color:'//studio_focus//'; }')
 
         css = css//( &
             'QTreeWidget { background:transparent; border:0; padding:4px 2px; outline:0;'// &
-            'show-decoration-selected:1; selection-background-color:#173e46; }'// &
+            'show-decoration-selected:1; selection-background-color:'//studio_selected_fill//'; }'// &
             'QTreeWidget::item { height:23px; border:1px solid transparent; }'// &
-            'QTreeWidget::item:selected { border:1px solid #58cfc9; }'// &
+            'QTreeWidget::item:selected { border:1px solid '//studio_active_edge//'; }'// &
             'QTreeWidget::branch { background:transparent; }'// &
             'QTreeWidget::branch:has-children:closed { '//closed_branch//' }'// &
             'QTreeWidget::branch:has-children:open { '//open_branch//' }'// &
             'QTreeWidget#studioProjectTree { border:1px solid transparent; padding:0 3px 2px;'// &
-            'alternate-background-color:#1b2630; selection-background-color:#234a53;'// &
+            'alternate-background-color:#1b2630; selection-background-color:'//studio_selected_fill//';'// &
             'qproperty-indentation:12; qproperty-textElideMode:ElideMiddle; qproperty-verticalScrollMode:ScrollPerPixel; }'// &
-            'QTreeWidget#studioProjectTree:focus { border-color:'//studio_active_edge//'; }'// &
+            'QTreeWidget#studioProjectTree:focus { border-color:'//studio_field_edge//'; }'// &
             'QTreeWidget#studioProjectTree::branch:has-children:closed { '//closed_scene_branch//' }'// &
             'QTreeWidget#studioProjectTree::branch:has-children:open { '//open_scene_branch//' }'// &
-            'QTreeWidget#studioProjectTree::item { height:24px; border:0; padding:0 1px; }'// &
-            'QTreeWidget#studioProjectTree::item:hover:!selected { background:#273946; }'// &
+            'QTreeWidget#studioProjectTree::item { height:25px; border:0; padding:0 1px; }'// &
+            'QTreeWidget#studioProjectTree::item:hover:!selected { background:'//studio_hover//'; }'// &
             'QTreeWidget#studioProjectTree::item:selected,QTreeWidget#studioProjectTree::branch:selected {'// &
             'background:'//studio_selected_fill//'; color:#f5fbff; border:0; }')
 
         css = css//( &
-            'QTableWidget { background:#17222c; alternate-background-color:#1e2b36; gridline-color:#354653; border:1px solid #3d4f5c;'// &
-            'selection-background-color:#265d88; }'// &
+            'QTableWidget { background:'//studio_field//'; alternate-background-color:#1e2b36; gridline-color:#354653; border:1px solid #3d4f5c;'// &
+            'selection-background-color:'//studio_selected_fill//'; }'// &
             'QTableWidget::item { padding:1px 3px; }'// &
-            'QTableWidget#knotTable { color:#ecf4fa; font-size:13px; background:#17222c; alternate-background-color:#20303a;'// &
+            'QTableWidget#knotTable { color:#ecf4fa; font-size:13px; background:'//studio_field//'; alternate-background-color:#20303a;'// &
             'gridline-color:'//studio_divider//'; border-color:'//studio_frame_edge//'; qproperty-verticalScrollMode:ScrollPerItem;'// &
             'selection-background-color:'//studio_selected_fill//'; selection-color:#f5fbff; }'// &
             'QTableWidget#knotTable:focus { border-color:'//studio_active_edge//'; }'// &
             'QTableWidget#knotTable QHeaderView { font-size:12px; font-weight:600; }'// &
-            'QTableWidget#knotTable QHeaderView::section { color:#c6d8e5; background:'//studio_heading//'; padding:0 4px; }'// &
+            'QTableWidget#knotTable QHeaderView::section { color:'//studio_secondary_text//'; background:'//studio_heading//'; padding:0 4px; }'// &
             'QTableWidget#knotTable::item { padding:0 4px; }'// &
-            'QTableWidget#knotTable::item:hover:!selected { background:#283d4a; }'// &
+            'QTableWidget#knotTable::item:hover:!selected { background:'//studio_hover//'; }'// &
             'QTableCornerButton::section,QAbstractScrollArea::corner { background:#26323d; border:0; }'// &
             'QHeaderView { background:#18232c; }'// &
             'QHeaderView::section { background:#26323d; border:0; border-right:1px solid #3a4855;'// &
@@ -359,11 +363,11 @@ contains
             'QTabWidget::pane { border:0; background:transparent; }'// &
             'QTabBar::tab { background:#222e39; border:1px solid #35424e; '// &
             'padding:6px 7px; margin:0; }'// &
-            'QTabBar::tab:selected { background:#173e46; border-color:#58cfc9; }'// &
+            'QTabBar::tab:selected { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
             'QWidget#studioPanelResizeGuide { background:'//studio_active_edge//'; }'// &
             'QSplitterHandle { qproperty-autoFillBackground:true; }'// &
-            'QSplitter::handle { background:#182630; }'// &
-            'QSplitter::handle:horizontal { border-left:3px solid #182630; border-right:3px solid #182630;'// &
+            'QSplitter::handle { background:#182735; }'// &
+            'QSplitter::handle:horizontal { border-left:3px solid #182735; border-right:3px solid #182735;'// &
             'background:'//studio_divider//'; }'// &
             'QWidget#studioStatusContent { background:#151e27; border-top:1px solid '//studio_frame_edge//' }'// &
             'QLabel#studioStatusWarning { color:#ffcd89; }'// &
@@ -462,12 +466,13 @@ contains
         case(reverse_patch_command); description='Choose a direction to reverse its parameter traversal.'
         case(new_multipatch_command); description='Connect existing patches by explicitly pairing their boundaries.'
         case(edit_multipatch_command); description='Change the selected multipatch members or interface definitions.'
+        case(interface_guides_command); description='Highlight joined boundaries. Invalid interfaces stay marked in orange.'
         case(validate_multipatch_command); description='Check geometry matching and continuity across multipatch interfaces.'
         case(insert_assembly_knot_command); description='Insert knots in a starting direction and propagate to connected directions.'
         case(elevate_assembly_degree_command); description='Elevate a starting degree and propagate to connected directions.'
         case(remove_multipatch_command); description='Remove the assembly and keep its member patches.'
         case(generate_mesh_command); description='Generate or replace the selected geometry’s structured mesh.'
-        case(open_mesh_dialog_command); description='Choose cell counts or a target size, then generate or replace the structured mesh.'
+        case(open_mesh_dialog_command); description='Use axis handles or enter a target size. Existing meshes update after you pause.'
         case(extract_section_command); description='Create an exact native section at a literal U, V, or W value.'
         case(extract_face_command); description='Create an editable surface from a selected volume boundary.'
         case(mesh_pick_command); description='Select individual cells in visible meshes. Press Esc to clear the selection.'
@@ -503,7 +508,7 @@ contains
         case(project_show_all_command); description='Show all scene objects and exit isolation.'
         case(scene_exit_isolation_command); description='Restore the visibility settings from before isolation.'
         case(clear_selection_command); description='Deselect every item in the scene and viewport.'
-        case(measure_geometry_command); description='Measure geometry, find a closest point, or measure from the first selected vertex to the second.'
+        case(measure_geometry_command); description='Measure geometry or two vertices. Choose Show on model to keep the result in the viewer.'
         case(undo_patch_command); description='Reverse the last ForCAD Studio edit.'
         case(redo_patch_command); description='Reapply the last undone edit.'
         case(find_command); description='Search ForCAD Studio commands and run them from the keyboard.'

@@ -13,6 +13,7 @@ module studio_mesh_dialog
     use studio_document, only: studio_document_t
     use studio_mesh_operations, only: mesh_source_t, estimate_document_mesh_samples
     use studio_theme, only: studio_style_primary
+    use studio_icons, only: line_icon,icon_mesh,icon_mesh_size,icon_face_grid,icon_generate_mesh,icon_check
     implicit none(type, external)
     private
 
@@ -62,7 +63,7 @@ contains
         type(QCheckBox) :: join_faces
         type(QDialogButtonBox) :: buttons
         type(QSpinBox), allocatable :: shared_inputs(:),patch_inputs(:,:)
-        integer :: dimension,row,axis,index,initial_method
+        integer :: dimension,row,axis,index,initial_method,glyph
         character(:), allocatable :: submit_label,submit_hint,dialog_title,method_label,method_name,method_hint
 
         accepted=.false.
@@ -115,18 +116,22 @@ contains
             if(index==0)then
                 method_label=trim(merge('Shared counts','Cell counts  ',allow_per_patch))
                 method_name='studioMeshSizingCounts'
+                glyph=icon_mesh
                 method_hint='Set the cell counts for all selected patches.'
             else if(index==editor%target_page)then
                 method_label='Target size'
                 method_name='studioMeshSizingTarget'
+                glyph=icon_mesh_size
                 method_hint='Estimate cell counts from a physical target size.'
             else
                 method_label='Per patch'
                 method_name='studioMeshSizingPerPatch'
+                glyph=icon_face_grid
                 method_hint='Set cell counts separately for each patch.'
             end if
             method=QPushButton(method_label,dialog)
             call method%setObjectName(method_name)
+            call method%setIcon(line_icon(glyph))
             call method%setAccessibleName(method_label//' mesh sizing')
             call method%setProperty('autoDefault',.false.)
             call method%setCheckable(.true.)
@@ -161,6 +166,7 @@ contains
         editor%apply=buttons%addButton(submit_label,QDialogButtonBox_AcceptRole)
         call editor%apply%setObjectName('studioPatchMeshApply')
         call studio_style_primary(editor%apply)
+        call editor%apply%setIcon(line_icon(merge(icon_generate_mesh,icon_check,present(operation))))
         call editor%apply%setDefault(.true.)
         call set_status_hint(editor%apply,submit_hint)
         call buttons%accepted%connect(accept_mesh_dialog,editor)
@@ -365,6 +371,7 @@ contains
         call row%setSpacing(7)
         do axis=1,size(counts)
             label=QLabel(directions(axis:axis)//' cells',page)
+            call label%setProperty('probeAxis',directions(axis:axis))
             call row%addWidget(label,0,axis-1)
             call mesh_count_input(inputs(axis),page,'studioMeshCells'//directions(axis:axis), &
                 directions(axis:axis)//' cells',counts(axis),cell_limit)
@@ -398,6 +405,7 @@ contains
         call rows%addWidget(label,0,0)
         do axis=1,size(cells,1)
             label=QLabel(directions(axis:axis)//' cells',table)
+            call label%setProperty('probeAxis',directions(axis:axis))
             call label%setAlignment(Qt_AlignCenter)
             call rows%addWidget(label,0,axis)
         end do

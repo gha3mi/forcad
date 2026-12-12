@@ -12,7 +12,7 @@ module studio_canvas_features
     use studio_viewport_scene,only: pick_scene_patch,viewport_patch_target
     use studio_viewport_camera,only: viewport_camera,prepare_camera,project_vertex
     use studio_viewport_primitives,only: draw_dot
-    use studio_units,only: display_length,model_length
+    use studio_units,only: display_length,model_length,length_caption
     use studio_presentation_text,only: number_text
     implicit none(type,external)
     private
@@ -88,6 +88,7 @@ contains
             case(fillet_command); label='Pick corners · Radius'
             case default; label='Pick corners · Setback'
             end select
+            if(t%command/=circular_pattern_command)label=length_caption(label,t%unit)
             call t%value%setAccessibleName(label)
             call t%value%show()
             call t%prompt%setText(t%name//' · '//label)
@@ -142,6 +143,7 @@ contains
             if(allocated(t%feature_draft))deallocate(t%feature_draft)
             call t%finish%setEnabled(.false.)
             call s%surface%QtfWidget%update()
+            if(t%value%boolProperty('invalidInput'))return
             if(size(t%sources)==0)return
             if(t%command<=circular_pattern_command)then
                 pattern%mode=t%command-mirror_command+1

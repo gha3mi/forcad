@@ -22,6 +22,7 @@ module studio_state
     use studio_mesh_operations,only: mesh_source_t,document_mesh_job
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
+    use studio_measurements, only: measurement_annotation
     use studio_selection, only: selection_set_t, selection_target_t, selection_patch, selection_control
     use studio_status_bar, only: studio_status_t
     use studio_inspector, only: studio_inspector_t
@@ -93,6 +94,7 @@ module studio_state
     end type
 
     type :: viewport_transform_t
+        real(dp) :: typed_values(3)=0
         type(coordinate_frame) :: frame=world_frame
         real(dp) :: grid_spacing=1.0_dp
         integer :: axis=0,mode=0,kind=0,group=0,viewport_size(2)=0
@@ -146,6 +148,7 @@ module studio_state
     end type
 
     type :: viewport_control_fields
+        type(QPushButton) :: apply,reset
         type(QWidget) :: bar
         type(QLabel) :: label
         type(QLineEdit) :: field(4)
@@ -159,16 +162,18 @@ module studio_state
 
     type :: canvas_mesh_sizing
         type(QWidget) :: bar
-        type(QLabel) :: axes(3),caption
+        type(QLabel) :: axes(3),caption,counts_label
         type(QSpinBox) :: counts(3)
         type(QLineEdit) :: size
-        type(QCheckBox) :: physical,conforming
-        type(QPushButton) :: generate
+        type(QRegularExpressionValidator) :: validator
+        type(QCheckBox) :: conforming
+        type(QPushButton) :: generate,physical,by_cells
         type(QTimer) :: idle,collect
         type(QThread) :: worker
         type(document_mesh_job),pointer :: job=>null()
         type(mesh_source_t) :: source
-        integer,allocatable :: cells(:,:)
+        integer,allocatable :: cells(:,:),target_cells(:,:)
+        integer :: handle_patch=0
         integer(int64) :: stamp=0,document=0,generation=0,serial=0,running=0
         integer :: unit=0
         logical :: sync=.false.,active=.false.,pending=.false.,synchronize=.true.
@@ -199,7 +204,8 @@ module studio_state
         type(QWidget) :: bar,dimensions
         type(QLabel) :: dimension_label(3)
         type(QLineEdit) :: dimension_input(3)
-        integer :: dimension_count=0
+        integer :: dimension_count=0,dimension_drag=0
+        real(dp) :: dimension_start=0,dimension_press=0,dimension_step=0
         logical :: exact=.false.
         type(QLabel) :: prompt
         type(QLineEdit) :: value
@@ -225,6 +231,7 @@ module studio_state
         integer(int64) :: construction_serial=0
         type(viewport_deformation_editor) :: deformation
         type(canvas_mesh_sizing) :: mesh_tool
+        type(measurement_annotation) :: annotation
         type(ruler_extraction) :: extraction
         type(canvas_construction) :: tool
         type(viewport_control_fields) :: control_fields
@@ -253,6 +260,7 @@ module studio_state
         type(QLabel) :: probe_label, diagnostic_label, basis_title
         type(QLabel) :: panel_titles(8)
         type(QTableWidget) :: knot_table
+        type(QLineEdit) :: knot_exact
         type(QPushButton) :: basis_buttons(2), knot_buttons(3)
         type(QPushButton) :: close_buttons(8)
         type(QToolButton) :: viewport_display,domain_display,basis_display
@@ -301,7 +309,7 @@ module studio_state
         logical :: home_active=.false., resume_assistant=.false.
         logical :: geometry_edges=.true.
         integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
-        logical :: layers(viewport_layer_count) = default_viewport_layers
+        logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
         logical :: world_grid=.true., interactive_quality=.true.
@@ -317,6 +325,7 @@ module studio_state
         integer :: shared_controls_assembly=0
         integer, allocatable :: selected_shared_controls(:)
         integer :: selected_mesh=0, mesh_cell(3)=0
+        logical :: interface_guides=.false.
         logical :: mesh_pick=.false., mesh_only=.false.
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
@@ -517,10 +526,12 @@ contains
         s%transform_pivot_mode=0
         s%transform_custom_pivot=0.0_dp
         s%transform_drag=viewport_transform_t()
+        s%annotation=measurement_annotation()
         s%canvas_gesture=canvas_gesture_t()
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)
         s%mesh_only=.false.
+        s%interface_guides=.false.
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
         s%section=mesh_section_settings()
@@ -529,6 +540,8 @@ contains
         s%viewport_quality=quality_balanced
         s%physical_knots=.false.
         s%layers=default_viewport_layers
+        s%temporary_points=.false.
+        s%feature_pick_mode=0
         s%domain_layers=[.true.,.true.,.true.,.false.,.false.]
         s%basis_legend=.true.; s%basis_probe_guide=.true.; s%basis_derivative=.false.
         s%world_grid=.true.

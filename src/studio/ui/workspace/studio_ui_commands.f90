@@ -9,7 +9,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_selection, only: selection_set_t
     use studio_frame_dialog, only: define_frame,choose_frame
     use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
-    use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names
+    use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names,clear_fit_bounds
     use studio_document, only: activate_working_frame,set_document_project_directory
     use studio_commands, only: fill_surface_command,fillet_command,chamfer_command
     use studio_mcp_construction, only: finish_gui_construction
@@ -111,7 +111,7 @@ contains
                     translate_geometry_command:affine_geometry_command,transform_command,refine_command, &
                     split_patch_command,extract_patch_command,reverse_patch_command,extract_section_command,extract_face_command, &
                     project_rename_command, &
-                    project_duplicate_command,edit_multipatch_command,validate_multipatch_command, &
+                    project_duplicate_command,edit_multipatch_command,validate_multipatch_command,interface_guides_command, &
                     remove_multipatch_command,insert_assembly_knot_command,elevate_assembly_degree_command, &
                     color_command,translucent_command,export_iges_command,export_vtk_command)
                     call s%status%showMessage('Select one active item for this edit',3500)
@@ -346,7 +346,13 @@ contains
             call cancel_transform_drag(s)
             s%surface_tool=1
             s%feature_pick_mode=pick_action_index(command)-1
-            if(command==pick_controls_command)s%layers(4)=.true.
+            if(command==pick_controls_command)then
+                if(.not.s%layers(4))s%temporary_points=.true.
+                s%layers(4)=.true.
+            else if(s%temporary_points)then
+                s%layers(4)=.false.
+                s%temporary_points=.false.
+            end if
             if(command/=pick_controls_command.and.s%selected_multipatch>0)then
                 s%selected_control=0
                 s%canvas_gesture%viewport_shared_hover=0
@@ -510,7 +516,7 @@ contains
             call run_knot_editor(s,command==remove_knot_command)
             return
         case(extract_patch_command,extract_section_command)
-            call set_panel_visibility(s,5,.true.)
+            call change_analysis_panel(s,5,.true.)
             call start_ruler_extract(s,command==extract_section_command)
             return
         case(split_patch_command,reverse_patch_command)
@@ -646,6 +652,12 @@ contains
                 call s%status%showMessage('Multipatch refinement applied · Ctrl+Z to undo',5000)
             end if
             return
+        case(interface_guides_command)
+            if(s%selected_multipatch==0.or.s%mesh_only)return
+            s%interface_guides=.not.s%interface_guides
+            call s%widgets%ribbon%interface_guides_action%setChecked(s%interface_guides)
+            call s%surface%update()
+            return
         case(validate_multipatch_command)
             i=s%selected_multipatch
             if(i==0)return
@@ -688,7 +700,7 @@ contains
             call show_interaction_guide(s%window)
         case(show_knots_command,domain_probe_command,domain_details_command)
             visible=s%panels(5)%isVisible().and.s%domain_edit_knots.and.s%domain_knot_details
-            call set_panel_visibility(s,5,.true.)
+            call change_analysis_panel(s,5,.true.)
             s%domain_edit_knots=command/=domain_probe_command
             if(.not.s%domain_edit_knots)s%domain_knot_tool=knot_select_tool
             if(command==domain_details_command)s%domain_knot_details=.not.visible
@@ -729,6 +741,8 @@ contains
         case(clean_display_command,control_structure_command)
             i=command-clean_display_command+1
             s%layers=display_layer_presets(:,i)
+            s%temporary_points=.false.
+            if(.not.s%layers(4).and.s%feature_pick_mode==pick_control_points)call invoke_command(s,pick_mode_base)
             s%viewport_style=viewport_shaded
             s%geometry_edges=.true.
             call sync_controls(s)
@@ -755,7 +769,11 @@ contains
         case(viewport_layer_base:viewport_layer_base+viewport_layer_count-1)
             i=command-viewport_layer_base+1
             s%layers(i)=.not.s%layers(i)
-            if(i==4)call refresh_shared_controls(s)
+            if(i==4)then
+                s%temporary_points=.false.
+                if(.not.s%layers(4).and.s%feature_pick_mode==pick_control_points)call invoke_command(s,pick_mode_base)
+                call refresh_shared_controls(s)
+            end if
             call sync_controls(s)
             call s%surface%update()
             return
@@ -803,6 +821,8 @@ contains
             end if
             return
         case(show_assistant_command,diagnose_with_ai_command)
+            s%widgets%restore_chat_after_domain=.false.
+            s%widgets%restore_inspector_after_domain=.false.
             call show_studio_assistant(s,sync_assistant_layout)
             if(command==diagnose_with_ai_command)call ask_studio_diagnostic(s)
             call sync_assistant_layout(s)
@@ -843,6 +863,37 @@ contains
         call refresh_inspector(s); call repaint_all(s)
     end procedure invoke_command
 
+    subroutine change_analysis_panel(s,panel,visible)
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: panel
+        logical,intent(in) :: visible
+
+        if(panel/=5.and.panel/=6)then
+            call set_panel_visibility(s,panel,visible)
+            return
+        end if
+        if(visible.eqv.s%panels(panel)%isVisible())return
+        associate(w=>s%widgets)
+            if(w%before_panel_bounds(3)==0.and.s%viewport_aperture%isVisible())then
+                w%before_panel_bounds=clear_fit_bounds(s)
+            end if
+            if(panel==5.and.visible.and.s%viewport_aperture%width()<760)then
+                w%restore_chat_after_domain=studio_assistant_is_docked(s)
+                w%restore_inspector_after_domain=s%panels(8)%isVisible()
+                if(w%restore_chat_after_domain)call hide_studio_assistant(s)
+                if(s%panels(8)%isVisible())call set_panel_visibility(s,8,.false.)
+            end if
+            call set_panel_visibility(s,panel,visible)
+            if(panel==5.and..not.visible)then
+                if(w%restore_chat_after_domain)call show_studio_assistant(s,sync_assistant_layout)
+                if(w%restore_inspector_after_domain)call set_panel_visibility(s,8,.true.)
+                w%restore_chat_after_domain=.false.
+                w%restore_inspector_after_domain=.false.
+            end if
+            if(w%before_panel_bounds(3)>0)call w%panel_layout_timer%start(0)
+        end associate
+    end subroutine change_analysis_panel
+
     recursive subroutine change_panel_layout(s,command)
         type(studio_t),intent(inout),target :: s
         integer,intent(in) :: command
@@ -856,9 +907,11 @@ contains
         case(restore_layout_command)
             call restore_workspace_layout(s)
         case(show_basis_command)
-            call set_panel_visibility(s,6,.true.)
+            call change_analysis_panel(s,6,.true.)
             call s%basis_buttons(merge(2,1,s%basis_derivative))%setFocus()
         case(show_inspector_command)
+            s%widgets%restore_chat_after_domain=.false.
+            s%widgets%restore_inspector_after_domain=.false.
             if(s%selected_multipatch==0)s%focused_surface=.false.
             if(assistant_shares_inspector_space(s))call hide_studio_assistant(s)
             call set_panel_visibility(s,8,.true.)
@@ -866,20 +919,20 @@ contains
         case(inspect_patch_command,toggle_patch_inspection_command)
             if(.not.s%live_scene%valid.or.s%selected_mesh>0.or.s%selection%count()>1)return
             visible=command==inspect_patch_command.or..not.(s%panels(5)%isVisible().and.s%panels(6)%isVisible())
-            call set_panel_visibility(s,5,visible)
-            call set_panel_visibility(s,6,visible)
+            call change_analysis_panel(s,5,visible)
+            call change_analysis_panel(s,6,visible)
             if(visible)call s%domain%setFocus()
         case(close_panel_command_base+1:close_panel_command_base+8)
             i=command-close_panel_command_base
             if(i==4.or..not.any(workspace_panels==i))return
-            call set_panel_visibility(s,i,.false.)
+            call change_analysis_panel(s,i,.false.)
             call s%status%showMessage('Panel closed · Reopen it from the View ribbon',3500)
         case(toggle_panel_command_base+1:toggle_panel_command_base+7)
             i=command-toggle_panel_command_base
             if(i==4.or..not.any(workspace_panels==i))return
             visible=.not.s%panels(i)%isVisible()
             if(visible.and.s%canvas_only)call toggle_canvas(s)
-            call set_panel_visibility(s,i,visible)
+            call change_analysis_panel(s,i,visible)
         case(toggle_parameter_panels_command)
             s%focused_surface=.not.s%focused_surface
             if(s%focused_surface)then
@@ -942,7 +995,8 @@ contains
             call record_studio_diagnostic(s,measurement_warning(measures(3)))
             call refresh_studio_diagnostics(s)
         end if
-        call show_geometry_measure(s%window,s%document,measures,title,targets)
+        call show_geometry_measure(s%window,s%document,measures,title,targets,s%annotation)
+        call s%surface%QtfWidget%update()
     end subroutine measure_selection
 
 end submodule studio_ui_commands

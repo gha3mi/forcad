@@ -1,9 +1,11 @@
 module studio_measurements
     use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad, only: coordinate_frame
     use studio_document, only: studio_document_t, document_has_patch
-    use studio_forcad, only: rk, measure_native_patch
+    use studio_edit_history, only: document_undo_stamp
+    use studio_forcad, only: rk, measure_native_patch, native_knot_axis, describe_patch, evaluate_patch
     use studio_single_patch, only: copy_single_patch_geometry, single_patch_name, single_patch_info, patch_projection, project_single_patch
     use studio_selection, only: selection_target_t, selection_set_t, selection_patch, selection_add, &
         pick_face, pick_edge, pick_vertex, patch_edge_boundaries
@@ -22,9 +24,37 @@ module studio_measurements
         integer :: count=0
         logical :: reversed=.false.
         character(:), allocatable :: error
+        real(c_double) :: anchor(3)=0.0_c_double
+        logical :: positioned=.false.
     end type measurement_t
 
+    type, public :: measurement_annotation
+        real(c_double) :: points(3,2)=0.0_c_double
+        logical :: distance=.false.
+        integer :: unit=unitless
+        integer(int64) :: stamp=0,revision=0
+        character(:),allocatable :: text
+        type(selection_target_t),allocatable :: targets(:)
+    contains
+        procedure :: matches => annotation_matches
+    end type measurement_annotation
+
 contains
+    logical function annotation_matches(self,document,targets) result(current)
+        class(measurement_annotation),intent(in) :: self
+        type(studio_document_t),intent(in) :: document
+        type(selection_target_t),intent(in) :: targets(:)
+
+        current=.false.
+        if(.not.allocated(self%text).or..not.allocated(self%targets))return
+        if(self%revision/=document%document_revision.or.self%unit/=document%display_unit)return
+        if(size(targets)/=size(self%targets))return
+        if(any(self%targets%category/=targets%category).or.any(self%targets%rank/=targets%rank))return
+        if(any(self%targets%id/=targets%id).or.any(self%targets%feature/=targets%feature))return
+        if(any(self%targets%item/=targets%item).or.any(self%targets%part/=targets%part))return
+        current=self%stamp==document_undo_stamp(document)
+    end function annotation_matches
+
     pure logical function vertex_pair(targets)
         type(selection_target_t),intent(in) :: targets(:)
         vertex_pair=.false.
@@ -32,13 +62,14 @@ contains
         vertex_pair=all(targets%category==selection_patch).and.all(targets%feature==pick_vertex)
     end function
 
-    subroutine measure_vertices(document,targets,frame,unit,components,distance,error)
+    subroutine measure_vertices(document,targets,frame,unit,components,distance,error,points)
         type(studio_document_t),intent(inout) :: document
         type(selection_target_t),intent(in) :: targets(:)
         type(coordinate_frame),intent(in) :: frame
         integer,intent(in) :: unit
         real(c_double),intent(out) :: components(3),distance
         character(:),allocatable,intent(out) :: error
+        real(c_double),intent(out),optional :: points(3,2)
         type(patch_projection) :: hit
         real(rk) :: vertices(3,2)
         integer :: i
@@ -54,6 +85,7 @@ contains
             if(len(error)>0)return
             vertices(:,i)=hit%position
         end do
+        if(present(points))points=vertices
         call frame%measure_displacement(vertices(:,1),vertices(:,2),components,distance)
         components=display_length(components,document%model_unit,unit)
         distance=display_length(distance,document%model_unit,unit)
@@ -158,7 +190,11 @@ contains
                 if(result%count==0)result%error=''
                 result%count=result%count+1
                 if(len(result%error)>0)cycle
-                call measure_patch(document,target,sides,part,orientation_ok,error)
+                if(size(targets)==1)then
+                    call measure_patch(document,target,sides,part,orientation_ok,error,result)
+                else
+                    call measure_patch(document,target,sides,part,orientation_ok,error)
+                end if
                 if(len(error)>0)then
                     result%error=error
                     cycle
@@ -185,7 +221,7 @@ contains
         end do
     end subroutine measure_document_selection
 
-    subroutine measure_patch(document,target,sides,value,orientation_ok,error)
+    subroutine measure_patch(document,target,sides,value,orientation_ok,error,placement)
         type(studio_document_t), intent(in) :: document
         type(selection_target_t), intent(in) :: target
         integer, intent(in) :: sides(2)
@@ -193,6 +229,7 @@ contains
         logical, intent(out) :: orientation_ok
         character(:), allocatable, intent(out) :: error
         class(*), allocatable :: geometry
+        type(measurement_t),intent(inout),optional :: placement
         logical :: valid
 
         orientation_ok=.true.
@@ -208,7 +245,25 @@ contains
             return
         end if
         error=''
+        if(present(placement))call locate_measurement(geometry,target%rank-count(sides>0),placement)
     end subroutine measure_patch
+
+    subroutine locate_measurement(geometry,rank,measure)
+        class(*),intent(in) :: geometry
+        integer,intent(in) :: rank
+        type(measurement_t),intent(inout) :: measure
+        type(native_knot_axis) :: axes(3)
+        integer :: degrees(3),counts(3)
+        real(rk) :: bounds(2,3)
+        real(rk),allocatable :: anchor(:)
+
+        bounds=0
+        if(.not.describe_patch(geometry,rank,degrees,counts,axes,bounds))return
+        anchor=evaluate_patch(geometry,matmul([0.5_rk,0.5_rk],bounds),[0,0,0])
+        if(size(anchor)<1.or.size(anchor)>3.or..not.all(ieee_is_finite(anchor)))return
+        measure%anchor(:size(anchor))=anchor
+        measure%positioned=.true.
+    end subroutine locate_measurement
 
     function measurement_warning(result) result(text)
         type(measurement_t), intent(in) :: result

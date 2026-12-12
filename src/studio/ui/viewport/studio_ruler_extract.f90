@@ -6,7 +6,10 @@ module studio_ruler_extract
     use studio_single_patch,only: copy_single_patch_geometry
     use studio_presentation_text,only: number_text
     use studio_signals,only: connect_notification
-    use,intrinsic :: ieee_arithmetic,only: ieee_is_finite
+    use studio_icons,only: line_icon,icon_check,icon_close
+    use studio_status_hints,only: set_status_hint
+    use studio_parameter_editor,only: parse_parameter_number
+    use studio_theme,only: studio_style_primary
     implicit none(type,external)
     private
     public :: build_ruler_extract,start_ruler_extract,cancel_ruler_extract,finish_ruler_extract,move_ruler_handle,ruler_current,sync_ruler_extract
@@ -34,19 +37,32 @@ contains
         extract=>writer
         associate(e=>s%extraction)
             e%bar=QWidget()
+            call e%bar%setObjectName('studioRulerExtract')
             row=QHBoxLayout(e%bar)
-            call row%setContentsMargins(2,2,2,2)
+            call row%setContentsMargins(6,3,6,3)
+            call row%setSpacing(4)
             e%title=QLabel('')
             call row%addWidget(e%title)
             do i=1,2
                 e%field(i)=QLineEdit(parent=e%bar)
-                call e%field(i)%setFixedWidth(68)
-                call row%addWidget(e%field(i))
+                call e%field(i)%setMinimumWidth(48)
+                call e%field(i)%setMaxLength(128)
+                call set_status_hint(e%field(i),'Edit the parameter or drag its handle · Enter to extract · Esc to cancel')
+                call row%addWidget(e%field(i),1)
                 call connect_notification(e%field(i)%textChanged,edit_values,s%callback)
                 call e%field(i)%returnPressed%connect(finish_button,s%callback)
             end do
             e%finish=QPushButton('Extract')
-            cancel=QPushButton('Cancel')
+            call e%finish%setIcon(line_icon(icon_check))
+            call e%finish%setIconSize(16,16)
+            call studio_style_primary(e%finish)
+            call set_status_hint(e%finish,'Extract using the current ruler positions · Enter')
+            cancel=QPushButton('')
+            call cancel%setAccessibleName('Cancel extraction')
+            call cancel%setIcon(line_icon(icon_close))
+            call cancel%setIconSize(16,16)
+            call cancel%setFixedWidth(28)
+            call set_status_hint(cancel,'Cancel extraction · Esc')
             call row%addWidget(e%finish)
             call row%addWidget(cancel)
             call e%finish%clicked%connect(finish_button,s%callback)
@@ -149,9 +165,8 @@ contains
 
     subroutine edit_values(data)
         class(*),optional,intent(inout) :: data
-        integer :: i,status
+        integer :: i
         real(dp) :: v(2)
-        character(:),allocatable :: text
         type(studio_t),pointer :: s
 
         s=>callback_workspace(data)
@@ -161,11 +176,7 @@ contains
             call e%finish%setEnabled(.false.)
             v=e%values
             do i=1,e%handles
-                text=trim(e%field(i)%text())
-                if(len(text)==0.or.verify(text,'0123456789-+.eEdD')/=0)return
-                read(text,*,iostat=status)v(i)
-                if(status/=0)return
-                if(.not.ieee_is_finite(v(i)))return
+                if(.not.parse_parameter_number(s%widgets%interval_validator,e%field(i)%text(),v(i)))return
                 if(v(i)<s%live_scene%bounds(1,e%axis).or.v(i)>s%live_scene%bounds(2,e%axis))return
             end do
             if(e%handles==2.and.v(2)<=v(1))return
@@ -235,7 +246,10 @@ contains
             call cancel_ruler_extract(s)
             return
         end if
-        if(.not.s%extraction%finish%isEnabled())return
+        if(.not.s%extraction%finish%isEnabled())then
+            call s%status%showMessage('Enter ordered values within the active parameter range.',3800,warning=.true.,record=.false.)
+            return
+        end if
         values=s%extraction%values
         axis=s%extraction%axis
         count=s%extraction%handles

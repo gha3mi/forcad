@@ -1,7 +1,8 @@
 module studio_measure_dialog
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use forcad, only: coordinate_frame
-    use qt, only: QComboBox, QPushButton, QRegularExpressionValidator
+    use qt, only: QComboBox, QPushButton, QRegularExpressionValidator, QCheckBox
+    use studio_edit_history, only: document_undo_stamp
     use studio_parameter_editor, only: parse_parameter_number, parameter_number_pattern
     use studio_selection, only: selection_target_t, selection_patch, pick_face, pick_edge
     use studio_single_patch, only: patch_projection
@@ -10,10 +11,11 @@ module studio_measure_dialog
         QLabel, QLineEdit, QVBoxLayout, Qt_PlainText, QWidget
     use studio_document, only: studio_document_t
     use studio_presentation_text, only: number_text,integer_text,compact_scalar
-    use studio_measurements, only: measurement_t, measurement_label, measurement_unit, measurement_warning, vertex_pair, measure_vertices, closest_in_frame
+    use studio_measurements, only: measurement_t, measurement_annotation, measurement_label, measurement_unit, measurement_warning, &
+        vertex_pair, measure_vertices, closest_in_frame
     implicit none(type, external)
     private
-    public :: show_geometry_measure
+    public :: show_geometry_measure, paint_measurement_annotation
 
     type :: projection_editor
         type(studio_document_t),pointer :: document=>null()
@@ -26,10 +28,14 @@ module studio_measure_dialog
         integer :: unit
     end type
 contains
-    subroutine show_geometry_measure(parent,document,measures,name,targets)
+    subroutine show_geometry_measure(parent,document,measures,name,targets,annotation)
         class(QWidget), intent(in) :: parent
         type(studio_document_t), intent(inout),target :: document
         type(selection_target_t),intent(in),optional :: targets(:)
+        type(measurement_annotation),intent(inout),optional :: annotation
+        type(measurement_annotation) :: pending
+        type(QCheckBox) :: pin
+        character(:),allocatable :: caption
         type(projection_editor),target :: editor
         real(dp) :: delta(3),distance
         integer :: unit
@@ -83,6 +89,11 @@ contains
                 result=number_text(measure%value)
                 units=measurement_unit(document,kind)
                 if(len(units)>0)result=result//' '//units
+                if(measure%positioned)then
+                    caption=trim(measurement_label(kind)//'  '//compact_scalar(measure%value)//' '//units)
+                    pending%points(:,1)=measure%anchor
+                    pending%points(:,2)=measure%anchor
+                end if
                 value=QLineEdit(result,dialog)
                 call value%setObjectName('studioMeasureResult')
                 call value%setAccessibleName(measurement_label(kind))
@@ -104,9 +115,13 @@ contains
         if(unit==unitless)unit=document%model_unit
         if(present(targets))then
             if(vertex_pair(targets))then
-                call measure_vertices(document,targets,document%frames%current(),unit,delta,distance,result)
-                if(len(result)==0)result=length_caption(document%frames%name_at(document%frames%active),unit)//new_line('a')// &
-                    'Distance   '//compact_scalar(distance)//new_line('a')//'ΔX, ΔY, ΔZ   '//format_vector(delta)
+                call measure_vertices(document,targets,document%frames%current(),unit,delta,distance,result,pending%points)
+                if(len(result)==0)then
+                    result=length_caption(document%frames%name_at(document%frames%active),unit)//new_line('a')// &
+                        'Distance   '//compact_scalar(distance)//new_line('a')//'ΔX, ΔY, ΔZ   '//format_vector(delta)
+                    caption=trim('Distance  '//compact_scalar(distance)//' '//measurement_unit(document,1))
+                    pending%distance=.true.
+                end if
                 readout=QLabel(result,dialog)
                 call readout%setObjectName('studioVertexDistance')
                 call readout%setTextFormat(Qt_PlainText)
@@ -132,10 +147,78 @@ contains
         end if
         buttons=QDialogButtonBox(QDialogButtonBox_Close,dialog)
         call buttons%rejected%connect(close_measure,dialog)
-        call layout%addWidget(buttons)
+        row=QHBoxLayout()
+        if(present(annotation).and.present(targets).and.allocated(caption))then
+            pending%unit=document%display_unit
+            pending%revision=document%document_revision
+            pending%stamp=document_undo_stamp(document)
+            pending%targets=targets
+            pin=QCheckBox('Show on model',dialog)
+            call pin%setObjectName('studioShowMeasurement')
+            call pin%setChecked(annotation%matches(document,targets))
+            call row%addWidget(pin)
+        end if
+        call row%addStretch()
+        call row%addWidget(buttons)
+        call layout%addLayout(row)
         dismissed=dialog%exec()
+        if(present(annotation))then
+            annotation=measurement_annotation()
+            if(allocated(pending%targets))then
+                if(pin%isChecked())then
+                    pending%text=caption
+                    annotation=pending
+                end if
+            end if
+        end if
         call dialog%delete()
     end subroutine show_geometry_measure
+
+    subroutine paint_measurement_annotation(painter,s,camera,annotation)
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        use qt, only: QPainter, QFont, QPen, QColor, Qt_AlignCenter
+        use studio_state, only: studio_t
+        use studio_viewport_camera, only: viewport_camera, project_vertex, workspace_view_bounds
+        use studio_viewport_primitives, only: draw_dot
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(measurement_annotation),intent(in) :: annotation
+        real(dp) :: first(3),last(3),center(2),bounds(4),x,y,width,height
+
+        if(.not.allocated(annotation%text))return
+        first=project_vertex(camera,annotation%points(:,1))
+        last=project_vertex(camera,annotation%points(:,2))
+        center=0.5_dp*first(:2)+0.5_dp*last(:2)
+        if(.not.all(ieee_is_finite(center)))return
+        bounds=workspace_view_bounds(s)
+        if(any(center<bounds(:2)).or.any(center>bounds(3:)))return
+        call painter%save()
+        call painter%setFont(QFont(family='Noto Sans',pointSize=9.0_dp,bold=.true.))
+        width=real(painter%textWidth(annotation%text),dp)+18
+        height=real(painter%fontHeight(),dp)+8
+        if(width<=bounds(3)-bounds(1)-8.and.height<=bounds(4)-bounds(2)-8)then
+            x=center(1)+22
+            if(x+width>bounds(3)-4)x=center(1)-width-22
+            x=max(bounds(1)+4,min(x,bounds(3)-width-4))
+            y=center(2)-height-28
+            if(y<bounds(2)+4)y=center(2)+28
+            y=max(bounds(2)+4,min(y,bounds(4)-height-4))
+            call painter%setPen(QPen(QColor('#76d8d4'),1.4_dp))
+            call painter%setBrush(QColor('#15333e'))
+            call painter%drawLine(center(1),center(2),x+width/2,y+height/2)
+            if(annotation%distance)then
+                call painter%drawLine(first(1),first(2),last(1),last(2))
+                call draw_dot(painter,last(:2),4.0_dp)
+            end if
+            call draw_dot(painter,first(:2),4.0_dp)
+            call painter%drawRect(x,y,width,height)
+            call painter%setPen(QColor('#e5fcfa'))
+            call painter%drawText(x,y,width,height,Qt_AlignCenter,annotation%text)
+        end if
+        call painter%restore()
+    end subroutine paint_measurement_annotation
+
     function format_vector(values) result(text)
         real(dp),intent(in) :: values(:)
         character(:),allocatable :: text

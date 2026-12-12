@@ -1,6 +1,7 @@
 module studio_viewport_transform
     use forcad, only: coordinate_frame
-    use qt, only: QColor, QFont, QPainter, QPen
+    use qt, only: QColor, QFont, QFontMetrics, QPainter, QPen, Qt_AlignCenter
+    use studio_presentation_text, only: compact_scalar
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_scene, only: geometry_center
     use studio_units, only: unitless,unit_symbol,display_length
@@ -8,7 +9,7 @@ module studio_viewport_transform
     use studio_state, only: studio_t, dp, viewport_transform_t, world_axes=>viewport_world_axes, scene_patch_drawn
     use studio_multipatch_collection, only: count_multipatches
     use studio_single_patch, only: single_patch_revision
-    use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit
+    use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, workspace_view_bounds
     use studio_viewport_camera, only: gizmo_screen_axes,axis_drag_amount,screen_drag_offset,min_axis_projection
     use studio_viewport_primitives, only: draw_dot
     use studio_viewport_scene, only: active_patch_visible
@@ -246,6 +247,9 @@ contains
         s%transform_drag%frame=s%document%frames%current()
         s%transform_drag%grid_spacing=s%grid_spacing
         s%transform_drag%axis=axis
+        if(.not.s%widgets%transform_inputs(1)%isNull())then
+            s%transform_drag%typed_values=[(s%widgets%transform_inputs(i)%value(),i=1,3)]
+        end if
         s%transform_drag%mode=s%transform_mode
         s%transform_drag%kind=kind
         s%transform_drag%group=s%selected_multipatch
@@ -286,6 +290,7 @@ contains
         displacement=[x,y]-s%transform_drag%start
         if(norm2(displacement)<gizmo_slop)displacement=0.0_dp
         snap=s%snap_enabled.or.temporary_snap
+        if(s%transform_drag%mode==1.and.spacing<=0)snap=.false.
         s%transform_drag%snapped=snap
         select case(s%transform_drag%mode)
         case(2)
@@ -300,6 +305,7 @@ contains
             if(snap)amount=anint(amount/15.0_dp)*15.0_dp
             angles=0.0_dp; angles(axis)=amount
             transform%linear=rotation_matrix(angles)
+            call update_transform_fields(s,angles)
         case(1)
             if(axis==4)then
                 transform%offset=matmul(s%transform_drag%basis,displacement)
@@ -311,6 +317,7 @@ contains
                 if(snap)amount=anint(amount/spacing)*spacing
                 transform%offset(axis)=amount
             end if
+            call update_transform_fields(s,display_length(transform%offset,s%document%model_unit,s%document%display_unit))
         case(3)
             projected=[0.70710678_dp,-0.70710678_dp]
             if(axis<4)projected=s%transform_drag%plane(:,1)/norm2(s%transform_drag%plane(:,1))
@@ -322,6 +329,7 @@ contains
                 factors(axis)=amount
             end if
             if(amount/=0.0_dp)call transform%set_scale(factors)
+            call update_transform_fields(s,factors)
         case default
             return
         end select
@@ -345,53 +353,100 @@ contains
             linear=s%transform_drag%linear
             offset=s%transform_drag%offset
             pivot=s%transform_drag%pivot
-            changed=any(linear/=world_axes).or.any(offset/=0.0_dp)
+            select case(s%transform_drag%mode)
+            case(1); changed=any(offset/=0.0_dp)
+            case(2); changed=modulo(s%transform_drag%amount,360.0_dp)/=0
+            case default; changed=s%transform_drag%amount/=1.and.s%transform_drag%amount/=0
+            end select
         end if
         call cancel_transform_drag(s)
     end subroutine finish_transform_drag
 
+    subroutine update_transform_fields(s,values)
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: values(3)
+        integer :: i
+
+        if(s%widgets%transform_inputs(1)%isNull())return
+        do i=1,3
+            if(s%widgets%transform_inputs(i)%value()/=values(i))call s%widgets%transform_inputs(i)%setValue(values(i))
+        end do
+    end subroutine
+
     subroutine cancel_transform_drag(s)
         type(studio_t),intent(inout) :: s
 
+        if(transform_dragging(s).and.s%transform_mode==s%transform_drag%mode)call update_transform_fields(s,s%transform_drag%typed_values)
         s%transform_drag=viewport_transform_t(linear=world_axes)
         call s%surface%update()
     end subroutine cancel_transform_drag
 
     function transform_gizmo_hint(s) result(hint)
         type(studio_t),intent(in) :: s
-        character(:),allocatable :: hint,unit
-        character(24) :: value
+        character(:),allocatable :: hint
         character(6),parameter :: modes(3)=[character(6)::'Move','Rotate','Scale']
-        integer :: axis,mode,display_unit
-        real(dp) :: amount
+        integer :: mode
 
         hint=''
         if(s%mesh_only)return
         mode=s%transform_mode
         if(mode<1.or.mode>3)return
         if(.not.transform_drag_matches(s))then
-            hint=trim(modes(mode))//' · Drag a handle'
+            hint=trim(modes(mode))//' · Drag a handle or click an axis to enter a value'
             return
         end if
-        axis=s%transform_drag%axis
-        hint=trim(modes(mode))
-        if(axis<=3)hint=hint//' '//gizmo_axes(axis:axis)
-        unit=''
-        if(mode==2)unit='°'
-        if(mode==3)unit='×'
-        amount=s%transform_drag%amount
-        if(mode==1)then
-            display_unit=s%document%display_unit
-            if(display_unit==unitless)display_unit=s%document%model_unit
-            amount=display_length(amount,s%document%model_unit,display_unit)
-            unit=' '//unit_symbol(display_unit)
-        end if
-        write(value,'(g0.6)')amount
-        hint=hint//' · '//trim(adjustl(value))//unit
-        hint=hint//' · '//s%document%frames%name_at(s%document%frames%active)
-        if(mode==3.and.amount==0.0_dp)hint=hint//' · Choose a nonzero factor'
+        hint=trim(modes(mode))//' · '//transform_readout(s)//' · '//s%document%frames%name_at(s%document%frames%active)
+        if(mode==3.and.s%transform_drag%amount==0.0_dp)hint=hint//' · Choose a nonzero factor'
         if(s%transform_drag%snapped)hint=hint//' · Snap'
     end function transform_gizmo_hint
+
+    function transform_readout(s) result(text)
+        type(studio_t),intent(in) :: s
+        character(:),allocatable :: text
+        integer :: unit,axis
+        real(dp) :: amount
+
+        amount=s%transform_drag%amount
+        axis=s%transform_drag%axis
+        select case(s%transform_mode)
+        case(1)
+            unit=s%document%display_unit
+            if(unit==unitless)unit=s%document%model_unit
+            amount=display_length(amount,s%document%model_unit,unit)
+            text=trim(compact_scalar(amount)//' '//unit_symbol(unit))
+        case(2)
+            text=compact_scalar(amount)//'°'
+        case default
+            text=compact_scalar(amount)//'×'
+        end select
+        if(axis>=1.and.axis<=3)text=gizmo_axes(axis:axis)//'  '//text
+    end function
+
+    subroutine paint_transform_readout(painter,s,center)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        real(dp),intent(in) :: center(2)
+        type(QFontMetrics) :: metrics
+        character(:),allocatable :: text
+        real(dp) :: bounds(4),x,y,width,height
+
+        bounds=workspace_view_bounds(s)
+        text=transform_readout(s)
+        metrics=painter%fontMetrics()
+        width=real(metrics%horizontalAdvance(text),dp)+18
+        height=real(metrics%height(),dp)+8
+        call metrics%delete()
+        if(width>bounds(3)-bounds(1)-8.or.height>bounds(4)-bounds(2)-8)return
+        x=max(bounds(1)+4,min(center(1)-width/2,bounds(3)-4-width))
+        y=center(2)-gizmo_length-height-18
+        if(y<bounds(2)+4)y=center(2)+gizmo_length+18
+        y=max(bounds(2)+4,min(y,bounds(4)-4-height))
+        call painter%setPen(QPen(QColor('#76d8d4'),1.0_dp))
+        call painter%setBrush(QColor('#15333e'))
+        call painter%drawRect(x,y,width,height)
+        call painter%setPen(QColor('#e5fcfa'))
+        call painter%drawText(x,y,width,height,Qt_AlignCenter,text)
+    end subroutine
 
     subroutine paint_working_frame(painter,s,camera)
         type(QPainter),intent(inout) :: painter
@@ -464,6 +519,12 @@ contains
                 call painter%drawPolyline(path(1,:),path(2,:))
                 call painter%setPen(QPen(color,merge(2.8_dp,1.8_dp,preview.and.axis==s%transform_drag%axis)))
                 call painter%drawPolyline(path(1,:),path(2,:))
+                if(gizmo_point(axes,center,mode,axis,0.125_dp,point))then
+                    call painter%setPen(QPen(color,1.3_dp))
+                    call painter%setBrush(QColor('#152531'))
+                    call draw_dot(painter,point,8.0_dp)
+                    call painter%drawText(point(1)-3.5_dp,point(2)+4.0_dp,gizmo_axes(axis:axis))
+                end if
             else
                 direction=(point-center)/gizmo_length
                 side=[-direction(2),direction(1)]
@@ -492,6 +553,7 @@ contains
         else
             call draw_dot(painter,center,merge(5.0_dp,2.7_dp,mode==1))
         end if
+        if(preview)call paint_transform_readout(painter,s,center)
     end subroutine paint_transform_gizmo
 
 end module studio_viewport_transform

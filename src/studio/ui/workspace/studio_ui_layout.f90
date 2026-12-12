@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_layout
     use studio_canvas_controls, only: build_control_fields
+    use studio_ribbon, only: sync_ribbon_density
     use studio_mcp_construction,only: finish_gui_construction
     use studio_ruler_extract,only: build_ruler_extract,sync_ruler_extract,cancel_ruler_extract
     use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
@@ -8,11 +9,13 @@ submodule(studio_ui) studio_ui_layout
     use studio_window_frame, only: install_window_frame,layout_window_grips
     use studio_viewport_deformation, only: build_deformation_controls
     use qt, only: QAbstractButton, QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
-        QPointF, QSlider, QShortcut, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_ToolButtonTextOnly, QToolButton_MenuButtonPopup
+        QPointF, QSlider, QShortcut, QTimer, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_WidgetWithChildrenShortcut, &
+        Qt_ToolButtonTextUnderIcon, QToolButton_MenuButtonPopup
     use studio_live_viewport, only: pick_mesh_cell,transform_gizmo_hint
-    use studio_viewport_camera, only: sync_viewport_orientation
+    use studio_viewport_camera, only: sync_viewport_orientation,viewport_camera,prepare_camera,clear_fit_bounds
     use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab
-    use studio_icons, only: icon_scene_filter,viewport_style_icons,icon_box_selection,icon_lasso_selection,icon_fullscreen
+    use studio_icons, only: icon_mesh_exterior,icon_mesh_lattice,icon_mesh_layer,icon_probe,icon_parameter_panels,icon_scene
+    use studio_icons, only: icon_isolate,icon_scene_filter,viewport_style_icons,icon_box_selection,icon_lasso_selection,icon_fullscreen
     use studio_viewport_scene, only: pick_selected_control,pick_shared_control,viewport_patch_target
     use studio_selection_status, only: selection_status_text,mesh_counts_text
     use studio_status_hints, only: register_status_hints,register_status_menu
@@ -111,6 +114,10 @@ contains
         call connect_notification(window_events%resizeEvent,on_window_shown,s)
         call build_volume_mesh_controls(s)
         call workspace_layout%addWidget(s%command_ribbon)
+        call build_transform_strip(workspace_layout,s%surface%QWidget,s)
+        call build_mesh_sizing_strip(s,workspace_layout,s%surface%QWidget)
+        call build_control_fields(s,workspace_layout,s%surface%QWidget,apply_control_values)
+        call build_construction_bar(s,workspace_layout,s%surface%QWidget,show_created_patch,invoke_command,finish_gui_construction)
         s%columns = QSplitter(Qt_Horizontal)
         call s%columns%setObjectName('studioWorkspaceColumns')
         call s%columns%setChildrenCollapsible(.false.); call s%columns%setHandleWidth(workspace_gap)
@@ -125,6 +132,9 @@ contains
         call center_layout%setContentsMargins(0,0,0,0); call center_layout%setSpacing(workspace_gap)
         s%center_rows = QSplitter(Qt_Vertical)
         call s%center_rows%setChildrenCollapsible(.false.); call s%center_rows%setHandleWidth(workspace_gap)
+        s%widgets%panel_layout_timer=QTimer(s%surface)
+        call s%widgets%panel_layout_timer%setSingleShot(.true.)
+        call s%widgets%panel_layout_timer%timeout%connect(on_panel_layout_settled,s)
         s%viewport_aperture=QtfWidget()
         call s%viewport_aperture%setObjectName('studioViewportAperture')
         call set_status_hint(s%viewport_aperture,camera_guidance)
@@ -147,6 +157,8 @@ contains
             call connect_button(s%basis_buttons(i),s,basis_functions_command+i-1)
             call tabs%addWidget(s%basis_buttons(i))
         end do
+        call s%basis_buttons(1)%setIcon(line_icon(23))
+        call s%basis_buttons(2)%setIcon(line_icon(91))
         call set_status_hint(s%basis_buttons(1),'Basis functions on the active axis')
         call set_status_hint(s%basis_buttons(2),'First derivative on the active axis')
         call tabs%addStretch()
@@ -159,7 +171,7 @@ contains
         call s%center_rows%addWidget(lower_row)
         call s%center_rows%setSizes([488,293])
         call center_layout%addWidget(s%center_rows,63)
-        call create_panel('Domain (U–V)',domain_panel,p_layout,s,5)
+        call create_panel('Parameter Space',domain_panel,p_layout,s,5)
         call domain_panel%setMinimumWidth(276)
         call domain_panel%setMaximumWidth(435)
         call build_domain(p_layout,s)
@@ -219,7 +231,8 @@ contains
         call refresh_knot_table(s)
         call connect_canvases(s,control_move=on_control_move,control_selected=on_control_selection, &
             control_open=on_control_open,selection_changed=apply_workspace_selection,transform_committed=on_transform_drag, &
-            viewport_context=show_viewport_context,transform_exited=on_transform_exit,region_selected=apply_workspace_selection_batch)
+            viewport_context=show_viewport_context,transform_exited=on_transform_exit,region_selected=apply_workspace_selection_batch, &
+            inspect_selection=inspect_canvas_selection)
         delete_selection=QShortcut('Del',s%surface)
         call delete_selection%setContext(Qt_WidgetShortcut)
         call delete_selection%setAutoRepeat(.false.)
@@ -291,13 +304,19 @@ contains
             compact=selection_status_text(s,compact=.true.))
     end procedure refresh_workspace_status
 
+    subroutine inspect_canvas_selection(s)
+        type(studio_t),intent(inout),target :: s
+
+        call invoke_command(s,show_inspector_command)
+    end subroutine inspect_canvas_selection
+
     subroutine on_status_selection(data)
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        call invoke_command(s,show_inspector_command)
+        call inspect_canvas_selection(s)
     end subroutine on_status_selection
 
     subroutine on_status_units(data)
@@ -345,6 +364,7 @@ contains
         logical :: fullscreen, restore_icon
 
         call layout_window_grips(s%frame)
+        call sync_ribbon_density(s)
         button_style=merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=quick_action_label_width)
         call s%command_ribbon%findChild('studioQuickInspectorButton',quick_inspector)
         call s%command_ribbon%findChild('studioAssistantButton',quick_assistant)
@@ -381,9 +401,35 @@ contains
 
         select type(s=>data)
         type is(studio_t)
+            if(s%widgets%before_panel_bounds(3)>0)call s%widgets%panel_layout_timer%start(0)
             call s%workspace%update()
         end select
     end subroutine on_viewport_aperture_resize
+
+    subroutine on_panel_layout_settled(data)
+        class(*),intent(inout),optional :: data
+        type(viewport_camera) :: camera
+        real(dp) :: old(4),new(4),offset(2),factor,span(2)
+
+        select type(s=>data)
+        type is(studio_t)
+            old=s%widgets%before_panel_bounds
+            s%widgets%before_panel_bounds=0.0_dp
+            if(s%home_active.or.s%canvas_only.or..not.s%viewport_aperture%isVisible())return
+            new=clear_fit_bounds(s)
+            if(any(old(3:)<=old(:2)).or.any(new(3:)<=new(:2)).or.all(new==old))return
+            if(.not.prepare_camera(s,camera))return
+            span=1.0_dp
+            if(s%document%scene%framed)span=s%document%scene%span
+            factor=minval((new(3:)-new(:2))/span)/minval((old(3:)-old(:2))/span)
+            offset=camera%screen-0.5_dp*(old(:2)+old(3:))
+            offset=0.5_dp*(new(:2)+new(3:))+factor*offset-camera%screen
+            s%zoom=s%zoom*factor
+            s%pan_x=s%pan_x+offset(1)
+            s%pan_y=s%pan_y+offset(2)
+            call s%surface%update()
+        end select
+    end subroutine on_panel_layout_settled
 
     subroutine on_inspector_visibility(data)
         class(*), intent(inout), optional :: data
@@ -532,7 +578,7 @@ contains
 
         if(s%assistant_overlay%isNull().or..not.s%assistant_space%isVisible())return
         width=s%assistant_space%width()
-        top=s%command_ribbon%y()+s%command_ribbon%height()+workspace_gap
+        top=s%assistant_columns%y()
         card_height=max(0,s%surface%height()-top-workspace_bottom_inset)
         call s%assistant_overlay%setGeometry(QRect(s%surface%width()-width-workspace_side_inset,top,width,card_height))
         call s%assistant_overlay%raise()
@@ -608,7 +654,9 @@ contains
         integer,intent(in)::index
         type(QWidget)::frame,header
         type(QHBoxLayout)::header_layout
-        type(QLabel)::label
+        type(QLabel)::label,symbol
+        type(QIcon)::icon
+        integer,parameter :: panel_icons(*)=[icon_scene,0,0,0,icon_parameter_panels,23,0,40]
 
         call build_opaque_panel(panel,frame,studio_panel_fill,'panel')
         s%panels(index)=panel
@@ -622,6 +670,13 @@ contains
         header=QWidget(); call header%setObjectName('panelHeader'); call header%setFixedHeight(32)
         header_layout=QHBoxLayout(header)
         call header_layout%setContentsMargins(panel_inset,0,6,0); call header_layout%setSpacing(4)
+        symbol=QLabel('')
+        call symbol%setFixedSize(19,19)
+        call symbol%setScaledContents(.true.)
+        icon=line_icon(panel_icons(index),symbol)
+        call icon%delete()
+        call header_layout%addWidget(symbol)
+        call header_layout%addSpacing(2)
         label=QLabel(title); call label%setObjectName('panelTitle')
         s%panel_titles(index)=label
         if(index==6)s%basis_title=label
@@ -677,6 +732,18 @@ contains
         type(QMenu)::menu
         type(QAction)::find,reveal
 
+        associate(isolate=>s%widgets%project_browser%isolate)
+            isolate=QToolButton(parent)
+            call isolate%setObjectName('studioSceneIsolation')
+            call isolate%setIcon(line_icon(icon_isolate))
+            call isolate%setIconSize(18,18)
+            call isolate%setFixedSize(25,25)
+            call isolate%setCheckable(.true.)
+            call isolate%setAccessibleName('Isolate selection')
+            call set_status_hint(isolate,'Isolate selection · Click again to restore the scene')
+            call isolate%clicked%connect(on_scene_isolation,s%callback)
+            call row%addWidget(isolate)
+        end associate
         button=QToolButton(parent)
         call button%setObjectName('studioProjectActionsButton')
         call button%setIcon(line_icon(icon_more))
@@ -699,7 +766,6 @@ contains
         call menu_action(menu,'Fit selection','',s,fit_selection_command,icon_fit_selection,s%widgets%project_fit_action)
         call menu_action(menu,'Show or hide selection','',s,toggle_patch_visibility_command,31,s%widgets%scene_selection_visibility_action)
         call s%widgets%scene_selection_visibility_action%setObjectName('studioSceneSelectionVisibilityAction')
-        call menu_action(menu,'Isolate selection','',s,project_isolate_command,31)
         call menu_action(menu,'Show all objects','',s,project_show_all_command,13)
         call menu%addSeparator()
         call menu_action(menu,'Inspect parameters','',s,inspect_patch_command,33,s%widgets%project_inspect_action)
@@ -717,6 +783,16 @@ contains
         call button%setPopupMode(QToolButton_InstantPopup)
         call row%addWidget(button)
     end subroutine build_project_actions
+
+    subroutine on_scene_isolation(data)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call invoke_command(s,merge(scene_exit_isolation_command,project_isolate_command,s%isolation%count()>0))
+        call s%widgets%project_browser%isolate%setChecked(s%isolation%count()>0)
+    end subroutine on_scene_isolation
 
     subroutine focus_scene_search(data)
         class(*),intent(inout),optional::data
@@ -1092,10 +1168,6 @@ contains
         call s%widgets%leave_canvas_button%hide()
         call stack%addLayout(tools_row)
         call build_canvas_mesh_controls(stack,frame,s)
-        call build_transform_strip(stack,frame,s)
-        call build_mesh_sizing_strip(s,stack,frame)
-        call build_control_fields(s,stack,frame,apply_control_values)
-        call build_construction_bar(s,stack,frame,show_created_patch,invoke_command,finish_gui_construction)
         s%construction_bar=QWidget(frame)
         actions=QHBoxLayout(s%construction_bar)
         call actions%setContentsMargins(0,0,0,0)
@@ -1208,8 +1280,8 @@ contains
 
     subroutine build_volume_mesh_controls(s)
         type(studio_t),intent(inout),target::s
-        type(QVBoxLayout)::fields
-        type(QHBoxLayout)::mode_row,layer_row
+        type(QHBoxLayout)::fields,layer_row
+        integer,parameter :: glyphs(mesh_exterior:mesh_layer)=[icon_mesh_exterior,icon_mesh_lattice,icon_mesh_layer]
         type(QButtonGroup)::modes
         integer::axis,mode
         character(31),parameter :: button_names(mesh_exterior:mesh_layer)=[character(31):: &
@@ -1222,33 +1294,31 @@ contains
         call s%widgets%ribbon%volume_mesh_controls%setFixedHeight(52)
         call s%widgets%ribbon%volume_mesh_controls%setStyleSheet( &
             'QComboBox,QSpinBox { min-height:20px; padding-top:1px; padding-bottom:1px; }')
-        fields=QVBoxLayout(s%widgets%ribbon%volume_mesh_controls)
+        fields=QHBoxLayout(s%widgets%ribbon%volume_mesh_controls)
         call fields%setContentsMargins(1,0,1,0)
         call fields%setSpacing(2)
         modes=QButtonGroup(s%widgets%ribbon%volume_mesh_controls)
         call modes%setExclusive(.true.)
-        mode_row=QHBoxLayout()
-        call mode_row%setSpacing(2)
         do mode=mesh_exterior,mesh_layer
             associate(button=>s%widgets%ribbon%volume_mesh_modes(mode+1))
                 button=QToolButton(s%widgets%ribbon%volume_mesh_controls)
                 call button%setObjectName(trim(button_names(mode)))
                 call button%setText(trim(mesh_presentation_names(mode)))
                 call button%setAccessibleName(trim(mesh_presentation_names(mode))//' volume mesh view')
-                call button%setToolButtonStyle(Qt_ToolButtonTextOnly)
+                call button%setToolButtonStyle(Qt_ToolButtonTextUnderIcon)
+                call button%setIcon(line_icon(glyphs(mode)))
+                call button%setIconSize(29,29)
                 call button%setCheckable(.true.)
-                call button%setFixedHeight(25)
+                call button%setFixedHeight(52)
                 call button%setProperty('ribbonTile',.true.)
-                call button%setProperty('ribbonStacked',.true.)
                 call button%setFocusPolicy(Qt_StrongFocus)
                 call set_status_hint(button,trim(hints(mode)))
                 call modes%addButton(button,mode)
-                call mode_row%addWidget(button,1)
+                call fields%addWidget(button)
             end associate
         end do
         call s%widgets%ribbon%volume_mesh_modes(s%mesh_view+1)%setChecked(.true.)
         call modes%idClicked%connect(volume_mesh_style_changed,s)
-        call fields%addLayout(mode_row)
 
         s%widgets%ribbon%volume_mesh_layer_controls=QWidget(s%widgets%ribbon%volume_mesh_controls)
         layer_row=QHBoxLayout(s%widgets%ribbon%volume_mesh_layer_controls)
@@ -1258,7 +1328,7 @@ contains
         call s%widgets%ribbon%volume_mesh_axis%setObjectName('studioVolumeMeshLayerAxis')
         call s%widgets%ribbon%volume_mesh_axis%setAccessibleName('Volume mesh layer direction')
         call set_status_hint(s%widgets%ribbon%volume_mesh_axis,'Direction normal to the visible cell layer')
-        call s%widgets%ribbon%volume_mesh_axis%setFixedHeight(25)
+        call s%widgets%ribbon%volume_mesh_axis%setFixedSize(58,28)
         do axis=1,3
             call s%widgets%ribbon%volume_mesh_axis%addItem(parameter_directions(axis:axis))
         end do
@@ -1268,11 +1338,10 @@ contains
         call s%widgets%ribbon%volume_mesh_layer%setObjectName('studioVolumeMeshLayer')
         call s%widgets%ribbon%volume_mesh_layer%setAccessibleName('Volume mesh cell layer number')
         call set_status_hint(s%widgets%ribbon%volume_mesh_layer,'Cell layer number')
-        call s%widgets%ribbon%volume_mesh_layer%setFixedHeight(25)
+        call s%widgets%ribbon%volume_mesh_layer%setFixedSize(84,28)
         call s%widgets%ribbon%volume_mesh_layer%setRange(1,1)
         call layer_row%addWidget(s%widgets%ribbon%volume_mesh_layer,1)
         call fields%addWidget(s%widgets%ribbon%volume_mesh_layer_controls)
-        call fields%addStretch()
         call s%widgets%ribbon%volume_mesh_controls%setObjectName('studioVolumeMeshControls')
         call s%widgets%ribbon%volume_mesh_axis%currentIndexChanged%connect(volume_mesh_axis_changed,s)
         call s%widgets%ribbon%volume_mesh_layer%valueChanged%connect(volume_mesh_layer_changed,s)
@@ -1325,11 +1394,7 @@ contains
             hud%layer_value=QLabel('',hud%layer_controls)
             call configure_mesh_value(hud%layer_value)
             call layer%addWidget(hud%layer_value)
-            call row%addWidget(hud%layer_controls,1)
-            call rows%addLayout(row)
 
-            row=QHBoxLayout()
-            call row%setSpacing(4)
             hud%section_axis=QComboBox(hud%panel)
             call hud%section_axis%setObjectName('studioCanvasMeshSectionAxis')
             call hud%section_axis%setAccessibleName('Mesh section plane')
@@ -1342,6 +1407,8 @@ contains
             call hud%section_axis%addItem('Grid plane')
             call hud%section_axis%addItem('From face…')
             call row%addWidget(hud%section_axis)
+            call rows%addLayout(row)
+            call rows%addWidget(hud%layer_controls)
             hud%section_position=QWidget(hud%panel)
             section=QHBoxLayout(hud%section_position)
             call section%setContentsMargins(0,0,0,0)
@@ -1365,8 +1432,7 @@ contains
             call section%addWidget(hud%section_flip)
             call hud%section_flip%clicked%connect(mesh_section_flip_clicked,s)
             call hud%section_distance%returnPressed%connect(mesh_section_distance_entered,s)
-            call row%addWidget(hud%section_position,1)
-            call rows%addLayout(row)
+            call rows%addWidget(hud%section_position)
 
             call hud%presentation%currentIndexChanged%connect(volume_mesh_style_changed,s)
             call hud%layer_axis%currentIndexChanged%connect(volume_mesh_axis_changed,s)
@@ -1433,21 +1499,41 @@ contains
         type(studio_t),intent(inout),target::s
         type(QVBoxLayout)::layout
         type(QHBoxLayout)::row
-        type(QGridLayout)::values
         type(QLabel)::axis_label
         type(QPushButton)::button
+        type(QShortcut)::shortcut
+        character(6),parameter :: keys(*)=[character(6)::'Return','Enter','Esc']
+        integer,parameter :: commands(*)=[transform_apply_command,transform_apply_command,transform_done_command]
         integer::i
         character(3),parameter::axes='XYZ'
 
         s%widgets%transform_strip=QWidget(parent)
         call s%widgets%transform_strip%setObjectName('transformStrip')
+        call s%widgets%transform_strip%setProperty('liveTool',.true.)
         layout=QVBoxLayout(s%widgets%transform_strip)
-        call layout%setContentsMargins(8,7,8,8)
-        call layout%setSpacing(6)
+        call layout%setContentsMargins(10,4,10,4)
+        call layout%setSpacing(4)
         row=QHBoxLayout()
+        call row%setSpacing(8)
         s%widgets%transform_caption=QLabel('Move')
-        call s%widgets%transform_caption%setObjectName('transformCaption')
+        call s%widgets%transform_caption%setObjectName('studioToolCaption')
+        call s%widgets%transform_caption%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+        call s%widgets%transform_caption%setMinimumWidth(90)
         call row%addWidget(s%widgets%transform_caption,1)
+        do i=1,3
+            axis_label=QLabel(axes(i:i))
+            call row%addWidget(axis_label)
+            s%widgets%transform_inputs(i)=QDoubleSpinBox(s%widgets%transform_strip)
+            associate(field=>s%widgets%transform_inputs(i))
+                call field%setObjectName('studioGizmoValue'//axes(i:i))
+                call field%setAccessibleName('Exact transform value along '//axes(i:i))
+                call field%setDecimals(9)
+                call field%setFixedSize(134,28)
+                call row%addWidget(field)
+            end associate
+        end do
+        s%widgets%transform_pivot=transform_pivot_selector('studioGizmoPivotMode')
+        call row%addWidget(s%widgets%transform_pivot)
         s%widgets%transform_snap_button=QPushButton('Snap')
         call s%widgets%transform_snap_button%setObjectName('studioGizmoSnap')
         call s%widgets%transform_snap_button%setCheckable(.true.)
@@ -1455,6 +1541,19 @@ contains
         call set_status_hint(s%widgets%transform_snap_button,'Snap drag increments · Hold Shift to snap temporarily')
         call connect_button(s%widgets%transform_snap_button,s,snap_command)
         call row%addWidget(s%widgets%transform_snap_button)
+        button=QPushButton('Exact…')
+        call button%setObjectName('studioGizmoExact')
+        call button%setIcon(line_icon(33))
+        call set_status_hint(button,'Open the full numeric editor with pivot controls')
+        call connect_button(button,s,transform_exact_base)
+        call row%addWidget(button)
+        button=QPushButton('Apply')
+        call button%setObjectName('studioGizmoApply')
+        call set_status_hint(button,'Apply the exact transform · Enter')
+        call button%setProperty('primary',.true.)
+        call button%setIcon(line_icon(35))
+        call connect_button(button,s,transform_apply_command)
+        call row%addWidget(button)
         button=QPushButton('')
         call button%setObjectName('panelClose')
         call button%setFixedSize(26,26)
@@ -1465,30 +1564,18 @@ contains
         call connect_button(button,s,transform_done_command)
         call row%addWidget(button)
         call layout%addLayout(row)
-        values=QGridLayout()
-        call values%setSpacing(4)
-        do i=1,3
-            axis_label=QLabel(axes(i:i),s%widgets%transform_strip)
-            call axis_label%setObjectName('muted')
-            call values%addWidget(axis_label,0,i-1)
-            s%widgets%transform_inputs(i)=QDoubleSpinBox(s%widgets%transform_strip)
-            call s%widgets%transform_inputs(i)%setObjectName('studioGizmoValue'//axes(i:i))
-            call s%widgets%transform_inputs(i)%setAccessibleName('Exact transform value along '//axes(i:i))
-            call s%widgets%transform_inputs(i)%setDecimals(9)
-            call s%widgets%transform_inputs(i)%setFixedSize(78,28)
-            call values%addWidget(s%widgets%transform_inputs(i),1,i-1)
-        end do
-        call layout%addLayout(values)
-        s%widgets%transform_pivot=transform_pivot_selector('studioGizmoPivotMode')
-        call layout%addWidget(s%widgets%transform_pivot)
         s%widgets%transform_pivot_row=QWidget()
         row=QHBoxLayout(s%widgets%transform_pivot_row)
         call row%setContentsMargins(0,0,0,0)
+        call row%setSpacing(8)
+        call row%addWidget(QLabel('Custom pivot'))
         do i=1,3
             s%widgets%transform_pivot_inputs(i)=QDoubleSpinBox()
             associate(field=>s%widgets%transform_pivot_inputs(i))
                 call field%setObjectName('studioGizmoPivot'//axes(i:i))
                 call field%setAccessibleName('Pivot '//axes(i:i)//' in display units')
+                call field%setFixedSize(134,28)
+                call row%addWidget(QLabel(axes(i:i)))
                 call field%setDecimals(9)
                 call field%setRange(-huge(1.0_dp),huge(1.0_dp))
                 call row%addWidget(field)
@@ -1496,21 +1583,16 @@ contains
                 call field%valueChanged%connect(on_transform_pivot_coordinate,s%action_bindings(s%action_count))
             end associate
         end do
+        call row%addStretch()
         call layout%addWidget(s%widgets%transform_pivot_row)
         call s%widgets%transform_pivot%currentIndexChanged%connect(on_transform_pivot_mode,s)
-        row=QHBoxLayout()
-        button=QPushButton('Exact…')
-        call button%setObjectName('studioGizmoExact')
-        call set_status_hint(button,'Open the full numeric editor with pivot controls')
-        call connect_button(button,s,transform_exact_base)
-        call row%addWidget(button)
-        call row%addStretch()
-        button=QPushButton('Apply values')
-        call button%setObjectName('studioGizmoApply')
-        call button%setIcon(line_icon(35))
-        call connect_button(button,s,transform_apply_command)
-        call row%addWidget(button)
-        call layout%addLayout(row)
+        do i=1,size(keys)
+            shortcut=QShortcut(trim(keys(i)),s%widgets%transform_strip)
+            call shortcut%setContext(Qt_WidgetWithChildrenShortcut)
+            call shortcut%setAutoRepeat(.false.)
+            call register_action(s,commands(i))
+            call shortcut%activated%connect(on_action,s%action_bindings(s%action_count))
+        end do
         call stack%addWidget(s%widgets%transform_strip)
         call s%widgets%transform_strip%hide()
     end subroutine build_transform_strip
@@ -1610,7 +1692,6 @@ contains
         type(QHBoxLayout)::row
         type(QMenu)::menu
         type(QActionGroup)::choices
-        type(QAction)::exit_action
         integer::i
         character(15),parameter::labels(9)=[character(15):: &
             'All objects','Geometry','Multipatches','Meshes','Hidden','Needs update','Curves','Surfaces','Volumes']
@@ -1659,17 +1740,6 @@ contains
             call view%filter_button%setPopupMode(QToolButton_InstantPopup)
             call row%addWidget(view%filter_button)
             call layout%addWidget(bar)
-
-            view%exit_isolation=QToolButton(s%panels(1))
-            call view%exit_isolation%setObjectName('studioSceneExitIsolation')
-            call make_command(s%panels(1),'Exit isolation','',s,scene_exit_isolation_command,icon_restore,exit_action)
-            call view%exit_isolation%setDefaultAction(exit_action)
-            call view%exit_isolation%setToolButtonStyle(Qt_ToolButtonTextBesideIcon)
-            call view%exit_isolation%setAccessibleName('Exit isolation')
-            call set_status_hint(view%exit_isolation,'Restore the scene visibility before isolation')
-            call view%exit_isolation%setFixedHeight(28)
-            call layout%addWidget(view%exit_isolation)
-            call view%exit_isolation%hide()
         end associate
     end subroutine build_scene_search
 
@@ -1769,6 +1839,10 @@ contains
         call row%setSpacing(3)
         s%widgets%domain_probe_button=QPushButton('Probe')
         s%widgets%domain_knots_button=QPushButton('Knots')
+        call s%widgets%domain_probe_button%setIcon(line_icon(icon_probe))
+        call s%widgets%domain_knots_button%setIcon(line_icon(63))
+        call s%widgets%domain_probe_button%setIconSize(16,16)
+        call s%widgets%domain_knots_button%setIconSize(16,16)
         call s%widgets%domain_probe_button%setObjectName('axisTab')
         call s%widgets%domain_knots_button%setObjectName('axisTab')
         call s%widgets%domain_probe_button%setCheckable(.true.)
@@ -1850,9 +1924,9 @@ contains
         call row%setContentsMargins(panel_inset,3,panel_inset,4)
         call row%setSpacing(4)
         call domain_button(row,s%widgets%domain_knot_buttons(1),s,domain_select_command,18,'DomainSelectKnot','Select or drag knots')
-        call domain_button(row,s%widgets%domain_knot_buttons(2),s,domain_insert_command,30,'DomainInsertKnot','Click a ruler gap to insert')
-        call domain_button(row,s%widgets%domain_knot_buttons(3),s,domain_remove_command,36,'DomainRemoveKnot','Click an interior knot to remove')
-        call domain_button(row,s%widgets%domain_knot_buttons(4),s,domain_split_command,74,'DomainSplit','Split at a ruler position')
+        call domain_button(row,s%widgets%domain_knot_buttons(2),s,domain_insert_command,65,'DomainInsertKnot','Click a ruler gap to insert')
+        call domain_button(row,s%widgets%domain_knot_buttons(3),s,domain_remove_command,66,'DomainRemoveKnot','Click an interior knot to remove')
+        call domain_button(row,s%widgets%domain_knot_buttons(4),s,domain_split_command,90,'DomainSplit','Split at a ruler position')
         do i=1,size(s%widgets%domain_knot_buttons)
             call s%widgets%domain_knot_buttons(i)%setCheckable(.true.)
         end do
@@ -2015,13 +2089,23 @@ contains
     end subroutine
 
     module procedure sync_controls
+        use qt, only: QFontMetrics,Qt_ElideRight
         logical::was_updating
         integer::i,preset
+        type(QFontMetrics) :: metrics
+        character(:),allocatable :: frame_name
         call sync_ruler_extract(s)
         was_updating=s%updating; s%updating=.true.
         call sync_frame_selector(s)
         if(.not.s%widgets%ribbon%working_frame%isNull())then
-            call s%widgets%ribbon%working_frame%setIconText(s%document%frames%name_at(s%document%frames%active))
+            frame_name=s%document%frames%name_at(s%document%frames%active)
+            call set_status_hint(s%widgets%ribbon%working_frame,'Working frame · '//frame_name)
+            if(s%document%frames%active/=0)then
+                metrics=QFontMetrics(s%command_ribbon%font())
+                frame_name=metrics%elidedText(frame_name,Qt_ElideRight,100)
+                call metrics%delete()
+            end if
+            call s%widgets%ribbon%working_frame%setIconText(frame_name)
             call sync_alignment_action(s)
         end if
         preset=0
@@ -2116,6 +2200,15 @@ contains
         class(*),intent(inout),optional::data
         select type(context=>data)
         type is(studio_action_binding_t)
+            select case(context%command)
+            case(pick_controls_command,pick_multipatch_command,pick_mode_base+1:pick_mode_base+3)
+                if(context%state%feature_pick_mode==pick_action_index(context%command)-1.and..not.context%state%mesh_pick)then
+                    call invoke_command(context%state,pick_mode_base)
+                    return
+                end if
+            case default
+                continue
+            end select
             call invoke_command(context%state,context%command)
         end select
     end subroutine on_action

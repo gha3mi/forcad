@@ -3,7 +3,7 @@ module studio_preview
     use studio_state, only: studio_t,dp
     use studio_ui, only: invoke_command,new_studio_project,select_entity,show_home,show_ready,open_studio_sample
     use studio_live_viewport, only: fit_around_panels,zoom_live_viewport
-    use studio_commands, only: sample_project_command,canvas_command,toggle_parameter_panels_command, &
+    use studio_commands, only: sample_project_command,canvas_command,inspect_patch_command, &
         top_view_command,wireframe_display_command,show_inspector_command,show_assistant_command,clean_display_command, &
         project_ribbon_tab,create_ribbon_tab,model_ribbon_tab,patch_ribbon_tab,multipatch_ribbon_tab,view_ribbon_tab
     implicit none(type,external)
@@ -65,8 +65,9 @@ contains
             end if
         case('chess-parameters','ribbon-parameters')
             call select_entity(s,3)
-            if(s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
+            call invoke_command(s,inspect_patch_command)
             call QApplication_processEvents()
+            if(s%widgets%panel_layout_timer%isActive())call QApplication_processEvents()
             call fit_around_panels(s)
         case('top')
             call invoke_command(s,top_view_command)

@@ -27,6 +27,7 @@ module studio_mesh_operations
 
     type,public :: document_mesh_job
         type(mesh_sample_job) :: sample
+        logical :: estimate_target=.false.,estimate_only=.false.
         type(multipatch_join),allocatable :: joins(:)
         character(:),allocatable :: error
     end type
@@ -312,28 +313,26 @@ contains
         if(connected)job%joins=document%multipatches%groups(group)%definition%joins
     end subroutine prepare_document_mesh
 
-    subroutine sample_document_mesh(job,estimate_target)
+    subroutine sample_document_mesh(job)
         type(document_mesh_job),intent(inout) :: job
-        logical,optional,intent(in) :: estimate_target
         integer,allocatable :: samples(:,:),members(:)
         integer :: kind
 
-        if(present(estimate_target))then
-            if(estimate_target.and.job%sample%mesh%target_size>0)then
-                associate(mesh=>job%sample%mesh)
-                    kind=mesh%kind
-                    members=mesh%parts%variant
-                    call estimate_mesh_resolution(job%sample%geometry,kind,size(members),real(mesh%target_size,c_double), &
-                        mesh%synchronize,samples,job%error)
+        if(job%estimate_target.and.job%sample%mesh%target_size>0)then
+            associate(mesh=>job%sample%mesh)
+                kind=mesh%kind
+                members=mesh%parts%variant
+                call estimate_mesh_resolution(job%sample%geometry,kind,size(members),real(mesh%target_size,c_double), &
+                    mesh%synchronize,samples,job%error)
+                if(len(job%error)>0)return
+                if(allocated(job%joins))then
+                    call check_forcad_mesh_joins(samples,members,job%joins,job%error)
                     if(len(job%error)>0)return
-                    if(allocated(job%joins))then
-                        call check_forcad_mesh_joins(samples,members,job%joins,job%error)
-                        if(len(job%error)>0)return
-                    end if
-                    mesh%samples(:kind)=maxval(samples(:kind,:),dim=2)
-                    call move_alloc(samples,job%sample%resolution)
-                end associate
-            end if
+                end if
+                mesh%samples(:kind)=maxval(samples(:kind,:),dim=2)
+                call move_alloc(samples,job%sample%resolution)
+            end associate
+            if(job%estimate_only)return
         end if
         call sample_studio_mesh(job%sample,job%error)
         if(len(job%error)>0)return

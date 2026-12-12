@@ -120,7 +120,8 @@ contains
                 call register_project_row(view,item,patch_row_key(rank,id),category=selection_patch,rank=rank,id=id)
                 call sync_patch_tree_item(view,item,s,rank,id)
             end do
-            call branch%setExpanded(.true.)
+            if(branch%childCount()>0)call branch%setText(0,trim(section_names(rank))//'  ·  '//integer_text(branch%childCount()))
+            call branch%setExpanded(count_multipatches(s%document%multipatches)==0.or.branch%childCount()<=12)
         end do
         call view%geometry_branch%setExpanded(.true.)
 
@@ -172,6 +173,8 @@ contains
                 call group%setExpanded(id==s%selected_multipatch)
             end associate
         end do
+        if(view%multipatch_branch%childCount()>0)call view%multipatch_branch%setText(0, &
+            'Multipatches  ·  '//integer_text(view%multipatch_branch%childCount()))
         call view%multipatch_branch%setExpanded(.true.)
     end subroutine build_multipatch_rows
 
@@ -249,6 +252,7 @@ contains
                 end if
             end associate
         end do
+        if(existing/=view%mesh_branch%childCount())call view%mesh_branch%setText(0,'Meshes  ·  '//integer_text(view%mesh_branch%childCount()))
     end subroutine fill_project_mesh_rows
 
     subroutine register_project_row(view,item,key,category,rank,id,branch,assembly)

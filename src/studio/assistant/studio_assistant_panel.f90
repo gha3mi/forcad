@@ -11,10 +11,10 @@ module studio_assistant_panel
         QMessageBox_Save, QMessageBox_Yes, QMessageBox_warning
     use studio_icons, only: line_icon, stylesheet_icon, icon_close, icon_float, icon_more, icon_refresh, &
         icon_new_chat, icon_history, icon_send, icon_stop, icon_fit_selection, icon_chevron, icon_export, icon_box_selection, &
-        icon_delete, icon_copy, icon_screenshot, icon_settings
+        icon_delete, icon_copy, icon_screenshot, icon_settings, icon_assistant_team
 
     use studio_chat_history, only: chat_summary_t, delete_chat
-    use studio_theme, only: studio_frame_edge, studio_divider, studio_heading, studio_style_primary, &
+    use studio_theme, only: assistant_fill=>studio_panel_fill,studio_frame_edge, studio_divider, studio_heading, studio_style_primary, &
         studio_secondary_text, studio_selected_fill, studio_active_edge, studio_tooltip, build_opaque_panel
     use studio_status_hints, only: set_status_hint
     implicit none(type, external)
@@ -93,7 +93,6 @@ contains
         type(QWidget) :: frame
         type(QVBoxLayout) :: overlay_layout
         integer :: features,areas
-        character(*), parameter :: assistant_fill='#16212a'
 
         ! The nested host keeps native detach/redock while owning no canvas layout space.
         call build_opaque_panel(overlay,frame,assistant_fill,'studioAssistantFrame',parent)
@@ -115,7 +114,7 @@ contains
         areas=ior(Qt_LeftDockWidgetArea,Qt_RightDockWidgetArea)
         call dock%setAllowedAreas(areas)
         call dock%setStyleSheet( &
-            'QDockWidget#studioAssistantDock { background:transparent; color:#edf3f7; font-size:14px; font-weight:700;'// &
+            'QDockWidget#studioAssistantDock { background:transparent; color:#edf3f7; font-size:14px; font-weight:600;'// &
             stylesheet_icon(icon_close,16,16,'titlebar-close-icon')// &
             stylesheet_icon(icon_float,16,16,'titlebar-normal-icon')//' }'// &
             'QDockWidget#studioAssistantDock::title { text-align:left; padding:8px 12px;'// &
@@ -127,17 +126,17 @@ contains
             'QDockWidget#studioAssistantDock::close-button { right:4px; }'// &
             'QDockWidget#studioAssistantDock::float-button:hover { background:#30414e; border-color:#536b79; }'// &
             'QDockWidget#studioAssistantDock::close-button:hover { background:#593844; border-color:#805160; }'// &
-            'QWidget#studioAssistantBody { background:#16212a; }'// &
+            'QWidget#studioAssistantBody { background:'//assistant_fill//'; }'// &
             'QLabel[assistantOptionLabel="true"] { color:'//studio_secondary_text//'; font-size:12px; font-weight:600; }'// &
-            'QWidget#studioAssistantConversation { background:#16212a; border:0; }'// &
-            'QScrollArea#studioAssistantTranscript { background:#16212a; color:#edf3f7; border:0; }'// &
-            'QPushButton#studioAssistantJumpToLatest { background:#22303b; border:1px solid '//studio_frame_edge//';'// &
+            'QWidget#studioAssistantConversation { background:'//assistant_fill//'; border:0; }'// &
+            'QScrollArea#studioAssistantTranscript { background:'//assistant_fill//'; color:#edf3f7; border:0; }'// &
+            'QPushButton#studioAssistantJumpToLatest { background:'//studio_heading//'; border:1px solid '//studio_frame_edge//';'// &
             'padding:0; }'// &
             'QPushButton#studioAssistantJumpToLatest:hover { background:#30414e; }'// &
             'QWidget#studioAssistantComposer { background:#1b2833; border:1px solid '//studio_frame_edge//'; }'// &
             'QPlainTextEdit#studioAssistantPrompt { background:transparent; color:#edf3f7; padding:3px 4px; font-size:14px;'// &
             'border:1px solid transparent; placeholder-text-color:'//studio_secondary_text//'; }'// &
-            'QPlainTextEdit#studioAssistantPrompt:focus { background:#16212a; border-color:'//studio_active_edge//'; }'// &
+            'QPlainTextEdit#studioAssistantPrompt:focus { background:'//assistant_fill//'; border-color:'//studio_active_edge//'; }'// &
             'QWidget[assistantAttachment="true"] { background:#223440; border:1px solid '//studio_frame_edge//'; }'// &
             'QWidget[assistantAttachment="true"] QLabel { color:#d8e7ef; font-size:12px; }'// &
             'QListWidget#studioAssistantAttachments { color:#d8e7ef; font-size:12px; background:transparent; border:none; }'// &
@@ -146,18 +145,18 @@ contains
             'QWidget[assistantAttachment="true"] QPushButton { padding:0; border:1px solid transparent; }'// &
             'QWidget[assistantAttachment="true"] QPushButton:hover { background:#354b5a; }'// &
             'QWidget[assistantAttachment="true"] QPushButton:focus { border-color:#8de5e1; }'// &
-            'QToolButton[assistantAttachmentAction="true"] { background:#22303b; padding:0; border:1px solid '//studio_frame_edge//'; }'// &
+            'QToolButton[assistantAttachmentAction="true"] { background:'//studio_heading//'; padding:0; border:1px solid '//studio_frame_edge//'; }'// &
             'QToolButton[assistantAttachmentAction="true"]:hover { background:#30414e; border-color:#536b79; }'// &
             'QToolButton[assistantAttachmentAction="true"]:focus { border-color:'//studio_active_edge//'; }'// &
             'QToolButton[assistantAttachmentAction="true"]:disabled { background:#1c2933; }'// &
             'QPushButton[assistantAction="true"] { font-size:12px; padding:2px 6px; }'// &
             'QPushButton#studioAssistantRefreshModels,QPushButton#studioAssistantNewChat {'// &
-            'background:#22303b; border-color:'//studio_frame_edge//'; }'// &
+            'background:'//studio_heading//'; border-color:'//studio_frame_edge//'; }'// &
             'QPushButton#studioAssistantRefreshModels:hover,QPushButton#studioAssistantNewChat:hover {'// &
             'background:#30414e; border-color:#536b79; }'// &
             'QPushButton#studioAssistantRefreshModels:focus,QPushButton#studioAssistantNewChat:focus {'// &
             'border-color:'//studio_active_edge//'; }'// &
-            'QToolButton[assistantMenu="true"] { padding:2px 4px; background:#22303b; border:1px solid '//studio_frame_edge//'; }'// &
+            'QToolButton[assistantMenu="true"] { padding:2px 4px; background:'//studio_heading//'; border:1px solid '//studio_frame_edge//'; }'// &
             'QToolButton[assistantMenu="true"]::menu-indicator { width:0; image:none; }'// &
             'QToolButton[assistantMenu="true"]:hover { background:#30414e; border-color:#536b79; }'// &
             'QToolButton[assistantMenu="true"]:focus,QPushButton#studioAssistantJumpToLatest:focus {'// &
@@ -236,7 +235,7 @@ contains
     subroutine build_model_options_row(layout,panel)
         type(QVBoxLayout), intent(inout) :: layout
         type(assistant_panel_t), intent(inout) :: panel
-        type(QHBoxLayout) :: row,effort_options
+        type(QHBoxLayout) :: row
         type(QLabel) :: model_label,effort_label
 
         row=QHBoxLayout()
@@ -254,6 +253,24 @@ contains
         call panel%agent_model%setMinimumWidth(80)
         call panel%agent_model%setPlaceholderText('Choose a model')
         call row%addWidget(panel%agent_model,1)
+        panel%team_mode=QPushButton('Team')
+        call panel%team_mode%setObjectName('studioAssistantTeamMode')
+        call panel%team_mode%setAccessibleName('Parallel agent team')
+        call set_status_hint(panel%team_mode,'Run agents in parallel while the lead applies approved ForCAD Studio edits in order.')
+        call panel%team_mode%setProperty('assistantAction',.true.)
+        call panel%team_mode%setCheckable(.true.)
+        call set_assistant_button_icon(panel%team_mode,icon_assistant_team,17)
+        call panel%team_mode%setFixedSize(74,30)
+        call row%addWidget(panel%team_mode)
+        panel%team_settings=QPushButton('')
+        call panel%team_settings%setObjectName('studioAssistantTeamSettings')
+        call panel%team_settings%setAccessibleName('Team settings')
+        call set_status_hint(panel%team_settings,studio_tooltip('Team settings','Choose an agent, model and effort for each team role.'))
+        call panel%team_settings%setProperty('assistantAction',.true.)
+        call panel%team_settings%setFixedSize(30,30)
+        call set_assistant_button_icon(panel%team_settings,icon_settings,16)
+        call panel%team_settings%hide()
+        call row%addWidget(panel%team_settings)
         call layout%addLayout(row)
 
         panel%effort_row=QWidget()
@@ -274,28 +291,7 @@ contains
         call row%addWidget(panel%agent_effort,1)
         call panel%effort_row%hide()
 
-        effort_options=QHBoxLayout()
-        call effort_options%setSpacing(6)
-        call effort_options%addWidget(panel%effort_row,1)
-        call effort_options%addStretch()
-        panel%team_mode=QPushButton('Team')
-        call panel%team_mode%setObjectName('studioAssistantTeamMode')
-        call panel%team_mode%setAccessibleName('Parallel agent team')
-        call set_status_hint(panel%team_mode,'Run agents in parallel while the lead applies approved ForCAD Studio edits in order.')
-        call panel%team_mode%setProperty('assistantAction',.true.)
-        call panel%team_mode%setCheckable(.true.)
-        call panel%team_mode%setFixedSize(58,30)
-        call effort_options%addWidget(panel%team_mode)
-        panel%team_settings=QPushButton('')
-        call panel%team_settings%setObjectName('studioAssistantTeamSettings')
-        call panel%team_settings%setAccessibleName('Team settings')
-        call set_status_hint(panel%team_settings,studio_tooltip('Team settings','Choose an agent, model and effort for each team role.'))
-        call panel%team_settings%setProperty('assistantAction',.true.)
-        call panel%team_settings%setFixedSize(30,30)
-        call set_assistant_button_icon(panel%team_settings,icon_settings,16)
-        call panel%team_settings%hide()
-        call effort_options%addWidget(panel%team_settings)
-        call layout%addLayout(effort_options)
+        call layout%addWidget(panel%effort_row)
     end subroutine build_model_options_row
 
     subroutine build_studio_access_row(layout,panel)

@@ -29,6 +29,7 @@ contains
         workspace%basis_derivative=values%basis_derivative
         workspace%surface_tool=values%surface_tool
         workspace%layers=values%layers
+        workspace%temporary_points=.false.
         workspace%domain_layers=values%domain_layers
         workspace%basis_legend=values%basis_legend
         workspace%basis_probe_guide=values%basis_probe_guide
@@ -96,6 +97,7 @@ contains
         values%basis_derivative=workspace%basis_derivative
         values%surface_tool=workspace%surface_tool
         values%layers=workspace%layers
+        if(workspace%temporary_points)values%layers(4)=.false.
         values%domain_layers=workspace%domain_layers
         values%basis_legend=workspace%basis_legend
         values%basis_probe_guide=workspace%basis_probe_guide
