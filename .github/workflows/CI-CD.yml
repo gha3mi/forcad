@@ -23,11 +23,15 @@ jobs:
           - {os: ubuntu-latest, compiler: gnu}
           - {os: ubuntu-latest, compiler: intel}
           - {os: ubuntu-latest, compiler: flang}
+          - {os: ubuntu-latest, compiler: lfortran}
           - {os: ubuntu-latest, compiler: nvhpc}
           - {os: macos-latest, compiler: gnu}
+          - {os: macos-latest, compiler: lfortran}
           - {os: macos-15-intel, compiler: gnu}
+          - {os: macos-15-intel, compiler: lfortran}
           - {os: windows-latest, compiler: intel}
           - {os: windows-latest, compiler: flang}
+          - {os: windows-latest, compiler: lfortran}
     env:
       COMPILER: ${{ matrix.compiler }}
     defaults:

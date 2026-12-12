@@ -46,6 +46,10 @@ flang.linux.flags = "-O0 -g -pedantic"
 flang.macos.flags = "-O0 -g -pedantic"
 flang.windows.flags = "-O0 -g -pedantic"
 
+lfortran.linux.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation"
+lfortran.macos.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation"
+lfortran.windows.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation"
+
 nvfortran.linux.flags = "-O0 -g -Minform=warn -Kieee"
 
 windows.build.link = ["advapi32", "bcrypt"]
@@ -63,6 +67,10 @@ flang.linux.flags = "-O3 -fopenmp -flto"
 flang.linux.link-time-flags = "-fuse-ld=lld"
 flang.macos.flags = "-O3"
 flang.windows.flags = "-O3"
+
+lfortran.linux.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation --fast --no-fast-math"
+lfortran.macos.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation --fast --no-fast-math"
+lfortran.windows.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation --fast --no-fast-math"
 
 nvfortran.linux.flags = "-O3 -Kieee"
 
