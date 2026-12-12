@@ -10,7 +10,7 @@ module studio_viewport_geometry
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge,projected_face_axes, &
         pick_face,pick_edge,pick_vertex
     use studio_viewport_mesh, only: projected_mesh_part,mesh_covered_patches,add_mesh_faces,mesh_face_color,mesh_section_color
-    use studio_viewport_depth, only: viewport_depth_t
+    use studio_viewport_depth, only: viewport_depth_t,quad_may_cover_sample
     implicit none(type,external)
     private
     public :: paint_viewport_geometry
@@ -21,7 +21,7 @@ module studio_viewport_geometry
     real(dp),parameter :: mesh_ink(3)=[205.0_dp,164.0_dp,103.0_dp]
     integer,parameter :: shared_mesh_opacity(*)=[180,233,249,253]
     integer,parameter :: dense_preview_patches=1024
-    integer,parameter :: parallel_face_count=256,parallel_pixel_count=150000
+    integer,parameter :: parallel_face_count=256,parallel_raster_work=150000
 
     type :: face_batch
         integer :: first,last
@@ -191,7 +191,7 @@ contains
         translucent_faces=any(objects%opacity<255).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
         bands=0
         if(threads>1.and.used>=parallel_face_count.and. &
-            product(real(upper-lower,dp))>=parallel_pixel_count)then
+            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.used>=parallel_raster_work)))then
             call buffer%cover_full_frame()
             raster_height=1+(upper(2)-lower(2)-1)/pixel_step
             band_height=(raster_height+2*threads-1)/(2*threads)
@@ -440,6 +440,9 @@ contains
                     minval(points(2,:))>lower(2)+rows(2)*real(pixel_step,dp))return
             end if
 
+            if(.not.light)then
+                if(.not.quad_may_cover_sample(buffer,points))return
+            end if
             if(quad%mesh_part==0)then
                 rgb=shading(quad%face,quad%object)%rgb(:,quad%vertices)
                 call buffer%triangle(points(:,first_triangle),rgb(:,first_triangle),opacity,rows)
@@ -718,7 +721,7 @@ contains
         real(dp),intent(in) :: bias,scale
         integer,intent(in) :: suppressed_edges
         type(viewport_depth_t),intent(inout),optional :: buffer
-        real(dp) :: ink(3),width,pen_ink(3),pen_width
+        real(dp) :: ink(3),width,pen_ink(3),pen_width,span(3),tolerance
         real(dp),allocatable :: edge_points(:,:)
         integer :: edge,step,sides(2),vertex,alpha,hover(2),pen_alpha
         logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3)
@@ -742,9 +745,13 @@ contains
             end if
             return
         end if
+        if(.not.(edges.or.selected.or.any(hover/=0).or.patch%feature/=0.or.any(patch%selected_features/=0)))return
         closed=.false.
-        if(edges.and..not.wireframe)then
-            closed(:patch%kind)=[(smooth_closed_axis(patch,step,scale),step=1,patch%kind)]
+        if(edges.and..not.wireframe.and.any(patch%counts(:patch%kind)>=4))then
+            span=maxval(patch%points,dim=2)-minval(patch%points,dim=2)
+            span(:2)=span(:2)/scale
+            tolerance=1.0e-7_dp*maxval(span)
+            closed(:patch%kind)=[(smooth_closed_axis(patch,step,scale,tolerance),step=1,patch%kind)]
         end if
         do edge=1,edge_total(patch%kind)
             sides=patch_edge_boundaries(patch%kind,edge)
@@ -826,21 +833,18 @@ contains
         selected=(patch%feature==feature.and.patch%feature_number==item).or.btest(patch%selected_features(feature),item-1)
     end function feature_selected
 
-    logical function smooth_closed_axis(patch,axis,scale) result(closed)
+    logical function smooth_closed_axis(patch,axis,scale,tolerance) result(closed)
         type(projected_patch),intent(in) :: patch
         integer,intent(in) :: axis
-        real(dp),intent(in) :: scale
+        real(dp),intent(in) :: scale,tolerance
         integer :: first,second,i,j,start,finish,stride(3)
-        real(dp) :: a(3),b(3),separation(3),size(3),tolerance,length
+        real(dp) :: a(3),b(3),separation(3),length
 
         closed=.false.
         if(patch%counts(axis)<4)return
         first=mod(axis,3)+1
         second=mod(axis+1,3)+1
         stride=[1,patch%counts(1),product(patch%counts(:2))]
-        size=maxval(patch%points,dim=2)-minval(patch%points,dim=2)
-        size(:2)=size(:2)/scale
-        tolerance=1.0e-7_dp*maxval(size)
         do j=0,patch%counts(second)-1
             do i=0,patch%counts(first)-1
                 start=1+i*stride(first)+j*stride(second)

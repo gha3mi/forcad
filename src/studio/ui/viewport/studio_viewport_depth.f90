@@ -1,10 +1,12 @@
 module studio_viewport_depth
-    use, intrinsic :: iso_fortran_env, only: int8
+    use, intrinsic :: iso_fortran_env, only: int8,int64
     use, intrinsic :: iso_c_binding, only: dp=>c_double,c_int32_t,c_int,c_ptr,c_f_pointer,c_associated
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QColor,QImage,QPainter,QPainter_SmoothPixmapTransform
     implicit none(type, external)
     private
+
+    public :: quad_may_cover_sample
 
     integer, parameter :: max_samples=4
     real(dp), parameter :: sample_x(max_samples)=[0.25_dp,0.75_dp,0.25_dp,0.75_dp]
@@ -90,6 +92,28 @@ contains
         self%first=1
         self%last=self%extent
     end subroutine cover_full_frame
+
+    pure logical function quad_may_cover_sample(self,points) result(covered)
+        type(viewport_depth_t),intent(in) :: self
+        real(dp),intent(in) :: points(3,4)
+        real(dp) :: lower,upper,sample_step,first_sample
+        integer :: axis
+
+        sample_step=real(self%pixel_step,dp)
+        if(self%samples==max_samples)sample_step=0.5_dp*sample_step
+        covered=.false.
+        do axis=1,2
+            lower=minval(points(axis,:))-self%origin(axis)
+            upper=maxval(points(axis,:))-self%origin(axis)
+            if(.not.(upper-lower<sample_step))cycle
+            first_sample=self%offsets(axis,1)*self%pixel_step
+            lower=max(0.0_dp,lower-self%sample_margin*self%pixel_step)
+            upper=min(real(self%extent(axis),dp)*self%pixel_step,upper+self%sample_margin*self%pixel_step)
+            if(lower>upper)return
+            if(first_sample+sample_step*ceiling((lower-first_sample)/sample_step,kind=int64)>upper)return
+        end do
+        covered=.true.
+    end function quad_may_cover_sample
 
     subroutine triangle(self,points,colors,opacity,rows)
         class(viewport_depth_t),intent(inout) :: self

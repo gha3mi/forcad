@@ -21,7 +21,7 @@ module forcad_test_studio_widgets
     use studio_help_dialog, only: show_about_dialog
     use studio_presentation_text, only: studio_version
     use studio_units, only: unit_mm
-    use studio_viewport_depth, only: viewport_depth_t
+    use studio_viewport_depth, only: viewport_depth_t,quad_may_cover_sample
     implicit none
     private
     integer :: finding_mesh=0,finding_cell=0
@@ -1575,7 +1575,42 @@ contains
         call ut%test(ti)%check(name="Viewport resolves partial coverage at a translucent edge", group="studio_widgets", &
             res=all(edge_alpha==[0,64]), expected=.true.)
         ti = ti + 1
+        call check_sample_bounds(ut,ti)
     end subroutine check_viewport_pixels
+
+    subroutine check_sample_bounds(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(viewport_depth_t) :: buffer
+        real(c_double) :: quad(3,4),offset,x,y
+        integer :: samples,step,i
+        logical :: ok
+
+        ok=.true.
+        do samples=1,2
+            do step=1,3
+                call buffer%initialize(19,15,7,11,multisample=samples==2,pixel_step=step)
+                do i=1,samples
+                    offset=0.5_c_double
+                    if(samples==2)offset=0.25_c_double+0.5_c_double*(i-1)
+                    x=7+(1+offset)*step
+                    y=11+(2+offset)*step
+                    quad(1,:)=[x,x+0.05_c_double,x+0.05_c_double,x]
+                    quad(2,:)=[y-0.05_c_double,y-0.05_c_double,y,y]
+                    quad(3,:)=0
+                    ok=ok.and.quad_may_cover_sample(buffer,quad)
+                    quad(1,:)=quad(1,:)+0.1_c_double
+                    ok=ok.and..not.quad_may_cover_sample(buffer,quad)
+                    quad(1,:)=x
+                    quad(2,:)=quad(2,:)-0.1_c_double
+                    ok=ok.and..not.quad_may_cover_sample(buffer,quad)
+                end do
+            end do
+        end do
+        call ut%test(ti)%check(name='Subpixel faces retain sample boundaries on shifted and scaled raster grids', &
+            group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_sample_bounds
 
     subroutine check_camera_settle(ut, ti, studio)
         use studio_live_viewport,only: paint_live_viewport
