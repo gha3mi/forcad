@@ -20,7 +20,7 @@ module studio_live_viewport
     use studio_viewport_camera, only: viewport_camera, live_yaw_offset, live_pitch_offset, workspace_view_bounds, &
         workspace_view_hit, prepare_camera, rotate_for_view, project_vertex, fit_mesh_selection, fit_around_panels, &
         fit_framed_scene_in_clear_area, zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point, &
-        viewport_multisampling,viewport_navigation_active
+        viewport_sample_count,viewport_navigation_active
     use studio_viewport_primitives, only: project_points, preview_transform, draw_dot, paint_tensor_lines,append_tensor_path,volume_face_front
     use studio_viewport_scene, only: projected_patch, project_scene, has_slice, show_volume_slice, active_patch_visible, &
         projected_control_patch,project_selected_controls,project_shared_controls,viewport_control_position,project_control_dependencies, &
@@ -158,7 +158,7 @@ contains
         call painter%setClipRect(0.0_dp,0.0_dp,width,height)
         if(s%world_grid)call paint_ground_grid(painter,s,camera,width)
         call painter%save()
-        if(s%viewport_style==viewport_wireframe.or..not.viewport_multisampling(s))then
+        if(s%viewport_style==viewport_wireframe.or.viewport_sample_count(s)==1)then
             call painter%setRenderHint(QPainter_Antialiasing,.false.)
         end if
         if(s%mesh_view==mesh_layer)call paint_mesh_layer_guides(painter,s,mesh_parts,navigating=navigating)

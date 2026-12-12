@@ -9,6 +9,7 @@ program forcad_studio
     use studio_ui, only: build_ui,on_studio_close,show_home,open_project_tab,open_studio_sample,new_studio_project,invoke_command, &
         studio_min_width,studio_min_height
     use studio_preferences, only: read_preferences,workspace_preferences_t
+    use studio_workspace_preferences, only: apply_viewport_preferences
     use studio_history_storage, only: finish_history_storage
     use studio_cli, only: launch_options,read_launch_options
     use studio_process_mode, only: dispatch_studio_process_mode
@@ -37,12 +38,7 @@ program forcad_studio
     call QApplication_setApplicationName(studio_product_name)
     if(options%remember_workspace)then
         call read_preferences(preferences,has_preferences)
-        if(has_preferences)then
-            workspace%viewport_style=preferences%viewport_style
-            workspace%geometry_edges=preferences%geometry_edges
-            workspace%viewport_quality=preferences%viewport_quality
-            workspace%interactive_quality=preferences%interactive_quality
-        end if
+        if(has_preferences)call apply_viewport_preferences(workspace,preferences)
     end if
     call build_ui(workspace,empty_document=.true.)
     call bind_studio_mcp(workspace,execute_studio_mcp,append_studio_assistant_mcp_event,begin_studio_assistant_mcp_event)

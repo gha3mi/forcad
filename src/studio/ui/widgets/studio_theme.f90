@@ -375,6 +375,7 @@ contains
             'background:'//studio_divider//'; }'// &
             'QWidget#studioStatusContent { background:#151e27; border-top:1px solid '//studio_frame_edge//' }'// &
             'QLabel#studioStatusWarning { color:#ffcd89; }'// &
+            'QLabel#studioViewportPerformance { color:#80dcd3; padding:0 6px; }'// &
             'QLabel#studioStatusGuidance { color:#d4e4ef; }'// &
             'QWidget#studioStatusContent QToolButton { color:#c1d5e1; background:transparent; border:0; '// &
             'border-left:1px solid #334653; padding:3px 8px; min-height:19px; }'// &

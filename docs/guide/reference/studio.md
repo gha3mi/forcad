@@ -66,6 +66,20 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 
 To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
 
+### Customize viewport quality
+
+Open **View** and click the settings icon beside **Fast navigation**. Start from any preset. Editing a value selects **Custom** and updates the viewport. The slider recalls your last custom settings even after switching presets.
+
+| Setting | Effect |
+| --- | --- |
+| **Spacing** | Target spacing in pixels for the base surface and volume display grids. Smaller values retain more detail on distant patches. |
+| **Adaptive** | Refine curved geometry as it grows on screen. Switch this off to use the base samples. |
+| **Tolerance** | Target screen error in pixels for adaptive refinement. Smaller values make close-ups smoother. |
+| **Antialiasing** | Use 1×, 2×, 4×, 8× or 16× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
+| **Performance** | Show render time, frame rate during consecutive redraws and the memory used by the cached frame and refined grids in the status bar. |
+
+ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at **Balanced**. Display settings leave the geometry, mesh cells and picking unchanged.
+
 ### Inspect a multipatch
 
 Select one multipatch in **Scene**. Use **Patches** on its own or combine it with **Continuity** or **Issues**. The display colors leave the saved patch colors unchanged.

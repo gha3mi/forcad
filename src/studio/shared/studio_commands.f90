@@ -68,8 +68,8 @@ module studio_commands
         shaded_display_command,wireframe_display_command]
     character(len=18), parameter, public :: viewport_style_names(viewport_style_count)=[character(len=18):: &
         'Shaded','Wireframe']
-    integer, parameter, public :: quality_fast=1, quality_balanced=2, quality_fine=3, quality_presentation=4
-    character(12), parameter, public :: viewport_quality_names(4)=[character(12)::'Fast','Balanced','Fine','Presentation']
+    integer, parameter, public :: quality_fast=1, quality_balanced=2, quality_fine=3, quality_presentation=4, quality_custom=5
+    character(12), parameter, public :: viewport_quality_names(5)=[character(12)::'Fast','Balanced','Fine','Presentation','Custom']
     integer, parameter, public :: find_command = 190
     integer, parameter, public :: show_assistant_command = 191
     integer, parameter, public :: edit_controls_command = 192

@@ -8,7 +8,9 @@ module studio_mcp_view
     use studio_units, only: model_length,display_length
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
-    use studio_ribbon, only: set_viewport_quality
+    use studio_quality_controls, only: set_viewport_quality,set_performance
+    use studio_commands, only: quality_custom
+    use studio_display_sampling_policy, only: quality_settings_t,quality_settings
     use studio_commands, only: fast_shaded_display_command,shaded_edges_display_command,geometry_edges_command
     use studio_assistant, only: studio_assistant_is_visible
     use studio_inspector, only: update_inspector_section
@@ -54,7 +56,7 @@ module studio_mcp_view
         'parameter_lines','knot_boundaries','ground_grid','interactive','mesh_shading','mesh_only','mesh_picking','edges']
     character(12), parameter :: display_styles(*)=[character(12)::'shaded','wireframe','shaded_edges','fast_shaded']
     integer, parameter :: display_commands(*)=[viewport_style_commands,shaded_edges_display_command,fast_shaded_display_command]
-    character(12), parameter :: quality_keys(*)=[character(12)::'fast','balanced','fine','presentation']
+    character(12), parameter :: quality_keys(*)=[character(12)::'fast','balanced','fine','presentation','custom']
     character(5), parameter :: section_axes(0:5)=[character(5)::'off','X','Y','Z','grid','fixed']
     character(6), parameter :: viewport_tools(*)=[character(6)::'select','orbit']
     character(5), parameter :: selection_tools(area_click:area_lasso)=[character(5)::'click','box','lasso']
@@ -541,7 +543,8 @@ contains
         type(workspace_toggle) :: panels(size(panel_names)), display(size(display_names)), domain(size(domain_names)), &
             basis(size(basis_names)), inspector(size(inspector_names))
         type(QTabWidget) :: tabs
-        logical :: canvas, show_panels, mesh_only
+        logical :: canvas, show_panels, mesh_only, customize
+        type(quality_settings_t) :: options
         integer :: i, tab, filter, axis, style, quality, viewport, selection, pick, snap, parameter_tool,constraint
         integer :: plane
         real(dp) :: grid_step
@@ -551,6 +554,7 @@ contains
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
+            'spacing_px|tolerance_px|samples_per_pixel|adaptive|show_performance|'// &
             'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
 
         style=workspace_choice(args,'display_style',display_styles)
@@ -572,6 +576,30 @@ contains
         parameter_tool=workspace_choice(args,'domain_tool',domain_tools)
         error='Choose display, viewport, selection, pick, snap and domain options from the values in the tool description.'
         if(min(style,quality,viewport,selection,pick,snap,parameter_tool,constraint)<0)return
+        error='arguments.show_performance: use true or false.'
+        if(.not.optional_boolean(args,'show_performance'))return
+        customize=args%contains('spacing_px').or.args%contains('tolerance_px').or.args%contains('samples_per_pixel').or.args%contains('adaptive')
+        if(customize)then
+            error='Use viewport_quality "custom" or omit it when supplying individual quality settings.'
+            if(quality>0.and.quality/=quality_custom)return
+            options=quality_settings(merge(quality,s%viewport_quality,quality>0),s%custom_quality)
+            error='arguments.spacing_px: enter a positive display spacing in pixels.'
+            if(args%contains('spacing_px'))then
+                if(.not.number_arg(args,'spacing_px',options%spacing))return
+                if(options%spacing<=0)return
+            end if
+            error='arguments.tolerance_px: enter a positive display tolerance in pixels.'
+            if(args%contains('tolerance_px'))then
+                if(.not.number_arg(args,'tolerance_px',options%tolerance))return
+                if(options%tolerance<=0)return
+            end if
+            error='arguments.adaptive: use true or false.'
+            if(.not.optional_boolean(args,'adaptive'))return
+            if(args%contains('adaptive'))options%adaptive=args%boolValue('adaptive')
+            error='arguments.samples_per_pixel: choose 1, 2, 4, 8 or 16.'
+            options%samples=bounded_integer(args,'samples_per_pixel',1,16,fallback=options%samples)
+            if(.not.options%valid())return
+        end if
         error='Use Select mode for box or lasso selection.'
         if(viewport==2.and.selection>1)return
 
@@ -665,7 +693,12 @@ contains
         if(axis>0.and.axis/=s%knot_axis)call invoke_command(s,knots_u_command+axis-1)
         if(style>0.and.style/=s%viewport_style)call invoke_command(s,display_commands(style))
         if(needs_toggle(display(display_edges),s%geometry_edges))call invoke_command(s,geometry_edges_command)
-        if(quality>0)call set_viewport_quality(s,quality)
+        if(customize)then
+            call set_viewport_quality(s,quality_custom,options)
+        else if(quality>0)then
+            call set_viewport_quality(s,quality)
+        end if
+        if(args%contains('show_performance'))call set_performance(s,args%boolValue('show_performance'))
         if(needs_toggle(display(display_mesh_only),s%mesh_only))call invoke_command(s,mesh_only_command)
         if(pick>0)then
             if(pick-1/=s%feature_pick_mode.or.s%mesh_pick.or.s%surface_tool/=1)call invoke_command(s,pick_commands(pick))
@@ -789,6 +822,20 @@ contains
         needs_toggle=toggle%specified.and.(toggle%value.neqv.current)
     end function needs_toggle
 
+    subroutine describe_quality(s,result)
+        type(studio_t),intent(in) :: s
+        type(QJsonObject),intent(inout) :: result
+        type(quality_settings_t) :: options
+
+        options=quality_settings(s%viewport_quality,s%custom_quality)
+        call result%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
+        call result%insert('spacing_px',options%spacing)
+        call result%insert('tolerance_px',options%tolerance)
+        call result%insert('samples_per_pixel',options%samples)
+        call result%insert('adaptive',options%adaptive)
+        call result%insert('show_performance',s%show_performance)
+    end subroutine describe_quality
+
     subroutine describe_workspace(s,result)
         type(studio_t),intent(in) :: s
         type(QJsonObject),intent(inout) :: result
@@ -803,7 +850,7 @@ contains
             if(tab>0)call workspace%insert('tab',trim(tab_names(tab)))
         end if
         call workspace%insert('canvas_only',s%canvas_only)
-        call workspace%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
+        call describe_quality(s,workspace)
         call workspace%insert('display_style',trim(display_styles(s%viewport_style)))
         call workspace%insert('viewport_tool',trim(viewport_tools(s%surface_tool)))
         call workspace%insert('selection_tool',trim(selection_tools(s%area_selection_tool)))
@@ -880,7 +927,7 @@ contains
         call insert_numbers(view,'screen_up',-basis(2,:))
         call insert_numbers(view,'toward_camera',basis(3,:))
         call view%insert('zoom',s%zoom)
-        call view%insert('viewport_quality',trim(quality_keys(s%viewport_quality)))
+        call describe_quality(s,view)
         call view%insert('interactive_quality',s%interactive_quality)
         call view%insert('geometry_edges',s%geometry_edges)
         call view%insert('display_style',trim(viewport_style_names(s%viewport_style)))

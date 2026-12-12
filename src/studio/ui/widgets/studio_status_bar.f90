@@ -25,7 +25,7 @@ module studio_status_bar
         type(QStatusBar) :: widget
         type(QToolButton) :: context,assistant,unit_button
         type(QWidget),private :: content,workspace,drawer
-        type(QLabel),private :: guidance,elapsed,warning_symbol
+        type(QLabel),private :: guidance,elapsed,warning_symbol,performance
         type(QToolButton),private :: messages,close_drawer
         type(QPlainTextEdit),private :: message_list
         type(QTimer),private :: expiry
@@ -44,6 +44,7 @@ module studio_status_bar
         procedure :: setEditorPreview => set_editor_preview
         procedure :: setAssistantActivity => set_assistant_activity
         procedure :: setSceneSummary => set_scene_summary
+        procedure :: setPerformance => set_performance
         procedure :: setContext => set_context
         procedure :: setSelection => set_selection
         procedure :: takeLog => take_log
@@ -97,6 +98,11 @@ contains
         call self%elapsed%setObjectName('studioAssistantElapsed')
         call self%elapsed%setTextFormat(Qt_PlainText)
         call self%elapsed%setAccessibleName('Elapsed Assistant time')
+        self%performance=QLabel('')
+        call self%performance%setObjectName('studioViewportPerformance')
+        call self%performance%setAccessibleName('Viewport performance')
+        call self%performance%hide()
+        call layout%addWidget(self%performance)
         call layout%addWidget(self%context)
         call layout%addWidget(self%assistant)
         call layout%addWidget(self%elapsed)
@@ -309,6 +315,16 @@ contains
         call self%refresh()
     end subroutine set_assistant_activity
 
+    subroutine set_performance(self,text)
+        class(studio_status_t),intent(inout) :: self
+        character(*),intent(in) :: text
+
+        if(self%performance%isNull())return
+        if(text==self%performance%text())return
+        call self%performance%setText(text)
+        call self%refresh()
+    end subroutine set_performance
+
     subroutine set_scene_summary(self,text)
         class(studio_status_t),intent(inout) :: self
         character(*),intent(in) :: text
@@ -438,6 +454,13 @@ contains
         if(len(self%units)>0)remaining=remaining-preferred_width(self%unit_button)
         if(len(activity)>0)remaining=remaining-preferred_width(self%assistant)
         if(len(self%assistant_elapsed)>0)remaining=remaining-preferred_width(self%elapsed)
+
+        if(len(self%performance%text())>0.and.len(self%units)>0.and.remaining>preferred_width(self%performance)+240)then
+            call self%performance%show()
+            remaining=remaining-preferred_width(self%performance)-4
+        else
+            call self%performance%hide()
+        end if
 
         full_selection=self%selection
         if(len(full_selection)==0.and.len(self%units)>0)full_selection=self%scene_summary

@@ -3,11 +3,22 @@ module studio_workspace_preferences
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use studio_single_patch, only: active_patch_id, set_active_patch
     use studio_state, only: studio_t
-    use studio_viewport_camera, only: set_interactive_quality
     implicit none(type, external)
     private
-    public :: restore_preferences, save_preferences
+    public :: restore_preferences, save_preferences, apply_viewport_preferences
 contains
+    subroutine apply_viewport_preferences(workspace,values)
+        type(studio_t),intent(inout) :: workspace
+        type(workspace_preferences_t),intent(in) :: values
+
+        workspace%viewport_style=values%viewport_style
+        workspace%geometry_edges=values%geometry_edges
+        workspace%viewport_quality=values%viewport_quality
+        workspace%custom_quality=values%custom_quality
+        workspace%show_performance=values%show_performance
+        workspace%interactive_quality=values%interactive_quality
+    end subroutine apply_viewport_preferences
+
     subroutine restore_preferences(workspace,file_name,restored)
         type(studio_t), intent(inout) :: workspace
         character(*), optional, intent(in) :: file_name
@@ -34,10 +45,8 @@ contains
         workspace%basis_legend=values%basis_legend
         workspace%basis_probe_guide=values%basis_probe_guide
         workspace%world_grid=values%world_grid
-        workspace%viewport_style=values%viewport_style
-        workspace%geometry_edges=values%geometry_edges
-        workspace%viewport_quality=values%viewport_quality
-        call set_interactive_quality(workspace,values%interactive_quality)
+        call apply_viewport_preferences(workspace,values)
+        call workspace%surface%update()
         left_visible=.false.
         basis_visible=.false.
         do i=1,size(workspace_panels)
@@ -107,6 +116,8 @@ contains
         values%viewport_style=workspace%viewport_style
         values%geometry_edges=workspace%geometry_edges
         values%viewport_quality=workspace%viewport_quality
+        values%custom_quality=workspace%custom_quality
+        values%show_performance=workspace%show_performance
         values%interactive_quality=workspace%interactive_quality
     end function workspace_settings
 end module studio_workspace_preferences

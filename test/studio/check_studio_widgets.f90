@@ -11,7 +11,7 @@ module forcad_test_studio_widgets
     use qt, only: qt_string
     use studio_state, only: studio_t
     use studio_canvas_construction,only: finish_canvas_construction
-    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation
+    use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use qt_core_classes, only: QSettings
     use studio_storage_paths, only: studio_sample_path
@@ -472,6 +472,7 @@ contains
         w%document%frames%active=w%document%frames%index_of('Tilted')
         call look_normal_to_frame(w)
         w%snap_enabled=.false.
+        call quality_controls()
         call inline_rectangle()
         call inline_sections()
         call exact_box()
@@ -484,6 +485,74 @@ contains
         call profile_corners()
         call w%window%delete()
     contains
+        subroutine quality_controls()
+            use studio_commands,only: view_ribbon_tab,project_ribbon_tab,quality_balanced
+            use studio_viewport_camera,only: viewport_sample_count
+            use studio_mcp_view,only: set_workspace
+            use qt,only: QJsonObject
+            type(QJsonObject) :: args,result,workspace
+            character(:),allocatable :: error
+            integer(int64) :: before
+            integer :: top,height
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call w%widgets%ribbon_tabs%setCurrentIndex(view_ribbon_tab)
+            call QApplication_processEvents()
+            top=w%columns%y()
+            height=w%columns%height()
+            associate(c=>w%widgets%ribbon)
+                call c%quality_button%click()
+                call c%quality_slider%setValue(quality_presentation)
+                call QApplication_processEvents()
+                call check('Viewport settings use the existing row without shifting panels', &
+                    c%quality_bar%isVisible().and..not.w%frame_row%isVisible().and.w%columns%y()==top.and.w%columns%height()==height)
+                call c%spacing%setText('2.25')
+                call c%tolerance%setText('0.075')
+                call c%antialiasing%setCurrentIndex(3)
+                call check('Editing quality switches to Custom and applies numeric values', &
+                    w%viewport_quality==quality_custom.and.c%quality_slider%value()==quality_custom.and. &
+                    w%custom_quality%spacing==2.25_rk.and.w%custom_quality%tolerance==0.075_rk.and.viewport_sample_count(w)==8)
+                call c%adaptive%click()
+                call c%quality_slider%setValue(quality_balanced)
+                ok=c%adaptive%isChecked().and.viewport_sample_count(w)==4
+                call c%quality_slider%setValue(quality_custom)
+                call check('Custom survives preset changes and respects Adaptive', &
+                    ok.and..not.c%adaptive%isChecked().and..not.c%tolerance%isEnabled().and.viewport_sample_count(w)==8.and.c%tolerance%text()=='0.075')
+                call c%spacing%setText('0')
+                call check('Invalid spacing leaves the previous quality intact',w%custom_quality%spacing==2.25_rk)
+                args=QJsonObject()
+                result=QJsonObject()
+                call args%insert('spacing_px',3.5_rk)
+                call args%insert('samples_per_pixel',3)
+                call set_workspace(w,args,result,error)
+                call check('Unsupported antialiasing rejects the entire workspace edit', &
+                    len(error)>0.and.w%custom_quality%spacing==2.25_rk.and.viewport_sample_count(w)==8)
+                call args%insert('samples_per_pixel',16)
+                call args%insert('adaptive',.true.)
+                call args%insert('show_performance',.true.)
+                call set_workspace(w,args,result,error)
+                workspace=result%objectValue('workspace')
+                call check('Assistant returns the same custom quality as the ribbon',len(error)==0.and. &
+                    workspace%stringValue('viewport_quality')=='custom'.and.workspace%intValue('samples_per_pixel')==16.and. &
+                    c%performance%isChecked().and.c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==16)
+                call workspace%delete()
+                call result%delete()
+                call args%delete()
+                if(.not.w%interactive_quality)call c%navigation_detail%click()
+                w%control_dragging=.true.
+                ok=viewport_sample_count(w)==1
+                w%control_dragging=.false.
+                call check('Fast navigation restores the selected antialiasing',ok.and.viewport_sample_count(w)==16)
+                call c%performance%click()
+                call c%quality_slider%setValue(quality_balanced)
+                call w%widgets%ribbon_tabs%setCurrentIndex(project_ribbon_tab)
+                call QApplication_processEvents()
+                call check('Leaving View restores the working frame without an Undo step', &
+                    w%frame_row%isVisible().and..not.c%quality_bar%isVisible().and..not.w%show_performance.and.document_undo_stamp(w%document)==before)
+            end associate
+        end subroutine
+
         subroutine inline_rectangle()
             use studio_commands,only: fit_scene_command
             type(single_patch_controls) :: c
@@ -2056,10 +2125,12 @@ contains
     end subroutine
 
     subroutine check_edge_preferences(ut, ti, path)
+        use studio_workspace_preferences, only: apply_viewport_preferences
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: path
         type(workspace_preferences_t) :: prefs
+        type(studio_t) :: reopened
         type(QSettings) :: settings
         logical :: restored
 
@@ -2075,11 +2146,23 @@ contains
 
         prefs%viewport_style = viewport_wireframe
         prefs%geometry_edges = .false.
+        prefs%viewport_quality = quality_custom
+        prefs%custom_quality%spacing = 2.25_c_double
+        prefs%custom_quality%tolerance = 0.075_c_double
+        prefs%custom_quality%samples = 8
+        prefs%custom_quality%adaptive = .false.
+        prefs%show_performance = .true.
         call write_preferences(prefs, path)
         prefs = workspace_preferences_t()
         call read_preferences(prefs, restored, path)
         call ut%test(ti)%check(name="Wireframe retains the shaded edge preference when reopened", group="studio_widgets", &
             res=restored .and. prefs%viewport_style==viewport_wireframe .and. .not.prefs%geometry_edges, expected=.true.)
+        ti = ti + 1
+        call apply_viewport_preferences(reopened,prefs)
+        call ut%test(ti)%check(name="Custom viewport values survive a settings round trip", group="studio_widgets", &
+            res=reopened%viewport_quality==quality_custom .and. reopened%custom_quality%spacing==2.25_c_double .and. &
+            reopened%custom_quality%tolerance==0.075_c_double .and. reopened%custom_quality%samples==8 .and. &
+            .not.reopened%custom_quality%adaptive .and. reopened%show_performance, expected=.true.)
         ti = ti + 1
     end subroutine check_edge_preferences
 

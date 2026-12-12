@@ -7,7 +7,7 @@ module forcad_test_raster
 contains
 
     subroutine run_raster_tests(ut,ti)
-        use forcad_raster, only: face_raster,projected_face_hit,bounds_occluded,raster_order,prepare_raster_order
+        use forcad_raster, only: face_raster,raster_sample_counts,projected_face_hit,bounds_occluded,raster_order,prepare_raster_order
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(face_raster) :: buffer,band
@@ -15,7 +15,7 @@ contains
         real(real64) :: face(3,4),color(3),weights(4),sample(3),depth,section(3,8),section_weights(8)
         integer(int32) :: pixels(12),band_pixels(12)
         integer :: first,last,extent(2),origin(2),step
-        integer :: x,y,lane,covered,winding
+        integer :: x,y,lane,covered,winding,level,lanes,side
         real(real64) :: xy(2),nearest_depth,shades(3,4)
         real(real64) :: lower(3),upper(3)
         logical :: hit,ok
@@ -59,30 +59,43 @@ contains
         face(2,:)=[0.31_real64,8.29_real64,10.77_real64,2.41_real64]
         face(3,:)=[0,2,5,-1]
         ok=.true.
-        do winding=1,2
-            call buffer%initialize(12,12,multisample=.true.)
-            call buffer%cover_full_frame()
-            call buffer%flat_quad(face,color,255)
-            do y=1,12
-                call buffer%resolve_row(y,pixels)
-                do x=1,12
-                    covered=0
-                    nearest_depth=-huge(nearest_depth)
-                    do lane=0,3
-                        xy=[x-0.75_real64+0.5_real64*mod(lane,2),y-0.75_real64+0.5_real64*(lane/2)]
-                        call projected_face_hit(face,xy,weights,depth,hit)
-                        if(.not.hit)cycle
-                        covered=covered+1
-                        nearest_depth=max(nearest_depth,depth)
-                    end do
-                    ok=ok.and.ibits(pixels(x),24,8)==(255*covered+2)/4
-                    if(covered>0)ok=ok.and.abs(buffer%depth_at(x-0.5_real64,y-0.5_real64)-nearest_depth)<1.0e-11_real64
-                end do
+        do level=1,size(raster_sample_counts)
+            lanes=raster_sample_counts(level)
+            side=1
+            do while(side**2<lanes)
+                side=2*side
             end do
-            face=face(:,[1,4,3,2])
+            do winding=1,2
+                call buffer%initialize(12,12,sample_count=lanes)
+                call buffer%cover_full_frame()
+                call buffer%flat_quad(face,color,255)
+                do y=1,12
+                    call buffer%resolve_row(y,pixels)
+                    do x=1,12
+                        covered=0
+                        nearest_depth=-huge(nearest_depth)
+                        do lane=0,side**2-1
+                            if(lanes<side**2.and.mod(lane+lane/side,2)/=0)cycle
+                            xy=[x-1,y-1]+([mod(lane,side),lane/side]+0.5_real64)/side
+                            call projected_face_hit(face,xy,weights,depth,hit)
+                            if(.not.hit)cycle
+                            covered=covered+1
+                            nearest_depth=max(nearest_depth,depth)
+                        end do
+                        ok=ok.and.ibits(pixels(x),24,8)==(255*covered+lanes/2)/lanes
+                        if(covered>0)ok=ok.and.abs(buffer%depth_at(x-0.5_real64,y-0.5_real64)-nearest_depth)<1.0e-11_real64
+                    end do
+                end do
+                face=face(:,[1,4,3,2])
+            end do
         end do
-        call ut%test(ti)%check(name='Thin oblique quad preserves all four coverage samples and their depths', &
+        call ut%test(ti)%check(name='Thin oblique quad coverage and depth match exact hits for every sample count', &
             group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        call buffer%initialize(12,4,sample_count=3)
+        call ut%test(ti)%check(name='Unsupported raster sampling does not allocate a partial frame', &
+            group='forcad_raster',res=buffer%ready(),expected=.false.)
         ti=ti+1
 
         face(1,:)=[0,12,12,0]

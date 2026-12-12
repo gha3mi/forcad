@@ -6,7 +6,7 @@ module studio_viewport_geometry
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count
     use studio_workspace_selection, only: mesh_in_selection
     use studio_selection, only: selection_mesh,patch_edge_boundaries
-    use studio_viewport_camera, only: viewport_camera,viewport_multisampling,viewport_raster_step,viewport_preview_raster, &
+    use studio_viewport_camera, only: viewport_camera,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
         viewport_navigation_active,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad,draw_dot
     use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge,projected_face_axes, &
@@ -79,7 +79,8 @@ contains
         integer :: batch_count,mesh_group,mesh_count,group
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: threads,bands,band,band_height,extent(2)
-        logical :: multisample,failed,has_sections
+        integer :: samples
+        logical :: failed,has_sections
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
         logical :: cad_fill(size(objects)),wireframe,overview,light,motion,translucent_faces
         logical,allocatable :: selected_mesh(:)
@@ -209,7 +210,7 @@ contains
             if(count(cad_fill.and.objects%kind>1)>=dense_preview_patches)pixel_step=2
         end if
         if(motion)pixel_step=pixel_step+1
-        multisample=viewport_multisampling(s)
+        samples=viewport_sample_count(s)
         has_sections=any([(allocated(parts(part)%section_faces),part=1,size(parts))])
         extent=1+(upper-lower-1)/pixel_step
         bias=0.85_dp/camera%scale
@@ -229,7 +230,7 @@ contains
         failed=.false.
         if((pixel_step==1.or.grid_face_count+used>=parallel_face_count).and. &
             (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work)))then
-            band_height=min(rows_per_band,(extent(2)+2*threads-1)/(2*threads))
+            band_height=min(max(1,rows_per_band*4/max(4,samples)),(extent(2)+2*threads-1)/(2*threads))
             bands=1+(extent(2)-1)/band_height
             call frame%create(extent)
             if(associated(frame%pixels))then
@@ -256,7 +257,8 @@ contains
             integer :: i,primitive,y
             real(dp) :: ymin,ymax
 
-            call buffer%initialize(upper(1)-lower(1),upper(2)-lower(2),lower(1),lower(2),multisample,pixel_step,rows)
+            call buffer%initialize(upper(1)-lower(1),upper(2)-lower(2),lower(1),lower(2), &
+                pixel_step=pixel_step,rows=rows,sample_count=samples)
             if(.not.buffer%ready())then
                 failed=.true.
                 return

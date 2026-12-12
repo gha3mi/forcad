@@ -110,7 +110,10 @@ module studio_mcp_schema
         '"pick_mode":{"type":"string","enum":["automatic","face","edge","vertex","control","multipatch"]},'// &
         '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_plane":{"type":"string","enum":["XY","XZ","YZ"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
         '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot"]},'// &
-        '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation"]},'// &
+        '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation","custom"]},'// &
+        '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base grid spacing. Individual settings select custom quality."},'// &
+        '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'// &
+        '"samples_per_pixel":{"type":"integer","enum":[1,2,4,8,16]},"adaptive":{"type":"boolean"},"show_performance":{"type":"boolean"},'// &
         '"display_style":{"type":"string","enum":["shaded","shaded_edges","wireframe","fast_shaded"]},"panels":{"type":"object",'// &
         '"properties":{"scene":{"type":"boolean"},"inspector":{"type":"boolean"},"parameter_space":{"type":"boolean'// &
         '"},"basis_plot":{"type":"boolean"},"assistant":{"type":"boolean"}},"required":[],'// &

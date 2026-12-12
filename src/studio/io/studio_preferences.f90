@@ -2,8 +2,9 @@ module studio_preferences
     use, intrinsic :: iso_c_binding, only: c_int
     use studio_platform_files, only: file_metadata,inspect_path,is_regular_file,create_private_file, &
         current_directory,close_file,restrict_file
+    use studio_display_sampling_policy, only: quality_settings_t
     use studio_commands, only: viewport_layer_count, parameter_lines_layer, default_viewport_layers, workspace_panels, &
-        viewport_shaded,viewport_wireframe,quality_fast,quality_balanced,quality_presentation
+        viewport_shaded,viewport_wireframe,quality_fast,quality_balanced,quality_custom
     use, intrinsic :: iso_fortran_env, only: error_unit
     use qt_core_classes, only: QSettings, QSettings_NoError
     use studio_storage_paths, only: studio_application_directory
@@ -17,6 +18,8 @@ module studio_preferences
 
     type :: workspace_preferences_t
         integer :: entity_kind=2, knot_axis=1, surface_tool=1, viewport_style=viewport_shaded, viewport_quality=quality_balanced
+        type(quality_settings_t) :: custom_quality
+        logical :: show_performance=.false.
         integer :: sample_ids(3)=0
         logical :: save_sample(3)=.false., geometry_edges=.true.
         logical :: basis_derivative=.false., basis_legend=.true., basis_probe_guide=.true., world_grid=.true., interactive_quality=.true.
@@ -106,7 +109,15 @@ contains
             values%geometry_edges=settings%boolValue('geometry-edges',saved_style/=1.and.saved_style/=4)
             if(saved_style==4)values%viewport_quality=quality_fast
             values%viewport_quality=settings%intValue('viewport-quality',values%viewport_quality)
-            if(values%viewport_quality<quality_fast.or.values%viewport_quality>quality_presentation)values%viewport_quality=quality_balanced
+            if(values%viewport_quality<quality_fast.or.values%viewport_quality>quality_custom)values%viewport_quality=quality_balanced
+            associate(custom=>values%custom_quality)
+                custom%spacing=settings%doubleValue('quality-spacing',custom%spacing)
+                custom%tolerance=settings%doubleValue('quality-tolerance',custom%tolerance)
+                custom%samples=settings%intValue('quality-samples',custom%samples)
+                custom%adaptive=settings%boolValue('quality-adaptive',custom%adaptive)
+                if(.not.custom%valid())custom=quality_settings_t()
+            end associate
+            values%show_performance=settings%boolValue('viewport-performance',values%show_performance)
             values%interactive_quality=settings%boolValue('interactive-quality',values%interactive_quality)
             do i=1,size(workspace_panels)
                 values%visible_panels(i)=settings%boolValue(item_key('panels',workspace_panels(i)),.true.)
@@ -163,6 +174,11 @@ contains
         call settings%setValue('viewport-style',saved_style)
         call settings%setValue('geometry-edges',values%geometry_edges)
         call settings%setValue('viewport-quality',values%viewport_quality)
+        call settings%setValue('quality-spacing',values%custom_quality%spacing)
+        call settings%setValue('quality-tolerance',values%custom_quality%tolerance)
+        call settings%setValue('quality-samples',values%custom_quality%samples)
+        call settings%setValue('quality-adaptive',values%custom_quality%adaptive)
+        call settings%setValue('viewport-performance',values%show_performance)
         call settings%setValue('interactive-quality',values%interactive_quality)
         do i=1,size(workspace_panels)
             call settings%setValue(item_key('panels',workspace_panels(i)),values%visible_panels(i))

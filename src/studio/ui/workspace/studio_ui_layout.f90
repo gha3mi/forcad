@@ -2,6 +2,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_canvas_controls, only: build_control_fields
     use studio_join_controls, only: build_join_bar,select_join,edit_join
     use studio_ribbon, only: sync_ribbon_density
+    use studio_quality_controls, only: build_quality_bar
     use studio_mcp_construction,only: finish_gui_construction
     use studio_ruler_extract,only: build_ruler_extract,sync_ruler_extract,cancel_ruler_extract
     use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
@@ -1175,6 +1176,7 @@ contains
         call build_mesh_section_controls(row,s%frame_row,s)
         call row%addStretch()
         call stack%addWidget(s%frame_row)
+        call build_quality_bar(s,stack,page)
         call build_join_bar(s,stack,page,on_join_changed)
         call build_deformation_controls(s,stack,page,finish_workspace_deformation)
         call build_transform_strip(stack,page,s)

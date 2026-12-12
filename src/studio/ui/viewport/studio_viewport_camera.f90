@@ -7,6 +7,7 @@ module studio_viewport_camera
     use studio_status_hints, only: set_status_hint
     use studio_state, only: studio_t, dp, studio_mesh_count, mesh_layer, mesh_lattice, scene_patch_drawn, scene_mesh_drawn
     use studio_commands, only: quality_fast
+    use studio_display_sampling_policy, only: quality_settings,quality_settings_t
     use studio_selection, only: selection_target_t, selection_patch, selection_assembly, selection_control, selection_mesh
     use studio_workspace_selection, only: selection_mesh_records
     use studio_scene, only: scene_yaw, scene_pitch,view_basis, frame_studio_scene, studio_scene_control_position
@@ -22,7 +23,7 @@ module studio_viewport_camera
     public :: camera_projection,world_camera_angles,viewport_orientation,grid_plane_names,camera_keys
     public :: set_grid_plane,set_camera_reference
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation,look_normal_to_frame
-    public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
+    public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_sample_count,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
     public :: viewport_thread_count,project_vertices,project_mesh_vertices
     public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
@@ -641,12 +642,14 @@ contains
         if(.not.s%zoom_quality_timer%isNull())active=s%zoom_quality_timer%isActive()
     end function viewport_zoom_active
 
-    logical function viewport_multisampling(s) result(enabled)
+    integer function viewport_sample_count(s) result(samples)
         type(studio_t),intent(in) :: s
+        type(quality_settings_t) :: options
 
-        enabled=s%viewport_quality/=quality_fast.and..not.viewport_navigation_active(s)
-        if(s%interactive_quality.and.s%control_dragging)enabled=.false.
-    end function viewport_multisampling
+        options=quality_settings(s%viewport_quality,s%custom_quality)
+        samples=options%samples
+        if(viewport_navigation_active(s).or.(s%interactive_quality.and.s%control_dragging))samples=1
+    end function viewport_sample_count
 
     integer function viewport_thread_count(limit) result(threads)
         integer,intent(in),optional :: limit

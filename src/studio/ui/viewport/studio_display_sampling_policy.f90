@@ -1,7 +1,8 @@
 module studio_display_sampling_policy
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
+    use forcad_raster, only: raster_sample_counts
+    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
     implicit none(type,external)
     private
     public :: display_sampling_error,display_sample_counts,display_point_count
@@ -9,7 +10,47 @@ module studio_display_sampling_policy
     real(dp),parameter :: target_error=0.35_dp,refine_error=0.44_dp,coarsen_error=0.24_dp
     integer,parameter :: curve_limit=1025,face_limit=257,display_budget=32768
 
+    type, public :: quality_settings_t
+        real(dp) :: spacing=6.0_dp,tolerance=target_error
+        integer :: samples=4
+        logical :: adaptive=.true.
+    contains
+        procedure :: valid=>quality_valid
+    end type quality_settings_t
+    public :: quality_settings
+
 contains
+
+    pure logical function quality_valid(self) result(valid)
+        class(quality_settings_t),intent(in) :: self
+
+        valid=ieee_is_finite(self%spacing).and.ieee_is_finite(self%tolerance)
+        if(valid)valid=self%spacing>0.and.self%tolerance>0.and.any(self%samples==raster_sample_counts)
+    end function quality_valid
+
+    pure function quality_settings(level,custom) result(options)
+        integer,intent(in) :: level
+        type(quality_settings_t),intent(in),optional :: custom
+        type(quality_settings_t) :: options
+
+        options=quality_settings_t()
+        select case(level)
+        case(quality_fast)
+            options%spacing=13.0_dp
+            options%samples=1
+            options%adaptive=.false.
+        case(quality_fine)
+            options%spacing=3.0_dp
+            options%tolerance=target_error/4
+        case(quality_presentation)
+            options%spacing=1.5_dp
+            options%tolerance=target_error/16
+        case(quality_custom)
+            if(present(custom))options=custom
+        case default
+            return
+        end select
+    end function quality_settings
 
     pure function display_sampling_error(points,counts,rank) result(error)
         real(dp),intent(in) :: points(:,:)
@@ -106,10 +147,12 @@ contains
         if(ieee_is_finite(length).and.length>tiny(1.0_dp))direction=vector/length
     end function unit_vector
 
-    pure function display_sample_counts(base,rank,error,scale,previous,max_points,quality) result(counts)
+    pure function display_sample_counts(base,rank,error,scale,previous,max_points,quality,custom) result(counts)
         integer,intent(in) :: base(3),rank
         real(dp),intent(in) :: error(3),scale
         integer,intent(in),optional :: previous(3),max_points,quality
+        type(quality_settings_t),intent(in),optional :: custom
+        type(quality_settings_t) :: options
         integer :: counts(3),limit,axis,candidate(3),best(3),level
         real(dp) :: budget,pixels(3),threshold,worst,deviation,tolerance_factor
 
@@ -118,16 +161,9 @@ contains
         if(.not.ieee_is_finite(scale).or.scale<=0.0_dp)return
         level=quality_balanced
         if(present(quality))level=quality
-        select case(level)
-        case(quality_fast)
-            return
-        case(quality_fine)
-            tolerance_factor=0.25_dp
-        case(quality_presentation)
-            tolerance_factor=0.0625_dp
-        case default
-            tolerance_factor=1.0_dp
-        end select
+        options=quality_settings(level,custom)
+        if(.not.options%adaptive)return
+        tolerance_factor=min(options%tolerance,huge(target_error)*target_error)/target_error
         limit=merge(curve_limit,face_limit,rank==1)
         budget=real(display_budget,dp)
         if(present(max_points))budget=real(max(1,max_points),dp)

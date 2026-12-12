@@ -17,9 +17,8 @@ module forcad_raster
         real(dp) :: base(3),u(3),v(3),uv(3)
     end type quad_shading
 
-    integer, parameter :: max_samples=4
-    real(dp), parameter :: sample_x(max_samples)=[0.25_dp,0.75_dp,0.25_dp,0.75_dp]
-    real(dp), parameter :: sample_y(max_samples)=[0.25_dp,0.25_dp,0.75_dp,0.75_dp]
+    integer, parameter, public :: raster_sample_counts(*)=[1,2,4,8,16]
+    integer, parameter :: max_samples=maxval(raster_sample_counts)
     real(dp), parameter :: empty_depth=-huge(1.0_dp)
 
     type, public :: raster_order
@@ -31,7 +30,7 @@ module forcad_raster
         private
         real(dp),allocatable :: depth(:,:,:)
         integer(int32),allocatable :: colors(:,:,:)
-        integer :: samples=0,pixel_step=1
+        integer :: samples=0,pixel_step=1,sample_rows=1,samples_per_row=1
         real(dp) :: offsets(2,max_samples)=0.0_dp,sample_margin=0.0_dp
         integer :: origin(2)=[0,0], extent(2)=[0,0], first(2)=[1,1], last(2)=[0,0]
     contains
@@ -53,13 +52,14 @@ module forcad_raster
 
 contains
 
-    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows)
+    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows,sample_count)
         class(face_raster),intent(out) :: self
         integer,intent(in) :: width,height
         integer,intent(in),optional :: x_origin,y_origin,pixel_step
         logical,intent(in),optional :: multisample
         integer,intent(in),optional :: rows(2)
-        integer :: allocation_status,first,last
+        integer,intent(in),optional :: sample_count
+        integer :: allocation_status,first,last,x,y,lane
 
         if(width<=0.or.height<=0)return
         if(present(pixel_step))self%pixel_step=max(1,pixel_step)
@@ -72,16 +72,29 @@ contains
             if(first>last)return
         end if
         self%sample_margin=8.0_dp*spacing(real(maxval(self%extent),dp))
-        self%samples=max_samples
+        self%samples=4
         if(present(multisample))then
             if(.not.multisample)self%samples=1
         end if
-        if(self%samples==1)then
-            self%offsets(:,1)=0.5_dp
-        else
-            self%offsets(1,:)=sample_x
-            self%offsets(2,:)=sample_y
-        end if
+        if(present(sample_count))self%samples=sample_count
+        if(.not.any(self%samples==raster_sample_counts))return
+        select case(self%samples)
+        case(2,4)
+            self%sample_rows=2
+        case(8,16)
+            self%sample_rows=4
+        case default
+            self%sample_rows=1
+        end select
+        self%samples_per_row=self%samples/self%sample_rows
+        lane=0
+        do y=0,self%sample_rows-1
+            do x=0,self%sample_rows-1
+                if(self%samples_per_row<self%sample_rows.and.mod(x+y,2)/=0)cycle
+                lane=lane+1
+                self%offsets(:,lane)=([x,y]+0.5_dp)/self%sample_rows
+            end do
+        end do
         allocate(self%depth(self%samples,self%extent(1),first:last),stat=allocation_status)
         if(allocation_status/=0)return
         allocate(self%colors(self%samples,self%extent(1),first:last),stat=allocation_status)
@@ -116,8 +129,7 @@ contains
         real(dp) :: lower,upper,sample_step,first_sample
         integer :: axis
 
-        sample_step=real(self%pixel_step,dp)
-        if(self%samples==max_samples)sample_step=0.5_dp*sample_step
+        sample_step=real(self%pixel_step,dp)/self%sample_rows
         covered=.false.
         do axis=1,2
             lower=minval(points(axis,:))-self%origin(axis)
@@ -474,10 +486,10 @@ contains
         if(self%depth(1,first(1),first(2))<=hi)return
         if(self%depth(1,last(1),last(2))<=hi)return
         nearest=depth_ceiling(lo,hi)
-        if(self%samples==max_samples)then
+        if(self%samples>1)then
             do y=first(2),last(2)
                 do x=first(1),last(1)
-                    if(.not.all(self%depth(:max_samples,x,y)>nearest))return
+                    if(.not.all(self%depth(:,x,y)>nearest))return
                 end do
             end do
         else
@@ -556,7 +568,7 @@ contains
             if(ymax(side)>ymin(side))dxdy(side)=(pos(1,next)-pos(1,side))/(pos(2,next)-pos(2,side))
         end do
         do y=first(2),last(2)
-            do row=1,self%samples,2
+            do row=1,self%samples,self%samples_per_row
                 sy=y-1+self%offsets(2,row)
                 n=0
                 do side=1,4
@@ -571,7 +583,7 @@ contains
                 end do
                 lo=minval(sx)
                 hi=maxval(sx)
-                do lane=0,min(1,self%samples-1)
+                do lane=0,self%samples_per_row-1
                     s=row+lane
                     first_x=2+floor(max(real(first(1)-2,dp),min(real(last(1),dp),lo-self%offsets(1,s))))
                     last_x=1+floor(max(real(first(1)-2,dp),min(real(last(1)-1,dp),hi-self%offsets(1,s))))
@@ -622,7 +634,7 @@ contains
         real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
         logical :: use_strip
         real(dp) :: lower(2),upper(2),padding(2)
-        real(dp) :: t(4),span(4),ys(2),lo,hi
+        real(dp) :: t(4),span(4),sy,lo,hi
         integer :: edges(4),ix,jx,k,scan_rows,count
         integer :: first(2),last(2),x,y,s,alpha
         integer(int32) :: fragment
@@ -674,7 +686,7 @@ contains
         if(last(1)-first(1)>12)then
             vdet=cross2(map%uv(:2),map%v(:2))
             jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
-            if(all(jac>=0).or.all(jac<=0))scan_rows=merge(2,1,self%samples==4)
+            if(all(jac>=0).or.all(jac<=0))scan_rows=self%sample_rows
         end if
         use_strip=all(last-first>=2).and.maxval(max(abs(lower),abs(upper)))<sqrt(huge(1.0_dp))/8
         if(use_strip)then
@@ -691,11 +703,11 @@ contains
             ix=first(1)
             jx=last(1)
             if(scan_rows>0)then
-                ys=y-1+self%offsets(2,[1,self%samples])
                 lo=huge(lo)
                 hi=-huge(hi)
                 do k=1,scan_rows
-                    call polygon_crossings(pos,ys(k),edges,span,t,count)
+                    sy=y-1+self%offsets(2,1+(k-1)*self%samples_per_row)
+                    call polygon_crossings(pos,sy,edges,span,t,count)
                     if(count<2)cycle
                     lo=min(lo,span(1))
                     hi=max(hi,span(count))
@@ -1038,7 +1050,7 @@ contains
         class(face_raster),intent(in) :: self
         integer,intent(in) :: row
         integer(int32),intent(out) :: pixels(:)
-        integer(int32) :: samples(max_samples),pixel
+        integer(int32) :: pixel
         integer :: y,x,i,alpha,rgb(3),width
 
         width=self%last(1)-self%first(1)+1
@@ -1053,17 +1065,18 @@ contains
         end if
         do i=1,width
             x=self%first(1)+i-1
-            samples=self%colors(:,x,y)
-            pixel=samples(1)
-            if(all(samples==pixel))then
-                pixels(i)=pixel
-            else
-                alpha=sum(ibits(samples,24,8))
-                rgb=[sum(ibits(samples,16,8)),sum(ibits(samples,8,8)),sum(ibits(samples,0,8))]
-                rgb=(255*rgb+alpha/2)/alpha
-                alpha=(alpha+max_samples/2)/max_samples
-                pixels(i)=packed_rgba((rgb*alpha+127)/255,alpha)
-            end if
+            associate(samples=>self%colors(:,x,y))
+                pixel=samples(1)
+                if(all(samples==pixel))then
+                    pixels(i)=pixel
+                else
+                    alpha=sum(ibits(samples,24,8))
+                    rgb=[sum(ibits(samples,16,8)),sum(ibits(samples,8,8)),sum(ibits(samples,0,8))]
+                    rgb=(255*rgb+alpha/2)/alpha
+                    alpha=(alpha+self%samples/2)/self%samples
+                    pixels(i)=packed_rgba((rgb*alpha+127)/255,alpha)
+                end if
+            end associate
         end do
     end subroutine resolve_row
 

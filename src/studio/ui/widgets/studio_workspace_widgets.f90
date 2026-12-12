@@ -27,7 +27,13 @@ module studio_workspace_widgets
         type(QAction) :: profile_actions(4),measure_action,view_fit_action,view_visibility_action
         type(QSlider) :: quality_slider
         type(QLabel) :: quality_label
-        type(QCheckBox) :: navigation_detail
+        type(QCheckBox) :: navigation_detail,adaptive,performance
+        type(QToolButton) :: quality_button
+        type(QWidget) :: quality_bar
+        type(QLineEdit) :: spacing,tolerance
+        type(QRegularExpressionValidator) :: quality_validator
+        type(QComboBox) :: antialiasing
+        logical :: syncing_quality=.false.
     end type studio_ribbon_controls
 
     type, public :: project_tree_row

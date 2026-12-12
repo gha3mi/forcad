@@ -1,7 +1,7 @@
 module studio_ribbon
     use studio_status_hints, only: set_status_hint, set_tab_status_hint, watch_status_hint, register_status_menu
     use qt, only: QAction,QComboBox,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget,QTabBar, &
-        QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,QSlider,QCheckBox,Qt_Horizontal,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
+        QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
         QToolButton_InstantPopup,Qt_AlignCenter,Qt_AlignTop,Qt_AlignRight,Qt_AlignVCenter, &
         Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon, &
         Qt_ToolButtonTextUnderIcon
@@ -10,6 +10,7 @@ module studio_ribbon
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
     use studio_theme, only: studio_tooltip,studio_ribbon_fill,build_opaque_panel
     use studio_workspace_widgets, only: studio_ribbon_controls
+    use studio_quality_controls, only: build_quality_controls
     use studio_icons, only: icon_frame,icon_add_frame,icon_interfaces,icon_patch_colors,icon_interface_issues
     use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
@@ -17,7 +18,7 @@ module studio_ribbon
         icon_free_form_deformation,icon_bounding_vertex,icon_bounding_edge,viewport_style_icons, &
         icon_degree_elevate,icon_degree_reduce,icon_extract_section,icon_extract_face,icon_generate_mesh, &
         icon_camera_front,icon_camera_top,icon_refresh,icon_maximize
-    use studio_viewport_camera, only: camera_names,camera_icons,set_interactive_quality,set_grid_plane,set_camera_reference,grid_plane_names
+    use studio_viewport_camera, only: camera_names,camera_icons,set_grid_plane,set_camera_reference,grid_plane_names
     use studio_forcad, only: primitive_names,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,cylinder_shape,box_shape,tube_shape
     use studio_commands, only: measure_geometry_command, toggle_panel_command_base, new_project_command,undo_patch_command,redo_patch_command,edit_controls_command,translate_geometry_command, &
         transform_command,toggle_assistant_command,home_command,open_project_command,save_project_command,save_as_command, &
@@ -30,7 +31,6 @@ module studio_ribbon
         fit_around_panels_command,color_command,translucent_command,toggle_patch_visibility_command,restore_layout_command,clean_display_command, &
         viewport_layer_base,viewport_layer_count,parameter_lines_layer,world_grid_command, &
         viewport_style_count,viewport_style_commands,viewport_style_names,viewport_shaded,geometry_edges_command,viewport_wireframe, &
-        viewport_quality_names,quality_fast,quality_presentation, &
         physical_knots_command,canvas_command,refine_command,split_patch_command,extract_patch_command,reverse_patch_command, &
         extract_section_command,extract_face_command, &
         new_multipatch_command,edit_multipatch_command,validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command,remove_multipatch_command, &
@@ -49,7 +49,7 @@ module studio_ribbon
     private
     character(10),parameter :: tab_names(0:6)=[character(10)::'Project','Create','Model','Patch','Multipatch','Mesh','View']
 
-    public :: studio_ribbon_controls, build_ribbon, set_viewport_quality, sync_quality_controls
+    public :: studio_ribbon_controls, build_ribbon
     public :: parameter_directions, camera_commands, camera_names, sync_ribbon_density
 
     integer, parameter :: ribbon_tile_height=52, ribbon_stacked_height=24
@@ -535,7 +535,8 @@ contains
             end do
 
             call ribbon_group(groups,'Viewport quality',group,row)
-            call build_quality_controls(s,group,row)
+            call ribbon_column(row,column)
+            call build_quality_controls(s,group,column)
 
             call ribbon_group(groups,'Camera',group,row)
             call ribbon_column(row,column)
@@ -690,44 +691,6 @@ contains
 
     end subroutine build_ribbon
 
-    subroutine build_quality_controls(s,group,row)
-        type(studio_t),intent(inout),target :: s
-        type(QWidget),intent(in) :: group
-        type(QHBoxLayout),intent(inout) :: row
-        type(QHBoxLayout) :: levels
-        type(QVBoxLayout) :: column
-
-        call ribbon_column(row,column)
-        call column%setSpacing(1)
-        levels=QHBoxLayout()
-        call levels%setSpacing(6)
-        call column%addLayout(levels)
-        associate(controls=>s%widgets%ribbon)
-            controls%quality_slider=QSlider(Qt_Horizontal,group)
-            call controls%quality_slider%setObjectName('studioViewportQuality')
-            call controls%quality_slider%setAccessibleName('Viewport quality')
-            call controls%quality_slider%setProperty('viewportSlider',.true.)
-            call controls%quality_slider%setRange(quality_fast,quality_presentation)
-            call controls%quality_slider%setPageStep(1)
-            call controls%quality_slider%setProperty('tracking',.false.)
-            call controls%quality_slider%setMinimumSize(86,24)
-            call set_status_hint(controls%quality_slider,'Viewport quality · Fast, Balanced, Fine or Presentation. Use the arrow keys to step.')
-            call levels%addWidget(controls%quality_slider)
-            controls%quality_label=QLabel('',group)
-            call controls%quality_label%setObjectName('studioViewportQualityLabel')
-            call controls%quality_label%setMinimumWidth(84)
-            call levels%addWidget(controls%quality_label)
-            controls%navigation_detail=QCheckBox('Fast navigation',group)
-            call controls%navigation_detail%setObjectName('studioNavigationDetail')
-            call set_status_hint(controls%navigation_detail,'Use a lighter preview during orbit, pan and zoom. Restore the chosen quality when movement stops.')
-            call column%addWidget(controls%navigation_detail)
-            call sync_quality_controls(s)
-            call controls%quality_slider%sliderMoved%connect(preview_quality_label,s)
-            call controls%quality_slider%valueChanged%connect(quality_changed,s)
-            call controls%navigation_detail%clicked%connect(navigation_detail_clicked,s)
-        end associate
-    end subroutine build_quality_controls
-
     subroutine camera_reference_changed(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
@@ -745,51 +708,6 @@ contains
             call set_grid_plane(s,index+1)
         end select
     end subroutine
-
-    subroutine preview_quality_label(value,data)
-        integer,intent(in) :: value
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call s%widgets%ribbon%quality_label%setText(trim(viewport_quality_names(value)))
-        end select
-    end subroutine preview_quality_label
-
-    subroutine quality_changed(value,data)
-        integer,intent(in) :: value
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call set_viewport_quality(s,value)
-        end select
-    end subroutine quality_changed
-
-    subroutine navigation_detail_clicked(data)
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call set_interactive_quality(s,s%widgets%ribbon%navigation_detail%isChecked())
-        end select
-    end subroutine navigation_detail_clicked
-
-    subroutine set_viewport_quality(s,quality)
-        type(studio_t),intent(inout) :: s
-        integer,intent(in) :: quality
-        if(quality<quality_fast.or.quality>quality_presentation.or.quality==s%viewport_quality)return
-        s%viewport_quality=quality
-        call sync_quality_controls(s)
-        call s%surface%update()
-    end subroutine set_viewport_quality
-
-    subroutine sync_quality_controls(s)
-        type(studio_t),intent(inout) :: s
-        associate(controls=>s%widgets%ribbon)
-            if(controls%quality_slider%isNull())return
-            call controls%quality_slider%setValue(s%viewport_quality)
-            call controls%quality_label%setText(trim(viewport_quality_names(s%viewport_quality)))
-            call controls%navigation_detail%setChecked(s%interactive_quality)
-        end associate
-    end subroutine sync_quality_controls
 
     subroutine sync_ribbon_density(s)
         type(studio_t),intent(inout) :: s

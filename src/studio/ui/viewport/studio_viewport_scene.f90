@@ -7,7 +7,8 @@ module studio_viewport_scene
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_state, only: live_patch_grid
     use studio_display_cache, only: display_grid
-    use studio_commands, only: quality_balanced,quality_fine,quality_presentation
+    use studio_commands, only: quality_balanced,quality_fast
+    use studio_display_sampling_policy, only: quality_settings,quality_settings_t
     use studio_display_refinement, only: display_grid_current
     use studio_commands, only: parameter_lines_layer
     use, intrinsic :: iso_fortran_env,only: int64
@@ -85,6 +86,7 @@ contains
         type(patch_display_selection),allocatable :: selection(:,:)
         integer :: kind,variant,n,side,i,threads
         real(dp) :: bounds(4),span,spacing
+        type(quality_settings_t) :: options
         logical :: moving,refined,preview_active,rendering,mark_selection,light
 
         logical :: snapping,edited
@@ -99,10 +101,8 @@ contains
         mark_selection=.true.
         if(present(highlights))mark_selection=highlights
         light=rendering.and.(viewport_preview_raster(s).or.(s%viewport_style==viewport_wireframe.and.s%viewport_quality<=quality_balanced))
-        spacing=6.0_dp
-        if(s%viewport_quality==quality_fine)spacing=3.0_dp
-        if(s%viewport_quality==quality_presentation)spacing=1.5_dp
-        if(light)spacing=13.0_dp
+        options=quality_settings(merge(quality_fast,s%viewport_quality,light),s%custom_quality)
+        spacing=options%spacing
         if(present(covered).or.present(source_selected))call build_patch_selection(s,selection)
         if(present(source_selected))source_selected=selection%patch.or.selection%member
         edit_kind=0
@@ -703,7 +703,7 @@ contains
         real(dp) :: tolerance
 
         samples=counts
-        if(span>=spacing*real(maxval(counts)-1,dp))return
+        if(span/real(max(1,maxval(counts)-1),dp)>=spacing)return
         if(span>=0.0_dp)samples=min(counts,max(2,ceiling(span/spacing)+1))
         if(all(samples==counts))return
         stride=[1,counts(1),product(counts(:2))]

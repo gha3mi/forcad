@@ -1,13 +1,14 @@
 module studio_state
     use forcad, only: coordinate_frame,world_frame,plane_xy,nurbs_volume
     use studio_mesh_section,only: mesh_section_settings
-    use studio_commands, only: vertex_snap,mesh_ribbon_tab
+    use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
     use studio_forcad, only: studio_native_patch
     use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
     use qt_core, only: qt_slot
     use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
     use studio_document_tabs, only: studio_document_tabs_t
+    use studio_display_sampling_policy, only: quality_settings_t
     use studio_display_cache, only: viewport_display_cache
     use studio_commands, only: viewport_layer_count, default_viewport_layers, &
         viewport_shaded,viewport_wireframe,quality_balanced
@@ -348,6 +349,11 @@ module studio_state
         logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
+        type(quality_settings_t) :: custom_quality
+        logical :: show_performance=.false.
+        type(QTimer) :: performance_timer
+        integer(int64) :: first_frame=0_int64,last_frame=0_int64
+        integer :: frames_drawn=0
         logical :: world_grid=.true., interactive_quality=.true.
         type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer
         ! Parameter Space, its knot editor and the basis plot share this direction.
@@ -577,6 +583,8 @@ contains
         s%viewport_style=viewport_shaded
         s%geometry_edges=.true.
         s%viewport_quality=quality_balanced
+        s%custom_quality=quality_settings_t()
+        s%show_performance=.false.
         s%physical_knots=.false.
         s%layers=default_viewport_layers
         s%temporary_points=.false.
@@ -592,7 +600,7 @@ contains
 
     subroutine sync_tool_row(s)
         type(studio_t),intent(inout) :: s
-        logical :: creating,sizing,transforming,editing,deforming,idle,joining
+        logical :: creating,sizing,transforming,editing,deforming,idle,joining,quality
 
         if(s%tool_strip%isNull())return
         deforming=allocated(s%deformation%draft)
@@ -606,9 +614,18 @@ contains
         call s%widgets%transform_strip%setVisible(transforming)
         call s%control_fields%bar%setVisible(editing)
         idle=.not.(deforming.or.creating.or.sizing.or.transforming.or.editing)
-        joining=idle.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only
+        quality=.false.
+        associate(ribbon=>s%widgets%ribbon)
+            if(.not.ribbon%quality_bar%isNull())then
+                call ribbon%quality_button%setEnabled(idle)
+                if(.not.idle.or.s%widgets%ribbon_tabs%currentIndex()/=view_ribbon_tab)call ribbon%quality_button%setChecked(.false.)
+                quality=ribbon%quality_button%isChecked()
+                call ribbon%quality_bar%setVisible(quality)
+            end if
+        end associate
+        joining=idle.and..not.quality.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only
         if(.not.s%join_bar%row%isNull())call s%join_bar%row%setVisible(joining)
-        call s%frame_row%setVisible(idle.and..not.joining)
+        call s%frame_row%setVisible(idle.and..not.joining.and..not.quality)
         call s%widgets%canvas_mesh%panel%setVisible(s%widgets%ribbon_tabs%currentIndex()==mesh_ribbon_tab)
     end subroutine sync_tool_row
 
