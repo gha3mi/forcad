@@ -1,4 +1,6 @@
 module studio_viewport_mesh
+    use forcad_utils, only: mesh_quad_nodes=>quad_perimeter
+    use forcad_raster, only: projected_face_hit,projected_face_light
     use forcad, only: coordinate_frame
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QBrush, QColor, QPainter, QPen, Qt_DashLine, Qt_NoBrush
@@ -10,7 +12,7 @@ module studio_viewport_mesh
     use studio_viewport_camera, only: viewport_camera, prepare_camera, workspace_view_hit, mesh_drawable, mesh_volume_limits, &
         rotate_for_view,project_vertex,project_viewport_box,viewport_clip_intersects,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad, project_points, draw_dot, paint_tensor_lines, volume_face_front, &
-        projected_face_light, nearest_curve_parameter, screen_triangle, preview_transform
+        nearest_curve_parameter, preview_transform
     use studio_mesh_section, only: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
     implicit none(type, external)
     private
@@ -21,8 +23,6 @@ module studio_viewport_mesh
     public :: paint_mesh_details, pick_mesh_cell, add_mesh_faces, mesh_face_color, mesh_section_face, mesh_section_color
 
     real(dp), parameter :: mesh_line_pick_radius=7.0_dp, straight_grid_tolerance=1.0e-8_dp, straight_preview_tolerance=0.6_dp
-    ! Project cyclic face outlines from ForCAD's direction-1-fastest cell rows.
-    integer, parameter :: mesh_quad_nodes(4)=[1,2,4,3]
 
     type :: projected_mesh_part
         real(dp), allocatable :: points(:,:)
@@ -695,18 +695,9 @@ contains
     logical function mesh_face_hit(vertices,click,depth) result(hit)
         real(dp), intent(in) :: vertices(:,:),click(2)
         real(dp), intent(out) :: depth
-        integer :: trial,rows(3)
-        real(dp) :: weight(3)
+        real(dp) :: weights(size(vertices,2))
 
-        hit=.false.
-        depth=-huge(1.0_dp)
-        if(any(click<minval(vertices(:2,:),dim=2)).or.any(click>maxval(vertices(:2,:),dim=2)))return
-        do trial=2,size(vertices,2)-1
-            rows=[1,trial,trial+1]
-            if(.not.screen_triangle(vertices(:2,rows),click,weight))cycle
-            depth=max(depth,dot_product(weight,vertices(3,rows)))
-            hit=.true.
-        end do
+        call projected_face_hit(vertices,click,weights,depth,hit)
     end function mesh_face_hit
 
     subroutine add_mesh_faces(quads,used,s,part,part_index,selected,preview,spacing,canvas)

@@ -1,5 +1,7 @@
 module studio_viewport_geometry
-    use, intrinsic :: iso_fortran_env, only: int8
+    use forcad_utils, only: quad_grid_offsets
+    use forcad_raster, only: shade_sample_grid
+    use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count
     use studio_workspace_selection, only: mesh_in_selection
@@ -15,7 +17,6 @@ module studio_viewport_geometry
     private
     public :: paint_viewport_geometry
 
-    integer,parameter :: first_triangle(3)=[1,2,3],second_triangle(3)=[1,3,4]
     real(dp),parameter :: edge_ink(3)=[47.0_dp,66.0_dp,80.0_dp],selection_ink(3)=[130.0_dp,235.0_dp,255.0_dp]
     real(dp),parameter :: hover_ink(3)=[196.0_dp,230.0_dp,244.0_dp]
     real(dp),parameter :: mesh_ink(3)=[205.0_dp,164.0_dp,103.0_dp]
@@ -26,6 +27,7 @@ module studio_viewport_geometry
     type :: face_batch
         integer :: first,last
         real(dp) :: ymin,ymax
+        integer :: object=0,face=0,width=0
     end type face_batch
 
     type :: face_colors
@@ -67,6 +69,7 @@ contains
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         integer,allocatable :: mesh_batch(:)
+        integer(int64) :: grid_face_count
         integer :: batch_count,raster_height,first_mesh_quad,group
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: transparent_index, threads, bands, band, band_height
@@ -115,6 +118,7 @@ contains
             associate(patch=>objects(object))
                 if(.not.cad_fill(object).or.patch%kind==1)cycle
                 if(patch%selected.and..not.s%layers(1))cycle
+                if(patch%opacity==255)cycle
                 if(patch%kind==2)then
                     capacity=capacity+product(patch%counts(:2)-1)
                 else
@@ -136,6 +140,7 @@ contains
             end do
         end if
         allocate(quads(capacity),batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
+        grid_face_count=0
         batch_count=0
         used=0
         do object=1,size(objects)
@@ -152,7 +157,7 @@ contains
             end associate
         end do
         threads=viewport_thread_count()
-        !$omp parallel do if(threads>1.and.capacity>=parallel_face_count.and..not.light) num_threads(threads) &
+        !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and..not.light) num_threads(threads) &
         !$omp schedule(guided) default(none) shared(batch_count)
         do group=1,batch_count
             call shade_batch(group)
@@ -190,8 +195,8 @@ contains
         bias=0.85_dp/camera%scale
         translucent_faces=any(objects%opacity<255).or.(size(parts)>0.and.s%mesh_view==mesh_lattice)
         bands=0
-        if(threads>1.and.used>=parallel_face_count.and. &
-            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.used>=parallel_raster_work)))then
+        if(threads>1.and.grid_face_count+used>=parallel_face_count.and. &
+            (product(real(upper-lower,dp))>=parallel_raster_work.or.(.not.light.and.grid_face_count+used>=parallel_raster_work)))then
             call buffer%cover_full_frame()
             raster_height=1+(upper(2)-lower(2)-1)/pixel_step
             band_height=(raster_height+2*threads-1)/(2*threads)
@@ -256,6 +261,17 @@ contains
             do group=1,batch_count
                 if(present(rows))then
                     if(outside_band(batches(group),rows,0.0_dp))cycle
+                end if
+                if(batches(group)%object/=0)then
+                    associate(batch=>batches(group),patch=>objects(batches(group)%object))
+                        if(patch%opacity/=255)cycle
+                        if(patch%kind==2)then
+                            call buffer%shaded_grid(patch%points,shading(batch%face,batch%object)%rgb,batch%width,rows)
+                        else
+                            call buffer%shaded_grid(patch%boundary(batch%face)%points,shading(batch%face,batch%object)%rgb,batch%width,rows)
+                        end if
+                    end associate
+                    cycle
                 end if
                 do index=batches(group)%first,batches(group)%last
                     if(translucent_faces)then
@@ -378,19 +394,28 @@ contains
             integer :: axes(2),face_counts(2),before
 
             call projected_face_axes(patch,face,axes,face_counts)
+            if(any(face_counts<2))return
+            if(maxval(points(1,:))<0.0_dp.or.minval(points(1,:))>width)return
+            if(maxval(points(2,:))<0.0_dp.or.minval(points(2,:))>height)return
             before=used
-            call append_face(quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
-            if(used>before)call add_batch(before+1,points)
+            if(patch%opacity==255)then
+                grid_face_count=grid_face_count+product(int(face_counts-1,int64))
+            else
+                call append_face(quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
+                if(used==before)return
+            end if
+            call add_batch(before+1,points)
+            batches(batch_count)%object=object_index
+            batches(batch_count)%face=face
+            batches(batch_count)%width=face_counts(1)
         end subroutine stage_face
 
         subroutine shade_batch(index)
             integer,intent(in) :: index
             integer :: patch_id,face,axes(2),face_counts(2)
 
-            associate(quad=>quads(batches(index)%first))
-                patch_id=quad%object
-                face=quad%face
-            end associate
+            patch_id=batches(index)%object
+            face=batches(index)%face
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
@@ -445,8 +470,7 @@ contains
             end if
             if(quad%mesh_part==0)then
                 rgb=shading(quad%face,quad%object)%rgb(:,quad%vertices)
-                call buffer%triangle(points(:,first_triangle),rgb(:,first_triangle),opacity,rows)
-                call buffer%triangle(points(:,second_triangle),rgb(:,second_triangle),opacity,rows)
+                call buffer%shaded_quad(points,rgb,opacity,rows)
             else
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
                 color=mesh_face_color(points,[1,2,3,4],camera%scale,quad%selected,picked,opacity)
@@ -488,7 +512,7 @@ contains
 
         subroutine draw_sections(edges)
             logical,intent(in) :: edges
-            real(dp) :: rgb(3),points(3,3),line_rgb(3),thickness
+            real(dp) :: rgb(3),line_rgb(3),thickness
             type(QColor) :: color
             integer :: part,face,vertex,next
             logical :: selected,picked,cell_hovered
@@ -528,10 +552,7 @@ contains
                             else
                                 color=mesh_section_color(poly,camera%scale,selected,picked,255)
                                 rgb=real([color%r,color%g,color%b],dp)
-                                do vertex=2,poly%count-1
-                                    points=poly%points(:,[1,vertex,vertex+1])
-                                    call buffer%triangle(points,spread(rgb,2,3),255)
-                                end do
+                                call buffer%section_polygon(poly%points(:,:poly%count),rgb)
                             end if
                         end associate
                     end do
@@ -646,16 +667,17 @@ contains
         real(dp),intent(in) :: points(:,:)
         integer,intent(in) :: counts(2),canvas(2),side,object
         logical,intent(in) :: selected
-        integer :: i,j,base,vertices(4),width
+        integer :: offsets(4),i,j,base,vertices(4),width
         real(dp) :: x(4),y(4),right,bottom
 
         width=counts(1)
+        offsets=quad_grid_offsets(width)
         right=real(canvas(1),dp)
         bottom=real(canvas(2),dp)
         do j=1,counts(2)-1
             do i=1,width-1
                 base=i+(j-1)*width
-                vertices=base+[0,1,width+1,width]
+                vertices=base+offsets
                 x=points(1,vertices)
                 if(maxval(x)<0.0_dp.or.minval(x)>right)cycle
                 y=points(2,vertices)
@@ -672,45 +694,20 @@ contains
         integer,intent(in) :: counts(2),side
         real(dp),intent(in) :: points(:,:),scale
         real(dp),allocatable :: rgb(:,:)
-        real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp], &
-            halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
-        real(dp) :: base(3),a(3),b(3),normal(3),length,light,gloss,color(3)
-        integer :: i,j,vertex,fa,fb,sa,sb,width
-        logical :: selected,hovered
-
-        width=counts(1)
-        allocate(rgb(3,product(counts)))
+        real(dp) :: base(3),tint(3),amount
         base=[76.0_dp,128.0_dp,154.0_dp]
         if(patch%kind==3)base=[108.0_dp,130.0_dp,155.0_dp]
         if(all(patch%rgb>=0))base=real(patch%rgb,dp)
-        selected=feature_selected(patch,pick_face,side)
-        hovered=all(s%canvas_gesture%viewport_hover==[patch%kind,patch%variant,pick_face,side]).and..not.selected
-        do j=1,counts(2)
-            sa=merge(width,0,j>1)
-            sb=merge(width,0,j<counts(2))
-            do i=1,width
-                fa=merge(1,0,i>1)
-                fb=merge(1,0,i<width)
-                vertex=i+(j-1)*width
-                a=points(:,vertex+fb)-points(:,vertex-fa)
-                b=points(:,vertex+sb)-points(:,vertex-sa)
-                a(:2)=a(:2)/scale
-                b(:2)=b(:2)/scale
-                normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-                length=norm2(normal)
-                if(length>tiny(1.0_dp))then
-                    normal=sign(1.0_dp,normal(3))*normal/length
-                else
-                    normal=[0.0_dp,0.0_dp,1.0_dp]
-                end if
-                light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
-                gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
-                color=min(255.0_dp,light*base+gloss)
-                if(hovered)color=0.88_dp*color+0.12_dp*hover_ink
-                if(selected)color=0.70_dp*color+0.30_dp*selection_ink
-                rgb(:,vertex)=color
-            end do
-        end do
+        tint=0
+        amount=0
+        if(feature_selected(patch,pick_face,side))then
+            tint=selection_ink
+            amount=0.30_dp
+        else if(all(s%canvas_gesture%viewport_hover==[patch%kind,patch%variant,pick_face,side]))then
+            tint=hover_ink
+            amount=0.12_dp
+        end if
+        rgb=shade_sample_grid(points,counts,scale,base,tint,amount)
     end function shade_face
 
     subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)

@@ -1,11 +1,11 @@
 module studio_mesh_section
+    use forcad_utils, only: mesh_hex_faces=>hex_face_perimeters
     use forcad, only: dp=>rk,coordinate_frame,plane_xy,plane_yz,hex_plane_section,plane_edge_fraction
     implicit none(type, external)
     private
     public :: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
 
     integer, parameter :: max_polygon_nodes=12
-    integer, parameter :: mesh_hex_faces(4,6)=reshape([1,3,7,5, 2,4,8,6, 1,2,6,5, 3,4,8,7, 1,2,4,3, 5,6,8,7],[4,6])
     integer,parameter,public :: section_grid=4,section_fixed=5
     type,public :: mesh_section_settings
         integer :: mode=0

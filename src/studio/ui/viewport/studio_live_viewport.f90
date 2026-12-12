@@ -1,5 +1,6 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
+    use forcad_utils, only: quad_grid_offsets
     use studio_ruler_extract,only: ruler_current
     use studio_canvas_features,only: paint_feature_handles
     use forcad, only: coordinate_frame
@@ -1066,9 +1067,10 @@ contains
         type(studio_t), intent(in) :: s
         real(dp), intent(in) :: slice(:,:)
         integer, intent(in) :: counts(3)
-        integer :: i,j,base,nu,nv,vertices(4)
+        integer :: offsets(4),i,j,base,nu,nv,vertices(4)
         if (.not.any(s%layers([1,2,parameter_lines_layer]))) return
         nu=counts(1); nv=counts(2)
+        offsets=quad_grid_offsets(nu)
         if(s%viewport_style/=viewport_wireframe)then
             call painter%save()
             call painter%setRenderHint(QPainter_Antialiasing,.false.)
@@ -1077,7 +1079,7 @@ contains
             do j=1,nv-1
                 do i=1,nu-1
                     base=(j-1)*nu+i
-                    vertices=base+[0,1,nu+1,nu]
+                    vertices=base+offsets
                     call painter%drawPolygon(slice(1,vertices),slice(2,vertices))
                 end do
             end do

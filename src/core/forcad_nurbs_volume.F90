@@ -80,7 +80,7 @@ module forcad_nurbs_volume
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
     use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
-    use forcad_utils, only: fill_side,fill_axis,transfinite_controls
+    use forcad_utils, only: fill_side,fill_axis,transfinite_controls,hex_face_perimeters,quad_perimeter
     use forcad_kinds, only: rk
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
     use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
@@ -4306,9 +4306,14 @@ contains
     pure function face_nodes(nodes, n, face) result(selected)
         integer, intent(in) :: nodes(:),n(3),face
         integer, allocatable :: selected(:)
+        integer,parameter :: axis_side(6)=[5,6,3,4,1,2]
         integer :: k
         if (size(nodes)/=product(n) .or. any(n<1)) then
             allocate(selected(0))
+            return
+        end if
+        if(all(n==2).and.face>=1.and.face<=6)then
+            selected=nodes(hex_face_perimeters(quad_perimeter,axis_side(face)))
             return
         end if
         select case(face)

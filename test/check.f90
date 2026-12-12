@@ -10,6 +10,7 @@ program check
     use forcad_test_nurbs_curve, only: run_nurbs_curve_tests
     use forcad_test_nurbs_surface, only: run_nurbs_surface_tests
     use forcad_test_nurbs_volume, only: run_nurbs_volume_tests
+    use forcad_test_raster, only: run_raster_tests
     use forcad_test_utils, only: run_utils_tests
     use forcad_test_studio_selection, only: run_studio_selection_tests
     use forcad_test_studio_measurements, only: run_studio_measurements_tests
@@ -36,7 +37,7 @@ program check
 
     implicit none
 
-    integer, parameter :: ntests = 2159
+    integer, parameter :: ntests = 2162
 
     type(QTemporaryDir) :: directory
     character(:), allocatable :: export_directory, config_directory, storage_directory
@@ -54,6 +55,7 @@ program check
     ti = 1
 
     call run_facade_tests(ut, ti)
+    call run_raster_tests(ut, ti)
     call run_nurbs_construction_tests(ut, ti)
     call run_kinds_tests(ut, ti)
     call run_multipatch_tests(ut, ti)

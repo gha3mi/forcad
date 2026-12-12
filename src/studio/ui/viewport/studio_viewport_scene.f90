@@ -1,4 +1,6 @@
 module studio_viewport_scene
+    use forcad_utils, only: quad_grid_offsets
+    use forcad_raster, only: projected_face_hit
     use studio_forcad, only: rk,studio_native_patch,sample_patch_geometry,replace_native_controls
     use studio_single_patch, only: single_patch_controls,read_single_patch_controls,copy_single_patch_geometry
     use studio_multipatch_controls, only: set_control_displacement
@@ -28,8 +30,8 @@ module studio_viewport_scene
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, &
         in_drawable_view,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_thread_count
     use studio_viewport_mesh, only: mesh_replaces_patch_fill,mesh_covered_patches,pick_mesh_cell
-    use studio_viewport_primitives, only: project_points, nearest_curve_parameter, screen_triangle, &
-        screen_triangle_nearest, pick_sample_grid
+    use studio_viewport_primitives, only: project_points, nearest_curve_parameter, &
+        nearest_quad_point, pick_sample_grid
     implicit none(type, external)
     private
 
@@ -1676,13 +1678,14 @@ contains
         subroutine test_face(points,side,axes,counts)
             real(dp),intent(in) :: points(:,:)
             integer,intent(in) :: side,axes(2),counts(2)
-            integer,parameter :: triangles(3,2)=reshape([1,2,3,1,3,4],[3,2])
-            integer :: i,j,base,vertices(4),rows(3),trial,stride,axis,strip_start,strip_end
-            real(dp) :: weight(3),d,screen_distance,corners(2,4)
+            integer :: offsets(4),i,j,base,vertices(4),stride,axis,strip_start,strip_end
+            real(dp) :: weight(4),d,screen_distance,corners(3,4)
+            logical :: inside
 
             if(any(counts<2))return
             if(any(click<minval(points(:2,:),dim=2)-padding).or.any(click>maxval(points(:2,:),dim=2)+padding))return
             stride=counts(1)
+            offsets=quad_grid_offsets(stride)
             do j=1,counts(2)-1
                 strip_start=1+(j-1)*stride
                 strip_end=(j+1)*stride
@@ -1690,33 +1693,30 @@ contains
                 if(any(click>maxval(points(:2,strip_start:strip_end),dim=2)+padding))cycle
                 do i=1,stride-1
                     base=strip_start+i-1
-                    vertices=base+[0,1,stride+1,stride]
-                    corners=points(:2,vertices)
-                    if(any(click<minval(corners,dim=2)-padding).or.any(click>maxval(corners,dim=2)+padding))cycle
-                    do trial=1,2
-                        rows=vertices(triangles(:,trial))
-                        screen_distance=0.0_dp
-                        if(present(normalized))then
-                            call screen_triangle_nearest(corners(:,triangles(:,trial)),click, &
-                                min(distance,padding**2),weight,screen_distance)
-                            if(screen_distance>padding**2.or.screen_distance>distance)cycle
-                        else
-                            if(.not.screen_triangle(corners(:,triangles(:,trial)),click,weight))cycle
+                    vertices=base+offsets
+                    corners=points(:,vertices)
+                    if(any(click<minval(corners(:2,:),dim=2)-padding).or.any(click>maxval(corners(:2,:),dim=2)+padding))cycle
+                    screen_distance=0
+                    if(present(normalized))then
+                        call nearest_quad_point(corners,click,min(distance,padding**2),weight,screen_distance)
+                        if(screen_distance>padding**2.or.screen_distance>distance)cycle
+                        d=dot_product(weight,corners(3,:))
+                    else
+                        call projected_face_hit(corners,click,weight,d,inside)
+                        if(.not.inside)cycle
+                    end if
+                    if(screen_distance==distance.and.d<depth)cycle
+                    distance=screen_distance
+                    depth=d; face=side
+                    hit=.true.
+                    if(present(normalized))then
+                        normalized(axes(1))=(i-1+weight(2)+weight(3))/(stride-1)
+                        normalized(axes(2))=(j-1+weight(3)+weight(4))/(counts(2)-1)
+                        if(object%kind==3)then
+                            axis=(side+1)/2
+                            normalized(axis)=real(mod(side+1,2),dp)
                         end if
-                        d=dot_product(weight,points(3,rows))
-                        if(screen_distance==distance.and.d<depth)cycle
-                        distance=screen_distance
-                        depth=d; face=side
-                        hit=.true.
-                        if(present(normalized))then
-                            normalized(axes(1))=dot_product(weight,real(mod(rows-1,stride),dp))/real(stride-1,dp)
-                            normalized(axes(2))=dot_product(weight,real((rows-1)/stride,dp))/real(counts(2)-1,dp)
-                            if(object%kind==3)then
-                                axis=(side+1)/2
-                                normalized(axis)=real(mod(side+1,2),dp)
-                            end if
-                        end if
-                    end do
+                    end if
                 end do
             end do
         end subroutine test_face

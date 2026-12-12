@@ -128,6 +128,10 @@ module forcad_utils
     public :: place_frame_controls
     public :: coordinate_frame, make_coordinate_frame, frame_from_points, align_frames
     public :: axis_rotation,plane_reflection
+    integer,parameter,public :: quad_perimeter(4)=[1,2,4,3]
+    integer,parameter,public :: hex_face_perimeters(4,6)=reshape([1,3,7,5, 2,4,8,6, 1,2,6,5, 3,4,8,7, &
+        1,2,4,3, 5,6,8,7],[4,6])
+    public :: quad_grid_offsets
     public :: mesh_cell_quality, bernstein_span
     public :: geometry_jet, map_analysis_point, gradient_sensitivity, jacobian_log_sensitivity
     public :: axis_transfer, nested_edge_transfer, tensor_transfer
@@ -7749,6 +7753,14 @@ contains
          elemConn(e, j+1) = (e-1)*p + 1 + j
       end do
     end function
+    pure function quad_grid_offsets(width) result(offsets)
+        integer,intent(in) :: width
+        integer :: offsets(4),tensor(4)
+
+        tensor=[0,1,width,width+1]
+        offsets=tensor(quad_perimeter)
+    end function quad_grid_offsets
+
     !===============================================================================
 
 
@@ -9715,7 +9727,7 @@ contains
         character(len=128) :: header
         character(len=6) :: encoding_
         character, parameter :: lf = achar(10)
-        integer, parameter :: vtk_node_order(8) = [1, 2, 4, 3, 5, 6, 8, 7]
+        integer, parameter :: vtk_node_order(8) = [quad_perimeter, 4+quad_perimeter]
         logical :: is_polyline
 
         ne = size(elemConn, 1)

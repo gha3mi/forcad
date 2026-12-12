@@ -1,0 +1,53 @@
+module forcad_test_raster
+    use, intrinsic :: iso_fortran_env, only: real64
+    use forunittest, only: unit_tests
+    implicit none
+    private
+    public :: run_raster_tests
+contains
+
+    subroutine run_raster_tests(ut,ti)
+        use forcad_raster, only: face_raster,projected_face_hit
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: buffer
+        real(real64) :: face(3,4),color(3),weights(4),sample(3),depth,section(3,8),section_weights(8)
+        logical :: hit,ok
+
+        face(1,:)=[0,5,7,0]
+        face(2,:)=[0,0,6,6]
+        face(3,:)=[0,0,8,0]
+        color=[180,90,45]
+        sample=sum(face,dim=2)/4
+        call projected_face_hit(face,sample(:2),weights,depth,hit)
+        ok=hit.and.maxval(abs(weights-0.25_real64))<1.0e-12_real64.and.abs(depth-sample(3))<1.0e-12_real64
+        face(1,:)=face(1,:)+0.5_real64
+        face(2,:)=face(2,:)+0.5_real64
+        call buffer%initialize(9,8,multisample=.false.)
+        call buffer%shaded_quad(face,spread(color,2,4),255)
+        call ut%test(ti)%check(name='Warped four-node face draws and picks its bilinear midpoint',group='forcad_raster', &
+            res=ok.and.abs(buffer%depth_at(3.5_real64,3.5_real64)-2)<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,4,0,0]
+        face(2,:)=[0,0,0,4]
+        face(3,:)=[0,1,1,0]
+        call projected_face_hit(face,[0.75_real64,0.75_real64],weights,depth,hit)
+        call ut%test(ti)%check(name='Folded quad picks the nearer of its two intersections',group='forcad_raster', &
+            res=hit.and.abs(depth-0.75_real64)<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+
+        section(1,:)=[0,6,6,4,4,2,2,0]
+        section(2,:)=[0,0,5,5,2,2,5,5]
+        section(3,:)=3
+        call buffer%initialize(8,7,multisample=.false.)
+        call buffer%section_polygon(section,color)
+        call projected_face_hit(section,[3.5_real64,3.5_real64],section_weights,depth,hit)
+        ok=.not.hit.and.buffer%depth_at(3.5_real64,3.5_real64)<0
+        call projected_face_hit(section,[5.5_real64,3.5_real64],section_weights,depth,hit)
+        call ut%test(ti)%check(name='Section drawing and picking preserve separate spans of a concave cut',group='forcad_raster', &
+            res=ok.and.hit.and.abs(depth-3)<1.0e-12_real64.and.buffer%depth_at(5.5_real64,3.5_real64)==3,expected=.true.)
+        ti=ti+1
+    end subroutine run_raster_tests
+
+end module forcad_test_raster

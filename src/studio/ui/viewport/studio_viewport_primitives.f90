@@ -1,4 +1,6 @@
 module studio_viewport_primitives
+    use forcad_utils, only: quad_grid_offsets
+    use forcad_raster, only: projected_face_hit
     use qt, only: QPainter, QPainterPath
     use studio_state, only: studio_t, dp, viewport_transform_t
     use studio_viewport_camera, only: viewport_camera, project_vertex
@@ -6,7 +8,7 @@ module studio_viewport_primitives
     private
 
     public :: screen_quad, project_points, preview_transform, draw_dot, paint_tensor_lines, append_tensor_path
-    public :: volume_face_front, projected_face_light, nearest_curve_parameter, screen_triangle, screen_triangle_nearest
+    public :: volume_face_front, nearest_curve_parameter, nearest_quad_point
     public :: pick_sample_grid
 
     real(dp), parameter :: pick_radius=17.0_dp
@@ -144,19 +146,6 @@ contains
         front=normal(3)*dot_product(normal,c)<0.0_dp
     end function volume_face_front
 
-    pure real(dp) function projected_face_light(points,vertices,scale) result(light)
-        real(dp), intent(in) :: points(:,:),scale
-        integer, intent(in) :: vertices(4)
-        real(dp) :: a(3),b(3),normal(3),length
-
-        a=points(:,vertices(2))-points(:,vertices(1))
-        b=points(:,vertices(4))-points(:,vertices(1))
-        a(:2)=a(:2)/scale; b(:2)=b(:2)/scale
-        normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-        length=norm2(normal)
-        light=0.0_dp
-        if(length>tiny(1.0_dp))light=abs(dot_product(normal/length,[-0.35_dp,-0.45_dp,0.82_dp]))
-    end function projected_face_light
 
     subroutine nearest_curve_parameter(projected,click,u,hit,distance_squared,view_depth)
         real(dp), intent(in) :: projected(:,:),click(2)
@@ -193,78 +182,55 @@ contains
         if(present(view_depth))view_depth=nearest_depth
     end subroutine nearest_curve_parameter
 
-    logical function screen_triangle(vertices,click,weight) result(hit)
-        real(dp), intent(in) :: vertices(2,3),click(2)
-        real(dp), intent(out) :: weight(3)
-        real(dp) :: edge1(2),edge2(2),relative(2),determinant
-        hit=.false.
-        edge1=vertices(:,2)-vertices(:,1)
-        edge2=vertices(:,3)-vertices(:,1)
-        relative=click-vertices(:,1)
-        determinant=edge1(1)*edge2(2)-edge1(2)*edge2(1)
-        if (abs(determinant)<1.0e-6_dp) return
-        weight(2)=(relative(1)*edge2(2)-relative(2)*edge2(1))/determinant
-        weight(3)=(edge1(1)*relative(2)-edge1(2)*relative(1))/determinant
-        weight(1)=1.0_dp-weight(2)-weight(3)
-        hit=all(weight>=-1.0e-8_dp)
-    end function screen_triangle
-
-    subroutine screen_triangle_nearest(vertices,click,limit,weight,distance)
-        real(dp),intent(in) :: vertices(2,3),click(2),limit
-        real(dp),intent(out) :: weight(3),distance
-        real(dp) :: edge(2),offset(2),length,fraction,d,radius
+    subroutine nearest_quad_point(points,click,limit,weight,distance)
+        real(dp),intent(in) :: points(3,4),click(2),limit
+        real(dp),intent(out) :: weight(4),distance
+        real(dp) :: depth,edge(2),offset(2),fraction,length,d
+        logical :: hit
         integer :: i,j
 
-        distance=huge(1.0_dp)
-        radius=sqrt(limit)
-        if(any(click<minval(vertices,dim=2)-radius).or.any(click>maxval(vertices,dim=2)+radius))return
-        if(screen_triangle(vertices,click,weight))then
-            distance=0.0_dp
-            return
-        end if
-        do i=1,3
-            j=mod(i,3)+1
-            offset=click-vertices(:,i)
-            edge=vertices(:,j)-vertices(:,i)
-            length=sum(edge**2)
-            fraction=0.0_dp
-            if(length>=1.0e-8_dp)fraction=max(0.0_dp,min(1.0_dp,dot_product(offset,edge)/length))
+        call projected_face_hit(points,click,weight,depth,hit)
+        distance=0.0_dp
+        if(hit)return
+        distance=huge(distance)
+        do i=1,4
+            j=mod(i,4)+1
+            offset=click-points(:2,i)
+            edge=points(:2,j)-points(:2,i)
+            length=dot_product(edge,edge)
+            fraction=0
+            if(length>tiny(length))fraction=max(0.0_dp,min(1.0_dp,dot_product(offset,edge)/length))
             d=sum((offset-fraction*edge)**2)
             if(d>limit.or.d>=distance)cycle
             distance=d
-            weight=0.0_dp
-            weight(i)=1.0_dp-fraction
+            weight=0
+            weight(i)=1-fraction
             weight(j)=fraction
         end do
-    end subroutine screen_triangle_nearest
+    end subroutine nearest_quad_point
 
     subroutine pick_sample_grid(projected,nu,nv,click,uv,hit)
         real(dp), intent(in) :: projected(:,:),click(2)
         integer, intent(in) :: nu,nv
         real(dp), intent(out) :: uv(2)
         logical, intent(out) :: hit
-        integer, parameter :: triangles(3,2)=reshape([1,2,3,1,3,4],[3,2])
-        integer :: i,j,start,corners(4),nodes(3),trial,nearest_node
-        real(dp) :: depth,best_depth,weight(3),local_u(4),local_v(4),distance,nearest
+        integer :: offsets(4),i,j,start,corners(4),nearest_node
+        real(dp) :: depth,best_depth,weight(4),distance,nearest
+        logical :: inside
 
+        offsets=quad_grid_offsets(nu)
         hit=.false.
         uv=0.0_dp
         best_depth=-huge(1.0_dp)
         do j=1,nv-1
-            local_v=real([j-1,j-1,j,j],dp)/real(nv-1,dp)
             do i=1,nu-1
-                local_u=real([i-1,i,i,i-1],dp)/real(nu-1,dp)
                 start=(j-1)*nu+i
-                corners=start+[0,1,nu+1,nu]
-                do trial=1,2
-                    nodes=triangles(:,trial)
-                    if (.not.screen_triangle(projected(:2,corners(nodes)),click,weight)) cycle
-                    depth=dot_product(weight,projected(3,corners(nodes)))
-                    if (depth<best_depth) cycle
-                    best_depth=depth
-                    uv=[dot_product(weight,local_u(nodes)),dot_product(weight,local_v(nodes))]
-                    hit=.true.
-                end do
+                corners=start+offsets
+                call projected_face_hit(projected(:,corners),click,weight,depth,inside)
+                if(.not.inside.or.depth<best_depth)cycle
+                best_depth=depth
+                uv=[(i-1+weight(2)+weight(3))/(nu-1),(j-1+weight(3)+weight(4))/(nv-1)]
+                hit=.true.
             end do
         end do
         if (hit) return
