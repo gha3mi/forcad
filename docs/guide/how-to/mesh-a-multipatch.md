@@ -7,7 +7,7 @@ For a first assembly with known counts, [build a two-patch block and refine its 
 
 ## Set the sizing
 
-1. Select the assembly under **Scene → Multipatches**. Choose **Multipatch → Check interfaces** and read the result in the status bar.
+1. Select the assembly under **Scene → Multipatches**. Choose **Multipatch → Check** and read the result in the status bar.
 2. Choose **Mesh → Generate mesh**. If the assembly already has a mesh, the button reads **Remesh**.
 3. In the bar below the ribbon, set **Cells** for U, V and W or choose **Size**. Enable **Conforming**. The mesh updates after a short pause. Press **Enter** to run it immediately. Each completed change takes one **Undo**.
 4. Select the entry under **Scene → Meshes**. The main status bar gives its total cell and node counts. Click the eye beside the mesh to show it if hidden.

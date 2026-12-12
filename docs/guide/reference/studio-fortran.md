@@ -52,7 +52,7 @@ With the Assistant, give a physical XYZ point and identify a curve, surface or v
 | ForCAD Studio | Public Fortran API |
 | --- | --- |
 | [**Multipatch → New multipatch**](../how-to/join-volume-patches.html) | For a volume assembly, use [`nurbs_multipatch_volume`](../../type/nurbs_multipatch_volume.html). [Register two members and connect their U faces](../fortran/join-volume-patches.html). |
-| **Multipatch → Check interfaces** | The assembly's `is_valid` checks the registered connections. |
+| **Multipatch → Check** | The assembly's `is_valid` checks the registered connections. |
 | [**Multipatch → Insert knot** or **Elevate degree**](../how-to/refine-a-multipatch.html) | Studio follows the mapped interface directions and applies [`insert_knots`](../fortran/insert-a-knot.html) or [`elevate_degree`](../fortran/elevate-degree.html) to the affected members. |
 | **Mesh → Generate mesh** · [one patch](../how-to/mesh-a-volume.html) | `create` samples the patch. `get_Xg` returns nodes and `get_elem_Xg_vis` returns cell connectivity. [Generate 24 hex cells in Fortran](../fortran/sample-volume-mesh.html). |
 | **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | [Sample the assembly with `create`](../fortran/sample-a-multipatch.html) using per-patch counts or a target size. Joined directions can share their sampling. Studio then assigns common node IDs on shared faces. [Export the complete reconstruction](../how-to/export-fortran.html). |

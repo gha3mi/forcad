@@ -19,6 +19,7 @@ module studio_state
     use studio_scene, only: frame_studio_scene, studio_scene_count, studio_scene_is_visible,scene_has_entry
     use studio_construction_draft, only: construction_draft
     use studio_interface_preview, only: interface_review
+    use studio_interface_display, only: interface_display,interface_path
     use qt, only: QThread
     use studio_mesh_operations,only: mesh_source_t,document_mesh_job
     use studio_mesh, only: studio_mesh_t
@@ -106,6 +107,15 @@ module studio_state
         real(dp) :: plane(2,2)=0.0_dp,spin_last=0.0_dp,spin_total=0.0_dp,amount=0.0_dp
         logical :: snapped=.false.,numeric=.false.
     end type viewport_transform_t
+
+    type :: interface_bar
+        type(QWidget) :: row
+        type(QLabel) :: sides,jet_label
+        type(QComboBox) :: mode
+        type(QLineEdit) :: order,jet
+        type(QCheckBox) :: reverse,swap,flip(2)
+        logical :: updating=.false.
+    end type
 
     type, public :: studio_callback_t
         type(studio_t), pointer :: workspace => null()
@@ -351,7 +361,9 @@ module studio_state
         integer :: shared_controls_assembly=0
         integer, allocatable :: selected_shared_controls(:)
         integer :: selected_mesh=0, mesh_cell(3)=0
-        logical :: interface_guides=.false.
+        type(interface_display) :: join_view
+        type(interface_path),allocatable :: interface_paths(:)
+        type(interface_bar) :: join_bar
         logical :: mesh_pick=.false., mesh_only=.false.
         logical :: mesh_shaded=.true.
         integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
@@ -557,7 +569,8 @@ contains
         s%area_selection_tool=area_click
         call clear_mesh_selection(s)
         s%mesh_only=.false.
-        s%interface_guides=.false.
+        s%join_view=interface_display()
+        if(allocated(s%interface_paths))deallocate(s%interface_paths)
         s%mesh_shaded=.true.
         s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
         s%section=mesh_section_settings()
@@ -579,7 +592,7 @@ contains
 
     subroutine sync_tool_row(s)
         type(studio_t),intent(inout) :: s
-        logical :: creating,sizing,transforming,editing,deforming
+        logical :: creating,sizing,transforming,editing,deforming,idle,joining
 
         if(s%tool_strip%isNull())return
         deforming=allocated(s%deformation%draft)
@@ -592,7 +605,10 @@ contains
         call s%mesh_tool%bar%setVisible(sizing)
         call s%widgets%transform_strip%setVisible(transforming)
         call s%control_fields%bar%setVisible(editing)
-        call s%frame_row%setVisible(.not.(deforming.or.creating.or.sizing.or.transforming.or.editing))
+        idle=.not.(deforming.or.creating.or.sizing.or.transforming.or.editing)
+        joining=idle.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only
+        if(.not.s%join_bar%row%isNull())call s%join_bar%row%setVisible(joining)
+        call s%frame_row%setVisible(idle.and..not.joining)
         call s%widgets%canvas_mesh%panel%setVisible(s%widgets%ribbon_tabs%currentIndex()==mesh_ribbon_tab)
     end subroutine sync_tool_row
 

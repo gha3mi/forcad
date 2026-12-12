@@ -17,7 +17,7 @@ module studio_multipatch_dialog
     use studio_theme, only: studio_divider, studio_secondary_text, studio_style_primary
     implicit none(type, external)
     private
-    public :: edit_studio_multipatch,continuity_text
+    public :: edit_studio_multipatch,continuity_text,side_text,member_text,read_jet,jet_text
 
     character(7), parameter :: ranks(3)=[character(7)::'Curve','Surface','Volume']
     character(9), parameter :: interface_types(3)=[character(9)::'endpoints','edges','faces']
@@ -989,15 +989,14 @@ contains
     end subroutine interface_error
 
     function jet_text(values) result(text)
+        use studio_presentation_text,only: number_text
         real(c_double), intent(in) :: values(:)
         character(:), allocatable :: text
-        character(30) :: buffer
         integer :: i
         text=''
         do i=1,size(values)
-            write(buffer,'(es25.16e3)')values(i)
             if(i>1)text=text//' '
-            text=text//trim(adjustl(buffer))
+            text=text//number_text(values(i))
         end do
     end function jet_text
 

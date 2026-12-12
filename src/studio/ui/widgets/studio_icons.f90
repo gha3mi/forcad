@@ -34,6 +34,7 @@ module studio_icons
     integer, parameter, public :: icon_frame=157, icon_add_frame=158, icon_interface_check=159
     integer, parameter, public :: icon_scene=160, icon_assistant_team=161, icon_clear_selection=162, icon_interfaces=163
     integer, parameter, public :: icon_mesh_coarser=164, icon_mesh_finer=165
+    integer, parameter, public :: icon_patch_colors=166, icon_interface_issues=167
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
@@ -843,6 +844,19 @@ contains
                 call p%drawLine(19,11,29,11)
                 call p%drawLine(24,6,24,16)
             end if
+        case(icon_patch_colors)
+            call solid(p,blue)
+            call p%drawPolygon([3,16,29,16],[9,3,9,15])
+            call solid(p,aqua)
+            call p%drawPolygon([3,15,15,3],[11,17,29,23])
+            call solid(p,amber)
+            call p%drawPolygon([17,29,29,17],[17,11,23,29])
+        case(icon_interface_issues)
+            call ink(p,amber,2.1_dp)
+            call p%drawPolygon([3,16,29],[27,4,27])
+            call p%drawLine(16,12,16,18)
+            call solid(p,amber)
+            call p%drawEllipse(14,21,4,4)
         case(icon_interfaces)
             call ink(p,blue,1.8_dp)
             call p%setBrush(QColor(84,157,225,62))

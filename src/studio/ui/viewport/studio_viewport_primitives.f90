@@ -9,7 +9,7 @@ module studio_viewport_primitives
 
     public :: screen_quad, project_points, preview_transform, draw_dot, paint_tensor_lines, append_tensor_path
     public :: volume_face_front, nearest_curve_parameter, nearest_quad_point
-    public :: pick_sample_grid
+    public :: pick_sample_grid,segment_distance
 
     real(dp), parameter :: pick_radius=17.0_dp
 
@@ -53,6 +53,17 @@ contains
         ! Transform only display samples. The edit is published through ForCAD on release.
         moved=drag%pivot+matmul(drag%linear,position-drag%pivot)+drag%offset
     end function preview_transform
+
+    pure real(dp) function segment_distance(click,a,b) result(distance)
+        real(dp),intent(in) :: click(2),a(2),b(2)
+        real(dp) :: segment(2),length,t
+
+        segment=b-a
+        length=sum(segment**2)
+        t=0.0_dp
+        if(length>0.0_dp)t=max(0.0_dp,min(1.0_dp,dot_product(click-a,segment)/length))
+        distance=norm2(click-a-t*segment)
+    end function segment_distance
 
     subroutine draw_dot(painter,center,radius)
         type(QPainter), intent(inout) :: painter

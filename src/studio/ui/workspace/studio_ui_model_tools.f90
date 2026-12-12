@@ -18,6 +18,35 @@ submodule(studio_ui) studio_ui_model_tools
     implicit none(type, external)
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
 contains
+    module procedure sync_interface_display
+        integer :: id,selected,hover
+        logical :: active
+        selected=s%join_view%selected
+        hover=s%join_view%hover
+        id=s%selected_multipatch
+        active=enabled.and.id>0.and.id<=count_multipatches(s%document%multipatches)
+        associate(view=>s%join_view,tools=>s%widgets%ribbon)
+            call tools%patch_colors_action%setEnabled(active)
+            call tools%interface_guides_action%setEnabled(active)
+            call tools%interface_issues_action%setEnabled(active)
+            call tools%patch_colors_action%setChecked(active.and.view%colors)
+            call tools%interface_guides_action%setChecked(active.and.view%mode==show_continuity)
+            call tools%interface_issues_action%setChecked(active.and.view%mode==show_issues)
+            if(active.and.(view%colors.or.view%mode/=0))then
+                associate(group=>s%document%multipatches%groups(id))
+                    call prepare_interfaces(view,id,document_undo_stamp(s%document),s%document%document_revision, &
+                        group%definition,group%validation,s%document%patches)
+                end associate
+            else
+                view%group=0
+                view%selected=0
+                view%hover=0
+            end if
+        end associate
+        if(selected/=s%join_view%selected)call sync_tool_row(s)
+        if(hover/=0.and.s%join_view%hover==0)call s%status%setActivity('')
+    end procedure
+
     module procedure update_assembly_ribbon
         integer::i
         integer,allocatable::mesh_ids(:)
@@ -51,10 +80,7 @@ contains
         else
             fit_hint='Select one multipatch to fit.'
         end if
-        associate(action=>s%widgets%ribbon%interface_guides_action)
-            call action%setEnabled(has_group.and..not.s%mesh_only)
-            call action%setChecked(has_group.and.s%interface_guides.and..not.s%mesh_only)
-        end associate
+        call sync_interface_display(s,has_group.and..not.s%mesh_only)
         associate(action=>s%widgets%ribbon%assembly_fit_action)
             call action%setEnabled(can_fit)
             call action%setText(fit_caption)

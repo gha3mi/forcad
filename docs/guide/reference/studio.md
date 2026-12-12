@@ -54,7 +54,9 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 
 | To see | Control |
 | --- | --- |
-| Joins between patches | **Multipatch → Show interfaces**. Invalid joins remain orange with this option off. |
+| Members of the selected multipatch | **Multipatch → Patches** temporarily colors neighboring patches and their shaded mesh faces. |
+| Saved joins | **Multipatch → Continuity** colors shared endpoints, edges and face outlines by their continuity constraint. |
+| Joins that need attention | **Multipatch → Issues** highlights invalid joins, ambiguous matches and matching boundaries without a saved join. |
 | Continuous shaded faces | **View → Shaded** |
 | Show or hide patch boundaries | Toggle **View → Edges** in **Shaded** mode. **Wireframe** always draws the outlines and remembers your shaded edge setting. |
 | Geometry outlines | **View → Wireframe** |
@@ -63,6 +65,26 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 | Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
 
 To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
+
+### Inspect a multipatch
+
+Select one multipatch in **Scene**. Use **Patches** on its own or combine it with **Continuity** or **Issues**. The display colors leave the saved patch colors unchanged.
+
+Click a legend entry to isolate that category. Click it again to restore the full overlay. Hover over a marker or outline to highlight both patches and read their boundary names, orientation and validation result in the status bar.
+
+| Color | Meaning |
+| --- | --- |
+| Blue | C0 or G0, matching positions |
+| Green or cyan | G1 or C1, respectively |
+| Purple or gold | G2 or C2, respectively |
+| Indigo | Higher order. Hover to see the exact order. |
+| Dashed gray | Free, a registered join without a continuity constraint |
+| Dashed red | A saved join failed validation |
+| Orange or peach | Ambiguous match or unjoined pair, respectively |
+
+Click a saved join to edit its continuity and orientation in the tool bar. **C** selects parametric continuity and **G** selects geometric continuity. Enter the order and, for geometric continuity above order zero, the transition derivatives. Each accepted change is one Undo step. Press Esc to close the controls.
+
+For an unjoined pair, review the boundaries in **Edit multipatch** before adding the join. Ordinary exterior boundaries need no join. [How interface orientation works](../explanation/multipatch.html)
 
 ## Workspace
 

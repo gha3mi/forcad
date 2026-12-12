@@ -11,7 +11,7 @@ module studio_theme
         edit_controls_command, edit_interval_command, insert_knot_command, remove_knot_command, edit_knot_values_command, &
         show_knots_command, domain_details_command, show_basis_command, elevate_degree_command, reduce_degree_command, refine_command, &
         split_patch_command, extract_patch_command, reverse_patch_command, new_multipatch_command, edit_multipatch_command, &
-        validate_multipatch_command, interface_guides_command, remove_multipatch_command, insert_assembly_knot_command,elevate_assembly_degree_command, &
+        validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, insert_assembly_knot_command,elevate_assembly_degree_command, &
         generate_mesh_command, open_mesh_dialog_command, mesh_pick_command, &
         extract_section_command, extract_face_command, &
         mesh_only_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
@@ -470,7 +470,9 @@ contains
         case(reverse_patch_command); description='Choose a direction to reverse its parameter traversal.'
         case(new_multipatch_command); description='Connect existing patches by explicitly pairing their boundaries.'
         case(edit_multipatch_command); description='Change the selected multipatch members or interface definitions.'
-        case(interface_guides_command); description='Highlight joined boundaries. Invalid interfaces stay marked in orange.'
+        case(patch_colors_command); description='Distinguish neighboring patches without changing their saved colors.'
+        case(interface_guides_command); description='Color joins by continuity. Hover to inspect or click to edit a join.'
+        case(interface_issues_command); description='Find invalid, ambiguous and unjoined boundaries in this multipatch.'
         case(validate_multipatch_command); description='Check geometry matching and continuity across multipatch interfaces.'
         case(insert_assembly_knot_command); description='Insert knots in a starting direction and propagate to connected directions.'
         case(elevate_assembly_degree_command); description='Elevate a starting degree and propagate to connected directions.'

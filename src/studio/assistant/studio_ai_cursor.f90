@@ -385,7 +385,7 @@ contains
             if(present(result))call read_member(result,'selection',target)
             if(.not.has_identity(target))call active_target(s,target)
         case('camera.fit-selection','scene.reveal','display.isolate','display.translucency','display.toggle-visibility', &
-             'mesh.toggle-visibility','multipatch.validate','multipatch.interfaces','view.move-gizmo','view.rotate-gizmo','view.scale-gizmo')
+             'mesh.toggle-visibility','multipatch.validate','multipatch.interfaces','multipatch.colors','multipatch.issues','view.move-gizmo','view.rotate-gizmo','view.scale-gizmo')
             if(present(result))call read_selected_target(result,'selected_items',target)
             if(.not.has_identity(target))call active_target(s,target)
         case('patch.inspect','layout.domain')

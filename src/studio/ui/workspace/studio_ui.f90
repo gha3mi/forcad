@@ -92,7 +92,7 @@ module studio_ui
         import_project_command, copy_geometry_command, paste_geometry_command, close_project_tab_command, &
         undo_patch_command, redo_patch_command, insert_knot_command, remove_knot_command, elevate_degree_command, &
         reduce_degree_command, add_patch_command, edit_knot_values_command, edit_interval_command, &
-        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command, remove_multipatch_command, &
+        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
         export_iges_command, color_command, translucent_command, transform_command, &
         snap_command, canvas_command, pick_mode_base, pick_controls_command, pick_multipatch_command, &
@@ -140,6 +140,7 @@ module studio_ui
     use studio_multipatch_collection, only: count_multipatches, save_multipatch, refresh_multipatch, &
         multipatch_undo_stamp
     use studio_multipatch_dialog, only: edit_studio_multipatch
+    use studio_interface_display, only: show_continuity,show_issues,prepare_interfaces
     use studio_transform_dialog, only: edit_studio_transform
     use studio_mesh, only: mesh_axis_cell_limit
     use studio_workspace_widgets, only: mesh_sizing_t
@@ -983,9 +984,14 @@ module studio_ui
     end interface
 
     interface
+        module subroutine sync_interface_display(s,enabled)
+            implicit none(type, external)
+            type(studio_t),intent(inout) :: s
+            logical,intent(in) :: enabled
+        end subroutine
         module subroutine update_assembly_ribbon(s,has_group)
             implicit none(type, external)
-            type(studio_t), intent(in) :: s
+            type(studio_t), intent(inout) :: s
             logical, intent(in) :: has_group
         end subroutine update_assembly_ribbon
 

@@ -501,7 +501,7 @@ contains
                  'view.end-transform','view.snap','view.snap-off','view.snap-vertex','view.snap-closest','view.snap-grid', &
                  'view.control-free','view.control-x','view.control-y','view.control-z','view.control-xy', &
                  'pick.automatic','pick.faces','pick.edges','pick.vertices','pick.controls','pick.multipatches', &
-                 'mesh.shaded','mesh.only','mesh.pick','mesh.select-source','multipatch.validate','multipatch.interfaces','inspector.show','probe.reset', &
+                 'mesh.shaded','mesh.only','mesh.pick','mesh.select-source','multipatch.validate','multipatch.interfaces','multipatch.colors','multipatch.issues','inspector.show','probe.reset', &
                  'domain.probe','domain.reset-view','domain.zoom-in','domain.zoom-out','domain.grid','domain.support', &
                  'knots.show','knots.groups','knots.select-tool','knots.insert-tool','knots.remove-tool','knots.u','knots.v','knots.w', &
                  'basis.show','basis.functions','basis.derivative','basis.legend','basis.probe','basis.u','basis.v','basis.w', &

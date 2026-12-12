@@ -121,7 +121,7 @@ contains
                     translate_geometry_command:affine_geometry_command,transform_command,refine_command, &
                     split_patch_command,extract_patch_command,reverse_patch_command,extract_section_command,extract_face_command, &
                     project_rename_command, &
-                    project_duplicate_command,edit_multipatch_command,validate_multipatch_command,interface_guides_command, &
+                    project_duplicate_command,edit_multipatch_command,validate_multipatch_command,interface_guides_command,patch_colors_command,interface_issues_command, &
                     remove_multipatch_command,insert_assembly_knot_command,elevate_assembly_degree_command, &
                     color_command,translucent_command,export_iges_command,export_vtk_command)
                     call s%status%showMessage('Select one active item for this edit',3500)
@@ -641,16 +641,35 @@ contains
                 call s%status%showMessage('Multipatch refinement applied · Ctrl+Z to undo',5000)
             end if
             return
-        case(interface_guides_command)
+        case(interface_guides_command,patch_colors_command,interface_issues_command)
             if(s%selected_multipatch==0.or.s%mesh_only)return
-            s%interface_guides=.not.s%interface_guides
-            call s%widgets%ribbon%interface_guides_action%setChecked(s%interface_guides)
+            associate(view=>s%join_view)
+                if(command==patch_colors_command)then
+                    view%colors=.not.view%colors
+                else
+                    i=merge(show_continuity,show_issues,command==interface_guides_command)
+                    view%mode=merge(0,i,view%mode==i)
+                    view%group=0
+                end if
+                call sync_interface_display(s,.true.)
+                if(view%mode==show_issues)then
+                    if(len(view%issue_error)>0)then
+                        call s%status%showMessage(view%issue_error,5000,warning=.true.)
+                    else if(sum(view%totals)==0)then
+                        call s%status%showMessage('No interface issues found',3000)
+                    end if
+                else if(view%mode==show_continuity.and.view%stored==0)then
+                    call s%status%showMessage('No joins defined · Use Issues to look for matching boundaries',4000)
+                end if
+            end associate
             call s%surface%update()
             return
         case(validate_multipatch_command)
             i=s%selected_multipatch
             if(i==0)return
             call refresh_multipatch(s%document%multipatches,i,.true.,catalog=s%document%patches)
+            s%join_view%group=0
+            call sync_interface_display(s,.not.s%mesh_only)
             call refresh_multipatch_card(s)
             call refresh_workspace_status(s)
             call sync_studio_assistant(s)

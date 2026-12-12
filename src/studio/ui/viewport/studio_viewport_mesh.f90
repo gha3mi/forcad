@@ -42,7 +42,7 @@ module studio_viewport_mesh
     type :: projected_mesh_part
         real(dp), allocatable :: points(:,:)
         type(mesh_section_face), allocatable :: section_faces(:)
-        integer :: mesh, part, counts(3), lower(3), upper(3)
+        integer :: mesh, part, counts(3), lower(3), upper(3), source_rgb(3)=-1
     end type projected_mesh_part
 
 contains
@@ -1015,26 +1015,29 @@ contains
         end do
     end subroutine append_mesh_overview
 
-    function mesh_face_color(points,vertices,scale,selected,picked,opacity) result(color)
+    function mesh_face_color(points,vertices,scale,selected,picked,opacity,source_rgb) result(color)
+        integer,intent(in) :: source_rgb(3)
         real(dp), intent(in) :: points(:,:),scale
         integer, intent(in) :: vertices(4),opacity
         logical, intent(in) :: selected,picked
         type(QColor) :: color
 
-        color=lit_mesh_color(projected_face_light(points,vertices,scale),selected,picked,opacity,.false.)
+        color=lit_mesh_color(projected_face_light(points,vertices,scale),selected,picked,opacity,.false.,source_rgb)
     end function mesh_face_color
 
-    function mesh_section_color(face,scale,selected,picked,opacity) result(color)
+    function mesh_section_color(face,scale,selected,picked,opacity,source_rgb) result(color)
+        integer,intent(in) :: source_rgb(3)
         type(mesh_section_face), intent(in) :: face
         real(dp), intent(in) :: scale
         integer, intent(in) :: opacity
         logical, intent(in) :: selected,picked
         type(QColor) :: color
 
-        color=lit_mesh_color(projected_face_light(face%points,[1,2,3,face%count],scale),selected,picked,opacity,face%side==0)
+        color=lit_mesh_color(projected_face_light(face%points,[1,2,3,face%count],scale),selected,picked,opacity,face%side==0,source_rgb)
     end function mesh_section_color
 
-    function lit_mesh_color(light,selected,picked,opacity,cap) result(color)
+    function lit_mesh_color(light,selected,picked,opacity,cap,source_rgb) result(color)
+        integer,intent(in) :: source_rgb(3)
         real(dp), intent(in) :: light
         integer, intent(in) :: opacity
         logical, intent(in) :: selected,picked,cap
@@ -1043,6 +1046,7 @@ contains
 
         base=[56,113,128]
         if(selected)base=[62,141,157]
+        if(source_rgb(1)>=0)base=source_rgb
         if(cap)base=[115,173,175]
         if(picked)base=[186,105,208]
         rgb=min(255,nint(real(base,dp)*(0.57_dp+0.56_dp*light))+nint(15.0_dp*light))

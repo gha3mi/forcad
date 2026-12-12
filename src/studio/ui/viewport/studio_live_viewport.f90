@@ -2,6 +2,8 @@
 module studio_live_viewport
     use forcad_utils, only: quad_grid_offsets
     use studio_ruler_extract,only: ruler_current
+    use studio_viewport_interfaces,only: paint_interfaces,paint_interface_focus
+    use studio_interface_display,only: interface_path,patch_color
     use studio_document,only: document_has_patch
     use studio_canvas_features,only: paint_feature_handles
     use forcad, only: coordinate_frame
@@ -91,7 +93,8 @@ contains
         call image%delete()
     end function save_viewport_image
 
-    subroutine paint_live_viewport(painter,s,width,height,frame_camera)
+    subroutine paint_live_viewport(painter,s,width,height,frame_camera,paths)
+        type(interface_path),allocatable,optional,intent(out) :: paths(:)
         type(QPainter), intent(inout) :: painter
         type(studio_t), intent(in) :: s
         real(dp), intent(in) :: width,height
@@ -136,6 +139,19 @@ contains
                 show_guides(object)=.not.mesh_coverage(objects(object)%variant,3)
             end do
         end if
+        if(s%join_view%colors.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch)then
+            do object=1,size(objects)
+                associate(patch=>objects(object))
+                    if(patch%group_member)patch%rgb=patch_color(s%join_view,patch%variant,patch%rgb)
+                end associate
+            end do
+            do object=1,size(mesh_parts)
+                associate(part=>mesh_parts(object),mesh=>s%document%meshes(mesh_parts(object)%mesh))
+                    if(mesh%kind/=s%document%multipatches%groups(s%selected_multipatch)%definition%kind)cycle
+                    part%source_rgb=patch_color(s%join_view,mesh%parts(part%part)%variant,[-1,-1,-1])
+                end associate
+            end do
+        end if
         active_visible=any(objects%selected.and.objects%selection_marked.and.show_guides)
 
         call painter%save()
@@ -152,7 +168,7 @@ contains
         end do
         if(s%physical_knots.and..not.s%mesh_only)call paint_physical_knot_grid(painter,s,camera,objects,preview,show_guides)
         call paint_mesh_details(painter,s,mesh_parts,navigating=navigating,source_selected=mesh_sources_selected)
-        if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_multipatch_interfaces(painter,s,objects,show_guides)
+        if(.not.s%mesh_only.and.s%selected_multipatch>0)call paint_interfaces(painter,s,objects,show_guides,paths)
         if(allocated(s%refinement_preview_patches))call paint_refinement_preview(painter,s,objects,show_guides)
         call painter%restore()
 
@@ -304,6 +320,7 @@ contains
                 Qt_AlignCenter,empty_title)
         end if
         call painter%restore()
+        call paint_interface_focus(painter,s)
     end subroutine paint_viewport_hud
 
     subroutine paint_profile_handle(painter,s,camera)
@@ -1029,69 +1046,6 @@ contains
         end do
         call painter%restore()
     end subroutine paint_refinement_preview
-
-    subroutine paint_multipatch_interfaces(painter,s,objects,show_guides)
-        type(QPainter), intent(inout) :: painter
-        type(studio_t), intent(in) :: s
-        type(projected_patch), intent(in) :: objects(:)
-        logical,intent(in) :: show_guides(:)
-        type(QColor) :: ink
-        integer,allocatable :: visible(:)
-        integer :: join,object,first,second,kind
-        logical :: valid,unconstrained
-
-        associate(group=>s%document%multipatches%groups(s%selected_multipatch))
-            if(.not.s%interface_guides.and.group%validation%valid)return
-            if(.not.allocated(group%definition%joins).or..not.allocated(group%validation%joins))return
-            if(size(group%definition%joins)==0.or.size(objects)==0)return
-            kind=group%definition%kind
-            if(.not.allocated(s%document%scene%catalog(kind)%entries))return
-            allocate(visible(size(s%document%scene%catalog(kind)%entries)),source=0)
-            do object=1,size(objects)
-                if(.not.(show_guides(object).and.objects(object)%group_member))cycle
-                if(objects(object)%kind/=kind)cycle
-                if(objects(object)%variant>0)visible(objects(object)%variant)=object
-            end do
-            do join=1,min(size(group%definition%joins),size(group%validation%joins))
-                associate(connection=>group%definition%joins(join))
-                    first=0; second=0
-                    if(connection%patch_a>0.and.connection%patch_a<=size(visible))first=visible(connection%patch_a)
-                    if(connection%patch_b>0.and.connection%patch_b<=size(visible))second=visible(connection%patch_b)
-                    if(first==0.and.second==0)cycle
-                    valid=group%validation%joins(join)%valid
-                    unconstrained=connection%continuity<0
-                    ink=QColor('#78efbf')
-                    if(unconstrained)ink=QColor('#9dcaf1')
-                    if(.not.valid)ink=QColor('#ffc092')
-                    if(valid.and..not.s%interface_guides)cycle
-                    call painter%setPen(QPen(ink,merge(1.3_dp,2.5_dp,valid),merge(Qt_DashLine,Qt_SolidLine,.not.valid.or.unconstrained)))
-                    call painter%setBrush(ink)
-                    if(first>0)call paint_interface_boundary(painter,objects(first),connection%side_a)
-                    if(second>0.and.(.not.valid.or.unconstrained))call paint_interface_boundary(painter,objects(second),connection%side_b)
-                end associate
-            end do
-        end associate
-    end subroutine paint_multipatch_interfaces
-
-    subroutine paint_interface_boundary(painter,object,side)
-        type(QPainter), intent(inout) :: painter
-        type(projected_patch), intent(in) :: object
-        integer, intent(in) :: side
-        integer :: endpoint,edge,sides(2)
-        real(dp), allocatable :: points(:,:)
-
-        if(side<1.or.side>2*object%kind)return
-        if(object%kind==1)then
-            endpoint=merge(1,size(object%points,2),side==1)
-            call draw_dot(painter,object%points(:2,endpoint),4.5_dp)
-            return
-        end if
-        do edge=1,edge_total(object%kind)
-            if(.not.any(patch_edge_boundaries(object%kind,edge)==side))cycle
-            points=projected_edge(object,edge,sides)
-            call painter%drawPolyline(points(1,:),points(2,:))
-        end do
-    end subroutine paint_interface_boundary
 
     subroutine paint_curve_parameter_marks(painter,path)
         type(QPainter), intent(inout) :: painter

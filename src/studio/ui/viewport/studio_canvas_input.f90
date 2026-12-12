@@ -22,6 +22,9 @@ module studio_canvas_input
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
         cancel_transform_drag, transform_dragging, transform_gizmo_hint,transform_drag_matches
     use studio_live_viewport, only: pick_mesh_cell
+    use studio_viewport_interfaces, only: interface_hit,interface_description
+    use studio_join_controls, only: click_interface,select_join
+    use studio_interface_display, only: join_labels
     use studio_viewport_mesh, only: press_mesh_sizing_handle
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
@@ -187,6 +190,9 @@ contains
         if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
             if(press_mesh_sizing_handle(s,event%x(),event%y()))return
         end if
+        if(event%button()==Qt_LeftButton.and.join_interaction(s).and.pointer_selection_mode(event%modifiers())==selection_replace)then
+            if(click_interface(s,event%x(),event%y()))return
+        end if
         call clear_viewport_hover(s)
         if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
             call s%surface%setFocus()
@@ -350,11 +356,37 @@ contains
         call clear_viewport_hover(s)
     end subroutine surface_leave
 
+    logical function join_interaction(s) result(enabled)
+        type(studio_t),intent(in) :: s
+
+        enabled=s%join_view%mode/=0.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch.and. &
+            .not.(s%mesh_pick.or.s%mesh_only.or.s%mesh_tool%active.or.allocated(s%deformation%draft)).and. &
+            s%area_selection_tool==area_click.and.s%tool%command==0.and.s%transform_mode==0.and. &
+            any(s%feature_pick_mode==[pick_automatic,pick_multipatch])
+    end function
+
+    subroutine set_join_hover(s,hit)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: hit
+
+        if(hit==s%join_view%hover)return
+        s%join_view%hover=hit
+        if(hit>0)then
+            call s%status%setActivity(interface_description(s,hit))
+        else if(hit<0)then
+            call s%status%setActivity('Filter '//trim(join_labels(-hit))//' · Click again to show all')
+        else
+            call s%status%setActivity('')
+        end if
+        call s%surface%QWidget%update()
+    end subroutine
+
     subroutine clear_viewport_hover(s)
         type(studio_t),intent(inout),target :: s
         logical :: had_shared_hover
 
         if(.not.s%viewport_hover_timer%isNull())call s%viewport_hover_timer%stop()
+        call set_join_hover(s,0)
         had_shared_hover=s%canvas_gesture%viewport_shared_hover>0
         if(.not.had_shared_hover.and.all(s%canvas_gesture%viewport_hover==0).and.all(s%canvas_gesture%viewport_mesh_hover==0))return
         s%canvas_gesture%viewport_hover=0
@@ -379,14 +411,18 @@ contains
     subroutine update_viewport_hover(s,x,y)
         type(studio_t),intent(inout),target :: s
         real(dp),intent(in) :: x,y
-        integer :: target(4),mesh_target(3),face,shared_point
+        integer :: target(4),mesh_target(3),face,shared_point,join_hit
         logical :: shared_changed
 
         target=0
         mesh_target=0
         shared_point=0
+        join_hit=0
         if(workspace_view_hit(s,x,y))then
-            if(s%mesh_pick.or.s%mesh_only)then
+            if(join_interaction(s))join_hit=interface_hit(s,x,y)
+            if(join_hit/=0)then
+                target=0
+            else if(s%mesh_pick.or.s%mesh_only)then
                 call pick_mesh_cell(s,x,y,mesh_target(1),mesh_target(2),mesh_target(3),face)
             else if(s%transform_mode==0.and.picking_controls(s).and.multipatch_control_scope(s))then
                 shared_point=pick_shared_control(s,x,y)
@@ -394,6 +430,7 @@ contains
                 call pick_scene_patch(s,x,y,target(1),target(2),target(3),target(4))
             end if
         end if
+        call set_join_hover(s,join_hit)
         shared_changed=shared_point/=s%canvas_gesture%viewport_shared_hover
         if(.not.shared_changed.and.all(target==s%canvas_gesture%viewport_hover).and. &
             all(mesh_target==s%canvas_gesture%viewport_mesh_hover))return
@@ -635,6 +672,11 @@ contains
             return
         end if
         if(.not.(s%surface%hasFocus().or.s%dragging.or.s%control_dragging.or.transform_dragging(s)))return
+        if(s%join_view%selected>0.and.join_interaction(s))then
+            call select_join(s,0)
+            call event%accept()
+            return
+        end if
         if(s%canvas_gesture%area_count>0)then
             call cancel_area_drag(s)
             call event%accept()

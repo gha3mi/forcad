@@ -414,6 +414,16 @@ contains
             end associate
         end subroutine paint_mesh_edges
 
+        pure subroutine mesh_edge_style(piece,ink,width)
+            type(projected_mesh_part),intent(in) :: piece
+            real(dp),intent(out) :: ink(3),width
+            logical :: colored
+
+            colored=piece%source_rgb(1)>=0
+            ink=merge(edge_ink,mesh_ink,colored)
+            width=merge(0.65_dp,0.85_dp,colored)
+        end subroutine
+
         logical function paint_shared_mesh_edges(buffer,piece,faces,edge_uses,rows) result(painted)
             type(viewport_depth_t),intent(inout) :: buffer
             integer(int8),allocatable,intent(inout) :: edge_uses(:,:)
@@ -421,6 +431,7 @@ contains
             type(projected_mesh_part),intent(in) :: piece
             type(screen_quad),intent(in) :: faces(:)
             integer :: strides(3),dim,nodes,axis,node,index,edge,first,last,status
+            real(dp) :: ink(3),thickness
 
             painted=.false.
             dim=s%document%meshes(piece%mesh)%kind
@@ -444,7 +455,8 @@ contains
                     edge_uses(axis,node)=min(4_int8,edge_uses(axis,node)+1_int8)
                 end do
             end do
-            call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),mesh_ink,shared_mesh_opacity,0.85_dp,bias,rows)
+            call mesh_edge_style(piece,ink,thickness)
+            call buffer%grid_edges(piece%points,edge_uses(:,:nodes),strides(:dim),ink,shared_mesh_opacity,thickness,bias,rows)
             painted=.true.
         end function paint_shared_mesh_edges
 
@@ -561,7 +573,7 @@ contains
                 call buffer%shaded_quad(points,rgb,opacity,rows)
             else
                 picked=cell_selected(quad%mesh_part,quad%mesh_cell)
-                color=mesh_face_color(points,[1,2,3,4],camera%scale,quad%selected,picked,opacity)
+                color=mesh_face_color(points,[1,2,3,4],camera%scale,quad%selected,picked,opacity,parts(quad%mesh_part)%source_rgb)
                 call buffer%flat_quad(points,real([color%r,color%g,color%b],dp),opacity,rows)
             end if
         end subroutine paint_quad_fill
@@ -583,8 +595,7 @@ contains
             if(light.and..not.(hovered.or.picked).and.quad%mesh_cell>0)then
                 if(maxval(maxval(points(:2,:),dim=2)-minval(points(:2,:),dim=2))<=3.0_dp*pixel_step)return
             end if
-            line_rgb=mesh_ink
-            thickness=0.85_dp
+            call mesh_edge_style(parts(quad%mesh_part),line_rgb,thickness)
             if(hovered)then
                 line_rgb=hover_ink
                 thickness=1.5_dp
@@ -624,6 +635,7 @@ contains
                             if(edges)then
                                 line_rgb=[208.0_dp,161.0_dp,100.0_dp]
                                 thickness=0.85_dp
+                                if(piece%source_rgb(1)>=0)call mesh_edge_style(piece,line_rgb,thickness)
                                 if(poly%side==0)line_rgb=[103.0_dp,210.0_dp,205.0_dp]
                                 if(cell_hovered)then
                                     line_rgb=hover_ink
@@ -645,7 +657,7 @@ contains
                                     end if
                                 end do
                             else
-                                color=mesh_section_color(poly,camera%scale,selected,picked,255)
+                                color=mesh_section_color(poly,camera%scale,selected,picked,255,piece%source_rgb)
                                 rgb=real([color%r,color%g,color%b],dp)
                                 call buffer%section_polygon(poly%points(:,:poly%count),rgb)
                             end if
@@ -847,6 +859,7 @@ contains
         pen_ink=0.0_dp; pen_width=0.0_dp; pen_alpha=-1
         if(all(s%canvas_gesture%viewport_hover(:2)==[patch%kind,patch%variant]))hover=s%canvas_gesture%viewport_hover(3:)
         selected=(patch%selection_marked.and.patch%feature==0).or.patch%group_member
+        if(patch%group_member.and.s%join_view%group>0.and.s%join_view%group==s%selected_multipatch)selected=.false.
         wireframe=s%viewport_style==viewport_wireframe.or.(patch%selected.and..not.s%layers(1))
         edges=s%geometry_edges.or.wireframe
         if(patch%kind==1)then
@@ -890,7 +903,10 @@ contains
             ink=edge_ink
             alpha=180
             width=0.95_dp
-            if(wireframe)ink=[165.0_dp,203.0_dp,222.0_dp]
+            if(wireframe)then
+                ink=[165.0_dp,203.0_dp,222.0_dp]
+                if(patch%group_member.and.s%join_view%colors.and.s%join_view%group>0)ink=real(patch%rgb,dp)
+            end if
             if(prehighlight)then
                 ink=hover_ink; alpha=235; width=1.55_dp
             end if

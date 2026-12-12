@@ -11,7 +11,7 @@ module studio_viewport_transform
     use studio_single_patch, only: single_patch_revision
     use studio_viewport_camera, only: viewport_camera, prepare_camera, project_vertex, workspace_view_hit, workspace_view_bounds
     use studio_viewport_camera, only: gizmo_screen_axes,axis_drag_amount,screen_drag_offset,min_axis_projection
-    use studio_viewport_primitives, only: draw_dot
+    use studio_viewport_primitives, only: draw_dot,segment_distance
     use studio_viewport_scene, only: active_patch_visible
     implicit none(type, external)
     private
@@ -143,17 +143,6 @@ contains
         valid=workspace_view_hit(s,x,y)
     end function transform_gizmo_point
 
-    pure real(dp) function gizmo_segment_distance(click,a,b) result(distance)
-        real(dp),intent(in) :: click(2),a(2),b(2)
-        real(dp) :: segment(2),length,t
-
-        segment=b-a
-        length=sum(segment**2)
-        t=0.0_dp
-        if(length>0.0_dp)t=max(0.0_dp,min(1.0_dp,dot_product(click-a,segment)/length))
-        distance=norm2(click-a-t*segment)
-    end function gizmo_segment_distance
-
     integer function hit_gizmo(axes,center,mode,click) result(hit)
         real(dp),intent(in) :: axes(2,3),center(2),click(2)
         integer,intent(in) :: mode
@@ -173,13 +162,13 @@ contains
                 distance=huge(1.0_dp)
                 do i=1,divisions
                     if(.not.gizmo_point(axes,center,mode,axis,real(i,dp)/divisions,b))exit
-                    distance=min(distance,gizmo_segment_distance(click,a,b))
+                    distance=min(distance,segment_distance(click,a,b))
                     a=b
                 end do
             else
                 if(.not.gizmo_point(axes,center,mode,axis,0.22_dp,a))cycle
                 if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,b))cycle
-                distance=gizmo_segment_distance(click,a,b)
+                distance=segment_distance(click,a,b)
             end if
             if(distance>=nearest)cycle
             nearest=distance

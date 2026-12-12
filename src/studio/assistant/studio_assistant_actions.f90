@@ -8,7 +8,7 @@ module studio_assistant_actions
         mesh_pick_command, mesh_only_command, physical_knots_command, mesh_shaded_command, &
         edit_controls_command, undo_patch_command, redo_patch_command, insert_knot_command, &
         remove_knot_command, elevate_degree_command, reduce_degree_command, edit_knot_values_command, &
-        edit_interval_command, new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command, &
+        edit_interval_command, new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, &
         color_command, translucent_command, transform_command, snap_command, &
         canvas_command, pick_mode_base, back_view_command, bottom_view_command, &
         left_view_command, right_view_command, toggle_patch_visibility_command, isometric_view_command, &
@@ -177,7 +177,9 @@ module studio_assistant_actions
         assistant_action('multipatch.create','Open the Multipatch assembly editor',new_multipatch_command), &
         assistant_action('multipatch.edit','Edit the selected multipatch assembly',edit_multipatch_command), &
         assistant_action('multipatch.dissolve','Open the Dissolve Multipatch confirmation',remove_multipatch_command), &
-        assistant_action('multipatch.interfaces','Toggle multipatch interface guides',interface_guides_command,dialog_free=.true.), &
+        assistant_action('multipatch.interfaces','Toggle continuity colors on joined boundaries',interface_guides_command,dialog_free=.true.), &
+        assistant_action('multipatch.colors','Toggle distinct patch colors',patch_colors_command,dialog_free=.true.), &
+        assistant_action('multipatch.issues','Toggle interface issues',interface_issues_command,dialog_free=.true.), &
         assistant_action('multipatch.validate','Validate multipatch interfaces',validate_multipatch_command,dialog_free=.true.), &
         assistant_action('multipatch.insert-knot','Open multipatch knot insertion',insert_assembly_knot_command), &
         assistant_action('multipatch.elevate-degree','Open multipatch degree elevation',elevate_assembly_degree_command), &
@@ -380,9 +382,12 @@ contains
             available=state%can_create_multipatch
         case(edit_multipatch_command,remove_multipatch_command,mesh_patch_counts_command)
             available=state%has_multipatch
-        case(validate_multipatch_command,interface_guides_command)
+        case(validate_multipatch_command,interface_guides_command,patch_colors_command,interface_issues_command)
             available=entity_kind==0
-            if(present(context))available=state%has_multipatch
+            if(present(context))then
+                available=state%has_multipatch
+                if(action%command/=validate_multipatch_command.and.state%mesh_only)available=.false.
+            end if
         case(generate_mesh_command,mesh_target_size_command)
             available=entity_kind>=1
             if(present(context))available=patch.or.state%has_multipatch

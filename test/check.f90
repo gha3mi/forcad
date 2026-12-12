@@ -39,7 +39,7 @@ program check
 
     implicit none
 
-    integer, parameter :: ntests = 2656
+    integer, parameter :: ntests = 2681
 
     type(QTemporaryDir) :: directory
     type(QApplication) :: app

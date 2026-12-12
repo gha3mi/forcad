@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_layout
     use studio_canvas_controls, only: build_control_fields
+    use studio_join_controls, only: build_join_bar,select_join,edit_join
     use studio_ribbon, only: sync_ribbon_density
     use studio_mcp_construction,only: finish_gui_construction
     use studio_ruler_extract,only: build_ruler_extract,sync_ruler_extract,cancel_ruler_extract
@@ -1174,6 +1175,7 @@ contains
         call build_mesh_section_controls(row,s%frame_row,s)
         call row%addStretch()
         call stack%addWidget(s%frame_row)
+        call build_join_bar(s,stack,page,on_join_changed)
         call build_deformation_controls(s,stack,page,finish_workspace_deformation)
         call build_transform_strip(stack,page,s)
         call build_mesh_sizing_strip(s,stack,page)
@@ -1184,6 +1186,32 @@ contains
         s%tool_strip=strip%QWidget
         call sync_tool_row(s)
     end subroutine build_tool_strip
+
+    subroutine on_join_changed(data)
+        class(*),intent(inout),optional :: data
+        character(:),allocatable :: error
+        logical :: changed,awaiting_jet
+        integer :: join_id,group_id
+
+        select type(s=>data)
+        type is(studio_t)
+            if(s%join_bar%updating.or.s%join_view%selected<=0)return
+            if(.not.s%join_bar%row%isVisible())return
+            join_id=s%join_view%selected
+            group_id=s%selected_multipatch
+            call edit_join(s,changed,awaiting_jet,error)
+            if(len(error)>0)then
+                call s%status%showMessage(error,5000,warning=.true.)
+                if(.not.awaiting_jet)call select_join(s,join_id)
+            else if(changed)then
+                call rebuild_project_tree(s)
+                call select_multipatch_group(s,group_id,reveal=.false.)
+                if(s%join_view%mode==show_continuity)call select_join(s,join_id)
+                call s%status%showMessage('Join updated · Ctrl+Z to undo',3000)
+                call s%surface%update()
+            end if
+        end select
+    end subroutine
 
     subroutine build_viewport_controls(s)
         type(studio_t),intent(inout),target::s

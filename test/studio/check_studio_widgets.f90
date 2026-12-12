@@ -119,9 +119,162 @@ contains
         call check_panel_scroll(ut, ti)
         call check_refinement_batches(ut, ti)
         call check_lattice_coordinates(ut,ti,output_dir)
+        call check_join_display(ut,ti,output_dir)
         call check_live_viewport_edits(ut,ti,output_dir)
         call studio%pages%delete()
     end subroutine run_studio_widgets_tests
+
+    subroutine check_join_display(ut,ti,directory)
+        use, intrinsic :: iso_fortran_env,only: int64
+        use forcad,only: rk
+        use qt,only: QApplication_processEvents,QMouseEvent,QCoreApplication_sendEvent,QEvent_MouseButtonPress, &
+            QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_LeftButton,Qt_NoButton
+        use studio_commands,only: multipatch_ribbon_tab,interface_guides_command,interface_issues_command,patch_colors_command,undo_patch_command
+        use studio_construction,only: construct_studio_primitive
+        use studio_document,only: set_document_project_directory
+        use studio_edit_history,only: document_undo_stamp
+        use studio_forcad,only: line_shape,rectangle_shape,box_shape
+        use studio_interface_display,only: join_category,join_labels,position_join,first_join,tangent_join,second_join, &
+            curvature_join,higher_join,free_join,invalid_join,ambiguous_join,unjoined_pair,show_issues,interface_display,prepare_interfaces
+        use studio_multipatch,only: multipatch_draft,multipatch_join
+        use studio_multipatch_collection,only: save_multipatch
+        use studio_scene,only: refresh_studio_scene,studio_scene_set_visible
+        use studio_single_patch,only: commit_single_patch_split
+        use studio_state,only: initialize_state
+        use studio_ui,only: build_ui,invoke_command,select_multipatch_group,rebuild_project_tree
+        use studio_viewport_camera,only: frame_workspace_scene,workspace_view_hit
+        use studio_viewport_interfaces,only: interface_hit,interface_description,legend_boxes
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: directory
+        integer,parameter :: shapes(*)=[line_shape,rectangle_shape,box_shape]
+        character(7),parameter :: names(*)=[character(7)::'Curve','Surface','Volume']
+        type(studio_t),target :: s
+        type(multipatch_draft) :: group
+        type(interface_display) :: issues
+        character(:),allocatable :: error
+        real(rk) :: boxes(4,size(join_labels)),point(2)
+        integer(int64) :: before
+        integer :: kind,id,other,g,k,n
+        logical :: ok
+
+        call check('Validated orders distinguish parametric and geometric constraints', &
+            join_category(multipatch_join(continuity=1),.true.)==first_join.and. &
+            join_category(multipatch_join(continuity=1,geometric=.true.),.true.)==tangent_join.and. &
+            join_category(multipatch_join(continuity=2),.true.)==second_join.and. &
+            join_category(multipatch_join(continuity=2,geometric=.true.),.true.)==curvature_join.and. &
+            join_category(multipatch_join(continuity=3),.true.)==higher_join.and. &
+            join_category(multipatch_join(continuity=1),.false.)==invalid_join)
+        call initialize_state(s)
+        call build_ui(s,empty_document=.true.)
+        call set_document_project_directory(s%document,directory)
+        call s%window%resize(1180,740)
+        call s%window%show()
+        call s%widgets%ribbon_tabs%setCurrentIndex(multipatch_ribbon_tab)
+        call QApplication_processEvents()
+        do k=1,3
+            call construct_studio_primitive(shapes(k),trim(names(k)),[0,0,0]*1.0_rk,[4,3,2]*1.0_rk,kind,id,error,s%document%patches)
+            if(len(error)>0)error stop error
+            call commit_single_patch_split(kind,1,0.5_rk,other,error,catalog=s%document%patches,patch_id=id)
+            if(len(error)>0)error stop error
+            group%kind=kind
+            group%name=trim(names(k))//' pair'
+            group%members=[id,other]
+            group%joins=[multipatch_join(patch_a=id,side_a=2,patch_b=other,side_b=1)]
+            g=0
+            call save_multipatch(s%document%multipatches,g,group,error,s%document%patches)
+            if(len(error)>0)error stop error
+            call refresh_studio_scene(s%document%scene,s%document%patches)
+            call rebuild_project_tree(s)
+            call select_multipatch_group(s,g,reveal=.false.)
+            call frame_workspace_scene(s)
+            before=document_undo_stamp(s%document)
+            if(k==1)then
+                call invoke_command(s,patch_colors_command)
+                call invoke_command(s,interface_guides_command)
+            end if
+            call s%surface%update()
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            if(.not.allocated(s%interface_paths))error stop 'Missing interface paths'
+            if(.not.allocated(s%interface_paths(1)%points))error stop 'Missing shared boundary'
+            n=size(s%interface_paths(1)%points,2)
+            point=s%interface_paths(1)%points(:2,1+n/2)
+            ok=workspace_view_hit(s,point(1),point(2)).and.interface_hit(s,point(1),point(2))==1
+            ok=ok.and.s%join_view%totals(position_join)==1.and.index(interface_description(s,1),'Verified')>0
+            call check(trim(names(k))//' shared boundary is pickable once',ok.and.s%interface_paths(2)%index==0)
+            call check(trim(names(k))//' adjacent patches have distinct display colors', &
+                s%join_view%color_index(id)/=s%join_view%color_index(other))
+            s%canvas_gesture%frame_time_ms=0
+            call mouse(QEvent_MouseMove,point,Qt_NoButton,Qt_NoButton)
+            call check(trim(names(k))//' hover identifies the saved join',s%join_view%hover==1)
+            call click(point)
+            call check(trim(names(k))//' click exposes the applicable orientation controls',s%join_view%selected==1.and. &
+                s%join_bar%row%isVisible().and.(s%join_bar%reverse%isVisible().eqv.(k>=2)).and.(s%join_bar%swap%isVisible().eqv.(k==3)))
+        end do
+        call s%join_bar%swap%setChecked(.true.)
+        call check('Invalid axis swap preserves the saved join',.not.s%join_bar%swap%isChecked().and.document_undo_stamp(s%document)==before)
+        call legend_boxes(s,boxes)
+        point=boxes(:2,position_join)+8
+        call click(point)
+        call check('Legend isolates an order and dismisses the editor',s%join_view%filter==position_join.and.s%join_view%selected==0)
+        call click(point)
+        call check('Legend restores all orders',s%join_view%filter==0)
+        call studio_scene_set_visible(s%document%scene,3,id,.false.,catalog=s%document%patches)
+        call s%surface%update()
+        call QApplication_processEvents()
+        call check('A hidden first member leaves the shared face on its visible neighbor', &
+            s%interface_paths(1)%index==0.and.s%interface_paths(2)%index==1)
+        call studio_scene_set_visible(s%document%scene,3,id,.true.,catalog=s%document%patches)
+        call invoke_command(s,interface_issues_command)
+        call check('A connected pair has no issues',s%join_view%mode==show_issues.and.sum(s%join_view%totals)==0.and. &
+            len(s%join_view%issue_error)==0.and..not.s%widgets%ribbon%interface_guides_action%isChecked())
+        deallocate(group%joins)
+        issues%mode=show_issues
+        call prepare_interfaces(issues,g,before,s%document%document_revision,group,s%document%multipatches%groups(g)%validation,s%document%patches)
+        call check('Matching faces without a saved join are reported separately',issues%totals(unjoined_pair)==1.and.issues%stored==0)
+        call invoke_command(s,interface_guides_command)
+        call QApplication_processEvents()
+        call QApplication_processEvents()
+        point=s%interface_paths(1)%points(:2,1+n/2)
+        call click(point)
+        call check('Inspecting joins leaves history untouched',document_undo_stamp(s%document)==before)
+        call s%join_bar%mode%setCurrentIndex(0)
+        call check('Editing a join refreshes the legend',s%join_view%totals(free_join)==1.and.document_undo_stamp(s%document)/=before)
+        call invoke_command(s,undo_patch_command)
+        call check('One Undo restores the original join',s%document%multipatches%groups(g)%definition%joins(1)%continuity==0.and. &
+            document_undo_stamp(s%document)==before)
+        call construct_studio_primitive(box_shape,'Overlapping neighbor',[2,0,0]*1.0_rk,[2,3,2]*1.0_rk,kind,id,error,s%document%patches)
+        if(len(error)>0)error stop error
+        group%members=[group%members,id]
+        issues=interface_display(mode=show_issues)
+        call prepare_interfaces(issues,g,document_undo_stamp(s%document),s%document%document_revision,group, &
+            s%document%multipatches%groups(g)%validation,s%document%patches)
+        call check('Coincident neighbors make a shared face ambiguous',issues%totals(ambiguous_join)>=2)
+        call s%window%delete()
+    contains
+        subroutine click(p)
+            real(rk),intent(in) :: p(2)
+            call mouse(QEvent_MouseButtonPress,p,Qt_LeftButton,Qt_LeftButton)
+            call mouse(QEvent_MouseButtonRelease,p,Qt_LeftButton,Qt_NoButton)
+            call QApplication_processEvents()
+        end subroutine
+        subroutine mouse(event_type,p,button,buttons)
+            integer,intent(in) :: event_type,button,buttons
+            real(rk),intent(in) :: p(2)
+            type(QMouseEvent) :: event
+            logical :: delivered
+            event=QMouseEvent(event_type,p(1),p(2),button,buttons=buttons)
+            delivered=QCoreApplication_sendEvent(s%surface,event)
+            call event%delete()
+        end subroutine
+        subroutine check(name,result)
+            character(*),intent(in) :: name
+            logical,intent(in) :: result
+            call ut%test(ti)%check(name=name,group='studio_widgets',res=result,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine
 
     subroutine check_lattice_coordinates(ut,ti,directory)
         use forcad,only: coordinate_frame,make_coordinate_frame,rk

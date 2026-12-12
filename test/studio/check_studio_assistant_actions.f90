@@ -6,7 +6,8 @@ module forcad_test_studio_assistant_actions
     use studio_assistant_local_http, only: valid_local_model_name,local_model_metadata
     use studio_assistant_session, only: assistant_session_t, agent_selection
     use studio_mcp_mailbox, only: mcp_mailbox, read_mcp_response, mcp_response_pending
-    use studio_commands, only: fit_scene_command, basis_w_command, validate_multipatch_command, interface_guides_command, generate_mesh_command
+    use studio_commands, only: fit_scene_command, basis_w_command, validate_multipatch_command, interface_guides_command, generate_mesh_command, &
+        patch_colors_command,interface_issues_command
     implicit none
     private
     public :: run_studio_assistant_actions_tests
@@ -48,6 +49,14 @@ contains
         call resolve_assistant_action('multipatch.interfaces', 0, command, label)
         call ut%test(ti)%check(name="Assistant can toggle joined boundaries",group="studio_assistant_actions", &
             res=command,expected=interface_guides_command)
+        ti = ti + 1
+        call resolve_assistant_action('multipatch.colors', 0, command, label)
+        call ut%test(ti)%check(name="Assistant can toggle patch colors",group="studio_assistant_actions", &
+            res=command,expected=patch_colors_command)
+        ti = ti + 1
+        call resolve_assistant_action('multipatch.issues', 0, command, label)
+        call ut%test(ti)%check(name="Assistant can highlight interface issues",group="studio_assistant_actions", &
+            res=command,expected=interface_issues_command)
         ti = ti + 1
         call resolve_assistant_action('multipatch.validate', 0, command, label)
         call ut%test(ti)%check(name="Multipatch validation resolves in assembly context", group="studio_assistant_actions", &

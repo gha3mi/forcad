@@ -18,7 +18,7 @@ module studio_command_presentation
         edit_interval_command, insert_knot_command, remove_knot_command, edit_knot_values_command, &
         elevate_degree_command, reduce_degree_command, refine_command, split_patch_command, &
         reverse_patch_command, extract_patch_command, extract_section_command, extract_face_command, &
-        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command, &
+        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, &
         remove_multipatch_command, open_mesh_dialog_command, mesh_edges_command, mesh_pick_command, &
         mesh_only_command, mesh_shaded_command, export_mesh_command, physical_knots_command, &
         world_grid_command, clean_display_command, control_structure_command, interactive_quality_command, &
@@ -31,7 +31,7 @@ module studio_command_presentation
         icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, &
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
         icon_bounding_edge, icon_restore, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
-    use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces
+    use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
     implicit none(type,external)
     private
     public :: command_visual
@@ -198,7 +198,11 @@ contains
         case(edit_multipatch_command)
             visual=command_presentation_t('Edit multipatch…',88)
         case(interface_guides_command)
-            visual=command_presentation_t('Show interfaces',icon_interfaces)
+            visual=command_presentation_t('Continuity',icon_interfaces)
+        case(patch_colors_command)
+            visual=command_presentation_t('Color patches',icon_patch_colors)
+        case(interface_issues_command)
+            visual=command_presentation_t('Interface issues',icon_interface_issues)
         case(validate_multipatch_command)
             visual=command_presentation_t('Check interfaces',icon_interface_check)
         case(remove_multipatch_command)

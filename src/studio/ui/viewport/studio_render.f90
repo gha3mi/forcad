@@ -4,6 +4,7 @@ module studio_render
     use studio_viewport_deformation, only: paint_lattice
     use studio_display_refinement, only: connect_display_refinement,request_display_refinement,refined_frame_ready
     use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
+    use studio_interface_display,only: interface_path
     use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
     use studio_single_patch,only: sample_basis_plot
@@ -146,6 +147,7 @@ contains
         type(studio_t),intent(inout) :: s
         real(dp),intent(in) :: w,h
         type(QPainter) :: frame_painter
+        type(interface_path),allocatable :: paths(:)
         real(dp) :: scale
         integer :: pixels(2)
         integer(int64) :: started,finished,rate
@@ -172,15 +174,16 @@ contains
             if(frame_painter%isActive())then
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
-                call paint_live_viewport(frame_painter,s,w,h,frame_camera=s%viewport_frame_camera)
+                call paint_live_viewport(frame_painter,s,w,h,frame_camera=s%viewport_frame_camera,paths=paths)
                 call frame_painter%end()
                 call s%surface%setProperty('studioSceneNeedsPaint',.false.)
             else
                 call frame_painter%end()
                 call backdrop(painter,w,h,viewport=.true.)
-                call paint_live_viewport(painter,s,w,h)
+                call paint_live_viewport(painter,s,w,h,paths=paths)
                 call s%viewport_frame%delete()
             end if
+            call move_alloc(paths,s%interface_paths)
             call system_clock(finished)
             if(rate>0)s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)
         end if

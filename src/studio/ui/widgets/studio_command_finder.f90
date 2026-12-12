@@ -20,7 +20,7 @@ module studio_command_finder
         save_project_command, save_as_command, import_project_command, units_command, edit_controls_command, &
         undo_patch_command, redo_patch_command, insert_knot_command, remove_knot_command, elevate_degree_command, &
         reduce_degree_command, add_patch_command, edit_knot_values_command, edit_interval_command, &
-        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command, remove_multipatch_command, &
+        new_multipatch_command, edit_multipatch_command, validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
         export_iges_command, export_fortran_command, color_command, translucent_command, transform_command, &
         canvas_command, pick_mode_base, pick_controls_command, pick_multipatch_command, clear_selection_command, export_vtk_command, back_view_command, &
@@ -148,7 +148,9 @@ module studio_command_finder
         command_entry(edit_multipatch_command,'Edit assembly…','manage assembly group membership connection interface'), &
         command_entry(insert_assembly_knot_command,'Insert multipatch knot…','refine assembly connected knot split span'), &
         command_entry(elevate_assembly_degree_command,'Elevate multipatch degree…','refine assembly connected increase degree'), &
-        command_entry(interface_guides_command,'Show interfaces','multipatch join highlight boundaries'), &
+        command_entry(interface_guides_command,'Continuity','multipatch join highlight boundaries show interfaces'), &
+        command_entry(patch_colors_command,'Color patches','multipatch members colors'), &
+        command_entry(interface_issues_command,'Interface issues','multipatch invalid ambiguous unjoined'), &
         command_entry(validate_multipatch_command,'Check interfaces','verify connection interface continuity diagnostics'), &
         command_entry(remove_multipatch_command,'Dissolve multipatch','delete assembly group'), &
         command_entry(edit_controls_command,'Control points & weights…','edit coordinates xyz weight','Ctrl+E'), &
@@ -320,7 +322,7 @@ contains
                 select case(commands(i)%id)
                 case(insert_assembly_knot_command,elevate_assembly_degree_command)
                     if(.not.(state%has_multipatch.and.state%can_edit))cycle
-                case(edit_multipatch_command,validate_multipatch_command,interface_guides_command,remove_multipatch_command)
+                case(edit_multipatch_command,validate_multipatch_command,interface_guides_command,patch_colors_command,interface_issues_command,remove_multipatch_command)
                     if(.not.(state%has_multipatch.and.state%has_shape_target))cycle
                 case(22,25,27,30:35,40:42,show_knots_command,show_basis_command,toggle_patch_inspection_command)
                     if(.not.state%can_edit.or.state%has_multipatch)cycle

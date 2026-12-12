@@ -12,6 +12,7 @@ module studio_workspace_widgets
         type(QAction) :: working_frame,align_frames
         type(QAction) :: assistant_toggle_action,alternate_redo_action
         type(QAction) :: assembly_connect_action,assembly_fit_action,assembly_visibility_action,interface_guides_action
+        type(QAction) :: patch_colors_action,interface_issues_action
         type(QAction) :: assembly_refine_actions(2)
         type(QAction) :: mesh_generate_action,mesh_edges_action,mesh_export_action,mesh_pick_action
         type(QAction) :: mesh_only_action,mesh_shaded_action,physical_knot_action

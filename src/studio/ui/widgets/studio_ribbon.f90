@@ -10,7 +10,7 @@ module studio_ribbon
     use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
     use studio_theme, only: studio_tooltip,studio_ribbon_fill,build_opaque_panel
     use studio_workspace_widgets, only: studio_ribbon_controls
-    use studio_icons, only: icon_frame,icon_add_frame,icon_interfaces
+    use studio_icons, only: icon_frame,icon_add_frame,icon_interfaces,icon_patch_colors,icon_interface_issues
     use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
         icon_measure,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
@@ -33,7 +33,7 @@ module studio_ribbon
         viewport_quality_names,quality_fast,quality_presentation, &
         physical_knots_command,canvas_command,refine_command,split_patch_command,extract_patch_command,reverse_patch_command, &
         extract_section_command,extract_face_command, &
-        new_multipatch_command,edit_multipatch_command,validate_multipatch_command, interface_guides_command,remove_multipatch_command, &
+        new_multipatch_command,edit_multipatch_command,validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command,remove_multipatch_command, &
         insert_assembly_knot_command,elevate_assembly_degree_command, &
         extrude_command,revolve_command,sweep_command,loft_command,primitive_command,add_patch_command, &
         clear_selection_command,box_selection_command,lasso_selection_command,pick_multipatch_command,pick_controls_command, &
@@ -638,7 +638,7 @@ contains
             type(QWidget)::group
             type(QAction)::remove_action
 
-            call ribbon_page(tabs,87,groups)
+            call ribbon_page(tabs,87,groups,compact=.true.)
             call ribbon_group(groups,'Selection',group,row)
             call ribbon_command(row,group,'Multipatches','',pick_multipatch_command,87, &
                 'Pick multipatches','studioPickMultipatchesButton')
@@ -666,11 +666,18 @@ contains
 
             call ribbon_group(groups,'Interfaces',group,row)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Check interfaces','',validate_multipatch_command,89, &
-                'Check interfaces','studioAssemblyValidateButton',column=column)
-            call ribbon_command(row,group,'Show interfaces','',interface_guides_command,icon_interfaces, &
-                'Show interfaces','studioAssemblyInterfacesButton',controls%interface_guides_action,column=column)
+            call ribbon_command(row,group,'Color patches','',patch_colors_command,icon_patch_colors, &
+                'Patches','studioAssemblyColorsButton',controls%patch_colors_action,column=column)
+            call controls%patch_colors_action%setCheckable(.true.)
+            call ribbon_command(row,group,'Continuity','',interface_guides_command,icon_interfaces, &
+                'Continuity','studioAssemblyInterfacesButton',controls%interface_guides_action,column=column)
             call controls%interface_guides_action%setCheckable(.true.)
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Check interfaces','',validate_multipatch_command,89, &
+                'Check','studioAssemblyValidateButton',column=column)
+            call ribbon_command(row,group,'Interface issues','',interface_issues_command,icon_interface_issues, &
+                'Issues','studioAssemblyIssuesButton',controls%interface_issues_action,column=column)
+            call controls%interface_issues_action%setCheckable(.true.)
 
             call ribbon_group(groups,'Members',group,row)
             call ribbon_column(row,column)
@@ -786,6 +793,8 @@ contains
 
     subroutine sync_ribbon_density(s)
         type(studio_t),intent(inout) :: s
+        character(40),parameter :: member_tools(*)=[character(40)::'studioFitMultipatchButton','studioMultipatchVisibilityButton']
+        character(40),parameter :: assembly_tools(*)=[character(40)::'studioAssemblyEditButton','studioDissolveMultipatchButton']
         character(40),parameter :: compact_tools(*)=[character(40)::'studioViewFitSelectionButton','studioFitClearAreaButton', &
             'studioViewSceneButton','studioViewInspectorButton','studioObjectColorButton','studioTranslucentButton', &
             'studioSelectionVisibilityButton']
@@ -817,6 +826,8 @@ contains
                 end if
             end do
         end if
+        call style_column_buttons('compactMembers',width<1140,member_tools)
+        call style_column_buttons('compactAssembly',width<1060,assembly_tools)
         call style_column_buttons('compactView',width<1510,compact_tools)
         call style_column_buttons('narrowView',width<1330,narrow_tools)
     contains
