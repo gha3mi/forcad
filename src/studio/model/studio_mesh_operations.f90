@@ -27,7 +27,7 @@ module studio_mesh_operations
 
     type,public :: document_mesh_job
         type(mesh_sample_job) :: sample
-        logical :: estimate_target=.false.,estimate_only=.false.
+        logical :: estimate_target=.false.
         type(multipatch_join),allocatable :: joins(:)
         character(:),allocatable :: error
     end type
@@ -332,7 +332,6 @@ contains
                 mesh%samples(:kind)=maxval(samples(:kind,:),dim=2)
                 call move_alloc(samples,job%sample%resolution)
             end associate
-            if(job%estimate_only)return
         end if
         call sample_studio_mesh(job%sample,job%error)
         if(len(job%error)>0)return

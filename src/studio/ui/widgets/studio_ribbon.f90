@@ -449,7 +449,7 @@ contains
             call ribbon_page(tabs,'Mesh',icon_mesh,groups)
 
             call ribbon_group(groups,'Build',group,row)
-            call ribbon_command(row,group,'Generate mesh…','',open_mesh_dialog_command,icon_generate_mesh, &
+            call ribbon_command(row,group,'Generate mesh','',open_mesh_dialog_command,icon_generate_mesh, &
                 'Generate…','studioGenerateMeshButton',controls%mesh_generate_action,primary=.true.)
 
             call ribbon_group(groups,'Inspect',group,row)

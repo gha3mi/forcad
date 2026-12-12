@@ -6,10 +6,9 @@ module studio_ruler_extract
     use studio_single_patch,only: copy_single_patch_geometry
     use studio_presentation_text,only: number_text
     use studio_signals,only: connect_notification
-    use studio_icons,only: line_icon,icon_check,icon_close
+    use studio_icons,only: line_icon,icon_close
     use studio_status_hints,only: set_status_hint
     use studio_parameter_editor,only: parse_parameter_number
-    use studio_theme,only: studio_style_primary
     implicit none(type,external)
     private
     public :: build_ruler_extract,start_ruler_extract,cancel_ruler_extract,finish_ruler_extract,move_ruler_handle,ruler_current,sync_ruler_extract
@@ -47,25 +46,18 @@ contains
                 e%field(i)=QLineEdit(parent=e%bar)
                 call e%field(i)%setMinimumWidth(48)
                 call e%field(i)%setMaxLength(128)
-                call set_status_hint(e%field(i),'Edit the parameter or drag its handle · Enter to extract · Esc to cancel')
+                call set_status_hint(e%field(i),'Edit the parameter or drag its handle · Enter to extract · Esc to exit')
                 call row%addWidget(e%field(i),1)
                 call connect_notification(e%field(i)%textChanged,edit_values,s%callback)
                 call e%field(i)%returnPressed%connect(finish_button,s%callback)
             end do
-            e%finish=QPushButton('Extract')
-            call e%finish%setIcon(line_icon(icon_check))
-            call e%finish%setIconSize(16,16)
-            call studio_style_primary(e%finish)
-            call set_status_hint(e%finish,'Extract using the current ruler positions · Enter')
             cancel=QPushButton('')
-            call cancel%setAccessibleName('Cancel extraction')
+            call cancel%setAccessibleName('Exit extraction')
             call cancel%setIcon(line_icon(icon_close))
             call cancel%setIconSize(16,16)
             call cancel%setFixedWidth(28)
-            call set_status_hint(cancel,'Cancel extraction · Esc')
-            call row%addWidget(e%finish)
+            call set_status_hint(cancel,'Exit extraction · Esc')
             call row%addWidget(cancel)
-            call e%finish%clicked%connect(finish_button,s%callback)
             call cancel%clicked%connect(cancel_button,s%callback)
             escape=QShortcut('Esc',e%bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
@@ -133,6 +125,7 @@ contains
             if(e%axis==s%knot_axis)return
             e%axis=s%knot_axis
             e%active=0
+            e%placed=.false.
             lo=s%live_scene%bounds(1,e%axis)
             hi=s%live_scene%bounds(2,e%axis)
             e%values=lo+[0.25_dp,0.75_dp]*(hi-lo)
@@ -173,7 +166,7 @@ contains
         if(.not.associated(s))return
         associate(e=>s%extraction)
             if(e%sync.or..not.ruler_current(s))return
-            call e%finish%setEnabled(.false.)
+            e%ready=.false.
             v=e%values
             do i=1,e%handles
                 if(.not.parse_parameter_number(s%widgets%interval_validator,e%field(i)%text(),v(i)))return
@@ -200,6 +193,7 @@ contains
                 if(e%active==2.and.v<=e%values(1))return
             end if
             if(e%values(e%active)==v)return
+            e%placed(e%active)=.true.
             e%values(e%active)=v
             call show_values(s)
         end associate
@@ -212,7 +206,7 @@ contains
         character(:),allocatable :: error
         integer :: i
         associate(e=>s%extraction)
-            call e%finish%setEnabled(.false.)
+            e%ready=.false.
             do i=1,e%handles
                 associate(g=>e%guides(i))
                     g=live_patch_grid()
@@ -231,7 +225,7 @@ contains
                     end if
                 end associate
             end do
-            call e%finish%setEnabled(.true.)
+            e%ready=.true.
             call s%domain%update()
             call s%surface%QtfWidget%update()
         end associate
@@ -246,7 +240,7 @@ contains
             call cancel_ruler_extract(s)
             return
         end if
-        if(.not.s%extraction%finish%isEnabled())then
+        if(.not.s%extraction%ready)then
             call s%status%showMessage('Enter ordered values within the active parameter range.',3800,warning=.true.,record=.false.)
             return
         end if

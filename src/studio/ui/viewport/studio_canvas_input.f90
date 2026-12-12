@@ -4,6 +4,7 @@ module studio_canvas_input
     use studio_canvas_construction, only: cancel_canvas_construction,construction_click,construction_move,construction_release, &
         finish_canvas_construction,focus_exact_input
     use qt, only: Qt_Key_Return,Qt_Key_Enter
+    use studio_canvas_controls,only: commit_fields
     use studio_commands, only: grid_snap,closest_snap,control_drag_names
     use studio_units, only: display_length,unit_symbol,unitless
     use studio_state, only: selected_patch_controls
@@ -19,7 +20,7 @@ module studio_canvas_input
         pick_automatic, pick_control_points, pick_selected_control, viewport_patch_target, multipatch_control_scope, &
         pick_shared_control, viewport_control_position
     use studio_viewport_transform, only: begin_transform_drag, update_transform_drag, finish_transform_drag, &
-        cancel_transform_drag, transform_dragging, transform_gizmo_hint
+        cancel_transform_drag, transform_dragging, transform_gizmo_hint,transform_drag_matches
     use studio_live_viewport, only: pick_mesh_cell
     use studio_viewport_mesh, only: press_mesh_sizing_handle
     use studio_viewport_selection, only: collect_viewport_region
@@ -161,12 +162,28 @@ contains
         class(*), intent(inout), optional :: data
         type(studio_t), pointer :: s
         logical :: hit
+        real(dp) :: linear(3,3),offset(3),pivot(3)
         integer :: kind,variant
         if(.not.any(event%button()==[Qt_LeftButton,Qt_MiddleButton,Qt_RightButton]))return
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(s%dragging)return
         if(.not.workspace_view_hit(s,event%x(),event%y()))return
+        if(event%button()==Qt_LeftButton.and.s%control_fields%ready)then
+            if(s%control_fields%bar%isVisible())then
+                call commit_fields(s%callback)
+                return
+            end if
+        end if
+        if(event%button()==Qt_LeftButton.and.s%transform_drag%numeric.and.associated(commit_transform))then
+            hit=transform_drag_matches(s)
+            linear=s%transform_drag%linear
+            offset=s%transform_drag%offset
+            pivot=s%transform_drag%pivot
+            call cancel_transform_drag(s)
+            if(hit)call commit_transform(s,linear,offset,pivot)
+            return
+        end if
         if(s%mesh_tool%active.and.event%button()==Qt_LeftButton)then
             if(press_mesh_sizing_handle(s,event%x(),event%y()))return
         end if
@@ -603,6 +620,11 @@ contains
             return
         end if
         if(event%key()/=Qt_Key_Escape)return
+        if(s%mesh_tool%active.and.associated(s%mesh_tool%leave))then
+            call s%mesh_tool%leave(s)
+            call event%accept()
+            return
+        end if
         if(allocated(s%deformation%draft))then
             if(s%deformation%drag)then
                 call cancel_lattice_drag(s)

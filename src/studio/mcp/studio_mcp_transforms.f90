@@ -296,7 +296,7 @@ contains
             end select
             if(opened)then
                 error='Finish the incomplete value in the viewport or cancel the deformation preview.'
-                if(.not.s%deformation%apply%isEnabled())return
+                if(.not.s%deformation%ready)return
             end if
         end if
         if(args%contains('edits'))then

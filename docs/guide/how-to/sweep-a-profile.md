@@ -3,21 +3,21 @@ category: Construction
 
 Sweep a tilted line around a circular path to make the side of an oblique cylinder. The line keeps its orientation as it travels.
 
-1. Choose **Create → Circle → Options…**. Name it **Rail**, set **Center** to `(0, 0, 0)` and **Radius** to `2`, then choose **Create**.
-2. Choose **Create → Line → Options…**. Name it **Edge**, set **Start** to `(2, 0, 0)` and the three end coordinates to `(3, 0, 1)`, then choose **Create**.
-3. Clear the selection and choose **Create → Sweep**. Pick **Edge** as the profile and **Rail** as the path. Inspect the surface in the viewport and choose **Finish**.
+1. Choose **Create → Circle**. Name it **Rail**, set **Center** to `(0, 0, 0)` and **Radius** to `2`, then press **Enter**.
+2. Choose **Create → Line**. Name it **Edge**, choose **End point**, set **Start** to `(2, 0, 0)` and the three end coordinates to `(3, 0, 1)`, then press **Enter**.
+3. Clear the selection and choose **Create → Sweep**. Pick **Edge** as the profile and **Rail** as the path. Inspect the surface in the viewport and press **Enter**.
 
 The upper end stays one unit farther along X and one unit higher along Z than the lower end throughout the turn. A surface profile swept along a curve produces a volume.
 
-Pick an edge or a face before opening **Sweep** to use it as a profile. A picked edge can also serve as the path. **Set attachment point** specifies the point on the profile to place at the path start.
+Pick an edge or a face before opening **Sweep** to use it as a profile. A picked edge can also serve as the path. **Attach at** specifies the point on the profile to place at the path start.
 
-Open **Options…** to choose an **Orientation** for the section.
+Choose the section orientation in the bar above the viewport.
 
 | Mode | Behavior |
 | --- | --- |
 | Keep orientation | Translates the profile along the path and preserves its orientation exactly. |
 | Minimum twist | Carries the profile around each bend with the smallest successive rotation between tangents. |
-| Fixed reference | Uses a direction to control roll. Enter a vector, choose a frame axis, or use a preselected straight edge or vertex pair. The direction must stay away from every path tangent. |
+| Fixed reference | Uses a direction to control roll. Enter a vector, choose a frame axis, or pick a straight edge or two vertices. The direction must stay away from every path tangent. |
 
 For the two rotating modes, **Tolerance** controls the sampled approximation in model length units. Split a path at sharp corners. For a closed path where minimum twist leaves a rotational seam, use a suitable fixed reference.
 

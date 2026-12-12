@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_commands
     use, intrinsic :: iso_c_binding, only: c_int
+    use studio_viewport_deformation, only: close_deformation_controls
     use studio_ruler_extract,only: start_ruler_extract,cancel_ruler_extract
     use studio_canvas_construction, only: start_canvas_construction,cancel_canvas_construction
     use qt, only: QTemporaryDir
@@ -16,8 +17,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_construction_draft, only: construction_draft
     use studio_boundary_dialog, only: edit_boundary_feature
     use studio_boundary_operations, only: boundary_input_rank
-    use studio_commands, only: mirror_command,linear_pattern_command,circular_pattern_command
-    use studio_pattern_dialog, only: edit_geometry_pattern
+    use studio_commands, only: mirror_command,circular_pattern_command,fill_volume_command
     use studio_commands, only: about_command, studio_samples
     use studio_commands, only: deform_command
     use studio_help_dialog, only: show_interaction_guide, show_about_dialog
@@ -96,7 +96,17 @@ contains
         type(selection_target_t) :: focused
         type(selection_set_t) :: saved_selection
         logical::visible,changed,was_updating
-        if(s%tool%command/=0)call cancel_canvas_construction(s)
+        if(s%tool%command/=0)then
+            select case(command)
+            case(isometric_view_command,front_view_command,top_view_command,back_view_command,bottom_view_command,left_view_command,right_view_command, &
+                 frame_normal_command,fit_scene_command,fit_around_panels_command,fit_selection_command,zoom_in_command,zoom_out_command, &
+                 snap_command,snap_off_command:snap_closest_command,snap_grid_command,grid_spacing_command,world_grid_command, &
+                 viewport_layer_base:viewport_layer_base+viewport_layer_count-1)
+                continue
+            case default
+                call cancel_canvas_construction(s)
+            end select
+        end if
         if(any(studio_samples%command==command))then
             call open_studio_sample(s,command,text)
             if(len(text)>0)call s%status%showMessage(text,6500,warning=.true.)
@@ -238,10 +248,10 @@ contains
             call run_fortran_export(s)
             return
         case(mesh_patch_counts_command,mesh_target_size_command)
-            call run_patch_mesh_dialog(s,command==mesh_target_size_command)
+            call begin_mesh_sizing(s,command==mesh_target_size_command)
             return
         case(open_mesh_dialog_command)
-            call run_patch_mesh_dialog(s,.false.,generate=.true.)
+            call begin_mesh_sizing(s,.false.,generate=.true.)
             return
         case(generate_mesh_command)
             call generate_workspace_mesh(s)
@@ -304,6 +314,7 @@ contains
             call save_selected_mesh(s)
             return
         case(deform_command)
+            if(s%transform_mode>0)call on_transform_exit(s)
             if(s%mesh_tool%active)call close_mesh_sizing(s)
             call run_deformation_editor(s)
             return
@@ -562,45 +573,23 @@ contains
             call reset_transform_values(s)
             call s%status%showMessage('Working frame · '//s%document%frames%name_at(s%document%frames%active),4500)
             return
-        case(primitive_command:primitive_command+size(primitive_names))
+        case(primitive_command:primitive_command+size(primitive_names),construction_command:construction_command+size(construction_names)-1, &
+             mirror_command:circular_pattern_command,fillet_command:chamfer_command)
             if(s%mesh_tool%active)call close_mesh_sizing(s)
-            if(start_canvas_construction(s,command,active_length_unit(s)))return
-            i=create_studio_primitive(s%window,command-primitive_command,s%document%model_unit,active_length_unit(s), &
-                catalog=s%document%patches,selection=s%selection,frame=s%document%frames%current(), &
-                frame_name=s%document%frames%name_at(s%document%frames%active))
-            if(i>0)call show_created_patch(s,i)
-            return
-        case(construction_command:construction_command+size(construction_names)-1)
-            if(s%mesh_tool%active)call close_mesh_sizing(s)
-            if(start_canvas_construction(s,command,active_length_unit(s)))return
-            axis=0
-            if(s%selected_multipatch==0.and.s%live_scene%valid)axis=s%entity_kind
-            i=create_studio_construction(s%window,command-construction_command+1,axis,active_patch_id(axis,catalog=s%document%patches), &
-                s%document%model_unit,active_length_unit(s),merge(1,3,s%document%show_templates), &
-                selection=s%selection,document=s%document)
-            if(i>0)call show_created_patch(s,i)
+            if(s%transform_mode>0)call on_transform_exit(s)
+            call close_deformation_controls(s)
+            call start_canvas_construction(s,command,active_length_unit(s))
             return
         case(toggle_patch_visibility_command)
             call toggle_scene_selection_visibility(s)
             return
-        case(fill_surface_command:chamfer_command)
-            if(command>=fillet_command)then
-                if(start_canvas_construction(s,command,active_length_unit(s)))return
-            end if
+        case(fill_surface_command:fill_volume_command)
             focused=primary_workspace_target(s)
             call edit_boundary_feature(s%window,s%document%patches,command-fill_surface_command+1, &
                 merge(1,3,s%document%show_templates), &
                 merge(focused%id,0,focused%rank==boundary_input_rank(command-fill_surface_command+1).and. &
                     (focused%category==selection_patch.or.focused%category==selection_control)), &
                 s%document%model_unit,active_length_unit(s),s%selection,preview,text)
-            if(allocated(preview))call finish_gui_construction(s,preview,text)
-            if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
-            return
-        case(mirror_command: circular_pattern_command)
-            if(start_canvas_construction(s,command,active_length_unit(s)))return
-            saved_selection=s%selection
-            if(saved_selection%count()==0)call saved_selection%change(primary_workspace_target(s),selection_replace)
-            call edit_geometry_pattern(s%window,s%document,saved_selection,command-mirror_command+1,active_length_unit(s),preview,text)
             if(allocated(preview))call finish_gui_construction(s,preview,text)
             if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
             return

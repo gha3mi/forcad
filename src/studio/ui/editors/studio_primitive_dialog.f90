@@ -17,7 +17,7 @@ module studio_primitive_dialog
     use studio_theme, only: studio_style_primary
     implicit none(type, external)
     private
-    public :: create_studio_primitive
+    public :: create_studio_primitive,next_primitive_name
 
     type :: primitive_editor
         type(QDialog) :: dialog
@@ -135,6 +135,8 @@ contains
                 end if
             end if
         end if
+        call form%addWidget(editor%placement_caption,6,0)
+        call form%addWidget(editor%placement,6,1)
         call editor%placement%currentIndexChanged%connect(on_placement_changed,editor)
         call body%addLayout(form)
 

@@ -256,7 +256,7 @@ contains
         bounds=workspace_view_bounds(s)
         call painter%save()
         if(prepare_camera(s,camera))then
-            if(allocated(s%construction))then
+            if(allocated(s%construction).and.s%tool%command==0)then
                 if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera,s%construction)
             end if
             if(s%tool%stamp==document_undo_stamp(s%document).and.s%tool%document==s%document%document_revision)then
@@ -391,8 +391,10 @@ contains
                     end do
                     call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
                 end if
-                mid=1+sum((o%counts/2)*stride)
-                call painter%drawText(p(1,mid),p(2,mid)-5,trim(draft%names(i)))
+                if(s%tool%command==0)then
+                    mid=1+sum((o%counts/2)*stride)
+                    call painter%drawText(p(1,mid),p(2,mid)-5,trim(draft%names(i)))
+                end if
                 do side=1,2*rank
                     tag=o%status(side)
                     if(tag==0.and.o%side_sources(side)==0)cycle

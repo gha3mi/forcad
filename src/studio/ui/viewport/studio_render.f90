@@ -8,7 +8,6 @@ module studio_render
     use studio_viewport_selection, only: paint_viewport_selection
     use studio_single_patch,only: sample_basis_plot
     use studio_forcad,only: rk
-    use studio_canvas_construction,only: place_dimension_fields
     use studio_ruler_extract,only: ruler_current
     use studio_live_plots, only: paint_live_basis
     use studio_ai_cursor, only: paint_studio_ai_cursor
@@ -135,7 +134,6 @@ contains
             call paint_viewport_frame(painter,s,w,h)
             call painter%setRenderHint(QPainter_Antialiasing)
             call painter%setRenderHint(QPainter_TextAntialiasing)
-            call place_dimension_fields(s)
             call paint_viewport_hud(painter,s)
             call paint_viewport_selection(painter,s)
             if(allocated(s%deformation%draft))call paint_lattice(painter,s)

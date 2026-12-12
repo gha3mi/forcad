@@ -4,7 +4,7 @@ module studio_viewport_transform
     use studio_presentation_text, only: compact_scalar
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_scene, only: geometry_center
-    use studio_units, only: unitless,unit_symbol,display_length
+    use studio_units, only: unitless,unit_symbol,display_length,model_length
     use studio_forcad, only: rotation_matrix,affine_transform_t
     use studio_state, only: studio_t, dp, viewport_transform_t, world_axes=>viewport_world_axes, scene_patch_drawn
     use studio_multipatch_collection, only: count_multipatches
@@ -19,7 +19,7 @@ module studio_viewport_transform
     public :: paint_working_frame,paint_frame_axes,screen_drag_offset
     public :: transform_gizmo_available, transform_gizmo_pivot, transform_gizmo_point, transform_gizmo_hint
     public :: begin_transform_drag, update_transform_drag, finish_transform_drag, cancel_transform_drag, transform_dragging
-    public :: transform_drag_matches, paint_transform_gizmo
+    public :: transform_drag_matches, paint_transform_gizmo,update_numeric_transform
 
     real(dp), parameter :: gizmo_length=67.0_dp,gizmo_radius=54.0_dp,gizmo_pick=8.0_dp,gizmo_slop=3.0_dp
     real(dp), parameter :: pi=acos(-1.0_dp)
@@ -208,13 +208,15 @@ contains
         logical :: ready
 
         matches=.false.
-        if(.not.transform_dragging(s).or.s%transform_mode/=s%transform_drag%mode)return
+        if(.not.(transform_dragging(s).or.s%transform_drag%numeric).or.s%transform_mode/=s%transform_drag%mode)return
         associate(frame=>s%document%frames%current())
             if(any(frame%origin/=s%transform_drag%frame%origin).or.any(frame%axes/=s%transform_drag%frame%axes))return
         end associate
         if(s%selected_multipatch/=s%transform_drag%group)return
-        if(any([s%surface%width(),s%surface%height()]/=s%transform_drag%viewport_size))return
-        if(any([s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]/=s%transform_drag%view))return
+        if(.not.s%transform_drag%numeric)then
+            if(any([s%surface%width(),s%surface%height()]/=s%transform_drag%viewport_size))return
+            if(any([s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]/=s%transform_drag%view))return
+        end if
         call selected_transform_target(s,kind,variants,ready)
         if(.not.ready.or.kind/=s%transform_drag%kind)return
         if(size(variants)/=size(s%transform_drag%variants))return
@@ -224,6 +226,61 @@ contains
         end do
         matches=.true.
     end function transform_drag_matches
+
+    subroutine capture_transform_target(s,kind,variants,pivot)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: kind,variants(:)
+        real(dp),intent(in) :: pivot(3)
+        integer :: i
+        s%transform_drag=viewport_transform_t()
+        associate(d=>s%transform_drag)
+            d%frame=s%document%frames%current()
+            d%mode=s%transform_mode
+            d%kind=kind
+            d%group=s%selected_multipatch
+            d%variants=variants
+            d%revisions=[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]
+            d%pivot=pivot
+        end associate
+    end subroutine
+
+    subroutine update_numeric_transform(s)
+        type(studio_t),intent(inout) :: s
+        type(affine_transform_t) :: transform
+        integer :: i,kind,unit
+        integer,allocatable :: variants(:)
+        logical :: ready
+        real(dp) :: values(3),pivot(3)
+
+        if(s%updating_transform_pivot.or.transform_dragging(s).or.s%transform_mode==0)return
+        if(s%transform_drag%numeric)call cancel_transform_drag(s)
+        values=[(s%widgets%transform_inputs(i)%value(),i=1,3)]
+        if(.not.all(ieee_is_finite(values)))return
+        select case(s%transform_mode)
+        case(1)
+            if(all(values==0))return
+            unit=s%document%display_unit
+            if(unit==unitless)unit=s%document%model_unit
+            transform%offset=model_length(values,s%document%model_unit,unit)
+        case(2)
+            if(all(modulo(values,360.0_dp)==0))return
+            transform%linear=rotation_matrix(values)
+        case(3)
+            if(any(values==0).or.all(values==1))return
+            call transform%set_scale(values)
+        case default
+            return
+        end select
+        call selected_transform_target(s,kind,variants,ready)
+        if(.not.ready)return
+        pivot=transform_gizmo_pivot(s)
+        call capture_transform_target(s,kind,variants,pivot)
+        call transform%resolve_frame(s%transform_drag%frame)
+        s%transform_drag%linear=transform%linear
+        s%transform_drag%offset=transform%offset
+        s%transform_drag%numeric=.true.
+        call s%surface%update()
+    end subroutine
 
     logical function begin_transform_drag(s,x,y) result(hit)
         type(studio_t),intent(inout) :: s
@@ -243,21 +300,14 @@ contains
         axes=gizmo_screen_axes(camera,s%document%frames%current())
         axis=hit_gizmo(axes,center(:2),s%transform_mode,[x,y])
         if(axis==0)return
-        s%transform_drag=viewport_transform_t(linear=world_axes)
-        s%transform_drag%frame=s%document%frames%current()
+        call capture_transform_target(s,kind,variants,pivot)
         s%transform_drag%grid_spacing=s%grid_spacing
         s%transform_drag%axis=axis
         if(.not.s%widgets%transform_inputs(1)%isNull())then
             s%transform_drag%typed_values=[(s%widgets%transform_inputs(i)%value(),i=1,3)]
         end if
-        s%transform_drag%mode=s%transform_mode
-        s%transform_drag%kind=kind
-        s%transform_drag%group=s%selected_multipatch
         s%transform_drag%viewport_size=[s%surface%width(),s%surface%height()]
         s%transform_drag%view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]
-        s%transform_drag%variants=variants
-        s%transform_drag%revisions=[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]
-        s%transform_drag%pivot=pivot
         s%transform_drag%screen=center(:2)
         s%transform_drag%start=[x,y]
         if(s%transform_mode==2)then
@@ -395,6 +445,10 @@ contains
             hint=trim(modes(mode))//' · Drag a handle or click an axis to enter a value'
             return
         end if
+        if(s%transform_drag%numeric)then
+            hint=trim(modes(mode))//' · Enter or click the canvas to finish'
+            return
+        end if
         hint=trim(modes(mode))//' · '//transform_readout(s)//' · '//s%document%frames%name_at(s%document%frames%active)
         if(mode==3.and.s%transform_drag%amount==0.0_dp)hint=hint//' · Choose a nonzero factor'
         if(s%transform_drag%snapped)hint=hint//' · Snap'
@@ -509,7 +563,7 @@ contains
         do axis=1,3
             if(.not.gizmo_point(axes,center,mode,axis,1.0_dp,point))cycle
             alpha=255
-            if(preview.and.axis/=s%transform_drag%axis)alpha=132
+            if(preview.and.transform_dragging(s).and.axis/=s%transform_drag%axis)alpha=132
             color=QColor(gizmo_colors(1,axis),gizmo_colors(2,axis),gizmo_colors(3,axis),alpha)
             if(mode==2)then
                 do i=1,steps+1
@@ -553,7 +607,7 @@ contains
         else
             call draw_dot(painter,center,merge(5.0_dp,2.7_dp,mode==1))
         end if
-        if(preview)call paint_transform_readout(painter,s,center)
+        if(preview.and.transform_dragging(s))call paint_transform_readout(painter,s,center)
     end subroutine paint_transform_gizmo
 
 end module studio_viewport_transform

@@ -24,7 +24,7 @@ module studio_construction_dialog
     use studio_units, only: unitless,model_length,length_caption
     implicit none(type, external)
     private
-    public :: create_studio_construction,construction_choices,construction_target_label
+    public :: create_studio_construction,construction_choices,construction_target_label,axis_maps,map_labels
 
     character(len=3),parameter :: axes='XYZ'
     integer,parameter :: axis_maps(2,8)=reshape([1,2,-1,2,1,-2,-1,-2,2,1,-2,1,2,-1,-2,-1],[2,8])

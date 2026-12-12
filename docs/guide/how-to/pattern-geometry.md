@@ -2,17 +2,17 @@ title: Mirror or pattern geometry
 
 1. Select the patches or multipatches to copy.
 2. Open **Model → Copies** and choose **Mirror**, **Linear pattern** or **Circular pattern**.
-3. Use the working frame or choose **Pick reference** and click a planar face for a mirror or a straight edge for a pattern. Drag the handle to set the offset, spacing or angle, or type the value and choose **Finish**. For patterns, set the number of additional copies first. A group of copies takes one Undo.
+3. Use the working frame or choose **Pick face** for a mirror or **Pick edge** for a pattern. Drag the handle to set the offset, spacing or angle, or type the value and press **Enter**. For patterns, set the number of additional copies first. A group of copies takes one Undo.
 
-**Options…** provides additional placements and spacing modes.
+Set the reference and spacing in the tool bar above the viewport. Choose **Custom** to enter a direction in the working frame.
 
 | Operation | Placement | Spacing |
 | --- | --- | --- |
 | **Mirror** | Pick a planar face or three noncollinear points. Alternatively, choose a frame plane or enter a point and a normal. | One reflected copy per source. |
-| **Linear pattern** | Pick a straight edge or two points, choose a frame axis, or enter a displacement vector. | Enter the step between copies or the total extent from the source to the last copy. Signed distances allow both directions. |
+| **Linear pattern** | Pick a straight edge or two points, choose a frame axis, or enter a direction and a signed distance. | Enter the step between copies or the total extent from the source to the last copy. Signed distances allow both directions. |
 | **Circular pattern** | Pick a straight edge or two points, choose a frame axis, or enter an axis direction and a point on it. | Enter a signed step or total angle in degrees, or choose **Full circle**. Positive rotation follows the right-hand rule. |
 
-For numeric placement, **Frame** sets the coordinate system for points and directions. Distance fields show the active display unit and accept scientific notation. When using picked geometry, the order of the points determines the direction.
+The working frame sets the coordinate system for points and directions. Distance fields show the active display unit and accept scientific notation. When using picked geometry, the order of the points determines the direction.
 
 Each multipatch copy preserves its internal joins.
 

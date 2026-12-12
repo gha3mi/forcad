@@ -5,7 +5,7 @@ Start with an empty project and build a solid from two volume patches. You will 
 ## Make the two halves
 
 1. On Home, choose **New project** and select a working folder.
-2. Choose **Create → Box**. Name it **Block**, leave the origin at zero, and set width, depth, and height to **2**, **1**, and **1**. Choose **Create**.
+2. Choose **Create → Box**. Name it **Block**, leave the origin at zero, and set width, depth, and height to **2**, **1**, and **1**. Press **Enter**.
 3. Select **Block** under **Scene → Geometry → Volumes**. Choose **Patch → Split patch**, select **U**, and set **Split at** to **0.5**. Choose **Split**.
 
 The model still looks like one block. The Scene tree now lists two volumes. The lower half keeps the original name. Its **U max** face meets the new half’s **U min** face.
@@ -20,10 +20,10 @@ For a close-up of the [interface editor](../how-to/join-volume-patches.html), fo
 
 ## Generate and refine the mesh
 
-1. Select **Block assembly** under **Scene → Multipatches**. Choose **Mesh → Generate mesh…**.
-2. Choose **Shared counts** and enter **2** for U, V, and W. Enable **Conforming hex mesh** and choose **Generate**.
+1. Select **Block assembly** under **Scene → Multipatches**. Choose **Mesh → Generate mesh**.
+2. In **Cells**, choose **All patches** and enter **2** for U, V, and W. Enable **Conforming**. The mesh updates automatically.
 3. Select the new row under **Scene → Meshes** and read the counts in the status bar. Each half has eight cells. Its 27 nodes include nine on the common face, so the complete mesh has **16 cells and 45 distinct nodes**.
-4. With the mesh selected, choose **Mesh → Remesh…**. Change all three counts to **4**, keep **Conforming hex mesh** enabled, and choose **Remesh**. The same Scene entry now has **128 cells and 225 distinct nodes**. Both halves use the same 25 nodes on their common face.
+4. With the mesh selected, choose **Mesh → Remesh**. Choose **Finer** once to double all three counts to **4**. The same Scene entry now has **128 cells and 225 distinct nodes**. Both halves use the same 25 nodes on their common face.
 
 <div class="doc-gallery">
   <figure class="doc-figure"><a href="../../media/first-mesh-coarse.webp"><img src="../../media/first-mesh-coarse.webp" alt="Coarse block mesh with four cells along its full length and two through its height."></a><figcaption>Two cells per direction on each half. Follow one row across the middle of the block.</figcaption></figure>

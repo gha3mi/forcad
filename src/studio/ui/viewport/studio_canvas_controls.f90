@@ -1,10 +1,8 @@
 module studio_canvas_controls
-    use qt, only: QFontMetrics,Qt_ElideRight,QWidget,QLabel,QPushButton,QLineEdit,QHBoxLayout,QVBoxLayout,QShortcut,Qt_WidgetWithChildrenShortcut,QRegularExpressionValidator
-    use studio_state, only: studio_t,dp,callback_workspace,clear_control_dependency_preview
+    use qt, only: QFontMetrics,Qt_ElideRight,QWidget,QLabel,QLineEdit,QHBoxLayout,QVBoxLayout,QShortcut,Qt_WidgetWithChildrenShortcut,QRegularExpressionValidator
+    use studio_state, only: studio_t,dp,sync_tool_row,callback_workspace,clear_control_dependency_preview
     use forcad, only: coordinate_frame
     use studio_units, only: model_length,display_length,unit_symbol
-    use studio_icons, only: line_icon,icon_check,icon_close
-    use studio_theme, only: studio_style_primary
     use studio_edit_history, only: document_undo_stamp
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_presentation_text, only: number_text,integer_text
@@ -13,6 +11,7 @@ module studio_canvas_controls
     use studio_viewport_scene, only: begin_live_control_drag,update_control_dependency_preview,control_drag_matches
     implicit none(type,external)
     private
+    public :: commit_fields
     public :: build_control_fields,display_control_fields,hide_control_fields
     abstract interface
         subroutine control_writer(s,point,position,weight)
@@ -41,7 +40,7 @@ contains
             call c%bar%setProperty('liveTool',.true.)
             call c%bar%setObjectName('studioSelectedControlFields')
             row=QHBoxLayout(c%bar)
-            call row%setContentsMargins(10,4,10,4)
+            call row%setContentsMargins(8,2,8,2)
             call row%setSpacing(8)
             c%label=QLabel('')
             call c%label%setObjectName('studioToolCaption')
@@ -53,9 +52,9 @@ contains
                 call c%field(i)%setAccessibleName('Control '//trim(names(i)))
                 call c%field(i)%setObjectName('studioControl'//trim(names(i)))
                 if(i==4)then
-                    call set_status_hint(c%field(i),'Positive weight of the active control · Enter to apply · Esc to cancel')
+                    call set_status_hint(c%field(i),'Positive weight of the active control · Enter to finish · Esc to reset')
                 else
-                    call set_status_hint(c%field(i),'Move the selection along '//trim(names(i))//' · Enter to apply · Esc to cancel')
+                    call set_status_hint(c%field(i),'Move the selection along '//trim(names(i))//' · Enter to finish · Esc to reset')
                 end if
                 call c%field(i)%setMinimumWidth(60)
                 call c%field(i)%setValidator(c%validator)
@@ -64,23 +63,6 @@ contains
                 call row%addWidget(c%field(i),2)
             end do
             call row%addStretch()
-            c%apply=QPushButton('Apply',c%bar)
-            call c%apply%setObjectName('studioControlApply')
-            call c%apply%setIcon(line_icon(icon_check))
-            call c%apply%setIconSize(17,17)
-            call studio_style_primary(c%apply)
-            call set_status_hint(c%apply,'Apply all control edits as one step · Enter')
-            call c%apply%clicked%connect(commit_fields,s%callback)
-            call row%addWidget(c%apply)
-            c%reset=QPushButton('',c%bar)
-            call c%reset%setObjectName('studioControlCancel')
-            call c%reset%setAccessibleName('Cancel control edit')
-            call c%reset%setIcon(line_icon(icon_close))
-            call c%reset%setIconSize(17,17)
-            call c%reset%setFixedWidth(30)
-            call set_status_hint(c%reset,'Restore the original coordinates and weight · Esc')
-            call c%reset%clicked%connect(reset_fields,s)
-            call row%addWidget(c%reset)
             escape=QShortcut('Esc',c%bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
             call escape%activated%connect(reset_fields,s)
@@ -98,7 +80,8 @@ contains
         end if
         s%control_fields%editing=.false.
         s%control_fields%point=0
-        call s%control_fields%bar%hide()
+        s%control_fields%ready=.false.
+        call sync_tool_row(s)
     end subroutine
 
     subroutine display_control_fields(s,point,world,weight,unit)
@@ -110,7 +93,7 @@ contains
         real(dp) :: values(4)
         associate(c=>s%control_fields)
             if(c%bar%isNull())return
-            if(s%tool%command/=0.or.allocated(s%deformation%draft).or..not.s%layers(4))then
+            if(s%tool%command/=0.or.s%mesh_tool%active.or.s%transform_visible.or.allocated(s%deformation%draft).or..not.s%layers(4))then
                 call hide_control_fields(s)
                 return
             end if
@@ -130,7 +113,7 @@ contains
             c%stamp=document_undo_stamp(s%document)
             c%document=s%document%document_revision
             call fill_fields(s)
-            call c%bar%show()
+            call sync_tool_row(s)
         end associate
     end subroutine
 
@@ -178,8 +161,7 @@ contains
             call s%control_fields%field(i)%setProperty('cursorPosition',0)
         end do
         s%control_fields%sync=.false.
-        call s%control_fields%apply%setEnabled(.false.)
-        call s%control_fields%reset%setEnabled(.false.)
+        s%control_fields%ready=.false.
         call control_caption(s)
     end subroutine
 
@@ -226,8 +208,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(s%control_fields%sync)return
-            call s%control_fields%reset%setEnabled(.true.)
-            call s%control_fields%apply%setEnabled(.false.)
+            s%control_fields%ready=.false.
             ready=read_fields(s,position,weight)
             if(ready)ready=any(position/=s%control_fields%world).or.weight/=s%control_fields%values(4)
             if(.not.ready)then
@@ -254,7 +235,7 @@ contains
                 ready=len(s%control_dependency_source%error)==0
                 if(.not.ready)call s%status%showMessage(s%control_dependency_source%error,3500,warning=.true.,record=.false.)
             end if
-            call s%control_fields%apply%setEnabled(ready)
+            s%control_fields%ready=ready
             call s%surface%update()
         end select
     end subroutine
@@ -267,7 +248,7 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        if(.not.s%control_fields%apply%isEnabled())return
+        if(.not.s%control_fields%ready)return
         if(.not.read_fields(s,position,weight))return
         if(.not.s%control_fields%editing.or..not.control_drag_matches(s))then
             call reset_fields(s)

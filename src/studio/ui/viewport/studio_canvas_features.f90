@@ -1,8 +1,11 @@
 module studio_canvas_features
     use qt,only: QPainter,QColor,QPen
     use studio_state,only: studio_t,dp
+    use forcad,only: pattern_full,pattern_extent
+    use studio_construction_controls,only: read_axis,input_value
+    use studio_primitive_dialog,only: next_primitive_name
     use studio_commands,only: mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command
-    use studio_selection,only: selection_target_t,selection_set_t,selection_patch,selection_control,pick_edge,pick_face
+    use studio_selection,only: selection_target_t,selection_set_t,selection_patch,selection_control,pick_edge,pick_face,pick_vertex
     use studio_patterns,only: geometry_pattern,pattern_names,prepare_pattern_draft
     use studio_boundary_operations,only: boundary_corners,publish_boundary_feature,annotate_boundary_draft
     use studio_construction_draft,only: prepare_single_draft
@@ -16,7 +19,7 @@ module studio_canvas_features
     use studio_presentation_text,only: number_text
     implicit none(type,external)
     private
-    public :: canvas_feature,start_feature,update_feature,press_feature,move_feature,paint_feature_handles
+    public :: canvas_feature,start_feature,update_feature,press_feature,move_feature,paint_feature_handles,pick_reference
 contains
     pure logical function canvas_feature(command)
         integer,intent(in) :: command
@@ -41,7 +44,6 @@ contains
                     call selected_pattern_sources(s%selection%items,[selection_target_t::],sources)
                     if(sources%count()>0)t%sources=sources%items
                 end if
-                call t%reference%show()
                 if(t%command/=mirror_command)then
                     call t%copies_label%show()
                     call t%copies%show()
@@ -55,6 +57,9 @@ contains
                 else
                     t%name='Chamfer'
                 end if
+                t%sync=.true.
+                call t%object_name%setText(next_primitive_name(t%name,s%document%patches))
+                t%sync=.false.
                 do i=1,s%selection%count()
                     associate(p=>s%selection%items(i))
                         if(p%rank/=1.or.(p%category/=selection_patch.and.p%category/=selection_control))cycle
@@ -65,6 +70,7 @@ contains
                     end associate
                 end do
             end if
+            call t%all_corners%setText('All corners')
             if(size(t%sources)==0)then
                 call t%prompt%setText(t%name//' · Pick source')
             else
@@ -112,6 +118,7 @@ contains
             t%corner_points=c%points(:,t%corner_ids)
             t%sources=[p]
             t%chosen=[integer::]
+            call t%all_corners%setEnabled(.true.)
         end associate
     end subroutine
 
@@ -138,16 +145,27 @@ contains
         type(studio_native_patch) :: candidate
         integer :: kind,id,mode
         real(rk),allocatable :: trims(:,:,:)
-        character(:),allocatable :: error
+        real(rk) :: outgoing
+        character(:),allocatable :: error,name
         associate(t=>s%tool)
             if(allocated(t%feature_draft))deallocate(t%feature_draft)
-            call t%finish%setEnabled(.false.)
+            t%ready=.false.
             call s%surface%QtfWidget%update()
-            if(t%value%boolProperty('invalidInput'))return
+            call read_axis(s)
+            if(.not.t%axis_valid)return
+            if(t%value%isEnabled().and.t%value%boolProperty('invalidInput'))return
             if(size(t%sources)==0)return
             if(t%command<=circular_pattern_command)then
                 pattern%mode=t%command-mirror_command+1
                 pattern%copies=t%copies%value()
+                select case(t%spacing%currentIndex())
+                case(1)
+                    pattern%spacing=pattern_extent
+                case(2)
+                    pattern%spacing=pattern_full
+                case default
+                    continue
+                end select
                 pattern%direction=t%direction
                 pattern%origin=t%reference_origin
                 select case(t%command)
@@ -157,16 +175,29 @@ contains
                 case(linear_pattern_command)
                     pattern%direction=t%direction*model_length(t%amount,s%document%model_unit,t%unit)
                 case default
-                    pattern%angle=t%amount
+                    if(pattern%spacing==pattern_full)then
+                        pattern%angle=merge(-360.0_rk,360.0_rk,t%reverse%isChecked())
+                        call t%prompt%setText('Circular pattern · Full circle')
+                    else
+                        pattern%angle=t%amount
+                        if(.not.t%picking_reference)call show_feature_input(s)
+                    end if
                 end select
                 call prepare_pattern_draft(s%document,t%sources,pattern,t%feature_draft,error)
             else
+                call t%all_corners%setText(merge('Clear corners','All corners  ',size(t%chosen)==size(t%corner_ids)))
                 if(size(t%chosen)==0)return
+                name=trim(adjustl(t%object_name%text()))
+                if(len(name)==0)return
+                outgoing=t%amount
+                if(t%asymmetric%isChecked())then
+                    if(.not.input_value(t%outgoing,outgoing))return
+                end if
                 mode=t%command-fillet_command+3
                 call publish_boundary_feature(s%document%patches,mode,t%sources,t%chosen(1), &
-                    model_length(t%amount,s%document%model_unit,t%unit),t%name,kind,id,error, &
-                    corners=t%chosen,candidate=candidate,trim_points=trims)
-                if(len(error)==0)call prepare_single_draft(t%feature_draft,candidate,t%name,0,multipatch_join(),error)
+                    model_length(t%amount,s%document%model_unit,t%unit),name,kind,id,error, &
+                    corners=t%chosen,candidate=candidate,trim_points=trims,second_distance=model_length(outgoing,s%document%model_unit,t%unit))
+                if(len(error)==0)call prepare_single_draft(t%feature_draft,candidate,name,0,multipatch_join(),error)
                 if(len(error)==0)call annotate_boundary_draft(t%feature_draft,mode,[integer::],reshape([integer::],[0,0]),trims)
             end if
             if(len(error)>0)then
@@ -174,7 +205,7 @@ contains
                 call s%status%showMessage(error,3000)
                 return
             end if
-            if(allocated(t%feature_draft))call t%finish%setEnabled(t%feature_draft%ready)
+            if(allocated(t%feature_draft))t%ready=t%feature_draft%ready
         end associate
     end subroutine
 
@@ -220,12 +251,9 @@ contains
                     t%sources=[viewport_patch_target(s,kind,id)]
                 end if
                 if(size(t%sources)>0)call show_feature_input(s)
-            else if(t%picking_reference)then
-                call pick_reference(s,x,y)
-                if(t%picking_reference)return
             else
                 call handle_positions(s,c,base,handle,direction)
-                if(norm2(handle-[x,y])<=12.and.s%tool%finish%isEnabled())then
+                if(norm2(handle-[x,y])<=12.and.t%ready.and.t%value%isEnabled())then
                     t%drag=.true.
                     t%press=[x,y]
                     t%start_amount=t%amount
@@ -261,6 +289,7 @@ contains
         character(:),allocatable :: error
         associate(t=>s%tool)
             filter=merge(pick_face,pick_edge,t%command==mirror_command)
+            if(t%points_needed>0)filter=pick_vertex
             call pick_scene_patch(s,x,y,kind,id,element,number,filter)
             if(id==0)then
                 call pick_scene_patch(s,x,y,kind,id)
@@ -269,19 +298,41 @@ contains
                 number=0
             end if
             p=selection_target_t(selection_patch,id,kind)
-            if(kind/=merge(2,1,t%command==mirror_command))then
+            if(filter==pick_vertex.or.kind/=merge(2,1,t%command==mirror_command))then
                 p%feature=element
                 p%item=number
             end if
-            call resolve_pattern_reference(s%document%patches,t%command==mirror_command,[p],origin,axis,error)
+            if(filter==pick_vertex)then
+                if(element/=pick_vertex.and.kind/=1)return
+                t%point_count=t%point_count+1
+                t%references(t%point_count)=p
+                if(t%point_count<t%points_needed)then
+                    call s%status%showMessage('Pick the next vertex.',4000)
+                    return
+                end if
+                call resolve_pattern_reference(s%document%patches,t%command==mirror_command,t%references(:t%points_needed),origin,axis,error)
+                t%point_count=0
+            else
+                call resolve_pattern_reference(s%document%patches,t%command==mirror_command,[p],origin,axis,error)
+            end if
             if(len(error)>0)then
                 call s%status%showMessage(error,4000)
                 return
             end if
+            t%sync=.true.
+            call t%axis%setCurrentIndex(t%axis%count()-1)
             t%reference_origin=origin
             t%direction=axis
+            origin=display_length(t%frame%point_to_local(origin),s%document%model_unit,t%unit)
+            axis=t%frame%vector_to_local(axis)
+            do number=1,3
+                call t%axis_origin(number)%setText(number_text(origin(number)))
+                call t%axis_vector(number)%setText(number_text(axis(number)))
+            end do
+            t%sync=.false.
             t%picking_reference=.false.
-            call show_feature_input(s)
+            t%points_needed=0
+            if(canvas_feature(t%command))call show_feature_input(s)
         end associate
     end subroutine
 
@@ -330,7 +381,7 @@ contains
                     call draw_dot(p,q(:2),5.0_dp)
                 end do
             end if
-            if(allocated(t%feature_draft))then
+            if(allocated(t%feature_draft).and.t%value%isEnabled())then
                 call handle_positions(s,c,base,handle,direction)
                 if(t%command==circular_pattern_command)then
                     call p%setBrush(QColor(0,0,0,0))

@@ -74,8 +74,8 @@ contains
         available=.false.
         if(.not.in_drawable_view(real(s%surface%width(),dp),real(s%surface%height(),dp),x,y))return
         if(covers(s%command_ribbon).or.covers(s%viewport_controls).or.covers(s%lower_row))return
-        if(covers(s%mesh_tool%bar).or.covers(s%tool%bar).or.covers(s%control_fields%bar).or.covers(s%widgets%transform_strip))return
-        if(covers(s%assistant_overlay).or.covers(s%deformation%panel))return
+        if(covers(s%tool_strip))return
+        if(covers(s%assistant_overlay))return
         do panel=1,size(s%panels)
             if(panel==4.or.panel==6.or.panel==7)cycle
             if(covers(s%panels(panel)))return
@@ -436,9 +436,6 @@ contains
                 origin=s%viewport_controls%mapTo(s%surface,QPoint(0,0))
                 bounds(2)=max(bounds(2),real(origin%y+s%viewport_controls%height()+scene_margin,dp))
             end if
-        end if
-        if(.not.s%deformation%panel%isNull())then
-            if(s%deformation%panel%isVisible())bounds(3)=bounds(3)-s%deformation%panel%width()-scene_margin
         end if
         bounds(3:)=bounds(3:)-[scene_margin,scene_bottom]
     end function clear_fit_bounds

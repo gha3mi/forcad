@@ -11,6 +11,7 @@ module forcad_test_studio_widgets
     use studio_signals, only: connect_notification
     use qt, only: qt_string
     use studio_state, only: studio_t
+    use studio_canvas_construction,only: finish_canvas_construction
     use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
     use qt_core_classes, only: QSettings
@@ -291,7 +292,7 @@ contains
         use studio_commands,only: primitive_command,undo_patch_command,redo_patch_command,extract_patch_command,extract_section_command, &
             mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command,deform_command
         use studio_selection,only: selection_patch,selection_control,selection_target_t,selection_replace
-        use studio_forcad,only: box_shape,circle_shape,studio_native_patch
+        use studio_forcad,only: box_shape,circle_shape,rectangle_shape,studio_native_patch
         use studio_single_patch,only: single_patch_controls,read_single_patch_controls,publish_native_patches,single_patch_count
         use studio_edit_history,only: document_undo_stamp
         use studio_scene,only: refresh_studio_scene
@@ -324,6 +325,8 @@ contains
         w%document%frames%active=w%document%frames%index_of('Tilted')
         call look_normal_to_frame(w)
         w%snap_enabled=.false.
+        call inline_rectangle()
+        call inline_sections()
         call exact_box()
         call measure_and_isolate()
         call compact_workspace()
@@ -334,6 +337,95 @@ contains
         call profile_corners()
         call w%window%delete()
     contains
+        subroutine inline_rectangle()
+            use studio_commands,only: fit_scene_command
+            type(single_patch_controls) :: c
+            integer(int64) :: before
+            real(rk) :: pos(3)
+            integer :: i,panel_top,panel_height
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call QApplication_processEvents()
+            panel_top=w%columns%y()
+            panel_height=w%columns%height()
+            call invoke_command(w,primitive_command+rectangle_shape)
+            associate(t=>w%tool)
+                call t%object_name%setText('Side')
+                call t%plane%setCurrentIndex(2)
+                call t%coordinates(1)%setText('10')
+                call t%coordinates(2)%setText('20')
+                call t%coordinates(3)%setText('30')
+                call t%dimension_input(1)%setText('20')
+                call t%dimension_input(2)%setText('40')
+                call QApplication_processEvents()
+                ok=t%plane%isVisible().and.t%coordinates(3)%isVisible().and.t%dimension_input(2)%isVisible()
+                ok=ok.and.w%columns%y()==panel_top.and.w%columns%height()==panel_height
+                ok=ok.and.t%bar%height()<=w%tool_strip%height().and.t%identity%x()<t%dimensions%x()
+                call t%object_name%setText(' ')
+                ok=ok.and..not.t%ready
+                call t%object_name%setText('Side')
+                call invoke_command(w,fit_scene_command)
+                ok=ok.and.t%ready.and.t%bar%isVisible().and.document_undo_stamp(w%document)==before
+                call key(t%dimension_input(2),Qt_Key_Return)
+                call QApplication_processEvents()
+                ok=ok.and.w%columns%y()==panel_top.and.w%columns%height()==panel_height
+            end associate
+            call read_single_patch_controls(2,c,w%live_scene%variant,w%document%patches)
+            if(.not.c%valid)error stop 'Inline rectangle was not created'
+            lo=huge(1.0_rk)
+            hi=-lo
+            do i=1,size(c%points,2)
+                pos=f%point_to_local(c%points(:,i))
+                lo=min(lo,pos)
+                hi=max(hi,pos)
+            end do
+            ok=ok.and.norm2(lo-[1,2,3])<tol.and.norm2(hi-[1,4,7])<tol
+            call invoke_command(w,undo_patch_command)
+            call check('Create a named YZ rectangle from the tool bar alone and undo once',ok.and.document_undo_stamp(w%document)==before)
+        end subroutine
+
+        subroutine inline_sections()
+            use studio_commands,only: loft_command
+            integer(int64) :: before
+            integer :: first,last
+            logical :: ok
+
+            call invoke_command(w,primitive_command+circle_shape)
+            call w%tool%dimension_input(1)%setText('20')
+            call finish_canvas_construction(w)
+            first=w%live_scene%variant
+            call invoke_command(w,primitive_command+circle_shape)
+            call w%tool%coordinates(3)%setText('30')
+            call w%tool%dimension_input(1)%setText('10')
+            call finish_canvas_construction(w)
+            last=w%live_scene%variant
+            before=document_undo_stamp(w%document)
+            call select_patch(first,1)
+            call invoke_command(w,loft_command)
+            associate(t=>w%tool)
+                call t%remove_source%click()
+                ok=size(t%sources)==0.and..not.t%ready
+                call t%profile_pick%setCurrentIndex(findloc(t%profile_choices%id,first,dim=1))
+                call t%profile_pick%setCurrentIndex(findloc(t%profile_choices%id,last,dim=1))
+                call t%degree%setValue(1)
+                call t%custom_spacing%setChecked(.true.)
+                call t%section_value%setText('2')
+                call t%section%setCurrentIndex(0)
+                ok=ok.and.size(t%sources)==2.and.t%ready.and.t%section_values(2)==2
+                call t%section_value%setText('-')
+                ok=ok.and..not.t%ready
+                call t%section_value%setText('0')
+                ok=ok.and.t%ready.and.document_undo_stamp(w%document)==before
+                call finish_canvas_construction(w)
+            end associate
+            ok=ok.and.w%tool%command==0.and.document_undo_stamp(w%document)/=before
+            call invoke_command(w,undo_patch_command)
+            call check('Choose loft sections by name, set parameters and undo the surface once',ok.and.document_undo_stamp(w%document)==before)
+            call invoke_command(w,undo_patch_command)
+            call invoke_command(w,undo_patch_command)
+        end subroutine
+
         subroutine exact_box()
             use qt,only: QPoint
             type(QPoint) :: start
@@ -354,16 +446,16 @@ contains
             call mouse(QEvent_MouseButtonPress,real([start%x,start%y],rk),Qt_LeftButton,Qt_LeftButton,w%tool%dimension_label(1))
             call mouse(QEvent_MouseMove,real([start%x+12,start%y],rk),Qt_NoButton,Qt_LeftButton,w%tool%dimension_label(1))
             call mouse(QEvent_MouseButtonRelease,real([start%x+12,start%y],rk),Qt_LeftButton,Qt_NoButton,w%tool%dimension_label(1))
-            ok=w%tool%dimension_drag==0.and.w%tool%point(1)-w%tool%anchor(1)>2.and.w%tool%finish%isEnabled()
-            call check('Dragging Width updates the live box without creating an edit',ok.and.document_undo_stamp(w%document)==before)
-            call key(w%tool%dimension_input(1),Qt_Key_Escape)
-            call check('Escape discards the dragged dimensions',w%tool%command==0.and.document_undo_stamp(w%document)==before)
+            ok=w%tool%command==0.and.document_undo_stamp(w%document)/=before
+            call check('Releasing Width finishes the live box',ok)
+            call invoke_command(w,undo_patch_command)
+            call check('One Undo restores the scene before dragging Width',document_undo_stamp(w%document)==before)
             call invoke_command(w,primitive_command+box_shape)
             call construction_click(w,430.0_rk,370.0_rk)
             call w%tool%dimension_input(1)%setText('20')
             call w%tool%dimension_input(2)%setText('40')
             call w%tool%dimension_input(3)%setText('5,0')
-            ok=w%tool%dimension_count==3.and.w%tool%finish%isEnabled().and.document_undo_stamp(w%document)==before
+            ok=w%tool%dimension_count==3.and.w%tool%ready.and.document_undo_stamp(w%document)==before
             call key(w%tool%dimension_input(3),Qt_Key_Return)
             box=w%live_scene%variant
             call read_single_patch_controls(3,c,box,w%document%patches)
@@ -419,14 +511,14 @@ contains
 
         subroutine compact_workspace()
             use qt,only: QPushButton,QPoint,QEvent_MouseButtonDblClick
-            use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab
+            use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
             use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
             type(QPoint) :: origin
             type(QPushButton) :: dismiss
             real(rk) :: initial(3),bounds(4)
             type(viewport_camera) :: camera
             logical :: ok
-            integer :: scene_width,mode_x
+            integer :: scene_width,mode_x,panel_top
 
             call w%window%resize(1180,740)
             call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
@@ -450,7 +542,7 @@ contains
             call QApplication_processEvents()
             if(.not.w%mesh_tool%bar%isVisible())error stop 'No live mesh toolbar'
             origin=w%mesh_tool%bar%mapTo(w%surface,QPoint(0,0))
-            ok=w%mesh_tool%bar%width()>w%viewport_aperture%width().and.w%mesh_tool%generate%isVisible()
+            ok=w%mesh_tool%bar%width()>w%viewport_aperture%width().and.w%mesh_tool%idle%isActive()
             ok=ok.and..not.workspace_view_hit(w,real(origin%x+20,rk),real(origin%y+10,rk))
             call check('Compact mesh controls span the workspace and block canvas picking',ok)
             mode_x=w%mesh_tool%physical%x()
@@ -482,6 +574,20 @@ contains
             call check('Closing parameter tools restores the Inspector and camera',ok)
             call w%mesh_tool%bar%findChild('studioMeshSizingClose',dismiss)
             call dismiss%click()
+            call w%widgets%ribbon_tabs%setCurrentIndex(mesh_ribbon_tab)
+            call QApplication_processEvents()
+            ok=w%frame_row%isVisible().and.w%widgets%canvas_mesh%panel%isVisible()
+            panel_top=w%columns%y()
+            call invoke_command(w,open_mesh_dialog_command)
+            call QApplication_processEvents()
+            ok=ok.and.w%mesh_tool%bar%isVisible().and..not.w%widgets%canvas_mesh%panel%isVisible()
+            ok=ok.and.panel_top==w%columns%y()
+            call dismiss%click()
+            call QApplication_processEvents()
+            ok=ok.and.w%widgets%canvas_mesh%panel%isVisible().and.panel_top==w%columns%y()
+            call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
+            call QApplication_processEvents()
+            call check('Mesh sections only use the idle Mesh row without moving Scene',ok.and..not.w%widgets%canvas_mesh%panel%isVisible())
             call precise_knot()
             call w%window%resize(1200,800)
             call QApplication_processEvents()
@@ -546,7 +652,6 @@ contains
                 if(.not.domain_knot_anchor(w,w%knot_axis,0.33_rk,b(1),b(2)))error stop 'Missing ruler target'
                 call mouse(QEvent_MouseButtonPress,a,Qt_LeftButton,Qt_LeftButton)
                 call mouse(QEvent_MouseMove,b,Qt_NoButton,Qt_LeftButton)
-                call mouse(QEvent_MouseButtonRelease,b,Qt_LeftButton,Qt_NoButton)
                 ok=abs(w%extraction%values(1)-0.33_rk)<0.02_rk.and.allocated(w%extraction%guides(1)%points)
                 if(ok)then
                     section_at=lo(w%knot_axis)+w%extraction%values(1)*(hi(w%knot_axis)-lo(w%knot_axis))
@@ -555,13 +660,15 @@ contains
                         ok=ok.and.abs(pos(w%knot_axis)-section_at)<tol
                     end do
                 end if
+                ok=ok.and.document_undo_stamp(w%document)==before
+                call mouse(QEvent_MouseButtonRelease,b,Qt_LeftButton,Qt_NoButton)
                 if(op==2)then
                     call w%extraction%field(2)%setText('0.1')
-                    ok=ok.and..not.w%extraction%finish%isEnabled()
+                    ok=ok.and..not.w%extraction%ready
                     call w%extraction%field(2)%setText('0.83')
+                    ok=ok.and.document_undo_stamp(w%document)==before
+                    call key(w%extraction%field(op),Qt_Key_Return)
                 end if
-                ok=ok.and.document_undo_stamp(w%document)==before
-                call key(w%extraction%field(op),Qt_Key_Return)
                 ok=ok.and.single_patch_count(kind,w%document%patches)==old_count+1
                 call invoke_command(w,undo_patch_command)
                 call check('Drag extraction ruler and commit one '//merge('section','range  ',op==1),ok.and.document_undo_stamp(w%document)==before)
@@ -583,7 +690,7 @@ contains
             call QApplication_processEvents()
             call set_viewport_orientation(w,1)
             do i=1,3
-                if(.not.allocated(w%deformation%draft))error stop 'Lattice closed before Done'
+                if(.not.allocated(w%deformation%draft))error stop 'Lattice closed during editing'
                 handles=w%deformation%handles
                 if(.not.prepare_camera(w,camera))error stop 'Missing lattice camera'
                 pos=project_vertex(camera,handles(1,:))
@@ -599,7 +706,7 @@ contains
                     if(i==1)first=document_undo_stamp(w%document)
                 end if
             end do
-            call w%deformation%apply%click()
+            call invoke_command(w,deform_command)
             ok=ok.and..not.allocated(w%deformation%draft)
             call invoke_command(w,undo_patch_command)
             ok=ok.and.document_undo_stamp(w%document)==first.and.first/=before
@@ -635,14 +742,14 @@ contains
             call QApplication_processEvents()
             call w%basis%repaint()
             ok=w%control_dependency_source%basis_plot%valid.and.c%weights(point)<1
-            ok=ok.and.w%control_fields%apply%isEnabled().and.w%control_fields%reset%isEnabled()
+            ok=ok.and.w%control_fields%ready
             if(ok)then
                 plot=w%control_dependency_source%basis_plot%values
                 ok=maxval(abs(plot-w%live_plot%values))>tol
             end if
             call key(w%control_fields%field(4),Qt_Key_Escape)
             ok=ok.and..not.w%control_fields%editing.and.document_undo_stamp(w%document)==before
-            ok=ok.and..not.w%control_fields%apply%isEnabled().and..not.w%control_fields%reset%isEnabled()
+            ok=ok.and..not.w%control_fields%ready
             call w%control_fields%field(4)%setText('1.5')
             call key(w%control_fields%field(4),Qt_Key_Return)
             call read_single_patch_controls(1,c,circle,w%document%patches)
@@ -683,12 +790,22 @@ contains
                 if(op==linear_pattern_command)then
                     call w%tool%value%setText('-')
                     call w%tool%copies%setValue(3)
-                    call check('Changing copies cannot revive a pattern with invalid spacing',.not.w%tool%finish%isEnabled())
+                    call check('Changing copies cannot revive a pattern with invalid spacing',.not.w%tool%ready)
                     call w%tool%copies%setValue(2)
+                    call w%tool%spacing%setCurrentIndex(1)
+                    call w%tool%axis%setCurrentIndex(3)
+                    call w%tool%axis_vector(1)%setText('0')
+                    call w%tool%value%setText('10')
+                    call check('Custom pattern direction rejects a zero vector',.not.w%tool%ready)
+                    call w%tool%axis_vector(2)%setText('1')
                 end if
                 call w%tool%value%setText('15')
-                ok=w%tool%finish%isEnabled().and.document_undo_stamp(w%document)==before
+                ok=w%tool%ready.and.document_undo_stamp(w%document)==before
                 if(op==circular_pattern_command)then
+                    call w%tool%spacing%setCurrentIndex(2)
+                    call w%tool%reverse%setChecked(.true.)
+                    call check('Full circle works without a step angle',w%tool%ready.and..not.w%tool%value%isEnabled())
+                    call w%tool%spacing%setCurrentIndex(0)
                     if(.not.prepare_camera(w,camera))error stop 'Pattern camera'
                     pos=project_vertex(camera,w%tool%reference_origin)
                     a=pos(:2)+42*[cosd(15.0_rk),-sind(15.0_rk)]
@@ -698,7 +815,7 @@ contains
                     call check('The circular handle follows the pointer without recording an edit',w%tool%drag.and.abs(w%tool%amount-35.0_rk)<tol.and.document_undo_stamp(w%document)==before)
                     call construction_release(w,b(1),b(2))
                 else
-                    call w%tool%finish%click()
+                    call finish_canvas_construction(w)
                 end if
                 ok=ok.and.single_patch_count(3,w%document%patches)==old_count+merge(1,2,op==mirror_command)
                 call invoke_command(w,undo_patch_command)
@@ -735,8 +852,14 @@ contains
                 pos=project_vertex(camera,w%tool%corner_points(:,1))
                 call construction_click(w,pos(1),pos(2))
                 call w%tool%value%setText('2')
-                ok=w%tool%finish%isEnabled().and.document_undo_stamp(w%document)==before
-                call w%tool%finish%click()
+                if(op==chamfer_command)then
+                    call w%tool%asymmetric%setChecked(.true.)
+                    call w%tool%outgoing%setText('-')
+                    call check('Chamfer requires a valid outgoing setback',.not.w%tool%ready)
+                    call w%tool%outgoing%setText('1.5')
+                end if
+                ok=w%tool%ready.and.document_undo_stamp(w%document)==before
+                call finish_canvas_construction(w)
                 ok=ok.and.single_patch_count(1,w%document%patches)==old_count+1
                 call invoke_command(w,undo_patch_command)
                 call check('Pick and finish a profile '//merge('fillet ','chamfer',op==fillet_command),ok.and.document_undo_stamp(w%document)==before)
@@ -864,23 +987,17 @@ contains
         call select_multipatch_group(s,group,reveal=.false.)
         call invoke_command(s,open_mesh_dialog_command)
         if(.not.s%mesh_tool%active)error stop 'Mesh ribbon did not open the viewport controls'
-        if(allocated(s%widgets%mesh_drafts))deallocate(s%widgets%mesh_drafts)
-        allocate(s%widgets%mesh_drafts(1))
-        associate(draft=>s%widgets%mesh_drafts(1))
-            draft%rank=3
-            draft%assembly_id=group
-            draft%document_revision=s%document%document_revision
-            draft%members=s%mesh_tool%source%members
-            draft%cells=reshape([2,2,2,3,2,2],[3,2])
-            draft%per_patch=.true.
-            draft%conforming=.true.
-        end associate
-        call invoke_command(s,open_mesh_dialog_command)
-        deallocate(s%widgets%mesh_drafts)
+        do i=1,3
+            call s%mesh_tool%counts(i)%setValue(2)
+        end do
+        call s%mesh_tool%conforming%setChecked(.true.)
+        call s%mesh_tool%member%setCurrentIndex(2)
+        call s%mesh_tool%counts(1)%setValue(3)
+        call s%mesh_tool%member%setCurrentIndex(0)
+        if(s%mesh_tool%counts(1)%value()/=0)error stop 'Per-patch cell counts were lost when returning to the assembly'
         call s%mesh_tool%finer%click()
         ok=s%mesh_tool%counts_label%text()=='160 cells'.and.all(s%mesh_tool%count_range(:,1)==[4,6])
         ok=ok.and.document_undo_stamp(s%document)==initial
-        call s%mesh_tool%generate%click()
         call settle()
         if(.not.allocated(s%document%meshes))error stop 'Refined mesh did not publish'
         first=document_undo_stamp(s%document)
@@ -930,18 +1047,27 @@ contains
         ok=s%mesh_tool%size%text()=='3'
         call s%mesh_tool%coarser%click()
         call settle()
-        ok=ok.and.s%mesh_tool%size%text()=='6'.and.document_undo_stamp(s%document)==initial
+        ok=ok.and.s%mesh_tool%size%text()=='6'.and.document_undo_stamp(s%document)/=initial
         call ut%test(ti)%check(name='Density buttons halve and double the target in display units',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
-        ok=allocated(s%mesh_tool%target_cells).and.document_undo_stamp(s%document)==initial
+        ok=allocated(s%mesh_tool%target_cells).and.s%document%meshes(1)%target_size>0
+        ok=ok.and.all(s%mesh_tool%cells==s%mesh_tool%target_cells)
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==initial
+        call select_multipatch_group(s,group,reveal=.false.)
+        call invoke_command(s,open_mesh_dialog_command)
+        do i=1,3
+            call s%mesh_tool%counts(i)%setValue(2)
+        end do
+        call s%mesh_tool%conforming%setChecked(.true.)
+        call s%mesh_tool%physical%click()
         ok=ok.and..not.s%mesh_tool%by_cells%isChecked()
         call s%mesh_tool%by_cells%click()
         call QApplication_processEvents()
         ok=ok.and.s%mesh_tool%by_cells%isChecked().and..not.s%mesh_tool%physical%isChecked()
         ok=ok.and.s%mesh_tool%counts_label%text()=='16 cells'
-        call ut%test(ti)%check(name='Live size estimate leaves the document and exact cell inputs intact',group='studio_widgets',res=ok,expected=.true.)
+        call ut%test(ti)%check(name='Live target sizing creates a mesh with one Undo and cell inputs survive a mode switch',group='studio_widgets',res=ok,expected=.true.)
         ti=ti+1
-        call s%mesh_tool%generate%click()
         call settle()
         if(.not.allocated(s%document%meshes))error stop 'Background mesh did not publish'
         ok=size(s%document%meshes)==1.and.s%document%meshes(1)%elements==16.and.allocated(s%document%meshes(1)%connected_cells)
@@ -1017,7 +1143,7 @@ contains
             if(op==tube_shape)call construction_click(s,464.0_rk,362.0_rk)
             if(any(op==[arc_shape,box_shape,cylinder_shape,tube_shape]))then
                 call s%tool%value%setText('5')
-                call s%tool%finish%click()
+                call finish_canvas_construction(s)
             end if
             if(s%tool%command/=0.or.document_undo_stamp(s%document)==stamp)then
                 ok=.false.
@@ -1045,7 +1171,7 @@ contains
             call s%tool%value%setText('35')
             transformed=transformed.and.allocated(s%tool%candidate%geometry).and.s%tool%kind==2
             transformed=transformed.and.document_undo_stamp(s%document)==profile_stamp
-            call s%tool%finish%click()
+            call finish_canvas_construction(s)
             transformed=transformed.and.document_undo_stamp(s%document)/=profile_stamp
             call invoke_command(s,undo_patch_command)
             transformed=transformed.and.document_undo_stamp(s%document)==profile_stamp
@@ -1092,7 +1218,7 @@ contains
         call construction_click(s,460.0_rk,375.0_rk)
         call s%tool%value%setText('5')
         ok=ok.and.s%tool%kind==3.and.document_undo_stamp(s%document)==stamp
-        call s%tool%finish%click()
+        call finish_canvas_construction(s)
         ok=ok.and.s%tool%command==0.and.document_undo_stamp(s%document)/=stamp
         call undo_document_edit(s%document,undone)
         ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==stamp
@@ -1174,6 +1300,7 @@ contains
                     do i=1,3
                         call s%widgets%transform_inputs(i)%setValue(values(i))
                     end do
+                    if(.not.s%transform_drag%numeric.or.document_undo_stamp(s%document)/=stamp)error stop 'Exact transform did not update live'
                     call invoke_command(s,transform_apply_command)
                 case(3)
                     dialog_mode=op

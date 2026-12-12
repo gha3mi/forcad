@@ -981,7 +981,7 @@ contains
                     end if
                     call append('Rename patch…',project_rename_command,68)
                     call append('Duplicate patch',project_duplicate_command,11)
-                    call append('Generate mesh…',open_mesh_dialog_command,icon_generate_mesh)
+                    call append('Generate mesh',open_mesh_dialog_command,icon_generate_mesh)
                     call menu%addSeparator()
                     call append('Object color…',color_command,37)
                     targets=scene_visibility_targets(s,target)
@@ -1032,7 +1032,7 @@ contains
                     end if
                     if(can_remesh)then
                         call menu%addSeparator()
-                        call append('Remesh…',open_mesh_dialog_command,icon_generate_mesh,scoped=.true.)
+                        call append('Remesh',open_mesh_dialog_command,icon_generate_mesh,scoped=.true.)
                     end if
                     call menu%addSeparator()
                     call append('Delete mesh',project_remove_command,icon_delete)
@@ -1066,7 +1066,7 @@ contains
                     call append('Check interfaces',validate_multipatch_command,89)
                     if(allocated(s%document%multipatches%groups(group)%native))then
                         call append('Control points and weights…',edit_controls_command,22)
-                        call append('Generate mesh…',open_mesh_dialog_command,icon_generate_mesh)
+                        call append('Generate mesh',open_mesh_dialog_command,icon_generate_mesh)
                     end if
                     call menu%addSeparator()
                     call append('Dissolve multipatch',remove_multipatch_command,36)

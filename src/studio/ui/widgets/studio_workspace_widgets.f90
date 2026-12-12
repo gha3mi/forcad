@@ -73,7 +73,7 @@ module studio_workspace_widgets
 
     type :: canvas_mesh_controls
         type(QWidget) :: panel, layer_controls, section_position
-        type(QComboBox) :: presentation, layer_axis, section_axis
+        type(QComboBox) :: section_axis
         type(QSlider) :: layer_index, section_offset
         type(QLabel) :: layer_value, section_value
         type(QPushButton) :: section_flip
@@ -93,7 +93,6 @@ module studio_workspace_widgets
         type(project_tree_view) :: project_browser
         type(QAction) :: multipatch_actions(3)
         logical :: syncing_volume_mesh_controls=.false.
-        type(mesh_sizing_t), allocatable :: mesh_drafts(:)
         integer :: mesh_divisions(3,3)=reshape([32,1,1,12,12,1,8,8,8],[3,3])
         type(QAction) :: material_color_action, translucent_action, transform_action
         type(QWidget) :: transform_strip
@@ -118,7 +117,6 @@ module studio_workspace_widgets
         type(QAction) :: edit_knot_values_action, edit_interval_action
         type(QPushButton) :: domain_probe_button,domain_knots_button,domain_groups_button
         type(QPushButton) :: domain_knot_buttons(4),domain_values_button,domain_refine_button
-        type(QPushButton) :: interval_apply
         type(QLineEdit) :: interval_lower,interval_upper
         type(QLabel) :: interval_label
         type(QRegularExpressionValidator) :: interval_validator

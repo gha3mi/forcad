@@ -9,7 +9,7 @@ module studio_ui
         parameter_directions,camera_commands,camera_names
     use, intrinsic :: iso_c_binding, only: c_associated
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_forcad, only: affine_transform_t, rotation_matrix
+    use studio_forcad, only: affine_transform_t
     use studio_geometry_operations, only: read_geometry_target, commit_document_transform, commit_patch_range, &
         rename_document_patch, commit_document_visibility
     use studio_edit_history, only: document_undo_stamp, undo_document_edit, document_can_redo, redo_document_edit, document_undo_result_t, &
@@ -124,10 +124,8 @@ module studio_ui
     use studio_knot_editor, only: edit_single_patch_knots
     use studio_degree_editor, only: edit_single_patch_degree
     use studio_create_patch, only: create_studio_patch
-    use studio_primitive_dialog, only: create_studio_primitive
     use studio_forcad, only: primitive_names
     use studio_construction, only: construction_names
-    use studio_construction_dialog, only: create_studio_construction
     use studio_parameter_editor, only: edit_single_patch_knot_values, parse_parameter_number, number_text, parameter_number_pattern
     use studio_viewport_camera, only: fit_workspace_selection,set_interactive_quality,set_viewport_orientation
     use studio_knot_interaction, only: connect_knot_interactions
@@ -144,7 +142,6 @@ module studio_ui
     use studio_multipatch_dialog, only: edit_studio_multipatch
     use studio_transform_dialog, only: edit_studio_transform
     use studio_mesh, only: mesh_axis_cell_limit
-    use studio_mesh_dialog, only: edit_mesh_patch_counts
     use studio_workspace_widgets, only: mesh_sizing_t
     use studio_mesh_operations, only: mesh_source_t, mesh_publication_t, read_document_mesh_source, find_document_mesh, &
         generate_document_mesh, mesh_source_missing, mesh_build_failed
@@ -1082,7 +1079,7 @@ module studio_ui
 
         module subroutine sync_transform_controls(s)
             implicit none(type, external)
-            type(studio_t), intent(in) :: s
+            type(studio_t), intent(inout) :: s
         end subroutine sync_transform_controls
 
         module subroutine reset_transform_values(s)
@@ -1229,12 +1226,12 @@ module studio_ui
             type(studio_t),intent(in) :: s
         end function
 
-        module subroutine run_patch_mesh_dialog(s,by_target_size,generate,advanced)
+        module subroutine begin_mesh_sizing(s,by_target_size,generate)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
             logical, intent(in) :: by_target_size
-            logical, intent(in), optional :: generate,advanced
-        end subroutine run_patch_mesh_dialog
+            logical, intent(in), optional :: generate
+        end subroutine begin_mesh_sizing
 
         module subroutine clamp_mesh_layer(s)
             implicit none(type, external)

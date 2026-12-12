@@ -185,7 +185,7 @@ contains
                 if(h%mixed)then
                     call s%status%showMessage('Type one count for all patches or use Coarser and Finer to keep individual counts.',4000)
                 else
-                    call s%status%showMessage('Edit '//directions(axis:axis)//' cells for the selection · Enter to apply',2400)
+                    call s%status%showMessage('Edit '//directions(axis:axis)//' cells for the selection · Updates automatically',2400)
                 end if
                 return
             end associate

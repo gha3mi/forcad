@@ -135,6 +135,10 @@ contains
             'QLabel#panelTitle { color:'//studio_primary_text//'; font-size:14px; font-weight:600; border:0; background:transparent; }'// &
             'QWidget[liveTool="true"] { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge// &
             '; border-left:3px solid '//studio_active_edge//'; }'// &
+            'QWidget#studioFrameRow { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge//'; }'// &
+            'QScrollArea#studioToolStrip QComboBox { padding:2px 6px; min-height:20px; }'// &
+            'QScrollArea#studioToolStrip QComboBox::drop-down { width:18px; }'// &
+            'QScrollArea#studioToolStrip QScrollBar:horizontal { height:6px; }'// &
             'QLabel#studioToolCaption { font-weight:600; color:#daedf9; padding-right:6px; }'// &
             'QLabel#sectionHeader { font-size:14px; font-weight:600; padding:8px 12px;'// &
             'background:'//studio_heading//'; border:0; }'// &
@@ -189,7 +193,7 @@ contains
             'QTabWidget#studioRibbonTabs QTabBar::tab:selected:focus { border-color:'//studio_active_edge//'; }')
 
         css = css//( &
-            'QWidget#studioViewportControlsFrame, QWidget#studioViewportDimensions { background:'//studio_viewport_controls_fill// &
+            'QWidget#studioViewportControlsFrame { background:'//studio_viewport_controls_fill// &
             '; border:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#studioViewerDivider { background:'//studio_divider//'; }'// &
             'QWidget#studioCanvasMeshControls { border-top:1px solid '//studio_divider//'; }'// &

@@ -133,10 +133,10 @@ contains
         call sync_patch_visibility_button(s)
         call refresh_edit_actions(s)
         if(s%entity_kind==1)then
-            call s%domain_overlays(3)%setText('Span preview')
+            call s%domain_overlays(3)%setText('Span')
             call s%domain_overlays(5)%setText('Selected span')
         else
-            call s%domain_overlays(3)%setText('Element preview')
+            call s%domain_overlays(3)%setText('Element')
             call s%domain_overlays(5)%setText('Selected element')
         end if
         call refresh_probe_widgets(s)
@@ -668,7 +668,6 @@ contains
         available=s%live_scene%valid.and.s%selected_multipatch==0
         call s%widgets%interval_lower%setEnabled(available)
         call s%widgets%interval_upper%setEnabled(available)
-        call s%widgets%interval_apply%setEnabled(available)
         call s%widgets%interval_label%setText(parameter_directions(axis:axis)//' range')
         if(.not.available)then
             s%widgets%interval_context=0

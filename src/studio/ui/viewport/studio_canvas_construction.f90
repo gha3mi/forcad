@@ -1,21 +1,26 @@
 module studio_canvas_construction
-    use qt, only: QWidget,QPoint,QVBoxLayout,QGridLayout,QHBoxLayout,QLabel,QLineEdit,QPushButton,QSpinBox,QShortcut,Qt_WidgetWithChildrenShortcut
+    use qt, only: QWidget,QPoint,QVBoxLayout,QComboBox,QHBoxLayout,QLabel,QLineEdit,QPushButton,QSpinBox,QShortcut,Qt_WidgetWithChildrenShortcut
+    use qt, only: QSizePolicy_Maximum,QSizePolicy_Preferred
     use qt, only: QtfEventFilter,QMouseEvent,QPointF,QRect,Qt_SizeHorCursor,Qt_LeftButton,Qt_ShiftModifier
-    use studio_icons, only: line_icon,icon_check,icon_settings,icon_close,icon_bounding_edge,icon_bounding_face
+    use studio_icons, only: line_icon,icon_close,icon_bounding_edge,icon_bounding_face
     use studio_status_hints, only: set_status_hint
     use studio_parameter_editor, only: focus_exact_input
-    use studio_state, only: studio_t,dp,callback_workspace
+    use studio_primitive_dialog,only: next_primitive_name
+    use studio_state, only: studio_t,dp,callback_workspace,sync_tool_row
     use forcad, only: coordinate_frame
     use studio_forcad, only: rk,studio_native_patch,stage_studio_primitive,primitive_names,point_shape,line_shape, &
         circle_shape,arc_shape,cylinder_shape,tube_shape,rectangle_shape,box_shape,sample_patch_geometry,native_patch_kind,extrude_operation,revolve_operation, &
         sweep_operation,loft_operation
-    use studio_construction, only: construction_names,construction_normal,publish_selected_construction,profile_dimension
-    use studio_single_patch, only: publish_native_patches,single_patch_count
-    use studio_commands, only: primitive_command,construction_command,mirror_command,grid_snap
+    use studio_construction, only: construction_names,construction_normal,publish_selected_construction,profile_dimension,selected_coordinate_frame
+    use studio_single_patch, only: publish_native_patches
+    use studio_commands, only: primitive_command,construction_command,mirror_command,fillet_command,grid_snap
     use studio_selection, only: selection_target_t,selection_patch,pick_edge
-    use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex,workspace_view_bounds
-    use studio_canvas_features,only: canvas_feature,start_feature,update_feature,press_feature,move_feature
+    use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
+    use studio_canvas_features,only: canvas_feature,start_feature,update_feature,press_feature,move_feature,pick_reference
     use studio_construction_draft,only: construction_draft
+    use studio_multipatch_collection,only: extend_assembly_face
+    use studio_construction_controls,only: build_parameters,setup_parameters,profile_added,read_profile_settings, &
+        input_value,profile_settings
     use studio_canvas_controls,only: hide_control_fields
     use studio_viewport_scene, only: pick_scene_patch
     use studio_edit_history, only: document_undo_stamp
@@ -25,7 +30,7 @@ module studio_canvas_construction
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none(type,external)
     private
-    public :: place_dimension_fields,focus_exact_input
+    public :: focus_exact_input
     public :: build_construction_bar,start_canvas_construction,cancel_canvas_construction,construction_click, &
         construction_move,construction_release,finish_canvas_construction,construction_current
 
@@ -45,75 +50,142 @@ module studio_canvas_construction
         end subroutine
     end interface
     procedure(feature_writer),pointer :: publish_feature=>null()
-    procedure(workspace_action),pointer :: show_result=>null(),open_options=>null()
+    procedure(workspace_action),pointer :: show_result=>null()
 contains
-    subroutine build_construction_bar(s,layout,parent,created,options,writer)
+    subroutine build_construction_bar(s,layout,parent,created,writer)
         type(studio_t),intent(inout),target :: s
         type(QVBoxLayout),intent(inout) :: layout
         type(QWidget),intent(in) :: parent
-        procedure(workspace_action) :: created,options
+        procedure(workspace_action) :: created
         procedure(feature_writer) :: writer
         type(QHBoxLayout) :: row
-        type(QGridLayout) :: fields
+        type(QHBoxLayout) :: fields,identity
+        type(QLabel) :: label
+        character(*),parameter :: xyz='XYZ'
         integer :: i
-        type(QPushButton) :: more,dismiss
-        type(QShortcut) :: escape
+        type(QPushButton) :: dismiss
+        character(6),parameter :: keys(2)=[character(6)::'Return','Enter']
+        type(QShortcut) :: escape,finish
         type(QtfEventFilter) :: events
         publish_feature=>writer
         show_result=>created
-        open_options=>options
         associate(t=>s%tool)
             t%bar=QWidget(parent)
             call t%bar%setObjectName('studioLiveConstruction')
             escape=QShortcut('Esc',t%bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
             call escape%activated%connect(cancel_click,s)
+            do i=1,size(keys)
+                finish=QShortcut(trim(keys(i)),t%bar)
+                call finish%setContext(Qt_WidgetWithChildrenShortcut)
+                call finish%activated%connect(finish_click,s%callback)
+            end do
             call t%bar%setProperty('liveTool',.true.)
             row=QHBoxLayout(t%bar)
-            call row%setContentsMargins(10,4,10,4)
-            call row%setSpacing(8)
+            call row%setContentsMargins(8,2,6,2)
+            call row%setSpacing(6)
             t%prompt=QLabel('')
             call t%prompt%setObjectName('studioToolCaption')
             t%value=QLineEdit(parent=t%bar)
             call t%value%setObjectName('studioConstructionValue')
-            call t%value%setFixedWidth(132)
-            call set_status_hint(t%value,'Enter an exact value · Enter to apply · Esc to cancel')
-            t%finish=QPushButton('Apply')
-            call t%finish%setIcon(line_icon(icon_check))
-            call set_status_hint(t%finish,'Apply this edit · Enter')
-            more=QPushButton('Options…')
-            call more%setIcon(line_icon(icon_settings))
-            call set_status_hint(more,'Open the full editor for this operation')
-            dismiss=QPushButton('Cancel')
+            call t%value%setFixedWidth(86)
+            call set_status_hint(t%value,'Enter an exact value · Enter to finish · Esc to exit')
+            dismiss=QPushButton('',t%bar)
             call dismiss%setIcon(line_icon(icon_close))
-            call set_status_hint(dismiss,'Cancel this edit · Esc')
+            call dismiss%setFixedSize(26,26)
+            call dismiss%setAccessibleName('Exit tool')
+            call set_status_hint(dismiss,'Exit tool · Esc')
+            t%identity=QWidget(t%bar)
+            call t%identity%setSizePolicy(QSizePolicy_Maximum,QSizePolicy_Preferred)
+            identity=QHBoxLayout(t%identity)
+            call identity%setContentsMargins(0,0,0,0)
+            call identity%setSpacing(6)
+            t%shape=QComboBox(t%identity)
+            call t%shape%setAccessibleName('Shape')
+            call t%shape%setFixedWidth(122)
+            do i=1,size(primitive_names)
+                select case(i)
+                case(cylinder_shape)
+                    call t%shape%addItem('Cylinder')
+                case(tube_shape)
+                    call t%shape%addItem('Tube')
+                case default
+                    call t%shape%addItem(trim(primitive_names(i)))
+                end select
+            end do
+            call t%shape%currentIndexChanged%connect(change_shape,s)
+            call identity%addWidget(t%shape)
+            t%object_name=QLineEdit(parent=t%identity)
+            call t%object_name%setObjectName('studioPrimitiveName')
+            call t%object_name%setAccessibleName('Object name')
+            call set_status_hint(t%object_name,'Object name · Enter to finish')
+            call t%object_name%setMaximumWidth(134)
+            call t%object_name%setMinimumWidth(110)
+            call t%object_name%returnPressed%connect(finish_click,s%callback)
+            call connect_notification(t%object_name%textChanged,name_changed,s)
+            call identity%addWidget(t%object_name)
+            t%frame_label=QLabel('',t%identity)
+            call t%frame_label%setMaximumWidth(90)
+            call identity%addWidget(t%frame_label)
+            t%plane=QComboBox(t%identity)
+            call t%plane%setAccessibleName('Placement plane')
+            call set_status_hint(t%plane,'Choose the placement plane in the active working frame')
+            call t%plane%setObjectName('studioPrimitivePlacement')
+            call t%plane%currentIndexChanged%connect(change_plane,s)
+            call identity%addWidget(t%plane)
+            t%line_mode=QComboBox(t%identity)
+            call t%line_mode%setMinimumWidth(134)
+            call t%line_mode%setAccessibleName('Line definition')
+            call t%line_mode%addItem('Length + angle')
+            call t%line_mode%addItem('End point')
+            call t%line_mode%currentIndexChanged%connect(change_line_mode,s)
+            call identity%addWidget(t%line_mode)
+            call row%addWidget(t%identity)
             call row%addWidget(t%prompt)
             call row%addWidget(t%value)
+            t%profile_pick=QComboBox(t%bar)
+            call t%profile_pick%setFixedWidth(150)
+            call t%profile_pick%setAccessibleName('Choose a profile by name')
+            call row%addWidget(t%profile_pick)
+            call t%profile_pick%currentIndexChanged%connect(pick_named_profile,s)
             t%copies_label=QLabel('Copies')
             t%copies=QSpinBox(t%bar)
             call t%copies%setRange(1,huge(1)-1)
+            call t%copies%setFixedWidth(74)
             call t%copies%setAccessibleName('Additional copies')
-            t%reference=QPushButton('Pick reference')
+            t%reference=QPushButton('Pick edge')
+            t%pick_points=QPushButton('Two points')
             call row%addWidget(t%copies_label)
             call row%addWidget(t%copies)
             call row%addWidget(t%reference)
+            call row%addWidget(t%pick_points)
+            call t%pick_points%clicked%connect(pick_points_click,s)
             call t%reference%clicked%connect(reference_click,s)
             call t%copies%valueChanged%connect(copies_changed,s)
-            call row%addStretch()
-            call t%finish%setProperty('primary',.true.)
-            call row%addWidget(more)
-            call row%addWidget(t%finish)
-            call row%addWidget(dismiss)
+            call build_parameters(s,row,parameters_changed,finish_click)
             call t%value%returnPressed%connect(finish_click,s%callback)
             call connect_notification(t%value%textChanged,typed_value,s)
-            call t%finish%clicked%connect(finish_click,s%callback)
-            call more%clicked%connect(options_click,s%callback)
             call dismiss%clicked%connect(cancel_click,s)
-            t%dimensions=QWidget(s%surface)
-            call t%dimensions%setObjectName('studioViewportDimensions')
-            fields=QGridLayout(t%dimensions)
-            call fields%setContentsMargins(4,3,4,3)
+            t%dimensions=QWidget(t%bar)
+            fields=QHBoxLayout(t%dimensions)
+            call fields%setContentsMargins(0,0,0,0)
             call fields%setSpacing(6)
+            t%origin_label=QLabel('',t%dimensions)
+            call fields%addWidget(t%origin_label)
+            do i=1,3
+                label=QLabel(xyz(i:i),t%dimensions)
+                call label%setProperty('dialogRole','detail')
+                call fields%addWidget(label)
+                t%coordinates(i)=QLineEdit(parent=t%dimensions)
+                call t%coordinates(i)%setObjectName('studioPrimitiveOrigin'//xyz(i:i))
+                call t%coordinates(i)%setAccessibleName('Origin '//xyz(i:i))
+                call set_status_hint(t%coordinates(i),'Working frame coordinate · Enter to finish')
+                call t%coordinates(i)%setMinimumWidth(54)
+                call t%coordinates(i)%setMaximumWidth(112)
+                call fields%addWidget(t%coordinates(i),1)
+                call connect_notification(t%coordinates(i)%textChanged,edit_origin,s)
+                call t%coordinates(i)%returnPressed%connect(finish_click,s%callback)
+            end do
             do i=1,3
                 t%dimension_label(i)=QLabel('')
                 call t%dimension_label(i)%setCursor(Qt_SizeHorCursor)
@@ -123,16 +195,18 @@ contains
                 call events%mouseMoveEvent%connect(adjust_dimension,s)
                 call events%mouseReleaseEvent%connect(end_dimension_drag,s)
                 t%dimension_input(i)=QLineEdit(parent=t%dimensions)
-                call t%dimension_input(i)%setFixedWidth(108)
-                call set_status_hint(t%dimension_input(i),'Enter an exact value · Enter to apply · Esc to cancel')
-                call fields%addWidget(t%dimension_label(i),0,i-1)
-                call fields%addWidget(t%dimension_input(i),1,i-1)
+                call t%dimension_input(i)%setMinimumWidth(55)
+                call t%dimension_input(i)%setMaximumWidth(116)
+                call t%dimension_input(i)%setObjectName('studioPrimitiveValue'//integer_text(i))
+                call set_status_hint(t%dimension_input(i),'Enter an exact value · Enter to finish · Esc to exit')
+                call fields%addWidget(t%dimension_label(i))
+                call fields%addWidget(t%dimension_input(i),1)
                 call connect_notification(t%dimension_input(i)%textChanged,edit_dimensions,s)
                 call t%dimension_input(i)%returnPressed%connect(finish_click,s%callback)
             end do
-            escape=QShortcut('Esc',t%dimensions)
-            call escape%setContext(Qt_WidgetWithChildrenShortcut)
-            call escape%activated%connect(cancel_click,s)
+            call row%addWidget(t%dimensions)
+            call row%addStretch()
+            call row%addWidget(dismiss)
             call t%dimensions%hide()
             call layout%addWidget(t%bar)
             call t%bar%hide()
@@ -152,12 +226,25 @@ contains
         class(*),optional,intent(inout) :: data
         select type(s=>data)
         type is(studio_t)
+            s%tool%points_needed=0
             s%tool%picking_reference=.true.
             if(s%tool%command==mirror_command)then
-                call s%tool%prompt%setText('Pick a planar face')
+                call s%status%showMessage('Pick a planar face for the mirror plane.',4000)
             else
-                call s%tool%prompt%setText('Pick a straight edge')
+                call s%status%showMessage('Pick a straight edge for the direction.',4000)
             end if
+            call s%surface%setFocus()
+        end select
+    end subroutine
+
+    subroutine pick_points_click(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            s%tool%picking_reference=.true.
+            s%tool%point_count=0
+            s%tool%points_needed=merge(3,2,s%tool%command==mirror_command)
+            call s%status%showMessage('Pick the first vertex.',4000)
             call s%surface%setFocus()
         end select
     end subroutine
@@ -187,10 +274,14 @@ contains
             if(allocated(t%corner_ids))deallocate(t%corner_ids)
             if(allocated(t%chosen))deallocate(t%chosen)
             if(allocated(t%corner_points))deallocate(t%corner_points)
+            if(allocated(t%section_maps))deallocate(t%section_maps,t%section_values)
+            if(allocated(t%assembly_ids))deallocate(t%assembly_ids)
+            if(allocated(t%profile_choices))deallocate(t%profile_choices)
             if(allocated(t%sources))deallocate(t%sources)
             if(allocated(t%grid%points))deallocate(t%grid%points)
             if(allocated(t%candidate%geometry))deallocate(t%candidate%geometry)
-            call t%bar%hide()
+            t%ready=.false.
+            call sync_tool_row(s)
         end associate
     end subroutine
 
@@ -202,30 +293,18 @@ contains
         end select
     end subroutine
 
-    subroutine options_click(data)
-        class(*),optional,intent(inout) :: data
-        integer :: command
-        type(studio_t),pointer :: s
-
-        s=>callback_workspace(data)
-        if(.not.associated(s))return
-        command=s%tool%command
-        call cancel_canvas_construction(s)
-        s%tool%options=.true.
-        call open_options(s,command)
-        s%tool%options=.false.
-    end subroutine
-
-    logical function start_canvas_construction(s,command,unit) result(started)
+    subroutine start_canvas_construction(s,command,unit)
         type(studio_t),intent(inout),target :: s
         integer,intent(in) :: command,unit
         type(coordinate_frame) :: frame
         integer :: op,i
-        started=.false.
-        if(s%tool%options.or.s%tool%bar%isNull())return
-        if(allocated(s%construction).or.allocated(s%deformation%draft))return
+        if(s%tool%bar%isNull())return
+        if(allocated(s%deformation%draft))then
+            call s%status%showMessage('Finish the current edit first.',3500)
+            return
+        end if
         if(command<construction_command)then
-            if(.not.any(command-primitive_command==[point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape,tube_shape]))return
+            if(command<primitive_command.or.command>primitive_command+size(primitive_names))return
         end if
         call cancel_canvas_construction(s)
         call hide_control_fields(s)
@@ -251,38 +330,84 @@ contains
             t%drag=.false.
             t%direction=t%frame%axes(:,3)
             allocate(t%sources(0))
-            call t%finish%setEnabled(.false.)
+            t%ready=.false.
             call t%value%hide()
+            call t%value%setEnabled(.true.)
             call t%copies%hide()
             call t%copies_label%hide()
+            t%picking_reference=.false.
+            t%points_needed=0
             call t%reference%hide()
-            call t%bar%show()
+            call t%pick_points%hide()
+            call t%profile_pick%hide()
+            call t%place_xy%hide()
+            call t%reference%setText('')
+            call t%reference%setAccessibleName(merge('Pick face','Pick edge',command==mirror_command))
+            call set_status_hint(t%reference,merge('Pick face','Pick edge',command==mirror_command))
+            call t%reference%setFixedWidth(30)
+            call t%pick_points%setText(trim(merge('Three points','Two points  ',command==mirror_command)))
+            call t%reference%setIcon(line_icon(merge(icon_bounding_face,icon_bounding_edge,command==mirror_command)))
+            call sync_tool_row(s)
+            call t%identity%setVisible(command<mirror_command.or.command>=fillet_command)
+            call t%shape%setVisible(command<construction_command)
+            call t%frame_label%setVisible(command<construction_command)
+            call t%prompt%setVisible(command>=construction_command)
+            if(command>=construction_command)then
+                call t%plane%hide()
+                call t%line_mode%hide()
+            end if
+            call t%parameters%setVisible(command>=construction_command)
+            if(command>=construction_command)call setup_parameters(s)
             if(canvas_feature(command))then
-                call t%reference%setIcon(line_icon(merge(icon_bounding_face,icon_bounding_edge,command==mirror_command)))
                 call start_feature(s)
             else if(command>=construction_command)then
                 op=command-construction_command+1
                 t%name=trim(construction_names(op))
+                t%sync=.true.
+                call t%object_name%setText(next_primitive_name(t%name,s%document%patches))
+                t%sync=.false.
                 call t%prompt%setText(t%name//' · Pick profile')
                 do i=1,s%selection%count()
                     call add_profile(s,s%selection%items(i))
                 end do
             else
-                op=command-primitive_command
-                t%name=trim(primitive_names(op))
-                select case(op)
-                case(circle_shape,arc_shape,cylinder_shape,tube_shape)
-                    call t%prompt%setText(t%name//' · Pick center')
-                case(box_shape,rectangle_shape)
-                    call t%prompt%setText(t%name//' · Pick first corner')
-                case default
-                    call t%prompt%setText(t%name//' · Pick first point')
-                end select
+                op=max(1,command-primitive_command)
+                call start_shape(s,op)
             end if
             call s%surface%setFocus()
         end associate
-        started=.true.
-    end function
+    end subroutine
+
+    subroutine parameters_changed(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(s%tool%sync.or.s%tool%command<construction_command)return
+            call update_candidate(s)
+        end select
+    end subroutine
+
+    subroutine pick_named_profile(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+        type(selection_target_t) :: target
+        integer :: n
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%tool)
+                if(t%sync.or.index<=0.or..not.allocated(t%profile_choices))return
+                if(.not.construction_current(s))then
+                    call cancel_canvas_construction(s)
+                    return
+                end if
+                target=t%profile_choices(index)
+                n=size(t%sources)
+                call t%profile_pick%setCurrentIndex(0)
+                call add_profile(s,target)
+                if(size(t%sources)==n)call s%status%showMessage('Choose a different profile of the required dimension.',3000)
+            end associate
+        end select
+    end subroutine
 
     subroutine add_profile(s,target)
         type(studio_t),intent(inout) :: s
@@ -329,99 +454,226 @@ contains
                 call t%prompt%setText('Sweep · Pick rail')
                 if(n==1)call t%prompt%setText('Sweep · Profile and rail')
             case(loft_operation)
-                call t%prompt%setText('Loft · '//integer_text(n+1)//' sections')
+                if(n==0)then
+                    call t%prompt%setText('Loft · Pick next section')
+                else
+                    call t%prompt%setText('Loft · '//integer_text(n+1)//' sections')
+                end if
             case default
                 return
             end select
+            call profile_added(s)
             call update_candidate(s)
+            if(t%ready.and.any(op==[sweep_operation,loft_operation]))then
+                call s%status%showMessage('Click empty space or press Enter to finish',4000,record=.false.)
+            end if
         end associate
     end subroutine
 
-    subroutine open_dimensions(s,op,x,y)
+    subroutine start_shape(s,op)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: op
-        real(dp),intent(in) :: x,y
-        character(8) :: names(3)
-        character(:),allocatable :: label
         integer :: i
-        names=''
-        select case(op)
-        case(line_shape); names(:2)=[character(8)::'Length','Angle °']
-        case(circle_shape); names(1)='Radius'
-        case(arc_shape); names=[character(8)::'Radius','Start °','Sweep °']
-        case(rectangle_shape,box_shape)
-            names(:2)=[character(8)::'Width','Depth']
-            if(op==box_shape)names(3)='Height'
-        case(cylinder_shape); names(:2)=[character(8)::'Radius','Height']
-        case(tube_shape); names=[character(8)::'Inner R','Outer R','Height']
-        case default; return
-        end select
+        type(coordinate_frame) :: base
+        logical :: ready
+
         associate(t=>s%tool)
             t%sync=.true.
+            t%command=primitive_command+op
+            t%name=trim(t%shape%itemText(op-1))
+            t%phase=0
+            t%dimension_drag=0
+            t%exact=.false.
+            t%amount=0
+            t%point=0
+            t%anchor=0
+            call t%shape%setCurrentIndex(op-1)
+            call t%object_name%setText(next_primitive_name(t%name,s%document%patches))
+            call t%object_name%setProperty('cursorPosition',0)
+            base=s%document%frames%current()
+            t%frame=base%on_plane(s%grid_plane)
+            t%direction=t%frame%axes(:,3)
+            call t%frame_label%setText(s%document%frames%name_at(s%document%frames%active))
+            call t%plane%setFixedWidth(82)
+            call t%plane%clear()
+            call t%plane%addItem('XY')
+            call t%plane%addItem('XZ')
+            call t%plane%addItem('YZ')
+            call t%plane%addItem('ZX')
+            if(s%selection%count()>0.and.s%selection%count()<=3)then
+                call selected_coordinate_frame(s%selection%items,t%picked_plane,ready,s%document%patches)
+                if(ready)call t%plane%addItem('Selection')
+                if(ready)call t%plane%setFixedWidth(118)
+            end if
+            call t%plane%setCurrentIndex(s%grid_plane-1)
+            call t%plane%setVisible(op/=point_shape)
+            call t%line_mode%setVisible(op==line_shape)
+            call t%line_mode%setCurrentIndex(0)
+            do i=1,3
+                call t%coordinates(i)%setText('0')
+            end do
+            call configure_dimensions(s,op)
+            t%sync=.false.
+            call edit_dimensions(s)
+            t%exact=.false.
+            select case(op)
+            case(circle_shape,arc_shape,cylinder_shape,tube_shape)
+                call s%status%showMessage('Pick center',3500,record=.false.)
+            case(box_shape,rectangle_shape)
+                call s%status%showMessage('Pick the first corner or enter dimensions and press Enter',4000,record=.false.)
+            case(point_shape)
+                call s%status%showMessage('Pick position',3500,record=.false.)
+            case default
+                call s%status%showMessage('Pick first point',3500,record=.false.)
+            end select
+        end associate
+    end subroutine
+
+    subroutine change_shape(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(.not.s%tool%sync.and.index>=0.and.s%tool%command>=primitive_command.and.s%tool%command<construction_command)then
+                call start_shape(s,index+1)
+            end if
+        end select
+    end subroutine
+
+    subroutine name_changed(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%tool)
+                if(t%sync.or.t%command<primitive_command)return
+                if(t%command>=fillet_command)then
+                    call update_feature(s)
+                    return
+                end if
+                t%ready=allocated(t%candidate%geometry).and.len_trim(t%object_name%text())>0
+            end associate
+        end select
+    end subroutine
+
+    subroutine change_plane(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+        type(coordinate_frame) :: base
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%tool)
+                if(t%sync.or.index<0.or.t%command<primitive_command.or.t%command>=construction_command)return
+                base=s%document%frames%current()
+                select case(index)
+                case(0:2)
+                    t%frame=base%on_plane(index+1)
+                case(3)
+                    t%frame=base
+                    t%frame%axes=base%axes(:,[3,1,2])
+                case(4)
+                    t%frame=t%picked_plane
+                    call show_origin(s,t%picked_plane%origin)
+                case default
+                    return
+                end select
+                t%direction=t%frame%axes(:,3)
+                call edit_origin(s)
+            end associate
+        end select
+    end subroutine
+
+    subroutine show_origin(s,point)
+        type(studio_t),intent(inout) :: s
+        real(dp),intent(in) :: point(3)
+        type(coordinate_frame) :: base
+        real(dp) :: local(3)
+        integer :: i
+
+        base=s%document%frames%current()
+        local=display_length(base%point_to_local(point),s%document%model_unit,s%tool%unit)
+        s%tool%sync=.true.
+        do i=1,3
+            call s%tool%coordinates(i)%setText(number_text(local(i)))
+            call s%tool%coordinates(i)%setProperty('cursorPosition',0)
+        end do
+        s%tool%sync=.false.
+    end subroutine
+
+    subroutine change_line_mode(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(t=>s%tool)
+                if(t%sync.or.index<0.or.t%command/=primitive_command+line_shape)return
+                t%sync=.true.
+                call configure_dimensions(s,line_shape)
+                t%sync=.false.
+                t%exact=.false.
+                call track_dimensions(s)
+                call edit_dimensions(s)
+            end associate
+        end select
+    end subroutine
+
+    subroutine configure_dimensions(s,op)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: op
+        character(10) :: names(3),origin
+        real(dp) :: defaults(3)
+        integer :: i
+        names=''
+        origin='Origin'
+        defaults=1
+        select case(op)
+        case(point_shape)
+            origin='Position'
+        case(line_shape)
+            origin='Start'
+            defaults(2:)=0
+            if(s%tool%line_mode%currentIndex()==1)then
+                names=[character(10)::'End X','End Y','End Z']
+            else
+                names(:2)=[character(10)::'Length','Angle °']
+            end if
+        case(circle_shape)
+            origin='Center'
+            names(1)='Radius'
+        case(arc_shape)
+            origin='Center'
+            names=[character(10)::'Radius','Start °','Sweep °']
+            defaults=[1.0_dp,0.0_dp,90.0_dp]
+        case(rectangle_shape)
+            names(:2)=[character(10)::'Width','Height']
+        case(box_shape)
+            names=[character(10)::'Width','Depth','Height']
+        case(cylinder_shape)
+            origin='Base'
+            names(:2)=[character(10)::'Radius','Height']
+        case(tube_shape)
+            origin='Base'
+            names=[character(10)::'Inner R','Outer R','Height']
+            defaults(1)=0.5_dp
+        case default
+            return
+        end select
+        associate(t=>s%tool)
+            call t%origin_label%setText(length_caption(trim(origin),t%unit))
             t%dimension_count=count(names/='')
             do i=1,3
                 call t%dimension_input(i)%setVisible(i<=t%dimension_count)
                 call t%dimension_label(i)%setVisible(i<=t%dimension_count)
                 if(i>t%dimension_count)cycle
-                label=trim(names(i))
-                if(index(label,'°')==0)label=length_caption(label,t%unit)
-                call t%dimension_label(i)%setText('↔ '//label)
-                call t%dimension_label(i)%setAccessibleName(label)
-                call t%dimension_input(i)%setAccessibleName(label)
-                call t%dimension_input(i)%clear()
+                call t%dimension_label(i)%setText(trim(names(i)))
+                call t%dimension_label(i)%setAccessibleName(trim(names(i)))
+                call t%dimension_input(i)%setAccessibleName(trim(names(i)))
+                call t%dimension_input(i)%setText(number_text(defaults(i)))
             end do
-            if(op==line_shape.or.op==arc_shape)call t%dimension_input(2)%setText('0')
-            if(op==arc_shape)call t%dimension_input(3)%setText('90')
-            t%sync=.false.
             call t%dimensions%show()
-            call t%dimensions%adjustSize()
-            call place_dimension_fields(s,[x,y])
-            call t%dimensions%raise()
-            call t%dimension_input(1)%setFocus()
         end associate
     end subroutine
-
-    subroutine place_dimension_fields(s,screen)
-        type(studio_t),intent(in) :: s
-        real(dp),intent(in),optional :: screen(2)
-        type(viewport_camera) :: camera
-        type(QPoint) :: current
-        real(dp) :: point(3),bounds(4)
-        integer :: x,y
-        logical :: empty
-        associate(t=>s%tool)
-            if(t%dimension_count==0)return
-            if(present(screen))then
-                point(:2)=screen
-            else
-                if(.not.prepare_camera(s,camera,empty))return
-                point=project_vertex(camera,t%frame%point_to_world(t%anchor))
-            end if
-            bounds=workspace_view_bounds(s)
-            x=max(nint(bounds(1)),min(nint(point(1)),nint(bounds(3))-t%dimensions%width()))
-            y=max(nint(bounds(2)),min(nint(point(2))-t%dimensions%height()-15,nint(bounds(4))-t%dimensions%height()))
-            current=t%dimensions%pos()
-            if(current%x/=x.or.current%y/=y)call t%dimensions%move(x,y)
-        end associate
-    end subroutine
-
-    logical function input_value(field,value) result(valid)
-        type(QLineEdit),intent(in) :: field
-        real(dp),intent(out) :: value
-        character(:),allocatable :: text
-        integer :: status,comma
-
-        valid=.false.
-        text=trim(adjustl(field%text()))
-        if(len(text)==0.or.verify(text,'0123456789-+.,eEdD')/=0)return
-        comma=index(text,',')
-        if(comma>0)then
-            text(comma:comma)='.'
-            if(index(text,',')>0)return
-        end if
-        read(text,*,iostat=status,decimal='point')value
-        if(status==0)valid=ieee_is_finite(value)
-    end function
 
     subroutine begin_dimension_drag(event,data)
         type(QMouseEvent),intent(in) :: event
@@ -487,28 +739,53 @@ contains
         type(QMouseEvent),intent(in) :: event
         class(*),optional,intent(inout) :: data
 
+        type(QPointF) :: position
         if(event%button()/=Qt_LeftButton)return
+        position=event%globalPosition()
         select type(s=>data)
         type is(studio_t)
             associate(t=>s%tool)
-                if(t%dimension_drag>0)call focus_exact_input(t%dimension_input(t%dimension_drag))
-                t%dimension_drag=0
+                if(t%dimension_drag<=0)return
+                if(t%ready.and.abs(position%x-t%dimension_press)>=3)then
+                    call finish_canvas_construction(s)
+                else
+                    call focus_exact_input(t%dimension_input(t%dimension_drag))
+                    t%dimension_drag=0
+                end if
             end associate
             call event%accept()
         end select
     end subroutine
 
+    subroutine edit_origin(data)
+        class(*),optional,intent(inout) :: data
+        logical :: exact
+        select type(s=>data)
+        type is(studio_t)
+            if(s%tool%sync)return
+            exact=s%tool%exact
+            call edit_dimensions(s)
+            s%tool%exact=exact
+        end select
+    end subroutine
+
     subroutine edit_dimensions(data)
         class(*),optional,intent(inout) :: data
-        real(dp) :: v(3),length,angle
+        real(dp) :: v(3),length,angle,origin(3)
+        type(coordinate_frame) :: base
         integer :: i,op
         select type(s=>data)
         type is(studio_t)
             associate(t=>s%tool)
-                if(t%sync.or.t%dimension_count==0)return
+                if(t%sync.or.t%command<primitive_command.or.t%command>=construction_command)return
                 t%exact=.true.
-                call t%prompt%setText(t%name//' · Enter dimensions')
                 call clear_candidate(s)
+                do i=1,3
+                    if(.not.input_value(t%coordinates(i),origin(i)))return
+                end do
+                base=s%document%frames%current()
+                origin=model_length(origin,s%document%model_unit,t%unit)
+                t%anchor=t%frame%point_to_local(base%point_to_world(origin))
                 v=0
                 do i=1,t%dimension_count
                     if(.not.input_value(t%dimension_input(i),v(i)))return
@@ -516,16 +793,23 @@ contains
                 op=t%command-primitive_command
                 length=model_length(v(1),s%document%model_unit,t%unit)
                 select case(op)
+                case(point_shape)
+                    t%point=t%anchor
                 case(line_shape)
+                    if(t%line_mode%currentIndex()==1)then
+                        t%point=t%frame%point_to_local(base%point_to_world(model_length(v,s%document%model_unit,t%unit)))
+                        call update_candidate(s)
+                        return
+                    end if
                     if(length<=0)then
-                        call t%prompt%setText(t%name//' · Length must be positive')
+                        call s%status%showMessage(t%name//' · Length must be positive',3500,record=.false.)
                         return
                     end if
                     angle=v(2)
                     t%point=t%anchor+length*[cosd(angle),sind(angle),0.0_dp]
                 case(rectangle_shape,box_shape)
                     if(any(v(:2)==0).or.(op==box_shape.and.v(3)==0))then
-                        call t%prompt%setText(t%name//' · Enter nonzero dimensions')
+                        call s%status%showMessage(t%name//' · Enter nonzero dimensions',3500,record=.false.)
                         return
                     end if
                     t%point=t%anchor
@@ -533,7 +817,7 @@ contains
                     t%amount=v(3)
                 case(circle_shape,arc_shape,cylinder_shape,tube_shape)
                     if(length<=0)then
-                        call t%prompt%setText(t%name//' · Radius must be positive')
+                        call s%status%showMessage(t%name//' · Radius must be positive',3500,record=.false.)
                         return
                     end if
                     t%radius=length
@@ -545,7 +829,7 @@ contains
                     case(cylinder_shape); t%amount=v(2)
                     case default
                         if(v(2)<=v(1))then
-                            call t%prompt%setText('Tube · Outer radius must exceed inner radius')
+                            call s%status%showMessage('Tube · Outer radius must exceed inner radius',3500,record=.false.)
                             return
                         end if
                         t%outer=model_length(v(2),s%document%model_unit,t%unit)
@@ -555,7 +839,6 @@ contains
                     return
                 end select
                 call update_candidate(s)
-                if(t%finish%isEnabled())call t%prompt%setText(t%name//' · Enter to apply')
             end associate
         end select
     end subroutine
@@ -563,6 +846,7 @@ contains
     subroutine track_dimensions(s)
         type(studio_t),intent(inout) :: s
         real(dp) :: d(3),r,v(3)
+        type(coordinate_frame) :: base
         integer :: op,i,n
         associate(t=>s%tool)
             if(t%dimension_count==0.or.t%exact)return
@@ -573,8 +857,13 @@ contains
             n=t%dimension_count
             select case(op)
             case(line_shape)
-                v(1)=r
-                if(r>0)v(2)=atan2d(d(2),d(1))
+                if(t%line_mode%currentIndex()==1)then
+                    base=s%document%frames%current()
+                    v=display_length(base%point_to_local(t%frame%point_to_world(t%point)),s%document%model_unit,t%unit)
+                else
+                    v(1)=r
+                    if(r>0)v(2)=atan2d(d(2),d(1))
+                end if
             case(rectangle_shape,box_shape)
                 v=[d(1),d(2),t%amount]
                 if(t%phase/=2)n=2
@@ -643,7 +932,7 @@ contains
             if(allocated(t%feature_draft))deallocate(t%feature_draft)
             if(allocated(t%candidate%geometry))deallocate(t%candidate%geometry)
             if(allocated(t%grid%points))deallocate(t%grid%points)
-            call t%finish%setEnabled(.false.)
+            t%ready=.false.
             if(canvas_feature(t%command))then
                 call s%surface%QtfWidget%update()
             else
@@ -657,7 +946,8 @@ contains
         type(studio_native_patch) :: candidate
         real(rk),allocatable :: xyz(:,:),controls(:,:)
         real(rk) :: origin(3),values(3)
-        integer :: op,n,kind,primitive
+        integer :: op,n,kind,primitive,created
+        type(profile_settings) :: settings
         logical :: complete
         character(:),allocatable :: error
         if(.not.construction_current(s))then
@@ -673,21 +963,32 @@ contains
             n=size(t%sources)
             complete=.true.
             if(t%command>=construction_command)then
-                if(n==0)return
+                if(.not.read_profile_settings(s,settings))return
                 op=t%command-construction_command+1
                 select case(op)
                 case(extrude_operation)
                     values=t%direction*model_length(t%amount,s%document%model_unit,t%unit)
-                    call publish_selected_construction(op,t%sources,t%name,kind,error,vector=values,catalog=s%document%patches,candidate=candidate)
+                    if(settings%group>0)then
+                        associate(d=>s%document,p=>t%sources(1))
+                            call extend_assembly_face(d%multipatches,settings%group,p%id,p%item,values,t%name,created,error,d%patches,d%meshes,candidate)
+                        end associate
+                    else
+                        call publish_selected_construction(op,t%sources,t%name,kind,error,vector=values, &
+                            catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement)
+                    end if
                 case(revolve_operation)
-                    call publish_selected_construction(op,t%sources,t%name,kind,error,vector=t%direction,axis_point=t%frame%origin, &
-                        angle_degrees=t%amount,catalog=s%document%patches,candidate=candidate)
+                    call publish_selected_construction(op,t%sources,t%name,kind,error,vector=t%direction,axis_point=t%reference_origin, &
+                        angle_degrees=t%amount,catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement)
                 case(sweep_operation)
                     if(n/=2)return
-                    call publish_selected_construction(op,t%sources(:1),t%name,kind,error,spine=t%sources(2),catalog=s%document%patches,candidate=candidate)
+                    call publish_selected_construction(op,t%sources(:1),t%name,kind,error,spine=t%sources(2), &
+                        catalog=s%document%patches,candidate=candidate,attachment=settings%attachment, &
+                        follow_tolerance=settings%tolerance,reference=settings%reference,profile_frame=settings%placement)
                 case(loft_operation)
                     if(n<2)return
-                    call publish_selected_construction(op,t%sources,t%name,kind,error,match_sections=.true.,catalog=s%document%patches,candidate=candidate)
+                    call publish_selected_construction(op,t%sources,t%name,kind,error,match_sections=t%match_sections%isChecked(), &
+                        degree=settings%degree,orientations=settings%orientations,parameters=settings%parameters, &
+                        catalog=s%document%patches,candidate=candidate,profile_frame=settings%placement)
                 case default
                     return
                 end select
@@ -713,7 +1014,7 @@ contains
                     else
                         values(1)=t%radius
                         values(2)=model_length(t%amount,s%document%model_unit,t%unit)
-                        origin(3)=min(0.0_rk,values(2))
+                        origin(3)=t%anchor(3)+min(0.0_rk,values(2))
                         values(2)=abs(values(2))
                         if(op==tube_shape)values=[t%radius,t%outer,values(2)]
                     end if
@@ -724,7 +1025,7 @@ contains
                         complete=t%phase==2.or.t%exact
                         if(.not.complete)primitive=rectangle_shape
                         values(3)=model_length(t%amount,s%document%model_unit,t%unit)
-                        origin(3)=min(0.0_rk,values(3))
+                        origin(3)=t%anchor(3)+min(0.0_rk,values(3))
                         values(3)=abs(values(3))
                     end if
                 case default
@@ -744,7 +1045,8 @@ contains
             allocate(t%grid%points(3,size(xyz,1)),source=0.0_dp)
             t%grid%points(:size(xyz,2),:)=transpose(xyz)
             if(complete)call move_alloc(candidate%geometry,t%candidate%geometry)
-            call t%finish%setEnabled(complete)
+            complete=complete.and.len_trim(t%object_name%text())>0
+            t%ready=complete
             call s%surface%update()
         end associate
     end subroutine
@@ -764,9 +1066,9 @@ contains
         ok=abs(cosine)>sqrt(epsilon(cosine))
         if(.not.ok)return
         world=camera%center+matmul(transpose(camera%basis(:2,:)),([x,y]-camera%screen)/camera%scale)
-        world=world+ray*(dot_product(s%tool%frame%origin-world,normal)/cosine)
+        world=world+ray*((dot_product(s%tool%frame%origin-world,normal)+s%tool%anchor(3))/cosine)
         point=s%tool%frame%point_to_local(world)
-        point(3)=0
+        point(3)=s%tool%anchor(3)
         if(s%snap_enabled.and.s%snap_target==grid_snap.and.s%grid_spacing>0)point(:2)=anint(point(:2)/s%grid_spacing)*s%grid_spacing
     end function
 
@@ -782,6 +1084,11 @@ contains
                 call cancel_canvas_construction(s)
                 return
             end if
+            if(t%picking_reference)then
+                call pick_reference(s,x,y)
+                if(.not.t%picking_reference)call update_candidate(s)
+                return
+            end if
             if(canvas_feature(t%command))then
                 call press_feature(s,x,y)
                 return
@@ -790,7 +1097,10 @@ contains
                 op=t%command-construction_command+1
                 if(size(t%sources)==0.or.op==sweep_operation.or.op==loft_operation)then
                     call pick_scene_patch(s,x,y,kind,id,feature,item)
-                    if(kind==0)return
+                    if(kind==0)then
+                        if(t%ready)call finish_canvas_construction(s)
+                        return
+                    end if
                     target=selection_target_t(selection_patch,id,kind)
                     if(kind==3.or.s%feature_pick_mode==pick_edge)then
                         target%feature=feature
@@ -805,7 +1115,7 @@ contains
                 return
             end if
             op=t%command-primitive_command
-            if(t%phase==2.or.t%exact)then
+            if(t%phase==2.or.(t%exact.and.t%phase/=0))then
                 call finish_canvas_construction(s)
                 return
             end if
@@ -817,16 +1127,23 @@ contains
             if(t%phase==0)then
                 t%anchor=point
                 t%phase=1
-                if(op==box_shape.or.op==rectangle_shape)then
-                    call t%prompt%setText(t%name//' · Pick opposite corner')
-                else
-                    call t%prompt%setText(t%name//' · Pick second point')
+                call show_origin(s,t%frame%point_to_world(point))
+                if(t%exact.and.op/=point_shape)then
+                    call edit_dimensions(s)
+                    if(t%ready)call finish_canvas_construction(s)
+                    return
                 end if
-                if(any(op==[circle_shape,arc_shape,cylinder_shape]))call t%prompt%setText(t%name//' · Pick radius')
-                if(op==tube_shape)call t%prompt%setText('Tube · Pick inner radius')
+                if(op==box_shape.or.op==rectangle_shape)then
+                    call s%status%showMessage('Pick opposite corner',3500,record=.false.)
+                else
+                    call s%status%showMessage('Pick second point',3500,record=.false.)
+                end if
+                if(any(op==[circle_shape,arc_shape,cylinder_shape]))call s%status%showMessage('Pick radius',3500,record=.false.)
+                if(op==tube_shape)call s%status%showMessage('Tube · Pick inner radius',3500,record=.false.)
                 if(op/=point_shape)then
                     call t%value%hide()
-                    call open_dimensions(s,op,x,y)
+                    call clear_candidate(s)
+                    call focus_exact_input(t%dimension_input(1))
                     return
                 end if
             else if(any(op==[box_shape,arc_shape,cylinder_shape,tube_shape]))then
@@ -838,7 +1155,7 @@ contains
                     if(op==tube_shape.and.t%phase==1)then
                         t%radius=radius
                         t%phase=3
-                        call t%prompt%setText('Tube · Pick outer radius')
+                        call s%status%showMessage('Tube · Pick outer radius',3500,record=.false.)
                         return
                     end if
                     if(op==tube_shape)then
@@ -855,12 +1172,12 @@ contains
                 t%press=[x,y]
                 t%start_amount=0
                 t%amount=1
-                call t%prompt%setText(t%name//' · '//length_caption('Height',t%unit))
+                call s%status%showMessage('Set height',3500,record=.false.)
                 call t%value%setAccessibleName('Height')
                 if(op==arc_shape)then
                     t%start_angle=atan2d(point(2)-t%anchor(2),point(1)-t%anchor(1))
                     t%amount=90
-                    call t%prompt%setText('Arc · Sweep (°)')
+                    call s%status%showMessage('Set sweep',3500,record=.false.)
                     call t%value%setAccessibleName('Sweep angle')
                 end if
                 call show_amount(s)
@@ -897,7 +1214,7 @@ contains
                     t%amount=angle+360*anint((t%amount-angle)/360)
                     t%amount=max(-360.0_dp,min(360.0_dp,t%amount))
                 else if(t%command==construction_command+revolve_operation-1)then
-                    center=project_vertex(camera,t%frame%origin)
+                    center=project_vertex(camera,t%reference_origin)
                     axis=t%press-center(:2)
                     offset=[x,y]-center(:2)
                     if(min(norm2(axis),norm2(offset))<3)return
@@ -957,6 +1274,10 @@ contains
                 call cancel_canvas_construction(s)
                 return
             end if
+            if(.not.t%ready)then
+                call s%status%showMessage('Complete the required inputs or picks first.',3000,record=.false.)
+                return
+            end if
             if(canvas_feature(t%command))then
                 if(.not.allocated(t%feature_draft))return
                 call move_alloc(t%feature_draft,feature)
@@ -966,9 +1287,18 @@ contains
                 return
             end if
             if(.not.allocated(t%candidate%geometry))return
-            name=t%name//' '//integer_text(1+single_patch_count(t%kind,catalog=s%document%patches))
-            call move_alloc(t%candidate%geometry,patches(1)%geometry)
-            call publish_native_patches(patches,[name],kind,id,error,operation=t%name,catalog=s%document%patches)
+            name=trim(adjustl(t%object_name%text()))
+            if(len(name)==0)return
+            if(t%command==construction_command+extrude_operation-1.and.t%assembly%currentIndex()>0)then
+                associate(d=>s%document,p=>t%sources(1))
+                    call extend_assembly_face(d%multipatches,t%assembly_ids(t%assembly%currentIndex()+1),p%id,p%item, &
+                        t%direction*model_length(t%amount,d%model_unit,t%unit),name,id,error,d%patches,d%meshes)
+                    kind=3
+                end associate
+            else
+                call move_alloc(t%candidate%geometry,patches(1)%geometry)
+                call publish_native_patches(patches,[name],kind,id,error,operation=t%name,catalog=s%document%patches)
+            end if
             if(len(error)>0)then
                 call s%status%showMessage(error,5000,warning=.true.)
                 call clear_candidate(s)

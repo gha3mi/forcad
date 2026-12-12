@@ -76,7 +76,7 @@ module studio_command_finder
         command_entry(export_iges_command,'Export geometry (IGES)…','save geometry igs exchange'), &
         command_entry(export_vtk_command,'Export geometry (VTK)…','save sampled geometry visualization vtk exchange'), &
         command_entry(export_fortran_command,'Export Fortran…','save project rebuild source program f90 exchange'), &
-        command_entry(open_mesh_dialog_command,'Generate mesh…','remesh regenerate structured sizing cell counts target size'), &
+        command_entry(open_mesh_dialog_command,'Generate mesh','remesh regenerate structured sizing cell counts target size'), &
         command_entry(mesh_edges_command,'Show or hide selected meshes','visibility generated mesh cells viewport'), &
         command_entry(export_mesh_command,'Export mesh (VTK)…','save generated structured cells connectivity'), &
         command_entry(mesh_pick_command,'Pick mesh cells','select line quadrilateral hexahedron cell viewport'), &

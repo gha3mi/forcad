@@ -1,12 +1,14 @@
 module studio_viewport_deformation
     use studio_signals, only: connect_notification
-    use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
-        QLabel,QPushButton,QCheckBox,Qt_PlainText,Qt_AlignRight,Qt_AlignBottom,QTimer_singleShot,QSizePolicy_Ignored,QSizePolicy_Fixed, &
+    use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
+        QLabel,QPushButton,QCheckBox,QTimer_singleShot,QShortcut,Qt_WidgetWithChildrenShortcut, &
         QPainter,QColor,QPen
     use forcad, only: rk,coordinate_frame
     use studio_deformation_edit, only: preview_deformation_edit,edit_lattice_structure,pin_geometry_control
-    use studio_state, only: studio_t,viewport_deformation_editor
-    use studio_theme, only: build_opaque_panel,studio_viewport_controls_fill,studio_style_primary
+    use studio_state, only: studio_t,viewport_deformation_editor,sync_tool_row
+    use qt_core, only: qt_slot
+    use studio_icons,only: line_icon,icon_degree_reduce,icon_degree_elevate,icon_close
+    use studio_status_hints,only: set_status_hint
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_units, only: display_length,model_length,length_caption
     use studio_presentation_text, only: integer_text,number_text
@@ -19,95 +21,66 @@ module studio_viewport_deformation
 
     public :: finish_lattice_drag,sync_lattice_preview,cancel_lattice_drag
 
-    abstract interface
-        subroutine canvas_layout_handler(s)
-            import studio_t
-            implicit none(type,external)
-            type(studio_t),intent(inout),target :: s
-        end subroutine
-    end interface
-    procedure(canvas_layout_handler),pointer :: switch_canvas=>null()
-
 contains
-
-    subroutine build_deformation_controls(s,layout,apply,change_layout)
+    subroutine build_deformation_controls(s,layout,parent,commit)
         type(studio_t),intent(inout),target :: s
-        type(QVBoxLayout),intent(in) :: layout
-        procedure(canvas_layout_handler) :: change_layout
-        interface
-            subroutine apply(data)
-                implicit none(type,external)
-                class(*),optional,intent(inout) :: data
-            end subroutine
-        end interface
-        type(QWidget) :: frame,page
-        type(QVBoxLayout) :: body
-        type(QHBoxLayout) :: header,actions,coordinate_line,drag_line
-        type(QGridLayout) :: grid
+        type(QVBoxLayout),intent(inout) :: layout
+        type(QWidget),intent(in) :: parent
+        procedure(qt_slot) :: commit
+        type(QWidget) :: page
+        type(QHBoxLayout) :: body,row
         type(QPushButton) :: button
+        type(QShortcut) :: escape
         integer :: i
         character(*),parameter :: xyz='XYZ',uvw='UVW'
         s%callback%workspace=>s
-        switch_canvas=>change_layout
         associate(e=>s%deformation)
-            call build_opaque_panel(e%panel,frame,studio_viewport_controls_fill,'studioViewportControlsFrame',s%viewport_aperture)
+            e%commit=>commit
+            e%panel=QWidget(parent)
             call e%panel%setObjectName('studioDeformationControls')
-            call e%panel%setFixedWidth(300)
-            call e%panel%setSizePolicy(QSizePolicy_Fixed,QSizePolicy_Fixed)
-            body=QVBoxLayout(frame)
-            call body%setContentsMargins(7,6,7,6)
-            call body%setSpacing(4)
-            header=QHBoxLayout()
-            e%title=QLabel('Control lattice')
-            call e%title%setTextFormat(Qt_PlainText)
-            call e%title%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-            call header%addWidget(e%title,1)
+            call e%panel%setProperty('liveTool',.true.)
+            body=QHBoxLayout(e%panel)
+            call body%setContentsMargins(8,2,6,2)
+            call body%setSpacing(6)
+            call body%addWidget(QLabel('Lattice'))
             e%page=QComboBox()
             call e%page%setObjectName('studioDeformationPage')
             call e%page%setAccessibleName('Control lattice properties')
             call e%page%addItem('Handles')
             call e%page%addItem('Knots and degree')
             call e%page%addItem('Parameter domain')
-            call header%addWidget(e%page)
-            call body%addLayout(header)
-            e%decimal=QRegularExpressionValidator(parameter_number_pattern,frame)
+            call body%addWidget(e%page)
+            e%decimal=QRegularExpressionValidator(parameter_number_pattern,e%panel)
             e%axis=QComboBox()
             call e%axis%setAccessibleName('Lattice parameter direction')
             call e%axis%setObjectName('studioLatticeAxis')
             do i=1,3
-                call e%axis%addItem(uvw(i:i)//' direction')
+                call e%axis%addItem(uvw(i:i))
             end do
             call body%addWidget(e%axis)
-            page=QWidget()
-            grid=QGridLayout(page)
-            call grid%setContentsMargins(0,0,0,0)
-            call grid%setSpacing(4)
-            coordinate_line=QHBoxLayout()
-            e%coordinate_caption=QLabel('Coordinates')
-            call coordinate_line%addWidget(e%coordinate_caption)
+            call add_page(1)
             e%coordinates=QComboBox()
             call e%coordinates%setObjectName('studioLatticeCoordinates')
             call e%coordinates%setAccessibleName('Handle coordinates')
-            call e%coordinates%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-            call coordinate_line%addWidget(e%coordinates,1)
-            call grid%addLayout(coordinate_line,0,0,1,2)
+            call e%coordinates%setMaximumWidth(110)
+            call row%addWidget(e%coordinates)
             e%index=QSpinBox()
             call e%index%setObjectName('studioLatticeHandle')
-            call e%index%setPrefix('Handle ')
+            call e%index%setPrefix('# ')
             call e%index%setAccessibleName('Lattice handle')
-            call grid%addWidget(e%index,1,0)
+            call row%addWidget(e%index)
             e%mode=QComboBox()
             call e%mode%setAccessibleName('Handles to move')
-            call e%mode%addItem('One handle')
+            call e%mode%addItem('Single')
             do i=1,3
                 call e%mode%addItem(uvw(i:i)//' row')
             end do
-            call grid%addWidget(e%mode,1,1)
+            call row%addWidget(e%mode)
             do i=1,4
                 if(i<=3)then
-                    call numeric_field(e%field(i),xyz(i:i),grid,2+(i-1)/2,mod(i-1,2))
+                    call numeric_field(e%field(i),xyz(i:i),row)
                 else
-                    call numeric_field(e%field(i),'Weight',grid,2+(i-1)/2,mod(i-1,2))
+                    call numeric_field(e%field(i),'Weight',row)
                 end if
                 call e%field(i)%setObjectName('studioLatticeField'//integer_text(i))
                 call connect_notification(e%field(i)%textChanged,edit_number,s)
@@ -118,72 +91,49 @@ contains
             call e%drag_constraint%setAccessibleName('Drag along a coordinate axis')
             call e%drag_constraint%addItem('Free drag')
             do i=1,3
-                call e%drag_constraint%addItem('Drag along '//xyz(i:i))
+                call e%drag_constraint%addItem('Lock '//xyz(i:i))
             end do
-            drag_line=QHBoxLayout()
-            call drag_line%setSpacing(4)
-            call e%drag_constraint%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-            call drag_line%addWidget(e%drag_constraint,1)
-            e%pin=QCheckBox('Pin controls')
-            call e%pin%setAccessibleName('Pin geometry controls')
-            call e%pin%setToolTip('Pick a geometry control point to pin or release it.')
-            call drag_line%addWidget(e%pin)
-            call grid%addLayout(drag_line,4,0,1,2)
-            e%sections(1)=page
-            call body%addWidget(page)
+            call row%addWidget(e%drag_constraint)
+            e%pin=QCheckBox('Pin')
+            call e%pin%setAccessibleName('Pin controls')
+            call set_status_hint(e%pin,'Pick a geometry control point to pin or release it.')
+            call row%addWidget(e%pin)
 
-            page=QWidget()
-            grid=QGridLayout(page)
-            call grid%setContentsMargins(0,0,0,0)
-            call grid%setSpacing(4)
+            call add_page(2)
             e%degree=QLabel('')
             call e%degree%setObjectName('studioLatticeDegree')
-            call grid%addWidget(e%degree,0,0,1,2)
-            button=QPushButton('Reduce degree')
-            call button%clicked%connect(reduce,s)
-            call grid%addWidget(button,1,0)
-            button=QPushButton('Elevate degree')
-            call button%clicked%connect(elevate,s)
-            call grid%addWidget(button,1,1)
+            call row%addWidget(e%degree)
+            call action('Reduce degree',icon_degree_reduce,reduce)
+            call action('Elevate degree',icon_degree_elevate,elevate)
             e%knots=QComboBox()
             call e%knots%setAccessibleName('Stored knots and multiplicities')
-            call grid%addWidget(e%knots,2,0)
-            call numeric_field(e%knot,'Knot',grid,2,1)
-            button=QPushButton('Remove knot')
-            call button%clicked%connect(remove_knot,s)
-            call grid%addWidget(button,3,0)
-            button=QPushButton('Insert knot')
-            call button%clicked%connect(insert_knot,s)
-            call grid%addWidget(button,3,1)
-            button=QPushButton('Move stored knot')
+            call e%knots%setMaximumWidth(170)
+            call row%addWidget(e%knots)
+            call numeric_field(e%knot,'Knot',row)
+            call action('Remove knot',66,remove_knot)
+            call action('Insert knot',65,insert_knot)
+            button=QPushButton('Move knot')
             call button%clicked%connect(move_knot,s)
-            call grid%addWidget(button,4,0)
-            call numeric_field(e%tolerance,'Tol.',grid,4,1)
-            e%sections(2)=page
-            call body%addWidget(page)
+            call row%addWidget(button)
+            call numeric_field(e%tolerance,'Tol.',row)
 
-            page=QWidget()
-            grid=QGridLayout(page)
-            call grid%setContentsMargins(0,0,0,0)
-            call grid%setSpacing(4)
-            call numeric_field(e%bounds(1),'From',grid,0,0)
-            call numeric_field(e%bounds(2),'To',grid,0,1)
+            call add_page(3)
+            call numeric_field(e%bounds(1),'From',row)
+            call numeric_field(e%bounds(2),'To',row)
             button=QPushButton('Set domain')
             call button%clicked%connect(set_domain,s)
-            call grid%addWidget(button,1,0,1,2)
-            e%sections(3)=page
-            call body%addWidget(page)
-
-            actions=QHBoxLayout()
-            button=QPushButton('Cancel')
-            call button%clicked%connect(cancel,s)
-            e%apply=QPushButton('Done')
-            call e%apply%setObjectName('studioApplyDeformation')
-            call studio_style_primary(e%apply)
-            call e%apply%clicked%connect(apply,s%callback)
-            call actions%addWidget(button)
-            call actions%addWidget(e%apply)
-            call body%addLayout(actions)
+            call row%addWidget(button)
+            call body%addStretch()
+            button=QPushButton('')
+            call button%setIcon(line_icon(icon_close))
+            call button%setAccessibleName('Exit deformation')
+            call button%setFixedSize(26,26)
+            call set_status_hint(button,'Exit deformation · Esc')
+            call button%clicked%connect(exit_lattice,s)
+            call body%addWidget(button)
+            escape=QShortcut('Esc',e%panel)
+            call escape%setContext(Qt_WidgetWithChildrenShortcut)
+            call escape%activated%connect(exit_lattice,s)
             call e%pin%toggled%connect(pin_mode,s)
             call e%index%valueChanged%connect(select_handle,s)
             call e%axis%currentIndexChanged%connect(axis_changed,s)
@@ -191,30 +141,44 @@ contains
             call e%drag_constraint%currentIndexChanged%connect(constraint_changed,s)
             call e%knots%currentIndexChanged%connect(pick_knot,s)
             call e%page%currentIndexChanged%connect(page_changed,s)
-            call layout%addWidget(e%panel,alignment=ior(Qt_AlignRight,Qt_AlignBottom))
+            call layout%addWidget(e%panel)
             call e%panel%hide()
         end associate
+    contains
+        subroutine add_page(index)
+            integer,intent(in) :: index
+            page=QWidget()
+            row=QHBoxLayout(page)
+            call row%setContentsMargins(0,0,0,0)
+            call row%setSpacing(5)
+            s%deformation%sections(index)=page
+            call body%addWidget(page)
+        end subroutine
+
+        subroutine action(name,icon,handler)
+            character(*),intent(in) :: name
+            integer,intent(in) :: icon
+            procedure(qt_slot) :: handler
+            button=QPushButton('')
+            call button%setIcon(line_icon(icon))
+            call button%setAccessibleName(name)
+            call set_status_hint(button,name)
+            call button%setFixedSize(30,26)
+            call button%clicked%connect(handler,s)
+            call row%addWidget(button)
+        end subroutine
     end subroutine
 
-    subroutine numeric_field(field,label,grid,row,column)
+    subroutine numeric_field(field,label,row)
         type(QLineEdit),intent(out) :: field
         character(*),intent(in) :: label
-        type(QGridLayout),intent(in) :: grid
-        integer,intent(in) :: row,column
-        type(QHBoxLayout) :: line
-        type(QLabel) :: caption
-        type(QWidget) :: cell
-        cell=QWidget()
-        line=QHBoxLayout(cell)
-        call line%setContentsMargins(0,0,0,0)
-        call line%setSpacing(4)
-        caption=QLabel(label)
-        call line%addWidget(caption)
+        type(QHBoxLayout),intent(inout) :: row
+        call row%addWidget(QLabel(label))
         field=QLineEdit()
         call field%setAccessibleName(label)
-        call field%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-        call line%addWidget(field,1)
-        call grid%addWidget(cell,row,column)
+        call field%setMinimumWidth(65)
+        call field%setMaximumWidth(94)
+        call row%addWidget(field,1)
     end subroutine
 
     subroutine open_deformation_controls(s,name,unit)
@@ -238,26 +202,19 @@ contains
             call e%axis%setCurrentIndex(0)
             call e%axis%hide()
             call e%mode%setCurrentIndex(0)
-            call e%coordinate_caption%setText(length_caption('Coordinates',unit))
+            call set_status_hint(e%coordinates,length_caption('Handle coordinates',unit))
             call e%coordinates%clear()
             call e%coordinates%addItem(e%draft%frame_name)
             if(e%draft%frame_name/='World')call e%coordinates%addItem('World')
             call e%coordinates%setCurrentIndex(0)
-            call e%coordinates%setToolTip(e%draft%frame_name)
             call e%drag_constraint%setCurrentIndex(0)
             call e%pin%setChecked(.false.)
             call e%tolerance%setText(number_text(display_length(1.0e-10_rk,s%document%model_unit,unit)))
             call e%tolerance%setAccessibleName(length_caption('Removal and reduction tolerance',unit))
-            call e%apply%setEnabled(.true.)
+            e%ready=.true.
             call load_handles(s)
             call sync_structure(s,.true.)
-            e%restore_canvas=.not.s%canvas_only.and.s%viewport_aperture%width()<2*e%panel%width()
-            if(e%restore_canvas)then
-                e%previous_camera_frame=s%camera_frame
-                e%previous_view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
-                call switch_canvas(s)
-            end if
-            call e%panel%show()
+            call sync_tool_row(s)
             call QTimer_singleShot(0,frame_lattice,s)
             call s%surface%setFocus()
             call s%surface%QtfWidget%update()
@@ -283,21 +240,11 @@ contains
             e%drag=.false.
             e%revision=e%revision+1
             if(allocated(e%drag_start))deallocate(e%drag_start)
-            e%continuing=.false.
+            e%ready=.false.
             deallocate(e%draft,e%target)
             if(allocated(e%handles))deallocate(e%handles,e%weights)
             if(allocated(e%knot_values))deallocate(e%knot_values)
-            call e%panel%hide()
-            if(e%restore_canvas.and.s%canvas_only)then
-                e%restore_canvas=.false.
-                call switch_canvas(s%callback%workspace)
-                s%camera_frame=e%previous_camera_frame
-                s%yaw=e%previous_view(1)
-                s%pitch=e%previous_view(2)
-                s%zoom=e%previous_view(3)
-                s%pan_x=e%previous_view(4)
-                s%pan_y=e%previous_view(5)
-            end if
+            call sync_tool_row(s)
             call s%surface%update()
         end associate
     end subroutine
@@ -346,7 +293,6 @@ contains
             associate(e=>s%deformation)
                 if(e%sync.or.i<0.or..not.allocated(e%draft))return
                 e%drag=.false.
-                call e%coordinates%setToolTip(e%coordinates%currentText())
                 call sync_fields(s)
                 call s%surface%QtfWidget%update()
             end associate
@@ -376,7 +322,7 @@ contains
             knots=e%draft%lattice%volume%get_knot(axis)
             degree=e%draft%lattice%volume%get_degree(axis)
             call e%degree%setText('Degree '//integer_text(degree)//'  ·  '// &
-                integer_text(e%draft%lattice%volume%get_nc(axis))//' handles on axis')
+                integer_text(e%draft%lattice%volume%get_nc(axis))//' handles')
             call e%bounds(1)%setText(number_text(knots(1)))
             call e%bounds(2)%setText(number_text(knots(size(knots))))
             if(.not.parse_parameter_number(e%decimal,e%knot%text(),current).or.reset_value)then
@@ -500,6 +446,7 @@ contains
                 call sync_fields(s)
                 call sync_structure(s,operation=='domain')
                 e%evaluated=.true.
+                call keep_editing(s)
                 call s%surface%update()
             end associate
         end select
@@ -551,7 +498,7 @@ contains
             e%displayed(4)=e%weights(e%active)
             call e%field(4)%setText(number_text(e%displayed(4)))
             call e%field(4)%setProperty('cursorPosition',0)
-            call e%apply%setEnabled(.true.)
+            e%ready=.true.
             e%sync=.false.
         end associate
     end subroutine
@@ -579,7 +526,7 @@ contains
         associate(e=>s%deformation)
             call e%draft%lattice%edit_handle(e%active,error,row=e%mode%currentIndex(),offset=delta,weight=weight,frame=frame)
             if(len(error)>0)then
-                call e%apply%setEnabled(.false.)
+                e%ready=.false.
                 call s%status%showMessage(error,5000,warning=.true.)
                 return
             end if
@@ -603,7 +550,7 @@ contains
             e%revision=e%revision+1
             call preview_deformation_edit(e%draft,error)
             e%evaluated=len(error)==0
-            call e%apply%setEnabled(e%evaluated)
+            e%ready=e%evaluated
             if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
             call s%surface%update()
         end associate
@@ -621,14 +568,14 @@ contains
                 if(e%sync.or..not.allocated(e%draft))return
                 do i=1,4
                     if(.not.parse_parameter_number(e%decimal,e%field(i)%text(),values(i)))then
-                        call e%apply%setEnabled(.false.)
+                        e%ready=.false.
                         return
                     end if
                 end do
                 weight=values(4)
                 if(weight<=0.0_rk)then
                     call s%status%showMessage('Enter a positive lattice weight.')
-                    call e%apply%setEnabled(.false.)
+                    e%ready=.false.
                     return
                 end if
                 frame=handle_frame(e)
@@ -640,7 +587,7 @@ contains
                 end do
                 changed_weight=weight/=e%displayed(4)
                 if(.not.changed_weight.and.all(delta==0.0_rk))then
-                    call e%apply%setEnabled(.true.)
+                    e%ready=.true.
                     return
                 end if
                 if(changed_weight)then
@@ -648,7 +595,7 @@ contains
                 else
                     call change_handles(s,delta,frame)
                 end if
-                if(e%apply%isEnabled())e%displayed=values
+                if(e%ready)e%displayed=values
             end associate
         end select
     end subroutine
@@ -783,9 +730,8 @@ contains
         class(*),optional,intent(inout) :: data
         select type(s=>data)
         type is(studio_t)
-            s%deformation%continuing=.true.
-            call s%deformation%apply%click()
-            s%deformation%continuing=.false.
+            if(.not.allocated(s%deformation%draft).or..not.s%deformation%ready)return
+            call s%deformation%commit(s%callback)
         end select
     end subroutine
 
@@ -802,12 +748,12 @@ contains
         end associate
     end subroutine
 
-    subroutine cancel(data)
+    subroutine exit_lattice(data)
         class(*),optional,intent(inout) :: data
         select type(s=>data)
         type is(studio_t)
             call close_deformation_controls(s)
-            call s%status%showMessage('Free-form deformation cancelled',2500)
+            call s%status%showMessage('Exited deformation',2500)
         end select
     end subroutine
 end module studio_viewport_deformation

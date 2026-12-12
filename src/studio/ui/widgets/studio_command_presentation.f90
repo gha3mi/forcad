@@ -204,7 +204,7 @@ contains
         case(remove_multipatch_command)
             visual=command_presentation_t('Dissolve multipatch',36)
         case(open_mesh_dialog_command)
-            visual=command_presentation_t('Generate mesh…',icon_generate_mesh)
+            visual=command_presentation_t('Generate mesh',icon_generate_mesh)
         case(mesh_edges_command)
             visual=command_presentation_t('Show meshes',31)
         case(mesh_pick_command)

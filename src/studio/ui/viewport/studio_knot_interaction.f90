@@ -103,7 +103,7 @@ contains
         call s%knot_exact%setObjectName('studioExactKnot')
         call s%knot_exact%setAccessibleName('Exact value of the selected knot group')
         call s%knot_exact%setMaxLength(128)
-        call set_status_hint(s%knot_exact,'Move this knot group · Enter to apply · Esc to cancel')
+        call set_status_hint(s%knot_exact,'Move this knot group · Enter to move · Esc to reset')
         call connect_notification(s%knot_exact%textChanged,exact_changed,s%callback)
         accept=QShortcut('Return',s%knot_exact)
         call accept%setContext(Qt_WidgetShortcut)
@@ -286,7 +286,7 @@ contains
         drag%exact=.true.
         call s%knot_exact%show()
         call focus_exact_input(s%knot_exact)
-        call s%status%showMessage('Move the selected knot · Enter to apply · Esc to cancel',3800,record=.false.)
+        call s%status%showMessage('Move the selected knot · Enter to move · Esc to reset',3800,record=.false.)
     end subroutine
 
     subroutine exact_changed(data)
@@ -577,7 +577,10 @@ contains
         if (event%button()/=Qt_LeftButton) return
         if(ruler_current(s))then
             if(s%extraction%active/=0)then
-                if(pointer_location(s,event%x(),event%y(),location))call move_ruler_handle(s,location%lower+location%span*location%fraction,.false.)
+                if(pointer_location(s,event%x(),event%y(),location))then
+                    call move_ruler_handle(s,location%lower+location%span*location%fraction,.false.)
+                    if(s%extraction%ready.and.all(s%extraction%placed(:s%extraction%handles)))call finish_ruler_extract(s)
+                end if
             end if
             s%extraction%active=0
             handled=.true.

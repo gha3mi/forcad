@@ -117,8 +117,8 @@ contains
         call add_guide_topic(tabs,'Mesh', &
             [character(16)::'Generate','Sizing','Mixed counts','Finer','Coarser','Remesh','Inspect'], &
             [character(100)::'Select a patch or multipatch. Choose Mesh → Generate mesh.', &
-                'Use the + and − handles for cell counts, or switch to Target size.', &
-                'Mixed axes show the range of counts on the model. Use Options to edit individual patches.', &
+                'Use the + and − handles or switch to Size. The mesh updates automatically.', &
+                'Mixed keeps individual counts. Choose a member in All patches to edit it.', &
                 'Double the count on each patch in each direction, or halve the target cell size.', &
                 'Halve counts, rounding up to a whole cell, or double the target cell size.', &
                 'Adjusting a live mesh replaces it after a short pause. Ctrl+Z restores the previous mesh.', &

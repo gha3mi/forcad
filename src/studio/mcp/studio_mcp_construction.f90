@@ -9,7 +9,7 @@ module studio_mcp_construction
     use studio_edit_history, only: document_undo_stamp
     use studio_viewport_camera, only: fit_viewport_bounds
     use studio_mcp_inspection, only: revision_text,default_scene_page,max_scene_page
-    use studio_state, only: callback_workspace, repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
+    use studio_state, only: repaint_all, studio_t, dp, studio_mesh_count, append_studio_mesh
     use studio_scene, only: project_patch_exists
     use studio_single_patch, only: studio_native_patch, single_patch_count, active_patch_id, publish_native_patches
     use studio_model_plan, only: boundary_preview, model_step, build_model_plan, model_plan_max_steps
@@ -30,7 +30,7 @@ module studio_mcp_construction
     implicit none(type, external)
     private
 
-    public :: apply_preview_click,discard_preview_click,display_construction_draft,finish_gui_construction
+    public :: display_construction_draft,finish_gui_construction
     public :: describe_draft,construction_targets
     public :: preview_model,build_model, construct_existing, build_curved_volume
 
@@ -154,37 +154,9 @@ contains
         end do
     end subroutine
 
-    subroutine apply_preview_click(data)
-        class(*),intent(inout),optional :: data
-        type(QJsonObject) :: args,result
-        character(:),allocatable :: error
-        type(studio_t),pointer :: s
-
-        s=>callback_workspace(data)
-        if(.not.associated(s))return
-        if(.not.allocated(s%construction))return
-        if(s%dragging.or.s%control_dragging.or.s%updating.or.allocated(s%deformation%draft))return
-        args=QJsonObject()
-        result=QJsonObject()
-        call args%insert('preview_revision',s%construction%ticket)
-        call apply_construction(s,args,result,error)
-        if(len(error)>0)call s%status%showMessage(error,5000)
-        call args%delete()
-        call result%delete()
-    end subroutine
-
-    subroutine discard_preview_click(data)
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call discard_draft(s)
-        end select
-    end subroutine
-
     subroutine discard_draft(s)
         type(studio_t),intent(inout) :: s
         if(allocated(s%construction))deallocate(s%construction)
-        if(.not.s%construction_bar%isNull())call s%construction_bar%hide()
         if(.not.s%surface%isNull())call s%surface%update()
     end subroutine
 
@@ -269,10 +241,6 @@ contains
         call move_alloc(draft,s%construction)
         if(first.and..not.s%document%scene%framed.and..not.s%surface%isNull())then
             call fit_viewport_bounds(s,s%construction%lower,s%construction%upper,.true.)
-        end if
-        if(.not.s%construction_bar%isNull())then
-            call s%construction_apply%setEnabled(s%construction%ready)
-            call s%construction_bar%show()
         end if
         if(.not.s%surface%isNull())call s%surface%update()
     end subroutine
