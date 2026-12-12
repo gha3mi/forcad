@@ -24,7 +24,7 @@ forcad-studio --sample head --view front --size 1600 900 --viewport-only --scree
 
 `--view` sets the camera for the active tab. Available orientations are `isometric` (or `iso`), `front`, `back`, `left`, `right`, `top` and `bottom`.
 
-`--screenshot FILE` saves the window and exits. Add `--viewport-only` for an image of the visible 3D drawing area, excluding the ribbon, side panels and Assistant. `--size WIDTH HEIGHT` sets the **window** size in logical pixels, with a minimum of 1180 × 740. The viewport image follows the size of the drawing area inside that window. For unattended captures, set `QT_QPA_PLATFORM=offscreen` in the environment.
+`--screenshot FILE` saves the window and exits. Add `--viewport-only` for an image of the visible 3D drawing area, excluding the ribbon, side panels and Assistant. `--size WIDTH HEIGHT` sets the **window** size in logical pixels, with a minimum of 640 × 620. The viewport image follows the size of the drawing area inside that window. For unattended captures, set `QT_QPA_PLATFORM=offscreen` in the environment.
 
 ## Help and exit codes
 

@@ -14,7 +14,8 @@ module studio_project_widgets
     use studio_units, only: unitless, unit_labels
     implicit none(type, external)
     private
-    public :: build_project_home, edit_project_units
+    public :: build_project_home, edit_project_units, sync_home_density
+    integer,parameter :: columns=5
 
     abstract interface
         subroutine project_button_connector(button,s,command)
@@ -39,7 +40,6 @@ contains
         type(QPushButton)::button
         type(QToolButton)::tile
         type(QIcon)::photo
-        integer,parameter :: columns=5
         integer :: i
 
         s%home_page=QWidget()
@@ -94,6 +94,25 @@ contains
         call outer%addStretch(2)
         call s%pages%addWidget(s%home_page)
     end subroutine build_project_home
+
+    subroutine sync_home_density(s)
+        type(studio_t),intent(inout) :: s
+        type(QToolButton) :: tile
+        type(QLabel) :: title
+        integer :: i,width
+
+        if(s%home_page%isNull())return
+        width=min(176,(s%window%width()-180)/columns,(s%window%height()-300)*4/5)
+        width=max(80,width)
+        if(s%home_page%intProperty('tileWidth')==width)return
+        call s%home_page%setProperty('tileWidth',width)
+        call s%home_page%findChild('studioHomeTitle',title)
+        call title%setVisible(s%window%width()>=880)
+        do i=1,size(studio_samples)
+            call s%home_page%findChild('studioSample_'//trim(studio_samples(i)%key),tile)
+            call tile%setIconSize(width,5*width/8)
+        end do
+    end subroutine sync_home_density
 
     function home_action(layout,s,connect_button,title,command,glyph,detail) result(button)
         type(QHBoxLayout),intent(inout)::layout

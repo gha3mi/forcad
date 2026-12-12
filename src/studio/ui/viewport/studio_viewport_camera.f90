@@ -459,6 +459,7 @@ contains
         s%zoom=0.88_dp*minval(available/span)/camera%scale
         s%pan_x=center(1)-camera%screen(1)
         s%pan_y=center(2)-camera%screen(2)
+        s%fitted_view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
     end subroutine fit_framed_scene_in_clear_area
 
     pure real(dp) function wrap_view_angle(angle) result(wrapped)

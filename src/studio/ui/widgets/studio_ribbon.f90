@@ -1,6 +1,6 @@
 module studio_ribbon
     use studio_status_hints, only: set_status_hint, set_tab_status_hint, watch_status_hint, register_status_menu
-    use qt, only: QAction,QComboBox,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget, &
+    use qt, only: QAction,QComboBox,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget,QTabBar, &
         QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,QSlider,QCheckBox,Qt_Horizontal,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
         QToolButton_InstantPopup,Qt_AlignCenter,Qt_AlignTop,Qt_AlignRight,Qt_AlignVCenter, &
         Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon, &
@@ -47,6 +47,7 @@ module studio_ribbon
     use studio_commands, only: deform_command
     implicit none(type, external)
     private
+    character(10),parameter :: tab_names(0:6)=[character(10)::'Project','Create','Model','Patch','Multipatch','Mesh','View']
 
     public :: studio_ribbon_controls, build_ribbon, set_viewport_quality, sync_quality_controls
     public :: parameter_directions, camera_commands, camera_names, sync_ribbon_density
@@ -197,7 +198,7 @@ contains
             type(QVBoxLayout)::column
             type(QAction)::copy_action
 
-            call ribbon_page(tabs,'Create',30,groups,compact=.true.)
+            call ribbon_page(tabs,30,groups,compact=.true.)
             call ribbon_group(groups,'Points & curves',group,row)
             call ribbon_column(row,column)
             call primitive_tile(row,group,point_shape,'Point','studioCreatePointButton',column)
@@ -250,7 +251,7 @@ contains
             type(QWidget)::group
             integer::index
 
-            call ribbon_page(tabs,'Model',24,groups,compact=.true.)
+            call ribbon_page(tabs,24,groups,compact=.true.)
             call ribbon_group(groups,'Selection',group,row)
             call ribbon_column(row,column)
             call ribbon_action(row,group,s%toolbar_actions(6),'studioModelSelectButton',column=column)
@@ -336,7 +337,7 @@ contains
             type(QWidget)::group
             type(QMenu)::menu
 
-            call ribbon_page(tabs,'Project',82,groups)
+            call ribbon_page(tabs,82,groups)
             call ribbon_group(groups,'Files',group,row)
             call ribbon_command(row,group,'Home','',home_command,86,object_name='studioHomeButton')
             call ribbon_column(row,column)
@@ -390,7 +391,7 @@ contains
             type(QVBoxLayout)::column
             type(QWidget)::group
 
-            call ribbon_page(tabs,'Patch',33,groups,compact=.true.)
+            call ribbon_page(tabs,33,groups,compact=.true.)
             call ribbon_group(groups,'Controls',group,row)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Control points','',pick_controls_command,icon_bounding_vertex, &
@@ -446,7 +447,7 @@ contains
             type(QVBoxLayout)::column
             type(QWidget)::group
 
-            call ribbon_page(tabs,'Mesh',icon_mesh,groups)
+            call ribbon_page(tabs,icon_mesh,groups)
 
             call ribbon_group(groups,'Build',group,row)
             call ribbon_command(row,group,'Generate mesh','',open_mesh_dialog_command,icon_generate_mesh, &
@@ -509,7 +510,7 @@ contains
                 call s%viewport_layers(i)%setCheckable(.true.)
             end do
 
-            call ribbon_page(tabs,'View',25,groups,compact=.true.)
+            call ribbon_page(tabs,25,groups,compact=.true.)
             call ribbon_group(groups,'Display',group,row)
             associate(styles=>s%widgets%viewport_style_actions)
                 do i=viewport_shaded,viewport_style_count
@@ -637,7 +638,7 @@ contains
             type(QWidget)::group
             type(QAction)::remove_action
 
-            call ribbon_page(tabs,'Multipatch',87,groups)
+            call ribbon_page(tabs,87,groups)
             call ribbon_group(groups,'Selection',group,row)
             call ribbon_command(row,group,'Multipatches','',pick_multipatch_command,87, &
                 'Pick multipatches','studioPickMultipatchesButton')
@@ -790,9 +791,32 @@ contains
             'studioSelectionVisibilityButton']
         character(40),parameter :: narrow_tools(*)=[character(40)::'studioParameterLinesButton','studioPhysicalKnotsRibbonButton', &
             'studioOrbitToolButton','studioViewFitSceneButton']
-        integer :: width
+        integer :: width,i
+        logical :: compact
+        type(QWidget) :: quick
+        type(QTabBar) :: bar
 
         width=s%window%width()
+        compact=width<1100
+        if(s%command_ribbon%boolProperty('iconTabs').neqv.compact)then
+            call s%command_ribbon%setProperty('iconTabs',compact)
+            call s%command_ribbon%findChild('studioRibbonQuickActions',quick)
+            call s%widgets%ribbon_tabs%findChild('qt_tabwidget_tabbar',bar)
+            if(compact)then
+                call bar%setStyleSheet('QTabBar::tab { width:22px; padding:5px 5px; margin-right:1px; }')
+                call quick%setStyleSheet('QToolButton[ribbonQuickAction="true"] { padding:3px 2px; }')
+            else
+                call bar%setStyleSheet('')
+                call quick%setStyleSheet('')
+            end if
+            do i=0,s%widgets%ribbon_tabs%count()-1
+                if(compact)then
+                    call s%widgets%ribbon_tabs%setTabText(i,'')
+                else
+                    call s%widgets%ribbon_tabs%setTabText(i,trim(tab_names(i)))
+                end if
+            end do
+        end if
         call style_column_buttons('compactView',width<1510,compact_tools)
         call style_column_buttons('narrowView',width<1330,narrow_tools)
     contains
@@ -812,15 +836,16 @@ contains
         end subroutine
     end subroutine sync_ribbon_density
 
-    subroutine ribbon_page(tabs,caption,glyph,groups,compact)
+    subroutine ribbon_page(tabs,glyph,groups,compact)
         logical,intent(in),optional :: compact
         type(QTabWidget),intent(inout)::tabs
-        character(*),intent(in)::caption
+        character(:),allocatable :: caption
         integer,intent(in)::glyph
         type(QHBoxLayout),intent(out)::groups
         type(QWidget)::page
         type(QScrollArea)::strip
 
+        caption=trim(tab_names(tabs%count()))
         page=QWidget()
         call page%setObjectName('studioRibbonPage')
         groups=QHBoxLayout(page)

@@ -2,7 +2,7 @@
 module studio_ui
     use studio_deformation_edit, only: deformation_edit
     use studio_inspector, only: build_inspector_widgets, update_inspector_section
-    use studio_project_widgets, only: build_project_home, edit_project_units
+    use studio_project_widgets, only: build_project_home, edit_project_units, sync_home_density
     use studio_theme, only: studio_style_sheet, studio_tooltip, studio_command_tooltip
     use studio_status_hints, only: set_status_hint,watch_status_hint
     use studio_ribbon, only: build_ribbon, set_viewport_quality, sync_quality_controls, &
@@ -149,9 +149,9 @@ module studio_ui
     use studio_document_exchange, only: import_document_iges,export_document_geometry
     implicit none(type, external)
     private
-    integer,parameter,public :: studio_min_width=1180, studio_min_height=740
+    integer,parameter,public :: studio_min_width=640, studio_min_height=620
     integer,parameter,public :: studio_default_width=1536, studio_default_height=900
-    character(*),parameter,public :: studio_min_size_message='Minimum supported size is 1180 x 740'
+    character(*),parameter,public :: studio_min_size_message='Minimum supported size is 640 x 620'
 
     public :: set_workspace_units,capture_workspace
     public :: build_ui, refresh_probe_coordinates, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
@@ -176,7 +176,7 @@ module studio_ui
     character(*),parameter::studio_project_filter=studio_product_name//' project (*.fcad)'
 
 
-    integer,parameter :: wide_workspace_with_chat=1610
+    integer,parameter :: single_side_panel_width=1024, wide_workspace_with_chat=1610
     interface
         recursive module subroutine invoke_command(s,command)
             implicit none(type, external)

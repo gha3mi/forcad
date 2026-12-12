@@ -857,6 +857,11 @@ contains
         integer,intent(in) :: panel
         logical,intent(in) :: visible
 
+        if(panel==1.and.visible.and.s%window%width()<single_side_panel_width)then
+            if(studio_assistant_is_docked(s))call hide_studio_assistant(s)
+            if(s%panels(8)%isVisible())call set_panel_visibility(s,8,.false.)
+            if(s%panels(5)%isVisible())call set_panel_visibility(s,5,.false.)
+        end if
         if(panel/=5.and.panel/=6)then
             call set_panel_visibility(s,panel,visible)
             return
@@ -930,6 +935,7 @@ contains
                     i=workspace_panels(axis)
                     s%saved_panels(i)=s%panels(i)%isVisible()
                 end do
+                s%saved_panels(1)=s%widgets%scene_requested
                 s%saved_panels(8)=s%widgets%inspector_requested
                 call set_panel_visibility(s,5,.false.)
                 call set_panel_visibility(s,6,.false.)

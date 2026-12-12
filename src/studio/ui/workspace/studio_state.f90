@@ -307,6 +307,7 @@ module studio_state
         logical :: working_views=.false.
         real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
         real(dp) :: pan_x = 0.0_dp, pan_y = 0.0_dp
+        real(dp) :: fitted_view(5)=0.0_dp
         integer :: feature_pick_mode=0, viewport_feature(4)=0
         logical :: updating_transform_pivot=.false.
         integer :: transform_mode=0,transform_pivot_mode=0

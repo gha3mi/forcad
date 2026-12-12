@@ -5,9 +5,8 @@ module forcad_test_studio_widgets
     use studio_viewport_camera, only: settle_camera_frame
     use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
     use, intrinsic :: iso_c_binding, only: c_double
-    use qt, only: QApplication, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
+    use qt, only: QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
         QTimer_singleShot, QApplication_activeModalWidget
-    use studio_assistant_system, only: set_process_environment
     use studio_signals, only: connect_notification
     use qt, only: qt_string
     use studio_state, only: studio_t
@@ -36,7 +35,6 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
-        type(QApplication) :: app
         type(studio_t), target :: studio
         type(qt_string), target :: dialog_text
         integer, target :: notifications
@@ -44,12 +42,9 @@ contains
         type(QToolButton) :: tile
         type(QImage) :: image
         type(measurement_t) :: measures(3)
-        integer :: i, status
+        integer :: i
         logical :: present_tiles, thumbnails, captions
 
-        status = set_process_environment('QT_QPA_PLATFORM','offscreen')
-        if (status /= 0) error stop 'Cannot initialize the offscreen Qt test platform'
-        app = QApplication()
         call check_shared_control_table(ut,ti,output_dir)
         studio%pages = QStackedWidget()
         wired = .false.
@@ -126,7 +121,6 @@ contains
         call check_lattice_coordinates(ut,ti,output_dir)
         call check_live_viewport_edits(ut,ti,output_dir)
         call studio%pages%delete()
-        call app%delete()
     end subroutine run_studio_widgets_tests
 
     subroutine check_lattice_coordinates(ut,ti,directory)
@@ -510,11 +504,14 @@ contains
         end subroutine
 
         subroutine compact_workspace()
-            use qt,only: QPushButton,QPoint,QEvent_MouseButtonDblClick
+            use qt,only: QPushButton,QPoint,QEvent_MouseButtonDblClick,QTabBar,QRect
             use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
             use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
             type(QPoint) :: origin
             type(QPushButton) :: dismiss
+            type(QTabBar) :: tabs
+            type(QWidget) :: quick
+            type(QRect) :: last_tab
             real(rk) :: initial(3),bounds(4)
             type(viewport_camera) :: camera
             logical :: ok
@@ -589,8 +586,31 @@ contains
             call QApplication_processEvents()
             call check('Mesh sections only use the idle Mesh row without moving Scene',ok.and..not.w%widgets%canvas_mesh%panel%isVisible())
             call precise_knot()
+            call set_panel_visibility(w,1,.true.)
+            call set_panel_visibility(w,8,.true.)
+            call fit_around_panels(w)
+            call w%window%resize(640,620)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            bounds=clear_fit_bounds(w)
+            ok=prepare_camera(w,camera)
+            ok=ok.and.norm2(camera%screen-0.5_rk*(bounds(:2)+bounds(3:)))<1.0_rk
+            ok=ok.and.w%window%width()==640.and.w%viewport_aperture%width()>=230
+            ok=ok.and.w%panels(8)%isVisible().and..not.w%panels(1)%isVisible()
+            call check('Half-screen workspace makes room for the Inspector',ok.and.w%widgets%ribbon_tabs%tabText(model_ribbon_tab)=='')
+            call w%widgets%ribbon_tabs%findChild('qt_tabwidget_tabbar',tabs)
+            call w%command_ribbon%findChild('studioRibbonQuickActions',quick)
+            last_tab=tabs%tabRect(tabs%count()-1)
+            origin=tabs%mapTo(w%command_ribbon,QPoint(last_tab%x+last_tab%width,0))
+            call check('All ribbon tabs fit before the quick actions',origin%x<=quick%x())
+            w%pan_x=w%pan_x+30.0_rk
+            initial=[w%zoom,w%pan_x,w%pan_y]
             call w%window%resize(1200,800)
             call QApplication_processEvents()
+            call QApplication_processEvents()
+            call check('Resizing preserves manual camera changes',norm2(initial-[w%zoom,w%pan_x,w%pan_y])<tol)
+            call check('Widening the workspace restores Scene and ribbon labels', &
+                w%panels(1)%isVisible().and.w%widgets%ribbon_tabs%tabText(model_ribbon_tab)=='Model')
         end subroutine
 
         subroutine precise_knot()

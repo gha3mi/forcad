@@ -49,6 +49,7 @@ contains
             if(panel==4)call workspace%panel_actions(panel)%setChecked(visible)
             if(panel==8)workspace%widgets%inspector_requested=visible
         end do
+        workspace%widgets%scene_requested=left_visible
         call workspace%left_column%setVisible(left_visible.and..not.workspace%canvas_only)
         call workspace%lower_row%setVisible(basis_visible.and..not.workspace%focused_surface)
         if(allocated(values%window_geometry))then
@@ -75,6 +76,7 @@ contains
             values%visible_panels(i)=workspace%panel_actions(panel)%isChecked()
             if(panel==8)values%visible_panels(i)=workspace%widgets%inspector_requested
             if(workspace%focused_surface)values%visible_panels(i)=workspace%saved_panels(panel)
+            if(panel==1)values%visible_panels(i)=workspace%widgets%scene_requested
         end do
         if(workspace%focused_surface)then
             values%columns=workspace%normal_columns

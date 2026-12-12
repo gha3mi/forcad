@@ -139,7 +139,7 @@ contains
         s%viewport_aperture=QtfWidget()
         call s%viewport_aperture%setObjectName('studioViewportAperture')
         call set_status_hint(s%viewport_aperture,camera_guidance)
-        call s%viewport_aperture%setMinimumSize(285,230)
+        call s%viewport_aperture%setMinimumSize(230,172)
         call connect_notification(s%viewport_aperture%resizeEvent,on_viewport_aperture_resize,s)
         call build_viewport_controls(s)
         call s%center_rows%addWidget(s%viewport_aperture)
@@ -191,6 +191,7 @@ contains
         call s%columns%setSizes([264,1041,342]); call s%columns%setStretchFactor(1,1)
         call connect_notification(s%columns%splitterMoved,on_scene_divider_moved,s)
         s%assistant_columns=QSplitter(Qt_Horizontal)
+        call s%assistant_columns%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Ignored)
         call s%assistant_columns%setObjectName('studioAssistantColumns')
         call s%assistant_columns%setChildrenCollapsible(.false.)
         call s%assistant_columns%setHandleWidth(workspace_gap)
@@ -214,6 +215,7 @@ contains
         call connect_panel_resize(s,s%columns,[character(24)::center_column_name,inspector_column_name])
         call connect_panel_resize(s,s%assistant_columns,[assistant_space_name])
         s%pages=QStackedWidget()
+        call s%pages%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Ignored)
         call s%pages%addWidget(s%workspace)
         call build_project_home(s,connect_button)
         call root_layout%addWidget(s%pages,1)
@@ -366,6 +368,8 @@ contains
 
         call layout_window_grips(s%frame)
         call sync_ribbon_density(s)
+        call sync_home_density(s)
+        call s%widgets%find_command_button%setToolButtonStyle(merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=760))
         button_style=merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=quick_action_label_width)
         call s%command_ribbon%findChild('studioQuickInspectorButton',quick_inspector)
         call s%command_ribbon%findChild('studioAssistantButton',quick_assistant)
@@ -394,6 +398,7 @@ contains
         select type(s=>data)
         type is(studio_t)
             call sync_assistant_layout(s)
+            if(all(s%fitted_view==[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]))call s%widgets%panel_layout_timer%start(0)
         end select
     end subroutine on_workspace_resize
 
@@ -417,6 +422,11 @@ contains
             old=s%widgets%before_panel_bounds
             s%widgets%before_panel_bounds=0.0_dp
             if(s%home_active.or.s%canvas_only.or..not.s%viewport_aperture%isVisible())return
+            if(old(3)==0.and.all(s%fitted_view==[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]))then
+                call fit_framed_scene_in_clear_area(s)
+                call s%surface%update()
+                return
+            end if
             new=clear_fit_bounds(s)
             if(any(old(3:)<=old(:2)).or.any(new(3:)<=new(:2)).or.all(new==old))return
             if(.not.prepare_camera(s,camera))return
@@ -599,6 +609,7 @@ contains
             s%widgets%inspector_covered_by_chat=.false.
             call s%panels(8)%setVisible(s%widgets%inspector_requested.and..not.s%focused_surface)
         end if
+        call sync_project_column(s)
         if(.not.s%assistant_overlay%isNull())then
             if(docked)then
                 if(.not.s%assistant_space%isVisible())then
@@ -2247,7 +2258,7 @@ contains
 
         if(.not.s%canvas_only)then
             s%before_canvas_focus=s%focused_surface
-            s%before_canvas_project=s%panels(1)%isVisible()
+            s%before_canvas_project=s%widgets%scene_requested
             s%before_canvas_ai=studio_assistant_is_visible(s)
             if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
             s%canvas_only=.true.
@@ -2274,21 +2285,22 @@ contains
 
         if(index==5.and..not.visible)call cancel_ruler_extract(s)
         in_left_column=index==1
-        if(in_left_column.and.visible.and..not.s%canvas_only)call s%left_column%show()
+        if(in_left_column)s%widgets%scene_requested=visible
         if(visible.and.(index==5.or.index==6).and..not.s%canvas_only)s%focused_surface=.false.
         call s%panels(index)%setVisible(visible)
         if(index==6)call s%lower_row%setVisible(visible)
         if(index==4)call s%panel_actions(index)%setChecked(visible)
         if(index==8)s%widgets%inspector_requested=visible
-        if(in_left_column)call sync_project_column(s)
+        if(in_left_column.or.index==5.or.index==8)call sync_project_column(s)
     end procedure set_panel_visibility
 
     module procedure sync_project_column
+        logical :: visible
 
-        if(s%canvas_only)then
-            call s%left_column%hide()
-        else if(s%workspace%isVisible())then
-            call s%left_column%setVisible(s%panels(1)%isVisible())
+        visible=s%widgets%scene_requested.and..not.s%canvas_only
+        if(visible.and.s%window%width()<single_side_panel_width)then
+            visible=.not.(studio_assistant_is_docked(s).or.s%panels(8)%isVisible().or.s%panels(5)%isVisible())
         end if
+        call s%left_column%setVisible(visible)
     end procedure sync_project_column
 end submodule studio_ui_layout

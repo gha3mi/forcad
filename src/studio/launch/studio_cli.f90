@@ -179,7 +179,7 @@ contains
                 '  --list-samples      List available sample names', &
                 '  --new               Start an empty project', &
                 '  --view NAME         Set the active camera: isometric, front, back, left, right, top, bottom', &
-                '  --size WIDTH HEIGHT Set the window size (minimum 1180 x 740)', &
+                '  --size WIDTH HEIGHT Set the window size (minimum 640 x 620)', &
                 '  --screenshot FILE   Save an image and exit, e.g. chess.png', &
                 '  --viewport-only     Capture just the 3D viewport', &
                 '  --mcp               Enable local MCP control (see --help mcp)', &

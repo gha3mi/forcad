@@ -12,6 +12,7 @@ program check
     use forcad_test_nurbs_volume, only: run_nurbs_volume_tests
     use forcad_test_raster, only: run_raster_tests
     use forcad_test_utils, only: run_utils_tests
+    use forcad_test_studio_assembly_edits, only: run_studio_assembly_edits_tests
     use forcad_test_studio_selection, only: run_studio_selection_tests
     use forcad_test_studio_measurements, only: run_studio_measurements_tests
     use forcad_test_studio_sampling, only: run_studio_sampling_tests
@@ -33,13 +34,15 @@ program check
     use studio_platform_files, only: resolved_file_path
     use studio_storage_paths, only: studio_application_directory
     use forunittest, only: unit_tests
+    use qt, only: QApplication
     use qt_core_classes, only: QTemporaryDir, QDir_currentPath, QDir_exists
 
     implicit none
 
-    integer, parameter :: ntests = 2199
+    integer, parameter :: ntests = 2656
 
     type(QTemporaryDir) :: directory
+    type(QApplication) :: app
     character(:), allocatable :: export_directory, config_directory, storage_directory
     type(unit_tests) :: ut
     integer :: ti
@@ -90,7 +93,11 @@ program check
     call run_studio_edit_history_tests(ut, ti, export_directory)
     call run_studio_attachments_tests(ut, ti, export_directory)
     call run_studio_diagnostics_tests(ut, ti)
+    if (set_process_environment('QT_QPA_PLATFORM', 'offscreen') /= 0) error stop 'Cannot initialize the offscreen Qt test platform'
+    app = QApplication()
+    call run_studio_assembly_edits_tests(ut, ti, export_directory)
     call run_studio_widgets_tests(ut, ti, export_directory)
+    call app%delete()
 
     call finish_history_storage()
     call directory%delete()

@@ -128,7 +128,7 @@ module studio_workspace_widgets
         type(QAction) :: project_duplicate_action,project_rename_action,project_remove_action
         type(QPushButton) :: insert_knot_button,remove_knot_button
         logical :: inspector_covered_by_chat=.false.
-        logical :: inspector_requested=.true.
+        logical :: scene_requested=.true., inspector_requested=.true.
         logical :: restore_chat_after_domain=.false.,restore_inspector_after_domain=.false.
         type(QTimer) :: panel_layout_timer
         real(c_double) :: before_panel_bounds(4)=0.0_c_double
