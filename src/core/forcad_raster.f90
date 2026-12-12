@@ -5,6 +5,7 @@ module forcad_raster
     implicit none(type, external)
     private
 
+    public :: bounds_occluded, shade_grid_colors
     public :: projected_face_light,shade_sample_grid
     public :: quad_may_cover_sample, projected_face_hit
 
@@ -121,6 +122,13 @@ contains
         real(dp),intent(in) :: points(:,:),scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
         real(dp),allocatable :: rgb(:,:)
+        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
+    end function shade_sample_grid
+
+    subroutine shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
+        real(dp),intent(in) :: points(:,:),scale,base(3),tint(3),amount
+        integer,intent(in) :: counts(2)
+        real(dp),allocatable,intent(out) :: rgb(:,:)
         real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp], &
             halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
         real(dp) :: a(3),b(3),normal(3),length,light,gloss,color(3)
@@ -156,7 +164,7 @@ contains
                 rgb(:,vertex)=(1.0_dp-amount)*color+amount*tint
             end do
         end do
-    end function shade_sample_grid
+    end subroutine shade_grid_colors
 
     pure real(dp) function projected_face_light(points,vertices,scale) result(light)
         real(dp), intent(in) :: points(:,:),scale
@@ -365,6 +373,53 @@ contains
         end do
     end subroutine shaded_grid
 
+    pure real(dp) function depth_ceiling(lo,hi) result(ceiling)
+        real(dp),intent(in) :: lo,hi
+
+        real(dp) :: margin
+
+        margin=sqrt(epsilon(hi))*max(1.0_dp,abs(lo),abs(hi))
+        ceiling=huge(hi)
+        if(hi<=huge(hi)-margin)ceiling=hi+margin
+    end function depth_ceiling
+
+    pure logical function bounds_occluded(self,lo,hi,rows) result(hidden)
+        class(face_raster),intent(in) :: self
+        real(dp),intent(in) :: lo(3),hi(3)
+        integer,intent(in),optional :: rows(2)
+        integer :: first(2),last(2),y
+        real(dp) :: lower(2),upper(2),nearest
+
+        hidden=.false.
+        if(.not.allocated(self%depth))return
+        if(.not.all(ieee_is_finite([lo,hi])))return
+        if(any(lo>hi))return
+        lower=(lo(:2)-self%origin)/self%pixel_step-self%offsets(:,self%samples)-self%sample_margin
+        upper=(hi(:2)-self%origin)/self%pixel_step-self%offsets(:,1)+self%sample_margin
+        if(.not.all(ieee_is_finite(lower)).or..not.all(ieee_is_finite(upper)))return
+        lower=max(lower,0.0_dp)
+        upper=min(upper,real(self%extent-1,dp))
+        if(present(rows))then
+            lower(2)=max(lower(2),real(rows(1)-1,dp))
+            upper(2)=min(upper(2),real(rows(2)-1,dp))
+        end if
+        hidden=.true.
+        if(any(lower>upper))return
+        first=1+ceiling(lower)
+        last=1+floor(upper)
+        if(any(first>last))return
+        nearest=depth_ceiling(lo(3),hi(3))
+        if(self%depth(1,first(1),first(2))<=nearest.or.self%depth(1,last(1),last(2))<=nearest)then
+            hidden=.false.
+            return
+        end if
+        do y=first(2),last(2)
+            if(all(self%depth(:,first(1):last(1),y)>nearest))cycle
+            hidden=.false.
+            return
+        end do
+    end function bounds_occluded
+
     subroutine shaded_quad(self,points,colors,opacity,rows)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: points(3,4),colors(3,4)
@@ -394,10 +449,11 @@ contains
         real(dp) :: uv(2),hit_depth,sample_depth
         integer(int32) :: ink
         logical :: hit
-        real(dp) :: sx(2),sy,d,lo,hi
+        real(dp) :: sx(2),sy,d,lo,hi,ceiling
         integer :: row,lane,s,x,y,first_x,last_x,side,next,sides(4),n,k
         real(dp) :: ymin(4),ymax(4),dxdy(4),xmin(4)
 
+        ceiling=depth_ceiling(minval(pos(3,:)),maxval(pos(3,:)))
         do side=1,4
             next=mod(side,4)+1
             if(pos(2,side)<=pos(2,next))then
@@ -435,7 +491,7 @@ contains
                     d=pos(3,1)+(first_x-1+self%offsets(1,s)-pos(1,1))*slope(1)+(sy-pos(2,1))*slope(2)
                     if(present(shading))then
                         do x=first_x,last_x
-                            sample_depth=d
+                            sample_depth=min(d,ceiling)
                             d=d+slope(1)
                             if(sample_depth<self%depth(s,x,y))cycle
                             call quad_point(map,[x-1+self%offsets(1,s),sy],uv,hit_depth,hit,.false.)
@@ -451,10 +507,11 @@ contains
                         cycle
                     end if
                     do x=first_x,last_x
-                        if(d>=self%depth(s,x,y))then
+                        sample_depth=min(d,ceiling)
+                        if(sample_depth>=self%depth(s,x,y))then
                             if(alpha==255)then
                                 self%colors(s,x,y)=fragment
-                                self%depth(s,x,y)=d
+                                self%depth(s,x,y)=sample_depth
                             else
                                 self%colors(s,x,y)=blend_sample(fragment,self%colors(s,x,y),alpha)
                             end if

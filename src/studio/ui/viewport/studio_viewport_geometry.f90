@@ -1,6 +1,6 @@
 module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets
-    use forcad_raster, only: shade_sample_grid
+    use forcad_raster, only: shade_grid_colors,bounds_occluded
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count
@@ -25,7 +25,7 @@ module studio_viewport_geometry
     integer,parameter :: parallel_face_count=256,parallel_raster_work=150000
 
     type :: screen_bounds
-        real(dp) :: lower(2),upper(2)
+        real(dp) :: lower(2),upper(2),near,far
     end type screen_bounds
 
     type :: face_batch
@@ -73,7 +73,7 @@ contains
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         type(screen_bounds),allocatable :: patch_bounds(:,:),mesh_bounds(:)
-        integer,allocatable :: mesh_first(:)
+        integer,allocatable :: mesh_first(:),joined_faces(:)
         integer(int64) :: grid_face_count
         integer :: batch_count,raster_height,mesh_group,mesh_count,group
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
@@ -149,6 +149,11 @@ contains
             mesh_first(size(parts)+1)=capacity+1
         end if
         allocate(quads(capacity),batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
+        if(light.or.motion.or.size(parts)>0)then
+            allocate(joined_faces(size(objects)),source=0)
+        else
+            call index_joined_volume_faces(s,objects,cad_fill,joined_faces)
+        end if
         grid_face_count=0
         batch_count=0
         used=0
@@ -286,6 +291,11 @@ contains
                         if(patch%kind==2)then
                             call buffer%shaded_grid(patch%points,shading(batch%face,batch%object)%rgb,batch%width,rows)
                         else
+                            if(btest(joined_faces(batch%object),batch%face-1))then
+                                associate(b=>patch_bounds(batch%face,batch%object))
+                                    if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
+                                end associate
+                            end if
                             call buffer%shaded_grid(patch%boundary(batch%face)%points,shading(batch%face,batch%object)%rgb,batch%width,rows)
                         end if
                     end associate
@@ -433,9 +443,9 @@ contains
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
-                    colors%rgb=shade_face(s,patch,patch%boundary(face)%points,face_counts,face,camera%scale)
+                    call shade_face(s,patch,patch%boundary(face)%points,face_counts,face,camera%scale,colors%rgb)
                 else
-                    colors%rgb=shade_face(s,patch,patch%points,face_counts,face,camera%scale)
+                    call shade_face(s,patch,patch%points,face_counts,face,camera%scale,colors%rgb)
                 end if
             end associate
         end subroutine shade_batch
@@ -646,10 +656,13 @@ contains
         real(dp),intent(out) :: patch_y(2,size(objects))
         type(screen_bounds),intent(out) :: patch_bounds(:,:),mesh_bounds(:)
         real(dp) :: lo(2),hi(2),patch_lo(2),patch_hi(2)
-        integer :: i,side
+        integer :: i,side,threads
 
         lo=real(canvas,dp)
         hi=0.0_dp
+        threads=viewport_thread_count(8)
+        !$omp parallel do if(size(objects)>=128.and.threads>1) num_threads(threads) schedule(static) default(none) &
+        !$omp shared(objects,patch_bounds,patch_y) private(patch_lo,patch_hi,side) reduction(min:lo) reduction(max:hi)
         do i=1,size(objects)
             associate(patch=>objects(i))
                 if(patch%kind==3)then
@@ -670,6 +683,7 @@ contains
                 patch_y(:,i)=[patch_lo(2),patch_hi(2)]
             end associate
         end do
+        !$omp end parallel do
         do i=1,size(parts)
             mesh_bounds(i)=projected_bounds(parts(i)%points)
             lo=min(lo,mesh_bounds(i)%lower)
@@ -684,9 +698,13 @@ contains
         type(screen_bounds) :: bounds
         integer :: i
 
+        bounds%far=huge(1.0_dp)
+        bounds%near=-huge(1.0_dp)
         bounds%lower=huge(1.0_dp)
         bounds%upper=-huge(1.0_dp)
         do i=1,size(points,2)
+            bounds%far=min(bounds%far,points(3,i))
+            bounds%near=max(bounds%near,points(3,i))
             bounds%lower=min(bounds%lower,points(:2,i))
             bounds%upper=max(bounds%upper,points(:2,i))
         end do
@@ -719,12 +737,12 @@ contains
         end do
     end subroutine append_face
 
-    function shade_face(s,patch,points,counts,side,scale) result(rgb)
+    subroutine shade_face(s,patch,points,counts,side,scale,rgb)
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: patch
         integer,intent(in) :: counts(2),side
         real(dp),intent(in) :: points(:,:),scale
-        real(dp),allocatable :: rgb(:,:)
+        real(dp),allocatable,intent(out) :: rgb(:,:)
         real(dp) :: base(3),tint(3),amount
         base=[76.0_dp,128.0_dp,154.0_dp]
         if(patch%kind==3)base=[108.0_dp,130.0_dp,155.0_dp]
@@ -738,8 +756,8 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        rgb=shade_sample_grid(points,counts,scale,base,tint,amount)
-    end function shade_face
+        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
+    end subroutine shade_face
 
     subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)
         type(QPainter),optional,intent(inout) :: painter
@@ -896,6 +914,44 @@ contains
             end do
         end do
     end function smooth_closed_axis
+
+    subroutine index_joined_volume_faces(s,objects,draw,joined_faces)
+        type(studio_t),intent(in) :: s
+        type(projected_patch),intent(in) :: objects(:)
+        logical,intent(in) :: draw(:)
+        integer,allocatable,intent(out) :: joined_faces(:)
+        integer,allocatable :: slots(:)
+        integer :: i,j,a,b
+
+        allocate(joined_faces(size(objects)),source=0)
+        if(s%section%mode/=0.or..not.allocated(s%document%multipatches%groups))return
+        if(.not.allocated(s%document%scene%catalog(3)%entries))return
+        allocate(slots(size(s%document%scene%catalog(3)%entries)),source=0)
+        do i=1,size(objects)
+            if(objects(i)%kind/=3.or.objects(i)%opacity/=255.or..not.draw(i))cycle
+            if(objects(i)%variant<1.or.objects(i)%variant>size(slots))cycle
+            if(objects(i)%selected.and..not.s%layers(1))cycle
+            slots(objects(i)%variant)=i
+        end do
+        if(all(slots==0))return
+        do i=1,size(s%document%multipatches%groups)
+            associate(g=>s%document%multipatches%groups(i))
+                if(g%definition%kind/=3.or..not.allocated(g%validation%joins).or..not.allocated(g%definition%joins))cycle
+                do j=1,min(size(g%definition%joins),size(g%validation%joins))
+                    if(.not.g%validation%joins(j)%valid)cycle
+                    associate(c=>g%definition%joins(j))
+                        if(min(c%patch_a,c%patch_b)<1.or.max(c%patch_a,c%patch_b)>size(slots))cycle
+                        a=slots(c%patch_a)
+                        b=slots(c%patch_b)
+                        if(min(a,b)==0.or.a==b)cycle
+                        if(min(c%side_a,c%side_b)<1.or.max(c%side_a,c%side_b)>6)cycle
+                        joined_faces(a)=ibset(joined_faces(a),c%side_a-1)
+                        joined_faces(b)=ibset(joined_faces(b),c%side_b-1)
+                    end associate
+                end do
+            end associate
+        end do
+    end subroutine index_joined_volume_faces
 
     subroutine index_smooth_joins(s,edges)
         type(studio_t),intent(in) :: s

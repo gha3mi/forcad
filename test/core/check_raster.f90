@@ -7,7 +7,7 @@ module forcad_test_raster
 contains
 
     subroutine run_raster_tests(ut,ti)
-        use forcad_raster, only: face_raster,projected_face_hit
+        use forcad_raster, only: face_raster,projected_face_hit,bounds_occluded
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(face_raster) :: buffer
@@ -15,6 +15,7 @@ contains
         integer(int32) :: pixels(12)
         integer :: x,y,lane,covered,winding
         real(real64) :: xy(2),nearest_depth,shades(3,4)
+        real(real64) :: lower(3),upper(3)
         logical :: hit,ok
 
         face(1,:)=[0,5,7,0]
@@ -151,6 +152,26 @@ contains
             ok=ok.and.all(ibits(pixels,16,8)<=30)
         end do
         call ut%test(ti)%check(name='Coincident planar faces keep the same depth order across shading changes', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,12,0]
+        face(2,:)=[0,0,3,3]
+        face(3,:)=3
+        call buffer%initialize(12,4,multisample=.true.)
+        call buffer%cover_full_frame()
+        call buffer%flat_quad(face,color,255)
+        lower=[0,0,1]
+        upper=[12,4,2]
+        ok=bounds_occluded(buffer,lower,upper,[1,3]).and..not.bounds_occluded(buffer,lower,upper)
+        upper=[12,2,3]
+        ok=ok.and..not.bounds_occluded(buffer,lower,upper)
+        face(1,:)=[0.0_real64,11.5_real64,11.5_real64,0.0_real64]
+        face(2,:)=[0,0,4,4]
+        call buffer%flat_quad(face,color,255)
+        upper=[12,4,2]
+        ok=ok.and..not.bounds_occluded(buffer,lower,upper)
+        call ut%test(ti)%check(name='Opaque depth culls only fully covered bounds and preserves ties and uncovered samples', &
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
     end subroutine run_raster_tests
