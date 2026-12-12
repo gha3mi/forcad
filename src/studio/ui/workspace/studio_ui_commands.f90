@@ -923,7 +923,7 @@ contains
         use studio_workspace_selection, only: selection_measurement_targets
         use studio_measurements, only: measurement_t, measure_document_selection, measurement_warning
         use studio_viewport_scene, only: viewport_feature_text
-        type(studio_t), intent(inout) :: s
+        type(studio_t), intent(inout), target :: s
         type(selection_target_t), allocatable :: targets(:)
         type(measurement_t) :: measures(3)
         character(:), allocatable :: title,feature

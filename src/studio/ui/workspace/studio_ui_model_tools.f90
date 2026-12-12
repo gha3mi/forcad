@@ -1492,7 +1492,7 @@ contains
             call connect_notification(t%conforming%toggled,mesh_input_changed,s)
             call t%generate%clicked%connect(request_mesh,s)
             call t%size%returnPressed%connect(request_mesh,s)
-            call more%clicked%connect(mesh_options,s)
+            call more%clicked%connect(mesh_options,s%callback)
             call dismiss%clicked%connect(dismiss_mesh,s)
             escape=QShortcut('Esc',t%bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
@@ -1603,12 +1603,13 @@ contains
     subroutine mesh_options(data)
         class(*),optional,intent(inout) :: data
         logical :: physical
-        select type(s=>data)
-        type is(studio_t)
-            physical=s%mesh_tool%physical%isChecked()
-            call close_mesh_sizing(s)
-            call run_patch_mesh_dialog(s,physical,generate=.true.,advanced=.true.)
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        physical=s%mesh_tool%physical%isChecked()
+        call close_mesh_sizing(s)
+        call run_patch_mesh_dialog(s,physical,generate=.true.,advanced=.true.)
     end subroutine
 
     module procedure close_mesh_sizing

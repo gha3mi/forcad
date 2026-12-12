@@ -1,6 +1,6 @@
 module studio_ruler_extract
     use qt,only: QWidget,QLabel,QLineEdit,QPushButton,QHBoxLayout,QVBoxLayout,QShortcut,Qt_WidgetWithChildrenShortcut
-    use studio_state,only: studio_t,dp,live_patch_grid
+    use studio_state,only: studio_t,dp,live_patch_grid,callback_workspace
     use studio_edit_history,only: document_undo_stamp
     use studio_forcad,only: rk,extract_native_slice,evaluate_patch,sample_patch_geometry
     use studio_single_patch,only: copy_single_patch_geometry
@@ -42,18 +42,18 @@ contains
                 e%field(i)=QLineEdit(parent=e%bar)
                 call e%field(i)%setFixedWidth(68)
                 call row%addWidget(e%field(i))
-                call connect_notification(e%field(i)%textChanged,edit_values,s)
-                call e%field(i)%returnPressed%connect(finish_button,s)
+                call connect_notification(e%field(i)%textChanged,edit_values,s%callback)
+                call e%field(i)%returnPressed%connect(finish_button,s%callback)
             end do
             e%finish=QPushButton('Extract')
             cancel=QPushButton('Cancel')
             call row%addWidget(e%finish)
             call row%addWidget(cancel)
-            call e%finish%clicked%connect(finish_button,s)
-            call cancel%clicked%connect(cancel_button,s)
+            call e%finish%clicked%connect(finish_button,s%callback)
+            call cancel%clicked%connect(cancel_button,s%callback)
             escape=QShortcut('Esc',e%bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
-            call escape%activated%connect(cancel_button,s)
+            call escape%activated%connect(cancel_button,s%callback)
             call layout%addWidget(e%bar)
             call e%bar%hide()
         end associate
@@ -152,25 +152,26 @@ contains
         integer :: i,status
         real(dp) :: v(2)
         character(:),allocatable :: text
-        select type(s=>data)
-        type is(studio_t)
-            associate(e=>s%extraction)
-                if(e%sync.or..not.ruler_current(s))return
-                call e%finish%setEnabled(.false.)
-                v=e%values
-                do i=1,e%handles
-                    text=trim(e%field(i)%text())
-                    if(len(text)==0.or.verify(text,'0123456789-+.eEdD')/=0)return
-                    read(text,*,iostat=status)v(i)
-                    if(status/=0)return
-                    if(.not.ieee_is_finite(v(i)))return
-                    if(v(i)<s%live_scene%bounds(1,e%axis).or.v(i)>s%live_scene%bounds(2,e%axis))return
-                end do
-                if(e%handles==2.and.v(2)<=v(1))return
-                e%values=v
-                call sample_guides(s)
-            end associate
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(e=>s%extraction)
+            if(e%sync.or..not.ruler_current(s))return
+            call e%finish%setEnabled(.false.)
+            v=e%values
+            do i=1,e%handles
+                text=trim(e%field(i)%text())
+                if(len(text)==0.or.verify(text,'0123456789-+.eEdD')/=0)return
+                read(text,*,iostat=status)v(i)
+                if(status/=0)return
+                if(.not.ieee_is_finite(v(i)))return
+                if(v(i)<s%live_scene%bounds(1,e%axis).or.v(i)>s%live_scene%bounds(2,e%axis))return
+            end do
+            if(e%handles==2.and.v(2)<=v(1))return
+            e%values=v
+            call sample_guides(s)
+        end associate
     end subroutine
 
     subroutine move_ruler_handle(s,value,press)
@@ -248,17 +249,17 @@ contains
 
     subroutine finish_button(data)
         class(*),optional,intent(inout) :: data
-        select type(s=>data)
-        type is(studio_t)
-            call finish_ruler_extract(s)
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(associated(s))call finish_ruler_extract(s)
     end subroutine
 
     subroutine cancel_button(data)
         class(*),optional,intent(inout) :: data
-        select type(s=>data)
-        type is(studio_t)
-            call cancel_ruler_extract(s)
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(associated(s))call cancel_ruler_extract(s)
     end subroutine
 end module studio_ruler_extract

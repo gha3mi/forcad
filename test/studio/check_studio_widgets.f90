@@ -873,7 +873,8 @@ contains
         type(document_undo_result_t) :: undone
         type(viewport_camera) :: camera
         real(rk) :: center(3),expected(3),delta(3),axes(2,3),start(2),finish(2),values(3)
-        integer :: op,route,member,i,axis,dialog_mode
+        integer :: op,route,member,i,axis
+        integer,target :: dialog_mode
         integer(int64) :: stamp
         logical :: ok,pass
         character(:),allocatable :: error
@@ -1070,7 +1071,8 @@ contains
         type(QJsonArray) :: values
         integer(int64) :: stamp
         real(rk) :: expected(3),local(3)
-        integer :: member,i,route,mode,dialog_mode
+        integer :: member,i,route,mode
+        integer,target :: dialog_mode
         logical :: ok
         character(:),allocatable :: error
         character(*),parameter :: requests(*)=[character(150):: &
@@ -1947,7 +1949,7 @@ contains
         integer,intent(inout) :: ti
         type(QWidget),intent(in) :: parent
         character(*),intent(in) :: directory
-        type(studio_document_t) :: project
+        type(studio_document_t),target :: project
         type(selection_set_t) :: selected
         type(construction_draft),allocatable :: draft
         type(coordinate_frame) :: f
@@ -2171,7 +2173,7 @@ contains
         integer,intent(inout) :: ti
         type(QWidget),intent(in) :: parent
         character(*),intent(in) :: directory
-        type(studio_t) :: state
+        type(studio_t),target :: state
         type(mesh_source_t) :: source
         type(mesh_publication_t) :: published
         type(coordinate_frame) :: f
@@ -2446,6 +2448,7 @@ contains
         integer :: index
         call reset_project_document(project,.false.)
         call set_document_project_directory(project,directory)
+        call selection%clear()
         choice%s='create'
         call QTimer_singleShot(0,apply_frame_dialog,choice)
         call define_frame(parent,project,selection,unitless,changed)
@@ -2700,7 +2703,8 @@ contains
         type(QWidget) :: parent
         character(:),allocatable :: error
         real(rk) :: expected(3)
-        integer :: kind,id,second,assembly,handle,member
+        integer :: kind,id,second,assembly,member
+        integer,target :: handle
         integer(int64) :: before
         logical :: ok,changed
 

@@ -1,6 +1,6 @@
 module studio_canvas_construction
     use qt, only: QWidget,QPoint,QVBoxLayout,QGridLayout,QLabel,QLineEdit,QPushButton,QSpinBox,QShortcut,Qt_WidgetWithChildrenShortcut
-    use studio_state, only: studio_t,dp
+    use studio_state, only: studio_t,dp,callback_workspace
     use forcad, only: coordinate_frame
     use studio_forcad, only: rk,studio_native_patch,stage_studio_primitive,primitive_names,point_shape,line_shape, &
         circle_shape,arc_shape,cylinder_shape,tube_shape,rectangle_shape,box_shape,sample_patch_geometry,native_patch_kind,extrude_operation,revolve_operation, &
@@ -88,10 +88,10 @@ contains
             call row%addWidget(t%finish,3,0)
             call row%addWidget(more,3,1)
             call row%addWidget(dismiss,3,2)
-            call t%value%returnPressed%connect(finish_click,s)
+            call t%value%returnPressed%connect(finish_click,s%callback)
             call connect_notification(t%value%textChanged,typed_value,s)
-            call t%finish%clicked%connect(finish_click,s)
-            call more%clicked%connect(options_click,s)
+            call t%finish%clicked%connect(finish_click,s%callback)
+            call more%clicked%connect(options_click,s%callback)
             call dismiss%clicked%connect(cancel_click,s)
             t%dimensions=QWidget(s%surface)
             call t%dimensions%setObjectName('studioViewportDimensions')
@@ -105,7 +105,7 @@ contains
                 call fields%addWidget(t%dimension_label(i),0,i-1)
                 call fields%addWidget(t%dimension_input(i),1,i-1)
                 call connect_notification(t%dimension_input(i)%textChanged,edit_dimensions,s)
-                call t%dimension_input(i)%returnPressed%connect(finish_click,s)
+                call t%dimension_input(i)%returnPressed%connect(finish_click,s%callback)
             end do
             escape=QShortcut('Esc',t%dimensions)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
@@ -181,14 +181,15 @@ contains
     subroutine options_click(data)
         class(*),optional,intent(inout) :: data
         integer :: command
-        select type(s=>data)
-        type is(studio_t)
-            command=s%tool%command
-            call cancel_canvas_construction(s)
-            s%tool%options=.true.
-            call open_options(s,command)
-            s%tool%options=.false.
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        command=s%tool%command
+        call cancel_canvas_construction(s)
+        s%tool%options=.true.
+        call open_options(s,command)
+        s%tool%options=.false.
     end subroutine
 
     logical function start_canvas_construction(s,command,unit) result(started)
@@ -796,10 +797,11 @@ contains
 
     subroutine finish_click(data)
         class(*),optional,intent(inout) :: data
-        select type(s=>data)
-        type is(studio_t)
-            call finish_canvas_construction(s)
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        call finish_canvas_construction(s)
     end subroutine
 
     subroutine finish_canvas_construction(s)

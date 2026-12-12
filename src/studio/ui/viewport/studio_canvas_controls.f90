@@ -1,6 +1,6 @@
 module studio_canvas_controls
     use qt, only: QWidget,QLabel,QLineEdit,QHBoxLayout,QVBoxLayout,QShortcut,Qt_WidgetWithChildrenShortcut,QRegularExpressionValidator
-    use studio_state, only: studio_t,dp,clear_control_dependency_preview
+    use studio_state, only: studio_t,dp,callback_workspace,clear_control_dependency_preview
     use forcad, only: coordinate_frame
     use studio_units, only: model_length,display_length,unit_symbol
     use studio_edit_history, only: document_undo_stamp
@@ -50,7 +50,7 @@ contains
                 call c%field(i)%setFixedWidth(69)
                 call c%field(i)%setValidator(c%validator)
                 call connect_notification(c%field(i)%textChanged,values_changed,s)
-                call c%field(i)%returnPressed%connect(commit_fields,s)
+                call c%field(i)%returnPressed%connect(commit_fields,s%callback)
                 call row%addWidget(c%field(i))
             end do
             escape=QShortcut('Esc',c%bar)
@@ -186,17 +186,18 @@ contains
         class(*),optional,intent(inout) :: data
         real(dp) :: position(3),weight
         integer :: point
-        select type(s=>data)
-        type is(studio_t)
-            if(.not.read_fields(s,position,weight))return
-            s%control_fields%editing=.false.
-            call clear_control_dependency_preview(s)
-            if(any(position/=s%control_fields%world).or.weight/=s%control_fields%values(4))then
-                point=s%control_fields%point
-                call write_control(s,point,position,weight)
-            end if
-            call s%surface%setFocus()
-            call s%surface%update()
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(.not.read_fields(s,position,weight))return
+        s%control_fields%editing=.false.
+        call clear_control_dependency_preview(s)
+        if(any(position/=s%control_fields%world).or.weight/=s%control_fields%values(4))then
+            point=s%control_fields%point
+            call write_control(s,point,position,weight)
+        end if
+        call s%surface%setFocus()
+        call s%surface%update()
     end subroutine
 end module studio_canvas_controls
