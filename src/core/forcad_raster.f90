@@ -12,6 +12,10 @@ module forcad_raster
         real(dp) :: origin(3),u(3),v(3),uv(3),a,det
     end type projected_quad
 
+    type :: quad_shading
+        real(dp) :: base(3),u(3),v(3),uv(3)
+    end type quad_shading
+
     integer, parameter :: max_samples=4
     real(dp), parameter :: sample_x(max_samples)=[0.25_dp,0.75_dp,0.25_dp,0.75_dp]
     real(dp), parameter :: sample_y(max_samples)=[0.25_dp,0.25_dp,0.75_dp,0.75_dp]
@@ -380,11 +384,16 @@ contains
         call draw_quad(self,points,opacity,rgb,rows)
     end subroutine flat_quad
 
-    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment)
+    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: pos(3,4),slope(2)
         integer,intent(in) :: first(2),last(2),alpha
         integer(int32),intent(in) :: fragment
+        type(projected_quad),intent(in) :: map
+        type(quad_shading),intent(in),optional :: shading
+        real(dp) :: uv(2),hit_depth,sample_depth
+        integer(int32) :: ink
+        logical :: hit
         real(dp) :: sx(2),sy,d,lo,hi
         integer :: row,lane,s,x,y,first_x,last_x,side,next,sides(4),n,k
         real(dp) :: ymin(4),ymax(4),dxdy(4),xmin(4)
@@ -424,6 +433,23 @@ contains
                     first_x=2+floor(max(real(first(1)-2,dp),min(real(last(1),dp),lo-self%offsets(1,s))))
                     last_x=1+floor(max(real(first(1)-2,dp),min(real(last(1)-1,dp),hi-self%offsets(1,s))))
                     d=pos(3,1)+(first_x-1+self%offsets(1,s)-pos(1,1))*slope(1)+(sy-pos(2,1))*slope(2)
+                    if(present(shading))then
+                        do x=first_x,last_x
+                            sample_depth=d
+                            d=d+slope(1)
+                            if(sample_depth<self%depth(s,x,y))cycle
+                            call quad_point(map,[x-1+self%offsets(1,s),sy],uv,hit_depth,hit,.false.)
+                            if(.not.hit)cycle
+                            ink=shaded_fragment(shading,uv,alpha)
+                            if(alpha==255)then
+                                self%colors(s,x,y)=ink
+                                self%depth(s,x,y)=sample_depth
+                            else
+                                self%colors(s,x,y)=blend_sample(ink,self%colors(s,x,y),alpha)
+                            end if
+                        end do
+                        cycle
+                    end if
                     do x=first_x,last_x
                         if(d>=self%depth(s,x,y))then
                             if(alpha==255)then
@@ -447,7 +473,8 @@ contains
         integer,optional,intent(in) :: rows(2)
         real(dp),optional,intent(in) :: colors(3,4)
         type(projected_quad) :: map
-        real(dp) :: pos(3,4),uv(2),depth,cu(3),cv(3),cuv(3),xy(2),zmax,slope(2),jac(4),vdet
+        type(quad_shading) :: shading
+        real(dp) :: pos(3,4),uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet
         real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
         logical :: use_strip
         real(dp) :: lower(2),upper(2),padding(2)
@@ -470,19 +497,25 @@ contains
         map=quad_map(pos)
         smooth=.false.
         if(present(colors))then
-            cu=colors(:,2)-rgb
-            cv=colors(:,4)-rgb
-            cuv=colors(:,3)-colors(:,4)-cu
-            smooth=any(cu/=0).or.any(cv/=0).or.any(cuv/=0)
+            shading%base=rgb
+            shading%u=colors(:,2)-rgb
+            shading%v=colors(:,4)-rgb
+            shading%uv=colors(:,3)-colors(:,4)-shading%u
+            smooth=any(shading%u/=0).or.any(shading%v/=0).or.any(shading%uv/=0)
+            if(smooth.and.maxval(upper-lower)>=1.5_dp)smooth=.not.uniform_display_color(colors)
         end if
         if(.not.smooth)fragment=fragment_color(rgb,alpha)
-        if(.not.smooth.and.map%det/=0)then
+        if(map%det/=0)then
             slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
             if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
                 vdet=cross2(map%uv(:2),map%v(:2))
                 jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
                 if(all(jac>=0).or.all(jac<=0))then
-                    call planar_fill(self,pos,first,last,slope,alpha,fragment)
+                    if(smooth)then
+                        call planar_fill(self,pos,first,last,slope,alpha,0_int32,map,shading)
+                    else
+                        call planar_fill(self,pos,first,last,slope,alpha,fragment,map)
+                    end if
                     return
                 end if
             end if
@@ -537,7 +570,7 @@ contains
                     end if
                     call quad_point(map,xy,uv,depth,hit,.true.)
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
-                    if(smooth)fragment=fragment_color(rgb+uv(1)*cu+uv(2)*(cv+uv(1)*cuv),alpha)
+                    if(smooth)fragment=shaded_fragment(shading,uv,alpha)
                     if(alpha==255)then
                         self%colors(s,x,y)=fragment
                         self%depth(s,x,y)=depth
@@ -798,6 +831,31 @@ contains
             ior(shiftl(int(rgb(2),int32),8),int(rgb(3),int32))))
     end function packed_rgba
 
+    pure integer(int32) function shaded_fragment(shading,uv,alpha) result(color)
+        type(quad_shading),intent(in) :: shading
+        real(dp),intent(in) :: uv(2)
+        integer,intent(in) :: alpha
+
+        color=fragment_color(shading%base+uv(1)*shading%u+uv(2)*(shading%v+uv(1)*shading%uv),alpha)
+    end function shaded_fragment
+
+    pure logical function uniform_display_color(colors) result(uniform)
+        real(dp),intent(in) :: colors(3,4)
+        real(dp) :: lo,hi,channel,margin
+        integer :: i
+
+        uniform=.false.
+        do i=1,3
+            lo=minval(colors(i,:))
+            hi=maxval(colors(i,:))
+            if(lo<0.0_dp.or.hi>255.0_dp)return
+            channel=anint(lo)
+            margin=32*epsilon(1.0_dp)*max(1.0_dp,hi)
+            if(lo<=channel-0.5_dp+margin.or.hi>=channel+0.5_dp-margin)return
+        end do
+        uniform=.true.
+    end function uniform_display_color
+
     pure integer(int32) function fragment_color(rgb,alpha) result(color)
         real(dp),intent(in) :: rgb(3)
         integer,intent(in) :: alpha
@@ -805,8 +863,7 @@ contains
         real(dp) :: scaled(3)
 
         scaled=max(0.0_dp,min(255.0_dp,rgb))
-        channels=int(scaled)
-        where(scaled-real(channels,dp)>=0.5_dp)channels=channels+1
+        channels=shiftr(int(2*scaled)+1,1)
         if(alpha<255)channels=(channels*alpha+127)/255
         color=packed_rgba(channels,alpha)
     end function fragment_color

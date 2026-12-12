@@ -165,7 +165,7 @@ contains
                 end if
             end associate
         end do
-        threads=viewport_thread_count()
+        threads=viewport_thread_count(merge(8,4,.not.light.and.grid_face_count>=parallel_raster_work))
         !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and..not.light) num_threads(threads) &
         !$omp schedule(guided) default(none) shared(batch_count)
         do group=1,batch_count

@@ -14,7 +14,7 @@ contains
         real(real64) :: face(3,4),color(3),weights(4),sample(3),depth,section(3,8),section_weights(8)
         integer(int32) :: pixels(12)
         integer :: x,y,lane,covered,winding
-        real(real64) :: xy(2),nearest
+        real(real64) :: xy(2),nearest_depth,shades(3,4)
         logical :: hit,ok
 
         face(1,:)=[0,5,7,0]
@@ -64,16 +64,16 @@ contains
                 call buffer%resolve_row(y,pixels)
                 do x=1,12
                     covered=0
-                    nearest=-huge(nearest)
+                    nearest_depth=-huge(nearest_depth)
                     do lane=0,3
                         xy=[x-0.75_real64+0.5_real64*mod(lane,2),y-0.75_real64+0.5_real64*(lane/2)]
                         call projected_face_hit(face,xy,weights,depth,hit)
                         if(.not.hit)cycle
                         covered=covered+1
-                        nearest=max(nearest,depth)
+                        nearest_depth=max(nearest_depth,depth)
                     end do
                     ok=ok.and.ibits(pixels(x),24,8)==(255*covered+2)/4
-                    if(covered>0)ok=ok.and.abs(buffer%depth_at(x-0.5_real64,y-0.5_real64)-nearest)<1.0e-11_real64
+                    if(covered>0)ok=ok.and.abs(buffer%depth_at(x-0.5_real64,y-0.5_real64)-nearest_depth)<1.0e-11_real64
                 end do
             end do
             face=face(:,[1,4,3,2])
@@ -93,6 +93,65 @@ contains
         call buffer%resolve_row(3,pixels)
         call ut%test(ti)%check(name='Depth culling keeps the visible end of a biased edge crossing a face', &
             group='forcad_raster',res=ibits(pixels(1),16,8)==0.and.ibits(pixels(11),16,8)==180,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,11,0]
+        face(2,:)=[0,0,4,4]
+        face(3,:)=0.5_real64*face(1,:)-face(2,:)
+        shades=spread(color,2,4)
+        shades(1,:)=color(1)+[-0.42_real64,0.12_real64,0.39_real64,-0.27_real64]
+        ok=.true.
+        do winding=1,2
+            call buffer%initialize(12,4,multisample=.false.)
+            call buffer%cover_full_frame()
+            call buffer%shaded_quad(face,shades,255)
+            do y=1,4
+                call buffer%resolve_row(y,pixels)
+                do x=1,11
+                    xy=[x-0.5_real64,y-0.5_real64]
+                    call projected_face_hit(face,xy,weights,depth,hit)
+                    ok=ok.and.hit.and.ibits(pixels(x),16,8)==180
+                    ok=ok.and.abs(buffer%depth_at(xy(1),xy(2))-depth)<1.0e-12_real64
+                end do
+            end do
+            face(3,3)=face(3,3)+2.0_real64
+        end do
+        call ut%test(ti)%check(name='Sub-channel shading preserves native planar and warped quad depths', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,12,0]
+        shades(1,:)=[0.49_real64,0.51_real64,0.51_real64,0.49_real64]
+        shades(2,:)=nearest(0.5_real64,-1.0_real64)
+        shades(3,:)=0.5_real64
+        call buffer%initialize(12,4,multisample=.false.)
+        call buffer%cover_full_frame()
+        call buffer%shaded_quad(face,shades,255)
+        call buffer%resolve_row(2,pixels)
+        ok=all(ibits(pixels(:6),16,8)==0).and.all(ibits(pixels(7:),16,8)==1)
+        ok=ok.and.all(ibits(pixels,8,8)==0).and.all(ibits(pixels,0,8)==1)
+        call ut%test(ti)%check(name='Shaded gradients keep both sides of a half-channel rounding boundary', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0.13_real64,11.81_real64,11.63_real64,0.41_real64]
+        face(2,:)=[0.31_real64,0.29_real64,3.77_real64,3.41_real64]
+        face(3,:)=0.63_real64*face(1,:)-0.43_real64*face(2,:)
+        call buffer%initialize(12,4,multisample=.false.)
+        call buffer%cover_full_frame()
+        shades=spread(color,2,4)
+        shades(1,:)=shades(1,:)+[0.2_real64,0.3_real64,-0.2_real64,0.0_real64]
+        call buffer%shaded_quad(face,shades,255)
+        shades(1,:)=30
+        shades(2,:)=[160,200,190,185]
+        call buffer%shaded_quad(face,shades,255)
+        ok=.true.
+        do y=1,4
+            call buffer%resolve_row(y,pixels)
+            ok=ok.and.all(ibits(pixels,16,8)<=30)
+        end do
+        call ut%test(ti)%check(name='Coincident planar faces keep the same depth order across shading changes', &
+            group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
     end subroutine run_raster_tests
 

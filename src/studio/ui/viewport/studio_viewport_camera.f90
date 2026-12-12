@@ -649,7 +649,8 @@ contains
         if(s%interactive_quality.and.s%control_dragging)enabled=.false.
     end function viewport_multisampling
 
-    integer function viewport_thread_count() result(threads)
+    integer function viewport_thread_count(limit) result(threads)
+        integer,intent(in),optional :: limit
         interface
             function omp_get_max_threads() bind(c, name="omp_get_max_threads") result(count)
                 use, intrinsic :: iso_c_binding, only: c_int
@@ -659,7 +660,12 @@ contains
         end interface
 
         threads=1
-        !$ threads=min(4,int(omp_get_max_threads()))
+        !$ threads=int(omp_get_max_threads())
+        if(present(limit))then
+            threads=min(threads,max(1,limit))
+        else
+            threads=min(threads,4)
+        end if
     end function viewport_thread_count
 
     integer function viewport_raster_step(s,extent) result(step)
