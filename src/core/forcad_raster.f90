@@ -53,16 +53,24 @@ module forcad_raster
 
 contains
 
-    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step)
+    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows)
         class(face_raster),intent(out) :: self
         integer,intent(in) :: width,height
         integer,intent(in),optional :: x_origin,y_origin,pixel_step
         logical,intent(in),optional :: multisample
-        integer :: allocation_status
+        integer,intent(in),optional :: rows(2)
+        integer :: allocation_status,first,last
 
         if(width<=0.or.height<=0)return
         if(present(pixel_step))self%pixel_step=max(1,pixel_step)
         self%extent=1+([width,height]-1)/self%pixel_step
+        first=1
+        last=self%extent(2)
+        if(present(rows))then
+            first=max(first,rows(1))
+            last=min(last,rows(2))
+            if(first>last)return
+        end if
         self%sample_margin=8.0_dp*spacing(real(maxval(self%extent),dp))
         self%samples=max_samples
         if(present(multisample))then
@@ -74,9 +82,9 @@ contains
             self%offsets(1,:)=sample_x
             self%offsets(2,:)=sample_y
         end if
-        allocate(self%depth(self%samples,self%extent(1),self%extent(2)),stat=allocation_status)
+        allocate(self%depth(self%samples,self%extent(1),first:last),stat=allocation_status)
         if(allocation_status/=0)return
-        allocate(self%colors(self%samples,self%extent(1),self%extent(2)),stat=allocation_status)
+        allocate(self%colors(self%samples,self%extent(1),first:last),stat=allocation_status)
         if(allocation_status/=0)then
             deallocate(self%depth)
             return
@@ -85,7 +93,7 @@ contains
         self%colors=0_int32
         if(present(x_origin))self%origin(1)=x_origin
         if(present(y_origin))self%origin(2)=y_origin
-        self%first=self%extent
+        self%first=[self%extent(1),last]
     end subroutine initialize
 
     logical function ready(self)
@@ -97,8 +105,9 @@ contains
     subroutine cover_full_frame(self)
         class(face_raster),intent(inout) :: self
 
-        self%first=1
-        self%last=self%extent
+        if(.not.self%ready())return
+        self%first=[1,lbound(self%depth,3)]
+        self%last=[self%extent(1),ubound(self%depth,3)]
     end subroutine cover_full_frame
 
     pure logical function quad_may_cover_sample(self,points) result(covered)
@@ -348,22 +357,29 @@ contains
         end do
     end subroutine polygon_crossings
 
+    pure function raster_rows(self,rows) result(active)
+        class(face_raster),intent(in) :: self
+        integer,intent(in),optional :: rows(2)
+        integer :: active(2)
+
+        active=[lbound(self%depth,3),ubound(self%depth,3)]
+        if(present(rows))then
+            active(1)=max(active(1),rows(1))
+            active(2)=min(active(2),rows(2))
+        end if
+    end function raster_rows
+
     subroutine prepare_raster_order(self,order,rows)
         class(face_raster),intent(in) :: self
         type(raster_order),allocatable,intent(out) :: order
         integer,intent(in),optional :: rows(2)
-        integer :: first,last,status
+        integer :: active(2),status
 
         if(.not.self%ready())return
-        first=1
-        last=self%extent(2)
-        if(present(rows))then
-            first=max(first,rows(1))
-            last=min(last,rows(2))
-        end if
-        if(first>last)return
+        active=raster_rows(self,rows)
+        if(active(1)>active(2))return
         allocate(order)
-        allocate(order%owner(self%samples,self%extent(1),first:last),stat=status)
+        allocate(order%owner(self%samples,self%extent(1),active(1):active(2)),stat=status)
         if(status/=0)then
             deallocate(order)
             return
@@ -377,29 +393,24 @@ contains
         integer,intent(in) :: width
         integer,intent(in),optional :: rows(2)
         type(raster_order),optional,intent(inout) :: order
-        integer :: offsets(4),start,base,vertices(4)
+        integer :: offsets(4),start,base,vertices(4),active(2)
         real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax
 
+        if(.not.self%ready())return
         if(width<2.or.size(points,1)/=3.or.size(colors,1)/=3)return
         if(any(shape(points)/=shape(colors)).or.mod(size(points,2),width)/=0)return
+        active=raster_rows(self,rows)
+        if(active(1)>active(2))return
         if(present(order))then
             if(.not.allocated(order%owner))return
             if(size(order%owner,1)/=self%samples.or.size(order%owner,2)/=self%extent(1))return
-            if(present(rows))then
-                if(lbound(order%owner,3)>max(1,rows(1)).or.ubound(order%owner,3)<min(rows(2),self%extent(2)))return
-            else if(size(order%owner,3)/=self%extent(2))then
-                return
-            end if
+            if(lbound(order%owner,3)>active(1).or.ubound(order%owner,3)<active(2))return
         end if
         offsets=quad_grid_offsets(width)
         xmin=self%origin(1)
         xmax=xmin+self%extent(1)*real(self%pixel_step,dp)
-        ymin=self%origin(2)
-        ymax=ymin+self%extent(2)*real(self%pixel_step,dp)
-        if(present(rows))then
-            ymin=self%origin(2)+(rows(1)-1)*real(self%pixel_step,dp)
-            ymax=self%origin(2)+rows(2)*real(self%pixel_step,dp)
-        end if
+        ymin=self%origin(2)+(active(1)-1)*real(self%pixel_step,dp)
+        ymax=self%origin(2)+active(2)*real(self%pixel_step,dp)
         do start=1,size(points,2)-width,width
             if(maxval(points(2,start:start+2*width-1))<ymin.or.minval(points(2,start:start+2*width-1))>ymax)cycle
             do base=start,start+width-2
@@ -429,7 +440,7 @@ contains
         class(face_raster),intent(in) :: self
         real(dp),intent(in) :: lo(3),hi(3)
         integer,intent(in),optional :: rows(2)
-        integer :: first(2),last(2)
+        integer :: first(2),last(2),active(2)
         real(dp) :: lower(2),upper(2)
 
         hidden=.false.
@@ -441,10 +452,9 @@ contains
         if(.not.all(ieee_is_finite(lower)).or..not.all(ieee_is_finite(upper)))return
         lower=max(lower,0.0_dp)
         upper=min(upper,real(self%extent-1,dp))
-        if(present(rows))then
-            lower(2)=max(lower(2),real(rows(1)-1,dp))
-            upper(2)=min(upper(2),real(rows(2)-1,dp))
-        end if
+        active=raster_rows(self,rows)
+        lower(2)=max(lower(2),real(active(1)-1,dp))
+        upper(2)=min(upper(2),real(active(2)-1,dp))
         hidden=.true.
         if(any(lower>upper))return
         first=1+ceiling(lower)
@@ -458,15 +468,23 @@ contains
         integer,intent(in) :: first(2),last(2)
         real(dp),intent(in) :: lo,hi
         real(dp) :: nearest
-        integer :: y
+        integer :: x,y
 
         hidden=.false.
         if(self%depth(1,first(1),first(2))<=hi)return
         if(self%depth(1,last(1),last(2))<=hi)return
         nearest=depth_ceiling(lo,hi)
-        do y=first(2),last(2)
-            if(.not.all(self%depth(:,first(1):last(1),y)>nearest))return
-        end do
+        if(self%samples==max_samples)then
+            do y=first(2),last(2)
+                do x=first(1),last(1)
+                    if(.not.all(self%depth(:max_samples,x,y)>nearest))return
+                end do
+            end do
+        else
+            do y=first(2),last(2)
+                if(.not.all(self%depth(1,first(1):last(1),y)>nearest))return
+            end do
+        end if
         hidden=.true.
     end function span_occluded
 
@@ -557,6 +575,7 @@ contains
                     s=row+lane
                     first_x=2+floor(max(real(first(1)-2,dp),min(real(last(1),dp),lo-self%offsets(1,s))))
                     last_x=1+floor(max(real(first(1)-2,dp),min(real(last(1)-1,dp),hi-self%offsets(1,s))))
+                    if(first_x>last_x)cycle
                     d=pos(3,1)+(first_x-1+self%offsets(1,s)-pos(1,1))*slope(1)+(sy-pos(2,1))*slope(2)
                     if(present(shading))then
                         do x=first_x,last_x
@@ -754,6 +773,7 @@ contains
         integer,intent(out) :: first(2),last(2)
         integer,optional,intent(in) :: rows(2)
         real(dp) :: lo(2),hi(2)
+        integer :: active(2)
 
         lo=lower-self%offsets(:,self%samples)-self%sample_margin
         hi=upper-self%offsets(:,1)+self%sample_margin
@@ -762,10 +782,10 @@ contains
         if(any(hi<0).or.any(lo>real(self%extent-1,dp)))return
         first=ceiling(max(lo,0.0_dp))+1
         last=floor(min(hi,real(self%extent-1,dp)))+1
-        if(present(rows))then
-            first(2)=max(first(2),rows(1))
-            last(2)=min(last(2),rows(2))
-        else if(all(first<=last))then
+        active=raster_rows(self,rows)
+        first(2)=max(first(2),active(1))
+        last(2)=min(last(2),active(2))
+        if(.not.present(rows).and.all(first<=last))then
             self%first=min(self%first,first)
             self%last=max(self%last,last)
         end if
@@ -855,7 +875,7 @@ contains
         real(dp) :: start(2),finish(2),delta(2),v(2),length_squared,pixel_fraction,depth
         real(dp) :: max_depth
         real(dp) :: t_start,t_end,low_t,high_t,lower_x,upper_x,first_sample,last_sample,margin(2),radius_squared
-        integer :: x,y,sample,lo,hi,row_lo,row_hi
+        integer :: x,y,sample,lo,hi,row_lo,row_hi,active(2)
         logical :: full_detail,short_segment
 
         if(.not.all(ieee_is_finite(first)).or..not.all(ieee_is_finite(last)))return
@@ -877,10 +897,9 @@ contains
         call line_sample_span(min(start(2),finish(2))-radius,max(start(2),finish(2))+radius, &
             first_sample,last_sample,self%extent(2),margin(2),full_detail,lo,hi)
 
-        if(present(rows))then
-            lo=max(lo,rows(1))
-            hi=min(hi,rows(2))
-        end if
+        active=raster_rows(self,rows)
+        lo=max(lo,active(1))
+        hi=min(hi,active(2))
         if(lo>hi)return
         max_depth=max(first(3),last(3))+depth_offset
         max_depth=max_depth+8*epsilon(1.0_dp)*max(1.0_dp,abs(first(3)),abs(last(3)),abs(depth_offset))
@@ -1060,6 +1079,7 @@ contains
         if(.not.all(ieee_is_finite(local)))return
         if(any(local<0.0_dp).or.any(local>=real(self%extent,dp)))return
         pixel=floor(local)+1
+        if(pixel(2)<lbound(self%depth,3).or.pixel(2)>ubound(self%depth,3))return
         depth=maxval(self%depth(:,pixel(1),pixel(2)))
     end function depth_at
 

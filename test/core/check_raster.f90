@@ -10,10 +10,11 @@ contains
         use forcad_raster, only: face_raster,projected_face_hit,bounds_occluded,raster_order,prepare_raster_order
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(face_raster) :: buffer
+        type(face_raster) :: buffer,band
         type(raster_order),allocatable :: order
         real(real64) :: face(3,4),color(3),weights(4),sample(3),depth,section(3,8),section_weights(8)
-        integer(int32) :: pixels(12)
+        integer(int32) :: pixels(12),band_pixels(12)
+        integer :: first,last,extent(2),origin(2),step
         integer :: x,y,lane,covered,winding
         real(real64) :: xy(2),nearest_depth,shades(3,4)
         real(real64) :: lower(3),upper(3)
@@ -203,6 +204,55 @@ contains
         call ut%test(ti)%check(name='Front-to-back grids use scene order only for equal depths within the active band', &
             group='forcad_raster',res=ok.and.all(pixels==0),expected=.true.)
         ti=ti+1
+
+        ok=.true.
+        do lane=1,2
+            call buffer%initialize(12*lane,7*lane,5,9,lane==1,lane)
+            call buffer%cover_full_frame()
+            call draw_test_faces(buffer)
+            do first=1,7,3
+                last=min(7,first+2)
+                call band%initialize(12*lane,7*lane,5,9,lane==1,lane,rows=[first,first+2])
+                call band%cover_full_frame()
+                call draw_test_faces(band)
+                call band%image_bounds(origin,extent,step)
+                ok=ok.and.all(origin==[5,9+(first-1)*lane]).and.all(extent==[12,last-first+1]).and.step==lane
+                do y=first,last
+                    call buffer%resolve_row(y,pixels)
+                    call band%resolve_row(y-first+1,band_pixels)
+                    ok=ok.and.all(pixels==band_pixels)
+                    do x=1,12
+                        xy=[5,9]+([x,y]-0.5_real64)*lane
+                        ok=ok.and.band%depth_at(xy(1),xy(2))==buffer%depth_at(xy(1),xy(2))
+                    end do
+                end do
+                if(first>1)ok=ok.and.band%depth_at(6.0_real64,9.5_real64)<0.0_real64
+            end do
+        end do
+        call ut%test(ti)%check(name='Raster bands preserve full frame colors and depths at offsets and reduced resolution', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+        call band%initialize(12,7,rows=[8,9])
+        call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
+            group='forcad_raster',res=band%ready(),expected=.false.)
+        ti=ti+1
     end subroutine run_raster_tests
+
+    subroutine draw_test_faces(buffer)
+        use forcad_raster, only: face_raster
+        type(face_raster),intent(inout) :: buffer
+        real(real64) :: quad(3,4),cut(3,5),rgb(3)
+
+        rgb=[180,90,45]
+        quad(1,:)=[3,30,31,2]
+        quad(2,:)=[6,9,24,26]
+        quad(3,:)=[1,3,7,2]
+        call buffer%flat_quad(quad,rgb,255)
+        cut(1,:)=[5,10,19,17,9]
+        cut(2,:)=[9,7,12,23,21]
+        cut(3,:)=4
+        call buffer%section_polygon(cut,2*rgb)
+        call buffer%line([4,8,7]*1.0_real64,[29,24,6]*1.0_real64,rgb,185,1.5_real64)
+    end subroutine draw_test_faces
 
 end module forcad_test_raster

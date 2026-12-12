@@ -67,6 +67,23 @@ contains
             if(id/=s%selected_mesh)call collect_parts(id)
         end do
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
+        if(present(clip).and..not.moving)then
+            !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(8)) &
+            !$omp shared(s,camera,clip,targets,used) private(id,part)
+            do i=1,used
+                id=targets(1,i)
+                part=targets(2,i)
+                if(.not.mesh_part_intersects(camera,s%document%meshes(id)%parts(part),clip))targets(1,i)=0
+            end do
+            !$omp end parallel do
+            part_count=used
+            used=0
+            do i=1,part_count
+                if(targets(1,i)==0)cycle
+                used=used+1
+                targets(:,used)=targets(:,i)
+            end do
+        end if
         allocate(parts(used))
         !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(8)) &
         !$omp shared(s,frame,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
@@ -124,9 +141,6 @@ contains
             if(.not.visible(mesh_id))return
             associate(mesh=>s%document%meshes(mesh_id))
                 do index=1,size(mesh%parts)
-                    if(present(clip).and..not.moving)then
-                        if(.not.mesh_part_intersects(camera,mesh%parts(index),clip))cycle
-                    end if
                     used=used+1
                     targets(:,used)=[mesh_id,index]
                 end do
