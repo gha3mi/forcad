@@ -82,7 +82,7 @@ contains
 
     module procedure prepare_document_view
         use studio_mesh_section,only: mesh_section_settings
-        use forcad,only: coordinate_frame,plane_xy
+        use forcad,only: world_frame,plane_xy
         type(QTabWidget)::tabs
 
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
@@ -111,7 +111,7 @@ contains
         s%live_scene%variant=0
         s%live_probe_axis=0; s%live_plot_axis=0
         call reset_domain_view(s)
-        s%camera_frame=coordinate_frame()
+        s%camera_frame=world_frame
         s%working_views=.false.
         s%grid_plane=plane_xy
         s%yaw=0.0_dp

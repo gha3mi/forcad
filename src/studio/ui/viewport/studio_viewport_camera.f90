@@ -1,5 +1,5 @@
 module studio_viewport_camera
-    use forcad, only: coordinate_frame,rk
+    use forcad, only: coordinate_frame,world_frame,rk
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QIcon,QPoint,QTimer,QWidget,Qt_LeftButton,Qt_MiddleButton,Qt_RightButton
     use studio_icons, only: line_icon,icon_camera_front,icon_camera_back,icon_camera_left,icon_camera_right, &
@@ -527,7 +527,7 @@ contains
         integer,intent(in) :: orientation
 
         if(orientation<1.or.orientation>size(camera_yaw))return
-        s%camera_frame=coordinate_frame()
+        s%camera_frame=world_frame
         if(s%working_views)s%camera_frame=s%document%frames%current()
         s%yaw=camera_yaw(orientation)-live_yaw_offset
         s%pitch=camera_pitch(orientation)-live_pitch_offset
@@ -568,7 +568,7 @@ contains
         real(dp) :: basis(3,3)
         integer :: i
 
-        reference=coordinate_frame()
+        reference=world_frame
         if(s%working_views)reference=s%document%frames%current()
         basis=camera_projection(s)
         orientation=0
@@ -836,9 +836,8 @@ contains
         type(viewport_camera),intent(in) :: camera
         real(dp),intent(in) :: points(:,:)
         real(dp),intent(out) :: projected(3,size(points,2))
-        integer :: i
 
-        do concurrent(i=1:size(points,2))
+        do concurrent(integer :: i=1:size(points,2))
             projected(:,i)=project_vertex(camera,[points(1,i),points(2,i),points(3,i)])
         end do
     end subroutine project_vertices

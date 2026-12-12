@@ -374,7 +374,7 @@ module studio_mcp_schema
         '"description":"Give an active parameter axis and a position within its interval."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["extract_face"]}}},"then":{"required":["face"],"propertyNames":{"enum":["op","target","face"]},'// &
         '"description":"Choose a volume face numbered 1 to 6 in U min/max, V min/max, W min/max order."}}]'
-    character(*), parameter :: tool_edit_patch = &
+    character(*), parameter :: tool_edit_patch_prefix = &
         '{"name":"edit_patch","description":"Edit a patch. Use target with an exact kind and ID from inspect so '// &
         'the edit follows the intended patch if the user selects another object. Omit target to use the current '// &
         'selection. Control edits use a one-based point ID with an absolute position, relative offset, snap target or weight, as in preview_controls. Use a global point '// &
@@ -395,7 +395,9 @@ module studio_mcp_schema
         '"maximum":2147483647},"tolerance":{"type":"number","minimum":0},"divisions":{"type":"integer","minimum":1,'// &
         '"maximum":2147483647},"degree_steps":{"type":"integer","minimum":0,"maximum":2147483647},'// &
         '"lower":{"type":"number"},"upper":{"type":"number"},"face":{"type":"integer","minimum":1,"maximum":6}},'// &
-        '"required":["op"],'//exclusive_frame//',"allOf":'//patch_edit_rules//',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '"required":["op"],'//exclusive_frame//',"allOf":'
+    character(*), parameter :: tool_edit_patch_suffix = &
+        ',"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_preview_interfaces = &
         '{"name":"preview_interfaces","description":"Find complete C0-compatible endpoints, edges or faces with ForCAD before assemble. '// &
@@ -608,7 +610,7 @@ module studio_mcp_schema
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1},"kind":{"enum":["curve"]}},'//corner_choice//',"description":"'//corner_hint//'"}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["chamfer"]}}},"then":{"required":["size"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","corner","corners","size","second_distance"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1},"kind":{"enum":["curve"]}},'//corner_choice//',"description":"'//corner_hint//' Use second_distance for unequal setbacks."}}]'
-    character(*), parameter :: tool_construct = &
+    character(*), parameter :: tool_construct_prefix = &
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview any construct operation with preview:true, then apply its preview_revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
         'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
@@ -621,7 +623,9 @@ module studio_mcp_schema
         boundary_options//','// &
         '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//profile_options//','//loft_axes_schema//'},'// &
-        '"required":["op","name"],"allOf":'//existing_construction_rules//',"dependentRequired":{"kind":["profiles"],"profiles":["kind"]},"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '"required":["op","name"],"allOf":'
+    character(*), parameter :: tool_construct_suffix = &
+        ',"dependentRequired":{"kind":["profiles"],"profiles":["kind"]},"oneOf":[{"required":["kind","profiles"]},{"required":["targets"]}],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: deletion_target_properties = &
         '"kind":{"type":"string","enum":["curve","surface","volume","assembly","mesh"]},'// &
@@ -792,7 +796,7 @@ contains
         call add_construction_tool(tool_preview_model_prefix,tool_preview_model_suffix)
         call add_construction_tool(tool_build_model_prefix,tool_build_model_suffix)
         call add_tool(tool_build_curved_volume)
-        call add_tool(tool_edit_patch)
+        call add_tool_with_rules(tool_edit_patch_prefix,patch_edit_rules,tool_edit_patch_suffix)
         call add_tool(tool_preview_controls)
         call add_tool(tool_preview_refinement)
         call add_tool(tool_preview_interfaces)
@@ -803,7 +807,7 @@ contains
         call add_tool(tool_deform_selection)
         call add_tool(tool_pattern_selection)
         call add_tool(tool_transform_selection)
-        call add_tool(tool_construct)
+        call add_tool_with_rules(tool_construct_prefix,existing_construction_rules,tool_construct_suffix)
         call add_tool(tool_delete)
         call add_tool(tool_set_material)
         call add_tool(tool_set_visibility)
@@ -829,8 +833,14 @@ contains
         subroutine add_construction_tool(prefix,suffix)
             character(*), intent(in) :: prefix,suffix
 
-            call add_tool(prefix//construction_steps_prefix//construction_rules//construction_steps_suffix//suffix)
+            call add_tool_with_rules(prefix//construction_steps_prefix,construction_rules,construction_steps_suffix//suffix)
         end subroutine add_construction_tool
+
+        subroutine add_tool_with_rules(prefix,rules,suffix)
+            character(*), intent(in) :: prefix,rules,suffix
+
+            call add_tool(prefix//rules//suffix)
+        end subroutine add_tool_with_rules
 
         subroutine add_tool(schema_json)
             character(*), intent(in) :: schema_json

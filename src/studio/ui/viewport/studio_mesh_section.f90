@@ -1,6 +1,6 @@
 module studio_mesh_section
     use forcad_utils, only: mesh_hex_faces=>hex_face_perimeters
-    use forcad, only: dp=>rk,coordinate_frame,plane_xy,plane_yz,hex_plane_section,plane_edge_fraction
+    use forcad, only: dp=>rk,coordinate_frame,world_frame,plane_xy,plane_yz,hex_plane_section,plane_edge_fraction
     implicit none(type, external)
     private
     public :: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
@@ -11,7 +11,7 @@ module studio_mesh_section
         integer :: mode=0
         logical :: exact=.false.,positive=.false.
         real(dp) :: distance=0.0_dp,fraction=0.5_dp
-        type(coordinate_frame) :: fixed
+        type(coordinate_frame) :: fixed=world_frame
     contains
         procedure :: reference_frame
     end type

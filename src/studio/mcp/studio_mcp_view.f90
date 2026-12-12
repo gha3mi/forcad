@@ -2,7 +2,7 @@ module studio_mcp_view
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Bool, QJsonValue_Double, &
         QJsonValue_Object, QJsonValue_String, QTabWidget, qt_string
-    use forcad, only: coordinate_frame,frame_from_normal
+    use forcad, only: coordinate_frame,world_frame,frame_from_normal
     use studio_mesh_section, only: section_fixed
     use studio_viewport_mesh, only: mesh_section_position
     use studio_units, only: model_length,display_length
@@ -337,7 +337,7 @@ contains
         end if
         if(reference/=0)call set_camera_reference(s,reference==2)
         if(angles)then
-            s%camera_frame=coordinate_frame()
+            s%camera_frame=world_frame
             s%yaw=yaw-live_yaw_offset
             s%pitch=pitch-live_pitch_offset
             call sync_viewport_orientation(s)

@@ -409,6 +409,8 @@ module forcad_utils
         procedure :: point_to_world, point_to_local, vector_to_world, vector_to_local
     end type coordinate_frame
 
+    type(coordinate_frame), parameter, public :: world_frame=coordinate_frame()
+
 contains
 
     pure subroutine place_frame_controls(points,frame,status)

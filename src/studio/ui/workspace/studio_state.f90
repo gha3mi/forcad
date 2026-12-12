@@ -1,5 +1,5 @@
 module studio_state
-    use forcad, only: coordinate_frame,plane_xy,nurbs_volume
+    use forcad, only: coordinate_frame,world_frame,plane_xy,nurbs_volume
     use studio_mesh_section,only: mesh_section_settings
     use studio_commands, only: vertex_snap
     use studio_forcad, only: studio_native_patch
@@ -49,7 +49,7 @@ module studio_state
     public :: viewport_shaded, viewport_wireframe
     integer, parameter :: area_click=0,area_box=1,area_lasso=2
     integer, parameter :: axis_rgb(3,3)=reshape([94,221,219, 135,181,247, 234,155,214],[3,3])
-    real(dp), parameter :: viewport_world_axes(3,3)=reshape([1.0_dp,0.0_dp,0.0_dp,0.0_dp,1.0_dp,0.0_dp,0.0_dp,0.0_dp,1.0_dp],[3,3])
+    real(dp), parameter :: viewport_world_axes(3,3)=world_frame%axes
 
     type :: canvas_gesture_t
         integer :: pointer_button=Qt_NoButton
@@ -93,7 +93,7 @@ module studio_state
     end type
 
     type :: viewport_transform_t
-        type(coordinate_frame) :: frame
+        type(coordinate_frame) :: frame=world_frame
         real(dp) :: grid_spacing=1.0_dp
         integer :: axis=0,mode=0,kind=0,group=0,viewport_size(2)=0
         integer,allocatable :: variants(:)
@@ -499,7 +499,7 @@ contains
         s%domain_knot_tool=knot_select_tool
         s%knot_drag_grid=live_patch_grid()
         s%knot_drag_plot=single_patch_plot()
-        s%camera_frame=coordinate_frame()
+        s%camera_frame=world_frame
         s%grid_plane=plane_xy
         s%working_views=.false.
         s%yaw=0.0_dp; s%pitch=0.0_dp; s%zoom=1.0_dp

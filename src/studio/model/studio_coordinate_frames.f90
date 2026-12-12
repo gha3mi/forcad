@@ -14,15 +14,16 @@ module studio_coordinate_frames
         type(named_frame),allocatable :: entries(:)
         integer :: active=0
     contains
-        procedure :: count, index_of, current, placement_at, matches_placement, name_at, append, equivalent
+        procedure :: count=>frame_count
+        procedure :: index_of, current, placement_at, matches_placement, name_at, append, equivalent
     end type frame_collection
 
 contains
-    pure integer function count(self) result(n)
+    pure integer function frame_count(self) result(n)
         class(frame_collection),intent(in) :: self
         n=0
         if(allocated(self%entries))n=size(self%entries)
-    end function count
+    end function frame_count
 
     pure function name_at(self,i) result(name)
         class(frame_collection),intent(in) :: self

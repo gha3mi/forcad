@@ -414,7 +414,7 @@ contains
 
         projected=project_vertex(camera,origin)
         if(.not.all(ieee_is_finite(projected)))return
-        if(any(abs(projected(:2))>huge(1)/2))return
+        if(any(abs(projected(:2))>0.5_dp*huge(1)))return
         axes=gizmo_screen_axes(camera,frame)
         call painter%save()
         do i=1,3

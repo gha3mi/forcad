@@ -15937,10 +15937,10 @@ contains
 
 
     subroutine check_coordinate_frames(ut,ti)
-        use forcad, only: frame_from_normal,hex_plane_section,plane_edge_fraction
+        use forcad, only: world_frame,frame_from_normal,hex_plane_section,plane_edge_fraction
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(coordinate_frame) :: f,world,g
+        type(coordinate_frame) :: f,g
         real(rk) :: corners(3,8),heights(8),fraction(12),vertex(3),pivot(3),expected(3)
         integer :: ends(2,12),n,i,j
         real(rk),parameter :: orig(3)=[2,5,7],x(3)=[1,0,1],z(3)=[-1,0,1],p(3)=[2,-3,4]
@@ -15956,7 +15956,7 @@ contains
         call frame_from_points(orig,orig+x,orig+[0,2,0],g,ok)
         call ut%test(ti)%check(name="Three picked points orient XY",group="forcad_utils",res=ok.and.maxval(abs(g%axes-f%axes))<128*epsilon(1.0_rk),expected=.true.)
         ti=ti+1
-        matrix=world%axes
+        matrix=world_frame%axes
         matrix(1,1)=2.0_rk
         offset=[0,0,1]
         pivot=[1,2,3]
@@ -15965,18 +15965,18 @@ contains
         call ut%test(ti)%check(name="Anisotropic scale about a tilted pivot followed by a local displacement",group="forcad_utils", &
             res=pivot+matmul(matrix,f%point_to_world(p)-pivot)+offset,expected=expected)
         ti=ti+1
-        call align_frames(f,world,matrix,offset)
+        call align_frames(f,world_frame,matrix,offset)
         call ut%test(ti)%check(name="Rigid alignment maps the source placement",group="forcad_utils",res=matmul(matrix,f%point_to_world(p))+offset,expected=p)
         ti=ti+1
         call align_frames(f,f,matrix,offset)
         call ut%test(ti)%check(name="Alignment with the same tilted frame is exactly identity",group="forcad_utils", &
-            res=all(matrix==world%axes).and.all(offset==0.0_rk),expected=.true.)
+            res=all(matrix==world_frame%axes).and.all(offset==0.0_rk),expected=.true.)
         ti=ti+1
         g=f
         g%origin=f%origin+[1,2,-3]
         call align_frames(f,g,matrix,offset)
         call ut%test(ti)%check(name="Equally oriented tilted frames translate without rotation",group="forcad_utils", &
-            res=all(matrix==world%axes).and.all(offset==[1,2,-3]),expected=.true.)
+            res=all(matrix==world_frame%axes).and.all(offset==[1,2,-3]),expected=.true.)
         ti=ti+1
         call make_coordinate_frame(orig,x,2*x,g,ok)
         call ut%test(ti)%check(name="Parallel frame directions rejected",group="forcad_utils",res=ok,expected=.false.)
@@ -15991,7 +15991,7 @@ contains
         g=f%on_plane(0)
         call ut%test(ti)%check(name="Three oriented planes share the frame origin",group="forcad_utils",res=ok.and..not.g%valid(),expected=.true.)
         ti=ti+1
-        g=world
+        g=world_frame
         g%axes(:,2)=-g%axes(:,2)
         call ut%test(ti)%check(name="Left-handed placement rejected",group="forcad_utils",res=g%valid(),expected=.false.)
         ti=ti+1
