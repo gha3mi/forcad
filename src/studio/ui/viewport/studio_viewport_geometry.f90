@@ -1,6 +1,6 @@
 module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets
-    use forcad_raster, only: shade_grid_colors,bounds_occluded
+    use forcad_raster, only: shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count
@@ -73,7 +73,7 @@ contains
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
         type(screen_bounds),allocatable :: patch_bounds(:,:),mesh_bounds(:)
-        integer,allocatable :: mesh_first(:),joined_faces(:)
+        integer,allocatable :: mesh_first(:),face_order(:)
         integer(int64) :: grid_face_count
         integer :: batch_count,raster_height,mesh_group,mesh_count,group
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
@@ -149,11 +149,6 @@ contains
             mesh_first(size(parts)+1)=capacity+1
         end if
         allocate(quads(capacity),batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
-        if(light.or.motion.or.size(parts)>0)then
-            allocate(joined_faces(size(objects)),source=0)
-        else
-            call index_joined_volume_faces(s,objects,cad_fill,joined_faces)
-        end if
         grid_face_count=0
         batch_count=0
         used=0
@@ -170,7 +165,8 @@ contains
                 end if
             end associate
         end do
-        threads=viewport_thread_count(merge(8,4,.not.light.and.grid_face_count>=parallel_raster_work))
+        if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
+        threads=viewport_thread_count(merge(8,4,.not.light.and.grid_face_count+capacity>=parallel_raster_work))
         !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and..not.light) num_threads(threads) &
         !$omp schedule(guided) default(none) shared(batch_count)
         do group=1,batch_count
@@ -247,7 +243,7 @@ contains
                     transparent(transparent_count)=primitive
                 end do
             end do
-            if(transparent_count>0)call sort_quad_indices(quads,transparent,1,transparent_count)
+            if(transparent_count>0)call sort_depth_indices(quads%depth,transparent,1,transparent_count)
             do transparent_index=1,transparent_count
                 primitive=transparent(transparent_index)
                 call paint_quad_fill(quads(primitive),quad_opacity(quads(primitive)))
@@ -277,27 +273,46 @@ contains
         call buffer%paint(painter)
     contains
 
+        subroutine order_grid_faces()
+            real(dp),allocatable :: depths(:)
+            integer :: i
+
+            allocate(depths(batch_count),face_order(batch_count))
+            do i=1,batch_count
+                associate(b=>patch_bounds(batches(i)%face,batches(i)%object))
+                    depths(i)=-0.5_dp*b%near-0.5_dp*b%far
+                end associate
+                face_order(i)=i
+            end do
+            call sort_depth_indices(depths,face_order,1,batch_count)
+        end subroutine order_grid_faces
+
         subroutine paint_opaque_faces(rows)
             integer,optional,intent(in) :: rows(2)
-            integer :: group,index
+            type(raster_order),allocatable :: order
+            integer :: group,index,i
 
-            do group=1,batch_count
+            if(allocated(face_order))call prepare_raster_order(buffer,order,rows)
+            do i=1,batch_count
+                group=i
+                if(allocated(order))then
+                    if(i<=size(face_order))group=face_order(i)
+                    order%index=group
+                end if
                 if(present(rows))then
                     if(outside_band(batches(group),rows,0.0_dp))cycle
                 end if
                 if(batches(group)%object/=0)then
                     associate(batch=>batches(group),patch=>objects(batches(group)%object))
                         if(patch%opacity/=255)cycle
-                        if(patch%kind==2)then
-                            call buffer%shaded_grid(patch%points,shading(batch%face,batch%object)%rgb,batch%width,rows)
-                        else
-                            if(btest(joined_faces(batch%object),batch%face-1))then
-                                associate(b=>patch_bounds(batch%face,batch%object))
-                                    if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
-                                end associate
+                        associate(b=>patch_bounds(batch%face,batch%object),rgb=>shading(batch%face,batch%object)%rgb)
+                            if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
+                            if(patch%kind==2)then
+                                call buffer%shaded_grid(patch%points,rgb,batch%width,rows,order)
+                            else
+                                call buffer%shaded_grid(patch%boundary(batch%face)%points,rgb,batch%width,rows,order)
                             end if
-                            call buffer%shaded_grid(patch%boundary(batch%face)%points,shading(batch%face,batch%object)%rgb,batch%width,rows)
-                        end if
+                        end associate
                     end associate
                     cycle
                 end if
@@ -915,44 +930,6 @@ contains
         end do
     end function smooth_closed_axis
 
-    subroutine index_joined_volume_faces(s,objects,draw,joined_faces)
-        type(studio_t),intent(in) :: s
-        type(projected_patch),intent(in) :: objects(:)
-        logical,intent(in) :: draw(:)
-        integer,allocatable,intent(out) :: joined_faces(:)
-        integer,allocatable :: slots(:)
-        integer :: i,j,a,b
-
-        allocate(joined_faces(size(objects)),source=0)
-        if(s%section%mode/=0.or..not.allocated(s%document%multipatches%groups))return
-        if(.not.allocated(s%document%scene%catalog(3)%entries))return
-        allocate(slots(size(s%document%scene%catalog(3)%entries)),source=0)
-        do i=1,size(objects)
-            if(objects(i)%kind/=3.or.objects(i)%opacity/=255.or..not.draw(i))cycle
-            if(objects(i)%variant<1.or.objects(i)%variant>size(slots))cycle
-            if(objects(i)%selected.and..not.s%layers(1))cycle
-            slots(objects(i)%variant)=i
-        end do
-        if(all(slots==0))return
-        do i=1,size(s%document%multipatches%groups)
-            associate(g=>s%document%multipatches%groups(i))
-                if(g%definition%kind/=3.or..not.allocated(g%validation%joins).or..not.allocated(g%definition%joins))cycle
-                do j=1,min(size(g%definition%joins),size(g%validation%joins))
-                    if(.not.g%validation%joins(j)%valid)cycle
-                    associate(c=>g%definition%joins(j))
-                        if(min(c%patch_a,c%patch_b)<1.or.max(c%patch_a,c%patch_b)>size(slots))cycle
-                        a=slots(c%patch_a)
-                        b=slots(c%patch_b)
-                        if(min(a,b)==0.or.a==b)cycle
-                        if(min(c%side_a,c%side_b)<1.or.max(c%side_a,c%side_b)>6)cycle
-                        joined_faces(a)=ibset(joined_faces(a),c%side_a-1)
-                        joined_faces(b)=ibset(joined_faces(b),c%side_b-1)
-                    end associate
-                end do
-            end associate
-        end do
-    end subroutine index_joined_volume_faces
-
     subroutine index_smooth_joins(s,edges)
         type(studio_t),intent(in) :: s
         integer,allocatable,intent(out) :: edges(:)
@@ -983,26 +960,26 @@ contains
         end subroutine suppress_edge
     end subroutine index_smooth_joins
 
-    recursive subroutine sort_quad_indices(quads,indices,first,last)
-        type(screen_quad),intent(in) :: quads(:)
+    recursive subroutine sort_depth_indices(depths,indices,first,last)
+        real(dp),intent(in) :: depths(:)
         integer,intent(inout) :: indices(:)
         integer,intent(in) :: first,last
         real(dp) :: pivot
         integer :: i,j,swapped
 
         if(first>=last)return
-        pivot=quads(indices(first+(last-first)/2))%depth
+        pivot=depths(indices(first+(last-first)/2))
         i=first; j=last
         do
-            do while(quads(indices(i))%depth<pivot); i=i+1; end do
-            do while(quads(indices(j))%depth>pivot); j=j-1; end do
+            do while(depths(indices(i))<pivot); i=i+1; end do
+            do while(depths(indices(j))>pivot); j=j-1; end do
             if(i>j)exit
             swapped=indices(i); indices(i)=indices(j); indices(j)=swapped
             i=i+1; j=j-1
             if(i>j)exit
         end do
-        if(first<j)call sort_quad_indices(quads,indices,first,j)
-        if(i<last)call sort_quad_indices(quads,indices,i,last)
-    end subroutine sort_quad_indices
+        if(first<j)call sort_depth_indices(depths,indices,first,j)
+        if(i<last)call sort_depth_indices(depths,indices,i,last)
+    end subroutine sort_depth_indices
 
 end module studio_viewport_geometry

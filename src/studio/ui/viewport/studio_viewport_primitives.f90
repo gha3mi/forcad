@@ -3,7 +3,7 @@ module studio_viewport_primitives
     use forcad_raster, only: projected_face_hit
     use qt, only: QPainter, QPainterPath
     use studio_state, only: studio_t, dp, viewport_transform_t
-    use studio_viewport_camera, only: viewport_camera, project_vertex
+    use studio_viewport_camera, only: viewport_camera, project_vertex, project_vertices
     implicit none(type, external)
     private
 
@@ -35,11 +35,14 @@ contains
         moving=.false.
         if(present(preview))moving=preview
         allocate(projected(3,size(xyz,2)))
-        do point=1,size(xyz,2)
-            position=xyz(:,point)
-            if(moving)position=preview_transform(s%transform_drag,position)
-            projected(:,point)=project_vertex(camera,position)
-        end do
+        if(moving)then
+            do point=1,size(xyz,2)
+                position=preview_transform(s%transform_drag,xyz(:,point))
+                projected(:,point)=project_vertex(camera,position)
+            end do
+        else
+            call project_vertices(camera,xyz,projected)
+        end if
     end function project_points
 
     pure function preview_transform(drag,position) result(moved)

@@ -5,7 +5,7 @@ module forcad_raster
     implicit none(type, external)
     private
 
-    public :: bounds_occluded, shade_grid_colors
+    public :: bounds_occluded, shade_grid_colors, prepare_raster_order
     public :: projected_face_light,shade_sample_grid
     public :: quad_may_cover_sample, projected_face_hit
 
@@ -21,6 +21,11 @@ module forcad_raster
     real(dp), parameter :: sample_x(max_samples)=[0.25_dp,0.75_dp,0.25_dp,0.75_dp]
     real(dp), parameter :: sample_y(max_samples)=[0.25_dp,0.25_dp,0.75_dp,0.75_dp]
     real(dp), parameter :: empty_depth=-huge(1.0_dp)
+
+    type, public :: raster_order
+        integer :: index=0
+        integer,private,allocatable :: owner(:,:,:)
+    end type raster_order
 
     type, public :: face_raster
         private
@@ -343,17 +348,52 @@ contains
         end do
     end subroutine polygon_crossings
 
-    subroutine shaded_grid(self,points,colors,width,rows)
+    subroutine prepare_raster_order(self,order,rows)
+        class(face_raster),intent(in) :: self
+        type(raster_order),allocatable,intent(out) :: order
+        integer,intent(in),optional :: rows(2)
+        integer :: first,last,status
+
+        if(.not.self%ready())return
+        first=1
+        last=self%extent(2)
+        if(present(rows))then
+            first=max(first,rows(1))
+            last=min(last,rows(2))
+        end if
+        if(first>last)return
+        allocate(order)
+        allocate(order%owner(self%samples,self%extent(1),first:last),stat=status)
+        if(status/=0)then
+            deallocate(order)
+            return
+        end if
+        order%owner=0
+    end subroutine prepare_raster_order
+
+    subroutine shaded_grid(self,points,colors,width,rows,order)
         class(face_raster),intent(inout) :: self
         real(dp),contiguous,intent(in) :: points(:,:),colors(:,:)
         integer,intent(in) :: width
         integer,intent(in),optional :: rows(2)
+        type(raster_order),optional,intent(inout) :: order
         integer :: offsets(4),start,base,vertices(4)
-        real(dp) :: ymin,ymax,quad(3,4),rgb(3,4)
+        real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax
 
         if(width<2.or.size(points,1)/=3.or.size(colors,1)/=3)return
         if(any(shape(points)/=shape(colors)).or.mod(size(points,2),width)/=0)return
+        if(present(order))then
+            if(.not.allocated(order%owner))return
+            if(size(order%owner,1)/=self%samples.or.size(order%owner,2)/=self%extent(1))return
+            if(present(rows))then
+                if(lbound(order%owner,3)>max(1,rows(1)).or.ubound(order%owner,3)<min(rows(2),self%extent(2)))return
+            else if(size(order%owner,3)/=self%extent(2))then
+                return
+            end if
+        end if
         offsets=quad_grid_offsets(width)
+        xmin=self%origin(1)
+        xmax=xmin+self%extent(1)*real(self%pixel_step,dp)
         ymin=self%origin(2)
         ymax=ymin+self%extent(2)*real(self%pixel_step,dp)
         if(present(rows))then
@@ -366,9 +406,11 @@ contains
                 vertices=base+offsets
                 quad=points(:,vertices)
                 if(maxval(quad(2,:))<ymin.or.minval(quad(2,:))>ymax)cycle
+                if(maxval(quad(1,:))<xmin.or.minval(quad(1,:))>xmax)cycle
                 if(.not.quad_may_cover_sample(self,quad))cycle
                 rgb=colors(:,vertices)
-                call self%shaded_quad(quad,rgb,255,rows)
+                if(.not.all(ieee_is_finite(rgb)))cycle
+                call draw_quad(self,quad,255,rgb(:,1),rows,rgb,order)
             end do
         end do
     end subroutine shaded_grid
@@ -387,8 +429,8 @@ contains
         class(face_raster),intent(in) :: self
         real(dp),intent(in) :: lo(3),hi(3)
         integer,intent(in),optional :: rows(2)
-        integer :: first(2),last(2),y
-        real(dp) :: lower(2),upper(2),nearest
+        integer :: first(2),last(2)
+        real(dp) :: lower(2),upper(2)
 
         hidden=.false.
         if(.not.allocated(self%depth))return
@@ -408,17 +450,25 @@ contains
         first=1+ceiling(lower)
         last=1+floor(upper)
         if(any(first>last))return
-        nearest=depth_ceiling(lo(3),hi(3))
-        if(self%depth(1,first(1),first(2))<=nearest.or.self%depth(1,last(1),last(2))<=nearest)then
-            hidden=.false.
-            return
-        end if
-        do y=first(2),last(2)
-            if(all(self%depth(:,first(1):last(1),y)>nearest))cycle
-            hidden=.false.
-            return
-        end do
+        hidden=span_occluded(self,first,last,lo(3),hi(3))
     end function bounds_occluded
+
+    pure logical function span_occluded(self,first,last,lo,hi) result(hidden)
+        class(face_raster),intent(in) :: self
+        integer,intent(in) :: first(2),last(2)
+        real(dp),intent(in) :: lo,hi
+        real(dp) :: nearest
+        integer :: y
+
+        hidden=.false.
+        if(self%depth(1,first(1),first(2))<=hi)return
+        if(self%depth(1,last(1),last(2))<=hi)return
+        nearest=depth_ceiling(lo,hi)
+        do y=first(2),last(2)
+            if(.not.all(self%depth(:,first(1):last(1),y)>nearest))return
+        end do
+        hidden=.true.
+    end function span_occluded
 
     subroutine shaded_quad(self,points,colors,opacity,rows)
         class(face_raster),intent(inout) :: self
@@ -439,13 +489,32 @@ contains
         call draw_quad(self,points,opacity,rgb,rows)
     end subroutine flat_quad
 
-    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading)
+    pure subroutine store_opaque(z,color,s,x,y,depth,fragment,order)
+        real(dp),intent(inout) :: z
+        integer(int32),intent(inout) :: color
+        integer,intent(in) :: s,x,y
+        real(dp),intent(in) :: depth
+        integer(int32),intent(in) :: fragment
+        type(raster_order),optional,intent(inout) :: order
+
+        if(present(order))then
+            if(depth==z)then
+                if(order%index<order%owner(s,x,y))return
+            end if
+            order%owner(s,x,y)=order%index
+        end if
+        color=fragment
+        z=depth
+    end subroutine store_opaque
+
+    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading,order)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: pos(3,4),slope(2)
         integer,intent(in) :: first(2),last(2),alpha
         integer(int32),intent(in) :: fragment
         type(projected_quad),intent(in) :: map
         type(quad_shading),intent(in),optional :: shading
+        type(raster_order),optional,intent(inout) :: order
         real(dp) :: uv(2),hit_depth,sample_depth
         integer(int32) :: ink
         logical :: hit
@@ -498,8 +567,7 @@ contains
                             if(.not.hit)cycle
                             ink=shaded_fragment(shading,uv,alpha)
                             if(alpha==255)then
-                                self%colors(s,x,y)=ink
-                                self%depth(s,x,y)=sample_depth
+                                call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,ink,order)
                             else
                                 self%colors(s,x,y)=blend_sample(ink,self%colors(s,x,y),alpha)
                             end if
@@ -510,8 +578,7 @@ contains
                         sample_depth=min(d,ceiling)
                         if(sample_depth>=self%depth(s,x,y))then
                             if(alpha==255)then
-                                self%colors(s,x,y)=fragment
-                                self%depth(s,x,y)=sample_depth
+                                call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,fragment,order)
                             else
                                 self%colors(s,x,y)=blend_sample(fragment,self%colors(s,x,y),alpha)
                             end if
@@ -523,12 +590,13 @@ contains
         end do
     end subroutine planar_fill
 
-    subroutine draw_quad(self,points,opacity,rgb,rows,colors)
+    subroutine draw_quad(self,points,opacity,rgb,rows,colors,order)
         class(face_raster),intent(inout) :: self
         real(dp),intent(in) :: points(3,4),rgb(3)
         integer,intent(in) :: opacity
         integer,optional,intent(in) :: rows(2)
         real(dp),optional,intent(in) :: colors(3,4)
+        type(raster_order),optional,intent(inout) :: order
         type(projected_quad) :: map
         type(quad_shading) :: shading
         real(dp) :: pos(3,4),uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet
@@ -545,12 +613,15 @@ contains
         if(alpha<=0.or..not.self%ready())return
         if(.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(rgb)))return
         pos=points
-        pos(1,:)=(points(1,:)-self%origin(1))/self%pixel_step
-        pos(2,:)=(points(2,:)-self%origin(2))/self%pixel_step
+        pos(1,:)=points(1,:)-self%origin(1)
+        pos(2,:)=points(2,:)-self%origin(2)
+        if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
         lower=[minval(pos(1,:)),minval(pos(2,:))]
         upper=[maxval(pos(1,:)),maxval(pos(2,:))]
         call face_sample_span(self,lower,upper,first,last,rows)
         if(any(first>last))return
+        zmax=maxval(points(3,:))
+        if(span_occluded(self,first,last,minval(points(3,:)),zmax))return
         map=quad_map(pos)
         smooth=.false.
         if(present(colors))then
@@ -569,9 +640,9 @@ contains
                 jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
                 if(all(jac>=0).or.all(jac<=0))then
                     if(smooth)then
-                        call planar_fill(self,pos,first,last,slope,alpha,0_int32,map,shading)
+                        call planar_fill(self,pos,first,last,slope,alpha,0_int32,map,shading,order)
                     else
-                        call planar_fill(self,pos,first,last,slope,alpha,fragment,map)
+                        call planar_fill(self,pos,first,last,slope,alpha,fragment,map,order=order)
                     end if
                     return
                 end if
@@ -580,7 +651,6 @@ contains
         padding=self%sample_margin+128*epsilon(1.0_dp)*max(abs(lower),abs(upper))
         lower=lower-padding
         upper=upper+padding
-        zmax=maxval(points(3,:))
         scan_rows=0
         if(last(1)-first(1)>12)then
             vdet=cross2(map%uv(:2),map%v(:2))
@@ -629,8 +699,7 @@ contains
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
                     if(smooth)fragment=shaded_fragment(shading,uv,alpha)
                     if(alpha==255)then
-                        self%colors(s,x,y)=fragment
-                        self%depth(s,x,y)=depth
+                        call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,order)
                     else
                         self%colors(s,x,y)=blend_sample(fragment,self%colors(s,x,y),alpha)
                     end if
@@ -653,8 +722,9 @@ contains
             return
         end if
         pos=points
-        pos(1,:)=(points(1,:)-self%origin(1))/self%pixel_step
-        pos(2,:)=(points(2,:)-self%origin(2))/self%pixel_step
+        pos(1,:)=points(1,:)-self%origin(1)
+        pos(2,:)=points(2,:)-self%origin(2)
+        if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
         call face_sample_span(self,minval(pos(:2,:),dim=2),maxval(pos(:2,:),dim=2),first,last)
         fragment=fragment_color(rgb,255)
         do y=first(2),last(2)

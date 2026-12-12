@@ -10,7 +10,7 @@ module studio_viewport_mesh
     use studio_mesh, only: studio_mesh_part
     use studio_multipatch_collection, only: multipatch_contains
     use studio_viewport_camera, only: viewport_camera, prepare_camera, workspace_view_hit, mesh_drawable, mesh_volume_limits, &
-        rotate_for_view,project_vertex,project_viewport_box,viewport_clip_intersects,viewport_thread_count
+        rotate_for_view,project_vertex,project_mesh_vertices,project_viewport_box,viewport_clip_intersects,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad, project_points, draw_dot, paint_tensor_lines, volume_face_front, &
         nearest_curve_parameter, preview_transform
     use studio_mesh_section, only: mesh_section_face, build_mesh_section, mesh_boundary_cells, mesh_hex_faces
@@ -68,7 +68,7 @@ contains
         end do
         if(s%selected_mesh>0)call collect_parts(s%selected_mesh)
         allocate(parts(used))
-        !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count()) &
+        !$omp parallel do default(none) schedule(static) if(used>=256) num_threads(viewport_thread_count(8)) &
         !$omp shared(s,frame,camera,moving,used,targets,parts,section_axis,section_coordinate,section_front) &
         !$omp private(id,part,counts,lower,upper,world,transform,dimensions,y_column,point,position)
         do i=1,used
@@ -100,6 +100,10 @@ contains
                     dimensions=size(piece%points,2)
                     y_column=min(dimensions,2)
                     allocate(projected%points(3,size(piece%points,1)))
+                    if(dimensions==3.and..not.transform)then
+                        call project_mesh_vertices(camera,piece%points,projected%points)
+                        cycle
+                    end if
                     do point=1,size(piece%points,1)
                         position=[real(piece%points(point,1),dp), &
                             merge(real(piece%points(point,y_column),dp),0.0_dp,dimensions>=2), &

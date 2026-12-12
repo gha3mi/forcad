@@ -1,6 +1,7 @@
 module studio_viewport_depth
     use, intrinsic :: iso_c_binding, only: c_int32_t,c_int,c_ptr,c_f_pointer,c_associated
     use forcad_raster, only: face_raster,quad_may_cover_sample
+    use studio_viewport_camera, only: viewport_thread_count
     use qt, only: QColor,QImage,QPainter,QPainter_SmoothPixmapTransform
     implicit none(type,external)
     private
@@ -44,9 +45,12 @@ contains
         address=studio_image_argb32_pixels(image%ptr,stride)
         if(c_associated(address))then
             call c_f_pointer(address,image_pixels,[int(stride),extent(2)])
+            !$omp parallel do default(none) schedule(static) shared(self,extent,image_pixels) &
+            !$omp if(product(extent)>=150000) num_threads(viewport_thread_count())
             do y=1,extent(2)
                 call self%resolve_row(y,image_pixels(:extent(1),y))
             end do
+            !$omp end parallel do
         else
             allocate(row(extent(1)))
             call image%fill(QColor(0,0,0,0))

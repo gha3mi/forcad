@@ -1,5 +1,5 @@
 module studio_viewport_camera
-    use forcad, only: coordinate_frame
+    use forcad, only: coordinate_frame,rk
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QIcon,QPoint,QTimer,QWidget,Qt_LeftButton,Qt_MiddleButton,Qt_RightButton
     use studio_icons, only: line_icon,icon_camera_front,icon_camera_back,icon_camera_left,icon_camera_right, &
@@ -24,7 +24,7 @@ module studio_viewport_camera
     public :: camera_names, camera_icons, set_viewport_orientation, sync_viewport_orientation,look_normal_to_frame
     public :: connect_viewport_zoom_quality,set_interactive_quality,viewport_zoom_active,viewport_multisampling,viewport_raster_step
     public :: settle_camera_frame,camera_drag_active
-    public :: viewport_thread_count
+    public :: viewport_thread_count,project_vertices,project_mesh_vertices
     public :: viewport_box_visible,project_viewport_box,viewport_clip_intersects,viewport_preview_raster,viewport_navigation_active
 
     real(dp), parameter :: live_yaw_offset=scene_yaw, live_pitch_offset=scene_pitch
@@ -831,6 +831,30 @@ contains
         projected=rotate_for_view(camera,xyz-camera%center)
         projected(:2)=camera%screen+camera%scale*projected(:2)
     end function project_vertex
+
+    pure subroutine project_vertices(camera,points,projected)
+        type(viewport_camera),intent(in) :: camera
+        real(dp),intent(in) :: points(:,:)
+        real(dp),intent(out) :: projected(3,size(points,2))
+        integer :: i
+
+        do concurrent(i=1:size(points,2))
+            projected(:,i)=project_vertex(camera,[points(1,i),points(2,i),points(3,i)])
+        end do
+    end subroutine project_vertices
+
+    pure subroutine project_mesh_vertices(camera,points,projected)
+        type(viewport_camera),intent(in) :: camera
+        real(rk),intent(in) :: points(:,:)
+        real(dp),intent(out) :: projected(3,size(points,1))
+        real(dp) :: position(3)
+        integer :: i
+
+        do i=1,size(points,1)
+            position=real(points(i,1:3),dp)
+            projected(:,i)=project_vertex(camera,position)
+        end do
+    end subroutine project_mesh_vertices
 
     pure logical function viewport_box_visible(camera,controls,clip) result(visible)
         type(viewport_camera),intent(in) :: camera

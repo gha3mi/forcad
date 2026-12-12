@@ -7,10 +7,11 @@ module forcad_test_raster
 contains
 
     subroutine run_raster_tests(ut,ti)
-        use forcad_raster, only: face_raster,projected_face_hit,bounds_occluded
+        use forcad_raster, only: face_raster,projected_face_hit,bounds_occluded,raster_order,prepare_raster_order
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(face_raster) :: buffer
+        type(raster_order),allocatable :: order
         real(real64) :: face(3,4),color(3),weights(4),sample(3),depth,section(3,8),section_weights(8)
         integer(int32) :: pixels(12)
         integer :: x,y,lane,covered,winding
@@ -173,6 +174,34 @@ contains
         ok=ok.and..not.bounds_occluded(buffer,lower,upper)
         call ut%test(ti)%check(name='Opaque depth culls only fully covered bounds and preserves ties and uncovered samples', &
             group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,0,12]
+        face(2,:)=[0,0,4,4]
+        face(3,:)=2
+        call buffer%initialize(12,4,multisample=.true.)
+        call buffer%cover_full_frame()
+        call prepare_raster_order(buffer,order,[2,3])
+        order%index=2
+        call buffer%shaded_grid(face,spread(color,2,4),2,[2,3],order)
+        order%index=1
+        shades=spread(color,2,4)
+        shades(1,:)=[40,50,60,70]
+        call buffer%shaded_grid(face,shades,2,[2,3],order)
+        call buffer%resolve_row(2,pixels)
+        ok=all(ibits(pixels,16,8)==180)
+        order%index=3
+        call buffer%shaded_grid(face,shades,2,[2,3],order)
+        call buffer%resolve_row(3,pixels)
+        ok=ok.and.all(ibits(pixels,16,8)<=70).and.all(ibits(pixels,16,8)>=40)
+        face(3,:)=[3,3,3,4]
+        order%index=1
+        call buffer%shaded_grid(face,spread(color,2,4),2,[2,3],order)
+        call buffer%resolve_row(2,pixels)
+        ok=ok.and.all(ibits(pixels,16,8)==180)
+        call buffer%resolve_row(1,pixels)
+        call ut%test(ti)%check(name='Front-to-back grids use scene order only for equal depths within the active band', &
+            group='forcad_raster',res=ok.and.all(pixels==0),expected=.true.)
         ti=ti+1
     end subroutine run_raster_tests
 
