@@ -200,7 +200,7 @@ contains
             call activate_project_tab(s,tab,keep_assistant=present(project_directory))
             return
         end if
-        call open_project_document(incoming,path,error)
+        call read_workspace_project(s,path,error,incoming)
         if(len(error)>0)return
         if(present(sample_title))then
             incoming%sample_title=sample_title
@@ -217,7 +217,7 @@ contains
         call advance_document_revision(s)
         call prepare_document_view(s)
         call enter_workspace(s,.true.)
-        call fit_around_panels(s)
+        call fit_framed_scene_in_clear_area(s)
         call sync_project_title(s)
         call s%status%showMessage('Opened '//document_display_name(s%document),3500)
     end procedure open_project_tab
@@ -528,7 +528,7 @@ contains
         if(present(imported))imported=0
         error='Open a project before importing into it.'
         if(.not.s%document%document_started.or.s%home_active)return
-        call open_project_document(incoming,path,error)
+        call read_workspace_project(s,path,error,incoming)
         if(len(error)>0)return
         if(.not.merge_studio_document(s%document,incoming,error,added=added))return
         label=document_display_name(incoming)

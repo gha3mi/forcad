@@ -529,14 +529,17 @@ contains
     subroutine include_points(points,basis,lower,upper,lower_view,upper_view)
         real(dp), intent(in) :: points(:,:),basis(3,3)
         real(dp), intent(inout) :: lower(3),upper(3),lower_view(3),upper_view(3)
-        real(dp) :: projected(3,size(points,2))
+        real(dp) :: point(3),projected(3)
+        integer :: i
 
-        if(size(points,2)==0)return
-        lower=min(lower,minval(points,dim=2))
-        upper=max(upper,maxval(points,dim=2))
-        projected=matmul(basis,points)
-        lower_view=min(lower_view,minval(projected,dim=2))
-        upper_view=max(upper_view,maxval(projected,dim=2))
+        do i=1,size(points,2)
+            point=points(:,i)
+            projected=matmul(basis,point)
+            lower=min(lower,point)
+            upper=max(upper,point)
+            lower_view=min(lower_view,projected)
+            upper_view=max(upper_view,projected)
+        end do
     end subroutine include_points
 
 end module studio_scene

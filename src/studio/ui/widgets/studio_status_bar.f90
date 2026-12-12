@@ -1,5 +1,5 @@
 module studio_status_bar
-    use qt, only: QFont,QFontMetrics,QHBoxLayout,QVBoxLayout,QLabel,QMainWindow,QPlainTextEdit,QKeyEvent,QResizeEvent, &
+    use qt, only: QFont,QFontMetrics,QProgressBar,QHBoxLayout,QVBoxLayout,QLabel,QMainWindow,QPlainTextEdit,QKeyEvent,QResizeEvent, &
         QRect,QSize,QStatusBar,QToolButton,QtfEventFilter,QTimer,QWidget,Qt_Key_Escape,Qt_ElideRight,Qt_ElideMiddle, &
         Qt_PlainText,QSizePolicy_Ignored,QSizePolicy_Preferred,Qt_ToolButtonTextOnly,Qt_ToolButtonTextBesideIcon,Qt_StrongFocus,QScrollBar
     use studio_icons, only: line_icon,icon_close,icon_history
@@ -25,6 +25,8 @@ module studio_status_bar
         type(QStatusBar) :: widget
         type(QToolButton) :: context,assistant,unit_button
         type(QWidget),private :: content,workspace,drawer
+        type(QProgressBar),private :: progress
+        character(:),allocatable,private :: progress_label
         type(QLabel),private :: guidance,elapsed,warning_symbol,performance
         type(QToolButton),private :: messages,close_drawer
         type(QPlainTextEdit),private :: message_list
@@ -35,6 +37,7 @@ module studio_status_bar
         logical,private :: warning=.false.,painted_warning=.false.,approval=.false.,editor_warning=.false.
     contains
         procedure :: build => build_status_bar
+        procedure :: setProgress => set_progress
         procedure :: showMessage => show_message
         procedure :: clearMessage => clear_message
         procedure :: currentMessage => current_message
@@ -78,6 +81,13 @@ contains
         call self%warning_symbol%setAccessibleName('Warning')
         call layout%addWidget(self%warning_symbol)
         call self%warning_symbol%hide()
+        self%progress=QProgressBar(self%content)
+        call self%progress%setObjectName('studioStatusProgress')
+        call self%progress%setTextVisible(.false.)
+        call self%progress%setFixedSize(120,8)
+        call layout%addWidget(self%progress)
+        call self%progress%hide()
+        self%progress_label=''
         self%guidance=QLabel('')
         call self%guidance%setObjectName('studioStatusGuidance')
         call self%guidance%setTextFormat(Qt_PlainText)
@@ -178,6 +188,29 @@ contains
         call button%setFocusPolicy(Qt_StrongFocus)
     end function status_button
 
+    subroutine set_progress(self,label,percent)
+        class(studio_status_t),intent(inout) :: self
+        character(*),intent(in) :: label
+        integer,intent(in),optional :: percent
+        integer :: value
+
+        if(self%widget%isNull())return
+        self%progress_label=label
+        if(len(label)>0)then
+            call self%progress%setAccessibleName(label)
+            if(present(percent))then
+                value=max(0,min(percent,100))
+                call self%progress%setRange(0,100)
+                call self%progress%setValue(value)
+                self%progress_label=label//' · '//integer_text(value)//'%'
+            else
+                call self%progress%setRange(0,0)
+            end if
+        end if
+        call self%progress%setVisible(len(label)>0)
+        call self%refresh()
+    end subroutine set_progress
+
     subroutine show_message(self,text,timeout,warning,detail,record)
         class(studio_status_t),intent(inout) :: self
         character(*),intent(in) :: text
@@ -248,6 +281,9 @@ contains
         end if
         if(allocated(self%validation))then
             if(len(self%validation)>0)message=self%validation
+        end if
+        if(allocated(self%progress_label))then
+            if(len(self%progress_label)>0)message=self%progress_label
         end if
     end function current_message
 
@@ -401,7 +437,9 @@ contains
         compact=width<1280
         warn=.false.
         left=self%validation
-        if(len(left)>0)then
+        if(len(self%progress_label)>0)then
+            left=self%progress_label
+        else if(len(left)>0)then
             warn=.true.
         else if(len(self%editor_preview)>0)then
             left=self%editor_preview
@@ -449,6 +487,7 @@ contains
         call self%messages%setText(notice_count)
         call self%messages%setAccessibleDescription(integer_text(self%log%unread)//' unread warnings')
         remaining=width-5*4
+        if(len(self%progress_label)>0)remaining=remaining-self%progress%width()-4
         if(warn)remaining=remaining-preferred_width(self%warning_symbol)-4
         remaining=remaining-max(38,preferred_width(self%messages))
         if(len(self%units)>0)remaining=remaining-preferred_width(self%unit_button)

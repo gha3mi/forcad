@@ -344,6 +344,7 @@ module studio_state
         integer :: normal_columns(3) = [264,1041,342], normal_center(2) = [488,293]
         logical :: remember_workspace = .false.
         logical :: home_active=.false., resume_assistant=.false.
+        logical :: opening_project=.false.
         logical :: geometry_edges=.true.
         integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
         logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.

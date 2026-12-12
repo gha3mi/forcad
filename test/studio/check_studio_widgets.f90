@@ -483,8 +483,67 @@ contains
         call circle_weight()
         call pattern_copies()
         call profile_corners()
+        call project_loading()
         call w%window%delete()
     contains
+        subroutine project_loading()
+            use qt,only: QProgressBar
+            use studio_forcad,only: stage_studio_primitive
+            use studio_document,only: studio_document_t
+            use studio_project_file,only: reset_project_document,save_project_document
+            use studio_ui,only: open_project_tab
+            use studio_single_patch,only: single_patch_name
+            use studio_scene,only: studio_scene_set_visible
+            integer,parameter :: n=143
+            type(QProgressBar) :: progress
+            type(studio_document_t) :: source
+            type(studio_native_patch) :: patches(n)
+            character(16) :: names(n)
+            character(:),allocatable :: path,error
+            integer :: i,kind,last,tab,unit
+            integer(int64) :: before
+
+            call w%window%findChild('studioStatusProgress',progress)
+            call w%status%setProgress('Opening project',37)
+            call check('Opening progress occupies the existing status bar',progress%isVisible().and.progress%value()==37.and. &
+                w%status%currentMessage()=='Opening project · 37%')
+            call w%status%setProgress('Reading meshes')
+            call check('Unknown work has no estimated percentage',progress%maximum()==0.and.w%status%currentMessage()=='Reading meshes')
+            call w%status%setProgress('')
+
+            call reset_project_document(source,.false.)
+            do i=1,n
+                write(names(i),'(a,i0)') 'Panel ',i
+                call stage_studio_primitive(rectangle_shape,[i,0,0]*1.0_rk,[1,1,0]*1.0_rk,patches(i),error)
+                if(len(error)>0)error stop error
+            end do
+            call publish_native_patches(patches,names,kind,last,error,record=.false.,catalog=source%patches)
+            if(len(error)>0)error stop error
+            call studio_scene_set_visible(source%scene,kind,last-1,.false.,source%patches)
+            path=directory//'batch.fcad'
+            call save_project_document(source,path,error)
+            if(len(error)>0)error stop error
+            call open_project_tab(w,path,error)
+            if(len(error)>0)error stop error
+            associate(rows=>w%document%scene%catalog(kind)%entries)
+                call check('Batched project reads preserve order and visibility',size(rows)==last.and.rows(last)%patch%valid.and. &
+                    .not.rows(last-1)%visible.and.single_patch_name(kind,last,w%document%patches)==names(n).and. &
+                    all(rows(last)%patch%points==source%scene%catalog(kind)%entries(last)%patch%points))
+            end associate
+            tab=w%project_tabs%active
+            before=w%document%document_revision
+            path=directory//'bad-trailer.fcad'
+            call save_project_document(source,path,error)
+            if(len(error)>0)error stop error
+            open(newunit=unit,file=path,access='stream',form='unformatted',position='append',action='write')
+            write(unit) 'x'
+            close(unit)
+            call open_project_tab(w,path,error)
+            call check('A late read error keeps the active project and releases the window',len(error)>0.and. &
+                w%project_tabs%active==tab.and.w%document%document_revision==before.and.w%window%isEnabled().and. &
+                .not.w%opening_project.and..not.progress%isVisible())
+        end subroutine project_loading
+
         subroutine quality_controls()
             use studio_commands,only: view_ribbon_tab,project_ribbon_tab,quality_balanced
             use studio_viewport_camera,only: viewport_sample_count

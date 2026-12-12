@@ -25,6 +25,25 @@ module studio_project_file
     public :: save_studio_project,open_studio_project,reset_studio_project
     public :: save_project_document,open_project_document,reset_project_document
     public :: write_patch,read_patch
+    public :: read_project_data,install_project_document
+
+    integer,parameter,public :: reading_meshes=-1,framing_geometry=-2
+    type,public :: project_read_t
+        character(:),allocatable :: path,error
+        integer :: threads=1,progress=0
+        type(studio_patch_catalog),private :: patches
+        type(studio_scene_t),private :: scene
+        type(multipatch_draft),allocatable,private :: definitions(:)
+        type(studio_mesh_t),allocatable,private :: meshes(:)
+        type(frame_collection),private :: frames
+        integer,private :: units,display,templates
+    end type project_read_t
+
+    type :: patch_record
+        character(:),allocatable :: name,error
+        class(*),allocatable :: geometry
+        integer :: resolution(3)
+    end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
     integer, parameter :: version=1,endian_marker=int(z'01020304')
@@ -48,15 +67,23 @@ contains
         type(studio_document_t), intent(inout) :: document
         character(*), intent(in) :: path
         character(:), allocatable, intent(out) :: error
-        type(studio_mesh_t), allocatable :: meshes(:)
+        type(project_read_t) :: project
 
-        call open_studio_project(path,document%scene,document%multipatches,document%model_unit,document%display_unit, &
-            error,document%show_templates,catalog=document%patches,meshes=meshes,frames=document%frames)
-        if(len(error)/=0)return
-        call reset_document_session(document)
-        call move_alloc(meshes,document%meshes)
-        call remember_project_path(document,path)
+        project%path=path
+        call read_project_data(project)
+        error=project%error
+        if(len(error)==0)call install_project_document(project,document)
     end subroutine open_project_document
+
+    subroutine install_project_document(project,document)
+        type(project_read_t),intent(inout) :: project
+        type(studio_document_t),intent(inout) :: document
+
+        call reset_document_session(document)
+        call install_studio_project(project,document%scene,document%multipatches,document%model_unit,document%display_unit, &
+            document%show_templates,document%patches,document%meshes,document%frames)
+        call remember_project_path(document,project%path)
+    end subroutine install_project_document
 
     subroutine save_project_document(document,path,error,remember_path)
         type(studio_document_t), intent(inout) :: document
@@ -205,65 +232,91 @@ contains
         type(studio_patch_catalog), intent(inout), optional :: catalog
         type(studio_mesh_t), allocatable, intent(inout), optional :: meshes(:)
         type(frame_collection),optional,intent(inout) :: frames
-        type(frame_collection) :: stored_frames
-        type(studio_mesh_t), allocatable :: stored_meshes(:)
-        type(studio_patch_catalog) :: staged
-        type(studio_scene_t) :: replacement
-        type(multipatch_draft), allocatable :: definitions(:)
-        integer :: unit,status,closed,stored_units,stored_display,templates,kind,variant
+        type(project_read_t) :: project
+
+        project%path=path
+        call read_project_data(project)
+        error=project%error
+        if(len(error)>0)return
+        call install_studio_project(project,scene,collection,units_id,display_unit,include_templates,catalog,meshes,frames)
+    end subroutine open_studio_project
+
+    subroutine read_project_data(project)
+        type(project_read_t),intent(inout) :: project
+        integer :: unit,status,closed
         character :: extra
 
-        error='Could not read the selected project file.'
-        if(len_trim(path)==0.or.index(path,c_null_char)/=0)return
-        open(newunit=unit,file=path,status='old',action='read',access='stream',form='unformatted',iostat=status)
+        project%error='Could not read the selected project file.'
+        if(len_trim(project%path)==0.or.index(project%path,c_null_char)/=0)return
+        open(newunit=unit,file=project%path,status='old',action='read',access='stream',form='unformatted',iostat=status)
         if(status/=0)return
-        call read_document(unit,staged,replacement,definitions,stored_units,stored_display,templates,error)
-        if(len(error)==0)then
-            call read_project_meshes(unit,staged,stored_meshes,status)
-            if(status/=0)error='The project mesh data is incomplete or invalid.'
+        call read_document(unit,project%patches,project%scene,project%definitions,project%units,project%display, &
+            project%templates,project%error,project%threads,project%progress)
+        if(len(project%error)==0)then
+            !$omp atomic write
+            project%progress=reading_meshes
+            call read_project_meshes(unit,project%patches,project%meshes,status)
+            if(status/=0)project%error='The project mesh data is incomplete or invalid.'
         end if
-        if(len(error)==0)then
+        if(len(project%error)==0)then
             if(remaining_file_units(unit)>0)then
-                call read_frames(unit,stored_frames,status)
-                if(status/=0)error='Invalid coordinate frame data in project.'
+                call read_frames(unit,project%frames,status)
+                if(status/=0)project%error='Invalid coordinate frame data in project.'
             end if
         end if
-        if(len(error)==0)then
+        if(len(project%error)==0)then
             read(unit,iostat=status)extra
             if(status==0)then
-                error='Unexpected data at the end of the project file.'
+                project%error='Unexpected data at the end of the project file.'
             else if(status/=iostat_end)then
-                error='Could not finish reading the project file.'
+                project%error='Could not finish reading the project file.'
             end if
         end if
         close(unit,iostat=closed)
-        if(len(error)>0)return
+        if(len(project%error)>0)return
         if(closed/=0)then
-            error='Could not close the project file.'
+            project%error='Could not close the project file.'
             return
         end if
-        call install_studio_patch_catalog(staged,catalog=catalog)
-        if(allocated(stored_meshes))call rebind_project_meshes(stored_meshes,catalog)
+        !$omp atomic write
+        project%progress=framing_geometry
+        call frame_studio_scene(project%scene)
+    end subroutine read_project_data
+
+    subroutine install_studio_project(project,scene,collection,units_id,display_unit,include_templates,catalog,meshes,frames)
+        type(project_read_t),intent(inout) :: project
+        type(studio_scene_t), intent(inout) :: scene
+        type(multipatch_collection), intent(inout) :: collection
+        integer, intent(inout) :: units_id,display_unit
+        logical, intent(inout), optional :: include_templates
+        type(studio_patch_catalog), intent(inout), optional :: catalog
+        type(studio_mesh_t), allocatable, intent(inout), optional :: meshes(:)
+        type(frame_collection),optional,intent(inout) :: frames
+        integer :: kind,variant
+
+        call install_studio_patch_catalog(project%patches,catalog=catalog)
+        if(allocated(project%meshes))call rebind_project_meshes(project%meshes,catalog)
         call clear_multipatch_history(collection)
-        call restore_multipatch_definitions(collection,definitions,catalog=catalog,meshes=stored_meshes)
-        if(present(frames))frames=stored_frames
-        if(present(meshes))call move_alloc(stored_meshes,meshes)
-        do kind=1,size(replacement%catalog)
-            do variant=1,size(replacement%catalog(kind)%entries)
-                associate(entry=>replacement%catalog(kind)%entries(variant))
+        call restore_multipatch_definitions(collection,project%definitions,catalog=catalog,meshes=project%meshes)
+        if(present(frames))frames=project%frames
+        if(present(meshes))call move_alloc(project%meshes,meshes)
+        do kind=1,size(project%scene%catalog)
+            do variant=1,size(project%scene%catalog(kind)%entries)
+                associate(entry=>project%scene%catalog(kind)%entries(variant))
                     if(entry%patch%valid)entry%revision=single_patch_revision(kind,variant,catalog)
                 end associate
             end do
         end do
-        call frame_studio_scene(replacement)
         call clear_material_history(scene)
-        call move_studio_scene(replacement,scene)
-        units_id=stored_units
-        display_unit=stored_display
-        if(present(include_templates))include_templates=templates==1
-    end subroutine open_studio_project
+        call move_studio_scene(project%scene,scene)
+        units_id=project%units
+        display_unit=project%display
+        if(present(include_templates))include_templates=project%templates==1
+    end subroutine install_studio_project
 
-    subroutine read_document(unit,staged,scene,definitions,units_id,display_unit,templates,error)
+    subroutine read_document(unit,staged,scene,definitions,units_id,display_unit,templates,error,threads,progress)
+        integer,intent(in) :: threads
+        integer,intent(inout) :: progress
         integer, intent(in) :: unit
         type(studio_patch_catalog), intent(out) :: staged
         type(studio_scene_t), intent(out) :: scene
@@ -272,9 +325,10 @@ contains
         character(:), allocatable, intent(out) :: error
         character(len(signature)) :: header
         integer :: file_version,endian,integer_bits,kernel_bits,ui_bits,counts(3),selection(3),groups,kind,variant
-        integer :: status,present_flag,material(5),resolution(3),index,member
-        character(:), allocatable :: name,patch_error
-        class(*), allocatable :: geometry
+        integer,parameter :: batch_size=128
+        type(patch_record),allocatable :: batch(:)
+        integer :: status,index,member,first,n,i
+        integer(int64) :: done,total
 
         error='This file is not a ForCAD Studio project.'
         read(unit,iostat=status)header,file_version,endian,integer_bits,kernel_bits,ui_bits
@@ -293,38 +347,42 @@ contains
         if(sum(int(counts,int64))+5_int64*groups>remaining_file_units(unit)/integer_units)return
         call allocate_studio_patch_catalog(staged,counts,selection,status)
         if(status/=0)return
+        done=0
+        total=sum(int(counts,int64))
         do kind=1,3
             allocate(scene%catalog(kind)%entries(counts(kind)),stat=status)
             if(status/=0)return
-            do variant=1,counts(kind)
-                read(unit,iostat=status)present_flag
-                if(status/=0)return
-                if(present_flag==0.and.variant>2)cycle
-                if(present_flag/=1)return
-                call read_text(unit,name,status)
-                if(status/=0)return
-                read(unit,iostat=status)material,resolution
-                if(status/=0)return
-                if(material(1)<0.or.material(1)>1.or.material(5)<0.or.material(5)>255)return
-                if(any(material(2:4)>255).or.(any(material(2:4)<0).and..not.all(material(2:4)==-1)))return
-                if(any(resolution<0))return
-                if(.not.indexable_shape(max(17,resolution(:kind))))return
-                call read_patch(unit,kind,geometry,status)
-                if(status/=0)return
-                associate(entry=>scene%catalog(kind)%entries(variant))
-                    entry%visible=material(1)==1
-                    entry%rgb=material(2:4)
-                    entry%opacity=material(5)
-                    if(entry%visible)then
-                        call stage_studio_patch(staged,kind,variant,name,geometry,resolution,patch_error,entry%patch)
-                    else
-                        call stage_studio_patch(staged,kind,variant,name,geometry,resolution,patch_error)
+            do first=1,counts(kind),batch_size
+                n=min(batch_size,counts(kind)-first+1)
+                allocate(batch(n))
+                do i=1,n
+                    call read_patch_record(unit,kind,first+i-1,scene,batch(i),status)
+                    if(status/=0)return
+                end do
+                !$omp parallel do default(none) shared(batch,staged,scene,first,kind,n) &
+                !$omp if(threads>1.and.n>=16) num_threads(threads) schedule(dynamic,4)
+                do i=1,n
+                    if(.not.allocated(batch(i)%geometry))cycle
+                    associate(entry=>scene%catalog(kind)%entries(first+i-1),record=>batch(i))
+                        if(entry%visible)then
+                            call stage_studio_patch(staged,kind,first+i-1,record%name,record%geometry,record%resolution,record%error,entry%patch)
+                        else
+                            call stage_studio_patch(staged,kind,first+i-1,record%name,record%geometry,record%resolution,record%error)
+                        end if
+                    end associate
+                end do
+                !$omp end parallel do
+                do i=1,n
+                    if(.not.allocated(batch(i)%error))cycle
+                    if(len(batch(i)%error)>0)then
+                        error=batch(i)%error
+                        return
                     end if
-                end associate
-                if(len(patch_error)>0)then
-                    error=patch_error
-                    return
-                end if
+                end do
+                deallocate(batch)
+                done=done+n
+                !$omp atomic write
+                progress=int(100*done/total)
             end do
             if(.not.studio_patch_is_staged(staged,kind,selection(kind)))return
         end do
@@ -343,5 +401,35 @@ contains
         end do
         error=''
     end subroutine read_document
+
+    subroutine read_patch_record(unit,kind,variant,scene,record,status)
+        integer,intent(in) :: unit,kind,variant
+        type(studio_scene_t),intent(inout) :: scene
+        type(patch_record),intent(out) :: record
+        integer,intent(out) :: status
+        integer :: present_flag,material(5)
+
+        read(unit,iostat=status)present_flag
+        if(status/=0)return
+        if(present_flag==0.and.variant>2)return
+        status=1
+        if(present_flag/=1)return
+        call read_text(unit,record%name,status)
+        if(status/=0)return
+        read(unit,iostat=status)material,record%resolution
+        if(status/=0)return
+        status=1
+        if(material(1)<0.or.material(1)>1.or.material(5)<0.or.material(5)>255)return
+        if(any(material(2:4)>255).or.(any(material(2:4)<0).and..not.all(material(2:4)==-1)))return
+        if(any(record%resolution<0))return
+        if(.not.indexable_shape(max(17,record%resolution(:kind))))return
+        call read_patch(unit,kind,record%geometry,status)
+        if(status/=0)return
+        associate(entry=>scene%catalog(kind)%entries(variant))
+            entry%visible=material(1)==1
+            entry%rgb=material(2:4)
+            entry%opacity=material(5)
+        end associate
+    end subroutine read_patch_record
 
 end module studio_project_file

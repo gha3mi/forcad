@@ -49,7 +49,8 @@ module studio_ui
     use studio_workspace_preferences, only: save_preferences
     use studio_commands, only: snap_grid_command,grid_spacing_command,control_drag_base,control_drag_names,vertex_snap,closest_snap,grid_snap
     use studio_units, only: unitless, unit_mm, unit_symbol, length_caption, model_length, display_length
-    use studio_project_file, only: reset_studio_project,reset_project_document,open_project_document,save_project_document
+    use studio_project_file, only: reset_studio_project,reset_project_document,save_project_document, &
+        project_read_t,read_project_data,install_project_document
     use studio_document, only: studio_document_t, document_has_changes,document_display_name,mark_document_saved,document_has_patch, &
         document_patch_in_assembly,record_document_properties,clear_document_history
     use studio_document_deletion, only: can_delete_document_patch, delete_document_patch, delete_document_assembly, &
@@ -339,6 +340,14 @@ module studio_ui
             integer,intent(in) :: command
             character(:),allocatable,intent(out) :: error
         end subroutine open_studio_sample
+
+        module subroutine read_workspace_project(s,path,error,incoming)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            character(*),intent(in) :: path
+            character(:),allocatable,intent(out) :: error
+            type(studio_document_t),intent(inout),optional :: incoming
+        end subroutine read_workspace_project
 
         module subroutine open_project_tab(s,path,error,remembered_path,project_directory,sample_title)
             implicit none(type, external)

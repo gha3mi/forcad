@@ -82,6 +82,7 @@ module forcad_nurbs_volume
     use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls,hex_face_perimeters,quad_perimeter
     use forcad_kinds, only: rk
+    use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, tensor_basis_jet, tensor_measure
     use forcad_utils, only: elemConn_C0, ndgrid, compute_multiplicity, compute_knot_vector, basis_bspline_der, &
         geometry_derivative, tensor_basis_derivative_at, hexahedron_Xc, coarsen_control_lines, reduce_control_lines, &
@@ -971,7 +972,13 @@ contains
                 location="create",suggestion="Pass paired Xt rows or valid directional parameters and positive counts.")
             return
         end if
-        if (this%rational) then
+        if (allocated(axis1) .and. all(counts>1)) then
+            if (this%rational) then
+                call sample_tensor_grid(this,axis1,axis2,axis3,points,this%Wc)
+            else
+                call sample_tensor_grid(this,axis1,axis2,axis3,points)
+            end if
+        else if (this%rational) then
             points=compute_Xg(parameters,this%knot1,this%knot2,this%knot3,this%degree,this%nc,counts, &
                 this%Xc,this%wrap_parameters,Wc=this%Wc)
         else
@@ -4685,6 +4692,39 @@ contains
     end subroutine compute_basis_data_3d_scalar
     !===============================================================================
 
+    pure subroutine sample_tensor_grid(this,u,v,w,points,weights)
+        class(nurbs_volume), intent(in) :: this
+        real(rk), intent(in) :: u(:),v(:),w(:)
+        real(rk), allocatable, intent(out) :: points(:,:)
+        real(rk), contiguous, optional, intent(in) :: weights(:)
+        real(rk), allocatable :: basis_u(:,:,:)
+        integer, allocatable :: first_u(:)
+        real(rk) :: basis_v(1,this%degree(2)+1), basis_w(1,this%degree(3)+1), basis(product(this%degree+1))
+        integer :: i,j,k,first_v,first_w,row
+
+        allocate(first_u(size(u)),basis_u(1,this%degree(1)+1,size(u)))
+        do i=1,size(u)
+            call basis_bspline_der_all_active(u(i),this%knot1,this%nc(1),this%degree(1),0,first_u(i), &
+                basis_u(:,:,i),0,this%wrap_parameters(1))
+        end do
+        allocate(points(size(u)*size(v)*size(w),size(this%Xc,2)))
+        row=0
+        do k=1,size(w)
+            call basis_bspline_der_all_active(w(k),this%knot3,this%nc(3),this%degree(3),0,first_w, &
+                basis_w,0,this%wrap_parameters(3))
+            do j=1,size(v)
+                call basis_bspline_der_all_active(v(j),this%knot2,this%nc(2),this%degree(2),0,first_v, &
+                    basis_v,0,this%wrap_parameters(2))
+                do i=1,size(u)
+                    call tensor_basis_derivative_local(first_u(i),this%nc(1),basis_u(:,:,i),first_v,this%nc(2), &
+                        basis_v,first_w,this%nc(3),basis_w,basis,weights)
+                    row=row+1
+                    points(row,:)=point_from_basis([first_u(i),first_v,first_w],this%degree,this%nc,basis,this%Xc)
+                end do
+            end do
+        end do
+    end subroutine sample_tensor_grid
+
     !> Contract the local basis directly with controls for paired parameter rows.
     pure function compute_Xg_3d(Xt,knot1,knot2,knot3,degree,nc,ng,Xc,wrap_parameters,Wc, side) result(Xg)
         real(rk), intent(in) :: Xt(:,:)
@@ -4726,26 +4766,37 @@ contains
         real(rk) :: Xg(size(Xc,2)), basis(0:product(degree+1)-1), unused_gradient(0,3), unused_hessian(0,3,3)
         real(rk) :: ders1(0:0,0:degree(1)), ders2(0:0,0:degree(2)), ders3(0:0,0:degree(3))
         logical :: wrap(3)
-        integer :: first(3), local, global, l1, l2, l3, plane, d
+        integer :: first(3)
 
-        Xg=0.0_rk
         wrap=.false.
         if (present(wrap_parameters)) wrap(1:min(3,size(wrap_parameters)))= &
             wrap_parameters(1:min(3,size(wrap_parameters)))
         call tensor_basis_jet(Xt,knot1,knot2,knot3,degree,nc,0,wrap, &
             first,basis,unused_gradient,unused_hessian,ders1,ders2,ders3,Wc,side=side)
-        do local=0,product(degree+1)-1
-            l1=mod(local,degree(1)+1)
-            plane=local/(degree(1)+1)
-            l2=mod(plane,degree(2)+1)
-            l3=plane/(degree(2)+1)
-            global=first(1)+l1+nc(1)*((first(2)+l2-1)+nc(2)*(first(3)+l3-1))
-            if (global<1 .or. global>product(nc)) cycle
-            do d=1,size(Xc,2)
-                Xg(d)=Xg(d)+basis(local)*Xc(global,d)
+        Xg=point_from_basis(first,degree,nc,basis,Xc)
+    end function compute_Xg_3d_1point
+
+    pure function point_from_basis(first,degree,nc,basis,Xc) result(point)
+        integer, intent(in) :: first(3),degree(3),nc(3)
+        real(rk), intent(in), contiguous :: basis(:),Xc(:,:)
+        real(rk) :: point(size(Xc,2))
+        integer :: local,global,l1,l2,l3,d
+
+        point=0.0_rk
+        if (any(first<1) .or. any(first+degree>nc)) return
+        local=0
+        do l3=0,degree(3)
+            do l2=0,degree(2)
+                global=first(1)+nc(1)*((first(2)+l2-1)+nc(2)*(first(3)+l3-1))
+                do l1=0,degree(1)
+                    local=local+1
+                    do d=1,size(Xc,2)
+                        point(d)=point(d)+basis(local)*Xc(global+l1,d)
+                    end do
+                end do
             end do
         end do
-    end function compute_Xg_3d_1point
+    end function point_from_basis
     !===============================================================================
 
     !> Positional adapter for the exported rational basis overload.

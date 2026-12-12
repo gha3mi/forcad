@@ -298,6 +298,72 @@ contains
         call dialog%delete()
     end function choose_project_save_path
 
+    subroutine read_project_worker(data)
+        class(*),intent(inout),optional :: data
+
+        select type(project=>data)
+        type is(project_read_t)
+            call read_project_data(project)
+        end select
+    end subroutine read_project_worker
+
+    module procedure read_workspace_project
+        use qt,only: QThread,QThread_create,QApplication_processEvents
+        use studio_project_file,only: reading_meshes,framing_geometry
+        use studio_viewport_camera,only: viewport_thread_count
+        type(project_read_t),target :: project
+        type(QThread) :: worker
+        integer :: progress,previous
+        logical :: enabled
+
+        error='A project is already opening.'
+        if(s%opening_project)return
+        project%path=path
+        project%threads=viewport_thread_count(8)
+        worker=QThread_create(read_project_worker,project)
+        if(worker%isNull())then
+            error='Could not start the project reader.'
+            return
+        end if
+        s%opening_project=.true.
+        call worker%start()
+        call worker%wait(150)
+        if(.not.worker%isFinished())then
+            enabled=s%window%isEnabled()
+            call s%window%setEnabled(.false.)
+            previous=-huge(1)
+            do while(.not.worker%isFinished())
+                !$omp atomic read
+                progress=project%progress
+                if(progress/=previous)then
+                    select case(progress)
+                    case(reading_meshes)
+                        call s%status%setProgress('Reading meshes')
+                    case(framing_geometry)
+                        call s%status%setProgress('Fitting the view')
+                    case default
+                        call s%status%setProgress('Opening project · Geometry',progress)
+                    end select
+                    previous=progress
+                end if
+                call QApplication_processEvents()
+                call worker%wait(30)
+            end do
+            call s%status%setProgress('')
+            call s%window%setEnabled(enabled)
+        end if
+        call worker%wait()
+        call worker%delete()
+        s%opening_project=.false.
+        error=project%error
+        if(len(error)>0)return
+        if(present(incoming))then
+            call install_project_document(project,incoming)
+        else
+            call install_project_document(project,s%document)
+        end if
+    end procedure read_workspace_project
+
     module procedure choose_project
         type(QFileDialog) :: dialog
         type(qt_string),allocatable :: files(:)
@@ -334,13 +400,13 @@ contains
             error='This project is already open in another tab.'
             return
         end if
-        call open_project_document(s%document,path,error)
+        call read_workspace_project(s,path,error)
         if(len(error)>0)return
         if(present(remembered_path))s%document%project_path=remembered_path
         if(present(project_directory))call set_document_project_directory(s%document,project_directory)
         call prepare_document_view(s)
         call enter_workspace(s,.true.)
-        call fit_around_panels(s)
+        call fit_framed_scene_in_clear_area(s)
         call sync_project_title(s)
         call s%status%showMessage('Opened '//document_display_name(s%document),3500)
     end procedure load_project_workspace
@@ -350,6 +416,10 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(s%opening_project)then
+            call event%ignore()
+            return
+        end if
         if(confirm_all_project_tabs(s))then
             call close_mesh_sizing(s,shutdown=.true.)
             call finish_display_refinement(s)

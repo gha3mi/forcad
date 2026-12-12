@@ -24853,7 +24853,42 @@ contains
         call check_lattice_binding(ut,ti)
         call check_framed_lattice(ut,ti)
         call check_spatial_control_update(ut,ti)
+        call check_tensor_grid_sampling(ut,ti)
     end subroutine run_nurbs_volume_tests
+
+    subroutine check_tensor_grid_sampling(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_volume) :: volume
+        real(rk),parameter :: u(*)=[0.0_rk,0.2_rk,0.5_rk,0.9_rk,1.0_rk]
+        real(rk),parameter :: v(*)=[1.0_rk,0.25_rk,0.25_rk,0.0_rk],w(*)=[0.0_rk,0.7_rk,1.0_rk]
+        real(rk) :: controls(24,3),weights(24)
+        real(rk),allocatable :: parameters(:,:),sampled(:,:),paired(:,:)
+        integer :: i,mode
+        logical :: valid
+
+        do i=1,size(weights)
+            controls(i,:)=real([mod(i,4),i*i,mod(3*i,7)],rk)/24.0_rk
+            weights(i)=1.0_rk+real(mod(i,3),rk)
+        end do
+        call ndgrid(u,v,w,parameters)
+        valid=.true.
+        do mode=1,2
+            if(mode==1)then
+                call volume%set(nc=[4,3,2],degree=[2,2,1],Xc=controls)
+            else
+                call volume%set(nc=[4,3,2],degree=[2,2,1],Xc=controls,Wc=weights)
+            end if
+            call volume%create(Xt1=u,Xt2=v,Xt3=w)
+            sampled=volume%get_Xg()
+            paired=volume%cmp_Xg(parameters)
+            valid=valid.and.volume%err%ok.and.all(shape(sampled)==shape(parameters)).and.all(shape(sampled)==shape(paired))
+            if(valid)valid=maxval(abs(sampled-paired))<=64.0_rk*epsilon(1.0_rk)*maxval(abs(paired))
+        end do
+        call ut%test(ti)%check(name="Polynomial and rational volume grids match paired evaluation in parameter order", &
+            res=valid,expected=.true.,group="forcad_nurbs_volume")
+        ti=ti+1
+    end subroutine check_tensor_grid_sampling
 
     subroutine check_rational_fit(ut, ti)
         use forcad_utils, only: linspace, ndgrid
