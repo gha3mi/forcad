@@ -1,5 +1,5 @@
 module forcad_test_raster
-    use, intrinsic :: iso_fortran_env, only: real64
+    use, intrinsic :: iso_fortran_env, only: real64,int32
     use forunittest, only: unit_tests
     implicit none
     private
@@ -12,6 +12,9 @@ contains
         integer,intent(inout) :: ti
         type(face_raster) :: buffer
         real(real64) :: face(3,4),color(3),weights(4),sample(3),depth,section(3,8),section_weights(8)
+        integer(int32) :: pixels(12)
+        integer :: x,y,lane,covered,winding
+        real(real64) :: xy(2),nearest
         logical :: hit,ok
 
         face(1,:)=[0,5,7,0]
@@ -47,6 +50,49 @@ contains
         call projected_face_hit(section,[5.5_real64,3.5_real64],section_weights,depth,hit)
         call ut%test(ti)%check(name='Section drawing and picking preserve separate spans of a concave cut',group='forcad_raster', &
             res=ok.and.hit.and.abs(depth-3)<1.0e-12_real64.and.buffer%depth_at(5.5_real64,3.5_real64)==3,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0.13_real64,10.81_real64,11.63_real64,0.41_real64]
+        face(2,:)=[0.31_real64,8.29_real64,10.77_real64,2.41_real64]
+        face(3,:)=[0,2,5,-1]
+        ok=.true.
+        do winding=1,2
+            call buffer%initialize(12,12,multisample=.true.)
+            call buffer%cover_full_frame()
+            call buffer%flat_quad(face,color,255)
+            do y=1,12
+                call buffer%resolve_row(y,pixels)
+                do x=1,12
+                    covered=0
+                    nearest=-huge(nearest)
+                    do lane=0,3
+                        xy=[x-0.75_real64+0.5_real64*mod(lane,2),y-0.75_real64+0.5_real64*(lane/2)]
+                        call projected_face_hit(face,xy,weights,depth,hit)
+                        if(.not.hit)cycle
+                        covered=covered+1
+                        nearest=max(nearest,depth)
+                    end do
+                    ok=ok.and.ibits(pixels(x),24,8)==(255*covered+2)/4
+                    if(covered>0)ok=ok.and.abs(buffer%depth_at(x-0.5_real64,y-0.5_real64)-nearest)<1.0e-11_real64
+                end do
+            end do
+            face=face(:,[1,4,3,2])
+        end do
+        call ut%test(ti)%check(name='Thin oblique quad preserves all four coverage samples and their depths', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,12,0]
+        face(2,:)=[0,0,4,4]
+        face(3,:)=2
+        call buffer%initialize(12,4,multisample=.false.)
+        call buffer%cover_full_frame()
+        call buffer%flat_quad(face,[0,0,100]*1.0_real64,255)
+        call buffer%line([0.5_real64,2.5_real64,0.0_real64],[10.5_real64,2.5_real64,1.0_real64], &
+            color,255,1.0_real64,bias=1.5_real64)
+        call buffer%resolve_row(3,pixels)
+        call ut%test(ti)%check(name='Depth culling keeps the visible end of a biased edge crossing a face', &
+            group='forcad_raster',res=ibits(pixels(1),16,8)==0.and.ibits(pixels(11),16,8)==180,expected=.true.)
         ti=ti+1
     end subroutine run_raster_tests
 

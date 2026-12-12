@@ -24,6 +24,10 @@ module studio_viewport_geometry
     integer,parameter :: dense_preview_patches=1024
     integer,parameter :: parallel_face_count=256,parallel_raster_work=150000
 
+    type :: screen_bounds
+        real(dp) :: lower(2),upper(2)
+    end type screen_bounds
+
     type :: face_batch
         integer :: first,last
         real(dp) :: ymin,ymax
@@ -68,9 +72,10 @@ contains
         type(mesh_cell_selection) :: selection(size(parts))
         integer,allocatable :: smooth_edges(:),transparent(:)
         type(face_batch),allocatable :: batches(:)
-        integer,allocatable :: mesh_batch(:)
+        type(screen_bounds),allocatable :: patch_bounds(:,:),mesh_bounds(:)
+        integer,allocatable :: mesh_first(:)
         integer(int64) :: grid_face_count
-        integer :: batch_count,raster_height,first_mesh_quad,group
+        integer :: batch_count,raster_height,mesh_group,mesh_count,group
         integer :: capacity,used,transparent_count,object,part,side,primitive,counts(3),lower(2),upper(2),pixel_step
         integer :: transparent_index, threads, bands, band, band_height
         real(dp) :: bias,mesh_spacing,patch_y(2,size(objects))
@@ -107,7 +112,8 @@ contains
             return
         end if
         call index_mesh_cell_selection(s,parts,selection)
-        call viewport_geometry_bounds(objects,parts,[width,height],lower,upper,patch_y)
+        allocate(patch_bounds(6,size(objects)),mesh_bounds(size(parts)))
+        call viewport_geometry_bounds(objects,parts,[width,height],lower,upper,patch_y,patch_bounds,mesh_bounds)
         if(any(lower>=upper))return
         light=viewport_preview_raster(s)
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
@@ -128,7 +134,9 @@ contains
             end associate
         end do
         if(s%mesh_shaded)then
+            allocate(mesh_first(size(parts)+1))
             do part=1,size(parts)
+                mesh_first(part)=capacity+1
                 if(allocated(parts(part)%section_faces))cycle
                 counts=parts(part)%upper-parts(part)%lower
                 select case(s%document%meshes(parts(part)%mesh)%kind)
@@ -138,6 +146,7 @@ contains
                     cycle
                 end select
             end do
+            mesh_first(size(parts)+1)=capacity+1
         end if
         allocate(quads(capacity),batches(6*count(cad_fill.and.objects%kind==3)+count(cad_fill.and.objects%kind==2)+size(parts)))
         grid_face_count=0
@@ -165,23 +174,31 @@ contains
         !$omp end parallel do
         if(s%mesh_shaded)then
             allocate(selected_mesh(studio_mesh_count(s)))
-            allocate(mesh_batch(size(parts)),source=0)
+            mesh_group=batch_count
             do part=1,size(selected_mesh)
                 selected_mesh(part)=mesh_in_selection(s,part)
             end do
+            !$omp parallel do if(threads>1.and.capacity>=parallel_face_count) num_threads(threads) schedule(guided) &
+            !$omp default(none) shared(parts,quads,mesh_first,batches,mesh_group,mesh_bounds,s,selected_mesh,selection,motion,light,mesh_spacing,width,height) &
+            !$omp private(overview,mesh_count,group) reduction(+:used)
             do part=1,size(parts)
+                group=mesh_group+part
+                batches(group)=face_batch(mesh_first(part),mesh_first(part)-1,mesh_bounds(part)%lower(2),mesh_bounds(part)%upper(2))
+                if(mesh_first(part)==mesh_first(part+1))cycle
+                mesh_count=0
                 associate(piece=>parts(part))
                     overview=light.and.(motion.or.s%mesh_view/=mesh_lattice).and. &
                         .not.allocated(selection(part)%selected).and. &
                         .not.all(s%canvas_gesture%viewport_mesh_hover(:2)==[piece%mesh,piece%part])
-                    first_mesh_quad=used+1
-                    call add_mesh_faces(quads,used,s,piece,part,selected_mesh(piece%mesh),overview,mesh_spacing,[width,height])
-                    if(used>=first_mesh_quad)then
-                        call add_batch(first_mesh_quad,piece%points)
-                        mesh_batch(part)=batch_count
-                    end if
+                    call add_mesh_faces(quads(mesh_first(part):mesh_first(part+1)-1),mesh_count,s,piece,part, &
+                        selected_mesh(piece%mesh),overview,mesh_spacing,[width,height], &
+                        [mesh_bounds(part)%lower,mesh_bounds(part)%upper])
+                    batches(group)%last=mesh_first(part)+mesh_count-1
+                    used=used+mesh_count
                 end associate
             end do
+            !$omp end parallel do
+            batch_count=batch_count+size(parts)
         end if
 
         pixel_step=viewport_raster_step(s,upper-lower)
@@ -216,13 +233,14 @@ contains
             end if
         end do
         if(translucent_faces)then
-            transparent_count=count([(quad_opacity(quads(primitive))<255,primitive=1,used)])
-            allocate(transparent(transparent_count))
-            transparent_index=0
-            do primitive=1,used
-                if(quad_opacity(quads(primitive))>=255)cycle
-                transparent_index=transparent_index+1
-                transparent(transparent_index)=primitive
+            allocate(transparent(used))
+            transparent_count=0
+            do group=1,batch_count
+                do primitive=batches(group)%first,batches(group)%last
+                    if(quad_opacity(quads(primitive))>=255)cycle
+                    transparent_count=transparent_count+1
+                    transparent(transparent_count)=primitive
+                end do
             end do
             if(transparent_count>0)call sort_quad_indices(quads,transparent,1,transparent_count)
             do transparent_index=1,transparent_count
@@ -230,7 +248,7 @@ contains
                 call paint_quad_fill(quads(primitive),quad_opacity(quads(primitive)))
             end do
         end if
-        if(allocated(mesh_batch))then
+        if(allocated(mesh_first))then
             if(bands>1.and..not.motion)then
                 !$omp parallel do default(none) schedule(dynamic,1) num_threads(threads) shared(bands,band_height)
                 do band=1,bands
@@ -282,14 +300,6 @@ contains
             end do
         end subroutine paint_opaque_faces
 
-        subroutine add_batch(first,points)
-            integer,intent(in) :: first
-            real(dp),intent(in) :: points(:,:)
-
-            batch_count=batch_count+1
-            batches(batch_count)=face_batch(first,used,minval(points(2,:)),maxval(points(2,:)))
-        end subroutine add_batch
-
         logical function outside_band(group,rows,margin) result(outside)
             type(face_batch),intent(in) :: group
             integer,intent(in) :: rows(2)
@@ -325,8 +335,8 @@ contains
             integer :: piece,group
 
             do piece=1,size(parts)
-                group=mesh_batch(piece)
-                if(group==0)cycle
+                group=mesh_group+piece
+                if(batches(group)%first>batches(group)%last)cycle
                 if(present(rows))then
                     if(outside_band(batches(group),rows,2.0_dp*pixel_step))cycle
                 end if
@@ -395,8 +405,9 @@ contains
 
             call projected_face_axes(patch,face,axes,face_counts)
             if(any(face_counts<2))return
-            if(maxval(points(1,:))<0.0_dp.or.minval(points(1,:))>width)return
-            if(maxval(points(2,:))<0.0_dp.or.minval(points(2,:))>height)return
+            associate(bounds=>patch_bounds(face,object_index))
+                if(any(bounds%upper<0.0_dp).or.any(bounds%lower>[width,height]))return
+            end associate
             before=used
             if(patch%opacity==255)then
                 grid_face_count=grid_face_count+product(int(face_counts-1,int64))
@@ -404,7 +415,10 @@ contains
                 call append_face(quads,used,points,face_counts,[width,height],face,object_index,patch%selected)
                 if(used==before)return
             end if
-            call add_batch(before+1,points)
+            batch_count=batch_count+1
+            associate(bounds=>patch_bounds(face,object_index))
+                batches(batch_count)=face_batch(before+1,used,bounds%lower(2),bounds%upper(2))
+            end associate
             batches(batch_count)%object=object_index
             batches(batch_count)%face=face
             batches(batch_count)%width=face_counts(1)
@@ -624,12 +638,13 @@ contains
         end subroutine mark_cell
     end subroutine index_mesh_cell_selection
 
-    subroutine viewport_geometry_bounds(objects,parts,canvas,lower,upper,patch_y)
+    subroutine viewport_geometry_bounds(objects,parts,canvas,lower,upper,patch_y,patch_bounds,mesh_bounds)
         type(projected_patch),intent(in) :: objects(:)
         type(projected_mesh_part),intent(in) :: parts(:)
         integer,intent(in) :: canvas(2)
         integer,intent(out) :: lower(2),upper(2)
         real(dp),intent(out) :: patch_y(2,size(objects))
+        type(screen_bounds),intent(out) :: patch_bounds(:,:),mesh_bounds(:)
         real(dp) :: lo(2),hi(2),patch_lo(2),patch_hi(2)
         integer :: i,side
 
@@ -641,12 +656,14 @@ contains
                     patch_lo=huge(1.0_dp)
                     patch_hi=-huge(1.0_dp)
                     do side=1,6
-                        patch_lo=min(patch_lo,minval(patch%boundary(side)%points(:2,:),dim=2))
-                        patch_hi=max(patch_hi,maxval(patch%boundary(side)%points(:2,:),dim=2))
+                        patch_bounds(side,i)=projected_bounds(patch%boundary(side)%points)
+                        patch_lo=min(patch_lo,patch_bounds(side,i)%lower)
+                        patch_hi=max(patch_hi,patch_bounds(side,i)%upper)
                     end do
                 else
-                    patch_lo=minval(patch%points(:2,:),dim=2)
-                    patch_hi=maxval(patch%points(:2,:),dim=2)
+                    patch_bounds(1,i)=projected_bounds(patch%points)
+                    patch_lo=patch_bounds(1,i)%lower
+                    patch_hi=patch_bounds(1,i)%upper
                 end if
                 lo=min(lo,patch_lo)
                 hi=max(hi,patch_hi)
@@ -654,12 +671,26 @@ contains
             end associate
         end do
         do i=1,size(parts)
-            lo=min(lo,minval(parts(i)%points(:2,:),dim=2))
-            hi=max(hi,maxval(parts(i)%points(:2,:),dim=2))
+            mesh_bounds(i)=projected_bounds(parts(i)%points)
+            lo=min(lo,mesh_bounds(i)%lower)
+            hi=max(hi,mesh_bounds(i)%upper)
         end do
         lower=floor(min(real(canvas,dp),max(0.0_dp,lo-6.0_dp)))
         upper=ceiling(min(real(canvas,dp),max(0.0_dp,hi+6.0_dp)))
     end subroutine viewport_geometry_bounds
+
+    pure function projected_bounds(points) result(bounds)
+        real(dp),intent(in) :: points(:,:)
+        type(screen_bounds) :: bounds
+        integer :: i
+
+        bounds%lower=huge(1.0_dp)
+        bounds%upper=-huge(1.0_dp)
+        do i=1,size(points,2)
+            bounds%lower=min(bounds%lower,points(:2,i))
+            bounds%upper=max(bounds%upper,points(:2,i))
+        end do
+    end function projected_bounds
 
     subroutine append_face(quads,used,points,counts,canvas,side,object,selected)
         type(screen_quad),intent(inout) :: quads(:)

@@ -700,7 +700,7 @@ contains
         call projected_face_hit(vertices,click,weights,depth,hit)
     end function mesh_face_hit
 
-    subroutine add_mesh_faces(quads,used,s,part,part_index,selected,preview,spacing,canvas)
+    subroutine add_mesh_faces(quads,used,s,part,part_index,selected,preview,spacing,canvas,bounds)
         type(screen_quad), intent(inout) :: quads(:)
         integer, intent(inout) :: used
         type(studio_t), intent(in) :: s
@@ -711,13 +711,18 @@ contains
         integer,intent(in) :: canvas(2)
         integer :: side,cell,vertices(4),i,j,base,step(2),extent(2)
         integer :: jump(3)
+        real(dp),intent(in),optional :: bounds(4)
         real(dp) :: clip(4)
         logical :: clip_faces
 
         if(allocated(part%section_faces))return
         clip=[-4.0_dp,-4.0_dp,real(canvas,dp)+4.0_dp]
         associate(mesh=>s%document%meshes(part%mesh),points=>part%points)
-            clip_faces=any(minval(points(:2,:),dim=2)<clip(:2)).or.any(maxval(points(:2,:),dim=2)>clip(3:))
+            if(present(bounds))then
+                clip_faces=any(bounds(:2)<clip(:2)).or.any(bounds(3:)>clip(3:))
+            else
+                clip_faces=any(minval(points(:2,:),dim=2)<clip(:2)).or.any(maxval(points(:2,:),dim=2)>clip(3:))
+            end if
             if(preview.and.mesh%kind>=2)then
                 jump=mesh_overview_stride(part,spacing)
                 if(any(jump>1))then
@@ -764,7 +769,8 @@ contains
         real(dp),intent(in) :: points(:,:),clip(4)
         integer,intent(in) :: face(4)
 
-        visible=all(maxval(points(:2,face),dim=2)>=clip(:2)).and.all(minval(points(:2,face),dim=2)<=clip(3:))
+        visible=maxval(points(1,face))>=clip(1).and.minval(points(1,face))<=clip(3).and. &
+            maxval(points(2,face))>=clip(2).and.minval(points(2,face))<=clip(4)
     end function mesh_quad_on_screen
 
     function mesh_overview_stride(part,spacing) result(jump)

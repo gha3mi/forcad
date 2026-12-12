@@ -448,6 +448,9 @@ contains
         real(dp),optional,intent(in) :: colors(3,4)
         type(projected_quad) :: map
         real(dp) :: pos(3,4),uv(2),depth,cu(3),cv(3),cuv(3),xy(2),zmax,slope(2),jac(4),vdet
+        real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
+        logical :: use_strip
+        real(dp) :: lower(2),upper(2),padding(2)
         real(dp) :: t(4),span(4),ys(2),lo,hi
         integer :: edges(4),ix,jx,k,scan_rows,count
         integer :: first(2),last(2),x,y,s,alpha
@@ -460,7 +463,9 @@ contains
         pos=points
         pos(1,:)=(points(1,:)-self%origin(1))/self%pixel_step
         pos(2,:)=(points(2,:)-self%origin(2))/self%pixel_step
-        call face_sample_span(self,minval(pos(:2,:),dim=2),maxval(pos(:2,:),dim=2),first,last,rows)
+        lower=[minval(pos(1,:)),minval(pos(2,:))]
+        upper=[maxval(pos(1,:)),maxval(pos(2,:))]
+        call face_sample_span(self,lower,upper,first,last,rows)
         if(any(first>last))return
         map=quad_map(pos)
         smooth=.false.
@@ -470,7 +475,7 @@ contains
             cuv=colors(:,3)-colors(:,4)-cu
             smooth=any(cu/=0).or.any(cv/=0).or.any(cuv/=0)
         end if
-        fragment=fragment_color(rgb,alpha)
+        if(.not.smooth)fragment=fragment_color(rgb,alpha)
         if(.not.smooth.and.map%det/=0)then
             slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
             if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
@@ -482,12 +487,26 @@ contains
                 end if
             end if
         end if
+        padding=self%sample_margin+128*epsilon(1.0_dp)*max(abs(lower),abs(upper))
+        lower=lower-padding
+        upper=upper+padding
         zmax=maxval(points(3,:))
         scan_rows=0
         if(last(1)-first(1)>12)then
             vdet=cross2(map%uv(:2),map%v(:2))
             jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
             if(all(jac>=0).or.all(jac<=0))scan_rows=merge(2,1,self%samples==4)
+        end if
+        use_strip=all(last-first>=2).and.maxval(max(abs(lower),abs(upper)))<sqrt(huge(1.0_dp))/8
+        if(use_strip)then
+            diagonal=pos(:2,3)-pos(:2,1)
+            axis=pos(:2,4)-pos(:2,2)
+            if(sum(abs(axis))>sum(abs(diagonal)))diagonal=axis
+            axis=[-diagonal(2),diagonal(1)]
+            offsets=axis(1)*(pos(1,:)-pos(1,1))+axis(2)*(pos(2,:)-pos(2,1))
+            strip_pad=dot_product(abs(axis),padding)
+            strip_min=minval(offsets)-strip_pad
+            strip_max=maxval(offsets)+strip_pad
         end if
         do y=first(2),last(2)
             ix=first(1)
@@ -511,6 +530,11 @@ contains
                 do s=1,self%samples
                     if(self%depth(s,x,y)>zmax)cycle
                     xy=real([x-1,y-1],dp)+self%offsets(:,s)
+                    if(any(xy<lower).or.any(xy>upper))cycle
+                    if(use_strip)then
+                        offset=dot_product(axis,xy-pos(:2,1))
+                        if(offset<strip_min.or.offset>strip_max)cycle
+                    end if
                     call quad_point(map,xy,uv,depth,hit,.true.)
                     if(.not.hit.or.depth<self%depth(s,x,y))cycle
                     if(smooth)fragment=fragment_color(rgb+uv(1)*cu+uv(2)*(cv+uv(1)*cuv),alpha)
@@ -669,6 +693,7 @@ contains
         integer(int32),intent(in) :: fragment
         logical,intent(in) :: store_depth
         real(dp) :: start(2),finish(2),delta(2),v(2),length_squared,pixel_fraction,depth
+        real(dp) :: max_depth
         real(dp) :: t_start,t_end,low_t,high_t,lower_x,upper_x,first_sample,last_sample,margin(2),radius_squared
         integer :: x,y,sample,lo,hi,row_lo,row_hi
         logical :: full_detail,short_segment
@@ -697,6 +722,8 @@ contains
             hi=min(hi,rows(2))
         end if
         if(lo>hi)return
+        max_depth=max(first(3),last(3))+depth_offset
+        max_depth=max_depth+8*epsilon(1.0_dp)*max(1.0_dp,abs(first(3)),abs(last(3)),abs(depth_offset))
         short_segment=full_detail.and.maxval(abs(delta))<=2.0_dp
         if(short_segment)then
             call line_sample_span(min(start(1),finish(1))-radius,max(start(1),finish(1))+radius, &
@@ -724,6 +751,7 @@ contains
             end if
             do x=row_lo,row_hi
                 do sample=1,self%samples
+                    if(self%depth(sample,x,y)>max_depth)cycle
                     v=[real(x-1,dp),real(y-1,dp)]+self%offsets(:,sample)-start
                     pixel_fraction=0.0_dp
                     if(length_squared>tiny(1.0_dp))pixel_fraction=max(0.0_dp,min(1.0_dp,dot_product(v,delta)/length_squared))
