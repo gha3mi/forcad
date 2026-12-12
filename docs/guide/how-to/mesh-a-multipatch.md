@@ -14,7 +14,8 @@ For a first assembly with known counts, [build a two-patch block and refine its 
 
 | Sizing method | When to use it |
 | --- | --- |
-| **Shared counts** | Enter the same U, V and W cell counts for every member. |
+| **Cells** | Type a count to set it for every member along that axis. **Mixed** keeps the individual counts. The model shows their range. |
+| **Coarser** and **Finer** | Use the grid buttons beside the inputs to adjust every patch together. **Finer** doubles each count. **Coarser** halves each count and rounds up. In **Target size** mode they halve or double the length instead. |
 | **Options… → Per patch** | Enter different counts for each member. On each joined face, match the counts along its two mapped directions. A swap in the face orientation can pair U on one member with V on the other. |
 | **Target size** | Enter a positive **Target cell size** in the displayed length unit. Under **Options…**, **Synchronize joined directions** matches interface counts and the table updates as the target size changes. |
 
@@ -27,7 +28,7 @@ For a first assembly with known counts, [build a two-patch block and refine its 
 
 ## Replace an existing mesh
 
-In the bundled **Chess** project, filter Scene for **White Rook** and select the **a1** assembly. Remesh at a **Target size** of **1.5** with synchronized directions and conforming hexes. Then select its mesh under **Meshes**, open **Remesh…** again, and set **Shared counts** to **3 × 3 × 3**. Enable the mesh’s eye and **Mesh → Meshes only** to see the new grid.
+In the bundled **Chess** project, filter Scene for **White Rook** and select the **a1** assembly. Remesh at a **Target size** of **1.5** with synchronized directions and conforming hexes. Then select its mesh under **Meshes**, open **Remesh…** again, and set **Cells** to **3 × 3 × 3**. Enable the mesh’s eye and **Mesh → Meshes only** to see the new grid.
 
 <div class="doc-gallery">
   <figure class="doc-figure">

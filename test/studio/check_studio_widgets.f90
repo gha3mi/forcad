@@ -848,7 +848,7 @@ contains
 
     subroutine check_live_mesh(ut,ti,s,group)
         use qt,only: QApplication_processEvents,QThread_msleep
-        use studio_commands,only: open_mesh_dialog_command
+        use studio_commands,only: open_mesh_dialog_command,mesh_edges_command
         use studio_ui,only: invoke_command,select_multipatch_group
         use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
         use,intrinsic :: iso_fortran_env,only: int64
@@ -857,20 +857,82 @@ contains
         integer,intent(in) :: group
         type(studio_t),intent(inout),target :: s
         type(document_undo_result_t) :: undone
-        integer(int64) :: initial,first,manual
+        integer(int64) :: initial,first,manual,shown
         logical :: ok
         integer :: i
         initial=document_undo_stamp(s%document)
         call select_multipatch_group(s,group,reveal=.false.)
         call invoke_command(s,open_mesh_dialog_command)
         if(.not.s%mesh_tool%active)error stop 'Mesh ribbon did not open the viewport controls'
+        if(allocated(s%widgets%mesh_drafts))deallocate(s%widgets%mesh_drafts)
+        allocate(s%widgets%mesh_drafts(1))
+        associate(draft=>s%widgets%mesh_drafts(1))
+            draft%rank=3
+            draft%assembly_id=group
+            draft%document_revision=s%document%document_revision
+            draft%members=s%mesh_tool%source%members
+            draft%cells=reshape([2,2,2,3,2,2],[3,2])
+            draft%per_patch=.true.
+            draft%conforming=.true.
+        end associate
+        call invoke_command(s,open_mesh_dialog_command)
+        deallocate(s%widgets%mesh_drafts)
+        call s%mesh_tool%finer%click()
+        ok=s%mesh_tool%counts_label%text()=='160 cells'.and.all(s%mesh_tool%count_range(:,1)==[4,6])
+        ok=ok.and.document_undo_stamp(s%document)==initial
+        call s%mesh_tool%generate%click()
+        call settle()
+        if(.not.allocated(s%document%meshes))error stop 'Refined mesh did not publish'
+        first=document_undo_stamp(s%document)
+        ok=ok.and.s%document%meshes(1)%elements==160.and.allocated(s%document%meshes(1)%connected_cells)
+        ok=ok.and.all(s%mesh_tool%cells(1,:)==[4,6]).and.all(s%mesh_tool%cells(2:,:)==4)
+        call ut%test(ti)%check(name='Finer preserves individual patch counts and shared face connectivity',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call s%mesh_tool%coarser%click()
+        call s%mesh_tool%finer%click()
+        call settle()
+        ok=document_undo_stamp(s%document)==first
+        call invoke_command(s,mesh_edges_command)
+        ok=ok.and.s%mesh_tool%active.and..not.s%document%meshes(1)%visible
+        call s%mesh_tool%coarser%click()
+        call invoke_command(s,mesh_edges_command)
+        shown=document_undo_stamp(s%document)
+        ok=ok.and.s%mesh_tool%active.and.s%document%meshes(1)%visible.and.shown/=first
+        call settle()
+        ok=ok.and.s%mesh_tool%active.and.s%document%meshes(1)%elements==20
+        call ut%test(ti)%check(name='Mesh visibility preserves live sizing and pending changes',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        ok=size(s%document%meshes)==1.and.s%document%meshes(1)%elements==20.and.all(s%mesh_tool%cells(1,:)==[2,3])
+        call s%mesh_tool%coarser%click()
+        call settle()
+        ok=ok.and.s%document%meshes(1)%elements==3.and.all(s%mesh_tool%cells(1,:)==[1,2])
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.s%document%meshes(1)%elements==20
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==shown.and.s%document%meshes(1)%elements==160
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and..not.s%document%meshes(1)%visible
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==first.and.s%document%meshes(1)%visible
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==initial
+        call ut%test(ti)%check(name='Coarser rounds up with separate Undo for each remesh and visibility change',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
+        call select_multipatch_group(s,group,reveal=.false.)
+        call invoke_command(s,open_mesh_dialog_command)
         do i=1,3
             call s%mesh_tool%counts(i)%setValue(2)
         end do
         call s%mesh_tool%conforming%setChecked(.true.)
         call s%mesh_tool%physical%click()
         call s%mesh_tool%size%setText('6')
+        call s%mesh_tool%finer%click()
+        ok=s%mesh_tool%size%text()=='3'
+        call s%mesh_tool%coarser%click()
         call settle()
+        ok=ok.and.s%mesh_tool%size%text()=='6'.and.document_undo_stamp(s%document)==initial
+        call ut%test(ti)%check(name='Density buttons halve and double the target in display units',group='studio_widgets',res=ok,expected=.true.)
+        ti=ti+1
         ok=allocated(s%mesh_tool%target_cells).and.document_undo_stamp(s%document)==initial
         ok=ok.and..not.s%mesh_tool%by_cells%isChecked()
         call s%mesh_tool%by_cells%click()

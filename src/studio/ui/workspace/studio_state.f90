@@ -167,12 +167,13 @@ module studio_state
         type(QLineEdit) :: size
         type(QRegularExpressionValidator) :: validator
         type(QCheckBox) :: conforming
-        type(QPushButton) :: generate,physical,by_cells
+        type(QPushButton) :: generate,physical,by_cells,coarser,finer
         type(QTimer) :: idle,collect
         type(QThread) :: worker
         type(document_mesh_job),pointer :: job=>null()
         type(mesh_source_t) :: source
-        integer,allocatable :: cells(:,:),target_cells(:,:)
+        integer,allocatable :: cells(:,:),target_cells(:,:),scaled_cells(:,:)
+        integer :: count_range(2,3)=0
         integer :: handle_patch=0
         integer(int64) :: stamp=0,document=0,generation=0,serial=0,running=0
         integer :: unit=0

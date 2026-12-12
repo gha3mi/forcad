@@ -31,7 +31,7 @@ In the viewport's **Snap** menu, **Snap to closest point** projects a dragged co
 | Transform on one axis | Drag the handle, or click the axis and type an exact value. |
 | Edit controls | Choose **Pick points** in **Patch** or **Multipatch**. Click it again to restore the previous display. |
 | Keep a measurement visible | Choose **Show on model** in **Measure**. |
-| Adjust mesh density | In **Generate mesh**, use the + and − handles or switch to **Target size**. **Mixed** means member patches have different counts. Use **Options** to edit them individually. |
+| Adjust mesh density | Use the + and − handles for one direction. For the [whole mesh](../how-to/mesh-a-multipatch.html#set-the-sizing), use the **Coarser** and **Finer** grid buttons. |
 
 Press Enter to accept a value or Esc to cancel the current edit. Undo restores the previous geometry or mesh.
 

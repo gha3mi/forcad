@@ -1728,7 +1728,7 @@ contains
 
         targets(1,:)=kind
         targets(2,:)=variants
-        call commit_document_visibility(s%document,visible,changed,message,patches=targets)
+        call commit_workspace_visibility(s,visible,changed,message,patches=targets)
         if(present(error))error=message
         if(len(message)>0)call s%status%showMessage(message,5000,warning=.true.)
         if(.not.changed)return
@@ -1949,7 +1949,7 @@ contains
                 end select
             end associate
         end do
-        call commit_document_visibility(s%document,visible,changed,error,patches(:,:npatches),meshes(:nmeshes))
+        call commit_workspace_visibility(s,visible,changed,error,patches(:,:npatches),meshes(:nmeshes))
         if(present(accepted))accepted=len(error)==0
         if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
         if(.not.changed)return

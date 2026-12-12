@@ -1343,6 +1343,19 @@ contains
         id=find_document_mesh(s%document,s%entity_kind,selected_patch_id(s),s%selected_multipatch)
     end function mesh_context_record
 
+    subroutine commit_workspace_visibility(s,visible,changed,error,patches,meshes)
+        type(studio_t), intent(inout) :: s
+        logical, intent(in) :: visible
+        logical, intent(out) :: changed
+        character(:), allocatable, intent(out) :: error
+        integer, intent(in), optional :: patches(:,:),meshes(:)
+        logical :: keep_sizing
+
+        keep_sizing=mesh_sizing_current(s)
+        call commit_document_visibility(s%document,visible,changed,error,patches,meshes)
+        if(keep_sizing.and.changed)s%mesh_tool%stamp=document_undo_stamp(s%document)
+    end subroutine commit_workspace_visibility
+
     integer function selected_patch_id(s) result(id)
         type(studio_t), intent(in) :: s
 

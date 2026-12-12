@@ -78,7 +78,12 @@ contains
                     value=s%mesh_tool%counts(axis)%value()
                     h%mixed=value==0
                     h%text=directions(axis:axis)//'  '//integer_text(value)
-                    if(h%mixed)h%text=directions(axis:axis)//'  Mixed'
+                    if(h%mixed)then
+                        associate(span=>s%mesh_tool%count_range(:,axis))
+                            h%text=directions(axis:axis)//'  '//integer_text(span(1))
+                            if(span(2)>span(1))h%text=h%text//'–'//integer_text(span(2))
+                        end associate
+                    end if
                     half=[max(25.0_dp,4.0_dp*len(h%text)+8.0_dp),half_height]
                     if(.not.h%mixed)half(1)=half(1)+step_width
                     if(any(bounds(3:)-bounds(:2)<2*half))cycle
@@ -177,7 +182,11 @@ contains
                 if(.not.h%mixed.and.abs(dx)>h%half_width-step_width)then
                     call field%setValue(field%value()+merge(1,-1,dx>0))
                 end if
-                call s%status%showMessage('Edit '//directions(axis:axis)//' cells for the selection · Enter to apply',2400)
+                if(h%mixed)then
+                    call s%status%showMessage('Type one count for all patches or use Coarser and Finer to keep individual counts.',4000)
+                else
+                    call s%status%showMessage('Edit '//directions(axis:axis)//' cells for the selection · Enter to apply',2400)
+                end if
                 return
             end associate
         end do

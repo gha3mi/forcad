@@ -6,11 +6,11 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_commands, only: mesh_ribbon_tab
     use studio_state, only: scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
     use qt, only: QThread_create,QTimer,QCheckBox,QShortcut,Qt_WidgetWithChildrenShortcut,QButtonGroup
-    use studio_icons,only: icon_settings
+    use studio_icons,only: icon_settings,icon_mesh_coarser,icon_mesh_finer
     use studio_forcad,only: resolve_mesh_interfaces,mesh_axis_conflict
     use studio_mesh,only: mesh_samples_fit
     use studio_signals,only: connect_notification
-    use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions,document_mesh_job, &
+    use studio_mesh_operations, only: estimate_document_mesh_samples,mesh_source_revisions,document_mesh_job,mesh_target_fits_memory, &
         prepare_document_mesh,sample_document_mesh,publish_document_mesh
     use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
@@ -1546,6 +1546,18 @@ contains
                 call row%addWidget(t%counts(i))
                 call connect_notification(t%counts(i)%valueChanged,mesh_input_changed,s)
             end do
+            t%coarser=QPushButton('',t%bar)
+            call t%coarser%setIcon(line_icon(icon_mesh_coarser))
+            call t%coarser%setAccessibleName('Coarser mesh')
+            call t%coarser%setFixedWidth(30)
+            call t%coarser%clicked%connect(coarsen_mesh,s)
+            call row%addWidget(t%coarser)
+            t%finer=QPushButton('',t%bar)
+            call t%finer%setIcon(line_icon(icon_mesh_finer))
+            call t%finer%setAccessibleName('Finer mesh')
+            call t%finer%setFixedWidth(30)
+            call t%finer%clicked%connect(refine_mesh,s)
+            call row%addWidget(t%finer)
             t%counts_label=QLabel('')
             call t%counts_label%setObjectName('studioMeshTotal')
             call t%counts_label%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
@@ -1609,7 +1621,7 @@ contains
             t%document=s%document%document_revision
             t%generation=s%document%mesh_generation
             t%synchronize=settings%synchronize
-            call set_mesh_counts(s)
+            call set_mesh_counts(s,settings%cells)
             call t%conforming%setVisible(can_join)
             call t%conforming%setChecked(can_join.and.settings%conforming)
             call t%physical%setText(length_caption('Target size',t%unit))
@@ -1631,17 +1643,18 @@ contains
         end associate
     end subroutine
 
-    subroutine set_mesh_counts(s)
+    subroutine set_mesh_counts(s,counts)
         type(studio_t),intent(inout) :: s
+        integer,intent(in) :: counts(:,:)
         integer :: i,limit
         logical :: mixed
         associate(t=>s%mesh_tool)
             limit=mesh_axis_cell_limit(t%source%kind,size(t%source%members))
             do i=1,t%source%kind
-                mixed=any(t%cells(i,:)/=t%cells(i,1))
+                mixed=any(counts(i,:)/=counts(i,1))
                 call t%counts(i)%setProperty('specialValueText',trim(merge('Mixed','     ',mixed)))
                 call t%counts(i)%setRange(merge(0,1,mixed),limit)
-                call t%counts(i)%setValue(merge(0,t%cells(i,1),mixed))
+                call t%counts(i)%setValue(merge(0,counts(i,1),mixed))
             end do
         end associate
     end subroutine
@@ -1672,7 +1685,11 @@ contains
                     allocate(counts(rank,n),source=1)
                 end if
             else
-                counts=t%cells
+                if(allocated(t%scaled_cells))then
+                    counts=t%scaled_cells
+                else
+                    counts=t%cells
+                end if
                 do i=1,rank
                     cells=t%counts(i)%value()
                     if(cells>0)counts(i,:)=cells
@@ -1708,6 +1725,20 @@ contains
             end do
             call read_mesh_sizing(s,counts,length,error)
             call t%generate%setEnabled(len(error)==0)
+            call t%finer%setEnabled(len(error)==0)
+            if(physical)then
+                call set_status_hint(t%coarser,'Coarser mesh · Double the target cell size.')
+                call set_status_hint(t%finer,'Finer mesh · Halve the target cell size.')
+                call t%coarser%setEnabled(len(error)==0)
+            else
+                call set_status_hint(t%coarser,'Coarser mesh · Halve each patch count, rounding up.')
+                call set_status_hint(t%finer,'Finer mesh · Double each patch count in every direction.')
+                call t%coarser%setEnabled(len(error)==0.and.any(counts>1))
+                if(len(error)==0)then
+                    t%count_range(1,:t%source%kind)=minval(counts,dim=2)
+                    t%count_range(2,:t%source%kind)=maxval(counts,dim=2)
+                end if
+            end if
             total=''
             if(len(error)==0)then
                 if(physical.and..not.allocated(t%target_cells))then
@@ -1737,6 +1768,69 @@ contains
             current=all(now%members==t%source%members)
         end associate
     end procedure mesh_sizing_current
+
+    subroutine coarsen_mesh(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            call change_mesh_density(s,finer=.false.)
+        end select
+    end subroutine
+
+    subroutine refine_mesh(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            call change_mesh_density(s,finer=.true.)
+        end select
+    end subroutine
+
+    subroutine change_mesh_density(s,finer)
+        type(studio_t),intent(inout) :: s
+        logical,intent(in) :: finer
+        integer,allocatable :: counts(:,:),samples(:,:)
+        integer :: rank,n
+        real(dp) :: length
+        character(:),allocatable :: error
+
+        if(.not.mesh_sizing_current(s))then
+            call close_mesh_sizing(s)
+            return
+        end if
+        associate(t=>s%mesh_tool)
+            if(t%physical%isChecked())then
+                if(.not.parse_parameter_number(t%validator,t%size%text(),length))return
+                if(length<=0.or.(.not.finer.and.length>huge(length)/2))return
+                length=length*merge(0.5_dp,2.0_dp,finer)
+                if(length>0)call t%size%setText(number_text(length))
+                return
+            end if
+            call read_mesh_sizing(s,counts,length,error)
+            if(len(error)>0)return
+            if(finer)then
+                rank=t%source%kind
+                n=size(counts,2)
+                if(any(counts>mesh_axis_cell_limit(rank,n)/2))then
+                    call s%status%showMessage('Doubling the cell counts would exceed the mesh index range.',4000)
+                    return
+                end if
+                counts=counts*2
+                allocate(samples(3,n),source=1)
+                samples(:rank,:)=counts+1
+                if(.not.mesh_target_fits_memory(rank,samples))then
+                    call s%status%showMessage('This refinement exceeds the available memory or mesh index range.',4000)
+                    return
+                end if
+            else
+                counts=(counts+1)/2
+            end if
+            t%sync=.true.
+            call set_mesh_counts(s,counts)
+            call move_alloc(counts,t%scaled_cells)
+            t%sync=.false.
+            call mesh_input_changed(s)
+        end associate
+    end subroutine
 
     subroutine mesh_input_changed(data)
         class(*),optional,intent(inout) :: data
@@ -1786,6 +1880,7 @@ contains
             if(t%active.and..not.present(shutdown))call s%surface%update()
             t%active=.false.
             t%handle_patch=0
+            if(allocated(t%scaled_cells))deallocate(t%scaled_cells)
             t%pending=.false.
             if(allocated(t%target_cells))deallocate(t%target_cells)
             t%serial=t%serial+1
@@ -1926,7 +2021,8 @@ contains
                             t%generation=s%document%mesh_generation
                             t%cells=t%job%sample%resolution(:source%kind,:)-1
                             t%sync=.true.
-                            call set_mesh_counts(s)
+                            if(allocated(t%scaled_cells))deallocate(t%scaled_cells)
+                            call set_mesh_counts(s,t%cells)
                             t%sync=.false.
                             call t%generate%hide()
                             call show_generated_mesh(s,source,published)
@@ -2008,7 +2104,7 @@ contains
         character(:), allocatable, intent(out), optional :: error
         character(:), allocatable :: message
 
-        call commit_document_visibility(s%document,visible,changed,message,meshes=ids)
+        call commit_workspace_visibility(s,visible,changed,message,meshes=ids)
         if(present(error))error=message
         if(len(message)>0)call s%status%showMessage(message,5000,warning=.true.)
         if(.not.changed)return

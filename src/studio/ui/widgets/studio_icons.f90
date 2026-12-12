@@ -33,6 +33,7 @@ module studio_icons
     integer, parameter, public :: icon_save_as=153, icon_translucent=154, icon_parameter_panels=155, icon_probe=156
     integer, parameter, public :: icon_frame=157, icon_add_frame=158, icon_interface_check=159
     integer, parameter, public :: icon_scene=160, icon_assistant_team=161, icon_clear_selection=162, icon_interfaces=163
+    integer, parameter, public :: icon_mesh_coarser=164, icon_mesh_finer=165
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
@@ -882,7 +883,7 @@ contains
             call p%drawLine(23,16,30,16)
             call solid(p,aqua)
             call p%drawEllipse(12,12,8,8)
-        case(icon_mesh,icon_generate_mesh,icon_mesh_size,icon_mesh_pick,icon_mesh_shaded,icon_mesh_exterior:icon_mesh_layer)
+        case(icon_mesh,icon_generate_mesh,icon_mesh_size,icon_mesh_pick,icon_mesh_shaded,icon_mesh_exterior:icon_mesh_layer,icon_mesh_coarser,icon_mesh_finer)
             call mesh_symbol(p,kind)
         case default
             continue
@@ -1056,6 +1057,22 @@ contains
         integer, intent(in) :: kind
 
         select case(kind)
+        case(icon_mesh_coarser,icon_mesh_finer)
+            call ink(p,blue,1.8_dp)
+            call p%drawRect(3,4,20,20)
+            call p%drawLine(13,4,13,24)
+            call p%drawLine(3,14,23,14)
+            if(kind==icon_mesh_finer)then
+                call p%drawLine(8,4,8,24)
+                call p%drawLine(18,4,18,24)
+                call p%drawLine(3,9,23,9)
+                call p%drawLine(3,19,23,19)
+            end if
+            call p%fillRect(16,16,16,16,QColor(dark))
+            call ink(p,aqua,2.7_dp)
+            call p%drawLine(19,24,29,24)
+            if(kind==icon_mesh_finer)call p%drawLine(24,19,24,29)
+            return
         case(icon_mesh_exterior)
             call cube_face(p,face_left,QColor(70,128,199,164))
             call cube_face(p,face_right,QColor(87,158,226,194))
