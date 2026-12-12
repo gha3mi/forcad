@@ -1,5 +1,5 @@
 module studio_state
-    use forcad, only: coordinate_frame,plane_xy
+    use forcad, only: coordinate_frame,plane_xy,nurbs_volume
     use studio_mesh_section,only: mesh_section_settings
     use studio_commands, only: vertex_snap
     use studio_forcad, only: studio_native_patch
@@ -70,6 +70,11 @@ module studio_state
     type :: control_dependency_source_t
         type(live_patch_grid),allocatable :: grids(:)
         type(multipatch_controls_t) :: member_controls
+        type(studio_native_patch) :: basis_patch
+        type(single_patch_plot) :: basis_plot
+        integer :: basis_axis=0,basis_member=0
+        real(dp) :: basis_probe(3)=0
+        logical :: derivative=.false.
         integer :: assembly=0, point=0
         logical :: attempted=.false.
         real(dp) :: position(3)=0.0_dp
@@ -120,6 +125,8 @@ module studio_state
 
     type, public :: viewport_deformation_editor
         type(deformation_edit), allocatable :: draft
+        type(nurbs_volume),allocatable :: drag_start
+        logical :: continuing=.false.
         character(:),allocatable :: target
         type(QWidget) :: panel
         type(QLabel) :: title,degree,coordinate_caption
@@ -167,8 +174,33 @@ module studio_state
         logical :: sync=.false.,active=.false.,pending=.false.,synchronize=.true.
     end type
 
-    type :: canvas_construction
+    type :: ruler_extraction
         type(QWidget) :: bar
+        type(QLabel) :: title
+        type(QLineEdit) :: field(2)
+        type(QPushButton) :: finish
+        type(studio_native_patch) :: source
+        type(live_patch_grid) :: guides(2)
+        integer :: handles=0,active=0,axis=0,kind=0,id=0
+        integer(int64) :: stamp=0,document=0
+        real(dp) :: values(2)=0
+        logical :: sync=.false.
+    end type
+
+    type :: canvas_construction
+        type(construction_draft),allocatable :: feature_draft
+        type(QSpinBox) :: copies
+        type(QLabel) :: copies_label
+        type(QPushButton) :: reference
+        integer,allocatable :: corner_ids(:),chosen(:)
+        real(dp),allocatable :: corner_points(:,:)
+        logical :: picking_reference=.false.
+        real(dp) :: reference_origin(3)=0
+        type(QWidget) :: bar,dimensions
+        type(QLabel) :: dimension_label(3)
+        type(QLineEdit) :: dimension_input(3)
+        integer :: dimension_count=0
+        logical :: exact=.false.
         type(QLabel) :: prompt
         type(QLineEdit) :: value
         type(QPushButton) :: finish
@@ -193,6 +225,7 @@ module studio_state
         integer(int64) :: construction_serial=0
         type(viewport_deformation_editor) :: deformation
         type(canvas_mesh_sizing) :: mesh_tool
+        type(ruler_extraction) :: extraction
         type(canvas_construction) :: tool
         type(viewport_control_fields) :: control_fields
         type(selection_set_t) :: selection
@@ -509,6 +542,9 @@ contains
         type(studio_t), intent(inout) :: s
         type(control_dependency_source_t) :: empty_source
 
+        if(allocated(s%control_dependency_source%basis_patch%geometry))then
+            if(.not.s%basis%isNull())call s%basis%update()
+        end if
         s%control_dependency_source=empty_source
         s%control_dependency_preview=multipatch_control_preview_t()
     end subroutine clear_control_dependency_preview

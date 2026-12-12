@@ -123,6 +123,7 @@ contains
         call check_panel_scroll(ut, ti)
         call check_refinement_batches(ut, ti)
         call check_lattice_coordinates(ut,ti,output_dir)
+        call check_live_viewport_edits(ut,ti,output_dir)
         call studio%pages%delete()
         call app%delete()
     end subroutine run_studio_widgets_tests
@@ -278,6 +279,327 @@ contains
         call check_canvas_construction(ut,ti,s)
         call check_direct_assembly(s)
         call s%window%delete()
+    end subroutine
+
+    subroutine check_live_viewport_edits(ut,ti,directory)
+        use forcad,only: coordinate_frame,make_coordinate_frame,rk,nurbs_curve
+        use qt,only: QApplication_processEvents,QCoreApplication_sendEvent,QKeyEvent,QMouseEvent,Qt_Key_Return,Qt_Key_Escape, &
+            QEvent_KeyPress,QEvent_MouseButtonPress,QEvent_MouseButtonRelease,QEvent_MouseMove,Qt_LeftButton,Qt_NoButton
+        use studio_state,only: initialize_state
+        use studio_ui,only: build_ui,invoke_command,apply_workspace_selection,set_panel_visibility
+        use studio_document,only: set_document_project_directory
+        use studio_commands,only: primitive_command,undo_patch_command,redo_patch_command,extract_patch_command,extract_section_command, &
+            mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command,deform_command
+        use studio_selection,only: selection_patch,selection_control,selection_target_t,selection_replace
+        use studio_forcad,only: box_shape,circle_shape,studio_native_patch
+        use studio_single_patch,only: single_patch_controls,read_single_patch_controls,publish_native_patches,single_patch_count
+        use studio_edit_history,only: document_undo_stamp
+        use studio_scene,only: refresh_studio_scene
+        use studio_canvas_controls,only: display_control_fields
+        use studio_canvas_construction,only: construction_click,construction_move,construction_release
+        use studio_viewport_camera,only: look_normal_to_frame,frame_workspace_scene,prepare_camera,project_vertex,viewport_camera,set_viewport_orientation
+        use studio_viewport_deformation,only: press_lattice,drag_lattice,finish_lattice_drag,cancel_lattice_drag
+        use studio_knot_interaction,only: domain_knot_anchor
+        use studio_units,only: unit_cm
+        use,intrinsic :: iso_fortran_env,only:int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: directory
+        type(studio_t),target :: w
+        type(coordinate_frame) :: f
+        real(rk),parameter :: tol=1.0e-8_rk
+        real(rk) :: lo(3),hi(3)
+        integer :: box
+        logical :: valid_frame
+        call initialize_state(w)
+        call build_ui(w,empty_document=.true.)
+        call set_document_project_directory(w%document,directory)
+        call w%window%resize(1200,800)
+        call w%window%show()
+        call QApplication_processEvents()
+        w%document%model_unit=unit_cm
+        w%document%display_unit=unit_mm
+        call make_coordinate_frame([3,4,5]*1.0_rk,[1,0,1]*1.0_rk,[-1,0,1]*1.0_rk,f,valid_frame)
+        if(.not.valid_frame.or..not.w%document%frames%append('Tilted',f))error stop 'Viewport working frame'
+        w%document%frames%active=w%document%frames%index_of('Tilted')
+        call look_normal_to_frame(w)
+        w%snap_enabled=.false.
+        call exact_box()
+        call ruler_sections()
+        call lattice_drags()
+        call circle_weight()
+        call pattern_copies()
+        call profile_corners()
+        call w%window%delete()
+    contains
+        subroutine exact_box()
+            type(single_patch_controls) :: c
+            integer(int64) :: before
+            real(rk) :: pos(3)
+            integer :: i
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call invoke_command(w,primitive_command+box_shape)
+            call construction_click(w,430.0_rk,370.0_rk)
+            call w%tool%dimension_input(1)%setText('20')
+            call w%tool%dimension_input(2)%setText('40')
+            call w%tool%dimension_input(3)%setText('5')
+            ok=w%tool%dimension_count==3.and.w%tool%finish%isEnabled().and.document_undo_stamp(w%document)==before
+            call key(w%tool%dimension_input(3),Qt_Key_Return)
+            box=w%live_scene%variant
+            call read_single_patch_controls(3,c,box,w%document%patches)
+            if(.not.c%valid)error stop 'Exact box was not created'
+            lo=huge(1.0_rk)
+            hi=-lo
+            do i=1,size(c%points,2)
+                pos=f%point_to_local(c%points(:,i))
+                lo=min(lo,pos)
+                hi=max(hi,pos)
+            end do
+            call check('Viewport box measures 20 by 40 by 5 mm along tilted axes',ok.and.norm2(10*(hi-lo)-[20,40,5])<tol)
+            call invoke_command(w,undo_patch_command)
+            call check('Entering three dimensions records one edit',document_undo_stamp(w%document)==before)
+            call invoke_command(w,redo_patch_command)
+        end subroutine
+
+        subroutine ruler_sections()
+            integer(int64) :: before
+            real(rk) :: pos(3),a(2),b(2),section_at
+            integer :: op,kind,i,old_count
+            logical :: ok
+
+            do op=1,2
+                call select_patch(box,3)
+                before=document_undo_stamp(w%document)
+                kind=merge(2,3,op==1)
+                old_count=single_patch_count(kind,w%document%patches)
+                call invoke_command(w,merge(extract_section_command,extract_patch_command,op==1))
+                call QApplication_processEvents()
+                if(w%extraction%handles/=op)error stop 'Missing extraction ruler'
+                if(.not.domain_knot_anchor(w,w%knot_axis,w%extraction%values(1),a(1),a(2)))error stop 'Missing ruler anchor'
+                if(.not.domain_knot_anchor(w,w%knot_axis,0.33_rk,b(1),b(2)))error stop 'Missing ruler target'
+                call mouse(QEvent_MouseButtonPress,a,Qt_LeftButton,Qt_LeftButton)
+                call mouse(QEvent_MouseMove,b,Qt_NoButton,Qt_LeftButton)
+                call mouse(QEvent_MouseButtonRelease,b,Qt_LeftButton,Qt_NoButton)
+                ok=abs(w%extraction%values(1)-0.33_rk)<0.02_rk.and.allocated(w%extraction%guides(1)%points)
+                if(ok)then
+                    section_at=lo(w%knot_axis)+w%extraction%values(1)*(hi(w%knot_axis)-lo(w%knot_axis))
+                    do i=1,size(w%extraction%guides(1)%points,2)
+                        pos=f%point_to_local(w%extraction%guides(1)%points(:,i))
+                        ok=ok.and.abs(pos(w%knot_axis)-section_at)<tol
+                    end do
+                end if
+                if(op==2)then
+                    call w%extraction%field(2)%setText('0.1')
+                    ok=ok.and..not.w%extraction%finish%isEnabled()
+                    call w%extraction%field(2)%setText('0.83')
+                end if
+                ok=ok.and.document_undo_stamp(w%document)==before
+                call key(w%extraction%field(op),Qt_Key_Return)
+                ok=ok.and.single_patch_count(kind,w%document%patches)==old_count+1
+                call invoke_command(w,undo_patch_command)
+                call check('Drag extraction ruler and commit one '//merge('section','range  ',op==1),ok.and.document_undo_stamp(w%document)==before)
+            end do
+        end subroutine
+
+        subroutine lattice_drags()
+            type(viewport_camera) :: camera
+            integer(int64) :: before,first
+            real(rk) :: pos(3),a(2),b(2)
+            real(rk),allocatable :: handles(:,:)
+            integer :: i
+            logical :: ok
+
+            call select_patch(box,3)
+            call frame_workspace_scene(w)
+            before=document_undo_stamp(w%document)
+            call invoke_command(w,deform_command)
+            call QApplication_processEvents()
+            call set_viewport_orientation(w,1)
+            do i=1,3
+                if(.not.allocated(w%deformation%draft))error stop 'Lattice closed before Done'
+                handles=w%deformation%handles
+                if(.not.prepare_camera(w,camera))error stop 'Missing lattice camera'
+                pos=project_vertex(camera,handles(1,:))
+                a=pos(:2)
+                b=a+[12.0_rk,-7.0_rk]
+                call press_lattice(w,a(1),a(2))
+                call drag_lattice(w,b(1),b(2))
+                if(i==3)then
+                    call cancel_lattice_drag(w)
+                    ok=all(abs(handles-w%deformation%handles)<tol)
+                else
+                    call finish_lattice_drag(w,b(1),b(2))
+                    if(i==1)first=document_undo_stamp(w%document)
+                end if
+            end do
+            call w%deformation%apply%click()
+            ok=ok.and..not.allocated(w%deformation%draft)
+            call invoke_command(w,undo_patch_command)
+            ok=ok.and.document_undo_stamp(w%document)==first.and.first/=before
+            call invoke_command(w,undo_patch_command)
+            call check('Two lattice drags keep their handles and undo separately after cancelling a third',ok.and.document_undo_stamp(w%document)==before)
+        end subroutine
+
+        subroutine circle_weight()
+            type(single_patch_controls) :: c
+            integer(int64) :: before
+            real(rk),allocatable :: plot(:,:)
+            real(rk) :: reference(3)
+            integer :: circle,point
+            logical :: ok
+
+            call invoke_command(w,primitive_command+circle_shape)
+            call construction_click(w,430.0_rk,370.0_rk)
+            call w%tool%dimension_input(1)%setText('12')
+            call key(w%tool%dimension_input(1),Qt_Key_Return)
+            circle=w%live_scene%variant
+            call read_single_patch_controls(1,c,circle,w%document%patches)
+            if(.not.c%valid)error stop 'Exact rational circle was not created'
+            point=minloc(c%weights,dim=1)
+            reference=c%points(:,point)
+            call apply_workspace_selection(w,selection_target_t(selection_control,circle,1,item=point),selection_replace)
+            w%layers(4)=.true.
+            w%selected_control=point
+            call set_panel_visibility(w,6,.true.)
+            call QApplication_processEvents()
+            call display_control_fields(w,point,c%points(:,point),c%weights(point),unit_mm)
+            before=document_undo_stamp(w%document)
+            call w%control_fields%field(4)%setText('1.5')
+            call QApplication_processEvents()
+            call w%basis%repaint()
+            ok=w%control_dependency_source%basis_plot%valid.and.c%weights(point)<1
+            if(ok)then
+                plot=w%control_dependency_source%basis_plot%values
+                ok=maxval(abs(plot-w%live_plot%values))>tol
+            end if
+            call key(w%control_fields%field(4),Qt_Key_Escape)
+            ok=ok.and..not.w%control_fields%editing.and.document_undo_stamp(w%document)==before
+            call w%control_fields%field(4)%setText('1.5')
+            call key(w%control_fields%field(4),Qt_Key_Return)
+            call read_single_patch_controls(1,c,circle,w%document%patches)
+            ok=ok.and.abs(c%weights(point)-1.5_rk)<tol.and.all(c%points(:,point)==reference)
+            if(allocated(plot))ok=ok.and.maxval(abs(w%live_plot%values-plot))<tol
+            call invoke_command(w,undo_patch_command)
+            call read_single_patch_controls(1,c,circle,w%document%patches)
+            call check('Rational circle weight and basis update together, cancel and undo exactly',ok.and.c%weights(point)<1.and.document_undo_stamp(w%document)==before)
+        end subroutine
+
+        subroutine pattern_copies()
+            type(viewport_camera) :: camera
+            type(single_patch_controls) :: c
+            integer(int64) :: before
+            real(rk) :: center(3),pos(3),a(2),b(2)
+            character(8),parameter :: pattern_label(3)=[character(8)::'mirror','linear','circular']
+            integer :: op,old_count
+            logical :: ok
+
+            do op=mirror_command,circular_pattern_command
+                call select_patch(box,3)
+                before=document_undo_stamp(w%document)
+                old_count=single_patch_count(3,w%document%patches)
+                call invoke_command(w,op)
+                if(op==mirror_command)then
+                    call frame_workspace_scene(w)
+                    if(.not.prepare_camera(w,camera))error stop 'Mirror camera'
+                    call read_single_patch_controls(3,c,box,w%document%patches)
+                    center=sum(c%points,dim=2)/size(c%points,2)
+                    pos=project_vertex(camera,center)
+                    call w%tool%reference%click()
+                    call construction_click(w,pos(1),pos(2))
+                    ok=.not.w%tool%picking_reference.and.maxval(abs(matmul(transpose(f%axes),w%tool%direction)))>1.0_rk-tol
+                    call check('A picked box face supplies the mirror plane',ok)
+                else
+                    call w%tool%copies%setValue(2)
+                end if
+                call w%tool%value%setText('15')
+                ok=w%tool%finish%isEnabled().and.document_undo_stamp(w%document)==before
+                if(op==circular_pattern_command)then
+                    if(.not.prepare_camera(w,camera))error stop 'Pattern camera'
+                    pos=project_vertex(camera,w%tool%reference_origin)
+                    a=pos(:2)+42*[cosd(15.0_rk),-sind(15.0_rk)]
+                    b=pos(:2)+42*[cosd(35.0_rk),-sind(35.0_rk)]
+                    call construction_click(w,a(1),a(2))
+                    call construction_move(w,b(1),b(2))
+                    call check('The circular handle follows the pointer without recording an edit',w%tool%drag.and.abs(w%tool%amount-35.0_rk)<tol.and.document_undo_stamp(w%document)==before)
+                    call construction_release(w,b(1),b(2))
+                else
+                    call w%tool%finish%click()
+                end if
+                ok=ok.and.single_patch_count(3,w%document%patches)==old_count+merge(1,2,op==mirror_command)
+                call invoke_command(w,undo_patch_command)
+                call check('Direct copies preserve one Undo for '//trim(pattern_label(op-mirror_command+1)),ok.and.document_undo_stamp(w%document)==before)
+            end do
+        end subroutine
+
+        subroutine profile_corners()
+            type(nurbs_curve) :: profile
+            type(studio_native_patch) :: source(1)
+            type(viewport_camera) :: camera
+            integer(int64) :: before
+            real(rk) :: xyz(4,3),pos(3)
+            integer :: op,kind,poly,old_count
+            character(:),allocatable :: error
+            logical :: ok
+
+            xyz(1,:)=[0,0,0]
+            xyz(2,:)=[5,0,0]
+            xyz(3,:)=[5,5,0]
+            xyz(4,:)=[5,5,5]
+            call profile%set([0.0_rk,0.0_rk,0.3_rk,0.7_rk,1.0_rk,1.0_rk],xyz,degree=1)
+            allocate(source(1)%geometry,source=profile)
+            call publish_native_patches(source,['Bent profile'],kind,poly,error,catalog=w%document%patches)
+            if(len(error)>0)error stop error
+            call refresh_studio_scene(w%document%scene,w%document%patches)
+            do op=fillet_command,chamfer_command
+                call select_patch(poly,1)
+                call frame_workspace_scene(w)
+                before=document_undo_stamp(w%document)
+                old_count=single_patch_count(1,w%document%patches)
+                call invoke_command(w,op)
+                if(.not.prepare_camera(w,camera))error stop 'Corner camera'
+                pos=project_vertex(camera,w%tool%corner_points(:,1))
+                call construction_click(w,pos(1),pos(2))
+                call w%tool%value%setText('2')
+                ok=w%tool%finish%isEnabled().and.document_undo_stamp(w%document)==before
+                call w%tool%finish%click()
+                ok=ok.and.single_patch_count(1,w%document%patches)==old_count+1
+                call invoke_command(w,undo_patch_command)
+                call check('Pick and finish a profile '//merge('fillet ','chamfer',op==fillet_command),ok.and.document_undo_stamp(w%document)==before)
+            end do
+        end subroutine
+
+        subroutine key(field,code)
+            type(QLineEdit),intent(inout) :: field
+            integer,intent(in) :: code
+            type(QKeyEvent) :: event
+            logical :: delivered
+            call field%setFocus()
+            call QApplication_processEvents()
+            event=QKeyEvent(QEvent_KeyPress,code)
+            delivered=QCoreApplication_sendEvent(field,event)
+            call event%delete()
+        end subroutine
+        subroutine mouse(t,p,button,buttons)
+            integer,intent(in) :: t,button,buttons
+            real(rk),intent(in) :: p(2)
+            type(QMouseEvent) :: event
+            logical :: delivered
+            event=QMouseEvent(t,p(1),p(2),button,buttons=buttons)
+            delivered=QCoreApplication_sendEvent(w%domain,event)
+            call event%delete()
+        end subroutine
+        subroutine select_patch(id,rank)
+            integer,intent(in) :: id,rank
+            call apply_workspace_selection(w,selection_target_t(selection_patch,id,rank),selection_replace)
+        end subroutine
+        subroutine check(name,passed)
+            character(*),intent(in) :: name
+            logical,intent(in) :: passed
+            call ut%test(ti)%check(name=name,group='studio_widgets',res=passed,expected=.true.)
+            ti=ti+1
+        end subroutine
     end subroutine
 
     subroutine check_direct_assembly(s)

@@ -5,6 +5,8 @@ module studio_knot_interaction
     use qt, only: QAction, QContextMenuEvent, QContextMenuEvent_Keyboard, QKeyEvent, QMenu, QMouseEvent, &
         QPoint, Qt_Key_Delete, Qt_Key_Escape, Qt_LeftButton, Qt_ShiftModifier, Qt_StrongFocus
     use studio_state, only: dp, studio_t, callback_workspace, knot_select_tool, knot_insert_tool, knot_remove_tool,knot_split_tool
+    use studio_ruler_extract,only: ruler_current,move_ruler_handle,finish_ruler_extract,cancel_ruler_extract
+    use qt,only: Qt_Key_Return,Qt_Key_Enter
     use studio_single_patch, only: stage_single_patch_knot_values,sample_basis_plot,single_patch_plot
     use studio_multipatch_refinement, only: edit_document_knots,move_document_knots
     use studio_forcad, only: rk,studio_native_patch,sample_patch_geometry
@@ -366,6 +368,14 @@ contains
 
         handled=.false.
         if (event%button()/=Qt_LeftButton) return
+        if(ruler_current(s))then
+            handled=.true.
+            call s%domain%setFocus()
+            if(pointer_location(s,x=event%x(),y=event%y(),location=location))then
+                call move_ruler_handle(s,location%lower+location%span*location%fraction,.true.)
+            end if
+            return
+        end if
         domain_selection=.false.
         editing_pointer=editing_knots(s,event%modifiers())
         handled=editing_pointer
@@ -396,6 +406,12 @@ contains
         type(QMouseEvent), intent(in) :: event
         type(studio_t), intent(inout), target :: s
 
+        type(axis_location) :: location
+        if(ruler_current(s).and.s%extraction%active/=0)then
+            handled=.true.
+            if(pointer_location(s,event%x(),event%y(),location))call move_ruler_handle(s,location%lower+location%span*location%fraction,.false.)
+            return
+        end if
         handled=editing_pointer.and.iand(event%buttons(),Qt_LeftButton)/=0
         if (handled.and.allocated(drag%original)) call update_drag(s,event%x(),event%y())
     end function handle_domain_knot_move
@@ -404,8 +420,17 @@ contains
         type(QMouseEvent), intent(in) :: event
         type(studio_t), intent(inout), target :: s
 
+        type(axis_location) :: location
         handled=.false.
         if (event%button()/=Qt_LeftButton) return
+        if(ruler_current(s))then
+            if(s%extraction%active/=0)then
+                if(pointer_location(s,event%x(),event%y(),location))call move_ruler_handle(s,location%lower+location%span*location%fraction,.false.)
+            end if
+            s%extraction%active=0
+            handled=.true.
+            return
+        end if
         handled=editing_pointer
         editing_pointer=.false.
         if (handled.and.allocated(drag%original)) call finish_drag(s,event%x(),event%y())
@@ -419,6 +444,7 @@ contains
         if (event%button()/=Qt_LeftButton) return
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(ruler_current(s))return
         if (.not.editing_knots(s,event%modifiers())) return
         if(s%domain_knot_tool==knot_select_tool)call insert_at_pointer(s,event%x(),event%y())
         call event%accept()
@@ -432,6 +458,15 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
+        if(ruler_current(s))then
+            select case(event%key())
+            case(Qt_Key_Escape); call cancel_ruler_extract(s)
+            case(Qt_Key_Return,Qt_Key_Enter); call finish_ruler_extract(s)
+            case default; return
+            end select
+            call event%accept()
+            return
+        end if
         select case(event%key())
         case(Qt_Key_Escape)
             if (allocated(drag%original)) then

@@ -1,7 +1,7 @@
 title: Change a control weight
 category: Patch editing
 
-A positive weight changes a control point’s influence on the patch while keeping its coordinates fixed. Select a visible control point in the viewport, edit **Weight** and press **Enter**. To compare several weights, use the table.
+A positive weight changes a control point’s influence on the patch while keeping its coordinates fixed. Select a visible control point in the viewport and edit **Weight**. The geometry and the open **Basis Plot** follow each valid value. Press **Enter** to record one edit or **Esc** to restore the previous weight. To compare several weights, use the table.
 
 1. Select a patch under **Scene → Geometry**. Choose **Patch → Points + weights** (**Ctrl+E**).
 2. Find the control’s index, double-click its **Weight** cell and enter a positive value. On the [three-control quadratic curve](../tutorials/first-curve.html), set the weight at U index **3** to **2**.

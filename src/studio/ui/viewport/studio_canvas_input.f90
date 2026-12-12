@@ -23,7 +23,7 @@ module studio_canvas_input
     use studio_viewport_selection, only: collect_viewport_region
     use studio_knot_interaction, only: knot_edit_in_progress, handle_domain_knot_press, handle_domain_knot_move, handle_domain_knot_release
     use studio_selection_status, only: selection_status_text
-    use studio_viewport_deformation, only: press_lattice,drag_lattice,finish_lattice_drag,close_deformation_controls
+    use studio_viewport_deformation, only: press_lattice,drag_lattice,finish_lattice_drag,close_deformation_controls,cancel_lattice_drag
     use qt, only: QMouseEvent, QKeyEvent, QWheelEvent, QTimer, QPoint, Qt_LeftButton, Qt_MiddleButton, Qt_RightButton, &
         Qt_NoButton, Qt_ShiftModifier, Qt_Key_Escape, Qt_StrongFocus, Qt_ClosedHandCursor, Qt_CrossCursor
     implicit none(type, external)
@@ -573,7 +573,11 @@ contains
         end if
         if(event%key()/=Qt_Key_Escape)return
         if(allocated(s%deformation%draft))then
-            call close_deformation_controls(s)
+            if(s%deformation%drag)then
+                call cancel_lattice_drag(s)
+            else
+                call close_deformation_controls(s)
+            end if
             call event%accept()
             return
         end if

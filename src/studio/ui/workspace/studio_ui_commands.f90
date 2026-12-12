@@ -1,5 +1,6 @@
 submodule(studio_ui) studio_ui_commands
     use, intrinsic :: iso_c_binding, only: c_int
+    use studio_ruler_extract,only: start_ruler_extract,cancel_ruler_extract
     use studio_canvas_construction, only: start_canvas_construction,cancel_canvas_construction
     use qt, only: QTemporaryDir
     use studio_platform_files, only: last_path_separator,open_directory,current_directory, &
@@ -10,7 +11,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
     use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names
     use studio_document, only: activate_working_frame,set_document_project_directory
-    use studio_commands, only: fill_surface_command,chamfer_command
+    use studio_commands, only: fill_surface_command,fillet_command,chamfer_command
     use studio_mcp_construction, only: finish_gui_construction
     use studio_construction_draft, only: construction_draft
     use studio_boundary_dialog, only: edit_boundary_feature
@@ -508,10 +509,14 @@ contains
         case(insert_knot_command,remove_knot_command)
             call run_knot_editor(s,command==remove_knot_command)
             return
-        case(split_patch_command,extract_patch_command,reverse_patch_command)
+        case(extract_patch_command,extract_section_command)
+            call set_panel_visibility(s,5,.true.)
+            call start_ruler_extract(s,command==extract_section_command)
+            return
+        case(split_patch_command,reverse_patch_command)
             call run_patch_tool(s,command)
             return
-        case(extract_section_command,extract_face_command)
+        case(extract_face_command)
             call run_patch_section(s,command==extract_face_command)
             return
         case(elevate_degree_command,reduce_degree_command)
@@ -573,6 +578,9 @@ contains
             call toggle_scene_selection_visibility(s)
             return
         case(fill_surface_command:chamfer_command)
+            if(command>=fillet_command)then
+                if(start_canvas_construction(s,command,active_length_unit(s)))return
+            end if
             focused=primary_workspace_target(s)
             call edit_boundary_feature(s%window,s%document%patches,command-fill_surface_command+1, &
                 merge(1,3,s%document%show_templates), &
@@ -583,6 +591,7 @@ contains
             if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
             return
         case(mirror_command: circular_pattern_command)
+            if(start_canvas_construction(s,command,active_length_unit(s)))return
             saved_selection=s%selection
             if(saved_selection%count()==0)call saved_selection%change(primary_workspace_target(s),selection_replace)
             call edit_geometry_pattern(s%window,s%document,saved_selection,command-mirror_command+1,active_length_unit(s),preview,text)
@@ -690,6 +699,7 @@ contains
             call s%domain%update()
             return
         case(domain_select_command:domain_split_command)
+            call cancel_ruler_extract(s)
             s%domain_knot_tool=command-domain_select_command
             call sync_controls(s)
             call refresh_domain_readout(s)

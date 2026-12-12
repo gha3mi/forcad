@@ -4,12 +4,7 @@ category: Patch editing
 Hold one parameter fixed to make a surface from a volume, or a curve from a surface. On a curved patch, the section follows the parameter lines and can itself be curved.
 
 1. Select a surface or volume in Scene and choose **Patch → Extract section**.
-2. Choose the direction to hold fixed and read **Current range**. For the [example box](create-a-box.html), select **W** and enter `0.5` in **Section at**.
-3. Choose **Extract surface**. Under **Geometry → Surfaces**, the box now has a separate section at half its height. Click the eye beside the source to see the section alone. For a surface source, the dialog offers **Extract curve** and the result appears under **Curves**.
-
-<figure class="doc-figure">
-  <a href="../../media/extract-volume-section.webp"><img src="../../media/extract-volume-section.webp" width="450" height="240" alt="Extract section dialog with W selected, current range 0 to 1 and section value 0.5."></a>
-  <figcaption>U and V still vary across this surface. W is fixed everywhere on it.</figcaption>
-</figure>
+2. In **Parameter Space**, choose the direction to hold fixed. Drag the section marker on the parameter ruler or type its exact value. The highlighted section follows in the 3D view.
+3. For the [example box](create-a-box.html), choose **W**, enter `0.5` and press **Enter** or choose **Extract**. The new surface lies halfway through the box. Hide the source to see it alone. For a surface source the result is a curve.
 
 **Fortran equivalent.** [Slice a volume and check a point on the resulting surface](../fortran/slice-a-volume.html). To retain a whole interval along W, [extract a range](extract-range.html).

@@ -1,5 +1,7 @@
 ! Project the session's native patch samples into one Qt viewport.
 module studio_live_viewport
+    use studio_ruler_extract,only: ruler_current
+    use studio_canvas_features,only: paint_feature_handles
     use forcad, only: coordinate_frame
     use qt, only: QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPainter_Antialiasing, Qt_AlignCenter, Qt_DashLine, Qt_DotLine, &
         Qt_NoPen, Qt_SolidLine
@@ -214,10 +216,15 @@ contains
         call painter%save()
         if(prepare_camera(s,camera))then
             if(allocated(s%construction))then
-                if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera)
+                if(s%construction%stamp==document_undo_stamp(s%document))call paint_construction(painter,s,camera,s%construction)
+            end if
+            if(s%tool%stamp==document_undo_stamp(s%document).and.s%tool%document==s%document%document_revision)then
+                if(allocated(s%tool%feature_draft))call paint_construction(painter,s,camera,s%tool%feature_draft)
+                call paint_feature_handles(painter,s,camera)
             end if
             call paint_triad(painter,camera,bounds,s%document%frames%active/=0)
             call paint_working_frame(painter,s,camera)
+            if(ruler_current(s))call paint_extraction(painter,s,camera)
             call paint_profile_handle(painter,s,camera)
             axis=s%control_constraint
             if(s%control_dragging)axis=s%control_drag%constraint
@@ -282,18 +289,42 @@ contains
         end associate
     end subroutine
 
-    subroutine paint_construction(painter,s,camera)
+    subroutine paint_extraction(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp),allocatable :: p(:,:)
+        integer :: i
+        call painter%save()
+        call painter%setPen(QPen(QColor('#ffbf68'),2.0_dp))
+        do i=1,s%extraction%handles
+            associate(g=>s%extraction%guides(i))
+                if(.not.allocated(g%points))cycle
+                p=project_points(s,camera,g%points)
+                if(size(p,2)==1)then
+                    call draw_dot(painter,p(:2,1),6.0_dp)
+                else
+                    call paint_tensor_lines(painter,p,g%counts,g%counts>1,3,.false.)
+                end if
+            end associate
+        end do
+        call painter%restore()
+    end subroutine
+
+    subroutine paint_construction(painter,s,camera,draft)
+        use studio_construction_draft,only: construction_draft
         use studio_interface_preview, only: ambiguous,missing,wrong_orientation,continuity_mismatch,unconstrained,interface_status
         use studio_forcad, only: multipatch_side_label
         use studio_presentation_text, only: integer_text
+        type(construction_draft),intent(in) :: draft
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
         real(dp),allocatable :: p(:,:),markers(:,:)
         integer :: i,side,axis,stride(3),pos(3),j,k,n,d,tag,rank,mid
         character(:),allocatable :: label
-        do i=1,size(s%construction%outlines)
-            associate(o=>s%construction%outlines(i))
+        do i=1,size(draft%outlines)
+            associate(o=>draft%outlines(i))
                 p=project_points(s,camera,o%points)
                 rank=count(o%counts>1)
                 stride=[1,o%counts(1),product(o%counts(:2))]
@@ -310,7 +341,7 @@ contains
                     call painter%setPen(QPen(QColor('#60d4e5'),1.2_dp))
                 end if
                 mid=1+sum((o%counts/2)*stride)
-                call painter%drawText(p(1,mid),p(2,mid)-5,trim(s%construction%names(i)))
+                call painter%drawText(p(1,mid),p(2,mid)-5,trim(draft%names(i)))
                 do side=1,2*rank
                     tag=o%status(side)
                     if(tag==0.and.o%side_sources(side)==0)cycle
@@ -342,7 +373,7 @@ contains
                     pos(axis)=n
                     j=1+sum((pos-1)*stride)
                     call draw_dot(painter,p(:2,j),3.0_dp)
-                    label=trim(s%construction%names(i))//' '//multipatch_side_label(rank,side)
+                    label=trim(draft%names(i))//' '//multipatch_side_label(rank,side)
                     if(o%side_sources(side)>0)then
                         label=multipatch_side_label(rank,side)//' · input '//integer_text(o%side_sources(side))
                         do d=1,rank-1

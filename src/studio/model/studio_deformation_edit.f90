@@ -240,14 +240,14 @@ contains
         edit%samples_current=.true.
     end subroutine
 
-    subroutine apply_deformation_edit(document,edit,changed,error,evaluated)
+    subroutine apply_deformation_edit(document,edit,changed,error,evaluated,continue_edit)
         type(studio_document_t), intent(inout) :: document
         type(deformation_edit), intent(inout) :: edit
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
         integer :: i
 
-        logical,optional,intent(in) :: evaluated
+        logical,optional,intent(in) :: evaluated,continue_edit
         logical :: ready
 
         changed=.false.
@@ -264,5 +264,16 @@ contains
         if(has_unchanged_handles(edit))return
         call commit_multipatch_patch_edits(document%multipatches,edit%assembly,edit%kind,edit%ids, &
             edit%candidates,'free-form deformation',document%patches,changed,error)
+        if(.not.changed.or..not.present(continue_edit))return
+        if(.not.continue_edit)return
+        call edit%lattice%rebase(edit%mapped,error)
+        if(len(error)>0)return
+        edit%original=edit%mapped
+        edit%unchanged_handles=edit%lattice%volume%get_Xc()
+        edit%unchanged_weights=edit%lattice%volume%get_Wc()
+        do i=1,size(edit%ids)
+            edit%members(i)%revision=single_patch_revision(edit%kind,edit%ids(i),catalog=document%patches)
+            call copy_single_patch_geometry(edit%kind,edit%ids(i),edit%candidates(i)%geometry,catalog=document%patches)
+        end do
     end subroutine
 end module studio_deformation_edit

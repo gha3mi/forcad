@@ -1496,6 +1496,7 @@ contains
             return
         end if
 
+        call close_deformation_controls(s)
         select case(undone%source)
         case(undo_mesh)
             s%mesh_only=undone%mesh_only
@@ -1552,6 +1553,7 @@ contains
             if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
             return
         end if
+        call close_deformation_controls(s)
         assembly=s%selected_multipatch
         mesh=s%selected_mesh
         kind=s%entity_kind

@@ -1,5 +1,7 @@
 submodule(studio_ui) studio_ui_layout
     use studio_canvas_controls, only: build_control_fields
+    use studio_mcp_construction,only: finish_gui_construction
+    use studio_ruler_extract,only: build_ruler_extract,sync_ruler_extract,cancel_ruler_extract
     use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
     use studio_mcp_construction, only: apply_preview_click,discard_preview_click
     use studio_signals, only: connect_notification
@@ -1093,7 +1095,7 @@ contains
         call build_transform_strip(stack,frame,s)
         call build_mesh_sizing_strip(s,stack,frame)
         call build_control_fields(s,stack,frame,apply_control_values)
-        call build_construction_bar(s,stack,frame,show_created_patch,invoke_command)
+        call build_construction_bar(s,stack,frame,show_created_patch,invoke_command,finish_gui_construction)
         s%construction_bar=QWidget(frame)
         actions=QHBoxLayout(s%construction_bar)
         call actions%setContentsMargins(0,0,0,0)
@@ -1840,6 +1842,7 @@ contains
         call s%domain%setFocusPolicy(Qt_StrongFocus)
         call s%domain%setObjectName('domainCanvas')
         call layout%addWidget(s%domain,1)
+        call build_ruler_extract(s,layout,extract_from_ruler)
 
         s%widgets%domain_knot_tools=QWidget()
         call s%widgets%domain_knot_tools%setObjectName('studioDomainKnotTools')
@@ -1997,9 +2000,24 @@ contains
         end if
     end subroutine make_command
 
+    subroutine extract_from_ruler(s,axis,lower,upper,section,error)
+        type(studio_t),intent(inout),target :: s
+        integer,intent(in) :: axis
+        real(dp),intent(in) :: lower,upper
+        logical,intent(in) :: section
+        character(:),allocatable,intent(out) :: error
+        integer :: created
+        if(section)then
+            call apply_patch_section(s,axis,lower,created,error)
+        else
+            call apply_patch_range(s,axis,lower,upper,.false.,created,error)
+        end if
+    end subroutine
+
     module procedure sync_controls
         logical::was_updating
         integer::i,preset
+        call sync_ruler_extract(s)
         was_updating=s%updating; s%updating=.true.
         call sync_frame_selector(s)
         if(.not.s%widgets%ribbon%working_frame%isNull())then
@@ -2160,6 +2178,7 @@ contains
     module procedure set_panel_visibility
         logical :: in_left_column
 
+        if(index==5.and..not.visible)call cancel_ruler_extract(s)
         in_left_column=index==1
         if(in_left_column.and.visible.and..not.s%canvas_only)call s%left_column%show()
         if(visible.and.(index==5.or.index==6).and..not.s%canvas_only)s%focused_surface=.false.

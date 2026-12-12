@@ -1223,6 +1223,13 @@ contains
                 return
             end if
             if(source%attempted.and.all(source%position==s%control_preview).and..not.present(weight))return
+            if(present(weight))then
+                if(allocated(source%grids))deallocate(source%grids)
+                if(allocated(source%basis_patch%geometry))then
+                    deallocate(source%basis_patch%geometry)
+                    if(s%basis%isVisible())call s%basis%update()
+                end if
+            end if
             source%attempted=.true.
             source%position=s%control_preview
             if(source%assembly==0)then
@@ -1265,6 +1272,15 @@ contains
                     grid%points(:size(xyz,2),:)=transpose(xyz)
                 end associate
             end do
+            if(present(weight))then
+                i=findloc(ids,s%live_scene%variant,dim=1)
+                if(i>0)then
+                    call move_alloc(candidates(i)%geometry,source%basis_patch%geometry)
+                    source%basis_member=ids(i)
+                    source%basis_axis=0
+                    if(s%basis%isVisible())call s%basis%update()
+                end if
+            end if
             call move_alloc(grids,source%grids)
         end associate
     end subroutine update_control_dependency_preview
@@ -1388,11 +1404,12 @@ contains
         end do
     end subroutine snap_native_closest
 
-    subroutine pick_scene_patch(s,x,y,kind,variant,element,number)
+    subroutine pick_scene_patch(s,x,y,kind,variant,element,number,filter)
         type(studio_t), intent(in) :: s
         real(dp), intent(in) :: x,y
         integer, intent(out) :: kind,variant
         integer,intent(out),optional :: element,number
+        integer,intent(in),optional :: filter
         type(viewport_camera) :: camera
         type(projected_patch), allocatable :: objects(:)
         real(dp) :: width,height,distance,depth,best_depth,best_distance,parameter,depth_limit,mesh_depth,depth_bias
@@ -1407,6 +1424,7 @@ contains
         wants_feature=present(element).or.present(number)
         mode=pick_automatic
         if(wants_feature.and.s%feature_pick_mode>=pick_face.and.s%feature_pick_mode<=pick_vertex)mode=s%feature_pick_mode
+        if(present(filter))mode=filter
         width=real(s%surface%width(),dp)
         height=real(s%surface%height(),dp)
         if(.not.in_drawable_view(width,height,x,y))return

@@ -6,6 +6,10 @@ module studio_render
     use studio_live_viewport, only: paint_live_viewport,paint_viewport_hud
     use studio_viewport_camera, only: connect_viewport_zoom_quality,viewport_navigation_active,viewport_camera,prepare_camera
     use studio_viewport_selection, only: paint_viewport_selection
+    use studio_single_patch,only: sample_basis_plot
+    use studio_forcad,only: rk
+    use studio_canvas_construction,only: place_dimension_fields
+    use studio_ruler_extract,only: ruler_current
     use studio_live_plots, only: paint_live_basis
     use studio_ai_cursor, only: paint_studio_ai_cursor
     use studio_knot_interaction, only: knot_selection, knot_drag_position, knot_edit_in_progress
@@ -131,6 +135,7 @@ contains
             call paint_viewport_frame(painter,s,w,h)
             call painter%setRenderHint(QPainter_Antialiasing)
             call painter%setRenderHint(QPainter_TextAntialiasing)
+            call place_dimension_fields(s)
             call paint_viewport_hud(painter,s)
             call paint_viewport_selection(painter,s)
             if(allocated(s%deformation%draft))call paint_lattice(painter,s)
@@ -744,7 +749,14 @@ contains
         logical :: has_selected,has_preview
         type(QColor) :: color
 
-        if(s%domain_layers(2).or.s%domain_edit_knots)then
+        if(ruler_current(s))then
+            axis=s%knot_axis
+            do i=1,s%extraction%handles
+                value=s%extraction%values(i)
+                call paint_domain_knot(p,s,value,Qt_DashLine)
+                if(domain_knot_point(s,axis,value,x,y))call draw_knot_handle(p,x,y,QColor('#ffbf68'),.true.,.true.)
+            end do
+        else if(s%domain_layers(2).or.s%domain_edit_knots)then
             axis=s%knot_axis
             color=parameter_axis_color(axis)
             has_selected=knot_selection(s,selected)
@@ -825,11 +837,24 @@ contains
         class(*), intent(inout), optional :: data
         select type(s=>data)
         type is(studio_t)
-            if (s%knot_drag_plot%valid.and.knot_edit_in_progress(s)) then
+            associate(edit=>s%control_dependency_source)
+            if(s%control_fields%editing.and.allocated(edit%basis_patch%geometry).and.s%live_probe%valid.and. &
+                edit%basis_member==s%live_scene%variant)then
+                if(edit%basis_axis/=s%knot_axis.or.(edit%derivative.neqv.s%basis_derivative).or. &
+                    any(edit%basis_probe/=s%live_probe%parameters))then
+                    edit%basis_axis=s%knot_axis
+                    edit%basis_probe=s%live_probe%parameters
+                    edit%derivative=s%basis_derivative
+                    call sample_basis_plot(edit%basis_patch%geometry,real(edit%basis_probe,rk),s%knot_axis, &
+                        real(s%live_scene%bounds(:,s%knot_axis),rk),s%live_scene%control_counts,edit%derivative,edit%basis_plot)
+                end if
+                call paint_live_basis(painter,s,edit%basis_plot)
+            else if (s%knot_drag_plot%valid.and.knot_edit_in_progress(s)) then
                 call paint_live_basis(painter,s,s%knot_drag_plot)
             else
                 call paint_live_basis(painter,s,s%live_plot)
             end if
+            end associate
             call paint_studio_ai_cursor(painter,s,6)
         end select
     end subroutine paint_basis

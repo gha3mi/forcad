@@ -17,7 +17,7 @@ module studio_viewport_deformation
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
 
-    public :: finish_lattice_drag,sync_lattice_preview
+    public :: finish_lattice_drag,sync_lattice_preview,cancel_lattice_drag
 
     abstract interface
         subroutine canvas_layout_handler(s)
@@ -111,7 +111,7 @@ contains
                 end if
                 call e%field(i)%setObjectName('studioLatticeField'//integer_text(i))
                 call connect_notification(e%field(i)%textChanged,edit_number,s)
-                call e%field(i)%returnPressed%connect(apply,s%callback)
+                call e%field(i)%returnPressed%connect(keep_editing,s)
             end do
             e%drag_constraint=QComboBox()
             call e%drag_constraint%setObjectName('studioLatticeDragConstraint')
@@ -177,7 +177,7 @@ contains
             actions=QHBoxLayout()
             button=QPushButton('Cancel')
             call button%clicked%connect(cancel,s)
-            e%apply=QPushButton('Finish')
+            e%apply=QPushButton('Done')
             call e%apply%setObjectName('studioApplyDeformation')
             call studio_style_primary(e%apply)
             call e%apply%clicked%connect(apply,s%callback)
@@ -282,6 +282,8 @@ contains
             e%sync=.true.
             e%drag=.false.
             e%revision=e%revision+1
+            if(allocated(e%drag_start))deallocate(e%drag_start)
+            e%continuing=.false.
             deallocate(e%draft,e%target)
             if(allocated(e%handles))deallocate(e%handles,e%weights)
             if(allocated(e%knot_values))deallocate(e%knot_values)
@@ -735,6 +737,7 @@ contains
                 call pin_geometry_control(e%draft,hit,state)
                 call refresh(s)
             else
+                e%drag_start=e%draft%lattice%volume
                 e%drag=.true.
                 e%drag_changed=.false.
                 e%active=hit
@@ -772,7 +775,31 @@ contains
         if(.not.s%deformation%drag)return
         call drag_lattice(s,x,y)
         s%deformation%drag=.false.
-        if(s%deformation%drag_changed.and.s%deformation%evaluated)call s%deformation%apply%click()
+        if(s%deformation%drag_changed.and.s%deformation%evaluated)call keep_editing(s)
+        if(allocated(s%deformation%drag_start))deallocate(s%deformation%drag_start)
+    end subroutine
+
+    subroutine keep_editing(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            s%deformation%continuing=.true.
+            call s%deformation%apply%click()
+            s%deformation%continuing=.false.
+        end select
+    end subroutine
+
+    subroutine cancel_lattice_drag(s)
+        type(studio_t),intent(inout) :: s
+        associate(e=>s%deformation)
+            e%drag=.false.
+            e%drag_changed=.false.
+            if(.not.allocated(e%drag_start))return
+            e%draft%lattice%volume=e%drag_start
+            deallocate(e%drag_start)
+            call load_handles(s)
+            call refresh(s)
+        end associate
     end subroutine
 
     subroutine cancel(data)

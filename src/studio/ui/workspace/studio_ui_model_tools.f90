@@ -978,7 +978,7 @@ contains
     end procedure
 
     module procedure finish_workspace_deformation
-        use studio_viewport_deformation, only: close_deformation_controls
+        use studio_viewport_deformation, only: close_deformation_controls,cancel_lattice_drag
         use studio_deformation_edit, only: apply_deformation_edit
         character(:),allocatable :: error
         integer :: assembly,kind,id
@@ -992,13 +992,14 @@ contains
             assembly=edit%assembly
             kind=edit%kind
             id=edit%ids(1)
-            call apply_deformation_edit(s%document,edit,changed,error,evaluated=s%deformation%evaluated)
+            call apply_deformation_edit(s%document,edit,changed,error,evaluated=s%deformation%evaluated,continue_edit=s%deformation%continuing)
         end associate
         if(len(error)>0)then
+            if(s%deformation%continuing)call cancel_lattice_drag(s)
             call s%status%showMessage(error,6000,warning=.true.)
             return
         end if
-        call close_deformation_controls(s)
+        if(.not.s%deformation%continuing)call close_deformation_controls(s)
         if(.not.changed)return
         s%live_scene%valid=.false.
         if(assembly>0)then

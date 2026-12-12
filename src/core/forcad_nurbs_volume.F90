@@ -287,6 +287,7 @@ module forcad_nurbs_volume
     contains
         procedure :: fit => fit_lattice
         procedure :: evaluate => evaluate_lattice
+        procedure :: rebase => rebase_lattice
         procedure :: get_frame => get_lattice_frame
         procedure :: handle_position
         procedure :: edit_handle
@@ -3601,23 +3602,17 @@ contains
         error=''
     end subroutine
 
-    !> Evaluate the edited lattice at the original binding. Repeated previews
-    !! always use the source geometry and never accumulate displacements.
-    pure subroutine evaluate_lattice(this,points,error,pinned)
-        class(nurbs_control_lattice), intent(in) :: this
-        real(rk), allocatable, intent(out) :: points(:,:)
-        character(:), allocatable, intent(out) :: error
-        logical, optional, intent(in) :: pinned(:)
-        real(rk), allocatable :: moved(:,:), parameters(:,:), axis(:)
+    pure subroutine sample_lattice_positions(this,moved,error)
+        class(nurbs_control_lattice),intent(in) :: this
+        real(rk),allocatable,intent(out) :: moved(:,:)
+        character(:),allocatable,intent(out) :: error
+        real(rk), allocatable :: parameters(:,:), axis(:)
         real(rk) :: a,b
         integer :: d
         type(debug) :: status
 
         error='Fit a control lattice and provide valid control points and positive weights.'
         if(.not.allocated(this%source).or..not.this%volume%err%ok)return
-        if(present(pinned))then
-            if(size(pinned)/=size(this%source,1))return
-        end if
         if(.not.this%volume%is_valid())return
         do d=1,3
             a=this%volume%get_knot(d,this%volume%get_degree(d)+1)
@@ -3634,10 +3629,45 @@ contains
             moved=this%volume%cmp_Xg(this%parameters)
         end if
         if(any(shape(moved)/=shape(this%rest)))return
+        if(.not.all(ieee_is_finite(moved)))return
+        error=''
+    end subroutine
+
+    !> Keep the fitted lattice and start the next deformation at the accepted positions.
+    pure subroutine rebase_lattice(this,points,error)
+        class(nurbs_control_lattice),intent(inout) :: this
+        real(rk),intent(in) :: points(:,:)
+        character(:),allocatable,intent(out) :: error
+        real(rk),allocatable :: rest(:,:)
+        error='The accepted controls must match the fitted lattice.'
+        if(.not.allocated(this%source))return
+        if(any(shape(points)/=shape(this%source)).or..not.all(ieee_is_finite(points)))return
+        call sample_lattice_positions(this,rest,error)
+        if(len(error)>0)return
+        this%source=points
+        call move_alloc(rest,this%rest)
+    end subroutine
+
+    !> Evaluate the edited lattice at the original binding. Repeated previews
+    !! always use the source geometry and never accumulate displacements.
+    pure subroutine evaluate_lattice(this,points,error,pinned)
+        class(nurbs_control_lattice), intent(in) :: this
+        real(rk), allocatable, intent(out) :: points(:,:)
+        character(:), allocatable, intent(out) :: error
+        logical, optional, intent(in) :: pinned(:)
+        real(rk),allocatable :: moved(:,:)
+        if(present(pinned))then
+            error='The pin mask must match the fitted controls.'
+            if(.not.allocated(this%source))return
+            if(size(pinned)/=size(this%source,1))return
+        end if
+        call sample_lattice_positions(this,moved,error)
+        if(len(error)>0)return
         moved=moved-this%rest
         points=this%source
         points(this%indices,:)=this%source(this%indices,:)+moved(:,:size(points,2))
         if(.not.all(ieee_is_finite(points)))then
+            error='The deformed coordinates must be finite.'
             deallocate(points)
             return
         end if

@@ -185,7 +185,7 @@ contains
             'QTabWidget#studioRibbonTabs QTabBar::tab:selected:focus { border-color:'//studio_active_edge//'; }')
 
         css = css//( &
-            'QWidget#studioViewportControlsFrame { background:'//studio_viewport_controls_fill// &
+            'QWidget#studioViewportControlsFrame, QWidget#studioViewportDimensions { background:'//studio_viewport_controls_fill// &
             '; border:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#studioViewerDivider { background:'//studio_divider//'; }'// &
             'QWidget#studioCanvasMeshControls { border-top:1px solid '//studio_divider//'; }'// &
