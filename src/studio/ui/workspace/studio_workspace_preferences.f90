@@ -15,7 +15,6 @@ contains
         workspace%geometry_edges=values%geometry_edges
         workspace%viewport_quality=values%viewport_quality
         workspace%custom_quality=values%custom_quality
-        workspace%show_performance=values%show_performance
         workspace%interactive_quality=values%interactive_quality
     end subroutine apply_viewport_preferences
 
@@ -117,7 +116,6 @@ contains
         values%geometry_edges=workspace%geometry_edges
         values%viewport_quality=workspace%viewport_quality
         values%custom_quality=workspace%custom_quality
-        values%show_performance=workspace%show_performance
         values%interactive_quality=workspace%interactive_quality
     end function workspace_settings
 end module studio_workspace_preferences

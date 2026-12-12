@@ -49,7 +49,7 @@ module studio_display_cache
     type :: viewport_display_cache
         integer(int64) :: document=-1_int64
         integer :: next_rank=1,next_variant=1
-        integer(int64) :: last_preview_redraw=0_int64
+        integer(int64) :: last_preview_redraw=0_int64,grid_bytes=0_int64
         logical :: dirty=.false.
         type(display_view) :: view
         type(display_cache_rank) :: ranks(3)

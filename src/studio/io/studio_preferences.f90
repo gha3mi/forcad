@@ -19,7 +19,6 @@ module studio_preferences
     type :: workspace_preferences_t
         integer :: entity_kind=2, knot_axis=1, surface_tool=1, viewport_style=viewport_shaded, viewport_quality=quality_balanced
         type(quality_settings_t) :: custom_quality
-        logical :: show_performance=.false.
         integer :: sample_ids(3)=0
         logical :: save_sample(3)=.false., geometry_edges=.true.
         logical :: basis_derivative=.false., basis_legend=.true., basis_probe_guide=.true., world_grid=.true., interactive_quality=.true.
@@ -117,7 +116,6 @@ contains
                 custom%adaptive=settings%boolValue('quality-adaptive',custom%adaptive)
                 if(.not.custom%valid())custom=quality_settings_t()
             end associate
-            values%show_performance=settings%boolValue('viewport-performance',values%show_performance)
             values%interactive_quality=settings%boolValue('interactive-quality',values%interactive_quality)
             do i=1,size(workspace_panels)
                 values%visible_panels(i)=settings%boolValue(item_key('panels',workspace_panels(i)),.true.)
@@ -178,7 +176,6 @@ contains
         call settings%setValue('quality-tolerance',values%custom_quality%tolerance)
         call settings%setValue('quality-samples',values%custom_quality%samples)
         call settings%setValue('quality-adaptive',values%custom_quality%adaptive)
-        call settings%setValue('viewport-performance',values%show_performance)
         call settings%setValue('interactive-quality',values%interactive_quality)
         do i=1,size(workspace_panels)
             call settings%setValue(item_key('panels',workspace_panels(i)),values%visible_panels(i))

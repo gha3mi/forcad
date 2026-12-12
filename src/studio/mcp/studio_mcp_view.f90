@@ -8,7 +8,7 @@ module studio_mcp_view
     use studio_units, only: model_length,display_length
     use studio_state, only: studio_t, dp, studio_mesh_count, studio_mesh_valid, mesh_exterior, mesh_layer, &
         area_click, area_box, area_lasso
-    use studio_quality_controls, only: set_viewport_quality,set_performance
+    use studio_quality_controls, only: set_viewport_quality
     use studio_commands, only: quality_custom
     use studio_display_sampling_policy, only: quality_settings_t,quality_settings
     use studio_commands, only: fast_shaded_display_command,shaded_edges_display_command,geometry_edges_command
@@ -554,7 +554,7 @@ contains
         if(s%home_active.or.s%surface%isNull())return
         error='Supply workspace options for the ribbon, panels, canvas, Scene, display, selection, snap, or parameter tools.'
         if(.not.only_fields(args, '|tab|panels|canvas_only|scene_search|scene_filter|display|domain|basis|parameter_axis|inspector|'// &
-            'spacing_px|tolerance_px|samples_per_pixel|adaptive|show_performance|'// &
+            'spacing_px|tolerance_px|samples_per_pixel|adaptive|'// &
             'display_style|viewport_quality|viewport_tool|selection_tool|pick_mode|snap|grid_step|grid_plane|constraint|domain_tool|').or.args%isEmpty())return
 
         style=workspace_choice(args,'display_style',display_styles)
@@ -576,8 +576,6 @@ contains
         parameter_tool=workspace_choice(args,'domain_tool',domain_tools)
         error='Choose display, viewport, selection, pick, snap and domain options from the values in the tool description.'
         if(min(style,quality,viewport,selection,pick,snap,parameter_tool,constraint)<0)return
-        error='arguments.show_performance: use true or false.'
-        if(.not.optional_boolean(args,'show_performance'))return
         customize=args%contains('spacing_px').or.args%contains('tolerance_px').or.args%contains('samples_per_pixel').or.args%contains('adaptive')
         if(customize)then
             error='Use viewport_quality "custom" or omit it when supplying individual quality settings.'
@@ -698,7 +696,6 @@ contains
         else if(quality>0)then
             call set_viewport_quality(s,quality)
         end if
-        if(args%contains('show_performance'))call set_performance(s,args%boolValue('show_performance'))
         if(needs_toggle(display(display_mesh_only),s%mesh_only))call invoke_command(s,mesh_only_command)
         if(pick>0)then
             if(pick-1/=s%feature_pick_mode.or.s%mesh_pick.or.s%surface_tool/=1)call invoke_command(s,pick_commands(pick))
@@ -833,7 +830,6 @@ contains
         call result%insert('tolerance_px',options%tolerance)
         call result%insert('samples_per_pixel',options%samples)
         call result%insert('adaptive',options%adaptive)
-        call result%insert('show_performance',s%show_performance)
     end subroutine describe_quality
 
     subroutine describe_workspace(s,result)

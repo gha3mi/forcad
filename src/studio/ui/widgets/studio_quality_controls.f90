@@ -13,7 +13,7 @@ module studio_quality_controls
     use studio_signals, only: connect_notification
     implicit none(type,external)
     private
-    public :: build_quality_controls,build_quality_bar,set_viewport_quality,sync_quality_controls,set_performance
+    public :: build_quality_controls,build_quality_bar,set_viewport_quality,sync_quality_controls
 
 contains
 
@@ -55,7 +55,7 @@ contains
             call controls%quality_button%setIcon(line_icon(icon_settings))
             call controls%quality_button%setIconSize(16,16)
             call controls%quality_button%setFixedSize(26,24)
-            call set_status_hint(controls%quality_button,'Edit sample spacing, refinement and antialiasing · Show viewport performance')
+            call set_status_hint(controls%quality_button,'Edit sample spacing, refinement and antialiasing')
             call controls%quality_button%clicked%connect(toggle_bar,s)
             call navigation%addWidget(controls%quality_button)
             call column%addLayout(navigation)
@@ -105,11 +105,6 @@ contains
             end do
             call set_status_hint(c%antialiasing,'Samples per pixel for shaded faces and meshes · Higher values smooth edges and take longer')
             call row%addWidget(c%antialiasing)
-            call row%addSpacing(8)
-            c%performance=QCheckBox('Performance',c%quality_bar)
-            call c%performance%setObjectName('studioQualityPerformance')
-            call set_status_hint(c%performance,'Show frame rate, render time and viewport cache size in the status bar')
-            call row%addWidget(c%performance)
             call row%addStretch()
             close_button=QToolButton(c%quality_bar)
             call close_button%setAccessibleName('Close quality settings')
@@ -122,7 +117,6 @@ contains
             call sync_quality_controls(s)
             call c%adaptive%clicked%connect(edit_quality,s)
             call connect_notification(c%antialiasing%currentIndexChanged,edit_quality,s)
-            call c%performance%clicked%connect(performance_clicked,s)
             call close_button%clicked%connect(close_bar,s)
             escape=QShortcut('Esc',c%quality_bar)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
@@ -238,24 +232,6 @@ contains
         end select
     end subroutine finish_quality
 
-    subroutine performance_clicked(data)
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call set_performance(s,s%widgets%ribbon%performance%isChecked())
-        end select
-    end subroutine performance_clicked
-
-    subroutine set_performance(s,enabled)
-        type(studio_t),intent(inout) :: s
-        logical,intent(in) :: enabled
-
-        if(enabled.eqv.s%show_performance)return
-        s%show_performance=enabled
-        call sync_quality_controls(s)
-        if(enabled)call s%surface%update()
-    end subroutine set_performance
-
     subroutine set_viewport_quality(s,quality,custom,editing)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: quality
@@ -295,11 +271,6 @@ contains
         keep_text=.false.
         if(present(editing))keep_text=editing
         associate(c=>s%widgets%ribbon)
-            if(.not.s%show_performance)then
-                s%frames_drawn=0
-                s%last_frame=0
-                call s%status%setPerformance('')
-            end if
             if(c%quality_slider%isNull().or.c%syncing_quality)return
             c%syncing_quality=.true.
             call c%quality_slider%setValue(s%viewport_quality)
@@ -314,7 +285,6 @@ contains
                 call c%adaptive%setChecked(options%adaptive)
                 call c%tolerance%setEnabled(options%adaptive)
                 call c%antialiasing%setCurrentIndex(findloc(raster_sample_counts,options%samples,dim=1)-1)
-                call c%performance%setChecked(s%show_performance)
             end if
             c%syncing_quality=.false.
         end associate

@@ -76,9 +76,10 @@ Open **View** and click the settings icon beside **Fast navigation**. Start from
 | **Adaptive** | Refine curved geometry as it grows on screen. Switch this off to use the base samples. |
 | **Tolerance** | Target screen error in pixels for adaptive refinement. Smaller values make close-ups smoother. |
 | **Antialiasing** | Use 1×, 2×, 4×, 8× or 16× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
-| **Performance** | Show render time, frame rate during consecutive redraws and the memory used by the cached frame and refined grids in the status bar. |
 
 ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at **Balanced**. Display settings leave the geometry, mesh cells and picking unchanged.
+
+While a project is open, the status bar shows viewport performance just before **Messages**. **fps** measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. **ms** is the time to render the last frame. **Cache** measures the memory used by the viewport image and refined display grids. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.
 
 ### Inspect a multipatch
 

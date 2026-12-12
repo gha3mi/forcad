@@ -1,5 +1,6 @@
 module studio_status_bar
-    use qt, only: QFont,QFontMetrics,QProgressBar,QHBoxLayout,QVBoxLayout,QLabel,QMainWindow,QPlainTextEdit,QKeyEvent,QResizeEvent, &
+    use, intrinsic :: iso_c_binding, only: c_double
+    use qt, only: Qt_AlignCenter,QFont,QFontMetrics,QProgressBar,QHBoxLayout,QVBoxLayout,QLabel,QMainWindow,QPlainTextEdit,QKeyEvent,QResizeEvent, &
         QRect,QSize,QStatusBar,QToolButton,QtfEventFilter,QTimer,QWidget,Qt_Key_Escape,Qt_ElideRight,Qt_ElideMiddle, &
         Qt_PlainText,QSizePolicy_Ignored,QSizePolicy_Preferred,Qt_ToolButtonTextOnly,Qt_ToolButtonTextBesideIcon,Qt_StrongFocus,QScrollBar
     use studio_icons, only: line_icon,icon_close,icon_history
@@ -8,6 +9,8 @@ module studio_status_bar
     implicit none(type,external)
     private
     public :: studio_status_t,studio_status_log
+
+    integer,parameter :: compact_status_width=960
 
     type :: status_notice
         character(:),allocatable :: summary,detail
@@ -28,6 +31,7 @@ module studio_status_bar
         type(QProgressBar),private :: progress
         character(:),allocatable,private :: progress_label
         type(QLabel),private :: guidance,elapsed,warning_symbol,performance
+        character(48),private :: timings='— fps · — ms',cache_size='— MiB'
         type(QToolButton),private :: messages,close_drawer
         type(QPlainTextEdit),private :: message_list
         type(QTimer),private :: expiry
@@ -111,12 +115,13 @@ contains
         self%performance=QLabel('')
         call self%performance%setObjectName('studioViewportPerformance')
         call self%performance%setAccessibleName('Viewport performance')
-        call self%performance%hide()
-        call layout%addWidget(self%performance)
+        call self%performance%setAlignment(Qt_AlignCenter)
+        call self%performance%setTextFormat(Qt_PlainText)
         call layout%addWidget(self%context)
         call layout%addWidget(self%assistant)
         call layout%addWidget(self%elapsed)
         call layout%addWidget(self%unit_button)
+        call layout%addWidget(self%performance)
         call layout%addWidget(self%messages)
 
         call build_opaque_panel(self%drawer,drawer_frame,studio_messages_fill,'studioMessagesFrame',workspace)
@@ -351,15 +356,47 @@ contains
         call self%refresh()
     end subroutine set_assistant_activity
 
-    subroutine set_performance(self,text)
+    subroutine set_performance(self,fps,frame_ms,cache_mib)
         class(studio_status_t),intent(inout) :: self
-        character(*),intent(in) :: text
+        integer,intent(in) :: fps
+        real(c_double),intent(in) :: frame_ms,cache_mib
+        character(:),allocatable :: rate
 
         if(self%performance%isNull())return
+        rate='—'
+        if(fps>0)rate=integer_text(fps)
+        self%timings=rate//' fps · '//measurement(frame_ms,'ms')
+        self%cache_size=measurement(cache_mib,'MiB')
+        call update_performance(self,resize=.false.)
+    end subroutine set_performance
+
+    function measurement(value,unit) result(text)
+        real(c_double),intent(in) :: value
+        character(*),intent(in) :: unit
+        character(:),allocatable :: text
+        character(24) :: number
+
+        if(value>=1000)then
+            write(number,'(i0)')nint(value)
+        else
+            write(number,'(f24.1)')value
+        end if
+        text=trim(adjustl(number))//' '//unit
+    end function measurement
+
+    subroutine update_performance(self,resize)
+        class(studio_status_t),intent(inout) :: self
+        logical,intent(in) :: resize
+        character(:),allocatable :: text,separator
+
+        separator=' · Cache '
+        if(self%widget%width()<compact_status_width)separator=' · '
+        if(resize)call self%performance%setFixedWidth(self%performance%textWidth('999 fps · 999.9 ms'//separator//'999.9 MiB')+18)
+        text=trim(self%timings)//separator//trim(self%cache_size)
         if(text==self%performance%text())return
         call self%performance%setText(text)
-        call self%refresh()
-    end subroutine set_performance
+        call self%performance%setAccessibleDescription(trim(self%timings)//' · Viewport cache '//trim(self%cache_size))
+    end subroutine update_performance
 
     subroutine set_scene_summary(self,text)
         class(studio_status_t),intent(inout) :: self
@@ -465,6 +502,7 @@ contains
         if(busy)then
             activity=self%assistant_activity
             if(len(activity)==0.or.activity=='Assistant · Working…')activity='Assistant'
+            if(self%widget%width()<compact_status_width.and.index(activity,'Assistant · ')==1)activity=activity(len('Assistant · ')+1:)
             font=self%assistant%font()
             metrics=QFontMetrics(font)
             activity=metrics%elidedText(activity,Qt_ElideRight,max(110,width/6))
@@ -478,6 +516,7 @@ contains
         call self%elapsed%setVisible(len(self%assistant_elapsed)>0)
         call self%unit_button%setText(self%units)
         call self%unit_button%setVisible(len(self%units)>0)
+        call self%performance%setVisible(len(self%units)>0)
         notice_count=''
         if(.not.compact)notice_count='Messages'
         if(self%log%unread>0)then
@@ -490,19 +529,13 @@ contains
         if(len(self%progress_label)>0)remaining=remaining-self%progress%width()-4
         if(warn)remaining=remaining-preferred_width(self%warning_symbol)-4
         remaining=remaining-max(38,preferred_width(self%messages))
-        if(len(self%units)>0)remaining=remaining-preferred_width(self%unit_button)
+        if(len(self%units)>0)remaining=remaining-preferred_width(self%unit_button)-self%performance%width()-4
         if(len(activity)>0)remaining=remaining-preferred_width(self%assistant)
         if(len(self%assistant_elapsed)>0)remaining=remaining-preferred_width(self%elapsed)
 
-        if(len(self%performance%text())>0.and.len(self%units)>0.and.remaining>preferred_width(self%performance)+240)then
-            call self%performance%show()
-            remaining=remaining-preferred_width(self%performance)-4
-        else
-            call self%performance%hide()
-        end if
-
         full_selection=self%selection
-        if(len(full_selection)==0.and.len(self%units)>0)full_selection=self%scene_summary
+        if(len(full_selection)==0.and.len(self%units)>0.and.remaining>=300)full_selection=self%scene_summary
+        if(len(self%progress_label)>0.and.remaining<480)full_selection=''
         selection=full_selection
         call self%context%setVisible(len(selection)>0)
         if(len(selection)>0)then
@@ -656,6 +689,8 @@ contains
         type is(studio_status_t)
             call self%content%setGeometry(QRect(0,0,self%widget%width(),self%widget%height()))
             call self%content%raise()
+            call self%progress%setFixedWidth(merge(64,120,self%widget%width()<compact_status_width))
+            call update_performance(self,resize=.true.)
             call self%refresh()
         end select
     end subroutine on_status_show

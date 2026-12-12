@@ -188,8 +188,8 @@ contains
             end if
             call move_alloc(paths,s%interface_paths)
             call system_clock(finished)
-            if(rate>0)s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)
-            if(s%show_performance.and.rate>0)then
+            if(rate>0)then
+                s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)
                 if(s%frames_drawn==0)then
                     s%first_frame=finished
                     if(s%last_frame>0.and.started-s%last_frame<rate/4)then
@@ -199,7 +199,11 @@ contains
                 end if
                 s%last_frame=finished
                 s%frames_drawn=s%frames_drawn+1
-                if(.not.s%performance_timer%isActive())call s%performance_timer%start(250)
+                if(s%frames_drawn==1)then
+                    call report_performance(s)
+                else if(.not.s%performance_timer%isActive())then
+                    call s%performance_timer%start(250)
+                end if
             end if
         end if
         if(.not.s%viewport_frame%isNull())call painter%drawImage(0.0_dp,0.0_dp,w,h,s%viewport_frame)
@@ -208,35 +212,20 @@ contains
     subroutine report_performance(data)
         class(*),intent(inout),optional :: data
         integer(int64) :: bytes,rate
-        integer :: kind,id,side
-        character(96) :: text
-        character(24) :: fps
+        integer :: fps
 
         select type(s=>data)
         type is(studio_t)
-            if(.not.s%show_performance.or.s%frames_drawn==0)return
-            fps=''
+            if(s%frames_drawn==0)return
+            fps=0
             if(s%last_frame>s%first_frame)then
                 call system_clock(count_rate=rate)
-                write(fps,'(i0," fps · ")')nint(real(s%frames_drawn-1,dp)*rate/(s%last_frame-s%first_frame))
+                fps=nint(real(s%frames_drawn-1,dp)*rate/(s%last_frame-s%first_frame))
             end if
             s%frames_drawn=0
-            bytes=0
-            if(.not.s%viewport_frame%isNull())bytes=4_int64*s%viewport_frame%width()*s%viewport_frame%height()
-            do kind=1,3
-                associate(rank=>s%display_cache%ranks(kind))
-                    if(.not.allocated(rank%entries))cycle
-                    do id=1,size(rank%entries)
-                        do side=1,size(rank%entries(id)%grids)
-                            associate(grid=>rank%entries(id)%grids(side))
-                                if(allocated(grid%points))bytes=bytes+size(grid%points,kind=int64)*(storage_size(0.0_dp)/8)
-                            end associate
-                        end do
-                    end do
-                end associate
-            end do
-            write(text,'(f0.1," ms · Cache ",f0.1," MiB")')s%canvas_gesture%frame_time_ms,real(bytes,dp)/1048576
-            call s%status%setPerformance(adjustl(trim(fps)//' '//trim(text)))
+            bytes=s%display_cache%grid_bytes
+            if(.not.s%viewport_frame%isNull())bytes=bytes+4_int64*s%viewport_frame%width()*s%viewport_frame%height()
+            call s%status%setPerformance(fps,s%canvas_gesture%frame_time_ms,real(bytes,dp)/1048576)
         end select
     end subroutine report_performance
 

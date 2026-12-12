@@ -351,7 +351,6 @@ module studio_state
         logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
         type(quality_settings_t) :: custom_quality
-        logical :: show_performance=.false.
         type(QTimer) :: performance_timer
         integer(int64) :: first_frame=0_int64,last_frame=0_int64
         integer :: frames_drawn=0
@@ -585,7 +584,6 @@ contains
         s%geometry_edges=.true.
         s%viewport_quality=quality_balanced
         s%custom_quality=quality_settings_t()
-        s%show_performance=.false.
         s%physical_knots=.false.
         s%layers=default_viewport_layers
         s%temporary_points=.false.

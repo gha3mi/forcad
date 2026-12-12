@@ -260,6 +260,17 @@ contains
         end if
     end subroutine refine_display
 
+    pure integer(int64) function grid_bytes(entry) result(bytes)
+        type(display_cache_entry),intent(in) :: entry
+        integer :: side
+
+        bytes=0
+        do side=1,size(entry%grids)
+            if(.not.allocated(entry%grids(side)%points))cycle
+            bytes=bytes+size(entry%grids(side)%points,kind=int64)*(storage_size(0.0_dp)/8)
+        end do
+    end function grid_bytes
+
     subroutine schedule_samples(s,camera,deferred)
         type(studio_t),intent(inout),target :: s
         type(viewport_camera),intent(in) :: camera
@@ -280,6 +291,7 @@ contains
                 do rank=1,3
                     if(allocated(cache%ranks(rank)%entries))deallocate(cache%ranks(rank)%entries)
                 end do
+                cache%grid_bytes=0
                 cache%document=s%document%document_revision
             end if
             scan: do rank=cache%next_rank,3
@@ -323,6 +335,7 @@ contains
                             if(.not.viewport_box_visible(camera,patch%controls,cache%view%clip))cycle
                             revision=single_patch_revision(rank,id,catalog=s%document%patches)
                             if(entry%revision/=revision.or.any(entry%base/=patch%sample_counts))then
+                                cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
                                 entry=display_cache_entry()
                                 entry%revision=revision
                                 entry%base=patch%sample_counts
@@ -338,6 +351,7 @@ contains
                                     quality=s%viewport_quality,custom=s%custom_quality)
                                 if(all(counts==entry%base))then
                                     if(allocated(entry%grids(1)%points))then
+                                        cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
                                         do grid=1,6
                                             if(allocated(entry%grids(grid)%points))deallocate(entry%grids(grid)%points)
                                         end do
@@ -486,9 +500,11 @@ contains
                             if(all(wanted==job%counts))then
                                 entry%attempted=job%counts
                                 if(job%valid)then
+                                    cache%grid_bytes=cache%grid_bytes-grid_bytes(entry)
                                     do side=1,merge(6,1,job%kind==3)
                                         call move_alloc(job%grids(side)%points,entry%grids(side)%points)
                                     end do
+                                    cache%grid_bytes=cache%grid_bytes+grid_bytes(entry)
                                     entry%counts=job%counts
                                     changed=.true.
                                 end if

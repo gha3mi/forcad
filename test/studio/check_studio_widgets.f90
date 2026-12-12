@@ -488,6 +488,7 @@ contains
     contains
         subroutine project_loading()
             use qt,only: QProgressBar
+            use studio_commands,only: home_command,resume_project_command
             use studio_forcad,only: stage_studio_primitive
             use studio_document,only: studio_document_t
             use studio_project_file,only: reset_project_document,save_project_document
@@ -496,17 +497,33 @@ contains
             use studio_scene,only: studio_scene_set_visible
             integer,parameter :: n=143
             type(QProgressBar) :: progress
+            type(QLabel) :: performance
+            type(QToolButton) :: messages
             type(studio_document_t) :: source
             type(studio_native_patch) :: patches(n)
             character(16) :: names(n)
             character(:),allocatable :: path,error
-            integer :: i,kind,last,tab,unit
+            integer :: i,kind,last,tab,unit,anchor
             integer(int64) :: before
 
             call w%window%findChild('studioStatusProgress',progress)
+            call w%window%findChild('studioStatusMessages',messages)
+            call w%window%findChild('studioViewportPerformance',performance)
+            call w%surface%update()
+            call QApplication_processEvents()
+            call w%performance_timer%start(0)
+            call QApplication_processEvents()
+            call check('A redraw reports timing and cache size without enabling an option',performance%isVisible().and. &
+                index(performance%text(),' fps')>0.and.index(performance%text(),' ms · Cache ')>0.and.index(performance%text(),' MiB')>0)
+            anchor=performance%x()
             call w%status%setProgress('Opening project',37)
             call check('Opening progress occupies the existing status bar',progress%isVisible().and.progress%value()==37.and. &
                 w%status%currentMessage()=='Opening project · 37%')
+            call w%status%setAssistantActivity('Assistant · Editing the project',elapsed='1:32')
+            call QApplication_processEvents()
+            call check('Progress and Assistant activity keep performance anchored on the right', &
+                performance%isVisible().and.performance%x()==anchor.and.performance%x()>w%status%assistant%x())
+            call w%status%setAssistantActivity('',elapsed='')
             call w%status%setProgress('Reading meshes')
             call check('Unknown work has no estimated percentage',progress%maximum()==0.and.w%status%currentMessage()=='Reading meshes')
             call w%status%setProgress('')
@@ -542,6 +559,14 @@ contains
             call check('A late read error keeps the active project and releases the window',len(error)>0.and. &
                 w%project_tabs%active==tab.and.w%document%document_revision==before.and.w%window%isEnabled().and. &
                 .not.w%opening_project.and..not.progress%isVisible())
+            call invoke_command(w,home_command)
+            call QApplication_processEvents()
+            call check('Home keeps Messages and hides viewport performance',w%home_active.and. &
+                messages%isVisible().and..not.performance%isVisible())
+            call invoke_command(w,resume_project_command)
+            call QApplication_processEvents()
+            call check('Resume restores performance directly before Messages',.not.w%home_active.and.performance%isVisible().and. &
+                performance%x()>w%status%unit_button%x().and.performance%x()+performance%width()<=messages%x())
         end subroutine project_loading
 
         subroutine quality_controls()
@@ -589,12 +614,11 @@ contains
                     len(error)>0.and.w%custom_quality%spacing==2.25_rk.and.viewport_sample_count(w)==8)
                 call args%insert('samples_per_pixel',16)
                 call args%insert('adaptive',.true.)
-                call args%insert('show_performance',.true.)
                 call set_workspace(w,args,result,error)
                 workspace=result%objectValue('workspace')
                 call check('Assistant returns the same custom quality as the ribbon',len(error)==0.and. &
                     workspace%stringValue('viewport_quality')=='custom'.and.workspace%intValue('samples_per_pixel')==16.and. &
-                    c%performance%isChecked().and.c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==16)
+                    c%tolerance%isEnabled().and.c%spacing%text()=='3.5'.and.viewport_sample_count(w)==16)
                 call workspace%delete()
                 call result%delete()
                 call args%delete()
@@ -603,12 +627,11 @@ contains
                 ok=viewport_sample_count(w)==1
                 w%control_dragging=.false.
                 call check('Fast navigation restores the selected antialiasing',ok.and.viewport_sample_count(w)==16)
-                call c%performance%click()
                 call c%quality_slider%setValue(quality_balanced)
                 call w%widgets%ribbon_tabs%setCurrentIndex(project_ribbon_tab)
                 call QApplication_processEvents()
                 call check('Leaving View restores the working frame without an Undo step', &
-                    w%frame_row%isVisible().and..not.c%quality_bar%isVisible().and..not.w%show_performance.and.document_undo_stamp(w%document)==before)
+                    w%frame_row%isVisible().and..not.c%quality_bar%isVisible().and.document_undo_stamp(w%document)==before)
             end associate
         end subroutine
 
@@ -791,6 +814,7 @@ contains
             type(QPoint) :: origin
             type(QPushButton) :: dismiss
             type(QTabBar) :: tabs
+            type(QLabel) :: performance
             type(QWidget) :: quick
             type(QRect) :: last_tab
             real(rk) :: initial(3),bounds(4)
@@ -879,6 +903,11 @@ contains
             ok=ok.and.w%window%width()==640.and.w%viewport_aperture%width()>=230
             ok=ok.and.w%panels(8)%isVisible().and..not.w%panels(1)%isVisible()
             call check('Half-screen workspace makes room for the Inspector',ok.and.w%widgets%ribbon_tabs%tabText(model_ribbon_tab)=='')
+            call w%window%findChild('studioViewportPerformance',performance)
+            call w%status%setPerformance(65,15.4_c_double,123.5_c_double)
+            call check('The narrowest window keeps all three viewport metrics',performance%isVisible().and. &
+                performance%text()=='65 fps · 15.4 ms · 123.5 MiB'.and.performance%textWidth(performance%text())+13<=performance%width().and. &
+                performance%x()+performance%width()<=w%status%widget%width())
             call w%widgets%ribbon_tabs%findChild('qt_tabwidget_tabbar',tabs)
             call w%command_ribbon%findChild('studioRibbonQuickActions',quick)
             last_tab=tabs%tabRect(tabs%count()-1)
@@ -2210,7 +2239,6 @@ contains
         prefs%custom_quality%tolerance = 0.075_c_double
         prefs%custom_quality%samples = 8
         prefs%custom_quality%adaptive = .false.
-        prefs%show_performance = .true.
         call write_preferences(prefs, path)
         prefs = workspace_preferences_t()
         call read_preferences(prefs, restored, path)
@@ -2221,7 +2249,7 @@ contains
         call ut%test(ti)%check(name="Custom viewport values survive a settings round trip", group="studio_widgets", &
             res=reopened%viewport_quality==quality_custom .and. reopened%custom_quality%spacing==2.25_c_double .and. &
             reopened%custom_quality%tolerance==0.075_c_double .and. reopened%custom_quality%samples==8 .and. &
-            .not.reopened%custom_quality%adaptive .and. reopened%show_performance, expected=.true.)
+            .not.reopened%custom_quality%adaptive, expected=.true.)
         ti = ti + 1
     end subroutine check_edge_preferences
 
@@ -2395,8 +2423,8 @@ contains
         type(nurbs_curve) :: curve
         character(16) :: names(n)
         character(:), allocatable :: error
-        integer :: i, kind, last, hidden, resolutions(3,n)
-        integer(int64) :: started, now, rate
+        integer :: i, kind, last, hidden, resolutions(3,n), rank, side
+        integer(int64) :: started, now, rate, bytes
         logical :: complete, replaced
 
         call curve%set(knot=[0,0,0,1,1,1]*1.0_rk, Xc=reshape([0,1,2,0,2,0]*1.0_rk,[3,2]), degree=2)
@@ -2444,6 +2472,21 @@ contains
         end do
         call ut%test(ti)%check(name="Presentation refines every visible coarse curve after replacing an in-flight batch", &
             group="studio_widgets",res=complete,expected=.true.)
+        ti=ti+1
+        bytes=0
+        do rank=1,size(studio%display_cache%ranks)
+            if(.not.allocated(studio%display_cache%ranks(rank)%entries))cycle
+            associate(entries=>studio%display_cache%ranks(rank)%entries)
+                do i=1,size(entries)
+                    do side=1,size(entries(i)%grids)
+                        if(.not.allocated(entries(i)%grids(side)%points))cycle
+                        bytes=bytes+size(entries(i)%grids(side)%points,kind=int64)*(storage_size(0.0_c_double)/8)
+                    end do
+                end do
+            end associate
+        end do
+        call ut%test(ti)%check(name="Viewport memory counts only installed refinement grids", &
+            group="studio_widgets",res=bytes>0.and.studio%display_cache%grid_bytes==bytes,expected=.true.)
         ti=ti+1
         call finish_display_refinement(studio)
         call studio%window%delete()
