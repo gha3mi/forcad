@@ -54,6 +54,8 @@ contains
             if (decoded/=value) write(buffer,'(g0.17)') value
         end if
         text=trim(adjustl(buffer))
+        if (index(text,'.')==1) text='0'//text
+        if (index(text,'-.')==1) text='-0'//text(2:)
         exponent=index(text,'E')
         last=len(text)
         if (exponent>0) last=exponent-1

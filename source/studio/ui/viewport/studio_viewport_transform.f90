@@ -221,7 +221,7 @@ contains
         integer,intent(in) :: kind,variants(:)
         real(dp),intent(in) :: pivot(3)
         integer :: i
-        s%transform_drag=viewport_transform_t()
+        s%transform_drag=viewport_transform_t(linear=world_axes)
         associate(d=>s%transform_drag)
             d%frame=s%document%frames%current()
             d%mode=s%transform_mode

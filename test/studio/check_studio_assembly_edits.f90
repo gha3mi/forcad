@@ -1,13 +1,18 @@
 module forcad_test_studio_assembly_edits
+    use studio_state, only: studio_t, initialize_state
+    use qt, only: QJsonArray, QJsonDocument, QJsonDocument_fromJson, QJsonObject, QJsonValue
+    use studio_single_patch, only: commit_single_patch_split, rename_single_patch, single_patch_name, copy_single_patch_geometry, &
+        scene_transform_step, scene_rotate, scene_translate, commit_scene_transforms, active_patch_id, single_patch_count, &
+        studio_native_patch, single_patch_controls, read_single_patch_controls, publish_native_patches
+    use studio_edit_history, only: document_undo_result_t, undo_document_edit, redo_document_edit, document_undo_stamp
+    use studio_mcp_construction, only: preview_model, build_model, construct_existing
     use forunittest, only: unit_tests
     use studio_forcad, only: rk, box_shape
     use studio_construction, only: construct_studio_primitive
-    use studio_single_patch, only: commit_single_patch_split, rename_single_patch, single_patch_name
     use studio_document, only: studio_document_t, document_has_changes, document_mesh_valid, set_document_project_directory
     use studio_project_file, only: reset_project_document, save_project_document, open_project_document
     use studio_selection, only: selection_target_t, selection_assembly
     use studio_document_deletion, only: delete_document_selection
-    use studio_edit_history, only: document_undo_result_t, undo_document_edit, redo_document_edit
     use studio_mesh_operations, only: mesh_source_t, mesh_publication_t, read_document_mesh_source, generate_document_mesh
     use studio_multipatch, only: multipatch_draft, multipatch_join
     use studio_multipatch_collection, only: save_multipatch, count_multipatches
@@ -144,17 +149,10 @@ contains
             use studio_document,only: record_document_properties,mark_document_saved,move_studio_document
             use studio_geometry_operations,only: commit_document_transform
             use studio_forcad,only: affine_transform_t
-            use studio_state,only: studio_t
-            use studio_single_patch,only: copy_single_patch_geometry
-            use studio_mcp_construction,only: preview_model
             use studio_mcp_inspection,only: query_closest_point
-            use studio_single_patch,only: scene_transform_step,scene_rotate,scene_translate,commit_scene_transforms
-            use studio_edit_history,only: document_undo_stamp
             use forcad,only: nurbs_control_lattice
             use, intrinsic :: iso_fortran_env,only:int64
             use studio_presentation_text,only: integer_text
-            use qt,only: QJsonArray
-            use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
             type(studio_t),target :: state
             type(studio_document_t) :: project,restored
             type(coordinate_frame) :: frame,identity
@@ -280,8 +278,6 @@ contains
 
         subroutine check_quality_report()
             use studio_mcp_mesh, only: inspect_mesh_quality,mesh_finding_revision
-            use studio_state, only: studio_t
-            use qt, only: QJsonObject
             type(studio_t) :: state
             type(QJsonObject) :: args,result
             type(mesh_source_t) :: target
@@ -316,9 +312,7 @@ contains
 
         subroutine check_mesh_split()
             use studio_document,only: document_mesh_count
-            use studio_edit_history,only: document_undo_stamp
             use studio_geometry_operations,only: commit_patch_range
-            use studio_single_patch,only: active_patch_id
             use, intrinsic :: iso_fortran_env,only: int64
             type(studio_document_t),target :: project
             type(multipatch_draft) :: group
@@ -373,15 +367,10 @@ contains
         end subroutine check_mesh_split
 
         subroutine check_connected_extension()
-            use studio_state,only: studio_t
-            use studio_edit_history,only: document_undo_stamp
             use studio_multipatch_collection,only: extend_assembly_face
-            use studio_mcp_construction,only: preview_model
             use studio_construction,only: construction_normal,construction_axis,resolve_construction_profile,selected_placement
             use studio_selection,only: selection_patch,pick_face,pick_vertex,pick_edge
-            use studio_single_patch,only: single_patch_count,studio_native_patch
             use forcad,only: nurbs_curve,nurbs_surface
-            use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
             use studio_presentation_text,only: integer_text
             use, intrinsic :: iso_fortran_env,only: int64
             type(studio_t),target :: state
@@ -472,7 +461,6 @@ contains
             use studio_boundary_operations,only: publish_boundary_feature
             use studio_selection,only: selection_patch,pick_face,pick_edge
             use studio_forcad,only: rectangle_shape
-            use studio_single_patch,only: single_patch_count
             type(studio_document_t),target :: project
             type(selection_target_t) :: faces(6),edges(4)
             integer :: i,rank,box,rectangle,new_id,ncurve,nsurface,nvolume
@@ -506,10 +494,6 @@ contains
         subroutine check_construction_preview()
             use studio_presentation_text,only: integer_text
             use studio_multipatch_collection,only: extend_assembly_face
-            use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
-            use studio_state, only: studio_t
-            use studio_mcp_construction, only: preview_model,build_model,construct_existing
-            use studio_edit_history, only: document_undo_stamp
             use, intrinsic :: iso_fortran_env, only: int64
             type(studio_t),target :: state
             type(QJsonDocument) :: json
@@ -578,9 +562,7 @@ contains
 
         subroutine check_geometry_patterns()
             use studio_patterns, only: pattern_geometry,geometry_pattern,mirror_copy,linear_pattern,circular_pattern
-            use studio_single_patch, only: copy_single_patch_geometry
             use studio_selection, only: selection_patch
-            use studio_edit_history, only: document_undo_stamp
             use forcad, only: nurbs_volume
             use, intrinsic :: iso_fortran_env, only: int64
             type(geometry_pattern) :: request
@@ -671,7 +653,6 @@ contains
             use studio_patterns, only: prepare_pattern_draft,publish_pattern_draft,pattern_geometry,geometry_pattern,circular_pattern,pattern_full
             use studio_construction_draft, only: construction_draft
             use studio_selection, only: selection_patch
-            use studio_edit_history, only: document_undo_stamp
             use studio_forcad, only: line_shape
             use, intrinsic :: iso_fortran_env, only: int64
             type(construction_draft),allocatable :: draft,stale
@@ -725,8 +706,6 @@ contains
         subroutine check_assistant_assembly_inspection()
             use studio_mcp_interfaces, only: preview_interfaces,interface_preview_revision,reviewed_assembly
             use studio_mcp_geometry_edits, only: assemble_patches
-            use qt, only: QJsonObject,QJsonArray
-            use studio_state, only: studio_t
             use studio_mcp_inspection, only: inspect_scene,inspect_assembly
             type(studio_t),target :: studio
             type(QJsonObject) :: args,result,row
@@ -817,8 +796,6 @@ contains
         end subroutine check_assistant_assembly_inspection
 
         subroutine check_assistant_mesh_preview()
-            use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
-            use studio_state, only: studio_t
             use studio_mcp_mesh, only: preview_mesh,mesh_approval_summary
             use studio_mcp_interfaces, only: interface_preview_revision
             use studio_presentation_text, only: integer_text
@@ -873,7 +850,6 @@ contains
         subroutine check_profile_construction_previews()
             use forcad_test_studio_working_frames,only: verify_assistant_lattice_frames
             use studio_ui,only: build_ui,new_studio_project
-            use studio_state,only: studio_t,initialize_state
             type(studio_t),target :: state
             character(*),parameter :: profile='{"op":"nurbs","name":"Section","degrees":[1],"knots":[[0,0,1,1]],"points":[[1,0,0],[2,0,0]]}'
             character(*),parameter :: rail='{"op":"nurbs","name":"Rail","degrees":[2],"knots":[[0,0,0,1,1,1]],'// &
@@ -903,11 +879,6 @@ contains
         end subroutine
 
         subroutine verify_pattern_previews(state)
-            use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
-            use studio_state,only: studio_t
-            use studio_mcp_construction,only: build_model
-            use studio_edit_history,only: document_undo_stamp
-            use studio_single_patch,only: active_patch_id,single_patch_count
             use studio_presentation_text,only: integer_text
             use studio_selection,only: selection_patch,selection_add
             use studio_document,only: commit_working_frames
@@ -1054,8 +1025,6 @@ contains
         end subroutine verify_pattern_previews
 
         subroutine check_pattern_request(state,request,result)
-            use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
-            use studio_state,only: studio_t
             use studio_mcp_transforms,only: pattern_selected
             type(studio_t),intent(inout),target :: state
             character(*),intent(in) :: request
@@ -1072,12 +1041,7 @@ contains
         end subroutine check_pattern_request
 
         subroutine verify_boundary_previews(state)
-            use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
-            use studio_state,only: studio_t
-            use studio_mcp_construction,only: construct_existing,preview_model,build_model
             use studio_mcp_inspection,only: inspect_patch
-            use studio_edit_history,only: document_undo_stamp
-            use studio_single_patch,only: active_patch_id,single_patch_count
             use studio_presentation_text,only: integer_text
             use, intrinsic :: iso_fortran_env,only: int64
             type(studio_t),intent(inout),target :: state
@@ -1203,12 +1167,7 @@ contains
         end subroutine
 
         subroutine verify_profile_preview(state,request,station,expected,guides,rejection)
-            use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
             use studio_live_viewport,only: save_viewport_image
-            use studio_state,only: studio_t
-            use studio_mcp_construction,only: preview_model,build_model
-            use studio_edit_history,only: document_undo_stamp
-            use studio_single_patch,only: single_patch_count
             use studio_forcad,only: evaluate_patch
             use, intrinsic :: iso_fortran_env,only: int64
             character(*),intent(in) :: request
@@ -1268,7 +1227,6 @@ contains
         end subroutine
 
         subroutine check_preview_arguments()
-            use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
             use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments
             type(QJsonArray) :: catalog
             type(QJsonObject) :: schema,object
@@ -1410,7 +1368,6 @@ contains
         end subroutine check_preview_arguments
 
         subroutine check_tool_arguments(catalog,tool,request,expected)
-            use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
             use studio_mcp_schema, only: studio_mcp_tool_schema,studio_mcp_valid_arguments
             type(QJsonArray),intent(in) :: catalog
             character(*),intent(in) :: tool,request
@@ -1438,7 +1395,6 @@ contains
         end subroutine check_tool_arguments
 
         subroutine check_assistant_lattice_schema()
-            use qt, only: QJsonArray,QJsonObject,QJsonValue,QJsonDocument,QJsonDocument_fromJson
             use studio_mcp_schema, only: studio_mcp_catalog,studio_mcp_tool_schema,studio_mcp_valid_arguments
             type(QJsonArray) :: catalog
             type(QJsonObject) :: schema,object
@@ -1489,8 +1445,6 @@ contains
 
         subroutine check_deformation_edit()
             use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,preview_deformation_edit,apply_deformation_edit
-            use studio_edit_history, only: document_undo_stamp
-            use studio_single_patch, only: single_patch_controls,read_single_patch_controls
             use, intrinsic :: iso_fortran_env, only: int64
             type(deformation_edit) :: edit
             type(single_patch_controls) :: controls
@@ -1539,8 +1493,6 @@ contains
         end subroutine
 
         subroutine check_lattice_pages(edit)
-            use qt, only: QJsonObject,QJsonArray
-            use studio_state, only: studio_t
             use studio_deformation_edit, only: deformation_edit
             use studio_mcp_transforms, only: handle_deformation_request
             type(deformation_edit),intent(in) :: edit
@@ -1583,9 +1535,7 @@ contains
         subroutine check_planar_deformation_source()
             use, intrinsic :: iso_fortran_env, only: int64
             use forcad, only: nurbs_curve
-            use studio_single_patch, only: studio_native_patch,publish_native_patches,copy_single_patch_geometry
             use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,apply_deformation_edit
-            use studio_edit_history, only: document_undo_stamp
             type(studio_document_t) :: model
             type(studio_native_patch) :: source_patches(1)
             type(nurbs_curve) :: curve
@@ -1633,7 +1583,6 @@ contains
         subroutine check_deformation_ranks()
             use studio_deformation_edit, only: deformation_edit,begin_deformation_edit,apply_deformation_edit,edit_lattice_structure,preview_deformation_edit
             use studio_forcad, only: line_shape,rectangle_shape
-            use studio_single_patch, only: read_single_patch_controls,single_patch_controls
             type(studio_document_t) :: model
             type(deformation_edit) :: edit
             type(multipatch_draft) :: group

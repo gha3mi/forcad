@@ -1,15 +1,25 @@
 module forcad_test_studio_widgets
+    use studio_state, only: studio_t, initialize_state, area_box, area_lasso
+    use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer, QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, &
+        QPainter, QLabel, QLineEdit, QTimer_singleShot, QApplication_activeModalWidget, qt_string, QApplication_processEvents, &
+        QMouseEvent, QCoreApplication_sendEvent, QEvent_MouseButtonPress, QEvent_MouseMove, QEvent_MouseButtonRelease, &
+        Qt_LeftButton, Qt_NoButton, QKeyEvent, Qt_Key_Return, Qt_Key_Escape, QEvent_KeyPress, QProgressBar, QJsonObject, QPoint, &
+        QPushButton, QEvent_MouseButtonDblClick, QTabBar, QRect, QJsonDocument, QJsonDocument_fromJson, QThread_msleep, QJsonArray, &
+        QComboBox, QDoubleSpinBox, QMainWindow, QTabWidget, QCheckBox, QSpinBox, QTableWidget, QTableWidgetItem
+    use studio_construction, only: construct_studio_primitive
+    use studio_edit_history, only: document_undo_stamp, undo_document_edit, document_undo_result_t
+    use studio_single_patch, only: commit_single_patch_split, single_patch_controls, read_single_patch_controls, &
+        publish_native_patches, single_patch_count, single_patch_name, single_patch_scene, read_single_patch_scene, &
+        studio_native_patch, copy_single_patch_geometry, active_patch_id
+    use studio_document, only: set_document_project_directory, studio_document_t
+    use studio_ui, only: build_ui, invoke_command, select_multipatch_group, rebuild_project_tree, apply_workspace_selection, &
+        set_panel_visibility, open_project_tab, apply_workspace_selection_batch, set_workspace_grid_spacing
     use forunittest, only: unit_tests
     use, intrinsic :: iso_fortran_env, only: int8
-    use qt, only: QtfWidget, QScrollArea, QScrollBar, QTimer
     use studio_viewport_camera, only: settle_camera_frame
     use studio_display_refinement, only: watch_panel_scroll, refined_frame_ready
     use, intrinsic :: iso_c_binding, only: c_double
-    use qt, only: QWidget, QStackedWidget, QToolButton, QAbstractButton, QImage, QColor, QPainter, QLabel, QLineEdit, &
-        QTimer_singleShot, QApplication_activeModalWidget
     use studio_signals, only: connect_notification
-    use qt, only: qt_string
-    use studio_state, only: studio_t
     use studio_canvas_construction,only: finish_canvas_construction
     use studio_commands, only: studio_samples, viewport_shaded, viewport_wireframe, quality_presentation, quality_custom
     use studio_preferences, only: workspace_preferences_t, read_preferences, write_preferences
@@ -127,21 +137,13 @@ contains
     subroutine check_join_display(ut,ti,directory)
         use, intrinsic :: iso_fortran_env,only: int64
         use forcad,only: rk
-        use qt,only: QApplication_processEvents,QMouseEvent,QCoreApplication_sendEvent,QEvent_MouseButtonPress, &
-            QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_LeftButton,Qt_NoButton
         use studio_commands,only: multipatch_ribbon_tab,interface_guides_command,interface_issues_command,patch_colors_command,undo_patch_command
-        use studio_construction,only: construct_studio_primitive
-        use studio_document,only: set_document_project_directory
-        use studio_edit_history,only: document_undo_stamp
         use studio_forcad,only: line_shape,rectangle_shape,box_shape
         use studio_interface_display,only: join_category,join_labels,position_join,first_join,tangent_join,second_join, &
             curvature_join,higher_join,free_join,invalid_join,ambiguous_join,unjoined_pair,show_issues,interface_display,prepare_interfaces
         use studio_multipatch,only: multipatch_draft,multipatch_join
         use studio_multipatch_collection,only: save_multipatch
         use studio_scene,only: refresh_studio_scene,studio_scene_set_visible
-        use studio_single_patch,only: commit_single_patch_split
-        use studio_state,only: initialize_state
-        use studio_ui,only: build_ui,invoke_command,select_multipatch_group,rebuild_project_tree
         use studio_viewport_camera,only: frame_workspace_scene,workspace_view_hit
         use studio_viewport_interfaces,only: interface_hit,interface_description,legend_boxes
         type(unit_tests),intent(inout) :: ut
@@ -155,7 +157,7 @@ contains
         character(:),allocatable :: error
         real(rk) :: boxes(4,size(join_labels)),point(2)
         integer(int64) :: before
-        integer :: kind,id,other,g,k,n
+        integer :: kind,id,neighbor_id,g,k,n
         logical :: ok
 
         call check('Validated orders distinguish parametric and geometric constraints', &
@@ -175,12 +177,12 @@ contains
         do k=1,3
             call construct_studio_primitive(shapes(k),trim(names(k)),[0,0,0]*1.0_rk,[4,3,2]*1.0_rk,kind,id,error,s%document%patches)
             if(len(error)>0)error stop error
-            call commit_single_patch_split(kind,1,0.5_rk,other,error,catalog=s%document%patches,patch_id=id)
+            call commit_single_patch_split(kind,1,0.5_rk,neighbor_id,error,catalog=s%document%patches,patch_id=id)
             if(len(error)>0)error stop error
             group%kind=kind
             group%name=trim(names(k))//' pair'
-            group%members=[id,other]
-            group%joins=[multipatch_join(patch_a=id,side_a=2,patch_b=other,side_b=1)]
+            group%members=[id,neighbor_id]
+            group%joins=[multipatch_join(patch_a=id,side_a=2,patch_b=neighbor_id,side_b=1)]
             g=0
             call save_multipatch(s%document%multipatches,g,group,error,s%document%patches)
             if(len(error)>0)error stop error
@@ -204,7 +206,7 @@ contains
             ok=ok.and.s%join_view%totals(position_join)==1.and.index(interface_description(s,1),'Verified')>0
             call check(trim(names(k))//' shared boundary is pickable once',ok.and.s%interface_paths(2)%index==0)
             call check(trim(names(k))//' adjacent patches have distinct display colors', &
-                s%join_view%color_index(id)/=s%join_view%color_index(other))
+                s%join_view%color_index(id)/=s%join_view%color_index(neighbor_id))
             s%canvas_gesture%frame_time_ms=0
             call mouse(QEvent_MouseMove,point,Qt_NoButton,Qt_NoButton)
             call check(trim(names(k))//' hover identifies the saved join',s%join_view%hover==1)
@@ -278,19 +280,12 @@ contains
 
     subroutine check_lattice_coordinates(ut,ti,directory)
         use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use qt,only: QApplication_processEvents
         use studio_commands,only: deform_command
-        use studio_construction,only: construct_studio_primitive
-        use studio_document,only: set_document_project_directory
-        use studio_edit_history,only: document_undo_stamp
         use studio_forcad,only: box_shape
         use studio_multipatch,only: multipatch_draft,multipatch_join
         use studio_multipatch_collection,only: save_multipatch
         use studio_presentation_text,only: number_text
         use studio_scene,only: refresh_studio_scene
-        use studio_single_patch,only: commit_single_patch_split
-        use studio_state,only: initialize_state
-        use studio_ui,only: build_ui,invoke_command,select_multipatch_group
         use studio_units,only: unit_cm
         use studio_viewport_camera,only: frame_workspace_scene,prepare_camera,project_vertex,viewport_camera,look_normal_to_frame
         use studio_viewport_deformation,only: press_lattice,drag_lattice,close_deformation_controls
@@ -431,17 +426,10 @@ contains
 
     subroutine check_live_viewport_edits(ut,ti,directory)
         use forcad,only: coordinate_frame,make_coordinate_frame,rk,nurbs_curve
-        use qt,only: QApplication_processEvents,QCoreApplication_sendEvent,QKeyEvent,QMouseEvent,Qt_Key_Return,Qt_Key_Escape, &
-            QEvent_KeyPress,QEvent_MouseButtonPress,QEvent_MouseButtonRelease,QEvent_MouseMove,Qt_LeftButton,Qt_NoButton
-        use studio_state,only: initialize_state
-        use studio_ui,only: build_ui,invoke_command,apply_workspace_selection,set_panel_visibility
-        use studio_document,only: set_document_project_directory
         use studio_commands,only: primitive_command,undo_patch_command,redo_patch_command,extract_patch_command,extract_section_command, &
             mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command,deform_command
         use studio_selection,only: selection_patch,selection_control,selection_target_t,selection_replace
         use studio_forcad,only: box_shape,circle_shape,rectangle_shape,studio_native_patch
-        use studio_single_patch,only: single_patch_controls,read_single_patch_controls,publish_native_patches,single_patch_count
-        use studio_edit_history,only: document_undo_stamp
         use studio_scene,only: refresh_studio_scene
         use studio_canvas_controls,only: display_control_fields
         use studio_canvas_construction,only: construction_click,construction_move,construction_release
@@ -487,13 +475,9 @@ contains
         call w%window%delete()
     contains
         subroutine project_loading()
-            use qt,only: QProgressBar
             use studio_commands,only: home_command,resume_project_command
             use studio_forcad,only: stage_studio_primitive
-            use studio_document,only: studio_document_t
             use studio_project_file,only: reset_project_document,save_project_document
-            use studio_ui,only: open_project_tab
-            use studio_single_patch,only: single_patch_name
             use studio_scene,only: studio_scene_set_visible
             integer,parameter :: n=143
             type(QProgressBar) :: progress
@@ -573,7 +557,6 @@ contains
             use studio_commands,only: view_ribbon_tab,project_ribbon_tab,quality_balanced
             use studio_viewport_camera,only: viewport_sample_count
             use studio_mcp_view,only: set_workspace
-            use qt,only: QJsonObject
             type(QJsonObject) :: args,result,workspace
             character(:),allocatable :: error
             integer(int64) :: before
@@ -725,7 +708,6 @@ contains
         end subroutine
 
         subroutine exact_box()
-            use qt,only: QPoint
             type(QPoint) :: start
             type(single_patch_controls) :: c
             integer(int64) :: before
@@ -808,7 +790,6 @@ contains
         end subroutine
 
         subroutine compact_workspace()
-            use qt,only: QPushButton,QPoint,QEvent_MouseButtonDblClick,QTabBar,QRect
             use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
             use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
             type(QPoint) :: origin
@@ -924,7 +905,6 @@ contains
         end subroutine
 
         subroutine precise_knot()
-            use qt,only: QEvent_MouseButtonDblClick
             use studio_commands,only: show_knots_command,domain_probe_command
             use studio_multipatch_refinement,only: edit_document_knots
             integer(int64) :: before,inserted
@@ -1234,9 +1214,7 @@ contains
     end subroutine
 
     subroutine check_direct_assembly(s)
-        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
         use studio_mcp_construction,only: build_model
-        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
         use,intrinsic :: iso_fortran_env,only: int64
         type(studio_t),intent(inout),target :: s
         type(QJsonDocument) :: json
@@ -1264,8 +1242,6 @@ contains
 
     subroutine check_joined_knot_changes(ut,ti,s,first,second)
         use studio_multipatch_refinement,only: edit_document_knots,move_document_knots
-        use studio_single_patch,only: single_patch_scene,read_single_patch_scene
-        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
         use,intrinsic :: iso_fortran_env,only:int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -1300,10 +1276,7 @@ contains
     end subroutine
 
     subroutine check_live_mesh(ut,ti,s,group)
-        use qt,only: QApplication_processEvents,QThread_msleep
         use studio_commands,only: open_mesh_dialog_command,mesh_edges_command
-        use studio_ui,only: invoke_command,select_multipatch_group
-        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
         use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -1443,9 +1416,7 @@ contains
         use studio_forcad,only: rk,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape,tube_shape, &
             extrude_operation,revolve_operation
         use studio_canvas_construction,only: construction_click,construction_move
-        use studio_ui,only: invoke_command,apply_workspace_selection
         use studio_selection,only: selection_patch,selection_target_t,selection_replace
-        use studio_edit_history,only: document_undo_stamp
         use studio_viewport_camera,only: look_normal_to_frame
         use,intrinsic :: iso_fortran_env,only:int64
         type(unit_tests),intent(inout) :: ut
@@ -1512,9 +1483,7 @@ contains
         use forcad,only: rk,plane_yz,coordinate_frame
         use studio_commands,only: primitive_command
         use studio_forcad,only: rectangle_shape,box_shape
-        use studio_ui,only: invoke_command
         use studio_canvas_construction,only: construction_click,construction_move,cancel_canvas_construction
-        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
         use studio_viewport_camera,only: look_normal_to_frame
         use,intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
@@ -1559,14 +1528,9 @@ contains
 
     subroutine check_transform_coordinates(ut,ti,s,group,frame,ids)
         use forcad,only: coordinate_frame,rk
-        use qt,only: QMouseEvent,QCoreApplication_sendEvent,QEvent_MouseButtonPress,QEvent_MouseMove,QEvent_MouseButtonRelease, &
-            Qt_LeftButton,Qt_NoButton,QJsonDocument,QJsonDocument_fromJson,QJsonObject
         use studio_commands,only: translate_geometry_command,transform_exact_base,transform_apply_command,transform_done_command
-        use studio_edit_history,only: undo_document_edit,document_undo_stamp,document_undo_result_t
         use studio_mcp_transforms,only: transform_selection,transform_scene
         use studio_scene,only: refresh_studio_scene,geometry_center
-        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
-        use studio_ui,only: invoke_command,select_multipatch_group
         use studio_viewport_camera,only: set_camera_reference,set_viewport_orientation,frame_workspace_scene, &
             viewport_camera,prepare_camera,gizmo_screen_axes
         use studio_viewport_transform,only: transform_gizmo_point,transform_gizmo_pivot
@@ -1756,16 +1720,11 @@ contains
 
     subroutine check_affine_alignment(ut,ti,s,group,frame,ids)
         use forcad,only: coordinate_frame,rk
-        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
         use studio_commands,only: affine_geometry_command,frame_align_command
         use studio_selection,only: selection_target_t,selection_patch,selection_replace
-        use studio_ui,only: apply_workspace_selection_batch
-        use studio_edit_history,only: undo_document_edit,document_undo_stamp,document_undo_result_t
         use studio_mcp_transforms,only: transform_selection
         use studio_mcp_view,only: inspect_view
         use studio_scene,only: refresh_studio_scene
-        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
-        use studio_ui,only: invoke_command,select_multipatch_group
         use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -1894,7 +1853,6 @@ contains
     end subroutine check_affine_alignment
 
     subroutine change_alignment_destination(data)
-        use qt,only: QPushButton,QComboBox
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
         type(QComboBox) :: options
@@ -1913,7 +1871,6 @@ contains
     end subroutine change_alignment_destination
 
     subroutine fill_affine_alignment(data)
-        use qt,only: QPushButton,QDoubleSpinBox,QComboBox
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
         type(QComboBox) :: options
@@ -1946,7 +1903,6 @@ contains
     end subroutine fill_affine_alignment
 
     subroutine fill_exact_transform(data)
-        use qt,only: QPushButton,QDoubleSpinBox
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
         type(QDoubleSpinBox) :: field
@@ -1968,16 +1924,12 @@ contains
         use forcad,only: coordinate_frame,rk
         use studio_canvas_input,only: select_control_at_pointer,finish_live_control_drag
         use studio_commands,only: control_drag_base,snap_grid_command,snap_vertex_command,snap_off_command,snap_closest_command
-        use studio_construction,only: construct_studio_primitive
-        use studio_edit_history,only: document_undo_stamp,undo_document_edit,document_undo_result_t
         use studio_forcad,only: point_shape,line_shape,box_shape
         use studio_multipatch,only: multipatch_draft
         use studio_multipatch_collection,only: save_multipatch
         use studio_multipatch_controls,only: assembly_control_id,read_document_multipatch_controls
         use studio_scene,only: refresh_studio_scene
         use studio_selection,only: selection_target_t,selection_control,selection_replace,selection_add
-        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
-        use studio_ui,only: invoke_command,select_multipatch_group,set_workspace_grid_spacing,apply_workspace_selection
         use studio_viewport_camera,only: viewport_camera,prepare_camera,project_vertex,look_normal_to_frame,frame_workspace_scene,set_grid_plane,set_viewport_orientation
         use studio_viewport_scene,only: begin_live_control_drag,update_live_control_drag
         use, intrinsic :: iso_fortran_env,only: int64
@@ -2175,7 +2127,6 @@ contains
     end subroutine
 
     subroutine check_quality_finding(ut,ti)
-        use qt, only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QPushButton
         use studio_assistant_transcript, only: assistant_transcript_t
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -2217,7 +2168,7 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: path
-        type(workspace_preferences_t) :: prefs
+        type(workspace_preferences_t) :: prefs, loaded
         type(studio_t) :: reopened
         type(QSettings) :: settings
         logical :: restored
@@ -2240,12 +2191,11 @@ contains
         prefs%custom_quality%samples = 8
         prefs%custom_quality%adaptive = .false.
         call write_preferences(prefs, path)
-        prefs = workspace_preferences_t()
-        call read_preferences(prefs, restored, path)
+        call read_preferences(loaded, restored, path)
         call ut%test(ti)%check(name="Wireframe retains the shaded edge preference when reopened", group="studio_widgets", &
-            res=restored .and. prefs%viewport_style==viewport_wireframe .and. .not.prefs%geometry_edges, expected=.true.)
+            res=restored .and. loaded%viewport_style==viewport_wireframe .and. .not.loaded%geometry_edges, expected=.true.)
         ti = ti + 1
-        call apply_viewport_preferences(reopened,prefs)
+        call apply_viewport_preferences(reopened,loaded)
         call ut%test(ti)%check(name="Custom viewport values survive a settings round trip", group="studio_widgets", &
             res=reopened%viewport_quality==quality_custom .and. reopened%custom_quality%spacing==2.25_c_double .and. &
             reopened%custom_quality%tolerance==0.075_c_double .and. reopened%custom_quality%samples==8 .and. &
@@ -2410,9 +2360,7 @@ contains
 
     subroutine check_refinement_batches(ut, ti)
         use forcad, only: nurbs_curve, rk
-        use qt, only: QMainWindow, QTabWidget, QApplication_processEvents, QThread_msleep
         use studio_display_refinement, only: connect_display_refinement, request_display_refinement, finish_display_refinement, display_grid_current
-        use studio_single_patch, only: studio_native_patch, publish_native_patches
         use studio_scene, only: refresh_studio_scene
         use, intrinsic :: iso_fortran_env, only: int64
         type(unit_tests), intent(inout) :: ut
@@ -2571,15 +2519,11 @@ contains
 
     subroutine check_boundary_dialogs(ut,ti,parent,directory)
         use forcad,only: nurbs_curve,rk
-        use studio_document,only: studio_document_t,set_document_project_directory
         use studio_project_file,only: reset_project_document
-        use studio_single_patch,only: publish_native_patches,single_patch_count
-        use studio_construction,only: construct_studio_primitive
         use studio_construction_draft,only: construction_draft
         use studio_forcad,only: studio_native_patch,rectangle_shape
         use studio_boundary_dialog,only: edit_boundary_feature
         use studio_selection,only: selection_set_t,selection_target_t,selection_add,selection_patch,selection_control,pick_edge
-        use studio_edit_history,only: document_undo_stamp
         use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -2641,7 +2585,6 @@ contains
     end subroutine
 
     subroutine preview_boundaries(data)
-        use qt,only: QPushButton,QComboBox,QCheckBox
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
         type(QPushButton) :: button
@@ -2672,14 +2615,11 @@ contains
 
     subroutine check_pattern_dialogs(ut,ti,parent,directory)
         use forcad,only: rk,coordinate_frame,make_coordinate_frame,mirror_copy,linear_pattern,circular_pattern,nurbs_curve
-        use studio_document,only: studio_document_t,set_document_project_directory
         use studio_project_file,only: reset_project_document
-        use studio_construction,only: construct_studio_primitive
         use studio_forcad,only: line_shape,box_shape,point_shape
         use studio_construction_draft,only: construction_draft
         use studio_pattern_dialog,only: edit_geometry_pattern
         use studio_selection,only: selection_set_t,selection_target_t,selection_add,selection_patch,pick_face
-        use studio_edit_history,only: document_undo_stamp
         use, intrinsic :: iso_fortran_env,only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -2784,7 +2724,6 @@ contains
 
     subroutine preview_pattern(data)
         use forcad,only: mirror_copy,linear_pattern,circular_pattern
-        use qt,only: QComboBox,QSpinBox,QPushButton
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
         type(QComboBox) :: reference,spacing
@@ -2829,17 +2768,13 @@ contains
     end subroutine
 
     subroutine check_face_extrusion_dialog(ut,ti,parent,directory)
-        use studio_document,only: studio_document_t,set_document_project_directory
         use studio_project_file,only: reset_project_document
-        use studio_construction,only: construct_studio_primitive
         use studio_construction_draft,only: construction_draft
-        use studio_edit_history,only: document_undo_stamp
         use, intrinsic :: iso_fortran_env,only: int64
         use studio_construction_dialog,only: create_studio_construction
         use studio_forcad,only: box_shape,rectangle_shape,extrude_operation,evaluate_patch,rk
         use studio_primitive_dialog,only: create_studio_primitive
         use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,pick_face
-        use studio_single_patch,only: single_patch_count,copy_single_patch_geometry,active_patch_id
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(QWidget),intent(in) :: parent
@@ -2894,11 +2829,8 @@ contains
     subroutine check_tilted_mesh_cut(ut,ti,parent,directory)
         use forcad,only: coordinate_frame,make_coordinate_frame,rk,nurbs_volume
         use studio_project_file,only: reset_project_document
-        use studio_document,only: set_document_project_directory
-        use studio_construction,only: construct_studio_primitive
         use studio_forcad,only: box_shape
         use studio_create_patch,only: create_studio_patch
-        use studio_single_patch,only: active_patch_id,copy_single_patch_geometry
         use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
         use studio_viewport_camera,only: look_normal_to_frame,live_viewport_point,set_grid_plane,orbit_live_viewport
         use studio_viewport_scene,only: pick_scene_patch
@@ -2979,14 +2911,7 @@ contains
 
     subroutine check_multipatch_sections(ut,ti,directory)
         use forcad,only: coordinate_frame,make_coordinate_frame,rk
-        use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonArray
-        use studio_state,only: initialize_state,area_box,area_lasso
-        use studio_ui,only: build_ui
-        use studio_document,only: set_document_project_directory
-        use studio_edit_history,only: document_undo_stamp
-        use studio_construction,only: construct_studio_primitive
         use studio_forcad,only: box_shape
-        use studio_single_patch,only: commit_single_patch_split
         use studio_multipatch,only: multipatch_draft,multipatch_join
         use studio_multipatch_collection,only: save_multipatch
         use studio_mesh_operations,only: read_document_mesh_source,generate_document_mesh,mesh_source_t,mesh_publication_t
@@ -3150,7 +3075,6 @@ contains
     end subroutine check_multipatch_sections
 
     subroutine apply_frame_copy(data)
-        use qt,only: QDoubleSpinBox,QPushButton
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
         type(QDoubleSpinBox) :: offset
@@ -3168,7 +3092,6 @@ contains
     subroutine check_frame_dialog(ut,ti,parent,directory)
         use studio_frame_dialog,only: define_frame,choose_frame
         use studio_selection,only: selection_set_t
-        use studio_document,only: studio_document_t,set_document_project_directory
         use studio_project_file,only: reset_project_document
         use studio_units,only: unitless
         use forcad,only: coordinate_frame,rk
@@ -3201,7 +3124,6 @@ contains
     end subroutine check_frame_dialog
 
     subroutine apply_frame_dialog(data)
-        use qt,only: QComboBox,QPushButton
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
         type(QComboBox) :: options
@@ -3228,7 +3150,6 @@ contains
     end subroutine apply_frame_dialog
 
     subroutine apply_selected_placement(data)
-        use qt,only: QComboBox,QPushButton
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
         type(QComboBox) :: plane
@@ -3244,7 +3165,6 @@ contains
     end subroutine
 
     subroutine apply_face_extrusion(data)
-        use qt,only: QComboBox,QPushButton
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
         type(QComboBox) :: source
@@ -3262,13 +3182,10 @@ contains
     end subroutine
 
     subroutine check_section_directions(ut,ti,parent,directory)
-        use studio_document,only: studio_document_t,set_document_project_directory
         use studio_project_file,only: reset_project_document
-        use studio_construction,only: construct_studio_primitive
         use studio_construction_dialog,only: create_studio_construction
         use studio_forcad,only: line_shape,point_shape,revolve_operation,loft_operation,sweep_operation,evaluate_patch,rk
         use studio_selection,only: selection_set_t,selection_target_t,selection_patch,selection_replace,selection_add
-        use studio_single_patch,only: single_patch_count,copy_single_patch_geometry
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(QWidget),intent(in) :: parent
@@ -3330,7 +3247,6 @@ contains
     end subroutine check_section_directions
 
     subroutine inspect_sweep_modes(data)
-        use qt,only: QComboBox
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
         type(QComboBox) :: mode,picker
@@ -3355,7 +3271,6 @@ contains
     end subroutine
 
     subroutine apply_section_direction(data)
-        use qt,only: QComboBox,QTableWidget,QTableWidgetItem,QPushButton
         class(*),intent(inout),optional :: data
         type(QWidget) :: dialog
         type(QComboBox) :: options
@@ -3401,7 +3316,6 @@ contains
     end subroutine read_about
 
     subroutine read_measurement(data)
-        use qt,only: QCheckBox
         class(*), intent(inout), optional :: data
         type(QCheckBox) :: pin
         type(QWidget) :: modal
@@ -3422,14 +3336,10 @@ contains
         use forcad,only: rk,coordinate_frame,make_coordinate_frame
         use, intrinsic :: iso_fortran_env,only: int64
         use studio_control_editor,only: edit_multipatch_controls
-        use studio_document,only: studio_document_t,set_document_project_directory
-        use studio_edit_history,only: document_undo_stamp,document_undo_result_t,undo_document_edit
         use studio_multipatch,only: multipatch_draft,multipatch_join
         use studio_multipatch_collection,only: save_multipatch
         use studio_multipatch_controls,only: multipatch_controls_t,read_document_multipatch_controls,assembly_control_id
-        use studio_construction,only: construct_studio_primitive
         use studio_forcad,only: box_shape
-        use studio_single_patch,only: single_patch_controls,read_single_patch_controls,commit_single_patch_split
         use studio_units,only: unit_cm
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
@@ -3493,7 +3403,6 @@ contains
     end subroutine check_shared_control_table
 
     subroutine raise_table_control(data)
-        use qt,only: QTableWidget,QTableWidgetItem,QPushButton
         use studio_presentation_text,only: number_text
         class(*),optional,intent(inout) :: data
         type(QWidget) :: dialog
