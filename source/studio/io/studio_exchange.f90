@@ -12,7 +12,7 @@ module studio_exchange
     use qt, only: QCoreApplication_applicationFilePath, QProcess, QProcess_NormalExit, &
         QProcess_NotRunning, QProcess_nullDevice, QTemporaryDir
     use studio_project_file, only: read_patch,write_patch
-    use studio_platform_files, only: replace_file,last_path_separator
+    use studio_platform_files, only: replace_file,last_path_separator,file_metadata,inspect_path,is_regular_file
     use studio_units, only: unitless,unit_m,valid_unit_id,display_length
     use studio_storage_paths, only: studio_work_directory
     use studio_presentation_text, only: entity_name,integer_text
@@ -381,15 +381,18 @@ contains
         character(*),intent(in) :: output,path
         type(QTemporaryDir),intent(inout) :: workspace
         character(:),allocatable,intent(out) :: error
-        integer(int64) :: bytes
-        integer :: io
+        type(file_metadata) :: metadata
 
-        error='ForCAD could not write the selected geometry.'
-        bytes=-1
-        inquire(file=output,size=bytes,iostat=io)
-        if(valid.and.io==0.and.bytes>0)then
+        if(.not.valid)then
+            error='ForCAD could not write the selected geometry.'
+        else if(.not.inspect_path(output,metadata))then
+            error='Could not find the temporary export file.'
+        else if(.not.is_regular_file(metadata).or.metadata%bytes<=0)then
+            error='The temporary export file is empty or invalid.'
+        else if(replace_file(output,path)/=0)then
             error='Could not save the file at the selected destination.'
-            if(replace_file(output,path)==0)error=''
+        else
+            error=''
         end if
         call workspace%delete()
     end subroutine finish_export
