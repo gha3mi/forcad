@@ -245,11 +245,58 @@ contains
         call ut%test(ti)%check(name='Raster bands preserve full frame colors and depths at offsets and reduced resolution', &
             group='forcad_raster',res=ok,expected=.true.)
         ti=ti+1
+        call check_grid_lighting(ut,ti)
         call band%initialize(12,7,rows=[8,9])
         call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
             group='forcad_raster',res=band%ready(),expected=.false.)
         ti=ti+1
     end subroutine run_raster_tests
+
+    subroutine check_grid_lighting(ut,ti)
+        use forcad_raster, only: face_raster,raster_sample_counts,grid_lighting,render_grid,shade_grid_colors
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: reference,band
+        type(grid_lighting) :: lighting
+        integer,parameter :: width=257,height=13
+        real(real64) :: grid(3,width*height)
+        real(real64),allocatable :: colors(:,:)
+        integer(int32) :: pixels(12),expected(12)
+        integer :: i,j,lane,x,y,step
+        logical :: ok
+
+        lighting=grid_lighting(2.0_real64,[real(real64)::128,90,160],[real(real64)::220,195,90],0.3_real64)
+        do j=1,height
+            do i=1,width
+                grid(:,i+(j-1)*width)=[4.0_real64+i/16.0_real64,8.0_real64+j, &
+                    sin(i*0.19_real64)*cos(j*0.4_real64)]
+            end do
+        end do
+        call shade_grid_colors(grid,[width,height],lighting%scale,lighting%base,lighting%tint,lighting%amount,colors)
+        ok=.true.
+        do lane=1,size(raster_sample_counts)
+            do step=1,2
+                call reference%initialize(12*step,7*step,5,9,pixel_step=step,sample_count=raster_sample_counts(lane))
+                call reference%cover_full_frame()
+                call reference%shaded_grid(grid,colors,width)
+                call band%initialize(12*step,7*step,5,9,pixel_step=step,rows=[2,5],sample_count=raster_sample_counts(lane))
+                call band%cover_full_frame()
+                call render_grid(band,grid,width,rows=[2,5],lighting=lighting)
+                do y=2,5
+                    call reference%resolve_row(y,expected)
+                    call band%resolve_row(y-1,pixels)
+                    ok=ok.and.all(pixels==expected).and.any(expected/=0)
+                    do x=1,12
+                        ok=ok.and.reference%depth_at(5.5_real64+(x-1)*step,9.5_real64+(y-1)*step)== &
+                            band%depth_at(5.5_real64+(x-1)*step,9.5_real64+(y-1)*step)
+                    end do
+                end do
+            end do
+        end do
+        call ut%test(ti)%check(name='On-demand grid lighting preserves colors and depths across bands, subpixel cells and cache reuse', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_grid_lighting
 
     subroutine draw_test_faces(buffer)
         use forcad_raster, only: face_raster

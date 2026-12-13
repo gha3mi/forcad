@@ -43,7 +43,7 @@ module studio_viewport_scene
     public :: projected_control_patch, project_selected_controls, pick_selected_control, selected_controls_available
     public :: viewport_patch_target, multipatch_control_scope, project_shared_controls, pick_shared_control
     public :: shared_control_position,viewport_control_position, project_control_dependencies
-    public :: projected_edge, projected_face_axes
+    public :: projected_edge, projected_edge_range, projected_face_axes
     public :: pick_automatic, pick_face, pick_edge, pick_vertex, pick_control_points
 
     real(dp), parameter :: control_hit_radius=6.0_dp, control_drag_slop=3.0_dp
@@ -782,28 +782,42 @@ contains
         end do
     end subroutine copy_coarse_volume_face
 
+    pure subroutine projected_edge_range(object,edge,sides,first,last,stride)
+        type(projected_patch),intent(in) :: object
+        integer,intent(in) :: edge
+        integer,intent(out) :: sides(2),first,last,stride
+        integer :: fixed,side,axes(2),counts(2)
+
+        sides=patch_edge_boundaries(object%kind,edge)
+        first=1
+        last=0
+        stride=1
+        if(edge<1.or.edge>edge_total(object%kind))return
+        if(object%kind==1)then
+            last=object%counts(1)
+            return
+        end if
+        call projected_face_axes(object,sides(1),axes,counts)
+        side=sides(object%kind-1)
+        fixed=merge(1,2,axes(1)==(side+1)/2)
+        if(mod(side,2)==0)first=first+(counts(fixed)-1)*merge(1,counts(1),fixed==1)
+        if(fixed==1)stride=counts(1)
+        last=first+(counts(3-fixed)-1)*stride
+    end subroutine projected_edge_range
+
     function projected_edge(object,edge,sides) result(points)
         type(projected_patch),intent(in) :: object
         integer,intent(in) :: edge
         integer,intent(out) :: sides(2)
         real(dp),allocatable :: points(:,:)
-        integer :: counts(3),n,nodes(max(maxval(object%counts),maxval(object%boundary_counts)))
-        integer :: axes(2),face_counts(2),stride(3),rows(size(nodes)),i
+        integer :: first,last,stride
 
-        counts=object%counts
-        if(object%kind==3)counts=object%boundary_counts
-        call edge_samples(counts,object%kind,edge,nodes,n,sides)
-        if(object%kind/=3.or.n==0)then
-            points=object%points(:,nodes(:n))
-            return
+        call projected_edge_range(object,edge,sides,first,last,stride)
+        if(object%kind==3.and.last>0)then
+            points=object%boundary(sides(1))%points(:,first:last:stride)
+        else
+            points=object%points(:,first:last:stride)
         end if
-        call projected_face_axes(object,sides(1),axes,face_counts)
-        stride=[1,counts(1),product(counts(:2))]
-        do i=1,n
-            rows(i)=1+mod((nodes(i)-1)/stride(axes(1)),face_counts(1))+ &
-                face_counts(1)*mod((nodes(i)-1)/stride(axes(2)),face_counts(2))
-        end do
-        points=object%boundary(sides(1))%points(:,rows(:n))
     end function projected_edge
 
     logical function show_volume_slice(s) result(shown)

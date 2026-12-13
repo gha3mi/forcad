@@ -6,12 +6,16 @@ module forcad_raster
     private
 
     public :: bounds_occluded, shade_grid_colors, prepare_raster_order
-    public :: projected_face_light,shade_sample_grid
+    public :: projected_face_light,shade_sample_grid,render_grid
     public :: quad_may_cover_sample, projected_face_hit
 
     type :: projected_quad
         real(dp) :: origin(3),u(3),v(3),uv(3),a,det
     end type projected_quad
+
+    type, public :: grid_lighting
+        real(dp) :: scale,base(3),tint(3),amount
+    end type grid_lighting
 
     type :: quad_shading
         real(dp) :: base(3),u(3),v(3),uv(3)
@@ -155,42 +159,51 @@ contains
         real(dp),intent(in) :: points(:,:),scale,base(3),tint(3),amount
         integer,intent(in) :: counts(2)
         real(dp),allocatable,intent(out) :: rgb(:,:)
-        real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp], &
-            halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
-        real(dp) :: a(3),b(3),normal(3),length,light,gloss,color(3)
-        integer :: i,j,vertex,fa,fb,sa,sb,width
+        integer :: vertex
+        type(grid_lighting) :: lighting
 
         if(any(counts<1).or.size(points,1)/=3.or.size(points,2)/=product(counts).or.scale<=0)then
             allocate(rgb(3,0))
             return
         end if
-        width=counts(1)
+        lighting=grid_lighting(scale,base,tint,amount)
         allocate(rgb(3,product(counts)))
-        do j=1,counts(2)
-            sa=merge(width,0,j>1)
-            sb=merge(width,0,j<counts(2))
-            do i=1,width
-                fa=merge(1,0,i>1)
-                fb=merge(1,0,i<width)
-                vertex=i+(j-1)*width
-                a=points(:,vertex+fb)-points(:,vertex-fa)
-                b=points(:,vertex+sb)-points(:,vertex-sa)
-                a(:2)=a(:2)/scale
-                b(:2)=b(:2)/scale
-                normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
-                length=norm2(normal)
-                if(length>tiny(1.0_dp))then
-                    normal=sign(1.0_dp,normal(3))*normal/length
-                else
-                    normal=[0.0_dp,0.0_dp,1.0_dp]
-                end if
-                light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
-                gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
-                color=min(255.0_dp,light*base+gloss)
-                rgb(:,vertex)=(1.0_dp-amount)*color+amount*tint
-            end do
+        do vertex=1,size(points,2)
+            rgb(:,vertex)=lit_vertex(points,vertex,counts(1),lighting)
         end do
     end subroutine shade_grid_colors
+
+    pure function lit_vertex(points,vertex,width,lighting) result(rgb)
+        real(dp),intent(in) :: points(:,:)
+        integer,intent(in) :: vertex,width
+        type(grid_lighting),intent(in) :: lighting
+        real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp], &
+            halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
+        real(dp) :: a(3),b(3),normal(3),length,light,gloss,color(3)
+        real(dp) :: rgb(3)
+        integer :: i,fa,fb,sa,sb
+
+        i=mod(vertex-1,width)
+        fa=merge(1,0,i>0)
+        fb=merge(1,0,i<width-1)
+        sa=merge(width,0,vertex>width)
+        sb=merge(width,0,vertex<=size(points,2)-width)
+        a=points(:,vertex+fb)-points(:,vertex-fa)
+        b=points(:,vertex+sb)-points(:,vertex-sa)
+        a(:2)=a(:2)/lighting%scale
+        b(:2)=b(:2)/lighting%scale
+        normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
+        length=norm2(normal)
+        if(length>tiny(1.0_dp))then
+            normal=sign(1.0_dp,normal(3))*normal/length
+        else
+            normal=[0.0_dp,0.0_dp,1.0_dp]
+        end if
+        light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
+        gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
+        color=min(255.0_dp,light*lighting%base+gloss)
+        rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
+    end function lit_vertex
 
     pure real(dp) function projected_face_light(points,vertices,scale) result(light)
         real(dp), intent(in) :: points(:,:),scale
@@ -405,12 +418,34 @@ contains
         integer,intent(in) :: width
         integer,intent(in),optional :: rows(2)
         type(raster_order),optional,intent(inout) :: order
-        integer :: offsets(4),start,base,vertices(4),active(2)
+
+        call render_grid(self,points,width,rows,order,colors=colors)
+    end subroutine shaded_grid
+
+    subroutine render_grid(self,points,width,rows,order,lighting,colors)
+        class(face_raster),intent(inout) :: self
+        real(dp),contiguous,intent(in) :: points(:,:)
+        real(dp),optional,contiguous,intent(in) :: colors(:,:)
+        type(grid_lighting),optional,intent(in) :: lighting
+        integer,intent(in) :: width
+        integer,intent(in),optional :: rows(2)
+        type(raster_order),optional,intent(inout) :: order
+        integer,parameter :: slots=256
+        integer :: offsets(4),start,base,vertices(4),active(2),keys(slots),k,slot
+        real(dp) :: cache(3,slots),pos(3,4),lower(2),upper(2)
+        integer :: first(2),last(2)
         real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax
 
         if(.not.self%ready())return
-        if(width<2.or.size(points,1)/=3.or.size(colors,1)/=3)return
-        if(any(shape(points)/=shape(colors)).or.mod(size(points,2),width)/=0)return
+        if(width<2.or.size(points,1)/=3)return
+        if(mod(size(points,2),width)/=0)return
+        if(present(lighting))then
+            if(lighting%scale<=0)return
+            keys(:min(slots,size(points,2)))=0
+        else
+            if(.not.present(colors))return
+            if(any(shape(points)/=shape(colors)))return
+        end if
         active=raster_rows(self,rows)
         if(active(1)>active(2))return
         if(present(order))then
@@ -431,12 +466,24 @@ contains
                 if(maxval(quad(2,:))<ymin.or.minval(quad(2,:))>ymax)cycle
                 if(maxval(quad(1,:))<xmin.or.minval(quad(1,:))>xmax)cycle
                 if(.not.quad_may_cover_sample(self,quad))cycle
-                rgb=colors(:,vertices)
+                if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
+                if(present(lighting))then
+                    do k=1,4
+                        slot=1+mod(vertices(k)-1,slots)
+                        if(keys(slot)/=vertices(k))then
+                            cache(:,slot)=lit_vertex(points,vertices(k),width,lighting)
+                            keys(slot)=vertices(k)
+                        end if
+                        rgb(:,k)=cache(:,slot)
+                    end do
+                else
+                    rgb=colors(:,vertices)
+                end if
                 if(.not.all(ieee_is_finite(rgb)))cycle
-                call draw_quad(self,quad,255,rgb(:,1),rows,rgb,order)
+                call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),rgb,order)
             end do
         end do
-    end subroutine shaded_grid
+    end subroutine render_grid
 
     pure real(dp) function depth_ceiling(lo,hi) result(ceiling)
         real(dp),intent(in) :: lo,hi
@@ -621,28 +668,15 @@ contains
         end do
     end subroutine planar_fill
 
-    subroutine draw_quad(self,points,opacity,rgb,rows,colors,order)
+    logical function visible_quad(self,points,rows,pos,lower,upper,first,last) result(visible)
         class(face_raster),intent(inout) :: self
-        real(dp),intent(in) :: points(3,4),rgb(3)
-        integer,intent(in) :: opacity
-        integer,optional,intent(in) :: rows(2)
-        real(dp),optional,intent(in) :: colors(3,4)
-        type(raster_order),optional,intent(inout) :: order
-        type(projected_quad) :: map
-        type(quad_shading) :: shading
-        real(dp) :: pos(3,4),uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet
-        real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
-        logical :: use_strip
-        real(dp) :: lower(2),upper(2),padding(2)
-        real(dp) :: t(4),span(4),sy,lo,hi
-        integer :: edges(4),ix,jx,k,scan_rows,count
-        integer :: first(2),last(2),x,y,s,alpha
-        integer(int32) :: fragment
-        logical :: hit,smooth
+        real(dp),intent(in) :: points(3,4)
+        integer,intent(in),optional :: rows(2)
+        real(dp),intent(out) :: pos(3,4),lower(2),upper(2)
+        integer,intent(out) :: first(2),last(2)
 
-        alpha=min(opacity,255)
-        if(alpha<=0.or..not.self%ready())return
-        if(.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(rgb)))return
+        visible=.false.
+        if(.not.all(ieee_is_finite(points)))return
         pos=points
         pos(1,:)=points(1,:)-self%origin(1)
         pos(2,:)=points(2,:)-self%origin(2)
@@ -651,8 +685,45 @@ contains
         upper=[maxval(pos(1,:)),maxval(pos(2,:))]
         call face_sample_span(self,lower,upper,first,last,rows)
         if(any(first>last))return
-        zmax=maxval(points(3,:))
-        if(span_occluded(self,first,last,minval(points(3,:)),zmax))return
+        visible=.not.span_occluded(self,first,last,minval(points(3,:)),maxval(points(3,:)))
+    end function visible_quad
+
+    subroutine draw_quad(self,points,opacity,rgb,rows,colors)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: points(3,4),rgb(3)
+        integer,intent(in) :: opacity
+        integer,optional,intent(in) :: rows(2)
+        real(dp),optional,intent(in) :: colors(3,4)
+        real(dp) :: pos(3,4),lower(2),upper(2)
+        integer :: first(2),last(2)
+
+        if(opacity<=0.or..not.self%ready())return
+        if(.not.all(ieee_is_finite(rgb)))return
+        if(.not.visible_quad(self,points,rows,pos,lower,upper,first,last))return
+        call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,colors)
+    end subroutine draw_quad
+
+    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,colors,order)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: pos(3,4),rgb(3),lo_bounds(2),hi_bounds(2)
+        integer,intent(in) :: alpha,first(2),last(2)
+        real(dp),optional,intent(in) :: colors(3,4)
+        type(raster_order),optional,intent(inout) :: order
+        type(projected_quad) :: map
+        type(quad_shading) :: shading
+        real(dp) :: uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet
+        real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
+        logical :: use_strip
+        real(dp) :: lower(2),upper(2),padding(2)
+        real(dp) :: t(4),span(4),sy,lo,hi
+        integer :: edges(4),ix,jx,k,scan_rows,count
+        integer :: x,y,s
+        integer(int32) :: fragment
+        logical :: hit,smooth
+
+        zmax=maxval(pos(3,:))
+        lower=lo_bounds
+        upper=hi_bounds
         map=quad_map(pos)
         smooth=.false.
         if(present(colors))then
@@ -737,7 +808,7 @@ contains
                 end do
             end do
         end do
-    end subroutine draw_quad
+    end subroutine fill_quad
 
     subroutine section_polygon(self,points,rgb)
         class(face_raster),intent(inout) :: self
@@ -828,8 +899,8 @@ contains
         integer,intent(in) :: opacity
         integer,optional,intent(in) :: rows(2)
         integer(int32) :: fragment
-        integer :: alpha,node
-        real(dp) :: radius
+        integer :: alpha,node,active(2)
+        real(dp) :: radius,ymin,ymax
 
         alpha=min(opacity,255)
         if(.not.self%ready().or.alpha<=0.or.width<=0.0_dp.or.size(points,2)==0)return
@@ -837,7 +908,11 @@ contains
         fragment=fragment_color(rgb,alpha)
         radius=stroke_radius(self,width)
         if(size(points,2)==1)call raster_line(self,points(:,1),points(:,1),alpha,fragment,radius,bias,.false.,rows)
+        active=raster_rows(self,rows)
+        ymin=self%origin(2)+(active(1)-1-radius-1.0_dp)*self%pixel_step
+        ymax=self%origin(2)+(active(2)+radius+1.0_dp)*self%pixel_step
         do node=1,size(points,2)-1
+            if(max(points(2,node),points(2,node+1))<ymin.or.min(points(2,node),points(2,node+1))>ymax)cycle
             call raster_line(self,points(:,node),points(:,node+1),alpha,fragment,radius,bias,.false.,rows)
         end do
     end subroutine polyline

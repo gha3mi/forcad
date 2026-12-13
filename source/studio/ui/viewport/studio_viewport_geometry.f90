@@ -1,15 +1,15 @@
 module studio_viewport_geometry
     use forcad_utils, only: quad_grid_offsets
-    use forcad_raster, only: shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
+    use forcad_raster, only: render_grid,grid_lighting,shade_grid_colors,bounds_occluded,raster_order,prepare_raster_order
     use, intrinsic :: iso_fortran_env, only: int8,int64
     use qt, only: QColor,QPainter,QPen,Qt_NoPen
     use studio_state, only: studio_t,dp,mesh_lattice,viewport_wireframe,scene_patch_drawn,studio_mesh_count
     use studio_workspace_selection, only: mesh_in_selection
-    use studio_selection, only: selection_mesh,patch_edge_boundaries
+    use studio_selection, only: selection_mesh
     use studio_viewport_camera, only: viewport_camera,viewport_sample_count,viewport_raster_step,viewport_preview_raster, &
         viewport_navigation_active,viewport_thread_count
     use studio_viewport_primitives, only: screen_quad,draw_dot
-    use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge,projected_face_axes, &
+    use studio_viewport_scene, only: projected_patch,corner_sample,edge_total,projected_edge_range,projected_face_axes, &
         pick_face,pick_edge,pick_vertex
     use studio_viewport_mesh, only: projected_mesh_part,mesh_covered_patches,add_mesh_faces,mesh_face_color,mesh_section_color
     use studio_viewport_depth, only: viewport_depth_t,quad_may_cover_sample,viewport_image_t
@@ -122,7 +122,7 @@ contains
         mesh_spacing=merge(9.0_dp,4.0_dp,motion)
         if(any(objects%kind==2))call index_smooth_joins(s,smooth_edges)
         capacity=0
-        allocate(shading(6,size(objects)))
+
         do object=1,size(objects)
             associate(patch=>objects(object))
                 if(.not.cad_fill(object).or.patch%kind==1)cycle
@@ -170,12 +170,15 @@ contains
         end do
         if(.not.light.and.batch_count>=64.and.grid_face_count>=parallel_face_count)call order_grid_faces()
         threads=viewport_thread_count(merge(8,4,.not.light.and.grid_face_count+capacity>=parallel_raster_work))
-        !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and..not.light) num_threads(threads) &
-        !$omp schedule(guided) default(none) shared(batch_count)
-        do group=1,batch_count
-            call shade_batch(group)
-        end do
-        !$omp end parallel do
+        if(used>0)then
+            allocate(shading(6,size(objects)))
+            !$omp parallel do if(threads>1.and.grid_face_count+used>=parallel_face_count.and..not.light) num_threads(threads) &
+            !$omp schedule(guided) default(none) shared(batch_count)
+            do group=1,batch_count
+                call shade_batch(group)
+            end do
+            !$omp end parallel do
+        end if
         if(s%mesh_shaded)then
             allocate(selected_mesh(studio_mesh_count(s)))
             mesh_group=batch_count
@@ -315,6 +318,7 @@ contains
             integer,optional,intent(in) :: rows(2)
             type(raster_order),allocatable :: order
             integer :: group,index,i
+            type(grid_lighting) :: lighting
 
             if(allocated(face_order))call prepare_raster_order(buffer,order,rows)
             do i=1,batch_count
@@ -329,12 +333,13 @@ contains
                 if(batches(group)%object/=0)then
                     associate(batch=>batches(group),patch=>objects(batches(group)%object))
                         if(patch%opacity/=255)cycle
-                        associate(b=>patch_bounds(batch%face,batch%object),rgb=>shading(batch%face,batch%object)%rgb)
+                        associate(b=>patch_bounds(batch%face,batch%object))
                             if(bounds_occluded(buffer,[b%lower,b%far],[b%upper,b%near],rows))cycle
+                            lighting=face_lighting(s,patch,batch%face,camera%scale)
                             if(patch%kind==2)then
-                                call buffer%shaded_grid(patch%points,rgb,batch%width,rows,order)
+                                call render_grid(buffer,patch%points,batch%width,rows,order,lighting)
                             else
-                                call buffer%shaded_grid(patch%boundary(batch%face)%points,rgb,batch%width,rows,order)
+                                call render_grid(buffer,patch%boundary(batch%face)%points,batch%width,rows,order,lighting)
                             end if
                         end associate
                     end associate
@@ -493,14 +498,18 @@ contains
             integer,intent(in) :: index
             integer :: patch_id,face,axes(2),face_counts(2)
 
+            type(grid_lighting) :: lighting
+
             patch_id=batches(index)%object
+            if(objects(patch_id)%opacity==255)return
             face=batches(index)%face
             associate(patch=>objects(patch_id),colors=>shading(face,patch_id))
+                lighting=face_lighting(s,patch,face,camera%scale)
                 call projected_face_axes(patch,face,axes,face_counts)
                 if(patch%kind==3)then
-                    call shade_face(s,patch,patch%boundary(face)%points,face_counts,face,camera%scale,colors%rgb)
+                    call shade_grid_colors(patch%boundary(face)%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount,colors%rgb)
                 else
-                    call shade_face(s,patch,patch%points,face_counts,face,camera%scale,colors%rgb)
+                    call shade_grid_colors(patch%points,face_counts,camera%scale,lighting%base,lighting%tint,lighting%amount,colors%rgb)
                 end if
             end associate
         end subroutine shade_batch
@@ -822,12 +831,12 @@ contains
         end do
     end subroutine append_face
 
-    subroutine shade_face(s,patch,points,counts,side,scale,rgb)
+    function face_lighting(s,patch,side,scale) result(lighting)
         type(studio_t),intent(in) :: s
         type(projected_patch),intent(in) :: patch
-        integer,intent(in) :: counts(2),side
-        real(dp),intent(in) :: points(:,:),scale
-        real(dp),allocatable,intent(out) :: rgb(:,:)
+        integer,intent(in) :: side
+        real(dp),intent(in) :: scale
+        type(grid_lighting) :: lighting
         real(dp) :: base(3),tint(3),amount
         base=[76.0_dp,128.0_dp,154.0_dp]
         if(patch%kind==3)base=[108.0_dp,130.0_dp,155.0_dp]
@@ -841,8 +850,8 @@ contains
             tint=hover_ink
             amount=0.12_dp
         end if
-        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
-    end subroutine shade_face
+        lighting=grid_lighting(scale,base,tint,amount)
+    end function face_lighting
 
     subroutine draw_patch_lines(s,patch,bias,scale,suppressed_edges,buffer,rows,painter)
         type(QPainter),optional,intent(inout) :: painter
@@ -853,7 +862,8 @@ contains
         integer,intent(in) :: suppressed_edges
         type(viewport_depth_t),intent(inout),optional :: buffer
         real(dp) :: ink(3),width,pen_ink(3),pen_width,span(3),tolerance
-        real(dp),allocatable :: edge_points(:,:)
+        integer :: first,last,stride
+        real(dp) :: lower(3),upper(3)
         integer :: edge,step,sides(2),vertex,alpha,hover(2),pen_alpha
         logical :: selected,emphasized,prehighlight,edges,wireframe,closed(3)
 
@@ -880,13 +890,19 @@ contains
         if(.not.(edges.or.selected.or.any(hover/=0).or.patch%feature/=0.or.any(patch%selected_features/=0)))return
         closed=.false.
         if(edges.and..not.wireframe.and.any(patch%counts(:patch%kind)>=4))then
-            span=maxval(patch%points,dim=2)-minval(patch%points,dim=2)
+            lower=patch%points(:,1)
+            upper=lower
+            do step=2,size(patch%points,2)
+                lower=min(lower,patch%points(:,step))
+                upper=max(upper,patch%points(:,step))
+            end do
+            span=upper-lower
             span(:2)=span(:2)/scale
             tolerance=1.0e-7_dp*maxval(span)
             closed(:patch%kind)=[(smooth_closed_axis(patch,step,scale,tolerance),step=1,patch%kind)]
         end if
         do edge=1,edge_total(patch%kind)
-            sides=patch_edge_boundaries(patch%kind,edge)
+            call projected_edge_range(patch,edge,sides,first,last,stride)
             emphasized=feature_selected(patch,pick_edge,edge)
             if(sides(1)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(1))
             if(sides(2)>0)emphasized=emphasized.or.feature_selected(patch,pick_face,sides(2))
@@ -918,8 +934,11 @@ contains
             if(emphasized)then
                 ink=selection_ink; alpha=255; width=2.5_dp
             end if
-            edge_points=projected_edge(patch,edge,sides)
-            call draw_path(edge_points,ink,alpha,width)
+            if(patch%kind==3)then
+                call draw_path(patch%boundary(sides(1))%points(:,first:last:stride),ink,alpha,width)
+            else
+                call draw_path(patch%points(:,first:last:stride),ink,alpha,width)
+            end if
         end do
         do vertex=1,2**patch%kind
             emphasized=feature_selected(patch,pick_vertex,vertex)
