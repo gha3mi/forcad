@@ -12,12 +12,12 @@ Install [Pixi](https://pixi.sh/) on all platforms.
 
 ## Prepare a checkout
 
-Clone ForCAD and check out the `v1.0.0` tag.
+Check out `dev` to use the target selection commands below.
 
 ```sh
 git clone https://github.com/gha3mi/forcad.git
 cd forcad
-git switch --detach v1.0.0
+git switch dev
 ```
 
 Run the Pixi commands below from this folder. The first build fetches the dependencies.
@@ -39,26 +39,20 @@ On Linux, `nvhpc` selects `nvfortran`, `nvc` and `nvc++` from the installed SDK.
 
 ## Build and run
 
-On Windows, run fpm through Pixi from the checkout root. Pixi prepares the Qt bindings with the selected compiler before calling fpm. Use `intel` in place of `flang` for Intel.
+Studio is the default. Run these commands from the checkout root. Replace `gnu` with the compiler environment for your platform. On Windows, only Studio and its tests prepare the Qt bindings.
 
-```sh
-pixi run -e flang fpm build --profile release
-pixi run -e flang fpm test --profile debug
-pixi run -e flang fpm run --profile release
-```
+| Goal | Command |
+| --- | --- |
+| Launch Studio | `pixi run -e gnu fpm run --profile release` |
+| Test Studio | `pixi run -e gnu fpm test --features studio-tests,debug` |
+| Build Core | `pixi run -e gnu fpm build --features core,release` |
+| Test Core | `pixi run -e gnu fpm test --features core-tests,debug` |
+| Run a geometry example | `pixi run -e gnu fpm run --features examples,release --example demo_curve` |
+| Run a benchmark | `pixi run -e gnu fpm run --features benchmark,release --example forcad_benchmark` |
 
-On Linux or macOS, enter a compiler shell and run fpm directly.
+Use `debug` for runtime checks or `release` for optimized builds. With `--features`, include the build mode in the feature list and omit `--profile`.
 
-```sh
-pixi shell -e gnu
-fpm build --profile release
-fpm test --profile debug
-fpm run --profile release
-```
-
-On Windows, after the first build through Pixi, you can also run fpm directly in `pixi shell -e flang` or `pixi shell -e intel`. Use the same environment for the build and the shell. To build a separate project that depends on ForCAD, enter the compiler shell from the ForCAD checkout before changing to your project directory.
-
-Debug and Release flags are specified per compiler and operating system in [fpm.toml](https://github.com/gha3mi/forcad/blob/v1.0.0/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/v1.0.0/pixi.toml) defines the tool versions and Qt environment.
+Debug and Release flags are specified per compiler and operating system in [fpm.toml](https://github.com/gha3mi/forcad/blob/dev/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/dev/pixi.toml) defines the tool versions and Qt environment.
 
 ## Working precision
 
@@ -78,8 +72,10 @@ These switches select the core library’s working kind. Use the default for the
 
 | To build or run | What it uses |
 | --- | --- |
-| Library and Studio | fpm, Fortran and C/C++ compilers, OpenMP, Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran). [forIGES](https://github.com/rweed/forIGES) writes IGES geometry and [fordebug](https://github.com/gha3mi/fordebug) supplies diagnostics. Pixi supplies pkg-config on Unix and Python for the Windows Qt setup. |
-| Tests and examples | [forunittest](https://github.com/gha3mi/forunittest) runs assertions. The image examples use [forimage](https://github.com/gha3mi/forimage) and [forcolormap](https://github.com/vmagnin/forcolormap). Timed examples use [fortime](https://github.com/gha3mi/fortime). fpm fetches their Fortran dependencies. |
+| Core | fpm 0.14, a Fortran compiler, [forIGES](https://github.com/rweed/forIGES) for IGES exchange and [fordebug](https://github.com/gha3mi/fordebug) for diagnostics. |
+| Studio | Core, OpenMP, C/C++ compilers, Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran). Pixi supplies pkg-config on Unix and Python for the Windows Qt setup. |
+| Tests | Both suites use [forunittest](https://github.com/gha3mi/forunittest) and OpenMP. Only the Studio suite needs Qt. |
+| Examples and benchmarks | Image examples use [forimage](https://github.com/gha3mi/forimage) and [forcolormap](https://github.com/vmagnin/forcolormap). The Poisson solvers use OpenMP. The timed programs use [fortime](https://github.com/gha3mi/fortime), also a dependency of fordebug. |
 | Optional Assistant | [Connect an installed agent](../assistant/connect-agent.html) to use the Assistant in Studio. |
 | Documentation and lint | Pixi provides FORD for `pixi run docs` and Fortitude for `pixi run lint`. |
 

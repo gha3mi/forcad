@@ -121,7 +121,6 @@ activation.env.FPM_LDFLAGS = "-lc++ -L'$CONDA_PREFIX/lib' -Wl,-rpath,'$CONDA_PRE
 
 # Intel - Windows
 [feature.intel.target.win-64]
-tasks.fpm = { cmd = 'cd "$INIT_CWD" && fpm.exe', depends-on = ["setup-qt"] }
 dependencies.ifx_win-64 = ">=2026.2.1"
 dependencies.dpcpp_win-64 = ">=2026.2.1"
 dependencies.vs_win-64 = "*"
@@ -134,13 +133,11 @@ activation.env.INCLUDE = "%CONDA_PREFIX%/opt/compiler/include/intel64;%CONDA_PRE
 activation.env.FPM_FFLAGS = "/libs:dll"
 activation.env.FPM_CFLAGS = "-fms-runtime-lib=dll"
 activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=dll'
-activation.env.FPM_LDFLAGS = '""%CONDA_PREFIX%/build/qtf/qtf.lib""'
 activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
 activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 
 # Flang - Windows
 [feature.flang.target.win-64]
-tasks.fpm = { cmd = 'cd "$INIT_CWD" && fpm.exe', depends-on = ["setup-qt"] }
 dependencies.flang_win-64 = "23.*"
 dependencies.clangxx = "23.*"
 dependencies.vs_win-64 = "*"
@@ -151,13 +148,11 @@ activation.env.FPM_CC = "clang"
 activation.env.FPM_CXX = "clang++"
 activation.env.INCLUDE = "%CONDA_PREFIX%/Library/include/qt6;%INCLUDE%"
 activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=static'
-activation.env.FPM_LDFLAGS = '""%CONDA_PREFIX%/build/qtf/qtf.lib""'
 activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
 activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 
 # LFortran - Windows
 [feature.lfortran.target.win-64]
-tasks.fpm = { cmd = 'cd "$INIT_CWD" && fpm.exe', depends-on = ["setup-qt"] }
 dependencies.lfortran = "0.70.*"
 dependencies.llvm-openmp = "*"
 dependencies.clangxx = "23.*"
@@ -169,18 +164,28 @@ activation.env.FPM_CC = "clang"
 activation.env.FPM_CXX = "clang++"
 activation.env.INCLUDE = "%CONDA_PREFIX%/Library/include/qt6;%INCLUDE%"
 activation.env.FPM_CXXFLAGS = '-DQTF_EXTERNAL_SHIM -std=c++17 -fms-runtime-lib=static'
-activation.env.FPM_LDFLAGS = '""%CONDA_PREFIX%/build/qtf/qtf.lib""'
 activation.env.LIB = "%CONDA_PREFIX%/build/qtf;%CONDA_PREFIX%/Library/lib;%LIB%"
 activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 
 # qt-fortran 0.1.0 uses "ifx" for Windows linker settings. QTF_CXX selects the C++ compiler.
-[target.win-64.tasks.setup-qt]
-env.FPM_BUILD_DIR = "build"
-cmd = """
-fpm.exe update --fetch-only &&
-cd "$CONDA_PREFIX" &&
-QTF_CXX="$FPM_CXX" python "$PIXI_PROJECT_ROOT/build/dependencies/qt-fortran/tools/fpm_qt.py" --env --compiler ifx
-"""
+[target.win-64.tasks.fpm]
+cmd = '''
+"$CONDA_PREFIX/Library/bin/bash.exe" -ec '
+  features=studio
+  for arg in "$@"; do
+    [[ $arg == -- ]] && break
+    [[ $arg == --features=* ]] && features=${arg#*=}
+    [[ $previous == --features ]] && features=$arg
+    previous=$arg
+  done
+  if [[ $1 =~ ^(build|run|test|install)$ && ,$features, == *,studio* ]]; then
+    fpm.exe build --profile release --list > /dev/null
+    (cd "$CONDA_PREFIX" && QTF_CXX="$FPM_CXX" python "$PIXI_PROJECT_ROOT/build/dependencies/qt-fortran/tools/fpm_qt.py" --env --compiler ifx)
+  fi
+  cd "$INIT_CWD"
+  exec fpm.exe "$@"
+' fpm
+'''
 
 # Documentation
 [feature.docs]

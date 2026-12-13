@@ -17,11 +17,11 @@ Open any example from **Home → Samples** in ForCAD Studio, or select its name 
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="example/studio/chess.fcad"><img src="docs/images/chess.webp" alt="A chessboard with two sets of solid NURBS pieces." width="480" height="300"><br><strong>Chess</strong></a><br>
+<a href="examples/studio/chess.fcad"><img src="docs/images/chess.webp" alt="A chessboard with two sets of solid NURBS pieces." width="480" height="300"><br><strong>Chess</strong></a><br>
 A board and pieces assembled from NURBS volumes.
 </td>
 <td width="50%" valign="top">
-<a href="example/studio/head.fcad"><img src="docs/images/head.webp" alt="Two views of a head modeled with freeform patches." width="480" height="300"><br><strong>Head</strong></a><br>
+<a href="examples/studio/head.fcad"><img src="docs/images/head.webp" alt="Two views of a head modeled with freeform patches." width="480" height="300"><br><strong>Head</strong></a><br>
 A portrait assembled from freeform surface patches.
 </td>
 </tr>
@@ -29,17 +29,17 @@ A portrait assembled from freeform surface patches.
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/plate.gif">
-<img src="example/studio/previews/plate.png" alt="Formed plate with bends, holes and slots" width="480" height="300">
+<img src="examples/studio/previews/plate.png" alt="Formed plate with bends, holes and slots" width="480" height="300">
 </picture><br>
-<a href="example/studio/plate.fcad"><strong>Plate</strong></a> · <a href="docs/images/plate.gif">Animation</a><br>
+<a href="examples/studio/plate.fcad"><strong>Plate</strong></a> · <a href="docs/images/plate.gif">Animation</a><br>
 Four bends, six holes and three slots in a sheet midsurface. The finest mesh has 9 864 quads.
 </td>
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/bracket.gif">
-<img src="example/studio/previews/bracket.png" alt="Saddle bracket with three passages" width="480" height="300">
+<img src="examples/studio/previews/bracket.png" alt="Saddle bracket with three passages" width="480" height="300">
 </picture><br>
-<a href="example/studio/bracket.fcad"><strong>Bracket</strong></a> · <a href="docs/images/bracket.gif">Animation</a><br>
+<a href="examples/studio/bracket.fcad"><strong>Bracket</strong></a> · <a href="docs/images/bracket.gif">Animation</a><br>
 A chamfered bore, a freeform opening and an inclined passage share one 31 590-cell hex mesh.
 </td>
 </tr>
@@ -47,17 +47,17 @@ A chamfered bore, a freeform opening and an inclined passage share one 31 590-
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/gear.gif">
-<img src="example/studio/previews/gear.png" alt="Hypoid ring gear with spiral teeth" width="480" height="300">
+<img src="examples/studio/previews/gear.png" alt="Hypoid ring gear with spiral teeth" width="480" height="300">
 </picture><br>
-<a href="example/studio/gear.fcad"><strong>Gear</strong></a> · <a href="docs/images/gear.gif">Animation</a><br>
+<a href="examples/studio/gear.fcad"><strong>Gear</strong></a> · <a href="docs/images/gear.gif">Animation</a><br>
 A hypoid ring gear with 24 spiral teeth, an 18 mm shaft offset and illustrative tooth flanks.<br>Hexes &nbsp; 2 832 → 22 656 → 76 464
 </td>
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/pipe.gif">
-<img src="example/studio/previews/pipe.png" alt="Hollow pipe bent in two planes" width="480" height="300">
+<img src="examples/studio/previews/pipe.png" alt="Hollow pipe bent in two planes" width="480" height="300">
 </picture><br>
-<a href="example/studio/pipe.fcad"><strong>Pipe</strong></a> · <a href="docs/images/pipe.gif">Animation</a><br>
+<a href="examples/studio/pipe.fcad"><strong>Pipe</strong></a> · <a href="docs/images/pipe.gif">Animation</a><br>
 An editable NURBS control lattice bends a pipe in two planes. Its final mesh has 14 400 hexes.
 </td>
 </tr>
@@ -65,17 +65,17 @@ An editable NURBS control lattice bends a pipe in two planes. Its final mesh has
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/airfoil.gif">
-<img src="example/studio/previews/airfoil.png" alt="Structured grid around a cambered airfoil" width="480" height="300">
+<img src="examples/studio/previews/airfoil.png" alt="Structured grid around a cambered airfoil" width="480" height="300">
 </picture><br>
-<a href="example/studio/airfoil.fcad"><strong>Airfoil</strong></a> · <a href="docs/images/airfoil.gif">Animation</a><br>
+<a href="examples/studio/airfoil.fcad"><strong>Airfoil</strong></a> · <a href="docs/images/airfoil.gif">Animation</a><br>
 A structured grid wraps around a cambered airfoil and expands to a rounded outer boundary.<br>Quads &nbsp; 1 498 → 5 992 → 13 482
 </td>
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/nozzle.gif">
-<img src="example/studio/previews/nozzle.png" alt="Nozzle with three swept guide vanes" width="480" height="300">
+<img src="examples/studio/previews/nozzle.png" alt="Nozzle with three swept guide vanes" width="480" height="300">
 </picture><br>
-<a href="example/studio/nozzle.fcad"><strong>Nozzle</strong></a> · <a href="docs/images/nozzle.gif">Animation</a><br>
+<a href="examples/studio/nozzle.fcad"><strong>Nozzle</strong></a> · <a href="docs/images/nozzle.gif">Animation</a><br>
 Three swept guide vanes turn the passage around a shaped centerbody toward a six-lobed outlet.<br>Hexes &nbsp; 3 456 → 27 648 → 93 312
 </td>
 </tr>
@@ -83,17 +83,17 @@ Three swept guide vanes turn the passage around a shaped centerbody toward a six
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/joint.gif">
-<img src="example/studio/previews/joint.png" alt="Three beams joined to a stiffened column" width="480" height="300">
+<img src="examples/studio/previews/joint.png" alt="Three beams joined to a stiffened column" width="480" height="300">
 </picture><br>
-<a href="example/studio/joint.fcad"><strong>Joint</strong></a> · <a href="docs/images/joint.gif">Animation</a><br>
+<a href="examples/studio/joint.fcad"><strong>Joint</strong></a> · <a href="docs/images/joint.gif">Animation</a><br>
 Three IPE 300 beams meet an HE 300 B column. The mesh follows the root fillets, flange cutbacks and six end-plate holes.<br>Hexes &nbsp; 3 778 → 7 243 → 19 418
 </td>
 <td width="50%" valign="top">
 <picture>
 <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/frame.gif">
-<img src="example/studio/previews/frame.png" alt="Two-storey structural steel frame" width="480" height="300">
+<img src="examples/studio/previews/frame.png" alt="Two-storey structural steel frame" width="480" height="300">
 </picture><br>
-<a href="example/studio/frame.fcad"><strong>Frame</strong></a> · <a href="docs/images/frame.gif">Animation</a><br>
+<a href="examples/studio/frame.fcad"><strong>Frame</strong></a> · <a href="docs/images/frame.gif">Animation</a><br>
 Girders, joists and diagonal braces connect nine columns across four bays and two storeys.<br>Hexes &nbsp; 3 597 → 28 776 → 97 119
 </td>
 </tr>
@@ -122,12 +122,14 @@ The first launch installs the Pixi environment and builds Studio. For NVIDIA, in
 
 ## Use ForCAD in Fortran
 
-Add ForCAD to your project's `fpm.toml`.
+Add the released version to your project's `fpm.toml`.
 
 ```toml
 [dependencies]
 forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.0.0" }
 ```
+
+On `dev`, build Core with `pixi run -e gnu fpm build --features core,release`. A project beside the checkout can use `forcad = { path = "../forcad", features = ["core"] }` instead.
 
 To evaluate a NURBS curve from your own data, supply a knot vector, one row of coordinates per control point, and one weight per row. This function returns the coordinates at parameter `u`.
 

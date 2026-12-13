@@ -9,7 +9,7 @@ pixi run -e gnu fpm run --profile release -- --sample chess --view top
 ## Open projects
 
 ```sh
-forcad-studio example/studio/chess.fcad example/studio/head.fcad
+forcad-studio examples/studio/chess.fcad examples/studio/head.fcad
 ```
 
 Studio opens the files in order and activates the last tab. Repeating a file selects its existing tab. Quote paths containing spaces. You can also use `--project FILE` for each path.
