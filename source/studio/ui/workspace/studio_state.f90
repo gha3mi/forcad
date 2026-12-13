@@ -55,6 +55,10 @@ module studio_state
     integer, parameter :: axis_rgb(3,3)=reshape([94,221,219, 135,181,247, 234,155,214],[3,3])
     real(dp), parameter :: viewport_world_axes(3,3)=world_frame%axes
 
+    type,public :: viewport_workload_t
+        integer(int64) :: projected_points=0_int64,display_quads=0_int64
+    end type viewport_workload_t
+
     type :: canvas_gesture_t
         integer :: pointer_button=Qt_NoButton
         logical :: pointer_displaced=.false., probe_dragging=.false., middle_orbit=.false.
@@ -353,6 +357,7 @@ module studio_state
         logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
         type(quality_settings_t) :: custom_quality
         type(QTimer) :: performance_timer
+        type(viewport_workload_t) :: frame_workload
         integer(int64) :: first_frame=0_int64,last_frame=0_int64
         integer :: frames_drawn=0
         logical :: world_grid=.true., interactive_quality=.true.

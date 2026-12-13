@@ -1,16 +1,17 @@
 program studio_benchmark
-    use, intrinsic :: iso_fortran_env, only: compiler_version,error_unit,int64,output_unit
+    use, intrinsic :: iso_fortran_env, only: compiler_version,compiler_options,error_unit,int64,output_unit
     use, intrinsic :: iso_c_binding, only: c_int,c_int64_t
     use qt, only: QApplication,QApplication_processEvents,QCoreApplication_sendEvent,QThread_msleep, &
         QTemporaryDir,QDir_exists,QDir_mkpath,QMouseEvent,QWheelEvent,QEvent_MouseButtonPress, &
         QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_RightButton,Qt_NoButton
-    use studio_state, only: studio_t,dp,initialize_state,scene_drawn_patch_count
-    use studio_ui, only: build_ui,load_project_workspace
+    use studio_state, only: studio_t,dp,initialize_state,scene_patch_drawn
+    use studio_presentation_text, only: studio_version
+    use studio_ui, only: build_ui,load_project_workspace,has_visible_meshes
     use studio_commands, only: quality_presentation,viewport_shaded
     use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport,sync_viewport_orientation
     use studio_viewport_scene, only: pick_scene_patch
     use studio_display_refinement, only: display_refinement_pending,finish_display_refinement
-    use studio_platform_files, only: current_directory,open_regular,copy_open_file,close_file,resolved_file_path
+    use studio_platform_files, only: current_directory,open_regular,copy_open_file,close_file,resolved_file_path,last_path_separator
     use studio_assistant_system, only: set_process_environment
     use studio_assistant, only: finish_studio_assistant
     use studio_history_storage, only: finish_history_storage
@@ -27,12 +28,12 @@ program studio_benchmark
     type(studio_t),target :: scene
     type(QApplication) :: app
     type(QTemporaryDir) :: directory
-    character(:),allocatable :: project,filter,csv,capture,error
+    character(:),allocatable :: project,project_name,filter,csv,capture,error,csv_prefix,csv_suffix
     character(80) :: threads
-    real(dp) :: camera(5)
-    integer :: repeats,unit,width,height,status
+    real(dp) :: camera(5),start_scale
+    integer :: repeats,unit,width,height,status,patches(3)
     integer(int64) :: rate,peak
-    logical :: started
+    logical :: started,mesh_visible
 
     started=.false.
     call options()
@@ -63,9 +64,11 @@ program studio_benchmark
     width=scene%surface%width()
     height=scene%surface%height()
     camera=[scene%yaw,scene%pitch,scene%zoom,scene%pan_x,scene%pan_y]
+    call describe_project()
     call open_outputs()
     print '(a)',compiler_version(),'Presentation, Fast Navigation off, OMP_NUM_THREADS='//trim(threads)
-    print '(a,i0,a,i0,a,i0,a,i0)', 'Viewport ',width,' x ',height,'   Visible patches ',scene_drawn_patch_count(scene),'   Repeats ',repeats
+    print '(a,i0,a,i0,a,i0,a,i0)', 'Viewport ',width,' x ',height,'   Visible patches ',sum(patches),'   Repeats ',repeats
+    print '(2a,3(a,i0))','Project ',project_name,'   Curves ',patches(1),'   Surfaces ',patches(2),'   Volumes ',patches(3)
     print '(a)', 'View     Action     Frames   Median ms      P95 ms          FPS'
     flush(output_unit)
     if(filter/='close')call run_view('fit')
@@ -143,6 +146,22 @@ contains
         if(rc/=0)call fail('Cannot copy project into the benchmark workspace')
     end subroutine stage_project
 
+    subroutine describe_project()
+        integer :: kind,id
+
+        project_name=project(last_path_separator(project)+1:)
+        mesh_visible=has_visible_meshes(scene)
+        patches=0
+        do kind=1,size(patches)
+            associate(catalog=>scene%document%scene%catalog(kind))
+                if(.not.allocated(catalog%entries))cycle
+                do id=1,size(catalog%entries)
+                    if(scene_patch_drawn(scene,kind,id))patches(kind)=patches(kind)+1
+                end do
+            end associate
+        end do
+    end subroutine describe_project
+
     subroutine open_outputs()
         integer :: io
 
@@ -153,8 +172,24 @@ contains
         if(len(csv)==0)return
         open(newunit=unit,file=csv,status='new',action='write',iostat=io)
         if(io/=0)call fail('Cannot create a new CSV file')
-        write(unit,'(a)')'compiler,omp_num_threads,width,height,view,action,rep,frame,elapsed_ms,render_ms,peak_mib'
+        csv_prefix=quoted(compiler_version())//','//quoted(threads)//','
+        csv_suffix=','//quoted(compiler_options())//','//quoted(studio_version)//','//quoted(project_name)//','
+        write(unit,'(a)')'compiler,omp_num_threads,width,height,view,action,rep,frame,elapsed_ms,render_ms,peak_mib,'// &
+            'options,studio_version,project,visible_curves,visible_surfaces,visible_volumes,'// &
+            'mesh_visible,repeats,frames_per_action,samples_per_pixel,start_scale,projected_points,display_quads'
     end subroutine open_outputs
+
+    function quoted(text) result(field)
+        character(*),intent(in) :: text
+        character(:),allocatable :: field
+        integer :: i
+        field='"'
+        do i=1,len_trim(text)
+            if(text(i:i)=='"') field=field//'"'
+            field=field//text(i:i)
+        end do
+        field=field//'"'
+    end function
 
     subroutine run_view(view)
         character(*),intent(in) :: view
@@ -174,6 +209,7 @@ contains
             call sync_viewport_orientation(scene)
             if(view=='close')call zoom_live_viewport(scene,4.0_dp,0.5_dp*width,0.5_dp*height)
             call settle()
+            start_scale=scene%zoom/camera(3)
             x=0.52_dp*width
             y=0.60_dp*height
             call mouse(QEvent_MouseButtonPress,x,y,Qt_RightButton,Qt_RightButton)
@@ -315,8 +351,10 @@ contains
         integer,intent(in) :: rep,i
         real(dp),intent(in) :: ms
 
-        write(unit,'(a,2(i0,","),a,2(i0,","),2(f0.6,","),f0.3)')'"'//compiler_version()//'","'//trim(threads)//'",', &
-            width,height,view//','//action//',',rep,i,ms,scene%canvas_gesture%frame_time_ms,real(benchmark_peak_bytes(),dp)/1048576
+        write(unit,'(a,2(i0,","),a,2(i0,","),2(f0.6,","),f0.3,a,7(i0,","),f0.6,2(",",i0))')csv_prefix,width,height,view//','//action//',', &
+            rep,i,ms,scene%canvas_gesture%frame_time_ms,real(benchmark_peak_bytes(),dp)/1048576,csv_suffix, &
+            patches,merge(1,0,mesh_visible),repeats,frames,viewport_sample_count(scene),start_scale, &
+            scene%frame_workload%projected_points,scene%frame_workload%display_quads
     end subroutine record
 
     subroutine report(view,action,data)

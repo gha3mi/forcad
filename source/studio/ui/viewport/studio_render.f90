@@ -22,7 +22,7 @@ module studio_render
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainter_Antialiasing, &
         QPainter_SmoothPixmapTransform, QPainter_TextAntialiasing, QPen, QTimer, &
         Qt_DashLine, Qt_DotLine, Qt_NoBrush, Qt_NoPen, Qt_SolidLine
-    use studio_state, only: studio_t, dp, axis_rgb
+    use studio_state, only: studio_t, dp, axis_rgb, viewport_workload_t
     implicit none(type, external)
     private
     public :: connect_canvases, paint_surface, paint_domain, paint_basis
@@ -153,6 +153,7 @@ contains
         type(interface_path),allocatable :: paths(:)
         real(dp) :: scale
         integer :: pixels(2)
+        type(viewport_workload_t) :: workload
         integer(int64) :: started,finished,rate
         logical :: rebuild
 
@@ -177,16 +178,17 @@ contains
             if(frame_painter%isActive())then
                 call frame_painter%scale(scale,scale)
                 call backdrop(frame_painter,w,h,viewport=.true.)
-                call paint_live_viewport(frame_painter,s,w,h,frame_camera=s%viewport_frame_camera,paths=paths)
+                call paint_live_viewport(frame_painter,s,w,h,frame_camera=s%viewport_frame_camera,paths=paths,workload=workload)
                 call frame_painter%end()
                 call s%surface%setProperty('studioSceneNeedsPaint',.false.)
             else
                 call frame_painter%end()
                 call backdrop(painter,w,h,viewport=.true.)
-                call paint_live_viewport(painter,s,w,h,paths=paths)
+                call paint_live_viewport(painter,s,w,h,paths=paths,workload=workload)
                 call s%viewport_frame%delete()
             end if
             call move_alloc(paths,s%interface_paths)
+            s%frame_workload=workload
             call system_clock(finished)
             if(rate>0)then
                 s%canvas_gesture%frame_time_ms=1000.0_dp*real(finished-started,dp)/real(rate,dp)

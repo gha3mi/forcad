@@ -57,7 +57,7 @@ contains
         end do
     end subroutine mark_unmeshed_patches
 
-    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating)
+    subroutine paint_viewport_geometry(painter,s,camera,objects,parts,width,height,mesh_coverage,navigating,display_quads)
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
         type(viewport_camera),intent(in) :: camera
@@ -66,6 +66,7 @@ contains
         integer,intent(in) :: width,height
         logical,intent(in),optional :: mesh_coverage(:,:)
         logical,intent(in),optional :: navigating
+        integer(int64),intent(out) :: display_quads
         type(viewport_image_t) :: frame
         type(screen_quad),allocatable :: quads(:)
         type(face_colors),allocatable :: shading(:,:)
@@ -86,6 +87,7 @@ contains
         logical,allocatable :: selected_mesh(:)
         logical,allocatable :: coverage(:,:)
 
+        display_quads=0_int64
         if(size(objects)+size(parts)==0)return
         motion=.false.
         if(present(navigating))motion=navigating
@@ -208,6 +210,7 @@ contains
             batch_count=batch_count+size(parts)
         end if
 
+        display_quads=grid_face_count+used
         pixel_step=viewport_raster_step(s,upper-lower)
         if(pixel_step==1.and.s%interactive_quality.and..not.motion.and.viewport_navigation_active(s))then
             if(count(cad_fill.and.objects%kind>1)>=dense_preview_patches)pixel_step=2

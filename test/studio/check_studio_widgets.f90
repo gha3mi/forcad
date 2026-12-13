@@ -2289,6 +2289,7 @@ contains
 
     subroutine check_camera_settle(ut, ti, studio)
         use studio_live_viewport,only: paint_live_viewport
+        use studio_state,only: viewport_workload_t
         use studio_viewport_camera,only: viewport_camera,prepare_camera
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -2298,8 +2299,9 @@ contains
         type(QImage) :: image
         type(QPainter) :: painter
         type(QColor) :: pixel
+        type(viewport_workload_t) :: workload
         logical :: ok,empty
-        integer :: x,y
+        integer :: x,y,i
 
         studio%surface%QtfWidget = QtfWidget()
         call studio%surface%resize(320,240)
@@ -2310,8 +2312,27 @@ contains
         image=QImage(320,240)
         call image%fill(QColor(0,0,0))
         painter=QPainter(image)
-        call paint_live_viewport(painter,studio,320.0_c_double,240.0_c_double)
+        studio%tool%kind=3
+        studio%tool%grid%counts=[3,2,2]
+        allocate(studio%tool%grid%points(3,12))
+        do i=0,11
+            studio%tool%grid%points(:,i+1)=real([mod(i,3),mod(i/3,2),i/6],c_double)
+        end do
+        call paint_live_viewport(painter,studio,320.0_c_double,240.0_c_double,workload=workload)
+        call ut%test(ti)%check(name='Volume face copies reuse 12 projections for 10 display quads',group='studio_widgets', &
+            res=workload%projected_points==12.and.workload%display_quads==10,expected=.true.)
+        ti=ti+1
+        deallocate(studio%tool%grid%points)
+        studio%tool%grid%counts=1
+        studio%tool%kind=0
         call painter%end()
+        call image%fill(QColor(0,0,0))
+        painter=QPainter(image)
+        call paint_live_viewport(painter,studio,320.0_c_double,240.0_c_double,workload=workload)
+        call painter%end()
+        call ut%test(ti)%check(name='Empty frame resets both display counts',group='studio_widgets', &
+            res=workload%projected_points==0.and.workload%display_quads==0,expected=.true.)
+        ti=ti+1
         pixel=image%pixelColor(x,y)
         ok=ok.and.empty.and.max(pixel%r,pixel%g,pixel%b)>0
         call image%delete()

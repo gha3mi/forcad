@@ -74,5 +74,23 @@ pixi run -e gnu fpm run --features studio-benchmark,release --example studio_ben
 For a compiler comparison, change `gnu` in both the environment and the output filename. Keep the project, repeat count, hardware and `OMP_NUM_THREADS` the same. Run one compiler at a time.
 
 - **Views** — `--case fit` uses the opening view. `--case close` zooms in four wheel steps. The default runs both in Presentation mode with Fast Navigation off.
-- **Timing** — Each view gets one warm-up pass. Each measured pass includes nine orbit and nine zoom frames. The table shows median and 95th-percentile frame times, throughput and peak process memory. CSV rows separate input-to-paint time from rendering time. Loading, settling, picking and file writes are outside the timed intervals.
+- **Timing** — Each view gets one warm-up pass. Each measured pass includes nine orbit and nine zoom frames. The terminal reports median and 95th-percentile frame times, throughput and peak process memory. CSV rows separate input-to-paint time from rendering time. Loading, settling, picking and file writes are outside the timed intervals.
+- **Rendering** — Each CSV row counts the geometry and mesh points projected for that frame (`projected_points`) and the display quads submitted for rasterization (`display_quads`). Copying a projected point to a volume face adds no projection. Quads are counted before occlusion, once even if they span several rendering bands.
 - **Checks** — Each input must move the camera and draw a full-quality frame. After each pass, Studio compares picks at 54 viewport positions with the warm-up results. Add `--capture build/gnu-frames` to save the warm-up viewport PNGs and pick IDs for comparison. Choose a new directory and a new CSV filename for each run.
+
+#### Compare Studio builds
+
+Pass one CSV per build. The chart reads the project, viewport settings and compiler details from the CSVs. fpm reads the ForCAD version from `VERSION` at build time and the benchmark records it in each CSV. Visible patch counts describe the scene at load time. Zooming in can put some patches outside the viewport.
+
+```sh
+pixi exec --spec matplotlib-base python benchmark/studio/plot.py build/gnu.csv build/intel.csv build/flang.csv
+```
+
+Open `build/studio-plots/comparison.png` or `comparison.svg`. Use `-o DIRECTORY` to save a separate report for another project.
+
+- **Navigation speed** shows frames per second for orbit and zoom. Each bar shows total frames divided by total input-to-paint time. With multiple passes, the thin line spans the slowest and fastest passes. Zoom is relative to the opening view.
+- **Peak memory** shows the process peak in MiB through the last measured frame. The terminal includes the final picking checks, which can raise the peak.
+
+The footer shows the mean per frame for each view, combining measured orbit and zoom frames across builds. These counts describe the rendering work and can change with the camera even when the project stays the same.
+
+The chart lists selected performance flags. Each CSV retains the full output of `compiler_options()`, which can include local paths.

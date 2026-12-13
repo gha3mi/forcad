@@ -72,18 +72,20 @@ module studio_viewport_scene
 
 contains
 
-    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected,snap_targets)
+    subroutine project_scene(s,camera,objects,preview,clip,display,highlights,covered,source_selected,snap_targets,projected_points)
         type(studio_t), intent(in) :: s
         type(viewport_camera), intent(in) :: camera
         type(projected_patch), allocatable, intent(out) :: objects(:)
         logical,intent(in),optional :: preview
         real(dp),intent(in),optional :: clip(4)
         logical,intent(in),optional :: display,highlights,snap_targets
+        integer(int64),intent(out),optional :: projected_points
         logical,intent(in),optional :: covered(:,:)
         logical,allocatable,intent(out),optional :: source_selected(:,:)
         integer,allocatable :: targets(:,:),edit_slots(:)
         real(dp),allocatable :: screen_spans(:)
         type(patch_display_selection),allocatable :: selection(:,:)
+        integer(int64) :: point_count
         integer :: kind,variant,n,side,i,threads
         real(dp) :: bounds(4),span,spacing
         type(quality_settings_t) :: options
@@ -175,6 +177,7 @@ contains
                 end do
             end do
         end if
+        point_count=0_int64
         allocate(objects(n+merge(1,0,rendering.and.allocated(s%tool%grid%points))))
         if(size(objects)>n)then
             associate(object=>objects(n+1),grid=>s%tool%grid)
@@ -182,6 +185,7 @@ contains
                 object%kind=s%tool%kind
                 object%counts=grid%counts
                 object%points=project_points(s,camera,grid%points)
+                point_count=size(object%points,2,kind=int64)
                 object%selected=.false.
                 object%selection_marked=.false.
                 object%group_member=.false.
@@ -198,13 +202,16 @@ contains
                 end if
             end associate
         end if
-        if(n==0)return
+        if(n==0)then
+            if(present(projected_points))projected_points=point_count
+            return
+        end if
         if((mark_selection.or.preview_active).and..not.allocated(selection))call build_patch_selection(s,selection)
         threads=1
         if(rendering.and..not.light.and.n>=64)threads=viewport_thread_count(8)
         !$omp parallel do if(threads>1) num_threads(threads) schedule(guided) &
         !$omp default(none) shared(s,camera,objects,n,targets,selection,screen_spans,light,rendering,preview_active,spacing,edit_kind,edit_slots) &
-        !$omp private(kind,variant,side,moving,refined,slot)
+        !$omp private(kind,variant,side,moving,refined,slot) reduction(+:point_count)
         do i=1,n
             kind=targets(1,i)
             variant=targets(2,i)
@@ -236,6 +243,7 @@ contains
                     slot=edit_slots(variant)
                     if(slot/=0)then
                         call project_edited_patch(s,camera,slot,object)
+                        point_count=point_count+size(object%points,2,kind=int64)
                         cycle
                     end if
                 end if
@@ -248,12 +256,14 @@ contains
                 else
                     object%points=project_points(s,camera,entry%patch%points,moving)
                 end if
+                point_count=point_count+size(object%points,2,kind=int64)
                 if(kind/=3)cycle
                 object%boundary_counts=object%counts
                 if(refined)object%boundary_counts=display%entries(variant)%counts
                 do side=1,6
                     if(refined)then
                         object%boundary(side)%points=project_points(s,camera,display%entries(variant)%grids(side)%points,moving)
+                        point_count=point_count+size(object%boundary(side)%points,2,kind=int64)
                     else
                         call copy_coarse_volume_face(object%points,object%counts,side,object%boundary(side)%points)
                     end if
@@ -261,6 +271,7 @@ contains
             end associate
         end do
         !$omp end parallel do
+        if(present(projected_points))projected_points=point_count
     end subroutine project_scene
 
     subroutine project_edited_patch(s,camera,slot,object)
