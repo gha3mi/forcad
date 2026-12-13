@@ -477,7 +477,7 @@ module studio_ui
 
         module subroutine choose_units(s)
             implicit none(type, external)
-            type(studio_t), intent(inout) :: s
+            type(studio_t), intent(inout), target :: s
         end subroutine choose_units
 
         module subroutine set_workspace_units(s,model_unit,display_unit,error)

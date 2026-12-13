@@ -424,6 +424,7 @@ contains
             old=s%widgets%before_panel_bounds
             s%widgets%before_panel_bounds=0.0_dp
             if(s%home_active.or.s%canvas_only.or..not.s%viewport_aperture%isVisible())return
+            if(old(3)>0.and.any(s%widgets%before_panel_view/=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]))return
             if(old(3)==0.and.all(s%fitted_view==[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]))then
                 call fit_framed_scene_in_clear_area(s)
                 call s%surface%update()
@@ -1101,17 +1102,18 @@ contains
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
         type(QJsonObject) :: inputs
-        select type(s=>data)
-        type is(studio_t)
-            if(s%updating.or.index<0.or.s%home_active.or.index==s%document%frames%active)return
-            if(s%transform_drag%axis>0)call cancel_transform_drag(s)
-            if(index>s%document%frames%count())return
-            inputs=QJsonObject()
-            call inputs%insert('name',s%document%frames%name_at(index))
-            call activate_command(s,frame_choice_command,inputs)
-            call inputs%delete()
-            if(s%document%frames%active/=index)call sync_controls(s)
-        end select
+        type(studio_t),pointer :: s
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%updating.or.index<0.or.s%home_active.or.index==s%document%frames%active)return
+        if(s%transform_drag%axis>0)call cancel_transform_drag(s)
+        if(index>s%document%frames%count())return
+        inputs=QJsonObject()
+        call inputs%insert('name',s%document%frames%name_at(index))
+        call activate_command(s,frame_choice_command,inputs)
+        call inputs%delete()
+        if(s%document%frames%active/=index)call sync_controls(s)
     end subroutine on_working_frame
 
     subroutine sync_frame_selector(s)
@@ -1172,7 +1174,7 @@ contains
             call combo%setAccessibleName('Working coordinate frame')
             call set_status_hint(combo,'Choose the working axes for coordinates and transforms')
             call combo%setFixedWidth(148)
-            call combo%currentIndexChanged%connect(on_working_frame,s)
+            call combo%currentIndexChanged%connect(on_working_frame,s%callback)
             call row%addWidget(combo)
         end associate
         call domain_button(row,button,s,frame_create_command,icon_add_frame,'CreateFrame','New coordinate frame')
@@ -1198,25 +1200,25 @@ contains
         character(:),allocatable :: error
         logical :: changed,awaiting_jet
         integer :: join_id,group_id
+        type(studio_t),pointer :: s
 
-        select type(s=>data)
-        type is(studio_t)
-            if(s%join_bar%updating.or.s%join_view%selected<=0)return
-            if(.not.s%join_bar%row%isVisible())return
-            join_id=s%join_view%selected
-            group_id=s%selected_multipatch
-            call edit_join(s,changed,awaiting_jet,error)
-            if(len(error)>0)then
-                call s%status%showMessage(error,5000,warning=.true.)
-                if(.not.awaiting_jet)call select_join(s,join_id)
-            else if(changed)then
-                call rebuild_project_tree(s)
-                call select_multipatch_group(s,group_id,reveal=.false.)
-                if(s%join_view%mode==show_continuity)call select_join(s,join_id)
-                call s%status%showMessage('Join updated · Ctrl+Z to undo',3000)
-                call s%surface%update()
-            end if
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%join_bar%updating.or.s%join_view%selected<=0)return
+        if(.not.s%join_bar%row%isVisible())return
+        join_id=s%join_view%selected
+        group_id=s%selected_multipatch
+        call edit_join(s,changed,awaiting_jet,error)
+        if(len(error)>0)then
+            call s%status%showMessage(error,5000,warning=.true.)
+            if(.not.awaiting_jet)call select_join(s,join_id)
+        else if(changed)then
+            call rebuild_project_tree(s)
+            call select_multipatch_group(s,group_id,reveal=.false.)
+            if(s%join_view%mode==show_continuity)call select_join(s,join_id)
+            call s%status%showMessage('Join updated · Ctrl+Z to undo',3000)
+            call s%surface%update()
+        end if
     end subroutine
 
     subroutine build_viewport_controls(s)

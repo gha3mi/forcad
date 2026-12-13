@@ -193,7 +193,7 @@ contains
                 events=QtfEventFilter(t%dimension_label(i))
                 call events%mousePressEvent%connect(begin_dimension_drag,s)
                 call events%mouseMoveEvent%connect(adjust_dimension,s)
-                call events%mouseReleaseEvent%connect(end_dimension_drag,s)
+                call events%mouseReleaseEvent%connect(end_dimension_drag,s%callback)
                 t%dimension_input(i)=QLineEdit(parent=t%dimensions)
                 call t%dimension_input(i)%setMinimumWidth(55)
                 call t%dimension_input(i)%setMaximumWidth(116)
@@ -740,21 +740,21 @@ contains
         class(*),optional,intent(inout) :: data
 
         type(QPointF) :: position
+        type(studio_t),pointer :: s
         if(event%button()/=Qt_LeftButton)return
         position=event%globalPosition()
-        select type(s=>data)
-        type is(studio_t)
-            associate(t=>s%tool)
-                if(t%dimension_drag<=0)return
-                if(t%ready.and.abs(position%x-t%dimension_press)>=3)then
-                    call finish_canvas_construction(s)
-                else
-                    call focus_exact_input(t%dimension_input(t%dimension_drag))
-                    t%dimension_drag=0
-                end if
-            end associate
-            call event%accept()
-        end select
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        associate(t=>s%tool)
+            if(t%dimension_drag<=0)return
+            if(t%ready.and.abs(position%x-t%dimension_press)>=3)then
+                call finish_canvas_construction(s)
+            else
+                call focus_exact_input(t%dimension_input(t%dimension_drag))
+                t%dimension_drag=0
+            end if
+        end associate
+        call event%accept()
     end subroutine
 
     subroutine edit_origin(data)

@@ -7,7 +7,7 @@ module forcad_test_studio_working_frames
     use studio_multipatch_collection, only: save_multipatch
     implicit none(type,external)
     private
-    public :: verify_assistant_lattice_frames
+    public :: verify_assistant_lattice_frames, check_control_drag_coordinates
 
 contains
 
@@ -159,7 +159,7 @@ contains
     subroutine verify_grid_views(state,frame,path)
         use, intrinsic :: iso_fortran_env, only: int64
         use forcad,only: coordinate_frame
-        use qt,only: QJsonObject
+        use qt,only: QJsonObject,QApplication_processEvents
         use studio_state,only: studio_t
         use studio_viewport_camera,only: camera_projection,camera_keys,grid_plane_names,viewport_orientation
         use studio_ui,only: open_project_tab,activate_project_tab
@@ -233,6 +233,8 @@ contains
         tab=state%project_tabs%active
         basis=camera_projection(state)
         if(tab<1)error stop 'Expected an open Studio project tab'
+        call QApplication_processEvents()
+        if(state%zoom/=2.or.state%pan_x/=12.or.state%pan_y/=-9)error stop 'Pending panel layout changed the camera'
         call open_project_tab(state,path,error)
         if(len(error)>0)error stop error
         if(state%working_views.or.state%grid_plane/=1)error stop 'New project inherited working views'
@@ -586,5 +588,214 @@ contains
         call item%delete()
         call page%delete()
     end subroutine
+
+    subroutine check_control_drag_coordinates(ut,ti,s,g,frame)
+        use forcad,only: coordinate_frame
+        use forunittest,only: unit_tests
+        use studio_state,only: studio_t
+        use studio_ui,only: invoke_command,select_multipatch_group,apply_workspace_selection,set_workspace_grid_spacing
+        use studio_single_patch,only: single_patch_controls,read_single_patch_controls
+        use studio_edit_history,only: document_undo_stamp
+        use studio_canvas_input,only: select_control_at_pointer,finish_live_control_drag
+        use studio_commands,only: control_drag_base,snap_grid_command,snap_vertex_command,snap_off_command,snap_closest_command
+        use studio_forcad,only: point_shape,line_shape
+        use studio_multipatch_controls,only: assembly_control_id,read_document_multipatch_controls
+        use studio_scene,only: refresh_studio_scene
+        use studio_selection,only: selection_target_t,selection_control,selection_replace,selection_add
+        use studio_viewport_camera,only: viewport_camera,prepare_camera,project_vertex,look_normal_to_frame,frame_workspace_scene,set_grid_plane,set_viewport_orientation
+        use studio_viewport_scene,only: begin_live_control_drag,update_live_control_drag
+        use, intrinsic :: iso_fortran_env,only: int64
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti,g
+        type(studio_t),intent(inout),target :: s
+        type(coordinate_frame),intent(in) :: frame
+        type(multipatch_draft) :: group
+        type(document_undo_result_t) :: undone
+        type(single_patch_controls) :: controls
+        type(viewport_camera) :: camera
+        integer(int64) :: before
+        real(rk),parameter :: tol=1.0e-10_rk
+        real(rk) :: origin(3),desired(3),start(3),finish(3),shift(3),proposed(3),ray(3),target(3),local(3)
+        real(rk),allocatable :: prior(:,:)
+        integer :: point,second,member,kind,id,i
+        logical :: ok
+        character(:),allocatable :: error
+
+        group=s%document%multipatches%groups(g)%definition
+        group%joins(1)%continuity=1
+        group%joins(1)%geometric=.true.
+        group%joins(1)%reparameterization=[1.0_rk]
+        call save_multipatch(s%document%multipatches,g,group,error,s%document%patches)
+        if(len(error)>0)error stop error
+        call select_multipatch_group(s,g,reveal=.false.)
+        call read_document_multipatch_controls(s%document,g,s%shared_controls)
+        s%layers(4)=.true.
+        s%yaw=0.0_rk
+        s%pitch=0.0_rk
+        s%pan_x=0.0_rk
+        s%pan_y=0.0_rk
+        s%zoom=1.0_rk
+        call s%surface%resize(960,720)
+        call frame_workspace_scene(s)
+        member=group%members(1)
+        point=assembly_control_id(s%shared_controls,member,2)
+        second=assembly_control_id(s%shared_controls,member,4)
+        s%selected_shared_controls=[point,second]
+        origin=s%shared_controls%points(:,point)
+        prior=s%shared_controls%points
+        shift=0.5_rk*frame%axes(:,3)
+        before=document_undo_stamp(s%document)
+        call invoke_command(s,control_drag_base+3)
+        call pick_drag(point)
+        s%document%frames%active=0
+        call drag_to(origin+shift)
+        ok=norm2(s%control_preview-origin-shift)<tol.and.document_undo_stamp(s%document)==before
+        ok=ok.and.s%control_dependency_source%attempted.and.allocated(s%control_dependency_preview%ids)
+        if(.not.allocated(s%control_dependency_source%grids))error stop 'Missing live G1 patch geometry'
+        ok=ok.and.size(s%control_dependency_source%grids)>=2
+        call finish_live_control_drag(s,finish(1),finish(2),.false.)
+        call read_document_multipatch_controls(s%document,g,s%shared_controls)
+        ok=ok.and.norm2(s%shared_controls%points(:,point)-prior(:,point)-shift)<tol
+        ok=ok.and.norm2(s%shared_controls%points(:,second)-prior(:,second)-shift)<tol
+        ok=ok.and.s%document%multipatches%groups(g)%validation%valid.and.document_undo_stamp(s%document)/=before
+        call undo_document_edit(s%document,undone)
+        call read_document_multipatch_controls(s%document,g,s%shared_controls)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==before.and.all(s%shared_controls%points==prior)
+        call check('A 5 mm tilted Z drag moves selected shared G1 controls in one Undo',ok)
+
+        s%document%frames%active=s%document%frames%index_of('Flange')
+        call set_workspace_grid_spacing(s,0.4_rk)
+        call invoke_command(s,snap_grid_command)
+        call invoke_command(s,control_drag_base+4)
+        ok=s%widgets%snap_mode_actions(4)%isChecked().and.s%widgets%control_drag_actions(4)%isChecked()
+        do i=1,2
+            s%zoom=real(i,rk)
+            call start_drag(point)
+            desired=origin+frame%vector_to_world([0.31_rk,0.53_rk,0.0_rk])
+            call drag_to(desired)
+            local=frame%point_to_local(s%control_preview)
+            ok=ok.and.s%control_snapped.and.norm2(local-[3.2_rk,-1.6_rk,3.0_rk])<tol
+        end do
+        call check('Fixed working grid rounds tilted XY in both zoom levels and keeps height',ok)
+
+        call invoke_command(s,control_drag_base)
+        call invoke_command(s,snap_off_command)
+        call start_drag(point)
+        finish=start+[23,-17,0]
+        call update_live_control_drag(s,finish(1),finish(2))
+        proposed=frame%point_to_local(s%control_preview)
+        call update_live_control_drag(s,finish(1),finish(2),temporary_snap=.true.)
+        local=frame%point_to_local(s%control_preview)
+        ok=s%control_snapped.and.abs(local(3)-proposed(3))<tol.and.abs(local(3)-3.0_rk)>1.0e-4_rk
+        ok=ok.and.norm2(local(:2)-0.4_rk*anint(proposed(:2)/0.4_rk))<tol
+        call check('Free working-grid snapping preserves the proposed local height',ok)
+
+        call set_workspace_grid_spacing(s,0.5_rk)
+        ok=.true.
+        do i=2,3
+            call set_grid_plane(s,i)
+            call start_drag(point)
+            finish=start+[23,-17,0]
+            call update_live_control_drag(s,finish(1),finish(2))
+            proposed=frame%point_to_local(s%control_preview)
+            call set_grid_plane(s,1)
+            call update_live_control_drag(s,finish(1),finish(2),temporary_snap=.true.)
+            local=frame%point_to_local(s%control_preview)
+            desired=0.5_rk*anint(proposed/0.5_rk)
+            desired(4-i)=proposed(4-i)
+            ok=ok.and.s%control_snapped.and.norm2(local-desired)<tol
+        end do
+        call check('Free drag freezes the XZ or YZ plane and its 5 mm spacing',ok)
+
+        call invoke_command(s,control_drag_base+3)
+        call look_normal_to_frame(s)
+        call start_drag(point)
+        call update_live_control_drag(s,start(1)+20,start(2)+7)
+        ok=.not.s%control_drag%projection_visible.and.all(s%control_preview==origin)
+        call set_viewport_orientation(s,1)
+        call check('End-on control-axis drag preserves the original control',ok)
+
+        call start_drag(point)
+        ray=camera%basis(3,:)
+        target=origin+0.9_rk*frame%axes(:,3)
+        call construct_studio_primitive(point_shape,'Off-axis corner',target+0.5_rk*ray,[0,0,0]*1.0_rk, &
+            kind,id,error,s%document%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(s%document%scene,s%document%patches)
+        call invoke_command(s,snap_vertex_command)
+        call start_drag(point)
+        desired=target-0.01_rk*frame%axes(:,3)
+        call drag_to(desired)
+        ok=.not.s%control_snapped.and.s%control_drag%snap_rejected.and.norm2(s%control_preview-desired)<tol
+        call construct_studio_primitive(line_shape,'Exact snap edge',target,target+frame%axes(:,2),kind,id,error,s%document%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(s%document%scene,s%document%patches)
+        call start_drag(point)
+        call drag_to(desired)
+        ok=ok.and.s%control_snapped.and.norm2(s%control_preview-target)<tol
+        call invoke_command(s,snap_closest_command)
+        call start_drag(point)
+        call drag_to(desired)
+        ok=ok.and.s%control_snapped.and.norm2(s%control_preview-target)<tol
+        call invoke_command(s,snap_off_command)
+        call update_live_control_drag(s,finish(1),finish(2),temporary_snap=.true.)
+        call finish_live_control_drag(s,finish(1),finish(2),.false.)
+        call read_document_multipatch_controls(s%document,g,s%shared_controls)
+        ok=ok.and.norm2(s%shared_controls%points(:,point)-target)<tol
+        call check('Axis snap rejects an overlapping off-axis vertex and accepts an exact point on a curve',ok)
+
+        call construct_studio_primitive(box_shape,'Independent block',[0,0,0]*1.0_rk,[1,1,1]*1.0_rk,kind,id,error,s%document%patches)
+        if(len(error)>0)error stop error
+        call refresh_studio_scene(s%document%scene,s%document%patches)
+        call apply_workspace_selection(s,selection_target_t(selection_control,id,kind,item=1),selection_replace)
+        call apply_workspace_selection(s,selection_target_t(selection_control,id,kind,item=2),selection_add)
+        call invoke_command(s,snap_off_command)
+        s%layers(4)=.true.
+        call read_single_patch_controls(kind,controls,id,s%document%patches)
+        prior=controls%points
+        origin=prior(:,2)
+        before=document_undo_stamp(s%document)
+        call start_drag(2)
+        call drag_to(origin+shift)
+        s%selected_control=1
+        call finish_live_control_drag(s,finish(1),finish(2),.false.)
+        ok=document_undo_stamp(s%document)==before
+        call pick_drag(2)
+        call drag_to(origin+shift)
+        call finish_live_control_drag(s,finish(1),finish(2),.false.)
+        call read_single_patch_controls(kind,controls,id,s%document%patches)
+        ok=ok.and.norm2(controls%points(:,1)-prior(:,1)-shift)<tol.and.norm2(controls%points(:,2)-prior(:,2)-shift)<tol
+        ok=ok.and.all(controls%points(:,3:)==prior(:,3:))
+        call undo_document_edit(s%document,undone)
+        ok=ok.and.undone%changed.and.document_undo_stamp(s%document)==before
+        call check('Selected standalone patch controls share one constrained displacement and Undo',ok)
+    contains
+        subroutine pick_drag(anchor)
+            integer,intent(in) :: anchor
+            s%zoom=1.0_rk
+            call frame_workspace_scene(s)
+            if(.not.prepare_camera(s,camera))error stop 'Control picking camera unavailable'
+            start=project_vertex(camera,origin)
+            if(.not.select_control_at_pointer(s,start(1),start(2),selection_replace,drag=.true.))error stop 'Cannot pick fixture control'
+            if(s%selected_control/=anchor)error stop 'Picked a different fixture control'
+        end subroutine
+        subroutine start_drag(anchor)
+            integer,intent(in) :: anchor
+            if(.not.prepare_camera(s,camera))error stop 'Control drag camera unavailable'
+            start=project_vertex(camera,origin)
+            if(.not.begin_live_control_drag(s,start(1),start(2),anchor))error stop 'Cannot grab fixture control'
+        end subroutine
+        subroutine drag_to(world)
+            real(rk),intent(in) :: world(3)
+            finish=project_vertex(camera,world)
+            call update_live_control_drag(s,finish(1),finish(2))
+        end subroutine
+        subroutine check(name,passed)
+            character(*),intent(in) :: name
+            logical,intent(in) :: passed
+            call ut%test(ti)%check(name=name,group='studio_widgets',res=passed,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine check_control_drag_coordinates
 
 end module forcad_test_studio_working_frames

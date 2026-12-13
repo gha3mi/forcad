@@ -139,6 +139,7 @@ module studio_workspace_widgets
         logical :: restore_chat_after_domain=.false.,restore_inspector_after_domain=.false.
         type(QTimer) :: panel_layout_timer
         real(c_double) :: before_panel_bounds(4)=0.0_c_double
+        real(c_double) :: before_panel_view(5)=0.0_c_double
         logical :: updating_assistant_layout=.false.
     end type workspace_widgets_t
 end module studio_workspace_widgets

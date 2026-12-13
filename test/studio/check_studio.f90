@@ -1,6 +1,6 @@
 program check_studio
 
-    use forcad_test_studio_assembly_edits, only: run_studio_assembly_edits_tests
+    use test_assembly, only: run_assembly_tests
     use forcad_test_studio_selection, only: run_studio_selection_tests
     use forcad_test_studio_measurements, only: run_studio_measurements_tests
     use forcad_test_studio_sampling, only: run_studio_sampling_tests
@@ -72,7 +72,7 @@ program check_studio
     app = QApplication()
     call run_assistant_panel_tests(ut, ti)
     call run_studio_composer_tests(ut, ti, export_directory)
-    call run_studio_assembly_edits_tests(ut, ti, export_directory)
+    call run_assembly_tests(ut, ti, export_directory)
     call run_studio_widgets_tests(ut, ti, export_directory)
     call run_registered_operations_tests(ut, ti, export_directory)
     call app%delete()

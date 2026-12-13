@@ -65,20 +65,23 @@ contains
             return
         end if
 
-        problem='Could not submit the request to ForCAD Studio.'
         file=create_private_file(mailbox%directory_fd,temporary_file)
         if(file<0)then
+            problem='Could not create the private request file in the ForCAD Studio mailbox.'
             call close_mcp_mailbox(mailbox)
             return
         end if
         written=write_payload(file,payload)
         status=close_file(file)
-        if(written.and.status==0)then
+        if(.not.written.or.status/=0)then
+            problem='Could not write the ForCAD Studio request file.'
+        else
             status=rename_child(mailbox%directory_fd,temporary_file,mailbox%directory_fd,request_file,0_c_int)
             if(status==0)then
                 problem=''
                 return
             end if
+            problem='Could not publish the request in the ForCAD Studio mailbox.'
         end if
         call close_mcp_mailbox(mailbox)
     end function submit_mcp_request

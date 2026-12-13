@@ -114,6 +114,8 @@ static HANDLE open_absolute(const char *path, DWORD access, DWORD flags, DWORD d
 typedef NTSTATUS (NTAPI *open_native_file)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK,
     PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
 
+typedef NTSTATUS (NTAPI *set_native_file_info)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS);
+
 static HANDLE open_relative(int fd, const char *leaf, ACCESS_MASK access, ULONG disposition,
                             ULONG options, PSECURITY_DESCRIPTOR security)
 {
@@ -336,8 +338,11 @@ int64_t studio_write_fd(int fd, const void *buffer, size_t length)
 
 int studio_rename_child(int source, const char *old_name, int target, const char *new_name, int replace)
 {
+    enum { native_file_rename_information = 10 };
     HANDLE parent = handle_from_fd(target);
-    if (parent == INVALID_HANDLE_VALUE || strpbrk(new_name, "/\\:")) return -1;
+    if (parent == INVALID_HANDLE_VALUE || !*new_name || strpbrk(new_name, "/\\:")) return -1;
+    set_native_file_info set_info = (set_native_file_info)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile");
+    if (!set_info) return -1;
     wchar_t *wide = wide_path(new_name);
     if (!wide) return -1;
     size_t length = wcslen(wide) * sizeof *wide;
@@ -350,7 +355,9 @@ int studio_rename_child(int source, const char *old_name, int target, const char
         info->RootDirectory = parent;
         info->FileNameLength = (DWORD)length;
         memcpy(info->FileName, wide, length);
-        if (SetFileInformationByHandle(handle, FileRenameInfo, info, (DWORD)capacity)) status = 0;
+        IO_STATUS_BLOCK io;
+        if (set_info(handle, &io, info, (ULONG)capacity, (FILE_INFORMATION_CLASS)native_file_rename_information) >= 0)
+            status = 0;
     }
     if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
     free(info);

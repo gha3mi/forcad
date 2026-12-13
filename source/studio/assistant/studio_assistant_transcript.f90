@@ -725,7 +725,7 @@ contains
     end subroutine
 
     function activity_text(group,rich) result(output)
-        type(timeline_entry),intent(in),target :: group
+        type(timeline_entry),pointer,intent(in) :: group
         logical,intent(in) :: rich
         character(:),allocatable :: output,buffer,heading
         type(timeline_entry),pointer :: event
@@ -971,7 +971,7 @@ contains
         end if
         entry%needs_render=.false.
         if(associated(entry%group))then
-            call entry%editor%setHtml(activity_text(entry,.true.))
+            call entry%editor%setHtml(activity_text(entry%group,.true.))
         else if(entry%role=='Assistant')then
             call entry%editor%setHtml(assistant_html(entry%body))
         else
@@ -988,7 +988,7 @@ contains
         type is(timeline_entry)
             clipboard=QGuiApplication_clipboard()
             if(associated(entry%group))then
-                call clipboard%setText(activity_text(entry,.false.))
+                call clipboard%setText(activity_text(entry%group,.false.))
             else
                 call clipboard%setText(entry%body)
             end if

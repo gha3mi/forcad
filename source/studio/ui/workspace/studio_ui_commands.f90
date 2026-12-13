@@ -910,6 +910,7 @@ contains
         type(studio_t),intent(inout),target :: s
         integer,intent(in) :: panel
         logical,intent(in) :: visible
+        real(dp) :: view(5)
 
         if(panel==1.and.visible.and.s%window%width()<single_side_panel_width)then
             if(studio_assistant_is_docked(s))call hide_studio_assistant(s)
@@ -922,8 +923,10 @@ contains
         end if
         if(visible.eqv.s%panels(panel)%isVisible())return
         associate(w=>s%widgets)
-            if(w%before_panel_bounds(3)==0.and.s%viewport_aperture%isVisible())then
+            view=[s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y]
+            if((w%before_panel_bounds(3)==0.or.any(w%before_panel_view/=view)).and.s%viewport_aperture%isVisible())then
                 w%before_panel_bounds=clear_fit_bounds(s)
+                w%before_panel_view=view
             end if
             if(panel==5.and.visible.and.s%viewport_aperture%width()<760)then
                 w%restore_chat_after_domain=studio_assistant_is_docked(s)

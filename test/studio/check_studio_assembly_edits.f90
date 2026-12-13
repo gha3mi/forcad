@@ -1,4 +1,4 @@
-module forcad_test_studio_assembly_edits
+module test_assembly
     use studio_state, only: studio_t, initialize_state
     use qt, only: QJsonArray, QJsonDocument, QJsonDocument_fromJson, QJsonObject, QJsonValue
     use studio_single_patch, only: commit_single_patch_split, rename_single_patch, single_patch_name, copy_single_patch_geometry, &
@@ -19,11 +19,11 @@ module forcad_test_studio_assembly_edits
     use studio_multipatch_collection, only: save_multipatch, count_multipatches
     implicit none
     private
-    public :: run_studio_assembly_edits_tests
+    public :: run_assembly_tests
 
 contains
 
-    subroutine run_studio_assembly_edits_tests(ut, ti, output_dir)
+    subroutine run_assembly_tests(ut, ti, output_dir)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: output_dir
@@ -1812,6 +1812,6 @@ contains
         subroutine check_error()
             if (len(error)>0) error stop error
         end subroutine check_error
-    end subroutine run_studio_assembly_edits_tests
+    end subroutine run_assembly_tests
 
-end module forcad_test_studio_assembly_edits
+end module test_assembly
