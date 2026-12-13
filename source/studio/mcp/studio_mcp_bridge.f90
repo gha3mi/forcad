@@ -72,7 +72,7 @@ module studio_mcp_bridge
         integer :: units(2)=0, focus(6)=0
         logical :: selection_dependent=.false.
         type(selection_set_t) :: selection=selection_set_t()
-        type(studio_tool_effect) :: effect
+        type(studio_tool_effect) :: effect=studio_tool_effect()
         character(:),allocatable :: payload,project_path
     end type studio_approval
 

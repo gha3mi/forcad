@@ -32,7 +32,7 @@ Choose a screenshot under **Home → Samples** to open an editable project. The 
 
 ## Fortran examples
 
-The Fortran programs are in `examples/core/`, and the benchmarks are in `benchmark/`. Run a target by name from the checkout root. Replace `gnu` with your [compiler environment](build.html#supported-compilers). Examples write exports under `examples/output/`, grouped by format (`vtk/`, `iges/`, and `ppm/`). Choose a target below to read the program and see its output filenames.
+The Fortran examples are in `examples/core/`. Run a target by name from the checkout root. Replace `gnu` with your [compiler environment](build.html#supported-compilers). Examples write exports under `examples/output/`, grouped by format (`vtk/`, `iges/`, and `ppm/`). Choose a target below to read the program and see its output filenames.
 
 ```sh
 pixi run -e gnu fpm run --features examples,release --example example_plate_hole_4_3d
@@ -52,10 +52,27 @@ pixi run -e gnu fpm run --features examples,release --example example_plate_hole
 | [`lsq_fit_nurbs_2d`](https://github.com/gha3mi/forcad/blob/dev/examples/core/lsq_fit_nurbs_2d.f90) | Fit a rational surface to torus samples and report relative errors by coordinate. Try `lsq_fit_nurbs_1d` or `lsq_fit_nurbs_3d` for other patch ranks. |
 | [`poisson_iga_solver_2d`](https://github.com/gha3mi/forcad/blob/dev/examples/core/poisson_iga_solver_2d.f90) | [Run the unit-square Poisson problem and inspect its field](../iga/run-surface-poisson.html) |
 | [`poisson_iga_solver_3d`](https://github.com/gha3mi/forcad/blob/dev/examples/core/poisson_iga_solver_3d.f90) | [Inspect the field inside the unit cube and verify its error](../iga/run-volume-poisson.html) |
-| [`forcad_benchmark`](https://github.com/gha3mi/forcad/tree/dev/benchmark) | Benchmark geometry, meshing and analysis workflows |
 
-To time a single workflow, run the benchmark with a case name. Each run also checks its numerical result. `--help` lists the available cases and groups.
+## Benchmarks
+
+### Core
+
+The programs in `benchmark/core/` time geometry, meshing and analysis workflows. Each case in `forcad_benchmark` checks its numerical result. Use `--help` to list cases and groups.
 
 ```sh
 pixi run -e gnu fpm run --features benchmark,release --example forcad_benchmark -- --case mesh-volume --size small --repeat 3
 ```
+
+### Studio
+
+The benchmark in `benchmark/studio/` runs Qt offscreen at 1536 × 900. It opens a temporary copy of Chess by default. To use another project, pass `--project "path/to/model.fcad"`.
+
+```sh
+pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark -- --repeat 3 --csv build/gnu.csv
+```
+
+For a compiler comparison, change `gnu` in both the environment and the output filename. Keep the project, repeat count, hardware and `OMP_NUM_THREADS` the same. Run one compiler at a time.
+
+- **Views** — `--case fit` uses the opening view. `--case close` zooms in four wheel steps. The default runs both in Presentation mode with Fast Navigation off.
+- **Timing** — Each view gets one warm-up pass. Each measured pass includes nine orbit and nine zoom frames. The table shows median and 95th-percentile frame times, throughput and peak process memory. CSV rows separate input-to-paint time from rendering time. Loading, settling, picking and file writes are outside the timed intervals.
+- **Checks** — Each input must move the camera and draw a full-quality frame. After each pass, Studio compares picks at 54 viewport positions with the warm-up results. Add `--capture build/gnu-frames` to save the warm-up viewport PNGs and pick IDs for comparison. Choose a new directory and a new CSV filename for each run.

@@ -93,8 +93,11 @@ jobs:
       - name: Build examples
         run: pixi run -e "$COMPILER" fpm build --features examples,release --verbose
 
-      - name: Build benchmarks
+      - name: Build core benchmarks
         run: pixi run -e "$COMPILER" fpm build --features benchmark,release --verbose
+
+      - name: Build Studio benchmark
+        run: pixi run -e "$COMPILER" fpm build --features studio-benchmark,release --verbose
 
   doc_ford:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

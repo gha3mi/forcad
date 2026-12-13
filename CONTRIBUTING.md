@@ -38,7 +38,7 @@ If you'd like to add new features, fix bugs, or enhance existing functionality, 
 
 ### Sharing Examples
 
-Place Fortran examples in `examples/core/`, Studio projects in `examples/studio/`, and benchmarks in `benchmark/`. fpm discovers the examples automatically. Declare any additional library on the program that uses it in `fpm.toml`. Write example exports under `examples/output/` and document how to run or open the example.
+Place Fortran examples in `examples/core/` and Studio projects in `examples/studio/`. Keep core benchmarks in `benchmark/core/` and Qt viewport benchmarks in `benchmark/studio/`. Declare any additional library on the program that uses it in `fpm.toml`. Write example exports under `examples/output/` and document how to run or open the example.
 
 ### Release version
 

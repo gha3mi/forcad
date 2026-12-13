@@ -1,0 +1,364 @@
+program studio_benchmark
+    use, intrinsic :: iso_fortran_env, only: compiler_version,error_unit,int64,output_unit
+    use, intrinsic :: iso_c_binding, only: c_int,c_int64_t
+    use qt, only: QApplication,QApplication_processEvents,QCoreApplication_sendEvent,QThread_msleep, &
+        QTemporaryDir,QDir_exists,QDir_mkpath,QMouseEvent,QWheelEvent,QEvent_MouseButtonPress, &
+        QEvent_MouseMove,QEvent_MouseButtonRelease,Qt_RightButton,Qt_NoButton
+    use studio_state, only: studio_t,dp,initialize_state,scene_drawn_patch_count
+    use studio_ui, only: build_ui,load_project_workspace
+    use studio_commands, only: quality_presentation,viewport_shaded
+    use studio_viewport_camera, only: viewport_sample_count,viewport_raster_step,zoom_live_viewport,sync_viewport_orientation
+    use studio_viewport_scene, only: pick_scene_patch
+    use studio_display_refinement, only: display_refinement_pending,finish_display_refinement
+    use studio_platform_files, only: current_directory,open_regular,copy_open_file,close_file,resolved_file_path
+    use studio_assistant_system, only: set_process_environment
+    use studio_assistant, only: finish_studio_assistant
+    use studio_history_storage, only: finish_history_storage
+    implicit none(type,external)
+
+    interface
+        integer(c_int64_t) function benchmark_peak_bytes() bind(C)
+            import c_int64_t
+            implicit none(type,external)
+        end function benchmark_peak_bytes
+    end interface
+
+    integer,parameter :: frames=9,columns=9,rows=6
+    type(studio_t),target :: scene
+    type(QApplication) :: app
+    type(QTemporaryDir) :: directory
+    character(:),allocatable :: project,filter,csv,capture,error
+    character(80) :: threads
+    real(dp) :: camera(5)
+    integer :: repeats,unit,width,height,status
+    integer(int64) :: rate,peak
+    logical :: started
+
+    started=.false.
+    call options()
+    call system_clock(count_rate=rate)
+    if(rate<=0)error stop 'A wall clock is required'
+    call get_environment_variable('OMP_NUM_THREADS',threads,status=status)
+    if(status/=0)threads='runtime-default'
+    directory=QTemporaryDir()
+    if(.not.directory%isValid())error stop 'Cannot create benchmark workspace'
+    call stage_project()
+    if(set_process_environment('FORCAD_STUDIO_CONFIG_DIR',directory%path()//'/config')/=0)call fail('Cannot isolate Studio settings')
+    if(set_process_environment('QT_QPA_PLATFORM','offscreen')/=0)call fail('Cannot use the offscreen Qt platform')
+    if(set_process_environment('QT_SCALE_FACTOR','1')/=0)call fail('Cannot set Qt display scale')
+
+    call initialize_state(scene)
+    app=QApplication()
+    call build_ui(scene,empty_document=.true.)
+    started=.true.
+    call scene%window%resize(1536,900)
+    call scene%window%show()
+    call load_project_workspace(scene,directory%path()//'/input.fcad',error,project_directory=directory%path())
+    if(len(error)>0)call fail(error)
+    scene%interactive_quality=.false.
+    scene%viewport_quality=quality_presentation
+    scene%viewport_style=viewport_shaded
+    scene%geometry_edges=.true.
+    call settle()
+    width=scene%surface%width()
+    height=scene%surface%height()
+    camera=[scene%yaw,scene%pitch,scene%zoom,scene%pan_x,scene%pan_y]
+    call open_outputs()
+    print '(a)',compiler_version(),'Presentation, Fast Navigation off, OMP_NUM_THREADS='//trim(threads)
+    print '(a,i0,a,i0,a,i0,a,i0)', 'Viewport ',width,' x ',height,'   Visible patches ',scene_drawn_patch_count(scene),'   Repeats ',repeats
+    print '(a)', 'View     Action     Frames   Median ms      P95 ms          FPS'
+    flush(output_unit)
+    if(filter/='close')call run_view('fit')
+    if(filter/='fit')call run_view('close')
+    if(len(csv)>0)close(unit)
+    peak=benchmark_peak_bytes()
+    if(peak>=0)print '(a,f0.1,a)','Peak resident memory ',real(peak,dp)/1048576,' MiB'
+    call finish()
+
+contains
+
+    subroutine options()
+        integer :: i,io
+        character(:),allocatable :: key,value
+
+        project='examples/studio/chess.fcad'
+        filter='all'
+        repeats=3
+        csv=''
+        capture=''
+        i=1
+        do while(i<=command_argument_count())
+            key=argument(i)
+            if(key=='--help')then
+                print '(a)', 'studio_benchmark [--project FILE] [--case all|fit|close] [--repeat N]', &
+                    '                 [--csv NEW_FILE] [--capture NEW_DIRECTORY]', &
+                    'Defaults to Chess, both views, three measured passes after warm-up.'
+                stop
+            end if
+            if(i==command_argument_count())error stop 'Missing option value'
+            value=argument(i+1)
+            if(len(value)==0.or.index(value,'--')==1)error stop 'Missing option value'
+            select case(key)
+            case('--project')
+                project=value
+            case('--case')
+                if(value/='all'.and.value/='fit'.and.value/='close')error stop 'Expected all, fit or close'
+                filter=value
+            case('--repeat')
+                if(verify(value,'0123456789')/=0)error stop 'Expected a positive repeat count'
+                read(value,*,iostat=io)repeats
+                if(io/=0)error stop 'Invalid repeat count'
+                if(repeats<1)error stop 'Expected a positive repeat count'
+            case('--csv')
+                csv=value
+            case('--capture')
+                capture=value
+            case default
+                error stop 'Unknown option (see --help)'
+            end select
+            i=i+2
+        end do
+    end subroutine options
+
+    function argument(i) result(text)
+        integer,intent(in) :: i
+        character(:),allocatable :: text
+        integer :: n
+
+        call get_command_argument(i,length=n)
+        allocate(character(n)::text)
+        call get_command_argument(i,text(:))
+    end function argument
+
+    subroutine stage_project()
+        integer(c_int) :: input,rc
+        character(:),allocatable :: path
+
+        path=resolved_file_path(project)
+        if(len(path)==0)call fail('Cannot find project file')
+        input=open_regular(current_directory,path)
+        if(input<0)call fail('Cannot open project file')
+        rc=copy_open_file(input,directory%path()//'/input.fcad')
+        if(close_file(input)/=0)rc=-1
+        if(rc/=0)call fail('Cannot copy project into the benchmark workspace')
+    end subroutine stage_project
+
+    subroutine open_outputs()
+        integer :: io
+
+        if(len(capture)>0)then
+            if(QDir_exists(capture))call fail('Capture directory already exists')
+            if(.not.QDir_mkpath(capture))call fail('Cannot create capture directory')
+        end if
+        if(len(csv)==0)return
+        open(newunit=unit,file=csv,status='new',action='write',iostat=io)
+        if(io/=0)call fail('Cannot create a new CSV file')
+        write(unit,'(a)')'compiler,omp_num_threads,width,height,view,action,rep,frame,elapsed_ms,render_ms,peak_mib'
+    end subroutine open_outputs
+
+    subroutine run_view(view)
+        character(*),intent(in) :: view
+        character(5),parameter :: actions(*)=[character(5)::'orbit','zoom']
+        real(dp),allocatable :: elapsed(:,:,:)
+        integer :: reference(4,columns,rows),picks(4,columns,rows)
+        integer :: rep,action,i
+        real(dp) :: x,y,ms
+
+        allocate(elapsed(frames,repeats,2))
+        do rep=0,repeats
+            scene%yaw=camera(1)
+            scene%pitch=camera(2)
+            scene%zoom=camera(3)
+            scene%pan_x=camera(4)
+            scene%pan_y=camera(5)
+            call sync_viewport_orientation(scene)
+            if(view=='close')call zoom_live_viewport(scene,4.0_dp,0.5_dp*width,0.5_dp*height)
+            call settle()
+            x=0.52_dp*width
+            y=0.60_dp*height
+            call mouse(QEvent_MouseButtonPress,x,y,Qt_RightButton,Qt_RightButton)
+            do action=1,2
+                do i=1,frames
+                    call measure_frame(action,i,x,y,ms)
+                    if(rep==0)then
+                        if(len(capture)>0)call save_frame(view,trim(actions(action)),i)
+                    else
+                        elapsed(i,rep,action)=ms
+                        if(len(csv)>0)call record(view,trim(actions(action)),rep,i,ms)
+                    end if
+                end do
+                if(action==1)call mouse(QEvent_MouseButtonRelease,x,y,Qt_RightButton,Qt_NoButton)
+                call settle()
+            end do
+            call sample_picks(picks)
+            if(rep==0)then
+                reference=picks
+                if(len(capture)>0)call save_picks(view,picks)
+            else if(any(reference/=picks))then
+                call fail('Picking changed between passes')
+            end if
+        end do
+        do action=1,2
+            call report(view,actions(action),reshape(elapsed(:,:,action),[frames*repeats]))
+        end do
+        print '(a,i0,a,i0,a)',trim(view)//' picks ',count(reference(1,:,:)>0),' hits at ',columns*rows,' positions, repeatable'
+        flush(output_unit)
+    end subroutine run_view
+
+    subroutine settle()
+        integer(int64) :: start,now
+
+        call scene%surface%update()
+        call system_clock(start)
+        do
+            call QApplication_processEvents()
+            call system_clock(now)
+            if(now-start>300*rate)call fail('Timed out waiting for viewport refinement')
+            if(now-start>=rate/2.and..not.display_refinement_pending(scene).and. &
+                .not.scene%surface%boolProperty('studioSceneNeedsPaint'))exit
+            call QThread_msleep(5)
+        end do
+        if(scene%viewport_frame%isNull())call fail('No viewport frame')
+    end subroutine settle
+
+    subroutine mouse(kind,x,y,button,buttons)
+        integer,intent(in) :: kind,button,buttons
+        real(dp),intent(in) :: x,y
+        type(QMouseEvent) :: event
+        logical :: delivered
+
+        event=QMouseEvent(kind,x,y,button,buttons=buttons)
+        delivered=QCoreApplication_sendEvent(scene%surface,event)
+        call event%delete()
+        if(.not.delivered)call fail('Viewport did not accept a mouse event')
+    end subroutine mouse
+
+    subroutine measure_frame(action,i,x,y,ms)
+        integer,intent(in) :: action,i
+        real(dp),intent(inout) :: x,y
+        real(dp),intent(out) :: ms
+        type(QWheelEvent) :: wheel
+        integer(int64) :: before,start,now
+        real(dp) :: yaw,zoom
+        logical :: delivered
+
+        before=scene%last_frame
+        yaw=scene%yaw
+        zoom=scene%zoom
+        call system_clock(start)
+        if(action==1)then
+            x=x+6.0_dp
+            y=y+2.0_dp
+            call mouse(QEvent_MouseMove,x,y,Qt_NoButton,Qt_RightButton)
+            if(scene%yaw==yaw)call fail('Orbit did not move the camera')
+        else
+            wheel=QWheelEvent(x,y,0,merge(30,-30,mod(i,2)==1))
+            delivered=QCoreApplication_sendEvent(scene%surface,wheel)
+            call wheel%delete()
+            if(.not.delivered.or.scene%zoom==zoom)call fail('Wheel did not zoom the camera')
+        end if
+        do
+            call QApplication_processEvents()
+            call system_clock(now)
+            if(scene%last_frame/=before)exit
+            if(now-start>30*rate)call fail('Navigation did not paint a new frame')
+            call QThread_msleep(1)
+        end do
+        ms=1000.0_dp*real(now-start,dp)/rate
+        if(scene%viewport_quality/=quality_presentation.or.scene%interactive_quality.or.scene%viewport_frame_is_preview.or. &
+            viewport_sample_count(scene)/=4.or.viewport_raster_step(scene,[width,height])/=1)then
+            call fail('Viewport quality changed')
+        end if
+    end subroutine measure_frame
+
+    subroutine sample_picks(picks)
+        integer,intent(out) :: picks(4,columns,rows)
+        integer :: i,j
+
+        do j=1,rows
+            do i=1,columns
+                call pick_scene_patch(scene,real(width,dp)*i/(columns+1),real(height,dp)*j/(rows+1), &
+                    picks(1,i,j),picks(2,i,j),picks(3,i,j),picks(4,i,j))
+            end do
+        end do
+    end subroutine sample_picks
+
+    subroutine save_frame(view,action,i)
+        character(*),intent(in) :: view,action
+        integer,intent(in) :: i
+        character(8) :: number
+
+        write(number,'(i0)')i
+        if(.not.scene%viewport_frame%save(capture//'/'//view//'-'//action//'-'//trim(number)//'.png'))then
+            call fail('Cannot save a viewport frame')
+        end if
+    end subroutine save_frame
+
+    subroutine save_picks(view,picks)
+        character(*),intent(in) :: view
+        integer,intent(in) :: picks(4,columns,rows)
+        integer :: io,file,i,j
+
+        open(newunit=file,file=capture//'/'//view//'-picks.csv',status='new',action='write',iostat=io)
+        if(io/=0)call fail('Cannot create pick results')
+        write(file,'(a)')'column,row,kind,variant,element,number'
+        do j=1,rows
+            do i=1,columns
+                write(file,'(*(i0,:,","))')i,j,picks(:,i,j)
+            end do
+        end do
+        close(file)
+    end subroutine save_picks
+
+    subroutine record(view,action,rep,i,ms)
+        character(*),intent(in) :: view,action
+        integer,intent(in) :: rep,i
+        real(dp),intent(in) :: ms
+
+        write(unit,'(a,2(i0,","),a,2(i0,","),2(f0.6,","),f0.3)')'"'//compiler_version()//'","'//trim(threads)//'",', &
+            width,height,view//','//action//',',rep,i,ms,scene%canvas_gesture%frame_time_ms,real(benchmark_peak_bytes(),dp)/1048576
+    end subroutine record
+
+    subroutine report(view,action,data)
+        character(*),intent(in) :: view,action
+        real(dp),intent(in) :: data(:)
+        real(dp),allocatable :: sorted(:)
+        real(dp) :: value,median
+        integer :: i,j,n
+
+        sorted=data
+        n=size(sorted)
+        do i=2,n
+            value=sorted(i)
+            j=i
+            do while(j>1)
+                if(sorted(j-1)<=value)exit
+                sorted(j)=sorted(j-1)
+                j=j-1
+            end do
+            sorted(j)=value
+        end do
+        median=0.5_dp*(sorted((n+1)/2)+sorted(n/2+1))
+        write(*,'(a,t10,a,t20,i6,3f13.2)')view,action,n,median,sorted(ceiling(0.95_dp*n)),1000.0_dp*n/sum(data)
+    end subroutine report
+
+    subroutine finish()
+        if(started)then
+            call scene%viewport_frame%delete()
+            call finish_display_refinement(scene)
+            call finish_studio_assistant()
+            call scene%window%delete()
+            call app%delete()
+            call finish_history_storage()
+        end if
+        call directory%delete()
+    end subroutine finish
+
+    subroutine fail(message)
+        character(*),intent(in) :: message
+
+        write(error_unit,'(a)')'studio_benchmark: '//message
+        call finish()
+        stop 1,quiet=.true.
+    end subroutine fail
+end program studio_benchmark

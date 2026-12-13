@@ -39,7 +39,7 @@ On Linux, `nvhpc` selects `nvfortran`, `nvc` and `nvc++` from the installed SDK.
 
 ## Build and run
 
-Studio is the default. Run these commands from the checkout root. Replace `gnu` with the compiler environment for your platform. On Windows, only Studio and its tests prepare the Qt bindings.
+Studio is the default. Run these commands from the checkout root. Replace `gnu` with the compiler environment for your platform. On Windows, Pixi prepares the Qt bindings for Studio, its tests and its viewport benchmark.
 
 | Goal | Command |
 | --- | --- |
@@ -48,7 +48,10 @@ Studio is the default. Run these commands from the checkout root. Replace `gnu` 
 | Build Core | `pixi run -e gnu fpm build --features core,release` |
 | Test Core | `pixi run -e gnu fpm test --features core-tests,debug` |
 | Run a geometry example | `pixi run -e gnu fpm run --features examples,release --example demo_curve` |
-| Run a benchmark | `pixi run -e gnu fpm run --features benchmark,release --example forcad_benchmark` |
+| Benchmark Core | `pixi run -e gnu fpm run --features benchmark,release --example forcad_benchmark` |
+| Benchmark Studio | `pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark` |
+
+See [Benchmarks](examples.html#benchmarks) for project selection, timings and compiler comparisons.
 
 Use `debug` for runtime checks or `release` for optimized builds. With `--features`, include the build mode in the feature list and omit `--profile`.
 
@@ -75,7 +78,7 @@ These switches select the core library’s working kind. Use the default for the
 | Core | fpm 0.14, a Fortran compiler, [forIGES](https://github.com/rweed/forIGES) for IGES exchange and [fordebug](https://github.com/gha3mi/fordebug) for diagnostics. |
 | Studio | Core, OpenMP, C/C++ compilers, Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran). Pixi supplies pkg-config on Unix and Python for the Windows Qt setup. |
 | Tests | Both suites use [forunittest](https://github.com/gha3mi/forunittest) and OpenMP. Only the Studio suite needs Qt. |
-| Examples and benchmarks | Image examples use [forimage](https://github.com/gha3mi/forimage) and [forcolormap](https://github.com/vmagnin/forcolormap). The Poisson solvers use OpenMP. The timed programs use [fortime](https://github.com/gha3mi/fortime), also a dependency of fordebug. |
+| Examples and benchmarks | Image examples use [forimage](https://github.com/gha3mi/forimage) and [forcolormap](https://github.com/vmagnin/forcolormap). The Poisson solvers use OpenMP. The nearest-point benchmark uses [fortime](https://github.com/gha3mi/fortime), also a dependency of fordebug. |
 | Optional Assistant | [Connect an installed agent](../assistant/connect-agent.html) to use the Assistant in Studio. |
 | Documentation and lint | Pixi provides FORD for `pixi run docs` and Fortitude for `pixi run lint`. |
 
