@@ -34,7 +34,7 @@ module studio_icons
     integer, parameter, public :: icon_frame=157, icon_add_frame=158, icon_interface_check=159
     integer, parameter, public :: icon_scene=160, icon_assistant_team=161, icon_clear_selection=162, icon_interfaces=163
     integer, parameter, public :: icon_mesh_coarser=164, icon_mesh_finer=165
-    integer, parameter, public :: icon_patch_colors=166, icon_interface_issues=167
+    integer, parameter, public :: icon_patch_colors=166, icon_interface_issues=167, icon_attachment=168
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
@@ -699,6 +699,22 @@ contains
             call p%drawArc(5,5,22,22,144.0_dp,318.0_dp)
             call p%drawPolyline([4,4,11],[6,13,13])
             call p%drawPolyline([16,16,21],[10,16,19])
+        case(icon_attachment)
+            call ink(p,paper,2.1_dp)
+            path=QPainterPath()
+            call path%moveTo(27,14)
+            call path%lineTo(15,26)
+            call path%quadTo(10,31,5,26)
+            call path%quadTo(0,21,5,16)
+            call path%lineTo(17,4)
+            call path%quadTo(21,0,25,4)
+            call path%quadTo(29,8,25,12)
+            call path%lineTo(14,23)
+            call path%quadTo(11,26,9,23)
+            call path%quadTo(7,21,10,18)
+            call path%lineTo(20,8)
+            call p%drawPath(path)
+            call path%delete()
         case(icon_new_chat)
             call ink(p,violet)
             path=QPainterPath()

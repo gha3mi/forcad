@@ -273,6 +273,7 @@ module studio_state
         type(viewport_control_fields) :: control_fields
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation
+        type(selection_set_t) :: assistant_focus
         type(qt_string), allocatable :: isolation_mesh_names(:)
         logical :: applying_selection=.false.
         type(workspace_widgets_t) :: widgets

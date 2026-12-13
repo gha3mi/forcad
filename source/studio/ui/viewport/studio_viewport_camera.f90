@@ -14,7 +14,7 @@ module studio_viewport_camera
     implicit none(type, external)
     private
 
-    public :: viewport_camera, live_yaw_offset, live_pitch_offset
+    public :: viewport_camera, live_yaw_offset, live_pitch_offset, projected_selection_bounds
     public :: clear_fit_bounds, workspace_view_bounds, workspace_view_hit, prepare_camera, rotate_for_view, project_vertex, in_drawable_view
     public :: mesh_drawable, mesh_volume_limits, fit_workspace_selection, fit_mesh_selection, fit_around_panels, fit_framed_scene_in_clear_area
     public :: zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point
@@ -187,10 +187,8 @@ contains
         logical, intent(in), optional :: isolated_scene
         type(viewport_camera) :: camera
         type(selection_target_t), allocatable :: fitting(:)
-        integer, allocatable :: mesh_ids(:)
-        real(dp) :: lower(2), upper(2), view(4), available(2), span(2), factor, zoom, pan(2), position(3)
-        integer :: index, member, id
-        logical :: found
+        real(dp) :: lower(2), upper(2), view(4), available(2), span(2), factor, zoom, pan(2)
+        integer :: id
 
         fitted=.false.
         if(.not.prepare_camera(s,camera))return
@@ -209,6 +207,31 @@ contains
         view=clear_fit_bounds(s)
         available=view(3:)-view(:2)
         if(any(available<=0.0_dp))return
+
+        if(.not.projected_selection_bounds(s,camera,fitting,lower,upper))return
+        span=upper-lower
+        factor=1.0_dp
+        if(maxval(span)>sqrt(epsilon(1.0_dp))*camera%radius)then
+            span=max(span,0.01_dp*maxval(span))
+            factor=0.88_dp*minval(available/span)/camera%scale
+        end if
+        zoom=s%zoom*factor
+        pan=[s%pan_x,s%pan_y] + 0.5_dp*(view(:2)+view(3:)) - camera%screen - factor*camera%scale*(lower+0.5_dp*(upper-lower))
+        if(.not.ieee_is_finite(zoom).or.zoom<=0.0_dp.or..not.all(ieee_is_finite(pan)))return
+        s%zoom=zoom
+        s%pan_x=pan(1)
+        s%pan_y=pan(2)
+        fitted=.true.
+    end function fit_workspace_selection
+
+    logical function projected_selection_bounds(s,camera,fitting,lower,upper) result(found)
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        type(selection_target_t),intent(in) :: fitting(:)
+        real(dp),intent(out) :: lower(2),upper(2)
+        integer,allocatable :: mesh_ids(:)
+        integer :: index,member,id
+        real(dp) :: position(3)
 
         lower=huge(1.0_dp)
         upper=-huge(1.0_dp)
@@ -246,21 +269,6 @@ contains
                 call include_mesh(selection_target_t(selection_mesh,id))
             end do
         end if
-        if(.not.found)return
-
-        span=upper-lower
-        factor=1.0_dp
-        if(maxval(span)>sqrt(epsilon(1.0_dp))*camera%radius)then
-            span=max(span,0.01_dp*maxval(span))
-            factor=0.88_dp*minval(available/span)/camera%scale
-        end if
-        zoom=s%zoom*factor
-        pan=[s%pan_x,s%pan_y] + 0.5_dp*(view(:2)+view(3:)) - camera%screen - factor*camera%scale*(lower+0.5_dp*(upper-lower))
-        if(.not.ieee_is_finite(zoom).or.zoom<=0.0_dp.or..not.all(ieee_is_finite(pan)))return
-        s%zoom=zoom
-        s%pan_x=pan(1)
-        s%pan_y=pan(2)
-        fitted=.true.
     contains
         subroutine include_position(point)
             real(dp), intent(in) :: point(3)
@@ -336,7 +344,7 @@ contains
                 end do
             end associate
         end subroutine include_mesh
-    end function fit_workspace_selection
+    end function projected_selection_bounds
 
     logical function mesh_cell_drawable(s,counts,nodes) result(visible)
         type(studio_t), intent(in) :: s

@@ -10,9 +10,60 @@ module forcad_test_studio_assistant_actions
         patch_colors_command,interface_issues_command
     implicit none
     private
-    public :: run_studio_assistant_actions_tests
+    public :: run_studio_assistant_actions_tests, run_assistant_panel_tests
 
 contains
+
+    subroutine run_assistant_panel_tests(ut, ti)
+        use qt, only: QApplication_processEvents, QWidget, QMainWindow, QToolButton, QRect, Qt_RightDockWidgetArea
+        use studio_assistant_panel, only: assistant_panel_t, build_assistant_panel
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(assistant_panel_t), target :: panel
+        type(QWidget) :: parent, overlay, content
+        type(QMainWindow) :: host
+        type(QToolButton) :: files, selection, view
+
+        parent = QWidget()
+        call parent%resize(318, 530)
+        call build_assistant_panel(parent, overlay, panel, host, content)
+        call overlay%setGeometry(QRect(0, 0, 318, 530))
+        call panel%dock%setWidget(content)
+        call host%addDockWidget(Qt_RightDockWidgetArea, panel%dock)
+        call panel%sync(.true., .true.)
+        call panel%prompt%setPlainText('Next request')
+        call panel%show_request('ForCAD Studio approval', 'Move 5 mm', 'Tool arguments', .true.)
+        call parent%show()
+        call panel%dock%show()
+        call QApplication_processEvents()
+        call panel%dock%findChild('studioAssistantAttachButton', files)
+        call panel%dock%findChild('studioAssistantAttachSelectionButton', selection)
+        call panel%dock%findChild('studioAssistantAttachViewButton', view)
+        call ut%test(ti)%check(name="Attachment controls have separate hit areas at compact width", group="studio_assistant_panel", &
+            res=files%width()>0 .and. files%x()+files%width()<=selection%x() .and. &
+            selection%x()+selection%width()<=view%x(), expected=.true.)
+        ti = ti + 1
+        call ut%test(ti)%check(name="A follow-up can be drafted while the approval is open", group="studio_assistant_panel", &
+            res=panel%prompt%isEnabled() .and. panel%stop%isVisible() .and. panel%locate_request%isVisible() .and. &
+            panel%permission_summary%toPlainText()=='Move 5 mm', expected=.true.)
+        ti = ti + 1
+        call panel%permission_details%click()
+        call ut%test(ti)%check(name="Technical details are available on request", group="studio_assistant_panel", &
+            res=panel%permission_summary%toPlainText()=='Tool arguments', expected=.true.)
+        ti = ti + 1
+        call panel%show_request('Agent permission', 'Read file', '', .false.)
+        call ut%test(ti)%check(name="A new permission clears previous details and targets", group="studio_assistant_panel", &
+            res=panel%permission_summary%toPlainText()=='Read file' .and. .not.panel%permission_details%isVisible() .and. &
+            .not.panel%locate_request%isVisible(), expected=.true.)
+        ti = ti + 1
+        call panel%permission_box%hide()
+        call panel%sync(.false., .false.)
+        call ut%test(ti)%check(name="Switching to idle preserves the draft and hides unsupported effort", group="studio_assistant_panel", &
+            res=panel%ask%isVisible() .and. .not.panel%effort_row%isVisible() .and. &
+            panel%prompt%toPlainText()=='Next request', expected=.true.)
+        ti = ti + 1
+        call parent%delete()
+    end subroutine run_assistant_panel_tests
 
     subroutine run_studio_assistant_actions_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut

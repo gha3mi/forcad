@@ -5,9 +5,10 @@ module studio_mcp_exchange
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QDir_exists,QDir_removeRecursively,QJsonObject,QJsonArray,QJsonValue_String
     use studio_state, only: studio_t,studio_mesh_valid
+    use studio_mcp_paths, only: valid_file_path,open_project_parent,project_prefix,export_extension
     use studio_storage_paths, only: studio_project_directory
-    use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
-        is_regular_file,inspect_entry,inspect_file,same_file,copy_open_file,publish_file,temporary_private_directory
+    use studio_platform_files, only: file_metadata,open_regular,close_file, &
+        is_regular_file,inspect_entry,inspect_file,copy_open_file,publish_file,temporary_private_directory
     use studio_exchange, only: studio_exchange_suffix,export_studio_mesh
     use studio_project_file, only: save_project_document
     use studio_fortran_export, only: export_project_fortran
@@ -23,7 +24,6 @@ module studio_mcp_exchange
     public :: open_mcp_project,save_mcp_project,new_mcp_project
     public :: list_mcp_project_tabs,switch_mcp_project_tab,close_mcp_project_tab
 
-    integer,parameter :: maximum_path=1024
     character(7),parameter :: geometry_names(*)=[character(7)::'curve','surface','volume']
 
 contains
@@ -283,19 +283,6 @@ contains
         error=''
     end function current_project_relative_path
 
-    function project_prefix(folder) result(prefix)
-        character(*),intent(in) :: folder
-        character(:),allocatable :: prefix
-        integer :: last
-
-        last=len_trim(folder)
-        do while(last>0)
-            if(folder(last:last)/='/')exit
-            last=last-1
-        end do
-        prefix=folder(:last)//'/'
-    end function project_prefix
-
     subroutine import_mcp_file(s,args,result,error)
         type(studio_t),intent(inout),target :: s
         type(QJsonObject),intent(in) :: args
@@ -375,12 +362,10 @@ contains
         path=file_argument(args,error)
         if(len(error)>0)return
         suffix=studio_exchange_suffix(path)
-        select case(suffix)
-        case('.igs','.iges','.vtk','.fcad','.f90','.png')
-        case default
+        if(.not.export_extension(suffix))then
             error='Use .igs, .iges, .vtk, .fcad, .f90 or .png for the export destination.'
             return
-        end select
+        end if
         if(suffix=='.png'.and.index(path,screenshot_prefix)==1)then
             error='Assign a project folder before taking a screenshot.'
             if(.not.allocated(s%document%project_directory))return
@@ -541,93 +526,5 @@ contains
         path=args%stringValue('path')
         if(valid_file_path(path))error=''
     end function file_argument
-
-    logical function valid_file_path(path) result(valid)
-        character(*),intent(in) :: path
-        integer :: i,code
-
-        valid=.false.
-        if(len(path)<1.or.len(path)>maximum_path.or.len_trim(path)/=len(path))return
-        if(path(1:1)=='/'.or.path(len(path):)=='/'.or.scan(path,achar(92)//':')>0)return
-        do i=1,len(path)
-            code=iachar(path(i:i))
-            if(code<32.or.code==127)return
-        end do
-        valid=.true.
-    end function valid_file_path
-
-    subroutine open_project_parent(s,path,parent,leaf,error,managed_area)
-        type(studio_t),intent(in) :: s
-        character(*),intent(in) :: path
-        character(*),intent(in),optional :: managed_area
-        integer(c_int),intent(out) :: parent
-        character(:),allocatable,intent(out) :: leaf,error
-        character(:),allocatable :: component
-        integer(c_int) :: child,ignored
-        integer :: first,next
-
-        leaf=''
-        parent=-1
-        error='Assign a project folder before importing or exporting files.'
-        if(.not.allocated(s%document%project_directory))return
-        if(len_trim(s%document%project_directory)==0)return
-        parent=open_directory(current_directory,trim(s%document%project_directory))
-        if(parent<0)return
-
-        error='Choose an existing directory inside the project folder and use a path without links or traversal.'
-        first=1
-        do
-            next=index(path(first:),'/')
-            if(next==0)then
-                leaf=path(first:)
-                if(len(leaf)>0.and.leaf/='.'.and.leaf/='..')then
-                    error=''
-                    return
-                end if
-                exit
-            end if
-            component=path(first:first+next-2)
-            if(len(component)==0.or.component=='.'.or.component=='..')exit
-            child=open_directory(parent,component)
-            if(child<0)exit
-            if(private_exchange_directory(parent,child))then
-                if(.not.allowed_managed_area(path,first,managed_area))then
-                    ignored=close_file(child)
-                    error='Choose a location outside ForCAD Studio’s private storage.'
-                    exit
-                end if
-            end if
-            ignored=close_file(parent)
-            parent=child
-            first=first+next
-        end do
-        ignored=close_file(parent)
-        parent=-1
-    end subroutine open_project_parent
-
-    logical function private_exchange_directory(parent,child) result(private)
-        integer(c_int),intent(in) :: parent,child
-        type(file_metadata) :: directory,entry
-
-        private=.true.
-        if(inspect_file(child,directory)/=0)return
-        if(inspect_entry(parent,'.forcad',entry)==0)then
-            if(same_file(directory,entry))return
-        end if
-        if(inspect_entry(parent,'.forcad-studio',entry)==0)then
-            if(same_file(directory,entry))return
-        end if
-        private=.false.
-    end function private_exchange_directory
-
-    logical function allowed_managed_area(path,first,area) result(allowed)
-        character(*),intent(in) :: path
-        integer,intent(in) :: first
-        character(*),intent(in),optional :: area
-
-        allowed=.false.
-        if(first/=1.or..not.present(area))return
-        allowed=index(path,'.forcad/'//area//'/')==1
-    end function allowed_managed_area
 
 end module studio_mcp_exchange

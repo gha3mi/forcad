@@ -105,7 +105,7 @@ module studio_ui
         front_view_command, top_view_command, select_tool_command, orbit_tool_command, box_selection_command, lasso_selection_command, &
         reset_probe_command, parameter_grid_command, basis_support_command, show_knots_command, &
         show_basis_command, show_inspector_command, toggle_parameter_panels_command, find_command
-    use studio_assistant, only: show_studio_assistant, sync_studio_assistant, &
+    use studio_assistant, only: show_studio_assistant, sync_studio_assistant, sync_result_history, &
         studio_assistant_is_docked, studio_assistant_is_visible, hide_studio_assistant, &
         ask_studio_diagnostic
     use studio_diagnostics, only: studio_diagnostic_summary, record_studio_diagnostic

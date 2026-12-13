@@ -24,6 +24,41 @@ submodule(studio_ui) studio_ui_commands
     implicit none(type, external)
 contains
 
+    subroutine assistant_result_action(s,action,targets)
+        type(studio_t),intent(inout),target :: s
+        character(*),intent(in) :: action
+        type(selection_target_t),intent(in) :: targets(:)
+        logical :: changed
+
+        if(s%control_dragging.or.s%tool%command/=0.or.s%mesh_tool%active.or.allocated(s%deformation%draft))then
+            call s%status%showMessage('Finish the active tool first.',3500)
+            return
+        end if
+        if(action=='Undo')then
+            call invoke_command(s,undo_patch_command)
+            return
+        end if
+        if(size(targets)==0)return
+        if(action=='Show mesh'.or.action=='Inspect')then
+            if(targets(1)%category/=selection_mesh)return
+            if(.not.studio_mesh_valid(s,targets(1)%id))return
+            if(.not.s%document%meshes(targets(1)%id)%visible)then
+                call set_mesh_visibility(s,targets(1)%id,.true.,changed)
+                if(.not.changed)return
+            end if
+        end if
+        call apply_workspace_selection_batch(s,targets,selection_replace)
+        select case(action)
+        case('Show joins')
+            if(s%mesh_only)call invoke_command(s,mesh_only_command)
+            if(s%join_view%mode/=show_continuity)call invoke_command(s,interface_guides_command)
+        case('Inspect')
+            if(.not.s%mesh_pick)call invoke_command(s,mesh_pick_command)
+        case default
+            return
+        end select
+    end subroutine assistant_result_action
+
     module procedure open_studio_sample
         character(:),allocatable :: path
         integer :: i
@@ -831,7 +866,7 @@ contains
         case(show_assistant_command,diagnose_with_ai_command)
             s%widgets%restore_chat_after_domain=.false.
             s%widgets%restore_inspector_after_domain=.false.
-            call show_studio_assistant(s,sync_assistant_layout)
+            call show_studio_assistant(s,sync_assistant_layout,assistant_result_action)
             if(command==diagnose_with_ai_command)call ask_studio_diagnostic(s)
             call sync_assistant_layout(s)
             return
@@ -898,7 +933,7 @@ contains
             end if
             call set_panel_visibility(s,panel,visible)
             if(panel==5.and..not.visible)then
-                if(w%restore_chat_after_domain)call show_studio_assistant(s,sync_assistant_layout)
+                if(w%restore_chat_after_domain)call show_studio_assistant(s,sync_assistant_layout,assistant_result_action)
                 if(w%restore_inspector_after_domain)call set_panel_visibility(s,8,.true.)
                 w%restore_chat_after_domain=.false.
                 w%restore_inspector_after_domain=.false.

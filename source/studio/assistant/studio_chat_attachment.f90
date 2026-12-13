@@ -9,7 +9,8 @@ module studio_chat_attachment
     use studio_storage_paths, only: studio_project_directory
     implicit none(type, external)
     private
-    public :: studio_attachment, choose_studio_attachments, read_studio_attachment, prepare_studio_attachment, discard_attachment_copy
+    public :: studio_attachment, choose_studio_attachments, read_studio_attachment, prepare_studio_attachment, &
+        prepare_studio_attachments, discard_attachment_copy
 
     integer, parameter :: max_image_bytes=4*1024*1024, max_text_bytes=24*1024
     integer, parameter :: max_image_pixels=16*1024*1024
@@ -27,13 +28,21 @@ contains
         character(:),allocatable,intent(out) :: error
         character(*),intent(in) :: directory
         type(qt_string),allocatable :: paths(:)
+        paths=QFileDialog_getOpenFileNames('Attach files',dir=directory,filter='All files (*)',parent=parent, &
+            options=QFileDialog_DontResolveSymlinks)
+        call prepare_studio_attachments(paths,directory,attachments,error)
+    end subroutine choose_studio_attachments
+
+    subroutine prepare_studio_attachments(paths,directory,attachments,error)
+        type(qt_string),intent(in) :: paths(:)
+        character(*),intent(in) :: directory
+        type(studio_attachment),allocatable,intent(out) :: attachments(:)
+        character(:),allocatable,intent(out) :: error
         type(studio_attachment),allocatable :: staged(:)
         character(:),allocatable :: problem
         integer :: i,count
 
         error=''
-        paths=QFileDialog_getOpenFileNames('Attach files',dir=directory,filter='All files (*)',parent=parent, &
-            options=QFileDialog_DontResolveSymlinks)
         allocate(staged(size(paths)))
         count=0
         do i=1,size(paths)
@@ -49,7 +58,7 @@ contains
         else
             attachments=staged(:count)
         end if
-    end subroutine choose_studio_attachments
+    end subroutine prepare_studio_attachments
 
     subroutine prepare_studio_attachment(path,directory,attachment,error)
         character(*), intent(in) :: path,directory

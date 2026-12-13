@@ -11,11 +11,11 @@ program check_studio
     use forcad_test_studio_patch, only: run_studio_patch_tests
     use forcad_test_studio_multipatch_refinement, only: run_studio_multipatch_refinement_tests
     use forcad_test_studio_project_file, only: run_studio_project_file_tests
-    use forcad_test_studio_assistant_actions, only: run_studio_assistant_actions_tests
+    use forcad_test_studio_assistant_actions, only: run_studio_assistant_actions_tests, run_assistant_panel_tests
     use forcad_test_studio_chat_history, only: run_studio_chat_history_tests
     use forcad_test_studio_widgets, only: run_studio_widgets_tests
     use forcad_test_studio_edit_history, only: run_studio_edit_history_tests
-    use forcad_test_studio_attachments, only: run_studio_attachments_tests
+    use forcad_test_studio_attachments, only: run_studio_attachments_tests, run_studio_composer_tests
     use forcad_test_studio_diagnostics, only: run_studio_diagnostics_tests
     use studio_assistant_system, only: set_process_environment
     use studio_history_storage, only: finish_history_storage
@@ -27,7 +27,7 @@ program check_studio
 
     implicit none
 
-    integer, parameter :: ntests = 870
+    integer, parameter :: ntests = 904
 
     type(QTemporaryDir) :: directory
     type(QApplication) :: app
@@ -70,6 +70,8 @@ program check_studio
     call run_studio_diagnostics_tests(ut, ti)
     if (set_process_environment('QT_QPA_PLATFORM', 'offscreen') /= 0) error stop 'Cannot initialize the offscreen Qt test platform'
     app = QApplication()
+    call run_assistant_panel_tests(ut, ti)
+    call run_studio_composer_tests(ut, ti, export_directory)
     call run_studio_assembly_edits_tests(ut, ti, export_directory)
     call run_studio_widgets_tests(ut, ti, export_directory)
     call app%delete()

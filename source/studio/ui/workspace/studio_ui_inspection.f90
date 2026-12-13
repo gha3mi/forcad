@@ -351,6 +351,7 @@ contains
         call prune_document_redo(s%document)
         call refresh_project_tab_actions(s)
         can_undo=document_undo_stamp(s%document)>0
+        call sync_result_history(s)
         can_remove=can_edit.and.can_remove_knot(s,any_direction=.true.)
         can_edit_group=.false.
         if(has_group.and.one_selected)can_edit_group=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)

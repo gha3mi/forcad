@@ -14,10 +14,11 @@ module studio_mcp_mesh
     use studio_mcp_arguments, only: only_fields,bounded_integer,number_arg,integer_array_arg,optional_boolean,read_geometry_identity
     use studio_mcp_inspection, only: patch_kind,revision_text,default_scene_page,max_scene_page
     use studio_mcp_interfaces, only: interface_preview_revision
-    use studio_presentation_text, only: integer_text
+    use studio_presentation_text, only: integer_text,number_text
+    use studio_mcp_arguments, only: unit_name
     implicit none(type,external)
     private
-    public :: mesh_finding_revision,inspect_mesh_quality,preview_mesh,mesh_plan,prepare_mesh,mesh_approval_summary
+    public :: mesh_finding_revision,inspect_mesh_quality,preview_mesh,mesh_plan,prepare_mesh,mesh_approval_summary,mesh_change_summary
 
     character(*), parameter :: sizing_fields='|target|cells|patch_cells|target_size|synchronize|conforming|',axes='UVW'
 
@@ -289,8 +290,51 @@ contains
         call prepare_mesh(s,args,plan,error,.false.)
         if(len(error)>0)return
         error=plan%blocked
-        if(len(error)==0)summary='Apply mesh? '//mesh_summary(plan)
+        if(len(error)>0)return
+        summary=mesh_change_summary(s,plan,.false.)
     end subroutine
+
+    function mesh_change_summary(s,plan,completed) result(summary)
+        type(studio_t),intent(in) :: s
+        type(mesh_plan),intent(in) :: plan
+        logical,intent(in) :: completed
+        character(:),allocatable :: summary
+        character(*),parameter :: line=new_line('a')
+        character(8),parameter :: cells(*)=[character(8)::'segments','quads','hexes']
+        character(:),allocatable :: totals,unit,spacing
+        integer :: id
+
+        id=plan%source%mesh_id
+        unit=unit_name(s%document%model_unit)
+        totals=integer_text(plan%total)
+        spacing=''
+        if(plan%sizing%target_size>0.0_dp)spacing=number_text(plan%sizing%target_size)//' '//unit
+        if(id>0)then
+            summary=trim(merge('Replaced mesh','Replace mesh ',completed))//' · '//plan%source%name
+            associate(mesh=>s%document%meshes(id))
+                totals=integer_text(mesh%elements)//' → '//totals
+                if(mesh%target_size>0.0_dp.and.len(spacing)>0)spacing=number_text(mesh%target_size)//' '//unit//' → '//spacing
+            end associate
+        else
+            summary=trim(merge('Generated mesh','Generate mesh ',completed))//' · '//plan%source%name
+        end if
+        if(len(spacing)>0)summary=summary//line//'Target size · '//spacing
+        summary=summary//line//totals//' '//trim(cells(plan%source%kind))
+        if(plan%source%assembly_id>0)then
+            if(plan%source%kind==3)summary=summary//merge(' · Conforming     ',' · Separate blocks',plan%sizing%conforming)
+            summary=trim(summary)//line//'Patches · '//integer_text(size(plan%source%members))
+            associate(group=>s%document%multipatches%groups(plan%source%assembly_id)%definition)
+                if(allocated(group%joins))summary=summary//'   Joins · '//integer_text(size(group%joins))
+            end associate
+            if(size(plan%conflicts)>0)then
+                if(plan%sizing%synchronize)then
+                    summary=summary//' · Synchronized counts on '//integer_text(plan%changed)
+                else
+                    summary=summary//line//'Unsynchronized interfaces · '//integer_text(size(plan%conflicts))
+                end if
+            end if
+        end if
+    end function mesh_change_summary
 
     subroutine preview_mesh(s,args,result,error)
         type(studio_t), intent(inout) :: s

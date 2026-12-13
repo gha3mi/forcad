@@ -25,6 +25,9 @@ module studio_assistant
     use studio_assistant_team_settings, only: edit_assistant_team
     use studio_mcp_bridge, only: start_studio_mcp, stop_studio_mcp, pending_studio_mcp_approval, decide_studio_mcp_approval, &
         rebind_assistant_mcp_project,highlight_mesh_finding
+    use studio_assistant_results, only: result_history,result_link,result_command,tool_link,open_export
+    use studio_mcp_bridge, only: studio_tool_effect,studio_tool_result_effect
+    use studio_viewport_camera, only: fit_workspace_selection
     use studio_assistant_draft_context, only: capture_assistant_selection
     use studio_display_refinement, only: watch_panel_scroll
     use studio_live_viewport, only: save_viewport_image
@@ -36,7 +39,7 @@ module studio_assistant
     private
     public :: show_studio_assistant, sync_studio_assistant, hide_studio_assistant
     public :: studio_assistant_is_docked, studio_assistant_is_visible, finish_studio_assistant
-    public :: ask_studio_diagnostic
+    public :: ask_studio_diagnostic,sync_result_history
     public :: begin_studio_assistant_mcp_event, append_studio_assistant_mcp_event
     public :: studio_assistant_text, stop_assistant_for_document_change
 
@@ -58,11 +61,16 @@ module studio_assistant
     type :: assistant_t
         type(studio_t), pointer :: workspace => null()
         procedure(dock_layout_listener), pointer, nopass :: layout_changed => null()
+        procedure(result_command),pointer,nopass :: run_action=>null()
+        type(result_history) :: results
+        type(result_link) :: pending_link
+        type(QTimer) :: focus_timer
         type(assistant_panel_t) :: panel
         type(assistant_transcript_t) :: transcript
         type(assistant_conversation_t) :: conversation
         logical :: updating_agent_options=.false.
         type(assistant_session_t) :: session
+        character(:),allocatable :: sent_selection_label
         type(QTimer) :: progress_timer, cursor_timer, transcript_tail_timer
         type(studio_attachment),allocatable :: attachments(:)
         integer(int64) :: requested_document=-1
@@ -75,7 +83,7 @@ module studio_assistant
         logical :: active_agents(size(team_agents))=.false., permission_pending=.false.
 
         integer(int64) :: studio_permission_ticket=0_int64
-        integer :: shown_agent_bytes=0, committed_tools=0, failed_tools=0
+        integer :: shown_agent_bytes=0, committed_tools=0, failed_tools=0, denied_tools=0
         character(:),allocatable :: permission_id,last_agent_decision
         logical :: stop_requested = .false.
         logical :: listing_models = .false.
@@ -175,6 +183,17 @@ module studio_assistant
             class(*), intent(inout), optional :: data
         end subroutine on_chat_history
 
+        module subroutine connect_composer(state)
+            implicit none(type, external)
+            type(assistant_t),intent(inout),target :: state
+        end subroutine connect_composer
+
+        module logical function composer_key(event,state) result(handled)
+            implicit none(type, external)
+            type(QKeyEvent),intent(in) :: event
+            type(assistant_t),intent(inout) :: state
+        end function composer_key
+
         module subroutine on_attach(data)
             implicit none(type, external)
             class(*),intent(inout),optional :: data
@@ -258,9 +277,10 @@ contains
         end if
     end subroutine show_assistant_progress
 
-    subroutine show_studio_assistant(s,layout_changed)
+    subroutine show_studio_assistant(s,layout_changed,run_action)
         type(studio_t), intent(inout), target :: s
         procedure(dock_layout_listener) :: layout_changed
+        procedure(result_command) :: run_action
         logical :: reopening
 
         s%callback%workspace=>s
@@ -272,6 +292,7 @@ contains
         end if
         assistant%workspace => s
         assistant%layout_changed => layout_changed
+        assistant%run_action => run_action
         if (assistant%panel%dock%isNull()) call build_assistant(s)
         call sync_studio_assistant(s)
         reopening=.not.assistant%panel%dock%isVisible()
@@ -317,6 +338,7 @@ contains
         type(studio_t),intent(inout) :: s
 
         if(.not.assistant_owns_workspace(s).or.assistant%panel%dock%isNull())return
+        call clear_result_focus(assistant)
         call on_stop(assistant)
         call s%status%setAssistantActivity('',elapsed='',approval=.false.)
         call assistant%cursor_timer%stop()
@@ -332,16 +354,18 @@ contains
         type(studio_t), intent(in) :: s
 
         if (.not.assistant_owns_workspace(s).or.assistant%panel%dock%isNull()) return
+        call sync_result_history(s)
         if(assistant%busy.and..not.assistant%stop_requested)then
             if(assistant%requested_document/=s%document%document_revision)then
                 if(rebind_assistant_mcp_project(s))then
                     assistant%requested_document=s%document%document_revision
                 else
-                    call on_stop(assistant)
+                    call clear_result_focus(assistant)
+        call on_stop(assistant)
                 end if
             end if
         end if
-        if(allocated(assistant%attachment_folder).and..not.assistant%busy)then
+        if(allocated(assistant%attachment_folder))then
             if(.not.allocated(s%document%project_directory))then
                 call clear_attachment(assistant)
                 call update_controls(assistant)
@@ -395,6 +419,10 @@ contains
         call assistant%panel%attach_view%triggered%connect(on_attach_view,assistant)
         call assistant%panel%detach%clicked%connect(on_detach,assistant)
         call assistant%panel%clear_context%clicked%connect(on_clear_draft_selection,assistant)
+        call assistant%panel%locate_request%clicked%connect(locate_request,assistant)
+        assistant%focus_timer=QTimer(content)
+        call assistant%focus_timer%setSingleShot(.true.)
+        call assistant%focus_timer%timeout%connect(clear_result_focus,assistant)
         call assistant%panel%deny_request%clicked%connect(on_deny_agent_request,assistant)
         call assistant%panel%allow_once%clicked%connect(on_allow_agent_request,assistant)
 
@@ -402,6 +430,7 @@ contains
         call assistant%transcript_tail_timer%setSingleShot(.true.)
         call assistant%transcript%attach(assistant%panel%transcript,assistant%panel%transcript_scrollbar, &
             assistant%transcript_tail_timer,assistant%panel%jump_to_latest)
+        call assistant%transcript%set_edit_handler(edit_message)
         call assistant%panel%jump_to_latest%clicked%connect(on_jump_to_latest,assistant)
         call assistant%transcript_tail_timer%timeout%connect(on_transcript_tail,assistant)
         assistant%progress_timer=QTimer(content)
@@ -415,12 +444,13 @@ contains
         call assistant%panel%prompt%textChanged%connect(on_input_changed,assistant)
         prompt_events=QtfEventFilter(assistant%panel%prompt)
         call prompt_events%keyPressEvent%connect(on_prompt_key,assistant)
+        call connect_composer(assistant)
         call assistant%panel%ask%clicked%connect(on_ask,assistant)
         call assistant%panel%stop%clicked%connect(on_stop,assistant)
         call assistant%panel%continue_scene%clicked%connect(on_continue_scene,assistant)
         call assistant%panel%new_chat%clicked%connect(on_new_chat,assistant)
         call assistant%panel%save_button%triggered%connect(on_save_chat,assistant)
-        call assistant%panel%history_button%triggered%connect(on_chat_history,assistant)
+        call assistant%panel%history_button%clicked%connect(on_chat_history,assistant)
         call assistant%panel%copy_chat%triggered%connect(on_copy_chat,assistant)
         call assistant%panel%export_chat%triggered%connect(on_export_chat,assistant)
         call update_chat_status(assistant)
@@ -458,24 +488,53 @@ contains
         class(*), intent(inout), optional :: data
         select type(state=>data)
         type is(assistant_t)
+            call state%panel%sync_docking()
+            if(.not.state%panel%dock%isVisible())call clear_result_focus(state)
             if (associated(state%layout_changed).and.associated(state%workspace)) then
                 call state%layout_changed(state%workspace)
             end if
         end select
     end subroutine on_dock_changed
 
+    subroutine edit_message(text)
+        character(*),intent(in) :: text
+        character(:),allocatable :: draft
+
+        draft=assistant%panel%prompt%toPlainText()
+        if(len_trim(draft)==0)then
+            call assistant%panel%prompt%setPlainText(text)
+        else
+            call assistant%panel%prompt%setPlainText(draft//new_line('a')//text)
+        end if
+        call assistant%panel%prompt%setFocus()
+        call show_assistant_status(assistant,'Draft ready. Reattach any references you want to send.')
+    end subroutine edit_message
+
     subroutine on_input_changed(data)
         class(*), intent(inout), optional :: data
         select type(state=>data)
         type is(assistant_t)
-            call update_controls(state)
+            call update_send_button(state)
         end select
     end subroutine on_input_changed
+
+    subroutine update_send_button(state)
+        type(assistant_t),intent(inout) :: state
+        logical :: ready
+
+        ready=state%model_ready.and..not.state%listing_models.and..not.state%busy
+        if(ready)ready=len_trim(state%panel%model%currentText())>0.and.len(chat_body(state%panel%prompt%toPlainText()))>0
+        call state%panel%ask%setEnabled(ready)
+    end subroutine update_send_button
 
     subroutine on_prompt_key(event,data)
         type(QKeyEvent), intent(in) :: event
         class(*), intent(inout), optional :: data
 
+        select type(state=>data)
+        type is(assistant_t)
+            if(composer_key(event,state))return
+        end select
         if(event%key()/=Qt_Key_Return.and.event%key()/=Qt_Key_Enter)return
         if(event%modifiers()/=Qt_NoModifier.and.event%modifiers()/=Qt_ControlModifier)return
         call event%accept()
@@ -560,15 +619,9 @@ contains
         active=state%busy
         model_available=state%model_ready.and..not.state%listing_models.and..not.active
         call sync_draft_attachment(state)
-        call state%panel%ask%setEnabled(model_available.and.len_trim(state%panel%model%currentText())>0.and. &
-                                  len(chat_body(state%panel%prompt%toPlainText()))>0)
+        call update_send_button(state)
         call state%panel%stop%setEnabled(active.and..not.state%stop_requested)
-        call state%panel%attach%setEnabled(.not.active)
-        call state%panel%attach_view%setEnabled(.not.active)
-        call state%panel%attach_selection%setEnabled(.not.active)
-        call state%panel%clear_context%setEnabled(.not.active)
-        call state%panel%attachment_list%setEnabled(.not.active)
-        call state%panel%detach%setEnabled(.not.active.and.state%panel%attachment_list%currentRow()>=0)
+        call state%panel%detach%setEnabled(state%panel%attachment_list%currentRow()>=0)
         call state%panel%new_chat%setEnabled(.not.active)
         call state%panel%save_button%setEnabled(.not.active.and.state%conversation%dirty)
         call state%panel%history_button%setEnabled(.not.active)
@@ -641,6 +694,7 @@ contains
             state%active_agents=.false.
             state%committed_tools=0
             state%failed_tools=0
+            state%denied_tools=0
             call state%panel%continue_scene%hide()
             state%permission_id=''
             state%last_agent_decision=''
@@ -675,7 +729,6 @@ contains
             call state%cursor_timer%stop()
             call hide_studio_ai_cursor(state%workspace)
             state%busy=.true.
-            call start_elapsed(state)
             call update_chat_status(state)
             draft_context=state%session%request%question
             if(allocated(state%attachments))then
@@ -684,7 +737,9 @@ contains
                 end do
             end if
             if(allocated(state%attached_selection_label))draft_context=draft_context//new_line('a')//'Selection · '//state%attached_selection_label
-            call state%transcript%append_message('You',draft_context)
+            call state%transcript%append_message('You',draft_context,editable_text=question)
+            call move_alloc(state%attached_selection_label,state%sent_selection_label)
+            call clear_draft_selection(state)
 
             call state%transcript%begin_reply()
             call state%panel%prompt%clear()
@@ -703,6 +758,7 @@ contains
             if(len(choice%effort)>0)activity=activity//' · effort '//state%panel%agent_effort%currentText()
             if(state%session%request%team_mode)activity=activity//' · Team'
             call log_activity(state,activity)
+            call start_elapsed(state)
             if(allocated(state%attachments))then
                 do i=1,size(state%attachments)
                     associate(file=>state%attachments(i))
@@ -919,12 +975,19 @@ contains
 
     subroutine show_agent_permission(state)
         type(assistant_t),intent(inout) :: state
-        character(:),allocatable :: id,summary,title
+        character(:),allocatable :: id,summary,title,details
         integer(int64) :: ticket
+        type(studio_tool_effect) :: effect
+        logical :: locate
 
+        details=''
+        locate=.false.
         summary=pending_studio_mcp_approval(ticket)
         if(ticket/=0_int64)then
             if(state%studio_permission_ticket==ticket)return
+            summary=pending_studio_mcp_approval(ticket,details,effect)
+            state%pending_link=tool_link('',effect)
+            locate=size(state%pending_link%targets)>0
             state%studio_permission_ticket=ticket
             state%permission_id=''
             title='ForCAD Studio approval'
@@ -942,11 +1005,10 @@ contains
             title='Agent permission'
             if(len(summary)==0)summary='The agent is requesting permission to use a tool.'
         end if
-        call state%panel%permission_title%setText(title)
-        call state%panel%permission_summary%setText(summary)
-        call state%panel%permission_box%show()
+        call state%panel%suggestions%hide()
+        call state%panel%show_request(title,summary,details,locate)
         call show_assistant_progress(state,'Waiting for approval…',approval=.true.)
-        call log_activity(state,title//' requested · '//summary)
+        call log_activity(state,title//' requested')
     end subroutine show_agent_permission
 
     subroutine decide_agent_request(data,allowed)
@@ -1020,29 +1082,175 @@ contains
         type(QJsonObject),intent(in) :: result,args
         logical,intent(in) :: from_assistant,committed
         character(:),allocatable :: summary,action,detail
+        type(studio_tool_effect) :: effect
+        type(result_link) :: link
+        logical :: problem
 
         if(.not.from_assistant.or..not.assistant%busy.or..not.associated(assistant%workspace))return
         if(committed)assistant%committed_tools=assistant%committed_tools+1
         action=studio_tool_label(name,args)
+        if(result%boolValue('denied'))then
+            assistant%denied_tools=assistant%denied_tools+1
+            call assistant%transcript%append_tool(action//' · Denied',result%stringValue('error'),agent=main_agent(assistant))
+            return
+        end if
         if(result%boolValue('ok',.false.))then
             summary=action//' · Done'
         else
             assistant%failed_tools=assistant%failed_tools+1
             summary=action//' · Failed'
         end if
-        if(committed)summary=summary//' · Scene changed'
-        detail=''
-        if((name=='preview_refinement'.or.name=='preview_controls'.or.name=='preview_interfaces'.or.name=='preview_mesh'.or.name=='preview_model'.or.name=='inspect_mesh_quality').and.result%boolValue('ok',.false.))then
-            detail=result%stringValue('summary')
-        end if
-        if(len(detail)==0)detail=studio_tool_result(result)
+        if(result%contains('can_apply').and..not.result%boolValue('can_apply'))summary=action//' · Needs attention'
+        detail=studio_tool_result(result)
         call assistant%transcript%append_tool(summary,detail,agent=main_agent(assistant))
+        problem=.not.result%boolValue('ok').or.result%intValue('inverted')>0.or.result%intValue('near_degenerate')>0
+        if(result%contains('can_apply'))problem=problem.or..not.result%boolValue('can_apply')
+        if(committed.or.problem.or.any_result_card(name))then
+            effect=studio_tool_result_effect(assistant%workspace,name,args,result,committed)
+            if(len(effect%summary)==0)effect%summary=action
+            link=tool_link(name,effect,problem)
+            if(link%count>0)then
+                call assistant%results%append(link)
+                call assistant%transcript%add_actions(link%labels(:link%count),assistant%results%count, &
+                    result_clicked,result_hovered,summary=link%summary)
+                call sync_result_history(assistant%workspace)
+            end if
+        end if
         if(name=='inspect_mesh_quality'.and.result%boolValue('ok'))call assistant%transcript%add_cell_findings(result,pick_quality_finding)
         if(.not.assistant%stop_requested)then
             call set_studio_ai_tool_cursor(assistant%workspace,name,args,result)
             call show_assistant_progress(assistant,'Working…')
         end if
     end subroutine append_studio_assistant_mcp_event
+
+    logical function any_result_card(name)
+        character(*),intent(in) :: name
+
+        select case(name)
+        case('measure','closest_point','export_file','inspect_mesh_quality','preview_interfaces','inspect_assembly', &
+             'preview_mesh','preview_refinement','preview_controls','mesh')
+            any_result_card=.true.
+        case default
+            any_result_card=.false.
+        end select
+    end function
+
+    subroutine sync_result_history(s)
+        type(studio_t),intent(in) :: s
+        integer :: token
+
+        if(.not.assistant_owns_workspace(s).or.assistant%results%count==0)return
+        token=assistant%results%undo_token(s)
+        if(token<0)return
+        call assistant%transcript%set_undo_token(token)
+        call clear_result_focus(assistant)
+    end subroutine
+
+    subroutine clear_result_focus(data)
+        class(*),intent(inout),optional :: data
+
+        select type(state=>data)
+        type is(assistant_t)
+            if(.not.associated(state%workspace))return
+            if(state%workspace%assistant_focus%count()==0)return
+            call state%workspace%assistant_focus%clear()
+            call state%workspace%surface%update()
+        end select
+    end subroutine
+
+    subroutine result_hovered(token,action)
+        integer,intent(in) :: token,action
+        if(.not.associated(assistant%workspace))return
+        if(token<=0.or.token>assistant%results%count)return
+        associate(s=>assistant%workspace,link=>assistant%results%items(token))
+            if(action==0)then
+                if(.not.assistant%focus_timer%isActive())call clear_result_focus(assistant)
+                return
+            end if
+            if(action<1.or.action>link%count)return
+            if(.not.link%current(s).or.size(link%targets)==0)return
+            if(link%labels(action)=='Undo'.or.link%labels(action)=='Copy value')return
+            call assistant%focus_timer%stop()
+            s%assistant_focus%items=link%targets
+            call s%surface%update()
+        end associate
+    end subroutine
+
+    subroutine locate_request(data)
+        class(*),intent(inout),optional :: data
+
+        select type(state=>data)
+        type is(assistant_t)
+            if(state%studio_permission_ticket==0)return
+            call locate_result(state%pending_link,.true.)
+        end select
+    end subroutine
+
+    subroutine locate_result(link,fit)
+        type(result_link),intent(in) :: link
+        logical,intent(in) :: fit
+
+        if(.not.associated(assistant%workspace))return
+        associate(s=>assistant%workspace)
+            if(.not.link%current(s))then
+                call show_assistant_status(assistant,'Project changed. Ask for the current result again.',warning=.true.)
+                return
+            end if
+            if(fit)then
+                if(.not.fit_workspace_selection(s,link%targets))then
+                    call show_assistant_status(assistant,'The referenced objects are hidden.')
+                    return
+                end if
+            end if
+            s%assistant_focus%items=link%targets
+            call assistant%focus_timer%start(2400)
+            call s%surface%update()
+        end associate
+    end subroutine
+
+    subroutine result_clicked(token,action)
+        integer,intent(in) :: token,action
+        type(QClipboard) :: clipboard
+        character(:),allocatable :: label,question
+
+        if(.not.associated(assistant%workspace))return
+        if(token<=0.or.token>assistant%results%count)return
+        associate(s=>assistant%workspace,link=>assistant%results%items(token))
+            if(action<1.or.action>link%count)return
+            label=trim(link%labels(action))
+            select case(label)
+            case('Copy value')
+                clipboard=QGuiApplication_clipboard()
+                call clipboard%setText(link%summary)
+                call show_assistant_status(assistant,'Measurement copied.')
+            case('Open file','Open folder')
+                if(.not.open_export(s,link,label=='Open folder'))then
+                    call show_assistant_status(assistant,'The export is unavailable in this project.',warning=.true.)
+                end if
+            case('Locate','Highlight')
+                call locate_result(link,label=='Locate')
+            case default
+                if(.not.link%current(s))then
+                    call show_assistant_status(assistant,'This result belongs to an earlier project state.',warning=.true.)
+                    return
+                end if
+                if(label=='Explain'.or.label=='Fix')then
+                    question='Explain this issue and suggest a repair.'
+                    if(label=='Fix')question='Check this issue in the current project and fix it using ForCAD Studio.'
+                    call edit_message(question//new_line('a')//link%summary)
+                    return
+                end if
+                if(assistant%busy)then
+                    call show_assistant_status(assistant,'Wait for the Assistant to finish or stop the request first.')
+                    return
+                end if
+                if(.not.associated(assistant%run_action))return
+                call clear_result_focus(assistant)
+                call assistant%run_action(s,label,link%targets)
+                call sync_result_history(s)
+            end select
+        end associate
+    end subroutine
 
     subroutine pick_quality_finding(mesh,cell,revision)
         integer,intent(in) :: mesh,cell
@@ -1165,6 +1373,7 @@ contains
         if(seconds==state%elapsed_seconds)return
         state%elapsed_seconds=seconds
         if(.not.associated(state%workspace).or.state%requested_document==-1_int64)return
+        call state%transcript%set_elapsed(elapsed_caption(seconds))
         call state%workspace%status%setAssistantActivity(elapsed=elapsed_caption(seconds))
     end subroutine update_elapsed
 
@@ -1241,11 +1450,20 @@ contains
             end if
 
             if(.not.completed)then
-                if(.not.stopped.and.state%committed_tools==0.and.len_trim(state%panel%prompt%toPlainText())==0)then
+                if(.not.stopped.and.state%committed_tools==0.and.len_trim(state%panel%prompt%toPlainText())==0.and. &
+                   .not.allocated(state%attachments).and..not.allocated(state%attached_selection))then
                     retry_draft=state%requested_document==state%workspace%document%document_revision.and. &
                         assistant_project_folder(state)==request%working_directory
                     if(retry_draft)then
                         call state%panel%prompt%setPlainText(request%question)
+                        if(allocated(state%sent_selection_label))then
+                            state%attached_selection=request%context
+                            state%attached_selection_document=state%requested_document
+                            call move_alloc(state%sent_selection_label,state%attached_selection_label)
+                            call state%panel%attached_context%setText('Selection · '//state%attached_selection_label)
+                            call set_status_hint(state%panel%attached_context,state%attached_selection)
+                            call state%panel%context_bar%show()
+                        end if
                         if(allocated(request%attachments))then
                             call move_alloc(request%attachments,state%attachments)
                             state%attachment_folder=request%working_directory
@@ -1261,17 +1479,27 @@ contains
                 end if
                 answer=turn_note
             end if
-            activity='Elapsed time · '//elapsed_caption(state%elapsed_seconds)
+            activity='Completed'
+            if(stopped)activity='Stopped'
+            if(.not.completed.and..not.stopped)activity='Request incomplete'
             if(len(request%mcp_session)>0)then
                 turn_note='Recorded project edits · '//count_text(state%committed_tools)
-                activity=turn_note//'  |  '//activity
+                if(state%committed_tools>0)then
+                    activity=activity//' · '//count_text(state%committed_tools)//' edit'
+                    if(state%committed_tools>1)activity=activity//'s'
+                end if
+                if(completed.and.state%committed_tools==0.and.state%failed_tools+state%denied_tools>0)then
+                    activity='No project edits'
+                end if
+                if(state%failed_tools>0)activity=activity//' · '//count_text(state%failed_tools)//' failed'
+                if(state%denied_tools>0)activity=activity//' · '//count_text(state%denied_tools)//' denied'
                 if(completed)answer=answer//new_line('a')//new_line('a')//'ForCAD Studio: '//turn_note
             end if
             call state%session%remember_turn(request%question,answer)
             if(allocated(request%history))deallocate(request%history)
             if(allocated(request%attachments))deallocate(request%attachments)
             if(allocated(request%context))deallocate(request%context)
-            if(.not.retry_draft)call clear_draft_selection(state)
+            if(allocated(state%sent_selection_label))deallocate(state%sent_selection_label)
         end associate
         if(state%committed_tools>0.and.(.not.completed.or.state%failed_tools>0))then
             validation_error=count_text(state%committed_tools)//' tool calls changed the scene. Applied changes are still present.'
@@ -1280,6 +1508,7 @@ contains
             call offer_scene_continuation(state)
         end if
         call log_activity(state,activity)
+        call state%transcript%set_elapsed(elapsed_caption(state%elapsed_seconds))
         if(associated(state%workspace))call state%workspace%status%setAssistantActivity(elapsed='')
         call cleanup_assistant_stream(state%session%request)
         call state%transcript%clear_reply()
@@ -1339,7 +1568,10 @@ contains
         call assistant%session%close_worker()
         call clear_attachment(assistant)
         call clear_draft_selection(assistant)
-        nullify(assistant%layout_changed)
+        call assistant%focus_timer%stop()
+        call clear_result_focus(assistant)
+        call assistant%results%clear()
+        nullify(assistant%layout_changed,assistant%run_action)
         call assistant%transcript%release()
         call assistant%panel%dock%delete()
         if(associated(assistant%workspace))then

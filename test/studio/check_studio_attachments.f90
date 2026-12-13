@@ -4,7 +4,7 @@ module forcad_test_studio_attachments
     use studio_chat_attachment, only: studio_attachment, prepare_studio_attachment, discard_attachment_copy
     implicit none
     private
-    public :: run_studio_attachments_tests
+    public :: run_studio_attachments_tests, run_studio_composer_tests
 
 contains
 
@@ -73,5 +73,87 @@ contains
         ti = ti + 1
         call discard_attachment_copy(second)
     end subroutine run_studio_attachments_tests
+
+    subroutine run_studio_composer_tests(ut, ti, output_dir)
+        use qt, only: QPlainTextEdit, QListWidget, qt_string
+        use studio_assistant_suggestions, only: populate_suggestions, insert_suggestion
+        use studio_chat_attachment, only: prepare_studio_attachments
+        use studio_state, only: studio_t
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        character(*), intent(in) :: output_dir
+        type(studio_t) :: studio
+        type(QPlainTextEdit) :: edit
+        type(QListWidget) :: choices
+        type(qt_string) :: paths(2)
+        type(studio_attachment), allocatable :: files(:)
+        character(:), allocatable :: error
+        integer :: i, unit
+
+        edit = QPlainTextEdit()
+        choices = QListWidget()
+        call edit%insertPlainText('/mes')
+        call populate_suggestions(studio, edit, choices)
+        call ut%test(ti)%check(name="Slash suggestions filter by command", group="studio_composer", &
+            res=choices%count(), expected=1)
+        ti = ti + 1
+        call insert_suggestion(edit, choices%itemStringData(0))
+        call ut%test(ti)%check(name="Command completion inserts an editable request", group="studio_composer", &
+            res=index(edit%toPlainText(), 'Generate a conforming structured mesh')==1, expected=.true.)
+        ti = ti + 1
+
+        allocate(studio%document%meshes(70))
+        do i = 1, 69
+            studio%document%meshes(i)%name = 'Shell'
+        end do
+        studio%document%meshes(70)%name = 'λ Rotor'
+        call edit%clear()
+        call edit%insertPlainText('@')
+        call populate_suggestions(studio, edit, choices)
+        i = choices%count() - 1
+        call ut%test(ti)%check(name="Large scenes show a page of objects", group="studio_composer", &
+            res=i>0 .and. i<70 .and. choices%itemData(i)>0, expected=.true.)
+        ti = ti + 1
+        call populate_suggestions(studio, edit, choices, choices%itemData(i))
+        call ut%test(ti)%check(name="More objects extends the original list", group="studio_composer", &
+            res=choices%count()>i+1, expected=.true.)
+        ti = ti + 1
+        call edit%clear()
+        call edit%insertPlainText('Inspect @λ')
+        call populate_suggestions(studio, edit, choices)
+        call ut%test(ti)%check(name="Scene suggestions filter Unicode names", group="studio_composer", &
+            res=choices%count(), expected=1)
+        ti = ti + 1
+        call insert_suggestion(edit, choices%itemStringData(0))
+        call ut%test(ti)%check(name="Mention keeps text, name and mesh identifier", group="studio_composer", &
+            res=edit%toPlainText()=='Inspect @"λ Rotor" (Mesh 70)', expected=.true.)
+        ti = ti + 1
+        call edit%insertPlainText('contact@Shell')
+        call populate_suggestions(studio, edit, choices)
+        call ut%test(ti)%check(name="Embedded @ does not trigger object lookup", group="studio_composer", &
+            res=choices%count(), expected=0)
+        ti = ti + 1
+        call choices%delete()
+        call edit%delete()
+
+        paths(1)%s = output_dir//'drawing.txt'
+        paths(2)%s = output_dir//'dimensions.csv'
+        do i = 1, size(paths)
+            open(newunit=unit, file=paths(i)%s, status='replace', access='stream', form='unformatted')
+            write(unit) 'Reference'
+            close(unit)
+        end do
+        call prepare_studio_attachments(paths, output_dir, files, error)
+        call ut%test(ti)%check(name="Multiple dropped files are prepared together", group="studio_composer", &
+            res=size(files)==2 .and. len(error)==0, expected=.true.)
+        ti = ti + 1
+        if (size(files)/=2) error stop 'Missing attachment fixture'
+        call ut%test(ti)%check(name="Dropped files keep their names and input order", group="studio_composer", &
+            res=files(1)%name=='drawing.txt' .and. files(2)%name=='dimensions.csv', expected=.true.)
+        ti = ti + 1
+        do i = 1, size(files)
+            call discard_attachment_copy(files(i))
+        end do
+    end subroutine run_studio_composer_tests
 
 end module forcad_test_studio_attachments

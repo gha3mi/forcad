@@ -5,6 +5,7 @@ module forcad_test_studio_assembly_edits
         scene_transform_step, scene_rotate, scene_translate, commit_scene_transforms, active_patch_id, single_patch_count, &
         studio_native_patch, single_patch_controls, read_single_patch_controls, publish_native_patches
     use studio_edit_history, only: document_undo_result_t, undo_document_edit, redo_document_edit, document_undo_stamp
+    use studio_mcp_effects, only: studio_tool_effect, studio_tool_result_effect, review_studio_change
     use studio_mcp_construction, only: preview_model, build_model, construct_existing
     use forunittest, only: unit_tests
     use studio_forcad, only: rk, box_shape
@@ -63,6 +64,7 @@ contains
         call check_geometry_patterns()
         call check('Undo pattern must preserve saved visibility before the first display refresh', &
             .not.document_has_changes(document))
+        call check_assistant_changes()
         call check_assistant_assembly_inspection()
         call check_assistant_mesh_preview()
         call check_connected_extension()
@@ -703,6 +705,64 @@ contains
             call undo_document_edit(document,undone)
         end subroutine
 
+        subroutine check_assistant_changes()
+            use studio_mcp_paths, only: checked_export_path
+            use studio_assistant_results, only: result_history, tool_link
+            type(result_history) :: links
+            integer :: token
+            type(studio_t) :: studio
+            type(studio_tool_effect) :: effect
+            type(QJsonDocument) :: json
+            type(QJsonObject) :: args,result
+            character(:),allocatable :: original
+
+            studio%home_active=.false.
+            call open_project_document(studio%document,path,error)
+            call check_error()
+            call set_document_project_directory(studio%document,output_dir)
+            call check('Resolve an exported project',checked_export_path(studio,'assemblies.fcad')==path)
+            call check('Reject export links outside the project',len(checked_export_path(studio,'../assemblies.fcad'))==0)
+            call check('Reject missing exports',len(checked_export_path(studio,'missing.vtk'))==0)
+            json=QJsonDocument_fromJson('{"steps":[{"op":"rotate","axis":"X","value":90},{"op":"move","axis":"Z","value":5,"unit":"mm"}]}')
+            args=json%object()
+            call review_studio_change(studio,'transform_scene',args,'',effect)
+            call check('Review ordered transforms with units', &
+                index(effect%summary,'Rotate X 90°')>0.and.index(effect%summary,'Move Z 5 mm')>index(effect%summary,'Rotate X 90°'))
+            call check('Scene review identifies both volumes',size(effect%targets,2)==2.and.all(effect%targets(1,:)==3))
+            call args%delete()
+            call json%delete()
+
+            original=single_patch_name(3,left,studio%document%patches)
+            args=QJsonObject()
+            call args%insert('kind','volume')
+            call args%insert('id',left)
+            call args%insert('name','Left block')
+            call review_studio_change(studio,'rename_patch',args,'',effect)
+            call check('Review rename before editing',index(effect%summary,original//' → Left block')>0.and..not.effect%undoable)
+            call rename_single_patch(3,left,'Left block',error,studio%document%patches)
+            call check_error()
+            result=QJsonObject()
+            call result%insert('ok',.true.)
+            effect=studio_tool_result_effect(studio,'rename_patch',args,result,.true.)
+            call check('Rename result points to the edited volume', &
+                effect%id==left.and.effect%rank==3.and.index(effect%summary,'Left block')>0)
+            call check('Only the committed edit can be undone', &
+                effect%undoable.and.effect%stamp==document_undo_stamp(studio%document))
+            call links%append(tool_link('rename_patch',effect))
+            token=links%undo_token(studio)
+            call check('The latest edit has a live result and one Undo action',token==1.and.links%items(1)%current(studio))
+            call undo_document_edit(studio%document,undone)
+            token=links%undo_token(studio)
+            call check('Earlier result actions cannot undo a different edit',token==0.and..not.links%items(1)%current(studio))
+            call check('Undo invalidates the result stamp',undone%changed.and.effect%stamp/=document_undo_stamp(studio%document))
+            call result%insert('ok',.false.)
+            call result%insert('path','assemblies.fcad')
+            effect=studio_tool_result_effect(studio,'export_file',args,result,.false.)
+            call check('No file link on a failed export',len(effect%path)==0.and..not.effect%undoable)
+            call args%delete()
+            call result%delete()
+        end subroutine check_assistant_changes
+
         subroutine check_assistant_assembly_inspection()
             use studio_mcp_interfaces, only: preview_interfaces,interface_preview_revision,reviewed_assembly
             use studio_mcp_geometry_edits, only: assemble_patches
@@ -712,6 +772,7 @@ contains
             type(QJsonArray) :: page
             character(:),allocatable :: revision,ticket
             type(multipatch_draft) :: reviewed
+            type(studio_tool_effect) :: effect
             integer :: reviewed_id
 
             studio%home_active=.false.
@@ -756,6 +817,10 @@ contains
             call preview_interfaces(studio,args,result,error)
             call check_error()
             ticket=result%stringValue('preview_revision')
+            call result%insert('ok',.true.)
+            effect=studio_tool_result_effect(studio,'preview_interfaces',args,result,.false.)
+            call check('Interface result links both sides',size(effect%targets,2)==2.and.all(effect%targets(1,:)==3).and. &
+                any(effect%targets(2,:)==left).and.any(effect%targets(2,:)==right).and..not.effect%undoable)
             call check('Interface plan revision', &
                 len(ticket)>0 .and. ticket/=revision .and. interface_preview_revision(studio)==revision)
             call check('Reviewed join count', result%boolValue('can_apply') .and. result%intValue('proposed_join_count')==1)

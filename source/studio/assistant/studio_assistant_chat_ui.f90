@@ -1,7 +1,7 @@
 submodule(studio_assistant) studio_assistant_chat_ui
     use qt, only: QMessageBox_Discard, QMessageBox_Save
     use studio_assistant_panel, only: choose_saved_chat, confirm_chat_replacement
-    use studio_chat_attachment, only: choose_studio_attachments,discard_attachment_copy
+    use studio_chat_attachment, only: discard_attachment_copy
     use studio_chat_history, only: chat_record_t, chat_summary_t, project_chat_file, load_chat, list_chats
     implicit none(type, external)
 contains
@@ -33,6 +33,8 @@ contains
             model_index=state%panel%model%findText(state%selected_model)
             call state%panel%model%setCurrentIndex(max(0,model_index))
         end if
+        call clear_result_focus(state)
+        call state%results%clear()
         call state%transcript%restore('')
         call state%panel%prompt%clear()
         call update_chat_status(state)
@@ -141,36 +143,6 @@ contains
         call state%panel%prompt%setFocus()
     end subroutine restore_chat
 
-    module procedure on_attach
-        type(studio_attachment),allocatable :: choices(:)
-        character(:),allocatable :: error,folder
-        integer :: added,i
-
-        select type(state=>data)
-        type is(assistant_t)
-            if(state%busy)return
-            if(.not.ensure_project_folder(state))return
-            folder=state%workspace%document%project_directory
-            call choose_studio_attachments(state%workspace%window,choices,error,directory=folder)
-            if(state%busy.or.assistant_project_folder(state)/=folder)then
-                do i=1,size(choices)
-                    call discard_attachment_copy(choices(i))
-                end do
-                return
-            end if
-
-            added=append_draft_attachments(state,choices,folder)
-            if(added>0)then
-                call update_controls(state)
-                call state%panel%attachment_list%setCurrentRow(size(state%attachments)-1)
-                call show_assistant_status(state,count_text(added)//trim(merge(' file attached. ',' files attached.',added==1)))
-            else if(size(choices)>0)then
-                call show_assistant_status(state,'These files are already attached.')
-            end if
-            if(len(error)>0)call show_assistant_status(state,error,warning=.true.)
-        end select
-    end procedure on_attach
-
     module procedure append_draft_attachments
         type(studio_attachment),allocatable :: combined(:)
         logical :: keep(size(choices))
@@ -216,7 +188,7 @@ contains
 
         select type(state=>data)
         type is(assistant_t)
-            if(state%busy.or..not.allocated(state%attachments))return
+            if(.not.allocated(state%attachments))return
             row=state%panel%attachment_list%currentRow()+1
             if(row<1.or.row>size(state%attachments))return
             call discard_attachment_copy(state%attachments(row))
@@ -268,7 +240,7 @@ contains
         type(assistant_t), intent(inout) :: state
         logical :: unsent
         integer :: choice
-        unsent=len_trim(state%panel%prompt%toPlainText())>0
+        unsent=len_trim(state%panel%prompt%toPlainText())>0.or.allocated(state%attachments).or.allocated(state%attached_selection)
         replace=.not.state%conversation%dirty.and..not.unsent
         if (replace) return
 

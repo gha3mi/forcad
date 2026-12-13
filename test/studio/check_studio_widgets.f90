@@ -35,6 +35,8 @@ module forcad_test_studio_widgets
     implicit none
     private
     integer :: finding_mesh=0,finding_cell=0
+    integer :: result_link(2)=0
+    character(:),allocatable :: edited_prompt
     logical :: wired(size(studio_samples))
     public :: run_studio_widgets_tests
 
@@ -122,6 +124,7 @@ contains
             res=dialog_text%s=='24 mm³', expected=.true.)
         ti = ti + 1
         call check_quality_finding(ut,ti)
+        call check_assistant_timeline(ut,ti)
         call check_edge_preferences(ut, ti, output_dir//'edge-settings.ini')
         call check_viewport_pixels(ut, ti)
         call check_edge_bands(ut, ti)
@@ -2161,6 +2164,89 @@ contains
         if(revision/='test')return
         finding_mesh=mesh
         finding_cell=cell
+    end subroutine
+
+    subroutine check_assistant_timeline(ut,ti)
+        use studio_assistant_transcript, only: assistant_transcript_t
+        use studio_assistant_markup, only: assistant_html
+        use qt, only: QTextEdit
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(assistant_transcript_t),target :: chat
+        type(QScrollArea) :: view
+        type(QTimer) :: timer
+        type(QPushButton) :: button
+        type(QTextEdit) :: detail
+        character(:),allocatable :: saved,body
+        character,parameter :: lf=new_line('a')
+        logical :: disabled
+
+        view=QScrollArea()
+        call view%resize(310,500)
+        timer=QTimer(view)
+        call chat%attach(view,view%verticalScrollBar(),timer)
+        call chat%set_edit_handler(record_edit)
+        call chat%append_message('You','Refine this mesh'//lf//'Selection · Block',editable_text='Refine this mesh')
+        call view%findChild('assistantEditMessage',button)
+        if(button%isNull())error stop 'No Assistant edit action'
+        call button%click()
+        call check('Editing a previous message copies only the question',edited_prompt=='Refine this mesh')
+
+        call chat%append_activity('Running','Reviewer')
+        call chat%append_plan('Check joins','Reviewer')
+        call chat%append_activity('Check sizing','Planner')
+        call chat%append_tool('Inspect mesh','No conflicts','Reviewer')
+        call chat%set_elapsed('00:05')
+        call view%findChild('assistantActivityDisclosure',button)
+        if(button%isNull())error stop 'No activity disclosure'
+        call button%click()
+        call view%findChild('assistantTimelineActivity',detail)
+        if(detail%isNull())error stop 'No activity details'
+        body=detail%toPlainText()
+        call check('Expanded activity contains plans and tools for one team member', &
+            index(body,'Check joins')>0.and.index(body,'No conflicts')>0.and.index(body,'Check sizing')==0)
+        call chat%append_tool('Remesh','Done')
+        call chat%add_actions([character(6)::'Locate','Undo'],7,record_result,summary='8 patches')
+        call view%findChild('assistantResultAction2',button)
+        if(button%isNull())error stop 'No Assistant result action'
+        call chat%set_undo_token(0)
+        disabled=.not.button%isEnabled()
+        call chat%set_undo_token(7)
+        call check('Undo is enabled only for the current edit',disabled.and.button%isEnabled())
+        call button%click()
+        call check('Result actions preserve their token and index',all(result_link==[7,2]))
+        call chat%append_reply_chunk('Mesh **updated**')
+        call chat%append_reply_chunk(' with 8 patches.')
+        call chat%finish_follow()
+        saved=chat%serialized()
+        call chat%restore(saved)
+        body=chat%plain_text()
+        call check('Restoring a grouped timeline retains every event and streamed reply', &
+            chat%serialized()==saved.and.index(body,'Mesh **updated** with 8 patches.')>0.and.index(body,'Check sizing')>0)
+        call view%findChild('assistantResultAction2',button)
+        call check('Restoring a chat does not reactivate old edit buttons',button%isNull())
+        body=assistant_html('| Key | Value |'//lf//'|---|---|'//lf//'| Area | $r^2$ |'//lf//'<img src="local">')
+        call check('Assistant formatting renders tables and powers but escapes HTML', &
+            index(body,'<table')>0.and.index(body,'<sup>2</sup>')>0.and.index(body,'<img')==0)
+        call chat%release()
+        call view%delete()
+    contains
+        subroutine check(name,passed)
+            character(*),intent(in) :: name
+            logical,intent(in) :: passed
+            call ut%test(ti)%check(name=name,group='studio_widgets',res=passed,expected=.true.)
+            ti=ti+1
+        end subroutine
+    end subroutine
+
+    subroutine record_edit(text)
+        character(*),intent(in) :: text
+        edited_prompt=text
+    end subroutine
+
+    subroutine record_result(token,action)
+        integer,intent(in) :: token,action
+        result_link=[token,action]
     end subroutine
 
     subroutine check_edge_preferences(ut, ti, path)

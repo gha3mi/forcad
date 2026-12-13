@@ -9,7 +9,7 @@ Rotate a model in your open project by 15 degrees, then restore its original ori
    > Rotate the whole model 15 degrees about the world Z axis. Keep the camera in place.
 
 4. Read the **ForCAD Studio approval** request. Check that the transform targets the whole scene, the axis is Z, and the angle is 15 degrees. Choose **Allow once**. If the proposed values differ, choose **Deny** and clarify your request.
-5. Check the orientation of a recognizable edge or feature relative to the viewport axes. Choose **Undo** in the title bar to restore the original orientation.
+5. Check the orientation of a recognizable edge or feature relative to the viewport axes. Use **Highlight** on the result to locate the affected geometry. Choose **Undo** on that result to restore the original orientation.
 
 <figure class="doc-figure" markdown="1">
 

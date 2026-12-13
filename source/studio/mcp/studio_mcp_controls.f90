@@ -428,7 +428,8 @@ contains
                 weight=request%local%weights(id)
             end if
             summary=summary//'#'//integer_text(id)//' · XYZ '//xyz_text(request%coordinates%local_position(request%old_points(:,id)))//' → '// &
-                xyz_text(request%coordinates%local_position(position))//' · Weight '//number_text(weight)
+                xyz_text(request%coordinates%local_position(position))//' · Weight '//number_text(request%old_weights(id))// &
+                ' → '//number_text(weight)
             if(request%coordinates%name/='World'.or.request%coordinates%unit/=request%coordinates%model_unit)then
                 summary=summary//' · World ('//unit_name(request%coordinates%model_unit)//') '//xyz_text(position)
             end if

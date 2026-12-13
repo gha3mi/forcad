@@ -12,6 +12,8 @@ module studio_mcp_bridge
     use studio_presentation_text, only: integer_text
     use studio_mcp_interfaces, only: reviewed_assembly
     use studio_multipatch, only: multipatch_draft
+    use studio_mcp_effects, only: studio_tool_effect,studio_tool_result_effect,review_studio_change
+    use studio_mcp_paths, only: checked_export_path
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
@@ -26,7 +28,7 @@ module studio_mcp_bridge
     implicit none(type, external)
     private
     public :: bind_studio_mcp, start_studio_mcp, stop_studio_mcp, finish_studio_mcp
-    public :: highlight_mesh_finding
+    public :: highlight_mesh_finding,studio_tool_effect,studio_tool_result_effect,checked_export_path
     public :: pending_studio_mcp_approval, decide_studio_mcp_approval, rebind_assistant_mcp_project
 
     integer,parameter :: calls_per_tick=2
@@ -74,12 +76,13 @@ module studio_mcp_bridge
     type :: studio_approval
         integer(c_int) :: directory=-1
         integer :: decision=approval_waiting
-        integer(int64) :: started=0, stamp=0, ticket=0, document_revision=-1
+        integer(int64) :: started=0, ticket=0
         integer(int64) :: lattice_revision=-1_int64
         integer :: units(2)=0, focus(6)=0
         logical :: selection_dependent=.false.
         type(selection_set_t) :: selection=selection_set_t()
-        character(:),allocatable :: summary,payload,project_path
+        type(studio_tool_effect) :: effect
+        character(:),allocatable :: payload,project_path
     end type studio_approval
 
     type(mailbox_session) :: external_session,assistant_session
@@ -367,14 +370,19 @@ contains
         end do
     end subroutine poll_session
 
-    function pending_studio_mcp_approval(ticket) result(summary)
+    function pending_studio_mcp_approval(ticket,details,effect) result(summary)
+        character(:),allocatable,intent(out),optional :: details
+        type(studio_tool_effect),intent(out),optional :: effect
         integer(int64),intent(out),optional :: ticket
         character(:),allocatable :: summary
 
         summary=''
         if(present(ticket))ticket=0
+        if(present(details))details=''
         if(pending%directory<0.or.pending%decision/=approval_waiting)return
-        summary=pending%summary
+        summary=pending%effect%summary
+        if(present(details))details=pending%payload
+        if(present(effect))effect=pending%effect
         if(present(ticket))ticket=pending%ticket
     end function pending_studio_mcp_approval
 
@@ -394,9 +402,9 @@ contains
         character(*),intent(in) :: payload
         character(:),allocatable,intent(out) :: rejection
         type(QJsonObject) :: args
-        character(:),allocatable :: name,details,summary
+        character(:),allocatable :: name,summary
         integer(c_int) :: marker,status
-        integer :: i,last,id
+        integer :: id
         type(multipatch_draft) :: draft
 
         queued=.false.
@@ -445,24 +453,8 @@ contains
         pending%ticket=next_ticket
         pending%directory=directory
         pending%payload=payload
-        pending%summary=summary
-        if(len(pending%summary)==0)then
-            pending%summary='Allow ForCAD Studio to run '//name//'?'
-            if(.not.args%isEmpty())then
-                details=args%toJson(.true.)
-                last=min(480,len(details))
-                do i=last+1,2,-1
-                    if(i>len(details))exit
-                    if(iand(iachar(details(i:i)),192)/=128)exit
-                    last=i-2
-                end do
-                pending%summary=pending%summary//new_line('a')//details(:last)
-                if(last<len(details))pending%summary=pending%summary//'…'
-            end if
-        end if
+        call review_studio_change(workspace,name,args,summary,pending%effect)
         if(name=='deform_selection')pending%lattice_revision=workspace%deformation%revision
-        pending%stamp=document_undo_stamp(workspace%document)
-        pending%document_revision=workspace%document%document_revision
         pending%project_path=current_project_path()
         pending%units=[workspace%document%model_unit,workspace%document%display_unit]
         pending%selection_dependent=uses_selection(name,args)
@@ -585,8 +577,8 @@ contains
             rejection='ForCAD Studio approval expired. Ask again to make this change.'
         else if(pending%decision==approval_denied)then
             rejection='The user denied this ForCAD Studio action.'
-        else if(workspace%document%document_revision/=pending%document_revision.or. &
-                current_project_path()/=pending%project_path.or.document_undo_stamp(workspace%document)/=pending%stamp.or. &
+        else if(workspace%document%document_revision/=pending%effect%document_revision.or. &
+                current_project_path()/=pending%project_path.or.document_undo_stamp(workspace%document)/=pending%effect%stamp.or. &
                 any([workspace%document%model_unit,workspace%document%display_unit]/=pending%units))then
             rejection='The design changed while waiting for approval. Inspect the design and ask again.'
         else if(pending%lattice_revision>=0.and.pending%lattice_revision/=workspace%deformation%revision)then
@@ -595,7 +587,9 @@ contains
             if(.not.selection_current())rejection='The selection changed while waiting for approval. Inspect the selection and ask again.'
         end if
         status=rename_child(directory,request_file,directory,running_file,0_c_int)
-        if(status==0)call deliver_request(directory,.true.,pending%payload,rejection)
+        if(status==0)then
+            call deliver_request(directory,.true.,pending%payload,rejection,denied=pending%decision==approval_denied.and..not.expired)
+        end if
         call clear_pending_approval()
     end subroutine process_pending_approval
 
@@ -619,10 +613,11 @@ contains
         valid=verify(name(5:),allowed)==0
     end function mailbox_name
 
-    subroutine deliver_request(directory,from_assistant,reviewed_payload,rejection)
+    subroutine deliver_request(directory,from_assistant,reviewed_payload,rejection,denied)
         integer(c_int),intent(in) :: directory
         logical,intent(in) :: from_assistant
         character(*),intent(in),optional :: reviewed_payload,rejection
+        logical,intent(in),optional :: denied
         type(QJsonObject) :: args,result
         character(:),allocatable :: payload,name,problem
         integer(int64) :: before
@@ -642,6 +637,13 @@ contains
         end if
         if(len(problem)>0)then
             result=failed(problem)
+            if(present(denied).and.present(reviewed_payload))then
+                if(denied.and.payload==reviewed_payload)then
+                    call result%insert('denied',.true.)
+                else
+                    call result%insert('approval_invalidated',.true.)
+                end if
+            end if
         else if(len(name)==0)then
             result=failed('Invalid ForCAD Studio tool request.')
         else

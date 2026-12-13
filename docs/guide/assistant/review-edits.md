@@ -1,7 +1,7 @@
 title: Review a tool request
 
 1. Before sending the request, select **Tools: Live** and **Ask for approval** in the Assistant.
-2. When **ForCAD Studio approval** appears, read the operation, target, and any values shown. An agent may inspect the project before requesting a change.
+2. When **ForCAD Studio approval** appears, read the operation, target, and any values shown. Use **Locate** when available to frame the target without changing the selection. **Details** shows the exact tool arguments.
 3. Choose **Allow once** to run that request or **Deny** to decline it. Watch the activity stream for the result before deciding on the next request.
 
 Ask the Assistant to build a new assembly to create its patches and joins together in one approved edit. To review it on screen first, explicitly ask for a preview. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose **Apply preview** in the viewport to create the geometry in one Undo step, or **Discard** to clear the proposal. You can also ask the Assistant to apply it through the approval flow.
@@ -23,5 +23,11 @@ If the model is unitless, use model units or [assign the model’s length unit](
 For existing geometry, you can [review the joins in an assembly](review-assembly-joins.html) or [compare mesh sizes](preview-mesh-sizing.html) before approving the edit.
 
 **Approve for me** lets the agent run Studio changes and write exports without this confirmation. An **Agent permission** prompt comes from the agent's own permission system.
+
+### Work with a result
+
+Hover over a linked result to mark the affected objects in the viewport. **Locate** fits them in view and **Select** changes the selection. Mesh results offer **Show mesh** and **Inspect** for cell picking. **Explain** and **Fix** put a follow-up in the message box for review before sending.
+
+**Undo** on an edit is available only while it is the latest project edit. Older results cannot change a different revision. Use **Edit** beside a previous question to reuse its text. Attach the relevant files or selection again before sending.
 
 **Stop** interrupts work still in progress. If an edit has already finished, use **Undo** in the main window to reverse the most recent committed project edit. Repeat for any earlier edits you also want to reverse. Undo applies to the project and cannot retract an exported file.

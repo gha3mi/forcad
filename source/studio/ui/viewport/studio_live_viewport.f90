@@ -18,7 +18,7 @@ module studio_live_viewport
     use studio_measure_dialog, only: paint_measurement_annotation
     use studio_physical_knots, only: physical_knot_grid, read_physical_knot_grid
     use studio_viewport_camera, only: viewport_camera, live_yaw_offset, live_pitch_offset, workspace_view_bounds, &
-        workspace_view_hit, prepare_camera, rotate_for_view, project_vertex, fit_mesh_selection, fit_around_panels, &
+        workspace_view_hit, prepare_camera, projected_selection_bounds, rotate_for_view, project_vertex, fit_mesh_selection, fit_around_panels, &
         fit_framed_scene_in_clear_area, zoom_live_viewport, reset_live_viewport_zoom, frame_workspace_scene, live_viewport_point, &
         viewport_sample_count,viewport_navigation_active
     use studio_viewport_primitives, only: project_points, preview_transform, draw_dot, paint_tensor_lines,append_tensor_path,volume_face_front
@@ -259,6 +259,30 @@ contains
         visible=.true.
     end function annotation_visible
 
+    subroutine paint_assistant_focus(painter,s,camera)
+        type(QPainter),intent(inout) :: painter
+        type(studio_t),intent(in) :: s
+        type(viewport_camera),intent(in) :: camera
+        real(dp) :: lower(2),upper(2),corner(2),step(2)
+        integer :: i,j
+
+        if(s%assistant_focus%count()==0)return
+        if(.not.projected_selection_bounds(s,camera,s%assistant_focus%items,lower,upper))return
+        lower=camera%screen+camera%scale*lower-7.0_dp
+        upper=camera%screen+camera%scale*upper+7.0_dp
+        call painter%save()
+        call painter%setPen(QPen(QColor(102,234,217),2.0_dp))
+        do i=-1,1,2
+            do j=-1,1,2
+                corner=merge(lower,upper,[i,j]>0)
+                step=[i,j]*min(15.0_dp,0.35_dp*(upper-lower))
+                call painter%drawLine(corner(1),corner(2),corner(1)+step(1),corner(2))
+                call painter%drawLine(corner(1),corner(2),corner(1),corner(2)+step(2))
+            end do
+        end do
+        call painter%restore()
+    end subroutine paint_assistant_focus
+
     subroutine paint_viewport_hud(painter,s)
         type(QPainter),intent(inout) :: painter
         type(studio_t),intent(in) :: s
@@ -282,6 +306,7 @@ contains
             call paint_triad(painter,camera,bounds,s%document%frames%active/=0)
             call paint_working_frame(painter,s,camera)
             call paint_probe_marker(painter,s,camera)
+            call paint_assistant_focus(painter,s,camera)
             if(annotation_visible(s))call paint_measurement_annotation(painter,s,camera,s%annotation)
             if(s%mesh_tool%active)call paint_mesh_sizing_handles(painter,s,camera)
             if(ruler_current(s))call paint_extraction(painter,s,camera)

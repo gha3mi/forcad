@@ -8,7 +8,7 @@ module studio_mcp_geometry_edits
         commit_single_patch_reverse
     use studio_multipatch, only: multipatch_draft
     use studio_multipatch_refinement, only: commit_multipatch_refinement,edit_document_knots,move_document_knots
-    use studio_mcp_mesh, only: mesh_plan,prepare_mesh
+    use studio_mcp_mesh, only: mesh_plan,prepare_mesh,mesh_change_summary
     use studio_mcp_refinement, only: read_mcp_refinement
     use studio_multipatch_collection, only: count_multipatches, save_multipatch
     use studio_mcp_controls, only: edit_mcp_controls
@@ -470,16 +470,19 @@ contains
         type(QJsonObject), intent(inout) :: result
         character(:), allocatable, intent(out) :: error
         type(mesh_plan) :: plan
+        character(:),allocatable :: summary
         type(QJsonObject) :: item
         integer :: id
         call prepare_mesh(s,args,plan,error,.false.)
         if(len(error)>0)return
         error=plan%blocked
         if(len(error)>0)return
+        summary=mesh_change_summary(s,plan,.true.)
         call generate_workspace_mesh(s,source_override=plan%source,prepared_sizing=plan%sizing,mesh_id=id,failure=error)
         if(len(error)>0)return
         item=mesh_identity(s,id,summary=.true.)
         call result%insert('mesh',item)
+        call result%insert('summary',summary)
         call item%delete()
     end subroutine
 

@@ -2,13 +2,14 @@ module studio_assistant_transcript
     use qt, only: QJsonArray,QJsonObject
     use studio_presentation_text, only: integer_text
     use studio_signals, only: connect_notification
+    use studio_assistant_markup, only: assistant_html, escape_html, append_fragment
     use qt, only: QClipboard, QCoreApplication_sendEvent, QFontMetrics, QFrame_NoFrame, QGuiApplication_clipboard, QHBoxLayout, QLabel, &
         QIcon, QPushButton, QSize, &
         QScrollArea, QScrollBar, QSizePolicy_Expanding, QSizePolicy_Ignored, QSizePolicy_Preferred, QTextEdit, QTimer, QVBoxLayout, QWidget, &
         QWheelEvent, Qt_PlainText, Qt_ScrollBarAlwaysOff, QtfEventFilter
     use studio_icons, only: line_icon, icon_copy
     use studio_presentation_text, only: without_nul, studio_product_name
-    use studio_theme, only: studio_divider, studio_secondary_text, studio_selected_fill, &
+    use studio_theme, only: studio_divider, studio_secondary_text, studio_panel_fill, &
         studio_active_edge
     use studio_status_hints, only: set_status_hint
     implicit none(type, external)
@@ -22,15 +23,29 @@ module studio_assistant_transcript
     integer, parameter :: agent_length_size=2, max_agent_label=48
     integer, parameter :: timestamp_size=19, length_size=9, record_size=1+timestamp_size+length_size
     integer, parameter :: measurement_height=20, timeline_margin=3, bubble_padding=10
-    integer, parameter :: max_tool_summary=320, max_event_detail=8000, visible_detail_size=700
+    integer, parameter :: max_tool_summary=320, max_event_detail=8000
 
     abstract interface
+        subroutine edit_callback(text)
+            implicit none(type,external)
+            character(*),intent(in) :: text
+        end subroutine
+        subroutine action_callback(token,action)
+            implicit none(type,external)
+            integer,intent(in) :: token,action
+        end subroutine
         subroutine finding_callback(mesh,cell,revision)
             implicit none(type,external)
             integer,intent(in) :: mesh,cell
             character(*),intent(in) :: revision
         end subroutine
     end interface
+
+    type :: result_action
+        type(QPushButton) :: button
+        integer :: token, index
+        procedure(action_callback),pointer,nopass :: invoke=>null(), hover=>null()
+    end type
 
     type :: cell_finding
         integer :: mesh,cell
@@ -40,9 +55,16 @@ module studio_assistant_transcript
 
     type :: timeline_entry
         character(:), allocatable :: role, body, agent
+        character(:), allocatable :: editable_text
+        procedure(edit_callback),pointer,nopass :: edit=>null()
         character(timestamp_size) :: timestamp=''
         type(timeline_entry), pointer :: next=>null()
-        type(QVBoxLayout) :: inside
+        type(timeline_entry), pointer :: next_card=>null(), group=>null(), next_group=>null(), next_event=>null(), latest=>null()
+        type(QLabel) :: status,clock
+        character(:),allocatable :: last_step
+        type(QVBoxLayout) :: result
+        type(QLabel) :: result_summary
+        type(result_action),allocatable :: actions(:)
         type(cell_finding),allocatable :: findings(:)
         type(QTextEdit) :: editor
         type(QPushButton) :: disclosure
@@ -64,6 +86,8 @@ module studio_assistant_transcript
         type(QPushButton) :: jump_button
         type(QIcon) :: copy_icon
         type(timeline_entry), pointer :: first=>null(), last=>null(), active_reply=>null()
+        type(timeline_entry), pointer :: groups=>null(), last_card=>null()
+        procedure(edit_callback),pointer,nopass :: edit=>null()
         character(:), allocatable :: empty_message
         integer :: scroll_value=0
         logical :: moving_scrollbar=.false., layout_pending=.false., follow_tail=.true.
@@ -80,6 +104,7 @@ module studio_assistant_transcript
         procedure :: append_reasoning
         procedure :: append_plan
         procedure :: append_tool,add_cell_findings
+        procedure :: add_actions, set_edit_handler, set_undo_token, set_elapsed
         procedure :: serialized
         procedure :: plain_text
         procedure :: restore
@@ -130,7 +155,7 @@ contains
         end do
         if(.not.transcript%host%isNull())call transcript%host%delete()
         if(.not.transcript%copy_icon%isNull())call transcript%copy_icon%delete()
-        nullify(transcript%active_reply,transcript%last)
+        nullify(transcript%active_reply,transcript%last,transcript%groups,transcript%last_card)
         do while(associated(transcript%first))
             next=>transcript%first%next
             deallocate(transcript%first)
@@ -147,7 +172,7 @@ contains
         transcript%copy_icon=line_icon(icon_copy)
         transcript%host=QWidget()
         call transcript%host%setObjectName('studioAssistantTimeline')
-        call transcript%host%setStyleSheet('QWidget#studioAssistantTimeline {background:#16212a;}')
+        call transcript%host%setStyleSheet('QWidget#studioAssistantTimeline {background:'//studio_panel_fill//';}')
         stack=QVBoxLayout(transcript%host)
         call stack%setContentsMargins(timeline_margin,6,timeline_margin,8)
         call stack%setSpacing(0)
@@ -175,15 +200,15 @@ contains
         if(.not.transcript%empty_state%isNull())call transcript%empty_state%setText(message)
     end subroutine set_empty_message
 
-    subroutine append_message(transcript,role,message,agent)
+    subroutine append_message(transcript,role,message,agent,editable_text)
         class(assistant_transcript_t), intent(inout) :: transcript
         character(*), intent(in) :: role,message
-        character(*), intent(in), optional :: agent
+        character(*), intent(in), optional :: agent,editable_text
         character(:), allocatable :: body
 
         call transcript%clear_reply()
         body=chat_body(message)
-        if(len(body)>0)call append_entry(transcript,role,body,local_timestamp(),agent_label(agent))
+        if(len(body)>0)call append_entry(transcript,role,body,local_timestamp(),agent_label(agent),editable_text)
     end subroutine append_message
 
     subroutine begin_reply(transcript)
@@ -212,7 +237,7 @@ contains
         else if(body/=transcript%active_reply%body)then
             call queue_layout(transcript)
             transcript%active_reply%body=body
-            call render_entry(transcript%active_reply)
+            transcript%active_reply%needs_render=.true.
         end if
     end subroutine update_reply
 
@@ -221,15 +246,29 @@ contains
         character(*), intent(in) :: chunk
         character(*), intent(in), optional :: agent
         character(:), allocatable :: body,label
+        type(timeline_entry),pointer :: group
 
         label=agent_label(agent)
         if(len(chunk)==0)return
         body=without_nul(chunk)
+        if(worker_reply(label))then
+            group=>agent_group(transcript,label)
+            if(associated(group))then
+                if(group%latest%role=='Assistant')then
+                    call queue_layout(transcript)
+                    group%latest%body=group%latest%body//body
+                    group%needs_render=.not.group%collapsed
+                    return
+                end if
+            end if
+            if(len(chat_body(body))>0)call append_entry(transcript,'Assistant',body,local_timestamp(),label)
+            return
+        end if
         if(associated(transcript%active_reply,transcript%last))then
             if(transcript%last%agent==label)then
                 call queue_layout(transcript)
                 transcript%active_reply%body=transcript%active_reply%body//body
-                call render_entry(transcript%active_reply)
+                transcript%active_reply%needs_render=.true.
                 return
             end if
         end if
@@ -256,7 +295,7 @@ contains
                 transcript%last%timestamp(:10)==stamp(:10))then
                 call queue_layout(transcript)
                 transcript%last%body=transcript%last%body//lf//item
-                call render_entry(transcript%last)
+                call refresh_activity(transcript%last)
                 return
             end if
         end if
@@ -275,7 +314,7 @@ contains
             if(transcript%last%role=='Reasoning'.and.transcript%last%agent==label)then
                 call queue_layout(transcript)
                 transcript%last%body=transcript%last%body//chunk
-                call render_entry(transcript%last)
+                call refresh_activity(transcript%last)
                 return
             end if
         end if
@@ -323,8 +362,9 @@ contains
         character(:),allocatable :: label
         integer :: i
         if(.not.associated(transcript%last))return
-        if(transcript%last%inside%isNull())return
+        if(allocated(transcript%last%findings))return
         rows=result%arrayValue('findings')
+        if(rows%size()>0)call prepare_result(transcript)
         allocate(transcript%last%findings(rows%size()))
         do i=1,rows%size()
             row=rows%objectAt(i-1)
@@ -339,7 +379,7 @@ contains
                 call button%setObjectName('studioMeshFinding'//integer_text(finding%cell))
                 call button%setAccessibleName('Highlight '//label//' cell '//integer_text(finding%cell))
                 call button%clicked%connect(pick_finding,finding)
-                call transcript%last%inside%addWidget(button)
+                call transcript%last%result%addWidget(button)
             end associate
             call row%delete()
         end do
@@ -352,6 +392,188 @@ contains
         type is(cell_finding)
             call finding%pick(finding%mesh,finding%cell,finding%revision)
         end select
+    end subroutine
+
+    subroutine set_edit_handler(transcript,handler)
+        class(assistant_transcript_t), intent(inout) :: transcript
+        procedure(edit_callback) :: handler
+
+        transcript%edit=>handler
+    end subroutine
+
+    subroutine edit_message(data)
+        class(*),intent(inout),optional :: data
+
+        select type(entry=>data)
+        type is(timeline_entry)
+            if(allocated(entry%editable_text))then
+                call entry%edit(entry%editable_text)
+            else
+                call entry%edit(entry%body)
+            end if
+        end select
+    end subroutine
+
+    subroutine prepare_result(transcript,summary)
+        class(assistant_transcript_t),intent(inout) :: transcript
+        character(*),optional,intent(in) :: summary
+        type(QWidget) :: box
+        type(QLabel) :: title
+        character(:),allocatable :: heading,detail
+        logical :: failed
+        integer :: split
+
+        associate(entry=>transcript%last)
+            if(entry%result%isNull())then
+                box=QWidget()
+                call box%setObjectName('assistantCADResult')
+                entry%result=QVBoxLayout(box)
+                call entry%result%setContentsMargins(9,7,9,8)
+                call entry%result%setSpacing(6)
+                split=index(entry%body,lf)
+                heading=entry%body
+                detail=''
+                if(split>0)then
+                    heading=entry%body(:split-1)
+                    detail=entry%body(split+1:)
+                    if(index(detail,'{')==1.or.index(detail,'[')==1)detail=''
+                    detail=bounded_text(detail,240)
+                end if
+                failed=index(heading,' · Failed')>0.or.index(heading,' · Needs attention')>0
+                call box%setStyleSheet('QWidget#assistantCADResult {background:'//merge('#2d2925','#1a3039',failed)// &
+                    ';border:1px solid #335360;border-left:2px solid '//merge('#e8ba72',studio_active_edge,failed)// &
+                    ';} QLabel {background:transparent;border:0;} QPushButton {padding:2px 6px;min-height:22px;font-size:12px;}')
+                title=QLabel(heading)
+                call title%setTextFormat(Qt_PlainText)
+                call title%setWordWrap(.true.)
+                call title%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+                call title%setStyleSheet('color:'//merge('#f1ca88','#8ae5d8',failed)//';font-size:13px;font-weight:600;')
+                call entry%result%addWidget(title)
+                entry%result_summary=QLabel(detail)
+                call entry%result_summary%setTextFormat(Qt_PlainText)
+                call entry%result_summary%setWordWrap(.true.)
+                call entry%result_summary%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+                call entry%result_summary%setStyleSheet('color:#e1eaf0;font-size:13px;')
+                call entry%result%addWidget(entry%result_summary)
+                call entry%result_summary%setVisible(len(detail)>0)
+                call transcript%cards%addWidget(box)
+            end if
+            if(present(summary))then
+                if(len_trim(summary)>0)then
+                    call entry%result_summary%setText(summary)
+                    call entry%result_summary%show()
+                end if
+            end if
+        end associate
+        call queue_layout(transcript)
+    end subroutine
+
+    subroutine add_actions(transcript,labels,token,handler,hover,summary)
+        class(assistant_transcript_t),intent(inout) :: transcript
+        character(*),intent(in) :: labels(:)
+        integer,intent(in) :: token
+        procedure(action_callback) :: handler
+        procedure(action_callback),optional :: hover
+        character(*),intent(in),optional :: summary
+        type(QtfEventFilter) :: events
+        type(QHBoxLayout) :: row
+        integer :: i
+
+        if(.not.associated(transcript%last).or.size(labels)==0)return
+        if(allocated(transcript%last%actions))return
+        call prepare_result(transcript,summary)
+        allocate(transcript%last%actions(size(labels)))
+        do i=1,size(labels)
+            if(mod(i-1,3)==0)then
+                row=QHBoxLayout()
+                call row%setSpacing(6)
+                call transcript%last%result%addLayout(row)
+            end if
+            associate(action=>transcript%last%actions(i))
+                action%token=token
+                action%index=i
+                action%invoke=>handler
+                action%button=QPushButton(trim(labels(i)))
+                call action%button%setObjectName('assistantResultAction'//integer_text(i))
+                call action%button%setAccessibleName(trim(labels(i)))
+                call action%button%clicked%connect(invoke_action,action)
+                if(present(hover))then
+                    action%hover=>hover
+                    if(i==1.and..not.transcript%last%result_summary%isNull())then
+                        events=QtfEventFilter(transcript%last%result_summary)
+                        call events%enterEvent%connect(enter_action,action)
+                        call events%leaveEvent%connect(leave_action,action)
+                    end if
+                    events=QtfEventFilter(action%button)
+                    call events%enterEvent%connect(enter_action,action)
+                    call events%leaveEvent%connect(leave_action,action)
+                end if
+                call row%addWidget(action%button,1)
+            end associate
+        end do
+    end subroutine
+
+    subroutine invoke_action(data)
+        class(*),intent(inout),optional :: data
+        select type(action=>data)
+        type is(result_action)
+            call action%invoke(action%token,action%index)
+        end select
+    end subroutine
+
+    subroutine enter_action(data)
+        class(*),intent(inout),optional :: data
+        select type(action=>data)
+        type is(result_action)
+            call action%hover(action%token,action%index)
+        end select
+    end subroutine
+
+    subroutine leave_action(data)
+        class(*),intent(inout),optional :: data
+        select type(action=>data)
+        type is(result_action)
+            call action%hover(action%token,0)
+        end select
+    end subroutine
+
+    subroutine set_undo_token(transcript,token)
+        class(assistant_transcript_t),intent(inout) :: transcript
+        integer,intent(in) :: token
+        type(timeline_entry),pointer :: entry
+        integer :: i
+
+        entry=>transcript%first
+        do while(associated(entry))
+            if(allocated(entry%actions))then
+                do i=1,size(entry%actions)
+                    associate(action=>entry%actions(i))
+                        if(index(action%button%text(),'Undo')/=1)cycle
+                        call action%button%setEnabled(token/=0.and.action%token==token)
+                    end associate
+                end do
+            end if
+            entry=>entry%next
+        end do
+    end subroutine
+
+    subroutine set_elapsed(transcript,text)
+        class(assistant_transcript_t),intent(inout) :: transcript
+        character(*),intent(in) :: text
+        type(timeline_entry),pointer :: entry
+
+        entry=>transcript%groups
+        if(.not.associated(entry))return
+        do while(associated(entry%next_group))
+            if(len(entry%agent)==0)exit
+            entry=>entry%next_group
+        end do
+        if(entry%clock%isNull())return
+        if(len_trim(text)==0)then
+            call entry%clock%setText(entry%timestamp(12:16))
+        else
+            call entry%clock%setText(text)
+        end if
     end subroutine
 
     function bounded_text(value,maximum) result(text)
@@ -400,11 +622,11 @@ contains
         end if
     end function timeline_title
 
-    subroutine append_entry(transcript,role,body,stamp,agent)
+    subroutine append_entry(transcript,role,body,stamp,agent,editable_text)
         class(assistant_transcript_t), intent(inout) :: transcript
         character(*), intent(in) :: role,body
         character(timestamp_size), intent(in) :: stamp
-        character(*), intent(in), optional :: agent
+        character(*), intent(in), optional :: agent,editable_text
         type(timeline_entry), pointer :: entry
 
         call queue_layout(transcript)
@@ -416,7 +638,6 @@ contains
         entry%timestamp=stamp
         entry%scroll_viewport=transcript%view%viewport()
         entry%measurement_timer=transcript%tail_timer
-        call make_card(transcript%cards,entry,transcript%copy_icon)
         if(associated(transcript%last))then
             transcript%last%next=>entry
         else
@@ -424,7 +645,110 @@ contains
         end if
         transcript%last=>entry
         call transcript%empty_state%hide()
+        if(role=='You')then
+            nullify(transcript%groups)
+            entry%edit=>transcript%edit
+            if(present(editable_text))then
+                if(editable_text/=entry%body)entry%editable_text=editable_text
+            end if
+        else if(role=='Activity'.or.role=='Tool'.or.role=='Reasoning'.or.role=='Plan'.or. &
+            (role=='Assistant'.and.worker_reply(entry%agent)))then
+            call group_activity(transcript,entry)
+            if(.not.associated(entry%group,entry))return
+        end if
+        call make_card(transcript%cards,entry,transcript%copy_icon)
+        if(associated(transcript%last_card))transcript%last_card%next_card=>entry
+        transcript%last_card=>entry
     end subroutine append_entry
+
+    logical function worker_reply(agent)
+        character(*),intent(in) :: agent
+        worker_reply=len(agent)>0.and.agent/='Lead'
+    end function
+
+    function agent_group(transcript,label) result(group)
+        class(assistant_transcript_t),intent(in) :: transcript
+        character(*),intent(in) :: label
+        type(timeline_entry), pointer :: group
+
+        group=>transcript%groups
+        do while(associated(group))
+            if(group%agent==label)exit
+            group=>group%next_group
+        end do
+    end function
+
+    subroutine group_activity(transcript,entry)
+        class(assistant_transcript_t), intent(inout) :: transcript
+        type(timeline_entry), pointer, intent(inout) :: entry
+        type(timeline_entry), pointer :: group
+
+        group=>agent_group(transcript,entry%agent)
+        if(associated(group))then
+            group%latest%next_event=>entry
+        else
+            group=>entry
+            group%next_group=>transcript%groups
+            transcript%groups=>group
+            group%collapsed=.true.
+        end if
+        entry%group=>group
+        group%latest=>entry
+        call refresh_activity(entry)
+    end subroutine
+
+    subroutine refresh_activity(entry)
+        type(timeline_entry),intent(inout) :: entry
+        character(:),allocatable :: text
+        integer :: first,last
+
+        associate(group=>entry%group)
+            select case(entry%role)
+            case('Tool','Plan')
+                last=index(entry%body,lf)-1
+                if(last<0)last=len(entry%body)
+                text=entry%body(:last)
+            case('Activity')
+                first=index(entry%body,lf,back=.true.)+1
+                text=entry%body(first:)
+                first=index(text,'  ·  ')
+                if(first==9)text=text(first+len('  ·  '):)
+            case('Assistant')
+                text='Writing a response…'
+            case default
+                text='Reasoning summary'
+            end select
+            group%last_step=bounded_text(text,145)
+            if(.not.group%status%isNull())call group%status%setText(group%last_step)
+            group%needs_render=.not.group%collapsed
+        end associate
+    end subroutine
+
+    function activity_text(group,rich) result(output)
+        type(timeline_entry),intent(in),target :: group
+        logical,intent(in) :: rich
+        character(:),allocatable :: output,buffer,heading
+        type(timeline_entry),pointer :: event
+        integer :: cursor
+
+        allocate(character(1024) :: buffer)
+        cursor=0
+        event=>group
+        do while(associated(event))
+            heading=event%role
+            if(event%role=='Reasoning')heading='Reasoning summary'
+            if(len_trim(event%timestamp)>0.and.event%role/='Activity')heading=event%timestamp(12:)//'  '//heading
+            if(rich)then
+                call append_fragment(buffer,cursor,'<p style="margin:5px 0;color:#9ebbd2"><b>'//escape_html(heading)//'</b></p>')
+                call append_fragment(buffer,cursor,'<p style="margin:0;white-space:pre-wrap">'//escape_html(event%body)//'</p>')
+            else
+                if(cursor>0)call append_fragment(buffer,cursor,gap)
+                call append_fragment(buffer,cursor,heading//lf//event%body)
+            end if
+            event=>event%next_event
+        end do
+        output=buffer(:cursor)
+    end function
 
     subroutine make_card(cards,entry,copy_icon)
         type(QVBoxLayout), intent(inout) :: cards
@@ -433,54 +757,36 @@ contains
         type(QWidget) :: row, metadata
         type(QHBoxLayout) :: row_layout,header
         type(QVBoxLayout) :: inside
-        type(QLabel) :: role_label,clock,summary_label
-        type(QPushButton) :: copy
+        type(QLabel) :: role_label
+        type(QPushButton) :: copy,edit
         type(QtfEventFilter) :: selection_events,wheel_events
         type(QSize) :: metadata_size
-        character(:), allocatable :: bubble_style,accent,text_style,title,summary
-        integer :: detail_start
+        character(:), allocatable :: bubble_style,accent,text_style,title
         logical :: expandable
         character(*), parameter :: action_style='QPushButton {background:transparent;color:#c7d7e2;border:1px solid transparent;'// &
             'padding:0 3px;min-width:0;font-size:11px;} QPushButton:hover {background:#314550;color:#edf3f7;}'// &
             'QPushButton:focus {background:#314550;border-color:'//studio_active_edge//';color:#edf3f7;}'
 
-        select case(entry%role)
-        case('You')
-            bubble_style='background:'//studio_selected_fill//';border:1px solid #3c5c6a;'
-            accent='#bcdfeb'
-            text_style='color:#edf3f7;font-size:10.5pt;'
-        case('Assistant')
-            bubble_style='background:#16212a;border:0;'
-            accent='#a1e2df'
-            text_style='color:#edf3f7;font-size:14px;'
-        case('Activity')
-            bubble_style='background:#1b2833;border:1px solid '//studio_divider//';border-left:2px solid #527d86;'
+        expandable=associated(entry%group)
+        title=timeline_title(entry)
+        if(expandable)then
+            title='Activity'
+            if(len(entry%agent)>0)title=entry%agent
+            bubble_style='background:transparent;border:0;border-left:1px solid #3e5867;'
             accent='#b1ced9'
-            text_style='color:#b6ccd9;font-size:12px;'
-        case('Reasoning')
-            bubble_style='background:#1b2833;border:1px solid '//studio_divider//';border-left:2px solid #676782;'
-            accent='#c2bfd8'
-            text_style='color:#bdc9d7;font-size:13px;'
-        case('Plan')
-            bubble_style='background:#1b2833;border:1px solid '//studio_divider//';border-left:2px solid #5d7fa9;'
-            accent='#b9d7fa'
-            text_style='color:#d4e2ef;font-size:13px;'
-        case('Tool')
-            bubble_style='background:#1b2833;border:1px solid '//studio_divider//';border-left:2px solid #8b784e;'
-            accent='#ebd6ac'
-            text_style='color:#d2dce7;font-size:12px;'
-        case default
+            text_style='color:#c5d4de;font-size:13px;'
+        else if(entry%role=='You')then
+            bubble_style='background:#224256;border:0;border-right:2px solid #73b5e3;'
+            accent='#bcdfeb'
+            text_style='color:#edf3f7;font-size:14px;'
+        else if(entry%role=='Assistant')then
+            bubble_style='background:transparent;border:0;'
+            accent=studio_active_edge
+            text_style='color:#edf3f7;font-size:14px;'
+        else
             bubble_style='background:#1b2833;border:1px solid '//studio_divider//';'
             accent='#b1ced9'
             text_style='color:#c8d9e5;font-size:13px;'
-        end select
-        title=timeline_title(entry)
-        detail_start=0
-        expandable=entry%role=='Reasoning'.or.entry%role=='Plan'
-        if(entry%role=='Tool')then
-            detail_start=index(entry%body,lf)
-            expandable=detail_start>0
-            entry%collapsed=.not.expandable.or.len(entry%body)-detail_start>visible_detail_size
         end if
         row=QWidget()
         row_layout=QHBoxLayout(row)
@@ -493,7 +799,6 @@ contains
         call row_layout%addWidget(entry%card)
         if(entry%role/='You')call row_layout%addStretch(1)
         inside=QVBoxLayout(entry%card)
-        entry%inside=inside
         call inside%setContentsMargins(bubble_padding,5,bubble_padding,7)
         call inside%setSpacing(2)
         metadata=QWidget(entry%card)
@@ -513,13 +818,22 @@ contains
             call header%addStretch(1)
         end if
         if(len_trim(entry%timestamp)>0)then
-            clock=QLabel(entry%timestamp(12:16))
-            call clock%setObjectName('assistantTimelineTime')
-            call clock%setTextFormat(Qt_PlainText)
-            call clock%setAccessibleName('Local time '//entry%timestamp)
-            call set_status_hint(clock,entry%timestamp)
-            call clock%setStyleSheet('background:transparent;color:'//studio_secondary_text//';font-size:11px;')
-            call header%addWidget(clock)
+            entry%clock=QLabel(entry%timestamp(12:16))
+            call entry%clock%setObjectName('assistantTimelineTime')
+            call entry%clock%setTextFormat(Qt_PlainText)
+            call entry%clock%setAccessibleName('Local time '//entry%timestamp)
+            call set_status_hint(entry%clock,entry%timestamp)
+            call entry%clock%setStyleSheet('background:transparent;color:'//studio_secondary_text//';font-size:11px;')
+            call header%addWidget(entry%clock)
+        end if
+        if(associated(entry%edit))then
+            edit=QPushButton('Edit')
+            call edit%setObjectName('assistantEditMessage')
+            call edit%setAccessibleName('Edit as a new message')
+            call edit%setFixedHeight(21)
+            call edit%setStyleSheet(action_style)
+            call edit%clicked%connect(edit_message,entry)
+            call header%addWidget(edit)
         end if
         copy=QPushButton('')
         call copy%setObjectName('assistantTimelineCopy'//trim(entry%role))
@@ -534,7 +848,7 @@ contains
         call header%addWidget(copy)
         if(expandable)then
             entry%disclosure=QPushButton('')
-            call entry%disclosure%setObjectName('assistant'//entry%role//'Disclosure')
+            call entry%disclosure%setObjectName('assistantActivityDisclosure')
             call update_disclosure(entry)
             call entry%disclosure%setFixedHeight(21)
             call entry%disclosure%setStyleSheet(action_style)
@@ -543,20 +857,19 @@ contains
         end if
         call inside%addWidget(metadata)
 
-        if(entry%role=='Tool')then
-            summary=entry%body
-            if(detail_start>0)summary=summary(:detail_start-1)
-            summary_label=QLabel(summary)
-            call summary_label%setObjectName('assistantToolSummary')
-            call summary_label%setTextFormat(Qt_PlainText)
-            call summary_label%setWordWrap(.true.)
-            call summary_label%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
-            call summary_label%setStyleSheet('background:transparent;padding:1px 4px;color:#e2ebf4;font-size:13px;')
-            call inside%addWidget(summary_label)
+        if(expandable)then
+            entry%status=QLabel(entry%last_step)
+            call entry%status%setObjectName('assistantToolSummary')
+            call entry%status%setTextFormat(Qt_PlainText)
+            call entry%status%setWordWrap(.true.)
+            call entry%status%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+            call entry%status%setStyleSheet('background:transparent;padding:1px 4px;color:#c5d4de;font-size:13px;')
+            call inside%addWidget(entry%status)
         end if
 
         entry%editor=QTextEdit()
         call entry%editor%setObjectName('assistantTimeline'//trim(entry%role))
+        if(expandable)call entry%editor%setObjectName('assistantTimelineActivity')
         call entry%editor%setAccessibleName(title//' text')
         call entry%editor%setReadOnly(.true.)
         call entry%editor%setFrameShape(QFrame_NoFrame)
@@ -580,7 +893,7 @@ contains
             entry%preferred_width=max(metadata_size%width,question_width(entry))+2*bubble_padding
         end if
         call resize_card(entry)
-        call render_entry(entry)
+        if(.not.entry%collapsed)call render_entry(entry)
     end subroutine make_card
 
     integer function question_width(entry) result(width)
@@ -622,15 +935,13 @@ contains
 
     subroutine update_disclosure(entry)
         type(timeline_entry), intent(inout) :: entry
-        character(:), allocatable :: label
-
-        select case(entry%role)
-        case('Plan'); label=' the plan'
-        case('Tool'); label=' tool details'
-        case default; label=' agent reasoning'
-        end select
-        call entry%disclosure%setText(trim(merge('Show','Hide',entry%collapsed)))
-        call entry%disclosure%setAccessibleName(entry%disclosure%text()//label)
+        if(entry%collapsed)then
+            call entry%disclosure%setText('Details')
+            call entry%disclosure%setAccessibleName('Show activity details')
+        else
+            call entry%disclosure%setText('Hide')
+            call entry%disclosure%setAccessibleName('Hide activity details')
+        end if
     end subroutine update_disclosure
 
     subroutine toggle_detail(data)
@@ -641,6 +952,7 @@ contains
             entry%collapsed=.not.entry%collapsed
             call entry%editor%setVisible(.not.entry%collapsed)
             call update_disclosure(entry)
+            if(.not.entry%collapsed)call render_entry(entry,refresh=.true.)
             entry%needs_measure=.true.
             call entry%measurement_timer%start(0)
         end select
@@ -650,7 +962,6 @@ contains
         type(timeline_entry), intent(inout) :: entry
         logical, intent(in), optional :: refresh
         logical :: keep_selection
-        integer :: detail_start
 
         keep_selection=entry%editor%hasFocus()
         if(present(refresh))keep_selection=keep_selection.and..not.refresh
@@ -659,11 +970,10 @@ contains
             return
         end if
         entry%needs_render=.false.
-        if(entry%role=='Assistant')then
+        if(associated(entry%group))then
+            call entry%editor%setHtml(activity_text(entry,.true.))
+        else if(entry%role=='Assistant')then
             call entry%editor%setHtml(assistant_html(entry%body))
-        else if(entry%role=='Tool')then
-            detail_start=index(entry%body,lf)
-            if(detail_start>0)call entry%editor%setPlainText(entry%body(detail_start+1:))
         else
             call entry%editor%setPlainText(entry%body)
         end if
@@ -677,7 +987,11 @@ contains
         select type(entry=>data)
         type is(timeline_entry)
             clipboard=QGuiApplication_clipboard()
-            call clipboard%setText(entry%body)
+            if(associated(entry%group))then
+                call clipboard%setText(activity_text(entry,.false.))
+            else
+                call clipboard%setText(entry%body)
+            end if
         end select
     end subroutine copy_card_text
 
@@ -768,22 +1082,22 @@ contains
 
     function plain_text(transcript) result(text)
         class(assistant_transcript_t), intent(in) :: transcript
-        character(:), allocatable :: text,title
+        character(:), allocatable :: text,title,buffer
         type(timeline_entry), pointer :: entry
+        integer :: cursor
 
-        text=''
+        allocate(character(1024) :: buffer)
+        cursor=0
         entry=>transcript%first
         do while(associated(entry))
-            if(len(text)>0)text=text//gap
+            if(cursor>0)call append_fragment(buffer,cursor,gap)
             title=timeline_title(entry)
             if(len_trim(entry%timestamp)>0)title=title//' · '//entry%timestamp
-            if(entry%role=='Conversation'.and.len_trim(entry%timestamp)==0)then
-                text=text//entry%body
-            else
-                text=text//title//lf//entry%body
-            end if
+            if(entry%role/='Conversation'.or.len_trim(entry%timestamp)>0)call append_fragment(buffer,cursor,title//lf)
+            call append_fragment(buffer,cursor,entry%body)
             entry=>entry%next
         end do
+        text=buffer(:cursor)
     end function plain_text
 
     subroutine restore(transcript,text)
@@ -943,11 +1257,12 @@ contains
         entry=>transcript%first
         do while(associated(entry))
             call resize_card(entry)
+            if(entry%needs_render.and..not.entry%collapsed)call render_entry(entry)
             if(entry%needs_measure.or.entry%measured_width/=entry%editor%width())then
                 call measure_card(entry)
                 remeasure=.true.
             end if
-            entry=>entry%next
+            entry=>entry%next_card
         end do
         transcript%moving_scrollbar=.false.
         if(.not.transcript%scrollbar%isSliderDown())then
@@ -1027,116 +1342,6 @@ contains
             call queue_layout(transcript)
         end select
     end subroutine on_layout_changed
-
-    function assistant_html(body) result(html)
-        character(*), intent(in) :: body
-        character(:), allocatable :: html,line,display,buffer
-        integer :: first,i,cursor,indent,heading_end
-        logical :: fenced
-
-        allocate(character(8*len(body)+320) :: buffer)
-        cursor=0
-        call append_html(buffer,cursor,'<html><head><style>code {color:#a8e3e8;background-color:#142330;}'// &
-            '</style></head><body><p style="margin:0">')
-        first=1
-        fenced=.false.
-        do i=1,len(body)+1
-            if(i<=len(body))then
-                if(body(i:i)/=lf)cycle
-            end if
-            line=body(first:i-1)
-            display=adjustl(line)
-            if(first>1)call append_html(buffer,cursor,'<br/>')
-            if(index(display,'```')==1.or.index(display,'~~~')==1)then
-                if(.not.fenced)call append_html(buffer,cursor,'<code>')
-                call append_html(buffer,cursor,escape_html(trim(display)))
-                if(fenced)call append_html(buffer,cursor,'</code>')
-                fenced=.not.fenced
-            else if(fenced)then
-                indent=verify(line,' ')-1
-                call append_html(buffer,cursor,repeat('&nbsp;',max(0,indent))//escape_html(trim(display)))
-            else
-                heading_end=verify(display,'#')
-                if(heading_end>1.and.heading_end<len(display))then
-                    if(display(heading_end:heading_end)==' ')then
-                        call append_html(buffer,cursor,'<b>'//escape_html(trim(display(heading_end+1:)))//'</b>')
-                        first=i+1
-                        cycle
-                    end if
-                end if
-                if(index(display,'- ')==1.or.index(display,'* ')==1)display='• '//display(3:)
-                call append_inline(buffer,cursor,trim(display))
-            end if
-            first=i+1
-        end do
-        if(fenced)call append_html(buffer,cursor,'</code>')
-        call append_html(buffer,cursor,'</p></body></html>')
-        html=buffer(:cursor)
-    end function assistant_html
-
-    subroutine append_inline(buffer,cursor,line)
-        character(:), allocatable, intent(inout) :: buffer
-        integer, intent(inout) :: cursor
-        character(*), intent(in) :: line
-        character(:), allocatable :: marker,opening,closing
-        integer :: start,position,ending
-
-        start=1
-        do while(start<=len(line))
-            position=scan(line(start:),'*`')+start-1
-            if(position<start)exit
-            call append_html(buffer,cursor,escape_html(line(start:position-1)))
-            marker='`'
-            opening='<code>'
-            closing='</code>'
-            if(line(position:position)=='*')then
-                marker='**'
-                opening='<b>'
-                closing='</b>'
-            end if
-            start=position+len(marker)
-            if(index(line(position:),marker)==1)then
-                ending=index(line(start:),marker)+start-1
-                if(ending>=start)then
-                    call append_html(buffer,cursor,opening//escape_html(line(start:ending-1))//closing)
-                    start=ending+len(marker)
-                    cycle
-                end if
-            end if
-            call append_html(buffer,cursor,escape_html(line(position:position)))
-            start=position+1
-        end do
-        if(start<=len(line))call append_html(buffer,cursor,escape_html(line(start:)))
-    end subroutine append_inline
-
-    function escape_html(input) result(html)
-        character(*), intent(in) :: input
-        character(:), allocatable :: html,buffer
-        integer :: i,cursor
-
-        allocate(character(5*len(input)) :: buffer)
-        cursor=0
-        do i=1,len(input)
-            select case(input(i:i))
-            case('&'); call append_html(buffer,cursor,'&amp;')
-            case('<'); call append_html(buffer,cursor,'&lt;')
-            case('>'); call append_html(buffer,cursor,'&gt;')
-            case default; call append_html(buffer,cursor,input(i:i))
-            end select
-        end do
-        html=buffer(:cursor)
-    end function escape_html
-
-    subroutine append_html(buffer,cursor,fragment)
-        character(:), allocatable, intent(inout) :: buffer
-        integer, intent(inout) :: cursor
-        character(*), intent(in) :: fragment
-        integer :: last
-
-        last=cursor+len(fragment)
-        buffer(cursor+1:last)=fragment
-        cursor=last
-    end subroutine append_html
 
     function chat_body(value) result(text)
         character(*), intent(in) :: value
