@@ -172,7 +172,8 @@ activation.env.PATH = "%CONDA_PREFIX%/build/qtf;%PATH%"
 cmd = '''
 "$CONDA_PREFIX/Library/usr/bin/bash.exe" -ec '
   prefix=$(cd "$CONDA_PREFIX" && pwd)
-  export PATH="$prefix:$prefix/Library/bin:$PATH"
+  msvc=$(command -v cl.exe)
+  export PATH="${msvc%/*}:$prefix:$prefix/Library/bin:$PATH"
   features=studio
   for arg in "$@"; do
     [[ $arg == -- ]] && break
