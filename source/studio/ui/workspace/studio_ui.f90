@@ -109,7 +109,7 @@ module studio_ui
         studio_assistant_is_docked, studio_assistant_is_visible, hide_studio_assistant, &
         ask_studio_diagnostic
     use studio_diagnostics, only: studio_diagnostic_summary, record_studio_diagnostic
-    use studio_assistant_actions, only: assistant_action_context
+    use studio_command_registry, only: command_context
 
     use studio_single_patch, only: read_single_patch, read_single_patch_scene, read_single_patch_plot, &
         read_single_patch_slice, set_active_patch, active_patch_id, &
@@ -164,7 +164,7 @@ module studio_ui
     public :: activate_project_tab, close_project_tab, start_project_tab
     public :: prepare_workspace_deformation,active_length_unit,set_workspace_grid_spacing
     public :: select_patch,select_project_mesh,select_multipatch_group,refresh_rotated_scene, &
-        on_assistant_model_created,on_assistant_geometry_changed,available_assistant_tools
+        on_assistant_model_created,on_assistant_geometry_changed,workspace_command_context
 
     public :: show_workspace_copies
     public :: generate_workspace_mesh
@@ -1137,11 +1137,11 @@ module studio_ui
             integer, intent(in) :: group, kind, variant, mesh_id
         end subroutine on_assistant_model_created
 
-        module function available_assistant_tools(s) result(context)
+        module function workspace_command_context(s) result(context)
             implicit none(type, external)
             type(studio_t), intent(in) :: s
-            type(assistant_action_context) :: context
-        end function available_assistant_tools
+            type(command_context) :: context
+        end function workspace_command_context
 
         module subroutine refresh_rotated_scene(s)
             implicit none(type, external)

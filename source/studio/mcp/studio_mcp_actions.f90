@@ -4,7 +4,7 @@ module studio_mcp_actions
     use qt, only: QApplication_activeModalWidget, QJsonArray, QJsonObject, QJsonValue_String, QWidget
     use studio_state, only: studio_t
     use studio_edit_history, only: document_undo_stamp, document_can_redo
-    use studio_ui, only: invoke_command, available_assistant_tools, set_workspace_units, copy_project_selection, paste_project_selection
+    use studio_ui, only: invoke_command, workspace_command_context, set_workspace_units, copy_project_selection, paste_project_selection
     use studio_units, only: unitless, valid_unit_id
     use studio_mcp_arguments, only: only_fields, bounded_integer, mcp_coordinates,read_coordinates
     use studio_mcp_interfaces, only: preview_interfaces
@@ -21,8 +21,7 @@ module studio_mcp_actions
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
     use studio_mcp_selection, only: set_selection, select_region
-    use studio_assistant_actions, only: assistant_action, assistant_action_context, available_assistant_actions, &
-        resolve_assistant_action
+    use studio_command_registry, only: command_available, command_entry, direct_command, command_context, commands, command_index, search_commands, command_route_error, local_only
     use studio_assistant_guidance, only: studio_skill_index,studio_skill_text
     use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
@@ -97,10 +96,10 @@ contains
         case('measure')
             call measure_geometry(s,arguments,result,error)
         case('list_commands')
-            if(arguments%isEmpty())then
-                call list_commands(s,result)
+            if(only_fields(arguments,'|query|'))then
+                call list_commands(s,arguments%stringValue('query'),result)
             else
-                error='List commands takes an empty object.'
+                error='List commands accepts an optional search query.'
             end if
         case('studio_skill')
             call read_studio_skill(arguments,result,error)
@@ -225,30 +224,47 @@ contains
         call result%insert('markdown',markdown)
     end subroutine read_studio_skill
 
-    subroutine list_commands(s,result)
+    subroutine list_commands(s,query,result)
         type(studio_t),intent(in) :: s
+        character(*),intent(in) :: query
         type(QJsonObject),intent(inout) :: result
-        type(assistant_action_context) :: context
-        type(QJsonArray) :: list
-        type(QJsonObject) :: command
-        type(assistant_action), allocatable :: entries(:)
+        type(command_context) :: context
+        type(QJsonArray) :: direct,operations
+        type(QJsonObject) :: item
+        type(command_entry) :: entry
+        integer,allocatable :: indices(:)
         integer :: i
 
-        list=QJsonArray()
-        if(.not.s%home_active)then
-            context=available_assistant_tools(s)
-            entries=available_assistant_actions(active_rank(s),context=context)
-            do i=1,size(entries)
-                if(.not.entries(i)%dialog_free)cycle
-                command=QJsonObject()
-                call command%insert('name',trim(entries(i)%key))
-                call command%insert('description',trim(entries(i)%label))
-                call list%append(command)
-                call command%delete()
-            end do
-        end if
-        call result%insert('commands',list)
-        call list%delete()
+        direct=QJsonArray()
+        operations=QJsonArray()
+        if(.not.s%home_active)context=workspace_command_context(s)
+        indices=search_commands(context,query)
+        do i=1,size(indices)
+            entry=commands(indices(i))
+            if(entry%route==local_only)cycle
+            if(s%home_active.and.entry%route/='new_project'.and.entry%route/='open_project')cycle
+            item=QJsonObject()
+            call item%insert('name',trim(entry%key))
+            call item%insert('description',trim(entry%label))
+            if(direct_command(entry))then
+                call direct%append(item)
+            else
+                call item%insert('tool',trim(entry%route))
+                if(len_trim(entry%op)>0)then
+                    if(entry%route=='build_model')then
+                        call item%insert('step_op',trim(entry%op))
+                    else
+                        call item%insert('op',trim(entry%op))
+                    end if
+                end if
+                call operations%append(item)
+            end if
+            call item%delete()
+        end do
+        call result%insert('commands',direct)
+        call result%insert('operations',operations)
+        call direct%delete()
+        call operations%delete()
     end subroutine list_commands
 
     subroutine execute_command(s,args,result,error)
@@ -257,19 +273,20 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(QJsonObject) :: preview
-        type(assistant_action_context) :: context
-        character(:),allocatable :: key,label
-        integer :: command
+        character(:),allocatable :: key
+        integer :: command,i
 
         error='Execute requires a command listed by list_commands.'
         if(.not.only_fields(args,'|command|'))return
         key=args%stringValue('command')
-        context=available_assistant_tools(s)
-        call resolve_assistant_action(key,active_rank(s),command,label,context=context,dialog_free_only=.true.)
-        if(command<=0)then
+        error=command_route_error(key)
+        if(len(error)>0)return
+        i=command_index(key)
+        if(.not.command_available(commands(i),workspace_command_context(s)))then
             error='This command is unavailable for the current selection.'
             return
         end if
+        command=commands(i)%id
         select case(command)
         case(deform_command)
             preview=QJsonObject()
@@ -286,7 +303,7 @@ contains
         end select
         if(len(error)>0)return
         call result%insert('command',key)
-        call result%insert('description',label)
+        call result%insert('description',trim(commands(i)%label))
         call describe_selection(s,result)
         error=''
     end subroutine execute_command

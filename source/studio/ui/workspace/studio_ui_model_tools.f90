@@ -779,7 +779,38 @@ contains
         call repaint_all(s)
     end procedure on_assistant_model_created
 
-    module procedure available_assistant_tools
+    logical function has_measurable_selection(s) result(available)
+        use studio_measurements, only: vertex_pair
+        use studio_selection, only: pick_vertex
+        type(studio_t), intent(in) :: s
+        type(selection_target_t) :: target
+        integer :: i
+
+        if(.not.allocated(s%selection%items))then
+            target=primary_workspace_target(s)
+            available=measurable(target)
+            return
+        end if
+        available=vertex_pair(s%selection%items)
+        if(available)return
+        do i=1,s%selection%count()
+            available=measurable(s%selection%items(i))
+            if(available)return
+        end do
+    contains
+        logical function measurable(target) result(matches)
+            type(selection_target_t),intent(in) :: target
+
+            matches=target%category==selection_patch.and.target%feature/=pick_vertex
+            if(target%category/=selection_assembly)return
+            if(target%id<1.or.target%id>count_multipatches(s%document%multipatches))return
+            matches=size(s%document%multipatches%groups(target%id)%definition%members)>0
+        end function measurable
+    end function has_measurable_selection
+
+    module procedure workspace_command_context
+        use studio_viewport_scene, only: selected_controls_available
+        type(mesh_source_t) :: source
         integer :: objects(3),kind,i
         integer, allocatable :: mesh_ids(:)
         logical :: one_selected
@@ -792,10 +823,22 @@ contains
         context%has_surface=objects(2)>0
         context%has_volume=objects(3)>0
         context%has_visible_geometry=scene_drawn_patch_count(s)>0
-        context%has_multipatch=s%selected_multipatch>0
         context%can_create_multipatch=any(objects>=2)
         focused=primary_workspace_target(s)
         one_selected=.not.allocated(s%selection%items).or.s%selection%count()==1
+        context%has_project=s%document%document_started
+        context%has_multipatch=one_selected.and.s%selected_multipatch>0
+        context%has_shape=one_selected.and.s%selected_mesh==0.and.(context%has_multipatch.or.s%live_scene%valid)
+        if(context%has_shape.and..not.context%has_multipatch)context%entity_kind=s%entity_kind
+        context%has_guides=selected_controls_available(s)
+        context%can_measure=has_measurable_selection(s)
+        context%can_pattern=context%has_shape.and.(focused%category==selection_patch.or.focused%category==selection_assembly)
+        if(s%selection%count()>0)then
+            context%can_pattern=all(s%selection%items%category==selection_patch.or.s%selection%items%category==selection_assembly)
+        end if
+        source=mesh_source_selection(s)
+        context%can_mesh=one_selected.and.mesh_source_available(s,source)
+        context%can_export_mesh=one_selected.and.studio_mesh_valid(s,source%mesh_id)
         context%has_selection=focused%category>0.and.(.not.allocated(s%selection%items).or.s%selection%count()>0)
         context%can_copy=context%has_selection.and.allocated(s%document%project_directory)
         context%can_paste=project_clipboard_in_scope(s)
@@ -806,11 +849,11 @@ contains
         context%has_visible_mesh=has_visible_meshes(s)
         context%has_shaded_mesh=has_visible_meshes(s,2)
         context%mesh_only=s%mesh_only
-        context%can_edit=one_selected.and.s%live_scene%valid.and..not.context%has_multipatch.and.s%selected_mesh==0
-        if(one_selected.and.context%has_multipatch)then
+        context%can_edit=context%has_shape.and..not.context%has_multipatch
+        if(context%has_multipatch)then
             context%can_edit_assembly_controls=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
         end if
-        context%can_deform=context%can_edit.or.(one_selected.and.context%has_multipatch)
+        context%can_deform=context%has_shape
         if(s%selection%count()>0)then
             associate(items=>s%selection%items)
                 context%can_deform=(one_selected.and.items(1)%category==selection_assembly).or. &
@@ -819,12 +862,15 @@ contains
         end if
         context%can_transform_gizmo=one_selected.and.transform_gizmo_available(s)
         context%transform_active=s%transform_mode>0
-        context%domain_knots_active=s%panels(5)%isVisible().and.s%domain_edit_knots
+        do i=1,size(workspace_panels)
+            kind=workspace_panels(i)
+            if(kind/=4)context%panel_open(kind)=s%panels(kind)%isVisible()
+        end do
+        context%domain_knots_active=context%panel_open(5).and.s%domain_edit_knots
         context%can_remove_active_knot=context%can_edit.and.context%domain_knots_active.and.can_remove_knot(s)
         context%can_remove_knot=context%can_edit.and.can_remove_knot(s,any_direction=.true.)
         context%can_reduce_degree=context%can_edit.and.can_reduce_degree(s)
         context%can_restructure_patch=context%can_edit.and.can_restructure_patch(s)
-        context%can_extract_patch=context%can_edit
         context%can_undo=document_undo_stamp(s%document)>0
         context%can_redo=document_can_redo(s%document)
         context%can_sweep=objects(1)>=2.or.(context%has_curve.and.context%has_surface)
@@ -832,7 +878,7 @@ contains
         if(.not.s%widgets%ribbon%view_fit_action%isNull())then
             context%can_fit_selection=s%widgets%ribbon%view_fit_action%isEnabled()
         end if
-    end procedure available_assistant_tools
+    end procedure workspace_command_context
 
     module procedure refresh_rotated_scene
         integer :: group

@@ -52,6 +52,8 @@ The root [VERSION](VERSION) file supplies the package versions, the Studio About
 - Write clear, concise, and well-commented code.
 - Thoroughly test your changes before submission.
 
+When adding a Studio command, register its ID, stable key, label and route in the [command registry](source/studio/shared/studio_command_registry.f90). Find Command and the Assistant share its search and availability rules. Use `view_action` for direct view controls, `edit_action` for direct changes requiring review, or the MCP tool name and operation for commands with arguments. Keep local dialogs and window management in the GUI. A new tool needs an input schema and a handler that calls the existing Studio or ForCAD operation.
+
 ### Core and Studio unit tests
 
 Run both suites from the repository root. Replace `gnu` with your compiler environment and `debug` with `release` for optimized tests.

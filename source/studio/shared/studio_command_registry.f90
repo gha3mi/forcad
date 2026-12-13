@@ -1,0 +1,581 @@
+module studio_command_registry
+    use studio_commands, only: about_command, add_patch_command, affine_geometry_command, back_view_command, &
+        basis_derivative_command, basis_du_command, basis_dv_command, basis_dw_command, &
+        basis_functions_command, basis_legend_command, basis_probe_command, basis_support_command, &
+        basis_u_command, basis_v_command, basis_w_command, bottom_view_command, box_selection_command, &
+        canvas_command, chamfer_command, circular_pattern_command, clean_display_command, &
+        clear_selection_command, close_project_tab_command, color_command, control_drag_base, &
+        control_net_layer_command, control_structure_command, copy_geometry_command, deform_command, &
+        domain_details_command, domain_insert_command, domain_probe_command, domain_remove_command, &
+        domain_reset_command, domain_select_command, domain_zoom_in_command, domain_zoom_out_command, &
+        edit_controls_command, edit_interval_command, edit_knot_values_command, &
+        edit_multipatch_command, elevate_assembly_degree_command, elevate_degree_command, &
+        export_fortran_command, export_iges_command, export_mesh_command, export_vtk_command, &
+        extract_face_command, extract_patch_command, extract_section_command, extrude_command, &
+        fast_shaded_display_command, fill_surface_command, fill_volume_command, fillet_command, &
+        fit_around_panels_command, fit_scene_command, fit_selection_command, frame_align_command, &
+        frame_choice_command, frame_create_command, frame_normal_command, front_view_command, &
+        fullscreen_command, generate_mesh_command, geometry_edges_command, grid_spacing_command, &
+        home_command, import_iges_command, import_project_command, insert_assembly_knot_command, &
+        insert_knot_command, inspect_patch_command, interaction_guide_command, &
+        interactive_quality_command, interface_guides_command, interface_issues_command, &
+        isometric_view_command, knots_u_command, knots_v_command, knots_w_command, &
+        lasso_selection_command, left_view_command, linear_pattern_command, loft_command, &
+        measure_geometry_command, mesh_edges_command, mesh_only_command, mesh_patch_counts_command, &
+        mesh_pick_command, mesh_shaded_command, mesh_target_size_command, mirror_command, &
+        new_multipatch_command, new_project_command, open_mesh_dialog_command, open_project_command, &
+        orbit_tool_command, parameter_grid_command, parameter_lines_layer, paste_geometry_command, &
+        patch_colors_command, physical_knots_command, pick_controls_command, pick_mode_base, &
+        pick_multipatch_command, primitive_command, project_collapse_command, &
+        project_duplicate_command, project_expand_command, project_folder_command, &
+        project_hide_selection_command, project_isolate_command, project_remove_command, &
+        project_rename_command, project_show_all_command, redo_patch_command, reduce_degree_command, &
+        refine_command, remove_knot_command, remove_multipatch_command, reset_controls_command, &
+        reset_presentation_command, reset_probe_command, restore_layout_command, &
+        reverse_patch_command, revolve_command, right_view_command, rotate_geometry_command, &
+        save_as_command, save_project_command, scale_geometry_command, scene_exit_isolation_command, &
+        scene_reveal_command, scene_select_mesh_source_command, screenshot_command, &
+        select_curve_command, select_surface_command, select_tool_command, select_volume_command, &
+        shaded_display_command, shaded_edges_display_command, shaded_layer_command, &
+        show_basis_command, show_inspector_command, show_knots_command, snap_closest_command, &
+        snap_command, snap_grid_command, snap_off_command, snap_vertex_command, split_patch_command, &
+        sweep_command, toggle_assistant_command, toggle_panel_command_base, &
+        toggle_patch_inspection_command, toggle_patch_visibility_command, top_view_command, &
+        transform_command, transform_done_command, transform_exact_base, translate_geometry_command, &
+        translucent_command, undo_patch_command, units_command, validate_multipatch_command, &
+        viewport_layer_base, wireframe_display_command, wireframe_layer_command, world_grid_command, &
+        zoom_in_command, zoom_out_command
+    use studio_commands, only: close_window_command, minimize_window_command, maximize_window_command, &
+        close_panel_command_base, domain_split_command, inspector_section_command_base, diagnose_with_ai_command, &
+        find_command, resume_project_command, studio_samples, transform_apply_command
+    implicit none(type, external)
+    private
+    public :: direct_command, command_available, registered_command
+    public :: command_entry, command_context, commands, command_index, command_enabled, command_requires_approval
+    public :: command_route_error, search_commands, deformation_action_label, local_only
+
+    character(*), parameter :: view_action='view', edit_action='edit', local_only='local'
+
+    integer, parameter :: widget_only(*)=[find_command, minimize_window_command, maximize_window_command, &
+        close_window_command, resume_project_command, diagnose_with_ai_command, transform_apply_command]
+
+    type :: command_context
+        integer :: entity_kind=0
+        logical :: panel_open(8)=.false.
+        logical :: has_project=.false., has_shape=.false., can_pattern=.false., can_measure=.false.
+        logical :: can_mesh=.false., can_export_mesh=.false., has_guides=.false.
+        logical :: has_curve=.false., has_surface=.false., has_volume=.false.
+        logical :: has_visible_geometry=.false., has_selection=.false., can_fit_selection=.false., can_deform=.false.
+        logical :: can_copy=.false., can_paste=.false.
+        logical :: has_multipatch=.false., can_create_multipatch=.false., can_edit_assembly_controls=.false.
+        logical :: has_mesh=.false., has_selected_mesh=.false., has_visible_mesh=.false.
+        logical :: has_shaded_mesh=.false., mesh_only=.false.
+        logical :: can_edit=.false., can_remove_knot=.false., can_reduce_degree=.false.
+        logical :: can_restructure_patch=.false., can_undo=.false., can_redo=.false.
+        logical :: can_sweep=.false., can_loft=.false.
+        logical :: has_isolation=.false., domain_knots_active=.false., can_remove_active_knot=.false.
+        logical :: can_transform_gizmo=.false., transform_active=.false.
+    end type command_context
+
+    type :: command_entry
+        integer :: id
+        character(64) :: key, label
+        character(32) :: route
+        character(72) :: keywords=''
+        character(18) :: shortcut=''
+        integer :: min_dimension=0
+        character(24) :: op=''
+        integer :: alternate_id=0
+    end type command_entry
+
+    type(command_entry), parameter :: commands(*) = [ &
+        command_entry(import_project_command, 'project.import-fcad', 'Import FCAD project', 'import_file', 'add merge another project geometry meshes'), &
+        command_entry(import_iges_command, 'project.import-iges', 'Import IGES', 'import_file', 'open read igs curves surfaces', shortcut='Ctrl+I'), &
+        command_entry(export_iges_command, 'project.export-iges', 'Export geometry (IGES)', 'export_file', 'save geometry igs exchange'), &
+        command_entry(export_vtk_command, 'project.export-vtk', 'Export geometry (VTK)', 'export_file', 'save sampled geometry visualization vtk exchange'), &
+        command_entry(export_fortran_command, 'project.export-fortran', 'Export Fortran', 'export_file', 'save project rebuild source program f90 exchange'), &
+        command_entry(home_command, 'project.home', 'Home', local_only, 'welcome start samples'), &
+        command_entry(new_project_command, 'project.new', 'New project', 'new_project', 'blank empty document', shortcut='Ctrl+N'), &
+        command_entry(open_project_command, 'project.open', 'Open project', 'open_project', 'load file studio fcad', shortcut='Ctrl+O'), &
+        command_entry(save_project_command, 'project.save', 'Save project', 'save_project', 'write file studio fcad', shortcut='Ctrl+S'), &
+        command_entry(save_as_command, 'project.save-as', 'Save project as', 'save_project', 'write copy file studio fcad', shortcut='Ctrl+Shift+S'), &
+        command_entry(project_folder_command, 'project.folder', 'Working folder', local_only, 'project directory files attachments assistant'), &
+        command_entry(units_command, 'project.units', 'Project units', 'set_project_units', 'millimeters meters inches display scale'), &
+        command_entry(screenshot_command, 'project.screenshot', 'Capture screenshot', 'export_file', 'capture export image png save', shortcut='Ctrl+Alt+S'), &
+        command_entry(close_project_tab_command, 'project.close', 'Close project tab', 'close_project_tab', 'document file', shortcut='Ctrl+W'), &
+        command_entry(copy_geometry_command, 'clipboard.copy', 'Copy selected objects from this project', edit_action), &
+        command_entry(paste_geometry_command, 'clipboard.paste', 'Paste objects copied in the assigned folder', edit_action), &
+        command_entry(select_curve_command, 'workspace.curve', 'Recall last curve', view_action, 'select curve geometry scene patch', shortcut='Ctrl+1'), &
+        command_entry(select_surface_command, 'workspace.surface', 'Recall last surface', view_action, 'select surface geometry scene patch', shortcut='Ctrl+2'), &
+        command_entry(select_volume_command, 'workspace.volume', 'Recall last volume', view_action, 'select volume geometry scene patch', shortcut='Ctrl+3'), &
+        command_entry(reset_controls_command, 'workspace.reset', 'Reset workspace controls', view_action, 'restore camera defaults', shortcut='Ctrl+R'), &
+        command_entry(scene_exit_isolation_command, 'scene.exit-isolation', 'Exit isolation', view_action, 'restore previous scene visibility unisolate'), &
+        command_entry(scene_reveal_command, 'scene.reveal', 'Reveal in Scene', view_action, 'locate browser tree selection'), &
+        command_entry(project_expand_command, 'scene.expand', 'Expand all Scene tree branches', view_action), &
+        command_entry(project_collapse_command, 'scene.collapse', 'Collapse all Scene tree branches', view_action), &
+        command_entry(clear_selection_command, 'selection.clear', 'Clear selection', view_action, 'deselect none'), &
+        command_entry(pick_mode_base, 'pick.automatic', 'Automatic picking', view_action, 'select body face edge vertex'), &
+        command_entry(pick_mode_base+1, 'pick.faces', 'Pick faces', view_action, 'select face boundary'), &
+        command_entry(pick_mode_base+2, 'pick.edges', 'Pick edges', view_action, 'select edges boundary'), &
+        command_entry(pick_mode_base+3, 'pick.vertices', 'Pick vertices', view_action, 'select corners points'), &
+        command_entry(pick_controls_command, 'pick.controls', 'Pick control points', view_action, 'select spline controls vertices'), &
+        command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups'), &
+        command_entry(transform_command, 'model.transform', 'Exact transform', 'transform_selection', 'numeric move translate rotation scale matrix affine', shortcut='Ctrl+T'), &
+        command_entry(affine_geometry_command, 'model.affine', 'Affine matrix', 'transform_selection', 'linear matrix offset pivot', op='affine'), &
+        command_entry(deform_command, 'model.deform', 'Free-form deformation', edit_action, 'ffd free form control lattice bend warp weight'), &
+        command_entry(primitive_command, 'model.create', 'Create geometry', 'build_model', 'primitive shape'), &
+        command_entry(extrude_command, 'model.extrude', 'Extrude', 'construct', 'construction profile direction displacement surface volume', op='extrude'), &
+        command_entry(revolve_command, 'model.revolve', 'Revolve', 'construct', 'construction profile axis angle surface volume', op='revolve'), &
+        command_entry(sweep_command, 'model.sweep', 'Sweep', 'construct', 'construction profile path spine translation', op='sweep'), &
+        command_entry(loft_command, 'model.loft', 'Loft', 'construct', 'construction interpolate ordered sections surface volume', op='loft'), &
+        command_entry(mirror_command, 'model.mirror', 'Mirror across a plane', 'pattern_selection', 'reflect copy symmetry', op='mirror'), &
+        command_entry(linear_pattern_command, 'model.linear-pattern', 'Linear pattern', 'pattern_selection', 'array translate copy repeat', op='linear'), &
+        command_entry(circular_pattern_command, 'model.circular-pattern', 'Circular pattern', 'pattern_selection', 'radial rotate polar array copy', op='circular'), &
+        command_entry(fill_surface_command, 'model.fill-surface', 'Fill surface from four curves', 'construct', 'boundary transfinite Coons', op='fill_surface'), &
+        command_entry(fill_volume_command, 'model.fill-volume', 'Fill volume from six faces', 'construct', 'boundary transfinite block', op='fill_volume'), &
+        command_entry(fillet_command, 'model.fillet', 'Fillet profile corners', 'construct', 'round radius tangent arc polyline', op='fillet'), &
+        command_entry(chamfer_command, 'model.chamfer', 'Chamfer profile corners', 'construct', 'bevel asymmetric setback polyline', op='chamfer'), &
+        command_entry(project_duplicate_command, 'model.duplicate', 'Duplicate selected patch', edit_action, 'copy object project', min_dimension=1), &
+        command_entry(project_rename_command, 'model.rename', 'Rename selected patch', 'rename_patch', 'name label object project'), &
+        command_entry(split_patch_command, 'model.split', 'Split at parameter', 'edit_patch', 'divide partition parameter modeling', min_dimension=1, op='split'), &
+        command_entry(extract_patch_command, 'model.extract', 'Extract range', 'edit_patch', 'restrict trim bounded patch interval modeling', min_dimension=1, op='extract'), &
+        command_entry(extract_section_command, 'model.extract-section', 'Extract section', 'edit_patch', 'exact isoparametric surface curve slice', min_dimension=2, op='extract_section'), &
+        command_entry(extract_face_command, 'model.extract-face', 'Extract face', 'edit_patch', 'exact volume boundary surface slice', min_dimension=3, op='extract_face'), &
+        command_entry(reverse_patch_command, 'model.reverse', 'Reverse parameter direction', 'edit_patch', 'flip orientation active axis U V W modeling', min_dimension=1, op='reverse'), &
+        command_entry(measure_geometry_command, 'model.measure', 'Measure geometry', 'measure', 'inspect length area volume dimensions'), &
+        command_entry(add_patch_command, 'model.copy', 'Copy a starting patch', 'copy_patch', 'new create duplicate existing patch'), &
+        command_entry(undo_patch_command, 'model.undo', 'Undo modeling edit', 'undo', 'restore geometry point knot degree', shortcut='Ctrl+Z'), &
+        command_entry(redo_patch_command, 'model.redo', 'Redo modeling edit', 'redo', 'restore last undone geometry change', shortcut='Ctrl+Shift+Z'), &
+        command_entry(refine_command, 'model.refine', 'Refine patch', 'edit_patch', 'split spans subdivide h p k degree elevation', min_dimension=1, op='refine'), &
+        command_entry(project_remove_command, 'model.delete', 'Delete selection', 'delete', 'remove geometry meshes', shortcut='Delete'), &
+        command_entry(transform_exact_base+1, 'model.move', 'Exact move', 'transform_selection', 'numeric transform', op='move'), &
+        command_entry(transform_exact_base+2, 'model.rotate', 'Exact rotation', 'transform_selection', 'numeric transform', op='rotate'), &
+        command_entry(transform_exact_base+3, 'model.scale', 'Exact scale', 'transform_selection', 'numeric transform', op='scale'), &
+        command_entry(primitive_command+1, 'model.point', 'Point', 'build_model', 'create primitive', op='point'), &
+        command_entry(primitive_command+2, 'model.line', 'Line', 'build_model', 'create primitive', op='line'), &
+        command_entry(primitive_command+3, 'model.circle', 'Circle', 'build_model', 'create primitive', op='circle'), &
+        command_entry(primitive_command+4, 'model.arc', 'Arc', 'build_model', 'create primitive', op='arc'), &
+        command_entry(primitive_command+5, 'model.rectangle', 'Rectangle', 'build_model', 'create primitive', op='rectangle'), &
+        command_entry(primitive_command+6, 'model.box', 'Box', 'build_model', 'create primitive', op='box'), &
+        command_entry(primitive_command+7, 'model.cylinder', 'Cylinder surface', 'build_model', 'create primitive', op='cylinder'), &
+        command_entry(primitive_command+8, 'model.tube', 'Tube volume', 'build_model', 'create primitive', op='tube'), &
+        command_entry(frame_create_command, 'frame.create', 'New working frame', 'set_working_frame', 'coordinate system local plane axes'), &
+        command_entry(frame_choice_command, 'frame.choose', 'Choose working frame', 'set_working_frame', 'coordinate system world local'), &
+        command_entry(frame_align_command, 'frame.align', 'Align frames', 'transform_selection', 'transform coordinates source target', op='align'), &
+        command_entry(edit_controls_command, 'controls.edit', 'Control points & weights', 'edit_patch', 'edit coordinates xyz weight', shortcut='Ctrl+E', op='control'), &
+        command_entry(show_knots_command, 'knots.show', 'Edit knots in domain', view_action, 'knot vectors topology handle editor', min_dimension=1), &
+        command_entry(domain_details_command, 'knots.groups', 'Show knot groups', view_action, 'parameter knot editing domain table', min_dimension=1), &
+        command_entry(insert_knot_command, 'knots.insert', 'Insert knot', 'edit_patch', 'add knot refine multiplicity', min_dimension=1, op='insert_knot'), &
+        command_entry(remove_knot_command, 'knots.remove', 'Remove knot', 'edit_patch', 'delete knot multiplicity', min_dimension=1, op='remove_knot'), &
+        command_entry(edit_knot_values_command, 'knots.values', 'Edit knot values', 'edit_patch', 'move modify knot vector', min_dimension=1, op='set_knot_values'), &
+        command_entry(edit_interval_command, 'knots.domain', 'Set parameter range', 'edit_patch', 'domain bounds range reparameterize', min_dimension=1, op='set_interval'), &
+        command_entry(knots_u_command, 'knots.u', 'Knot axis U', view_action, 'parameter space knot vector', min_dimension=1), &
+        command_entry(knots_v_command, 'knots.v', 'Knot axis V', view_action, 'parameter space knot vector', min_dimension=2), &
+        command_entry(knots_w_command, 'knots.w', 'Knot axis W', view_action, 'parameter space knot vector', min_dimension=3), &
+        command_entry(domain_select_command, 'knots.select-tool', 'Activate the Select Knot tool', view_action, min_dimension=1), &
+        command_entry(domain_insert_command, 'knots.insert-tool', 'Activate the Insert Knot tool', view_action, min_dimension=1), &
+        command_entry(domain_split_command, 'knots.split-tool', 'Split at a ruler position', view_action, 'domain parameter space', min_dimension=1), &
+        command_entry(domain_remove_command, 'knots.remove-tool', 'Activate the Remove Knot tool', view_action, min_dimension=1), &
+        command_entry(elevate_degree_command, 'degree.elevate', 'Elevate degree', 'edit_patch', 'increase degree refine order', min_dimension=1, op='elevate_degree'), &
+        command_entry(reduce_degree_command, 'degree.reduce', 'Reduce degree', 'edit_patch', 'lower degree tolerance order', min_dimension=1, op='reduce_degree'), &
+        command_entry(inspect_patch_command, 'patch.inspect', 'Show Parameter Space and Basis Plot', view_action, min_dimension=1), &
+        command_entry(new_multipatch_command, 'multipatch.create', 'New multipatch', 'assemble', 'create group assembly connect multi-patch interfaces', shortcut='Ctrl+Shift+M'), &
+        command_entry(edit_multipatch_command, 'multipatch.edit', 'Edit assembly', 'assemble', 'manage assembly group membership connection interface'), &
+        command_entry(insert_assembly_knot_command, 'multipatch.insert-knot', 'Insert multipatch knot', 'edit_patch', 'refine assembly connected knot split span', op='insert_knot'), &
+        command_entry(elevate_assembly_degree_command, 'multipatch.elevate-degree', 'Elevate multipatch degree', 'edit_patch', 'refine assembly connected increase degree', op='elevate_degree'), &
+        command_entry(interface_guides_command, 'multipatch.interfaces', 'Continuity', view_action, 'multipatch join highlight boundaries show interfaces'), &
+        command_entry(patch_colors_command, 'multipatch.colors', 'Color patches', view_action, 'multipatch members colors'), &
+        command_entry(interface_issues_command, 'multipatch.issues', 'Interface issues', view_action, 'multipatch invalid ambiguous unjoined'), &
+        command_entry(validate_multipatch_command, 'multipatch.validate', 'Check interfaces', view_action, 'verify connection interface continuity diagnostics'), &
+        command_entry(remove_multipatch_command, 'multipatch.dissolve', 'Dissolve multipatch', 'delete', 'delete assembly group'), &
+        command_entry(open_mesh_dialog_command, 'mesh.sizing', 'Generate mesh', 'mesh', 'remesh regenerate structured sizing cell counts target size'), &
+        command_entry(mesh_edges_command, 'mesh.toggle-visibility', 'Show or hide selected meshes', edit_action, 'visibility generated mesh cells viewport'), &
+        command_entry(export_mesh_command, 'mesh.export', 'Export mesh (VTK)', 'export_file', 'save generated structured cells connectivity'), &
+        command_entry(mesh_pick_command, 'mesh.pick', 'Pick mesh cells', view_action, 'select line quadrilateral hexahedron cell viewport'), &
+        command_entry(mesh_only_command, 'mesh.only', 'Meshes only', view_action, 'hide CAD geometry display mesh viewport filter'), &
+        command_entry(mesh_shaded_command, 'mesh.shaded', 'Filled mesh faces', view_action, 'shade solid faces wireframe mesh display appearance'), &
+        command_entry(scene_select_mesh_source_command, 'mesh.select-source', 'Select mesh source', view_action, 'locate original geometry in scene browser'), &
+        command_entry(generate_mesh_command, 'mesh.generate', 'Generate mesh with current sizing', 'mesh'), &
+        command_entry(mesh_patch_counts_command, 'mesh.cell-counts', 'Mesh cell counts', 'mesh'), &
+        command_entry(mesh_target_size_command, 'mesh.target-size', 'Mesh target size', 'mesh'), &
+        command_entry(isometric_view_command, 'camera.isometric', 'Isometric view', view_action, 'camera reset home', shortcut='R'), &
+        command_entry(fit_scene_command, 'camera.fit', 'Fit scene', view_action, 'camera frame visible geometry', shortcut='F'), &
+        command_entry(fit_selection_command, 'camera.fit-selection', 'Fit selection', view_action, 'camera frame all selected geometry', shortcut='Shift+F'), &
+        command_entry(fit_around_panels_command, 'camera.fit-panels', 'Fit around panels', view_action, 'camera fit clear work area'), &
+        command_entry(front_view_command, 'camera.front', 'Front view', view_action, 'camera orientation'), &
+        command_entry(back_view_command, 'camera.back', 'Back view', view_action, 'camera orientation rear'), &
+        command_entry(left_view_command, 'camera.left', 'Left view', view_action, 'camera orientation side'), &
+        command_entry(right_view_command, 'camera.right', 'Right view', view_action, 'camera orientation side'), &
+        command_entry(top_view_command, 'camera.top', 'Top view', view_action, 'camera orientation'), &
+        command_entry(bottom_view_command, 'camera.bottom', 'Bottom view', view_action, 'camera orientation underside'), &
+        command_entry(zoom_in_command, 'camera.zoom-in', 'Zoom in', view_action, 'camera magnify', shortcut='Ctrl++'), &
+        command_entry(zoom_out_command, 'camera.zoom-out', 'Zoom out', view_action, 'camera reduce', shortcut='Ctrl+-'), &
+        command_entry(frame_normal_command, 'camera.frame_normal', 'Look normal to working grid', edit_action, 'camera frame view'), &
+        command_entry(translate_geometry_command, 'view.move-gizmo', 'Move', view_action, 'move shift offset'), &
+        command_entry(rotate_geometry_command, 'view.rotate-gizmo', 'Rotate', view_action, 'orientation angles pivot'), &
+        command_entry(scale_geometry_command, 'view.scale-gizmo', 'Scale', view_action, 'resize factors pivot'), &
+        command_entry(snap_off_command, 'view.snap-off', 'Turn snapping off', view_action, 'disable control placement snapping'), &
+        command_entry(snap_vertex_command, 'view.snap-vertex', 'Snap to vertices', view_action, 'snap corner point control placement'), &
+        command_entry(snap_closest_command, 'view.snap-closest', 'Snap to closest point', view_action, 'snap geometry curve surface volume control placement'), &
+        command_entry(select_tool_command, 'view.select', 'Select tool', view_action, 'pick probe cursor'), &
+        command_entry(orbit_tool_command, 'view.orbit', 'Orbit tool', view_action, 'rotate navigate camera'), &
+        command_entry(grid_spacing_command, 'view.grid-spacing', 'Grid spacing', 'set_workspace', 'snap grid step distance'), &
+        command_entry(box_selection_command, 'view.box', 'Use box selection in the viewport', view_action), &
+        command_entry(lasso_selection_command, 'view.lasso', 'Use lasso selection in the viewport', view_action), &
+        command_entry(transform_done_command, 'view.end-transform', 'Close the 3D transform handles', view_action), &
+        command_entry(snap_command, 'view.snap', 'Toggle snapping', view_action), &
+        command_entry(snap_grid_command, 'view.snap-grid', 'Snap ordinary controls to the working grid', view_action), &
+        command_entry(control_drag_base, 'view.control-free', 'Drag controls freely', view_action), &
+        command_entry(control_drag_base+1, 'view.control-x', 'Drag controls along working X', view_action), &
+        command_entry(control_drag_base+2, 'view.control-y', 'Drag controls along working Y', view_action), &
+        command_entry(control_drag_base+3, 'view.control-z', 'Drag controls along working Z', view_action), &
+        command_entry(control_drag_base+4, 'view.control-xy', 'Drag controls on working XY', view_action), &
+        command_entry(toggle_patch_visibility_command, 'display.toggle-visibility', 'Show or hide selection', edit_action, 'scene object visibility eye', shortcut='Ctrl+Shift+H'), &
+        command_entry(physical_knots_command, 'display.physical-knots', 'Knot lines', view_action, 'geometry viewport physical knot boundaries spans grid'), &
+        command_entry(wireframe_layer_command, 'display.wire-layer', 'Face grid', view_action, 'display wire overlay surface volume parameter lattice', alternate_id=viewport_layer_base+1), &
+        command_entry(viewport_layer_base+parameter_lines_layer-1, 'display.parameter-lines', 'Parameter lines', view_action, 'display guides isocurves sample selection'), &
+        command_entry(world_grid_command, 'display.ground-grid', 'Working grid', view_action, 'display viewport work plane'), &
+        command_entry(color_command, 'display.color', 'Object color', 'set_material', 'appearance shading material rgb'), &
+        command_entry(translucent_command, 'display.translucency', 'Translucent', edit_action, 'material color opaque transparent'), &
+        command_entry(project_isolate_command, 'display.isolate', 'Isolate selection', view_action, 'hide other objects visibility scene'), &
+        command_entry(project_show_all_command, 'display.show-all', 'Show all objects', edit_action, 'reveal unhide geometry and meshes visibility scene'), &
+        command_entry(interactive_quality_command, 'display.interactive', 'Fast navigation', view_action, 'viewport display antialiasing zoom performance'), &
+        command_entry(clean_display_command, 'display.clean', 'Clean display', view_action, 'display preset shaded'), &
+        command_entry(control_structure_command, 'display.structure', 'Control structure', view_action, 'display preset net lattice polygon', min_dimension=1), &
+        command_entry(shaded_display_command, 'display.shaded-faces', 'Shaded', view_action, 'display geometry faces'), &
+        command_entry(geometry_edges_command, 'display.edges', 'Edges', view_action, 'show hide boundary outlines on shaded geometry'), &
+        command_entry(fast_shaded_display_command, 'display.fast-shaded', 'Fast Shaded', view_action, 'viewport display performance zoom'), &
+        command_entry(wireframe_display_command, 'display.wireframe', 'Wireframe', view_action, 'display geometry mesh edges'), &
+        command_entry(project_hide_selection_command, 'display.hide-selection', 'Hide selection', edit_action, 'scene object visibility'), &
+        command_entry(shaded_edges_display_command, 'display.shaded-edges', 'Show filled faces and geometry edges', view_action), &
+        command_entry(shaded_layer_command, 'display.shaded', 'Toggle shaded geometry', view_action, alternate_id=viewport_layer_base), &
+        command_entry(control_net_layer_command, 'display.control-net', 'Control net', view_action, alternate_id=viewport_layer_base+2), &
+        command_entry(viewport_layer_base+3, 'display.control-points', 'Control points', view_action), &
+        command_entry(toggle_patch_inspection_command, 'layout.toggle-focus', 'Parameter panels', view_action, 'show hide domain basis plot inspection', shortcut='Shift+F11', min_dimension=1), &
+        command_entry(restore_layout_command, 'layout.restore', 'Restore all panels', view_action, 'window layout workspace'), &
+        command_entry(toggle_assistant_command, 'layout.assistant', 'Toggle Assistant', view_action, 'open close show hide agent chat OpenCode Codex Claude Ollama', shortcut='Ctrl+Shift+A'), &
+        command_entry(canvas_command, 'layout.canvas', 'Toggle canvas only', view_action, 'full viewport ribbon hide panels', shortcut='Ctrl+Shift+F'), &
+        command_entry(fullscreen_command, 'layout.fullscreen', 'Toggle fullscreen', view_action, 'full screen window display', shortcut='F11'), &
+        command_entry(reset_presentation_command, 'layout.reset-defaults', 'Reset saved workspace layout and controls', edit_action), &
+        command_entry(toggle_panel_command_base+1, 'layout.scene', 'Scene panel', view_action), &
+        command_entry(toggle_panel_command_base+5, 'layout.domain', 'Parameter Space', view_action, min_dimension=1), &
+        command_entry(toggle_panel_command_base+6, 'layout.basis', 'Basis Plot', view_action, min_dimension=1), &
+        command_entry(toggle_panel_command_base+8, 'layout.inspector', 'Inspector panel', view_action), &
+        command_entry(close_panel_command_base+1, 'layout.close-scene', 'Close Scene', view_action), &
+        command_entry(close_panel_command_base+5, 'layout.close-domain', 'Close Parameter Space', view_action), &
+        command_entry(close_panel_command_base+6, 'layout.close-basis', 'Close Basis Plot', view_action), &
+        command_entry(close_panel_command_base+8, 'layout.close-inspector', 'Close Inspector', view_action), &
+        command_entry(inspector_section_command_base+1, 'inspector.probe', 'Selection and probe', 'set_workspace', 'inspector selection_probe'), &
+        command_entry(inspector_section_command_base+2, 'inspector.diagnostics', 'Diagnostics', 'set_workspace', 'inspector'), &
+        command_entry(show_inspector_command, 'inspector.show', 'Geometry Inspector', view_action, 'selection probe panel'), &
+        command_entry(parameter_grid_command, 'domain.grid', 'Toggle parameter grid', view_action, 'domain overlay', min_dimension=1), &
+        command_entry(basis_support_command, 'domain.support', 'Toggle basis support', view_action, 'domain overlay', min_dimension=1), &
+        command_entry(domain_probe_command, 'domain.probe', 'Switch Parameter Space to the probe tool', view_action, min_dimension=1), &
+        command_entry(domain_reset_command, 'domain.reset-view', 'Reset the parameter view', view_action, min_dimension=1), &
+        command_entry(domain_zoom_in_command, 'domain.zoom-in', 'Zoom in on Parameter Space', view_action, min_dimension=1), &
+        command_entry(domain_zoom_out_command, 'domain.zoom-out', 'Zoom out of Parameter Space', view_action, min_dimension=1), &
+        command_entry(show_basis_command, 'basis.show', 'Show basis plot', view_action, 'basis inspector derivative panel', min_dimension=1), &
+        command_entry(basis_u_command, 'basis.u', 'Basis in U', view_action, 'function chart plot', min_dimension=1), &
+        command_entry(basis_v_command, 'basis.v', 'Basis in V', view_action, 'function chart plot', min_dimension=2), &
+        command_entry(basis_w_command, 'basis.w', 'Basis in W', view_action, 'function chart plot', min_dimension=3), &
+        command_entry(basis_du_command, 'basis.du', 'Derivative in U', view_action, 'basis chart plot', min_dimension=1), &
+        command_entry(basis_dv_command, 'basis.dv', 'Derivative in V', view_action, 'basis chart plot', min_dimension=2), &
+        command_entry(basis_dw_command, 'basis.dw', 'Derivative in W', view_action, 'basis chart plot', min_dimension=3), &
+        command_entry(basis_functions_command, 'basis.functions', 'Show basis functions on the active axis', view_action, min_dimension=1), &
+        command_entry(basis_derivative_command, 'basis.derivative', 'Show the first derivative on the active axis', view_action, min_dimension=1), &
+        command_entry(basis_legend_command, 'basis.legend', 'Toggle the basis plot legend', view_action, min_dimension=1), &
+        command_entry(basis_probe_command, 'basis.probe', 'Toggle the basis plot probe guide', view_action, min_dimension=1), &
+        command_entry(reset_probe_command, 'probe.reset', 'Reset probe', view_action, 'parameter coordinates selection', min_dimension=1), &
+        command_entry(about_command, 'help.about', 'About ForCAD Studio', local_only, 'application information'), &
+        command_entry(interaction_guide_command, 'help.guide', 'Interaction guide', local_only, 'help shortcuts keyboard', shortcut='F1') ]
+contains
+    function deformation_action_label(name,mode) result(label)
+        character(*),intent(in) :: name,mode
+        character(:),allocatable :: label
+        if(name=='inspect_lattice')then
+            label='Inspect control lattice'
+        else
+            select case(mode)
+            case('preview')
+                label='Preview deformation'
+            case('cancel')
+                label='Cancel deformation'
+            case default
+                label='Apply deformation'
+            end select
+        end if
+    end function
+
+    pure logical function direct_command(self)
+        type(command_entry), intent(in) :: self
+        direct_command=self%route==view_action.or.self%route==edit_action
+    end function direct_command
+
+    pure logical function registered_command(id) result(registered)
+        integer,intent(in) :: id
+        registered=id>0.and.(any(commands%id==id).or.any(commands%alternate_id==id).or. &
+            any(widget_only==id).or.any(studio_samples%command==id))
+    end function registered_command
+
+    pure integer function command_index(key) result(i)
+        character(*), intent(in) :: key
+        i=findloc(commands%key,key,dim=1)
+    end function command_index
+
+    pure logical function command_requires_approval(key) result(required)
+        character(*), intent(in) :: key
+        integer :: i
+        i=command_index(key)
+        required=.true.
+        if(i>0)required=commands(i)%route/=view_action
+    end function command_requires_approval
+
+    pure function command_route_error(key) result(error)
+        character(*), intent(in) :: key
+        character(:),allocatable :: error
+        type(command_entry) :: entry
+        integer :: i
+
+        error='Use a command returned in the commands array of list_commands.'
+        i=command_index(key)
+        if(i==0)return
+        entry=commands(i)
+        if(entry%route==local_only)return
+        error=''
+        if(direct_command(entry))return
+        error='Use the '//trim(entry%route)//' tool'
+        if(len_trim(entry%op)>0)then
+            if(entry%route=='build_model')then
+                error=error//' with steps[].op='//trim(entry%op)
+            else
+                error=error//' with op='//trim(entry%op)
+            end if
+        end if
+        error=error//' for '//trim(entry%label)//'. Follow its input schema.'
+    end function command_route_error
+
+    pure logical function command_enabled(id,state) result(enabled)
+        integer, intent(in) :: id
+        type(command_context), intent(in) :: state
+        integer :: i
+        i=findloc(commands%id,id,dim=1)
+        if(i==0.and.id>0)i=findloc(commands%alternate_id,id,dim=1)
+        enabled=.false.
+        if(i>0)enabled=command_available(commands(i),state)
+    end function command_enabled
+
+    pure logical function command_available(self,state) result(enabled)
+        type(command_entry), intent(in) :: self
+        type(command_context), intent(in) :: state
+        logical :: patch, profile, geometry
+
+        enabled=state%entity_kind>=self%min_dimension.and.state%entity_kind<=3
+        if(.not.enabled)return
+        patch=state%can_edit.and..not.state%has_multipatch
+        profile=state%has_curve.or.state%has_surface
+        geometry=profile.or.state%has_volume
+        select case(self%id)
+        case(select_curve_command)
+            enabled=state%has_curve
+        case(select_surface_command)
+            enabled=state%has_surface
+        case(select_volume_command)
+            enabled=state%has_volume
+        case(fit_scene_command,fit_around_panels_command)
+            enabled=(state%has_visible_geometry.and..not.state%mesh_only).or.state%has_visible_mesh
+        case(fit_selection_command)
+            enabled=state%can_fit_selection
+        case(scene_reveal_command)
+            enabled=state%has_selection
+        case(scene_exit_isolation_command)
+            enabled=state%has_isolation
+        case(copy_geometry_command)
+            enabled=state%can_copy
+        case(paste_geometry_command)
+            enabled=state%can_paste
+        case(project_duplicate_command,project_rename_command)
+            enabled=patch
+        case(project_remove_command,project_hide_selection_command)
+            enabled=state%has_selection
+        case(measure_geometry_command)
+            enabled=state%can_measure
+        case(export_iges_command)
+            enabled=patch.and.state%entity_kind<3
+        case(export_vtk_command)
+            enabled=state%has_shape
+        case(export_fortran_command)
+            enabled=state%has_project
+        case(export_mesh_command)
+            enabled=state%can_export_mesh
+        case(mirror_command,linear_pattern_command,circular_pattern_command)
+            enabled=state%can_pattern
+        case(fill_surface_command,fillet_command,chamfer_command)
+            enabled=state%has_curve
+        case(fill_volume_command)
+            enabled=state%has_surface
+        case(add_patch_command)
+            enabled=geometry
+        case(scene_select_mesh_source_command)
+            enabled=state%has_selected_mesh
+        case(domain_probe_command,domain_reset_command,domain_zoom_in_command,domain_zoom_out_command,domain_details_command, &
+             basis_functions_command,basis_derivative_command,basis_legend_command,basis_probe_command, &
+             parameter_grid_command,basis_support_command,toggle_panel_command_base+5,toggle_panel_command_base+6, &
+             inspect_patch_command,toggle_patch_inspection_command)
+            enabled=patch
+        case(close_panel_command_base+1:close_panel_command_base+8)
+            enabled=state%panel_open(self%id-close_panel_command_base)
+        case(domain_select_command,domain_insert_command,domain_split_command)
+            enabled=patch.and.state%domain_knots_active
+        case(domain_remove_command)
+            enabled=patch.and.state%domain_knots_active.and.state%can_remove_active_knot
+        case(deform_command)
+            enabled=state%can_deform
+        case(color_command,transform_command,translucent_command,affine_geometry_command,frame_align_command, &
+             transform_exact_base+1:transform_exact_base+3)
+            enabled=state%has_shape
+        case(translate_geometry_command,rotate_geometry_command,scale_geometry_command)
+            enabled=state%can_transform_gizmo
+        case(transform_done_command)
+            enabled=state%transform_active
+        case(toggle_patch_visibility_command,project_isolate_command)
+            enabled=state%has_selection
+        case(project_show_all_command)
+            enabled=geometry.or.state%has_mesh.or.state%has_visible_mesh
+        case(physical_knots_command)
+            enabled=state%has_visible_geometry.and..not.state%mesh_only
+        case(reset_probe_command,basis_u_command:basis_w_command,knots_u_command:knots_w_command, &
+             show_knots_command,show_basis_command)
+            enabled=patch
+        case(control_structure_command,control_net_layer_command,viewport_layer_base+3,viewport_layer_base+parameter_lines_layer-1)
+            enabled=state%has_guides
+        case(inspector_section_command_base+1:inspector_section_command_base+2)
+            enabled=state%panel_open(8)
+        case(edit_controls_command)
+            enabled=patch.or.state%can_edit_assembly_controls
+        case(insert_assembly_knot_command,elevate_assembly_degree_command)
+            enabled=state%can_edit_assembly_controls
+        case(pick_multipatch_command)
+            enabled=.not.state%mesh_only
+        case(basis_du_command:basis_dw_command,insert_knot_command,elevate_degree_command,edit_interval_command,refine_command)
+            enabled=patch
+        case(remove_knot_command,edit_knot_values_command)
+            enabled=patch.and.state%can_remove_knot
+        case(reduce_degree_command)
+            enabled=patch.and.state%can_reduce_degree
+        case(reverse_patch_command)
+            enabled=patch.and.state%can_restructure_patch
+        case(split_patch_command,extract_patch_command,extract_section_command,extract_face_command)
+            enabled=patch
+        case(undo_patch_command)
+            enabled=state%can_undo
+        case(redo_patch_command)
+            enabled=state%can_redo
+        case(extrude_command,revolve_command)
+            enabled=profile
+        case(sweep_command)
+            enabled=state%can_sweep
+        case(loft_command)
+            enabled=state%can_loft
+        case(new_multipatch_command)
+            enabled=state%can_create_multipatch
+        case(edit_multipatch_command,remove_multipatch_command,validate_multipatch_command)
+            enabled=state%has_multipatch
+        case(interface_guides_command,patch_colors_command,interface_issues_command)
+            enabled=state%has_multipatch.and..not.state%mesh_only
+        case(generate_mesh_command,open_mesh_dialog_command,mesh_target_size_command)
+            enabled=state%can_mesh
+        case(mesh_patch_counts_command)
+            enabled=state%can_mesh.and.state%has_multipatch
+        case(mesh_edges_command)
+            enabled=state%has_mesh
+        case(mesh_pick_command)
+            enabled=state%has_visible_mesh
+        case(mesh_only_command)
+            enabled=state%has_visible_mesh.or.state%mesh_only
+        case(mesh_shaded_command)
+            enabled=state%has_shaded_mesh
+        case default
+            continue
+        end select
+    end function command_available
+
+    pure function search_commands(state,input) result(indices)
+        type(command_context), intent(in) :: state
+        character(*), intent(in) :: input
+        integer,allocatable :: indices(:)
+        character(:),allocatable :: query,label,shortcut,terms
+        integer :: i,rank,n,ranks(size(commands))
+
+        query=lowercase(trim(adjustl(input)))
+        ranks=-1
+        do i=1,size(commands)
+            if(.not.command_available(commands(i),state))cycle
+            ranks(i)=0
+            if(len(query)==0)cycle
+            label=lowercase(trim(commands(i)%label))
+            shortcut=lowercase(trim(commands(i)%shortcut))
+            if(query==label.or.query==shortcut.or.query==commands(i)%key)then
+                ranks(i)=3
+            else if(index(label,query)==1)then
+                ranks(i)=2
+            else if(matches(query,label))then
+                ranks(i)=1
+            else
+                terms=label//' '//shortcut//' '//trim(commands(i)%key)//' '//trim(commands(i)%op)//' '//lowercase(trim(commands(i)%keywords))
+                if(.not.matches(query,terms))ranks(i)=-1
+            end if
+        end do
+        allocate(indices(count(ranks>=0)))
+        n=0
+        do rank=maxval(ranks),0,-1
+            do i=1,size(commands)
+                if(ranks(i)/=rank)cycle
+                n=n+1
+                indices(n)=i
+            end do
+        end do
+    end function search_commands
+
+    pure logical function matches(query,haystack)
+        character(len=*), intent(in) :: query, haystack
+        character(:), allocatable :: term
+        integer :: first, last, position
+        first=1
+        do while (first<=len(query))
+            if (index(' '//achar(9),query(first:first))>0) then
+                first=first+1
+                cycle
+            end if
+            last=first
+            do while (last<=len(query))
+                if (index(' '//achar(9),query(last:last))>0) exit
+                last=last+1
+            end do
+            term=query(first:last-1)
+            if (len(term)==1.and.index('uvw',term)>0.and.len_trim(adjustl(query))>1) then
+                ! Axis initials are words in a multiword query. W must not match "show" or "view".
+                position=index(' '//haystack//' ',' '//term//' ')
+            else
+                position=index(haystack,term)
+            end if
+            if (position==0) then
+                matches=.false.
+                return
+            end if
+            first=last
+        end do
+        matches=.true.
+    end function matches
+
+    pure function lowercase(input) result(output)
+        character(len=*), intent(in) :: input
+        character(len=len(input)) :: output
+        integer :: i, letter
+        output=input
+        do i=1,len(input)
+            letter=iachar(input(i:i))
+            if (letter>=iachar('A').and.letter<=iachar('Z')) output(i:i)=achar(letter+32)
+        end do
+    end function lowercase
+
+end module studio_command_registry

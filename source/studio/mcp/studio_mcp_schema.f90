@@ -28,8 +28,9 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_list_commands = &
-        '{"name":"list_commands","description":"List the dialog-free ForCAD Studio commands available in the current '// &
-        'design.","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},'// &
+        '{"name":"list_commands","description":"Find available Studio actions by name, shortcut or keyword. Omit query to list all. '// &
+        'Use execute for commands. For operations call the listed tool directly using its schema, op or steps[].op (step_op).",'// &
+        '"inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_studio_skill = &
@@ -39,7 +40,7 @@ module studio_mcp_schema
         '"required":[],"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_execute = &
-        '{"name":"execute","description":"Run a named dialog-free command from list_commands.",'// &
+        '{"name":"execute","description":"Run a name from list_commands.commands. For operations call their named tool instead.",'// &
         '"inputSchema":{"type":"object","properties":{"command":{"type":"string","pattern":"^[a-z][a-z0-9_.-]{0,'// &
         '63}$"}},"required":["command"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
@@ -109,7 +110,7 @@ module studio_mcp_schema
         '"viewport_tool":{"type":"string","enum":["select","orbit"]},"selection_tool":{"type":"string","enum":["click","box","lasso"]},'// &
         '"pick_mode":{"type":"string","enum":["automatic","face","edge","vertex","control","multipatch"]},'// &
         '"snap":{"type":"string","enum":["off","vertex","closest","grid"]},"grid_plane":{"type":"string","enum":["XY","XZ","YZ"]},"grid_step":{"type":"number","exclusiveMinimum":0,"description":"Grid spacing in model units."},'//control_constraint//','// &
-        '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot"]},'// &
+        '"domain_tool":{"type":"string","enum":["probe","select_knot","insert_knot","remove_knot","split"]},'// &
         '"viewport_quality":{"type":"string","enum":["fast","balanced","fine","presentation","custom"]},'// &
         '"spacing_px":{"type":"number","exclusiveMinimum":0,"description":"Base grid spacing. Individual settings select custom quality."},'// &
         '"tolerance_px":{"type":"number","exclusiveMinimum":0,"description":"Display error target for adaptive refinement."},'// &

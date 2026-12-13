@@ -62,7 +62,7 @@ module studio_mcp_view
     character(5), parameter :: selection_tools(area_click:area_lasso)=[character(5)::'click','box','lasso']
     character(10), parameter :: pick_modes(0:5)=[character(10)::'automatic','face','edge','vertex','control','multipatch']
     character(7), parameter :: snap_modes(*)=[character(7)::'off','vertex','closest','grid']
-    character(11), parameter :: domain_tools(*)=[character(11)::'probe','select_knot','insert_knot','remove_knot']
+    character(11), parameter :: domain_tools(*)=[character(11)::'probe','select_knot','insert_knot','remove_knot','split']
     integer, parameter :: viewport_commands(*)=[select_tool_command,orbit_tool_command]
     integer, parameter :: selection_commands(*)=[select_tool_command,box_selection_command,lasso_selection_command]
     integer, parameter :: pick_commands(*)=[pick_mode_base,pick_mode_base+1,pick_mode_base+2,pick_mode_base+3, &

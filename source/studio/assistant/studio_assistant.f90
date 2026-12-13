@@ -32,7 +32,7 @@ module studio_assistant
     use studio_display_refinement, only: watch_panel_scroll
     use studio_live_viewport, only: save_viewport_image
     use studio_diagnostics, only: studio_diagnostic_summary
-    use studio_assistant_actions, only: deformation_action_label
+    use studio_command_registry, only: deformation_action_label
     use studio_ai_cursor, only: hide_studio_ai_cursor, set_studio_ai_tool_cursor
     use studio_status_hints, only: register_status_window, set_status_hint
     implicit none(type, external)

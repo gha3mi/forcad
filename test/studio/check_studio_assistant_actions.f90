@@ -1,7 +1,7 @@
 module forcad_test_studio_assistant_actions
     use forunittest, only: unit_tests
-    use studio_assistant_actions, only: assistant_action_context, assistant_action, resolve_assistant_action, &
-        available_assistant_actions
+    use studio_command_registry, only: command_entry, direct_command, command_context, command_index, command_enabled, command_requires_approval, &
+        search_commands, command_route_error, local_only, commands
     use qt, only: QJsonObject
     use studio_assistant_local_http, only: valid_local_model_name,local_model_metadata
     use studio_assistant_session, only: assistant_session_t, agent_selection
@@ -69,70 +69,104 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
-        type(assistant_action_context) :: context
-        type(assistant_action), allocatable :: actions(:)
-        character(:), allocatable :: label
+        type(command_context) :: context
         type(mcp_mailbox) :: mailbox
         character(:), allocatable :: response
-        integer :: command, response_status
+        integer :: i, response_status
+        logical :: unique
+        integer, allocatable :: camera(:),fill(:)
 
         response = read_mcp_response(mailbox, response_status)
         call ut%test(ti)%check(name="An unanswered Assistant request returns an empty response", group="studio_assistant_actions", &
             res=response_status==mcp_response_pending .and. len(response)==0, expected=.true.)
         ti = ti + 1
 
-        call resolve_assistant_action('camera.fit', 2, command, label)
-        call ut%test(ti)%check(name="Camera action resolves to the ribbon command", group="studio_assistant_actions", &
-            res=command, expected=fit_scene_command)
-        ti = ti + 1
-        call resolve_assistant_action('basis.w', 2, command, label)
-        call ut%test(ti)%check(name="A surface has no W basis", group="studio_assistant_actions", &
-            res=command, expected=0)
-        ti = ti + 1
-        call resolve_assistant_action('basis.w', 3, command, label)
-        call ut%test(ti)%check(name="Volume exposes its W basis", group="studio_assistant_actions", &
-            res=command, expected=basis_w_command)
-        ti = ti + 1
-        call resolve_assistant_action('multipatch.validate', 2, command, label)
-        call ut%test(ti)%check(name="Single patch cannot validate an assembly", group="studio_assistant_actions", &
-            res=command, expected=0)
-        ti = ti + 1
-        call resolve_assistant_action('multipatch.interfaces', 0, command, label)
-        call ut%test(ti)%check(name="Assistant can toggle joined boundaries",group="studio_assistant_actions", &
-            res=command,expected=interface_guides_command)
-        ti = ti + 1
-        call resolve_assistant_action('multipatch.colors', 0, command, label)
-        call ut%test(ti)%check(name="Assistant can toggle patch colors",group="studio_assistant_actions", &
-            res=command,expected=patch_colors_command)
-        ti = ti + 1
-        call resolve_assistant_action('multipatch.issues', 0, command, label)
-        call ut%test(ti)%check(name="Assistant can highlight interface issues",group="studio_assistant_actions", &
-            res=command,expected=interface_issues_command)
-        ti = ti + 1
-        call resolve_assistant_action('multipatch.validate', 0, command, label)
-        call ut%test(ti)%check(name="Multipatch validation resolves in assembly context", group="studio_assistant_actions", &
-            res=command, expected=validate_multipatch_command)
-        ti = ti + 1
-        call resolve_assistant_action('mesh.generate', 0, command, label, mesh_available=.false.)
-        call ut%test(ti)%check(name="No mesh action on empty selection", group="studio_assistant_actions", &
-            res=command, expected=0)
-        ti = ti + 1
-        call resolve_assistant_action('mesh.generate', 0, command, label, mesh_available=.true.)
-        call ut%test(ti)%check(name="Mesh action resolves on an eligible source", group="studio_assistant_actions", &
-            res=command, expected=generate_mesh_command)
-        ti = ti + 1
-        context%can_edit = .true.
-        context%can_extract_patch = .true.
-        actions = available_assistant_actions(3, context=context)
-        call ut%test(ti)%check(name="Face extraction is identified as a dialog action", group="studio_assistant_actions", &
-            res=any(actions%key=='model.extract-face' .and. .not.actions%dialog_free), expected=.true.)
-        ti = ti + 1
-        call ut%test(ti)%check(name="Grid toggle is available without a dialog", group="studio_assistant_actions", &
-            res=any(actions%key=='display.ground-grid' .and. actions%dialog_free), expected=.true.)
-        ti = ti + 1
+        context%entity_kind=2
+        context%can_edit=.true.
+        context%has_visible_geometry=.true.
+        call check('Camera action resolves to the ribbon command',commands(command_index('camera.fit'))%id==fit_scene_command)
+        call check('A surface has no W basis',.not.command_enabled(basis_w_command,context))
+        context%entity_kind=3
+        call check('Volume exposes its W basis',command_enabled(basis_w_command,context))
+        call check('Single patch cannot validate an assembly',.not.command_enabled(validate_multipatch_command,context))
+        context=command_context(has_multipatch=.true.)
+        call check('Assistant can toggle joined boundaries',command_enabled(interface_guides_command,context))
+        call check('Assistant can toggle patch colors',command_enabled(patch_colors_command,context))
+        call check('Assistant can highlight interface issues',command_enabled(interface_issues_command,context))
+        call check('Multipatch validation resolves in assembly context',command_enabled(validate_multipatch_command,context))
+        call check('No mesh action on an invalid source',.not.command_enabled(generate_mesh_command,context))
+        context%can_mesh=.true.
+        call check('Mesh action resolves on an eligible source',command_enabled(generate_mesh_command,context))
+        i=command_index('model.extract-face')
+        call check('Face extraction routes to the patch tool',commands(i)%route=='edit_patch'.and.commands(i)%op=='extract_face')
+        call check('Grid toggle is available without a dialog',direct_command(commands(command_index('display.ground-grid'))))
+        unique=.true.
+        do i=1,size(commands)
+            unique=unique.and.command_index(commands(i)%key)==i.and.count(commands%id==commands(i)%id)==1
+        end do
+        call check('Each Studio operation has a unique key and GUI command',unique)
+        context=command_context(can_fit_selection=.true.,has_curve=.true.)
+        camera=search_commands(context,'shift+F')
+        fill=search_commands(context,'Coons')
+        call check('Search ranks shortcuts and matches keywords',findloc(camera,command_index('camera.fit-selection'),dim=1)==1.and. &
+            any(fill==command_index('model.fill-surface')))
+        call check('Review is required for edits and unknown keys',command_requires_approval('model.duplicate').and. &
+            command_requires_approval('unknown.key').and..not.command_requires_approval('camera.fit'))
+        call check('Typed and local commands cannot bypass their routes',len(command_route_error('project.folder'))>0.and. &
+            index(command_route_error('model.mirror'),'pattern_selection')>0.and.len(command_route_error('camera.fit'))==0)
+        call check('Every tool and operation in the registry has a matching MCP schema',valid_registry_routes())
         call check_local_models(ut, ti)
         call check_opencode_model_selection(ut, ti)
+    contains
+        subroutine check(name,passed)
+            character(*),intent(in) :: name
+            logical,intent(in) :: passed
+            call ut%test(ti)%check(name=name,group='studio_assistant_actions',res=passed,expected=.true.)
+            ti=ti+1
+        end subroutine check
     end subroutine run_studio_assistant_actions_tests
+
+    logical function valid_registry_routes() result(valid)
+        use studio_mcp_schema, only: studio_mcp_catalog, studio_mcp_tool_schema
+        use qt, only: QJsonArray
+        type(QJsonArray) :: catalog,choices
+        type(QJsonObject) :: schema,fields,steps,item,operation
+        type(command_entry) :: entry
+        integer :: i,j
+        logical :: found
+
+        catalog=studio_mcp_catalog()
+        valid=.true.
+        do i=1,size(commands)
+            entry=commands(i)
+            if(direct_command(entry).or.entry%route==local_only)cycle
+            schema=studio_mcp_tool_schema(catalog,trim(entry%route))
+            valid=valid.and..not.schema%isEmpty()
+            if(len_trim(entry%op)>0)then
+                fields=schema%objectValue('properties')
+                if(entry%route=='build_model')then
+                    steps=fields%objectValue('steps')
+                    item=steps%objectValue('items')
+                    call fields%delete()
+                    fields=item%objectValue('properties')
+                    call steps%delete()
+                    call item%delete()
+                end if
+                operation=fields%objectValue('op')
+                choices=operation%arrayValue('enum')
+                found=.false.
+                do j=0,choices%size()-1
+                    if(choices%stringAt(j)==entry%op)found=.true.
+                end do
+                valid=valid.and.found
+                call choices%delete()
+                call operation%delete()
+                call fields%delete()
+            end if
+            call schema%delete()
+        end do
+        call catalog%delete()
+    end function valid_registry_routes
 
     subroutine check_local_models(ut, ti)
         type(unit_tests), intent(inout) :: ut

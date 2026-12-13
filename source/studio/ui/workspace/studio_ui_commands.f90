@@ -842,18 +842,12 @@ contains
             return
         case(find_command)
             if(s%home_active)return
-            focused=primary_workspace_target(s)
-            result=find_studio_command(s%window,s%entity_kind,s%widgets%edit_controls_action%isEnabled(), &
-                document_undo_stamp(s%document)>0,can_remove_knot(s,any_direction=.true.), &
-                can_reduce_degree(s),has_multipatch=s%selected_multipatch>0,can_restructure_patch=can_restructure_patch(s), &
-                can_redo=document_can_redo(s%document), &
-                can_reveal=focused%category>0.and.(.not.allocated(s%selection%items).or.s%selection%count()>0), &
-                scene_isolated=s%isolation%count()>0,has_mesh=s%selected_mesh>0, &
-                has_shape_target=s%widgets%transform_action%isEnabled(),has_project=s%document%document_started, &
-                mesh_available=[s%widgets%ribbon%mesh_generate_action%isEnabled(),s%widgets%ribbon%mesh_edges_action%isEnabled(), &
-                s%widgets%ribbon%mesh_export_action%isEnabled(),s%widgets%ribbon%mesh_pick_action%isEnabled(),s%widgets%ribbon%mesh_only_action%isEnabled(), &
-                s%widgets%ribbon%physical_knot_action%isEnabled(),s%widgets%ribbon%mesh_shaded_action%isEnabled()])
-            if(result>0)call invoke_command(s,result)
+            result=find_studio_command(s%window,workspace_command_context(s))
+            if(result>inspector_section_command_base.and.result<=inspector_section_command_base+size(s%inspector%headers))then
+                call s%inspector%headers(result-inspector_section_command_base)%click()
+            else if(result>0)then
+                call invoke_command(s,result)
+            end if
             return
         case(toggle_assistant_command)
             if(s%canvas_only.or..not.studio_assistant_is_visible(s))then

@@ -1,7 +1,7 @@
 submodule(studio_ui) studio_ui_inspection
     use qt, only: QHeaderView, Qt_NoButton
     use studio_knot_interaction, only: edit_exact_knot,cancel_knot_edit
-    use studio_viewport_scene, only: selected_controls_available,show_volume_slice
+    use studio_viewport_scene, only: show_volume_slice
     use studio_selection_status, only: probe_status_text,knot_status_text
     implicit none(type, external)
 contains
@@ -339,67 +339,58 @@ contains
     end subroutine update_control_inspector
 
     module procedure refresh_edit_actions
-        type(selection_target_t) :: target
+        use studio_command_registry, only: command_enabled
         integer::i,kind,variant,rgb(3),opacity
-        logical::can_undo,can_redo,can_remove,can_edit,has_group,has_shape,one_selected,can_measure,has_guides,can_edit_group,can_pattern
-        type(assistant_action_context) :: context
+        logical::can_remove,can_edit,has_group,has_shape
+        type(command_context) :: context
 
-        has_group=s%selected_multipatch>0
-        one_selected=.true.
-        if(allocated(s%selection%items))one_selected=s%selection%count()==1
-        can_edit=one_selected.and.s%live_scene%valid.and..not.has_group.and.s%selected_mesh==0
         call prune_document_redo(s%document)
         call refresh_project_tab_actions(s)
-        can_undo=document_undo_stamp(s%document)>0
         call sync_result_history(s)
-        can_remove=can_edit.and.can_remove_knot(s,any_direction=.true.)
-        can_edit_group=.false.
-        if(has_group.and.one_selected)can_edit_group=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
         call sync_alignment_action(s)
-        call s%widgets%edit_controls_action%setEnabled(can_edit.or.can_edit_group)
-        call s%widgets%undo_patch_action%setEnabled(can_undo)
-        can_redo=document_can_redo(s%document)
-        call s%toolbar_actions(5)%setEnabled(can_redo)
-        call s%widgets%ribbon%alternate_redo_action%setEnabled(can_redo)
+        context=workspace_command_context(s)
+        has_group=s%selected_multipatch>0
+        has_shape=context%has_shape
+        can_edit=context%can_edit
+        can_remove=context%can_remove_knot
+        call s%widgets%edit_controls_action%setEnabled(command_enabled(edit_controls_command,context))
+        call s%widgets%undo_patch_action%setEnabled(context%can_undo)
+        call s%toolbar_actions(5)%setEnabled(context%can_redo)
+        call s%widgets%ribbon%alternate_redo_action%setEnabled(context%can_redo)
         call s%widgets%insert_knot_action%setEnabled(can_edit)
         call s%widgets%insert_knot_button%setEnabled(can_edit)
         call s%widgets%remove_knot_action%setEnabled(can_remove)
         call s%widgets%remove_knot_button%setEnabled(can_remove)
         call s%widgets%elevate_degree_action%setEnabled(can_edit)
-        call s%widgets%reduce_degree_action%setEnabled(can_edit.and.can_reduce_degree(s))
+        call s%widgets%reduce_degree_action%setEnabled(context%can_reduce_degree)
         call s%widgets%domain_knots_button%setEnabled(can_edit)
         call s%widgets%edit_knot_values_action%setEnabled(can_remove)
         call s%widgets%domain_values_button%setEnabled(can_remove)
         call s%widgets%domain_refine_button%setEnabled(can_edit)
         call s%widgets%ribbon%refinement_action%setEnabled(can_edit)
-        call s%widgets%ribbon%patch_tool_actions(1)%setEnabled(can_edit.and.s%selected_multipatch==0)
-        call s%widgets%ribbon%patch_tool_actions(2)%setEnabled(can_edit)
-        call s%widgets%ribbon%patch_tool_actions(3)%setEnabled(can_edit.and.can_restructure_patch(s))
-        call s%widgets%ribbon%patch_tool_actions(4)%setEnabled(can_edit.and.s%entity_kind>=2)
-        call s%widgets%ribbon%patch_tool_actions(5)%setEnabled(can_edit.and.s%entity_kind==3)
+        call s%widgets%ribbon%patch_tool_actions(1)%setEnabled(command_enabled(split_patch_command,context))
+        call s%widgets%ribbon%patch_tool_actions(2)%setEnabled(command_enabled(extract_patch_command,context))
+        call s%widgets%ribbon%patch_tool_actions(3)%setEnabled(command_enabled(reverse_patch_command,context))
+        call s%widgets%ribbon%patch_tool_actions(4)%setEnabled(command_enabled(extract_section_command,context))
+        call s%widgets%ribbon%patch_tool_actions(5)%setEnabled(command_enabled(extract_face_command,context))
         call s%widgets%domain_knot_buttons(3)%setEnabled(can_edit.and.can_remove_knot(s))
         call s%widgets%edit_interval_action%setEnabled(can_edit)
         call s%widgets%ribbon%parameters_ribbon%setEnabled(can_edit)
         do i=1,size(s%basis_buttons)
             call s%basis_buttons(i)%setEnabled(can_edit)
         end do
-        call update_assembly_ribbon(s,has_group.and.one_selected)
+        call update_assembly_ribbon(s,context%has_multipatch)
         call update_mesh_ribbon(s)
-        has_guides=selected_controls_available(s)
-        call s%viewport_presets(2)%setEnabled(has_guides)
+        call s%viewport_presets(2)%setEnabled(context%has_guides)
         do i=3,size(s%viewport_layers)
-            call s%viewport_layers(i)%setEnabled(has_guides)
+            call s%viewport_layers(i)%setEnabled(context%has_guides)
         end do
-        has_shape=one_selected.and.s%selected_mesh==0.and.(has_group.or.s%live_scene%valid)
-        can_measure=has_measurable_selection(s)
-        call s%widgets%ribbon%measure_action%setEnabled(can_measure)
+        call s%widgets%ribbon%measure_action%setEnabled(context%can_measure)
         call s%panel_actions(5)%setEnabled(.not.has_group)
         call s%panel_actions(6)%setEnabled(.not.has_group)
-        context=available_assistant_tools(s)
-        call s%widgets%ribbon%profile_actions(1)%setEnabled(context%has_curve.or.context%has_surface)
-        call s%widgets%ribbon%profile_actions(2)%setEnabled(context%has_curve.or.context%has_surface)
-        call s%widgets%ribbon%profile_actions(3)%setEnabled(context%can_sweep)
-        call s%widgets%ribbon%profile_actions(4)%setEnabled(context%can_loft)
+        do i=1,size(s%widgets%ribbon%profile_actions)
+            call s%widgets%ribbon%profile_actions(i)%setEnabled(command_enabled(construction_command+i-1,context))
+        end do
         kind=s%entity_kind
         variant=active_patch_id(kind,catalog=s%document%patches)
         if(has_group)then
@@ -411,17 +402,14 @@ contains
         call s%widgets%translucent_action%setChecked(has_shape.and.opacity<255)
         call s%widgets%material_color_action%setEnabled(has_shape)
         call s%widgets%transform_action%setEnabled(has_shape)
-        call s%widgets%ribbon%deform%setEnabled(has_shape.or.s%selection%count()>1)
+        call s%widgets%ribbon%deform%setEnabled(context%can_deform)
         do i=1,size(s%widgets%ribbon%transform_tools)
             call s%widgets%ribbon%transform_tools(i)%setEnabled(has_shape)
         end do
-        target=primary_workspace_target(s)
-        can_pattern=has_shape.and.(target%category==selection_patch.or.target%category==selection_assembly)
-        if(s%selection%count()>0)can_pattern=all(s%selection%items%category==selection_patch.or.s%selection%items%category==selection_assembly)
         do i=1,size(s%widgets%ribbon%pattern_tools)
-            call s%widgets%ribbon%pattern_tools(i)%setEnabled(can_pattern)
+            call s%widgets%ribbon%pattern_tools(i)%setEnabled(context%can_pattern)
         end do
-        call s%widgets%export_iges_action%setEnabled(can_edit.and.kind<3)
+        call s%widgets%export_iges_action%setEnabled(command_enabled(export_iges_command,context))
         call s%widgets%export_vtk_action%setEnabled(has_shape)
         if(can_remove)then
             call set_status_hint(s%widgets%remove_knot_button,'Choose a direction and remove an interior knot')
@@ -429,35 +417,6 @@ contains
             call set_status_hint(s%widgets%remove_knot_button,'This patch has no interior knots')
         end if
     end procedure refresh_edit_actions
-
-    logical function has_measurable_selection(s) result(available)
-        use studio_measurements, only: vertex_pair
-        use studio_selection, only: pick_vertex
-        type(studio_t), intent(in) :: s
-        type(selection_target_t) :: target
-        integer :: i
-
-        if(.not.allocated(s%selection%items))then
-            target=primary_workspace_target(s)
-            available=measurable(target)
-            return
-        end if
-        available=vertex_pair(s%selection%items)
-        if(available)return
-        do i=1,s%selection%count()
-            available=measurable(s%selection%items(i))
-            if(available)return
-        end do
-    contains
-        logical function measurable(target) result(matches)
-            type(selection_target_t),intent(in) :: target
-
-            matches=target%category==selection_patch.and.target%feature/=pick_vertex
-            if(target%category/=selection_assembly)return
-            if(target%id<1.or.target%id>count_multipatches(s%document%multipatches))return
-            matches=size(s%document%multipatches%groups(target%id)%definition%members)>0
-        end function measurable
-    end function has_measurable_selection
 
     module procedure can_reduce_degree
 

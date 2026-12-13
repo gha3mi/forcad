@@ -9,10 +9,10 @@ module studio_mcp_effects
     use studio_selection, only: selection_target_t,selection_patch,selection_assembly,selection_mesh
     use studio_workspace_selection, only: primary_workspace_target
     use studio_edit_history, only: document_undo_stamp
-    use studio_mcp_inspection, only: patch_kind,active_rank
+    use studio_mcp_inspection, only: patch_kind
     use studio_mcp_arguments, only: unit_name
     use studio_presentation_text, only: integer_text,number_text
-    use studio_assistant_actions, only: deformation_action_label,resolve_assistant_action
+    use studio_command_registry, only: deformation_action_label,command_index,commands
     implicit none(type,external)
     private
     public :: studio_tool_effect,studio_tool_result_effect,review_studio_change
@@ -68,7 +68,6 @@ contains
         case default
             effect%undoable=committed.and.effect%stamp>0
         end select
-        if(name=='execute'.and.any(args%stringValue('command')==['model.undo','model.redo']))effect%undoable=.false.
         if(result%valueType('created')==QJsonValue_Array)then
             call list_targets(s,result,'created',effect)
         else if(result%contains('created_objects'))then
@@ -520,8 +519,9 @@ contains
         case('switch_project_tab','close_project_tab')
             text=words(name)//' #'//integer_text(args%intValue('tab'))
         case('execute')
-            call resolve_assistant_action(args%stringValue('command'),active_rank(s),command,text,dialog_free_only=.true.)
-            if(command==0)text=words(args%stringValue('command'))
+            command=command_index(args%stringValue('command'))
+            text=words(args%stringValue('command'))
+            if(command>0)text=trim(commands(command)%label)
         case('undo')
             text='Undo the latest project edit'
         case('redo')

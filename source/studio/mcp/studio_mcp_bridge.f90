@@ -22,6 +22,7 @@ module studio_mcp_bridge
     use studio_live_viewport, only: transform_dragging
     use studio_selection, only: selection_set_t
     use studio_exchange, only: studio_exchange_suffix
+    use studio_command_registry, only: command_requires_approval, command_route_error
     use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
         inspect_file,inspect_entry,inspect_path,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
         read_file,write_file,temporary_private_directory
@@ -411,7 +412,8 @@ contains
         rejection=''
         call decode_request(payload,name,args)
         if(len(name)==0)return
-        if(.not.requires_approval(name,args))then
+        if(name=='execute')rejection=command_route_error(args%stringValue('command'))
+        if(len(rejection)>0.or..not.requires_approval(name,args))then
             call args%delete()
             return
         end if
@@ -481,28 +483,7 @@ contains
         case('construct','pattern_selection')
             required=.not.args%boolValue('preview',.false.)
         case('execute')
-            select case(args%stringValue('command'))
-            case('workspace.curve','workspace.surface','workspace.volume','workspace.reset', &
-                 'camera.isometric','camera.fit','camera.fit-selection','camera.fit-panels','camera.front','camera.back', &
-                 'camera.left','camera.right','camera.top','camera.bottom','camera.zoom-in','camera.zoom-out', &
-                 'layout.toggle-focus','layout.canvas','layout.restore','layout.scene','layout.domain','layout.basis','layout.inspector', &
-                 'patch.inspect','scene.reveal','scene.expand','scene.collapse','scene.exit-isolation','selection.clear', &
-                 'display.edges','display.shaded-faces','display.shaded-edges','display.fast-shaded','display.wireframe', &
-                 'display.clean','display.structure','display.shaded','display.wire-layer','display.control-net', &
-                 'display.control-points','display.parameter-lines','display.ground-grid','display.isolate','display.physical-knots','display.interactive', &
-                 'view.select','view.box','view.lasso','view.orbit','view.move-gizmo','view.rotate-gizmo','view.scale-gizmo', &
-                 'view.end-transform','view.snap','view.snap-off','view.snap-vertex','view.snap-closest','view.snap-grid', &
-                 'view.control-free','view.control-x','view.control-y','view.control-z','view.control-xy', &
-                 'pick.automatic','pick.faces','pick.edges','pick.vertices','pick.controls','pick.multipatches', &
-                 'mesh.shaded','mesh.only','mesh.pick','mesh.select-source','multipatch.validate','multipatch.interfaces','multipatch.colors','multipatch.issues','inspector.show','probe.reset', &
-                 'domain.probe','domain.reset-view','domain.zoom-in','domain.zoom-out','domain.grid','domain.support', &
-                 'knots.show','knots.groups','knots.select-tool','knots.insert-tool','knots.remove-tool','knots.u','knots.v','knots.w', &
-                 'basis.show','basis.functions','basis.derivative','basis.legend','basis.probe','basis.u','basis.v','basis.w', &
-                 'basis.du','basis.dv','basis.dw')
-                required=.false.
-            case default
-                return
-            end select
+            required=command_requires_approval(args%stringValue('command'))
         case default
             return
         end select

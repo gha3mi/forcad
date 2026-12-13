@@ -4,7 +4,7 @@ module studio_ai_cursor
     use, intrinsic :: iso_fortran_env, only: int64
     use qt, only: QBrush, QColor, QFont, QFontMetrics, QJsonArray, QJsonObject, QJsonValue_Array, &
         QJsonValue_Object, QPainter, QPainter_Antialiasing, QPen, Qt_DashLine, Qt_ElideRight, Qt_NoBrush
-    use studio_assistant_actions, only: deformation_action_label
+    use studio_command_registry, only: deformation_action_label
     use studio_state, only: studio_t, dp, scene_patch_drawn, scene_mesh_drawn, studio_mesh_valid
     use studio_multipatch_collection, only: count_multipatches
     use studio_multipatch_controls, only: multipatch_controls_t,read_document_multipatch_controls
