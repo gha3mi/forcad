@@ -15,7 +15,6 @@ program forcad_studio
     use studio_process_mode, only: dispatch_studio_process_mode
     use studio_capture, only: schedule_preview,capture_error
     use studio_preview, only: apply_preview
-    use studio_mcp_actions, only: execute_studio_mcp
     use studio_mcp_bridge, only: bind_studio_mcp,finish_studio_mcp,start_studio_mcp
     use studio_assistant, only: finish_studio_assistant,begin_studio_assistant_mcp_event,append_studio_assistant_mcp_event
     use studio_assistant_transport, only: register_assistant_worker
@@ -41,7 +40,7 @@ program forcad_studio
         if(has_preferences)call apply_viewport_preferences(workspace,preferences)
     end if
     call build_ui(workspace,empty_document=.true.)
-    call bind_studio_mcp(workspace,execute_studio_mcp,append_studio_assistant_mcp_event,begin_studio_assistant_mcp_event)
+    call bind_studio_mcp(workspace,append_studio_assistant_mcp_event,begin_studio_assistant_mcp_event)
 
     if(.not.options%fixed_size.and..not.allocated(options%screenshot))then
         screen=QGuiApplication_primaryScreen()

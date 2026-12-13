@@ -156,13 +156,13 @@ module studio_ui
     integer,parameter,public :: studio_default_width=1536, studio_default_height=900
     character(*),parameter,public :: studio_min_size_message='Minimum supported size is 640 x 620'
 
-    public :: set_workspace_units,capture_workspace
+    public :: set_workspace_units,capture_workspace,reset_transform_values
     public :: build_ui, refresh_probe_coordinates, refresh_inspector, refresh_knot_table, sync_controls, invoke_command, show_ready, set_panel_visibility
     public :: select_entity, open_studio_scene, show_scene_multipatch, rebuild_project_tree
     public :: show_home, on_studio_close, mark_project_saved, open_project_path, new_studio_project
     public :: open_studio_sample, load_project_workspace, open_project_tab, import_studio_project, copy_project_selection, paste_project_selection
     public :: activate_project_tab, close_project_tab, start_project_tab
-    public :: prepare_workspace_deformation,active_length_unit,set_workspace_grid_spacing
+    public :: prepare_workspace_deformation,active_length_unit,set_workspace_grid_spacing,mesh_source_selection
     public :: select_patch,select_project_mesh,select_multipatch_group,refresh_rotated_scene, &
         on_assistant_model_created,on_assistant_geometry_changed,workspace_command_context
 

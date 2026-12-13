@@ -14,12 +14,12 @@ module studio_assistant_guidance
     character(*),parameter :: live_fallback= &
         'Use ForCAD Studio tools for live CAD edits. Start with the requested operation. Consult studio_skill by ID when you need a specific convention or explanation. '// &
         'Use inspect for object IDs and units, inspect_view for viewport state, and list_commands with an optional query to find available actions. '// &
-        'Pass only commands to execute. For operations use the listed tool and its schema, with op or steps[].op (step_op) when supplied. '// &
+        'For a named action use list_commands with include_schema=true. Pass its name as command to execute and its inputSchema fields in arguments. Set enabled explicitly for switches. '// &
         'Use inspect with scope assemblies to find an assembly ID. For a new assembly set assembly and outputs in preview_model. Apply its revision with build_model and use the returned assembly ID directly for meshing. '// &
         'For preview_model send ordered steps with op, name and the fields for each operation. On an argument error use the field path and expected form to correct and retry the complete plan. Preserve the requested dimensions, units and outputs. '// &
         'Pass a known target and sizing directly to mesh and report its returned counts and conforming flag. Use preview_mesh for estimates or sizing conflicts. Only inspect cell quality when requested or indicated by a diagnostic. '// &
-        'If a tool rejects arguments, make the corrected tool call in the same turn using the requested values, target and units. Honor approval decisions. Inspect current state after an uncertain result. Use explicit targets when supported. Preview control edits and assembly refinement with the same arguments before applying. '// &
-        'For existing patches use preview_interfaces before assemble to find matching boundaries and check requested continuity. Resolve reported interface issues before applying. '// &
+        'If a tool rejects arguments, make the corrected tool call in the same turn using the requested values, target and units. Honor approval decisions. Inspect current state after an uncertain result. Use explicit targets when supported. Use preview_controls or preview_refinement to inspect dependent changes when needed. '// &
+        'For existing patches use assemble directly with known joins. Use preview_interfaces to discover matching boundaries or check requested continuity. '// &
         'Follow approvals and preserve Undo. Wait for each result before issuing a dependent edit. '// &
         'Do not change project files as a substitute for approved ForCAD Studio edits. Confirm changes from tool results.'
     integer,parameter :: max_guide_bytes=32768

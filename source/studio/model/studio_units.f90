@@ -10,6 +10,8 @@ module studio_units
     character(20), parameter :: unit_labels(0:5)=[character(20) :: &
         'Unitless', 'Millimeters (mm)', 'Centimeters (cm)', 'Meters (m)', 'Inches (in)', 'Feet (ft)']
     character(2), parameter :: symbols(0:5)=[character(2) :: '', 'mm', 'cm', 'm', 'in', 'ft']
+    character(8), parameter, public :: model_units(0:5)=[character(8)::'unitless',symbols(1:)]
+    character(4), parameter, public :: display_units(0:5)=[character(4)::'same',symbols(1:)]
     real(c_double), parameter :: metres_per_unit(1:5)=[0.001_c_double, 0.01_c_double, 1.0_c_double, 0.0254_c_double, 0.3048_c_double]
 
 contains

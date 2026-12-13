@@ -1,7 +1,7 @@
 module forcad_test_studio_assistant_actions
     use forunittest, only: unit_tests
     use studio_command_registry, only: command_entry, direct_command, command_context, command_index, command_enabled, command_requires_approval, &
-        search_commands, command_route_error, local_only, commands
+        search_commands, operation_records_edit, local_only, commands
     use qt, only: QJsonObject
     use studio_assistant_local_http, only: valid_local_model_name,local_model_metadata
     use studio_assistant_session, only: assistant_session_t, agent_selection
@@ -10,9 +10,233 @@ module forcad_test_studio_assistant_actions
         patch_colors_command,interface_issues_command
     implicit none
     private
-    public :: run_studio_assistant_actions_tests, run_assistant_panel_tests
+    public :: run_studio_assistant_actions_tests, run_assistant_panel_tests, run_registered_operations_tests
 
 contains
+
+    subroutine run_registered_operations_tests(ut,ti,directory)
+        use, intrinsic :: iso_fortran_env, only: int64
+        use qt, only: QJsonDocument,QJsonDocument_fromJson,QApplication_processEvents,QThread_msleep
+        use studio_assistant, only: append_studio_assistant_mcp_event
+        use studio_mcp_bridge, only: bind_studio_mcp,start_studio_mcp,finish_studio_mcp, &
+            pending_studio_mcp_approval,decide_studio_mcp_approval
+        use studio_mcp_mailbox, only: submit_mcp_request,close_mcp_mailbox,mcp_response_valid
+        use studio_state, only: studio_t,initialize_state
+        use studio_ui, only: build_ui
+        use studio_operations, only: activate_command,execute_operation,prepare_operation,requires_approval
+        use studio_document, only: set_document_project_directory
+        use studio_edit_history, only: document_undo_stamp
+        use studio_single_patch, only: single_patch_count,active_patch_id
+        use studio_commands, only: undo_patch_command,geometry_edges_command
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: directory
+        character(*),parameter :: rectangle='{"command":"model.rectangle","arguments":{"name":"Panel","origin":[0,0,0],"values":[20,40,0]}}'
+        type(studio_t),target :: w
+        type(QJsonObject) :: args,result
+        type(mcp_mailbox) :: mailbox
+        character(:),allocatable :: name,error,session,review
+        integer(int64) :: before,created
+        integer :: initial,unit,ios
+        character(96) :: line
+        logical :: mesh_ok
+
+        call initialize_state(w)
+        call build_ui(w,empty_document=.true.)
+        call set_document_project_directory(w%document,directory)
+        call w%window%resize(1180,740)
+        call w%window%show()
+        call QApplication_processEvents()
+        before=document_undo_stamp(w%document)
+        initial=single_patch_count(2,w%document%patches)
+
+        call issue('{"command":"display.edges","arguments":{"enabled":false}}')
+        call check('An explicit switch state reaches the viewport',result%boolValue('ok').and..not.w%geometry_edges)
+        call result%delete()
+        call issue('{"command":"display.edges","arguments":{"enabled":false}}')
+        call check('Repeating a switch is idempotent',result%boolValue('ok').and..not.w%geometry_edges.and..not.result%boolValue('changed',.true.))
+        call result%delete()
+        args=object('{"enabled":true}')
+        call activate_command(w,geometry_edges_command,args,result)
+        call check('A native command can set the same state without a history entry',result%boolValue('ok').and.w%geometry_edges.and. &
+            document_undo_stamp(w%document)==before)
+        call args%delete()
+        call result%delete()
+        call issue('{"command":"display.edges","arguments":{"enabled":"false"}}')
+        call check('Switch inputs must be booleans',.not.result%boolValue('ok').and.w%geometry_edges.and.index(result%stringValue('error'),'enabled')>0)
+        call result%delete()
+        call issue('{"command":"project.folder"}')
+        call check('A local dialog cannot be invoked by name',.not.result%boolValue('ok'))
+        call result%delete()
+        call issue('{"command":"model.rectangle","arguments":{"op":"box","name":"Panel","origin":[0,0,0],"values":[20,40,5]}}')
+        call check('A named operation cannot be overridden by another operation',.not.result%boolValue('ok').and. &
+            index(result%stringValue('error'),'op')>0.and.document_undo_stamp(w%document)==before)
+        call result%delete()
+
+        name='execute'
+        args=object(rectangle)
+        call prepare_operation(w,name,args,error)
+        call check('Approval receives a validated model step before construction',len(error)==0.and.name=='build_model'.and. &
+            args%contains('steps').and.requires_approval(name,args).and.document_undo_stamp(w%document)==before)
+        call args%delete()
+        call issue(rectangle)
+        created=document_undo_stamp(w%document)
+        call check('Named rectangle creates one surface',result%boolValue('ok').and.created/=before.and. &
+            single_patch_count(2,w%document%patches)==initial+1)
+        call result%delete()
+        name='execute'
+        args=object('{"command":"model.mirror","arguments":{"plane":"XY","preview":true}}')
+        call prepare_operation(w,name,args,error)
+        call check('A read-only pattern check uses the native approval policy',len(error)==0.and.name=='pattern_selection'.and. &
+            .not.requires_approval(name,args))
+        call args%delete()
+        call issue('{"command":"model.move","arguments":{"offset":[0,0,5]}}')
+        call check('Move uses the selected geometry',result%boolValue('ok').and.document_undo_stamp(w%document)/=created)
+        call result%delete()
+        call activate_command(w,undo_patch_command)
+        call check('Native Undo reverts just the named move',document_undo_stamp(w%document)==created)
+        call issue('{"command":"knots.insert","arguments":{"axis":"U","value":0.5}}')
+        call check('A named knot edit uses the patch handler',result%boolValue('ok').and.document_undo_stamp(w%document)/=created)
+        call result%delete()
+        call issue('{"command":"model.undo"}')
+        call check('One named Undo restores the original surface',result%boolValue('ok').and.document_undo_stamp(w%document)==created)
+        call result%delete()
+        call issue('{"command":"mesh.generate","arguments":{"cells":[3,4]}}')
+        call check('A named mesh operation accepts sizing',result%boolValue('ok').and.document_undo_stamp(w%document)/=created)
+        call result%delete()
+        args=QJsonObject()
+        call args%insert('kind','surface')
+        call args%insert('id',active_patch_id(2,w%document%patches))
+        call execute_operation(w,'select',args,result)
+        call check('Select the meshed surface for export',result%boolValue('ok').and.w%selected_mesh==0)
+        call args%delete()
+        call result%delete()
+        call issue('{"command":"mesh.export","arguments":{"path":"registered-mesh.vtk"}}')
+        mesh_ok=.false.
+        open(newunit=unit,file=directory//'registered-mesh.vtk',status='old',action='read',iostat=ios)
+        if(ios==0)then
+            do
+                read(unit,'(a)',iostat=ios)line
+                if(ios/=0)exit
+                mesh_ok=trim(line)=='CELLS 12 60'
+                if(mesh_ok)exit
+            end do
+            close(unit,status='delete')
+        end if
+        call check('Export from the source writes the twelve generated quads',result%boolValue('ok').and.result%stringValue('source')=='mesh'.and.mesh_ok)
+        call result%delete()
+        call issue('{"command":"model.undo"}')
+        call check('One Undo removes the mesh',result%boolValue('ok').and.document_undo_stamp(w%document)==created)
+        call result%delete()
+        call issue('{"command":"model.undo"}')
+        call check('One Undo removes the original surface',result%boolValue('ok').and.document_undo_stamp(w%document)==before.and. &
+            single_patch_count(2,w%document%patches)==initial)
+        call result%delete()
+        call bind_studio_mcp(w,append_studio_assistant_mcp_event)
+        session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+        call submit('{"command":"model.rectangle","arguments":{"name":"Incomplete"}}')
+        call receive()
+        call check('An invalid command is rejected before approval',.not.result%boolValue('ok').and. &
+            len(result%stringValue('error'))>0.and.document_undo_stamp(w%document)==before)
+        call result%delete()
+        call submit(rectangle)
+        call wait_for_review()
+        call check('Manual review describes the actual construction and keeps the model unchanged', &
+            index(review,'Panel')>0.and.document_undo_stamp(w%document)==before)
+        call decide_studio_mcp_approval(.false.)
+        call receive()
+        call check('Denying a named action leaves the document unchanged',result%boolValue('denied').and.document_undo_stamp(w%document)==before)
+        call result%delete()
+        call submit(rectangle)
+        call wait_for_review()
+        call decide_studio_mcp_approval(.true.)
+        call receive()
+        call check('The approved operation commits exactly once',result%boolValue('ok').and. &
+            single_patch_count(2,w%document%patches)==initial+1)
+        call result%delete()
+        call submit('{"command":"model.move","arguments":{"offset":[0,0,5]}}')
+        call wait_for_review()
+        call activate_command(w,undo_patch_command)
+        call decide_studio_mcp_approval(.true.)
+        call receive()
+        call check('Undo invalidates a pending transform approval',result%boolValue('approval_invalidated').and. &
+            document_undo_stamp(w%document)==before)
+        call result%delete()
+        session=start_studio_mcp(for_assistant=.true.,require_approval=.false.)
+        call submit(rectangle)
+        call receive()
+        call check('Automatic approval performs the same construction',result%boolValue('ok').and. &
+            single_patch_count(2,w%document%patches)==initial+1)
+        call result%delete()
+        call submit('{"command":"model.undo"}')
+        call receive()
+        call check('Automatically approved edits undo as one step',result%boolValue('ok').and.document_undo_stamp(w%document)==before)
+        call result%delete()
+        call finish_studio_mcp()
+        call w%window%delete()
+
+    contains
+
+        subroutine check(label,passed)
+            character(*),intent(in) :: label
+            logical,intent(in) :: passed
+
+            call ut%test(ti)%check(name=label,group='studio_operations',res=passed,expected=.true.)
+            ti=ti+1
+        end subroutine check
+
+        function object(json) result(item)
+            character(*),intent(in) :: json
+            type(QJsonObject) :: item
+            type(QJsonDocument) :: doc
+
+            doc=QJsonDocument_fromJson(json)
+            item=doc%object()
+            call doc%delete()
+        end function object
+
+        subroutine submit(json)
+            character(*),intent(in) :: json
+
+            error=submit_mcp_request(mailbox,session,'{"tool":"execute","arguments":'//json//'}')
+            if(len(error)>0)error stop error
+        end subroutine submit
+
+        subroutine wait_for_review()
+            integer :: i
+
+            do i=1,500
+                call QApplication_processEvents()
+                review=pending_studio_mcp_approval()
+                if(len(review)>0)return
+                call QThread_msleep(10)
+            end do
+            error stop 'No operation review received'
+        end subroutine wait_for_review
+
+        subroutine receive()
+            character(:),allocatable :: response
+            integer :: i,status
+
+            do i=1,500
+                call QApplication_processEvents()
+                response=read_mcp_response(mailbox,status)
+                if(status/=mcp_response_pending)exit
+                call QThread_msleep(10)
+            end do
+            call close_mcp_mailbox(mailbox)
+            if(status/=mcp_response_valid)error stop 'No operation response received'
+            result=object(response)
+        end subroutine receive
+
+        subroutine issue(json)
+            character(*),intent(in) :: json
+
+            args=object(json)
+            call execute_operation(w,'execute',args,result)
+            call args%delete()
+        end subroutine issue
+    end subroutine run_registered_operations_tests
 
     subroutine run_assistant_panel_tests(ut, ti)
         use qt, only: QApplication_processEvents, QWidget, QMainWindow, QToolButton, QRect, Qt_RightDockWidgetArea
@@ -112,8 +336,8 @@ contains
             any(fill==command_index('model.fill-surface')))
         call check('Review is required for edits and unknown keys',command_requires_approval('model.duplicate').and. &
             command_requires_approval('unknown.key').and..not.command_requires_approval('camera.fit'))
-        call check('Typed and local commands cannot bypass their routes',len(command_route_error('project.folder'))>0.and. &
-            index(command_route_error('model.mirror'),'pattern_selection')>0.and.len(command_route_error('camera.fit'))==0)
+        call check('Local controls and view changes have no edit history',commands(command_index('project.folder'))%route==local_only.and. &
+            .not.operation_records_edit('set_workspace').and.operation_records_edit('mesh').and..not.operation_records_edit('undo'))
         call check('Every tool and operation in the registry has a matching MCP schema',valid_registry_routes())
         call check_local_models(ut, ti)
         call check_opencode_model_selection(ut, ti)
@@ -127,7 +351,7 @@ contains
     end subroutine run_studio_assistant_actions_tests
 
     logical function valid_registry_routes() result(valid)
-        use studio_mcp_schema, only: studio_mcp_catalog, studio_mcp_tool_schema
+        use studio_mcp_schema, only: studio_mcp_catalog, studio_mcp_tool_schema,command_input_schema
         use qt, only: QJsonArray
         type(QJsonArray) :: catalog,choices
         type(QJsonObject) :: schema,fields,steps,item,operation
@@ -139,7 +363,20 @@ contains
         valid=.true.
         do i=1,size(commands)
             entry=commands(i)
-            if(direct_command(entry).or.entry%route==local_only)cycle
+            if(entry%route==local_only)cycle
+            schema=command_input_schema(catalog,entry)
+            fields=schema%objectValue('properties')
+            choices=schema%arrayValue('required')
+            valid=valid.and.schema%stringValue('type')=='object'.and..not.schema%boolValue('additionalProperties',.true.)
+            if(entry%switch)valid=valid.and.fields%contains('enabled')
+            if(len_trim(entry%op)>0)valid=valid.and..not.fields%contains('op')
+            do j=0,choices%size()-1
+                valid=valid.and.fields%contains(choices%stringAt(j))
+            end do
+            call choices%delete()
+            call fields%delete()
+            call schema%delete()
+            if(direct_command(entry))cycle
             schema=studio_mcp_tool_schema(catalog,trim(entry%route))
             valid=valid.and..not.schema%isEmpty()
             if(len_trim(entry%op)>0)then

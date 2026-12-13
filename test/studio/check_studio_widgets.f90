@@ -140,12 +140,12 @@ contains
     subroutine check_command_registry(ut,ti,s)
         use studio_command_registry, only: registered_command
         use studio_commands, only: find_command
-        use studio_mcp_actions, only: execute_studio_mcp
+        use studio_operations, only: execute_operation
         use, intrinsic :: iso_fortran_env, only: int64
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
         type(studio_t),intent(inout),target :: s
-        type(QJsonObject) :: args,result,item
+        type(QJsonObject) :: args,result,item,schema,fields
         type(QJsonArray) :: matches
         integer(int64) :: before
         integer :: k
@@ -159,20 +159,26 @@ contains
         call check('Every Qt action is accounted for by the registry',ok)
         args=QJsonObject()
         call args%insert('query','Rectangle')
-        call execute_studio_mcp(s,'list_commands',args,result)
-        matches=result%arrayValue('operations')
+        call args%insert('include_schema',.true.)
+        call execute_operation(s,'list_commands',args,result)
+        matches=result%arrayValue('commands')
         item=matches%objectAt(0)
-        call check('The empty workspace exposes rectangle creation through the model tool', &
-            item%stringValue('tool')=='build_model'.and.item%stringValue('step_op')=='rectangle')
+        schema=item%objectValue('inputSchema')
+        fields=schema%objectValue('properties')
+        call check('A rectangle declares just its own inputs and edit policy',item%stringValue('name')=='model.rectangle'.and. &
+            fields%contains('values').and.fields%contains('origin').and..not.fields%contains('op').and..not.fields%contains('steps').and. &
+            item%boolValue('requires_review').and.item%boolValue('undoable'))
+        call fields%delete()
+        call schema%delete()
         call item%delete()
         call matches%delete()
         call result%delete()
         call args%delete()
         args=QJsonObject()
         call args%insert('command','model.rectangle')
-        call execute_studio_mcp(s,'execute',args,result)
-        call check('Execute directs the Assistant to the typed tool without starting a GUI editor', &
-            .not.result%boolValue('ok').and.index(result%stringValue('error'),'steps[].op=rectangle')>0.and.s%tool%command==0)
+        call execute_operation(s,'execute',args,result)
+        call check('Required inputs are checked before starting a GUI editor', &
+            .not.result%boolValue('ok').and.index(result%stringValue('error'),'name')>0.and.s%tool%command==0)
         call result%delete()
         call args%delete()
 
@@ -184,7 +190,7 @@ contains
         call check('Find Command runs the working grid action',ok.and.(s%world_grid.neqv.grid))
         args=QJsonObject()
         call args%insert('query','working grid')
-        call execute_studio_mcp(s,'list_commands',args,result)
+        call execute_operation(s,'list_commands',args,result)
         matches=result%arrayValue('commands')
         item=matches%objectAt(0)
         call args%delete()
@@ -193,7 +199,7 @@ contains
         call item%delete()
         call matches%delete()
         call result%delete()
-        call execute_studio_mcp(s,'execute',args,result)
+        call execute_operation(s,'execute',args,result)
         call check('The same Assistant search restores the grid without adding an Undo step', &
             result%boolValue('ok').and.(s%world_grid.eqv.grid).and.document_undo_stamp(s%document)==before)
         call result%delete()
@@ -229,7 +235,7 @@ contains
     end subroutine find_working_grid
 
     subroutine check_join_display(ut,ti,directory)
-        use studio_mcp_actions, only: execute_studio_mcp
+        use studio_operations, only: execute_operation
         use, intrinsic :: iso_fortran_env,only: int64
         use forcad,only: rk
         use studio_commands,only: multipatch_ribbon_tab,interface_guides_command,interface_issues_command,undo_patch_command
@@ -291,7 +297,7 @@ contains
             if(k==1)then
                 args=QJsonObject()
                 call args%insert('command','multipatch.colors')
-                call execute_studio_mcp(s,'execute',args,result)
+                call execute_operation(s,'execute',args,result)
                 call check('The Assistant runs the registered patch color command',result%boolValue('ok').and.s%join_view%colors)
                 call result%delete()
                 call args%delete()
@@ -1008,7 +1014,7 @@ contains
 
         subroutine precise_knot()
             use studio_commands,only: show_knots_command,domain_probe_command,domain_split_command
-            use studio_mcp_actions,only: execute_studio_mcp
+            use studio_operations,only: execute_operation
             use studio_multipatch_refinement,only: edit_document_knots
             type(QJsonObject) :: args,result,workspace
             integer(int64) :: before,inserted
@@ -1028,13 +1034,13 @@ contains
             call QApplication_processEvents()
             call invoke_command(w,domain_split_command)
             args=QJsonObject()
-            call execute_studio_mcp(w,'inspect_view',args,result)
+            call execute_operation(w,'inspect_view',args,result)
             workspace=result%objectValue('workspace')
             ok=workspace%stringValue('domain_tool')=='split'
             call workspace%delete()
             call result%delete()
             call args%insert('domain_tool','select_knot')
-            call execute_studio_mcp(w,'set_workspace',args,result)
+            call execute_operation(w,'set_workspace',args,result)
             call check('Assistant reads the active Split tool and switches back to Select Knot without an edit', &
                 ok.and.result%boolValue('ok').and.w%domain_knot_tool==0.and.document_undo_stamp(w%document)==inserted)
             call args%delete()

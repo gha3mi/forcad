@@ -1,9 +1,13 @@
 module studio_mcp_schema
     use, intrinsic :: iso_c_binding, only: c_double
+    use studio_command_registry, only: command_entry, direct_command
+    use studio_commands, only: project_remove_command,remove_multipatch_command,frame_choice_command, &
+        new_multipatch_command,grid_spacing_command
     use studio_presentation_text, only: integer_text, number_text
     use qt, only: QJsonValue_String,QJsonArray,QJsonDocument,QJsonDocument_fromJson,QJsonObject,QJsonValue,qt_string
     implicit none(type, external)
     private
+    public :: command_input_schema
     public :: studio_mcp_catalog, studio_mcp_tool_schema, studio_mcp_valid_arguments, studio_rpc_token, construction_step_hint
 
     character(*), parameter :: lowercase='abcdefghijklmnopqrstuvwxyz', uppercase='ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits='0123456789'
@@ -28,9 +32,9 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_list_commands = &
-        '{"name":"list_commands","description":"Find available Studio actions by name, shortcut or keyword. Omit query to list all. '// &
-        'Use execute for commands. For operations call the listed tool directly using its schema, op or steps[].op (step_op).",'// &
-        '"inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":[],"additionalProperties":false},'// &
+        '{"name":"list_commands","description":"Find available actions by name, shortcut or keyword. Use the exact name and include_schema=true for inputs. '// &
+        'Run any returned name with execute(command, arguments).",'// &
+        '"inputSchema":{"type":"object","properties":{"query":{"type":"string"},"include_schema":{"type":"boolean"}},"required":[],"additionalProperties":false},'// &
         '"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_studio_skill = &
@@ -40,9 +44,9 @@ module studio_mcp_schema
         '"required":[],"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: tool_execute = &
-        '{"name":"execute","description":"Run a name from list_commands.commands. For operations call their named tool instead.",'// &
+        '{"name":"execute","description":"Run a registered action. Use list_commands with include_schema to get arguments. Omit arguments for buttons. Set enabled explicitly for switches.",'// &
         '"inputSchema":{"type":"object","properties":{"command":{"type":"string","pattern":"^[a-z][a-z0-9_.-]{0,'// &
-        '63}$"}},"required":["command"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
+        '63}$"},"arguments":{"type":"object","additionalProperties":true}},"required":["command"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_select = &
         '{"name":"select","description":"Select a patch, assembly or mesh by kind and ID returned by inspect.",'// &
@@ -383,9 +387,9 @@ module studio_mcp_schema
         'the edit follows the intended patch if the user selects another object. Omit target to use the current '// &
         'selection. Control edits use a one-based point ID with an absolute position, relative offset, snap target or weight, as in preview_controls. Use a global point '// &
         'from inspect_assembly with kind assembly or multipatch. Linked member IDs use patch-local numbering. '// &
-        'Pass controls for several point and weight edits in one Undo. Call preview_controls before applying them. '// &
+        'Pass controls for several point and weight edits in one Undo. Use preview_controls to inspect dependent changes when needed. '// &
         'On an assembly, insert_knot or elevate_degree take the starting member patch ID in member, its axis and optional count. '// &
-        'Call preview_refinement with those same arguments before an assembly refinement. '// &
+        'Use preview_refinement to inspect propagation across the assembly when needed. '// &
         'Split returns split_members with the retained lower and new upper patch IDs for every affected member. '// &
         'Parameter edits use U, V or W. Move a knot group with value and to, or use set_knot_values with the full values array. Extract '// &
         'an exact section from a surface or volume using extract_section, axis and value. Extract a volume '// &
@@ -721,8 +725,8 @@ module studio_mcp_schema
         'selected standalone curve or surface, .vtk for a selected geometry, assembly or mesh, .fcad for a '// &
         'project snapshot, .f90 for a standalone ForCAD rebuild program, or .forcad/screenshots/name.png '// &
         'to capture the 3D viewport without panels or chat. '// &
-        'Existing files are preserved.",'// &
-        '"inputSchema":{"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":1024}},'// &
+        'For VTK, set mesh=true to export a generated mesh from its source selection. Existing files are preserved.",'// &
+        '"inputSchema":{"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":1024},"mesh":{"type":"boolean"}},'// &
         '"required":["path"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_new_project = &
@@ -876,6 +880,149 @@ contains
         end do
         schema=QJsonObject()
     end function studio_mcp_tool_schema
+
+    function command_input_schema(catalog,entry) result(schema)
+        type(QJsonArray),intent(in) :: catalog
+        type(command_entry),intent(in) :: entry
+        type(QJsonObject) :: schema,fields,property,steps
+        type(QJsonArray) :: required
+        type(qt_string),allocatable :: keys(:)
+        integer :: i
+
+        if(direct_command(entry).or.entry%switch.or.entry%id==project_remove_command.or.entry%id==remove_multipatch_command)then
+            schema=QJsonObject()
+            fields=QJsonObject()
+            call schema%insert('type','object')
+            call schema%insert('additionalProperties',.false.)
+            if(entry%switch)then
+                property=QJsonObject()
+                call property%insert('type','boolean')
+                call property%insert('description','Set the state explicitly. Omit to toggle.')
+                call fields%insert('enabled',property)
+                call property%delete()
+            end if
+            call schema%insert('properties',fields)
+            call fields%delete()
+            return
+        end if
+        schema=studio_mcp_tool_schema(catalog,trim(entry%route))
+        if(schema%isEmpty())return
+        if(entry%route=='build_model'.and.len_trim(entry%op)>0)then
+            fields=schema%objectValue('properties')
+            steps=fields%objectValue('steps')
+            call schema%delete()
+            schema=steps%objectValue('items')
+            call steps%delete()
+            call fields%delete()
+        end if
+        if(len_trim(entry%op)>0)call specialize_operation(schema,trim(entry%op))
+        if(len_trim(entry%field)>0)then
+            required=schema%arrayValue('required')
+            call required%append(trim(entry%field))
+            call schema%insert('required',required)
+            call required%delete()
+        end if
+        fields=schema%objectValue('properties')
+        select case(entry%id)
+        case(grid_spacing_command)
+            keys=fields%keys()
+            do i=1,size(keys)
+                if(keys(i)%s/=entry%field)call fields%remove(keys(i)%s)
+            end do
+        case(frame_choice_command)
+            call fields%remove('definition')
+        case(new_multipatch_command)
+            call fields%remove('id')
+        case default
+            continue
+        end select
+        if(entry%route=='export_file')call fields%remove('mesh')
+        if(entry%extension=='.fcad')call fields%remove('source_unit')
+        if(len_trim(entry%extension)>0)then
+            property=fields%objectValue('path')
+            call property%insert('description','Project-relative path with extension '//trim(entry%extension))
+            call fields%insert('path',property)
+            call property%delete()
+        end if
+        call schema%insert('properties',fields)
+        call fields%delete()
+    end function command_input_schema
+
+    subroutine specialize_operation(schema,op)
+        type(QJsonObject),intent(inout) :: schema
+        character(*),intent(in) :: op
+        type(QJsonObject) :: selector,rule,names,fields,overrides,property,extra,condition
+        type(QJsonArray) :: rules,required,old
+        type(qt_string),allocatable :: keys(:)
+        type(QJsonValue) :: value
+        integer :: i
+
+        rules=schema%arrayValue('allOf')
+        selector=QJsonObject()
+        call selector%insert('op',op)
+        rule=operation_rule(rules,selector)
+        call selector%delete()
+        call rules%delete()
+        call schema%remove('allOf')
+        fields=schema%objectValue('properties')
+        call fields%remove('op')
+        names=rule%objectValue('propertyNames')
+        overrides=rule%objectValue('properties')
+        keys=fields%keys()
+        do i=1,size(keys)
+            associate(key=>keys(i)%s)
+                if(names%contains('enum').and..not.valid_string(key,names))then
+                    call fields%remove(key)
+                else if(overrides%contains(key))then
+                    property=fields%objectValue(key)
+                    call add_property_constraints(property,overrides,key)
+                    call fields%insert(key,property)
+                    call property%delete()
+                end if
+            end associate
+        end do
+        call schema%insert('properties',fields)
+        call fields%delete()
+        call names%delete()
+        call overrides%delete()
+        required=QJsonArray()
+        old=schema%arrayValue('required')
+        do i=0,old%size()-1
+            if(old%stringAt(i)/='op')call required%append(old%stringAt(i))
+        end do
+        call old%delete()
+        old=rule%arrayValue('required')
+        do i=0,old%size()-1
+            call required%append(old%stringAt(i))
+        end do
+        call old%delete()
+        call schema%insert('required',required)
+        call required%delete()
+        call rule%remove('properties')
+        call rule%remove('propertyNames')
+        call rule%remove('required')
+        keys=rule%keys()
+        do i=1,size(keys)
+            if(schema%contains(keys(i)%s))cycle
+            value=rule%value(keys(i)%s)
+            call schema%insert(keys(i)%s,value)
+            call value%delete()
+            call rule%remove(keys(i)%s)
+        end do
+        if(.not.rule%isEmpty())then
+            rules=QJsonArray()
+            extra=QJsonObject()
+            condition=QJsonObject()
+            call extra%insert('if',condition)
+            call extra%insert('then',rule)
+            call rules%append(extra)
+            call schema%insert('allOf',rules)
+            call condition%delete()
+            call extra%delete()
+            call rules%delete()
+        end if
+        call rule%delete()
+    end subroutine specialize_operation
 
     logical function studio_rpc_token(text,tool) result(valid)
         character(*), intent(in) :: text
@@ -1133,6 +1280,10 @@ contains
         logical :: has_rules,restricted,has_overrides
 
         valid=.false.
+        if(.not.schema%contains('properties').and.schema%boolValue('additionalProperties',.false.))then
+            valid=.true.
+            return
+        end if
         if(object%size()<schema%intValue('minProperties',0))then
             problem=': supply at least '//integer_text(schema%intValue('minProperties'))//' fields.'
             return
@@ -1237,7 +1388,7 @@ contains
                 if(fields%size()==1)then
                     problem=field_path(fields%stringAt(0))//': omit this field for this operation.'
                 else
-                    problem=': these fields cannot be combined: '//fields%toJson(.true.)//'.'
+                    problem=field_path(fields%stringAt(fields%size()-1))//': these fields cannot be combined: '//fields%toJson(.true.)//'.'
                 end if
                 call fields%delete()
             end if

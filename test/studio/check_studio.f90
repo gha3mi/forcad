@@ -11,7 +11,7 @@ program check_studio
     use forcad_test_studio_patch, only: run_studio_patch_tests
     use forcad_test_studio_multipatch_refinement, only: run_studio_multipatch_refinement_tests
     use forcad_test_studio_project_file, only: run_studio_project_file_tests
-    use forcad_test_studio_assistant_actions, only: run_studio_assistant_actions_tests, run_assistant_panel_tests
+    use forcad_test_studio_assistant_actions, only: run_studio_assistant_actions_tests, run_assistant_panel_tests, run_registered_operations_tests
     use forcad_test_studio_chat_history, only: run_studio_chat_history_tests
     use forcad_test_studio_widgets, only: run_studio_widgets_tests
     use forcad_test_studio_edit_history, only: run_studio_edit_history_tests
@@ -27,7 +27,7 @@ program check_studio
 
     implicit none
 
-    integer, parameter :: ntests = 916
+    integer, parameter :: ntests = 941
 
     type(QTemporaryDir) :: directory
     type(QApplication) :: app
@@ -74,6 +74,7 @@ program check_studio
     call run_studio_composer_tests(ut, ti, export_directory)
     call run_studio_assembly_edits_tests(ut, ti, export_directory)
     call run_studio_widgets_tests(ut, ti, export_directory)
+    call run_registered_operations_tests(ut, ti, export_directory)
     call app%delete()
 
     call finish_history_storage()

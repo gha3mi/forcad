@@ -1,6 +1,6 @@
 module studio_inspector
     use studio_status_hints, only: set_status_hint
-    use studio_command_presentation, only: command_visual
+    use studio_command_registry, only: command_visual
     use studio_commands, only: diagnose_with_ai_command
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use qt, only: QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget, &

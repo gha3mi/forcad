@@ -1,11 +1,9 @@
-! Typed editor actions shared by the local MCP bridge and the ForCAD Studio Assistant.
-module studio_mcp_actions
+submodule(studio_operations) studio_operation_handlers
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QApplication_activeModalWidget, QJsonArray, QJsonObject, QJsonValue_String, QWidget
-    use studio_state, only: studio_t
+    use qt, only: QApplication_activeModalWidget, QJsonValue_String, QWidget
     use studio_edit_history, only: document_undo_stamp, document_can_redo
     use studio_ui, only: invoke_command, workspace_command_context, set_workspace_units, copy_project_selection, paste_project_selection
-    use studio_units, only: unitless, valid_unit_id
+    use studio_units, only: unitless, valid_unit_id,model_units,display_units
     use studio_mcp_arguments, only: only_fields, bounded_integer, mcp_coordinates,read_coordinates
     use studio_mcp_interfaces, only: preview_interfaces
     use studio_mcp_refinement, only: preview_refinement
@@ -21,22 +19,143 @@ module studio_mcp_actions
     use studio_mcp_exchange, only: import_mcp_file, export_mcp_file, open_mcp_project, save_mcp_project, new_mcp_project, &
         list_mcp_project_tabs, switch_mcp_project_tab, close_mcp_project_tab
     use studio_mcp_selection, only: set_selection, select_region
-    use studio_command_registry, only: command_available, command_entry, direct_command, command_context, commands, command_index, search_commands, command_route_error, local_only
+    use studio_command_registry, only: command_context,search_commands
     use studio_assistant_guidance, only: studio_skill_index,studio_skill_text
     use studio_commands, only: deform_command,undo_patch_command, redo_patch_command, copy_geometry_command, paste_geometry_command
     use studio_knot_interaction, only: knot_edit_in_progress
     use studio_live_viewport, only: transform_dragging
     implicit none(type, external)
-    private
-    public :: execute_studio_mcp
-
 contains
 
-    subroutine execute_studio_mcp(s,tool,arguments,result)
-        type(studio_t),intent(inout),target :: s
-        character(*),intent(in) :: tool
-        type(QJsonObject),intent(in) :: arguments
-        type(QJsonObject),intent(out) :: result
+    module procedure prepare_operation
+        type(QJsonObject) :: schema
+        type(QJsonArray) :: catalog
+        integer :: i
+        logical :: valid
+
+        catalog=studio_mcp_catalog()
+        schema=studio_mcp_tool_schema(catalog,name)
+        valid=valid_input(args,schema,error)
+        call schema%delete()
+        if(valid.and.name=='execute')then
+            i=command_index(args%stringValue('command'))
+            error='Unknown Studio operation. Use list_commands to find an available action.'
+            if(i>0)then
+                associate(entry=>commands(i))
+                    if(allowed(s,entry))then
+                        call resolve_inputs(s,entry,catalog,name,args,error)
+                    else
+                        error='This operation is unavailable in the current workspace.'
+                    end if
+                end associate
+            end if
+        end if
+        call catalog%delete()
+    end procedure prepare_operation
+
+    logical function allowed(s,entry) result(available)
+        type(studio_t),intent(in) :: s
+        type(command_entry),intent(in) :: entry
+
+        available=.false.
+        if(entry%route==local_only)return
+        if(s%home_active)then
+            available=entry%route=='new_project'.or.entry%route=='open_project'
+        else
+            available=command_available(entry,workspace_command_context(s))
+        end if
+    end function allowed
+
+    module procedure activate_command
+        type(QJsonObject) :: request,response
+        integer :: i
+
+        i=command_index(id)
+        if(present(arguments).or.present(result))then
+            request=QJsonObject()
+            if(i>0)call request%insert('command',trim(commands(i)%key))
+            if(present(arguments))call request%insert('arguments',arguments)
+            call execute_operation(s,'execute',request,response)
+            call request%delete()
+            if(present(result))then
+                result=response
+            else
+                if(.not.response%boolValue('ok'))call s%status%showMessage(response%stringValue('error'),5000,warning=.true.)
+                call response%delete()
+            end if
+            return
+        end if
+        if(i>0.and..not.s%home_active)then
+            if(.not.command_available(commands(i),workspace_command_context(s)))then
+                call s%status%showMessage('Unavailable for the current selection · '//trim(commands(i)%label),3500)
+                return
+            end if
+        end if
+        call invoke_command(s,id)
+    end procedure activate_command
+
+    logical function switch_enabled(s,id) result(enabled)
+        use studio_interface_display,only: show_continuity,show_issues
+        use studio_assistant,only: studio_assistant_is_visible
+        use studio_commands,only: geometry_edges_command,interactive_quality_command,world_grid_command,physical_knots_command, &
+            shaded_layer_command,wireframe_layer_command,control_net_layer_command,viewport_layer_base,viewport_layer_count, &
+            mesh_shaded_command,mesh_only_command,mesh_pick_command,interface_guides_command,interface_issues_command, &
+            patch_colors_command,parameter_grid_command,basis_support_command,basis_legend_command,basis_probe_command, &
+            canvas_command,fullscreen_command,toggle_panel_command_base,toggle_assistant_command
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: id
+
+        select case(id)
+        case(geometry_edges_command)
+            enabled=s%geometry_edges
+        case(interactive_quality_command)
+            enabled=s%interactive_quality
+        case(world_grid_command)
+            enabled=s%world_grid
+        case(physical_knots_command)
+            enabled=s%physical_knots
+        case(shaded_layer_command,wireframe_layer_command)
+            enabled=s%layers(id-shaded_layer_command+1)
+        case(control_net_layer_command)
+            enabled=s%layers(3)
+        case(viewport_layer_base:viewport_layer_base+viewport_layer_count-1)
+            enabled=s%layers(id-viewport_layer_base+1)
+        case(mesh_shaded_command)
+            enabled=s%mesh_shaded
+        case(mesh_only_command)
+            enabled=s%mesh_only
+        case(mesh_pick_command)
+            enabled=s%mesh_pick
+        case(interface_guides_command)
+            enabled=s%join_view%mode==show_continuity
+        case(interface_issues_command)
+            enabled=s%join_view%mode==show_issues
+        case(patch_colors_command)
+            enabled=s%join_view%colors
+        case(parameter_grid_command)
+            enabled=s%domain_layers(1)
+        case(basis_support_command)
+            enabled=s%domain_layers(4)
+        case(basis_legend_command)
+            enabled=s%basis_legend
+        case(basis_probe_command)
+            enabled=s%basis_probe_guide
+        case(canvas_command)
+            enabled=s%canvas_only
+        case(fullscreen_command)
+            enabled=s%window%boolProperty('fullScreen')
+        case(toggle_panel_command_base+1:toggle_panel_command_base+8)
+            enabled=s%panels(id-toggle_panel_command_base)%isVisible()
+        case(inspector_section_command_base+1:inspector_section_command_base+2)
+            enabled=s%inspector%headers(id-inspector_section_command_base)%isChecked()
+        case(toggle_assistant_command)
+            enabled=studio_assistant_is_visible(s).and..not.s%canvas_only
+        case default
+            enabled=.false.
+        end select
+    end function switch_enabled
+
+    module procedure dispatch_operation
         type(QWidget) :: modal
         character(:),allocatable :: error
         character(:),allocatable :: scope
@@ -96,11 +215,7 @@ contains
         case('measure')
             call measure_geometry(s,arguments,result,error)
         case('list_commands')
-            if(only_fields(arguments,'|query|'))then
-                call list_commands(s,arguments%stringValue('query'),result)
-            else
-                error='List commands accepts an optional search query.'
-            end if
+            call list_commands(s,arguments,result)
         case('studio_skill')
             call read_studio_skill(arguments,result,error)
         case default
@@ -196,7 +311,7 @@ contains
         end select
         call result%insert('ok',len(error)==0)
         if(len(error)>0)call result%insert('error',error)
-    end subroutine execute_studio_mcp
+    end procedure dispatch_operation
 
     subroutine read_studio_skill(args,result,error)
         type(QJsonObject),intent(in) :: args
@@ -224,47 +339,44 @@ contains
         call result%insert('markdown',markdown)
     end subroutine read_studio_skill
 
-    subroutine list_commands(s,query,result)
+    subroutine list_commands(s,args,result)
         type(studio_t),intent(in) :: s
-        character(*),intent(in) :: query
+        type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         type(command_context) :: context
-        type(QJsonArray) :: direct,operations
-        type(QJsonObject) :: item
-        type(command_entry) :: entry
+        type(QJsonArray) :: list,catalog
+        type(QJsonObject) :: item,schema
         integer,allocatable :: indices(:)
         integer :: i
+        logical :: details
 
-        direct=QJsonArray()
-        operations=QJsonArray()
+        list=QJsonArray()
+        details=args%boolValue('include_schema',.false.)
+        if(details)catalog=studio_mcp_catalog()
         if(.not.s%home_active)context=workspace_command_context(s)
-        indices=search_commands(context,query)
+        indices=search_commands(context,args%stringValue('query'))
         do i=1,size(indices)
-            entry=commands(indices(i))
-            if(entry%route==local_only)cycle
-            if(s%home_active.and.entry%route/='new_project'.and.entry%route/='open_project')cycle
-            item=QJsonObject()
-            call item%insert('name',trim(entry%key))
-            call item%insert('description',trim(entry%label))
-            if(direct_command(entry))then
-                call direct%append(item)
-            else
-                call item%insert('tool',trim(entry%route))
-                if(len_trim(entry%op)>0)then
-                    if(entry%route=='build_model')then
-                        call item%insert('step_op',trim(entry%op))
-                    else
-                        call item%insert('op',trim(entry%op))
-                    end if
+            associate(entry=>commands(indices(i)))
+                if(entry%route==local_only)cycle
+                if(s%home_active.and.entry%route/='new_project'.and.entry%route/='open_project')cycle
+                item=QJsonObject()
+                call item%insert('name',trim(entry%key))
+                call item%insert('description',trim(entry%label))
+                if(entry%switch)call item%insert('enabled',switch_enabled(s,entry%id))
+                if(details)then
+                    schema=command_input_schema(catalog,entry)
+                    call item%insert('inputSchema',schema)
+                    call schema%delete()
+                    call item%insert('requires_review',operation_needs_approval(entry%route))
+                    call item%insert('undoable',command_records_edit(entry))
                 end if
-                call operations%append(item)
-            end if
-            call item%delete()
+                call list%append(item)
+                call item%delete()
+            end associate
         end do
-        call result%insert('commands',direct)
-        call result%insert('operations',operations)
-        call direct%delete()
-        call operations%delete()
+        call result%insert('commands',list)
+        call list%delete()
+        if(details)call catalog%delete()
     end subroutine list_commands
 
     subroutine execute_command(s,args,result,error)
@@ -272,48 +384,53 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        type(QJsonObject) :: preview
-        character(:),allocatable :: key
+        type(QJsonObject) :: preview,inputs
         integer :: command,i
+        logical :: previous,enabled,current
 
-        error='Execute requires a command listed by list_commands.'
-        if(.not.only_fields(args,'|command|'))return
-        key=args%stringValue('command')
-        error=command_route_error(key)
-        if(len(error)>0)return
-        i=command_index(key)
-        if(.not.command_available(commands(i),workspace_command_context(s)))then
-            error='This command is unavailable for the current selection.'
-            return
-        end if
+        error='Use an available action from list_commands.'
+        i=command_index(args%stringValue('command'))
+        if(i==0)return
+        if(.not.direct_command(commands(i)))return
         command=commands(i)%id
-        select case(command)
-        case(deform_command)
-            preview=QJsonObject()
-            call preview%insert('mode','preview')
-            call handle_deformation_request(s,preview,result,error,.false.)
-            call preview%delete()
-        case(copy_geometry_command)
-            call copy_project_selection(s,error)
-        case(paste_geometry_command)
-            call paste_project_selection(s,error,same_folder=.true.)
-        case default
-            call invoke_command(s,command)
-            error=''
-        end select
+        error=''
+        if(commands(i)%switch)then
+            inputs=args%objectValue('arguments')
+            previous=switch_enabled(s,command)
+            enabled=inputs%boolValue('enabled',.not.previous)
+            call inputs%delete()
+            if(enabled.neqv.previous)call invoke_command(s,command)
+            current=switch_enabled(s,command)
+            call result%insert('enabled',current)
+            call result%insert('changed',previous.neqv.current)
+            if(current.neqv.enabled)error='Could not set the requested state in this workspace.'
+        else
+            select case(command)
+            case(deform_command)
+                preview=QJsonObject()
+                call preview%insert('mode','preview')
+                call handle_deformation_request(s,preview,result,error,.false.)
+                call preview%delete()
+            case(copy_geometry_command)
+                call copy_project_selection(s,error)
+            case(paste_geometry_command)
+                call paste_project_selection(s,error,same_folder=.true.)
+            case default
+                call invoke_command(s,command)
+            end select
+        end if
         if(len(error)>0)return
-        call result%insert('command',key)
+        call result%insert('command',trim(commands(i)%key))
         call result%insert('description',trim(commands(i)%label))
         call describe_selection(s,result)
-        error=''
     end subroutine execute_command
 
     subroutine set_working_frame(s,args,result,error)
         use forcad, only: coordinate_frame
         use studio_coordinate_frames, only: frame_collection
-        use studio_document, only: commit_working_frames
+        use studio_document, only: commit_working_frames,activate_working_frame
         use studio_mcp_arguments, only: frame_argument
-        use studio_ui, only: sync_controls,refresh_probe_coordinates
+        use studio_ui, only: sync_controls,refresh_probe_coordinates,reset_transform_values
         type(studio_t),intent(inout) :: s
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
@@ -337,9 +454,14 @@ contains
         end if
         if(.not.next%equivalent(s%document%frames))then
             error='Could not save frame Undo history.'
-            if(.not.commit_working_frames(s%document,next,'Set working frame'))return
+            if(args%contains('definition'))then
+                if(.not.commit_working_frames(s%document,next,'Set working frame'))return
+            else
+                if(.not.activate_working_frame(s%document,next%active))return
+            end if
             call refresh_probe_coordinates(s)
             call sync_controls(s)
+            call reset_transform_values(s)
             call s%surface%update()
         end if
         call result%insert('working_frame',next%name_at(next%active))
@@ -351,8 +473,6 @@ contains
         type(QJsonObject),intent(in) :: args
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
-        character(8),parameter :: model_units(0:5)=[character(8)::'unitless','mm','cm','m','in','ft']
-        character(4),parameter :: display_units(0:5)=[character(4)::'same','mm','cm','m','in','ft']
         integer :: model,display
 
         error='Set model units, display units, or both.'
@@ -425,4 +545,4 @@ contains
         error=''
     end subroutine redo
 
-end module studio_mcp_actions
+end submodule studio_operation_handlers

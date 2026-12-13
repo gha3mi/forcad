@@ -542,7 +542,7 @@ contains
 
     subroutine check_studio_tool(state,tool,request,result,expected_error)
         use qt,only: QJsonDocument,QJsonDocument_fromJson,QJsonObject
-        use studio_mcp_actions,only: execute_studio_mcp
+        use studio_operations,only: execute_operation
         use studio_state,only: studio_t
         type(studio_t),intent(inout),target :: state
         character(*),intent(in) :: tool,request
@@ -552,7 +552,7 @@ contains
         type(QJsonObject) :: args
         json=QJsonDocument_fromJson(request)
         args=json%object()
-        call execute_studio_mcp(state,tool,args,result)
+        call execute_operation(state,tool,args,result)
         if(present(expected_error))then
             if(result%boolValue('ok').or.index(result%stringValue('error'),expected_error)==0)error stop 'Missing diagnostic '//expected_error
         else

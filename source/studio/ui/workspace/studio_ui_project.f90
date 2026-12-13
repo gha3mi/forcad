@@ -9,7 +9,7 @@ submodule(studio_ui) studio_ui_project
     use studio_icons, only: icon_measure
     use studio_units, only: unit_labels
     use studio_commands, only: model_ribbon_tab, create_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
-    use studio_command_presentation, only: command_visual
+    use studio_command_registry, only: command_visual
     use studio_selection, only: selection_set_t, change_selection_batch
     use studio_state, only: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count, studio_mesh_source_group
     use studio_project_tree, only: project_row_visibility, scene_visibility_column, reveal_project_row, project_target_row
@@ -430,12 +430,20 @@ contains
     end procedure on_studio_close
 
     module procedure choose_units
+        use studio_operations,only: activate_command
+        use qt,only: QJsonObject
+        use studio_units,only: model_units,display_units
         integer :: model_unit,display_unit
+        type(QJsonObject) :: inputs
 
         model_unit=s%document%model_unit
         display_unit=s%document%display_unit
         if(.not.edit_project_units(s%window,model_unit,display_unit))return
-        call set_workspace_units(s,model_unit,display_unit)
+        inputs=QJsonObject()
+        call inputs%insert('model',trim(model_units(model_unit)))
+        call inputs%insert('display',trim(display_units(display_unit)))
+        call activate_command(s,units_command,inputs)
+        call inputs%delete()
     end procedure choose_units
 
     module procedure set_workspace_units

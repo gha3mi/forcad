@@ -22,7 +22,7 @@ module studio_mcp_bridge
     use studio_live_viewport, only: transform_dragging
     use studio_selection, only: selection_set_t
     use studio_exchange, only: studio_exchange_suffix
-    use studio_command_registry, only: command_requires_approval, command_route_error
+    use studio_operations, only: execute_operation,prepare_operation,dispatch_operation,requires_approval
     use studio_platform_files, only: file_metadata,current_directory,open_directory,open_regular,close_file, &
         inspect_file,inspect_entry,inspect_path,is_regular_file,same_file,create_private_file,rename_child,remove_child, &
         read_file,write_file,temporary_private_directory
@@ -37,15 +37,6 @@ module studio_mcp_bridge
     character(*),parameter :: request_file='request.json', running_file='running.json', &
         response_file='response.json', temporary_file='.response.tmp', approval_file='awaiting-approval'
     abstract interface
-        subroutine tool_executor(s,name,args,result)
-            import studio_t,QJsonObject
-            implicit none(type, external)
-            type(studio_t),intent(inout),target :: s
-            character(*),intent(in) :: name
-            type(QJsonObject),intent(in) :: args
-            type(QJsonObject),intent(out) :: result
-        end subroutine tool_executor
-
         subroutine tool_start_observer(name,args)
             import QJsonObject
             implicit none(type, external)
@@ -64,7 +55,6 @@ module studio_mcp_bridge
     end interface
 
     type(studio_t),pointer :: workspace=>null()
-    procedure(tool_executor),pointer :: execute=>null()
     procedure(tool_observer),pointer :: observe=>null()
     procedure(tool_start_observer),pointer :: observe_start=>null()
     type(QTimer) :: timer
@@ -100,26 +90,24 @@ contains
         character(:),allocatable,intent(out) :: error
         type(QJsonObject) :: args,result
         error='This mesh has changed. Check its quality again.'
-        if(.not.associated(workspace).or..not.associated(execute))return
+        if(.not.associated(workspace))return
         if(len(revision)==0.or.mesh_finding_revision(workspace,mesh)/=revision)return
         args=QJsonObject()
         call args%insert('id',mesh)
         call args%insert('cell',cell)
-        call execute(workspace,'pick_mesh_cell',args,result)
+        call execute_operation(workspace,'pick_mesh_cell',args,result)
         error=result%stringValue('error')
         call args%delete()
         call result%delete()
     end subroutine
 
-    subroutine bind_studio_mcp(s,executor,observer,started)
+    subroutine bind_studio_mcp(s,observer,started)
         type(studio_t),intent(inout),target :: s
-        procedure(tool_executor) :: executor
         procedure(tool_observer) :: observer
         procedure(tool_start_observer),optional :: started
 
         workspace=>s
         s%callback%workspace=>s
-        execute=>executor
         observe=>observer
         nullify(observe_start)
         if(present(started))observe_start=>started
@@ -255,7 +243,7 @@ contains
         call stop_studio_mcp(.true.)
         call stop_studio_mcp()
         if(.not.timer%isNull())call timer%delete()
-        nullify(workspace,execute,observe,observe_start)
+        nullify(workspace,observe,observe_start)
     end subroutine finish_studio_mcp
 
     logical function rebind_assistant_mcp_project(s) result(rebound)
@@ -283,7 +271,7 @@ contains
         logical,intent(in) :: from_assistant
         logical :: external_cursor
 
-        if(.not.associated(execute).or..not.associated(workspace))then
+        if(.not.associated(workspace))then
             result=failed('ForCAD Studio is still starting.')
         else if(dispatching)then
             result=failed('ForCAD Studio is running another command.')
@@ -293,7 +281,7 @@ contains
             external_cursor=.not.from_assistant.and.assistant_session%root_fd<0
             if(from_assistant.and.associated(observe_start))call observe_start(name,args)
             if(external_cursor)call set_studio_ai_tool_cursor(workspace,name,args)
-            call execute(workspace,name,args,result)
+            call dispatch_operation(workspace,name,args,result)
             if(assistant_switching_project.and.result%boolValue('ok'))then
                 call result%insert('assistant_session_current',rebind_assistant_mcp_project(workspace))
             end if
@@ -410,9 +398,8 @@ contains
 
         queued=.false.
         rejection=''
-        call decode_request(payload,name,args)
+        call decode_request(payload,name,args,rejection)
         if(len(name)==0)return
-        if(name=='execute')rejection=command_route_error(args%stringValue('command'))
         if(len(rejection)>0.or..not.requires_approval(name,args))then
             call args%delete()
             return
@@ -470,25 +457,6 @@ contains
         queued=.true.
     end function queue_approval
 
-    logical function requires_approval(name,args) result(required)
-        character(*),intent(in) :: name
-        type(QJsonObject),intent(in) :: args
-
-        required=.true.
-        select case(name)
-        case('preview_model','inspect','closest_point','inspect_patch','inspect_assembly','inspect_view','preview_interfaces','preview_refinement','preview_controls','preview_mesh','inspect_mesh_quality','measure', &
-             'list_commands','list_project_tabs','studio_skill','inspect_lattice', &
-             'select','set_selection','select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')
-            required=.false.
-        case('construct','pattern_selection')
-            required=.not.args%boolValue('preview',.false.)
-        case('execute')
-            required=command_requires_approval(args%stringValue('command'))
-        case default
-            return
-        end select
-    end function requires_approval
-
     logical function uses_selection(name,args) result(dependent)
         character(*),intent(in) :: name
         type(QJsonObject),intent(in) :: args
@@ -501,7 +469,7 @@ contains
         case('transform_selection','set_material','deform_selection','inspect_lattice')
             dependent=.true.
         case('delete')
-            dependent=args%boolValue('selection')
+            dependent=args%boolValue('selection').or.args%stringValue('kind')=='assembly'
         case('execute')
             dependent=args%stringValue('command')/='display.show-all'
         case('edit_patch','mesh')
@@ -606,9 +574,10 @@ contains
 
         payload=read_request(directory,running_file)
         committed=.false.
-        call decode_request(payload,name,args)
-        problem=''
-        if(present(rejection))problem=rejection
+        call decode_request(payload,name,args,problem)
+        if(present(rejection))then
+            if(len(rejection)>0)problem=rejection
+        end if
         if(.not.from_assistant)then
             if(.not.external_project_current())problem='This MCP session does not have access to the active project.'// &
                 ' Start ForCAD Studio with --project and --mcp for the project you want to use.'
@@ -640,14 +609,16 @@ contains
         call result%delete()
     end subroutine deliver_request
 
-    subroutine decode_request(payload,name,args)
+    subroutine decode_request(payload,name,args,problem)
         character(*),intent(in) :: payload
+        character(:),allocatable,intent(out) :: problem
         character(:),allocatable,intent(out) :: name
         type(QJsonObject),intent(out) :: args
         type(QJsonDocument) :: document
         type(QJsonObject) :: request
 
         name=''
+        problem=''
         document=QJsonDocument_fromJson(payload)
         if(document%isObject())then
             request=document%object()
@@ -659,6 +630,7 @@ contains
             call request%delete()
         end if
         call document%delete()
+        if(len(name)>0)call prepare_operation(workspace,name,args,problem)
     end subroutine decode_request
 
     function read_request(directory,file) result(payload)

@@ -12,7 +12,7 @@ module studio_mcp_effects
     use studio_mcp_inspection, only: patch_kind
     use studio_mcp_arguments, only: unit_name
     use studio_presentation_text, only: integer_text,number_text
-    use studio_command_registry, only: deformation_action_label,command_index,commands
+    use studio_command_registry, only: deformation_action_label,command_index,commands,operation_records_edit
     implicit none(type,external)
     private
     public :: studio_tool_effect,studio_tool_result_effect,review_studio_change
@@ -62,12 +62,7 @@ contains
             if(.not.s%home_active.and..not.result%boolValue('approval_invalidated'))call request_targets(s,name,args,effect)
             return
         end if
-        select case(name)
-        case('undo','redo','switch_project_tab','open_project','close_project_tab','new_project','save_project','export_file')
-            effect%undoable=.false.
-        case default
-            effect%undoable=committed.and.effect%stamp>0
-        end select
+        effect%undoable=committed.and.effect%stamp>0.and.operation_records_edit(name)
         if(result%valueType('created')==QJsonValue_Array)then
             call list_targets(s,result,'created',effect)
         else if(result%contains('created_objects'))then
@@ -509,7 +504,7 @@ contains
         case('save_project')
             text='Save project'//sep//args%stringValue('path',document_display_name(s%document))//line//'File writes cannot be undone.'
         case('export_file')
-            text='Export '//args%stringValue('path')//line//'File writes cannot be undone.'
+            text='Export '//args%stringValue('path')//field(args,'mesh')//line//'File writes cannot be undone.'
         case('import_file')
             text='Import '//args%stringValue('path')//field(args,'source_unit')
         case('open_project','new_project')

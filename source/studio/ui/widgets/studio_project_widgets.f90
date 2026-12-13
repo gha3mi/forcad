@@ -7,7 +7,7 @@ module studio_project_widgets
     use studio_state, only: studio_t
     use studio_icons, only: line_icon
     use studio_storage_paths, only: studio_sample_path
-    use studio_command_presentation, only: command_visual
+    use studio_command_registry, only: command_visual
     use studio_commands, only: new_project_command, open_project_command, resume_project_command, &
         studio_samples
     use studio_presentation_text, only: integer_text, studio_product_name

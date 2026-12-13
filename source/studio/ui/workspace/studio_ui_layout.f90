@@ -26,7 +26,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_selection_status, only: selection_status_text,mesh_counts_text
     use studio_status_hints, only: register_status_hints,register_status_menu
     use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel
-    use studio_command_presentation, only: command_visual
+    use studio_command_registry, only: command_visual
     implicit none(type, external)
     integer, parameter :: workspace_side_inset=12, workspace_bottom_inset=10, workspace_gap=8
     integer, parameter :: panel_inset=10
@@ -1095,18 +1095,22 @@ contains
     end subroutine domain_button
 
     subroutine on_working_frame(index,data)
-        use studio_document, only: activate_working_frame
+        use studio_operations,only: activate_command
+        use studio_commands,only: frame_choice_command
+        use qt,only: QJsonObject
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
+        type(QJsonObject) :: inputs
         select type(s=>data)
         type is(studio_t)
             if(s%updating.or.index<0.or.s%home_active.or.index==s%document%frames%active)return
             if(s%transform_drag%axis>0)call cancel_transform_drag(s)
-            if(.not.activate_working_frame(s%document,index))call s%status%showMessage('Could not save frame Undo history.',5000,warning=.true.)
-            call refresh_probe_coordinates(s)
-            call sync_controls(s)
-            call reset_transform_values(s)
-            call s%surface%update()
+            if(index>s%document%frames%count())return
+            inputs=QJsonObject()
+            call inputs%insert('name',s%document%frames%name_at(index))
+            call activate_command(s,frame_choice_command,inputs)
+            call inputs%delete()
+            if(s%document%frames%active/=index)call sync_controls(s)
         end select
     end subroutine on_working_frame
 
@@ -2237,19 +2241,20 @@ contains
     end subroutine on_viewport_delete
 
     subroutine on_action(data)
+        use studio_operations,only: activate_command
         class(*),intent(inout),optional::data
         select type(context=>data)
         type is(studio_action_binding_t)
             select case(context%command)
             case(pick_controls_command,pick_multipatch_command,pick_mode_base+1:pick_mode_base+3)
                 if(context%state%feature_pick_mode==pick_action_index(context%command)-1.and..not.context%state%mesh_pick)then
-                    call invoke_command(context%state,pick_mode_base)
+                    call activate_command(context%state,pick_mode_base)
                     return
                 end if
             case default
                 continue
             end select
-            call invoke_command(context%state,context%command)
+            call activate_command(context%state,context%command)
         end select
     end subroutine on_action
 

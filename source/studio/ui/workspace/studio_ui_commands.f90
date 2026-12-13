@@ -11,7 +11,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_frame_dialog, only: define_frame,choose_frame
     use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
     use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names,clear_fit_bounds
-    use studio_document, only: activate_working_frame,set_document_project_directory
+    use studio_document, only: set_document_project_directory
     use studio_commands, only: fill_surface_command,fillet_command,chamfer_command
     use studio_mcp_construction, only: finish_gui_construction
     use studio_construction_draft, only: construction_draft
@@ -123,6 +123,9 @@ contains
     end subroutine save_workspace_screenshot
 
     module procedure invoke_command
+        use studio_operations,only: activate_command
+        use qt,only: QJsonObject
+        type(QJsonObject) :: inputs
         character(len=:),allocatable::text
         integer::i,result,axis
         type(construction_draft),allocatable :: preview
@@ -597,15 +600,18 @@ contains
             else
                 call choose_frame(s%window,s%document%frames,frame_index)
                 if(frame_index<0.or.frame_index>s%document%frames%count().or.frame_index==s%document%frames%active)return
-                if(.not.activate_working_frame(s%document,frame_index))then
-                    call s%status%showMessage('Could not save frame Undo history.',5000,warning=.true.)
-                    return
-                end if
+                inputs=QJsonObject()
+                call inputs%insert('name',s%document%frames%name_at(frame_index))
+                call activate_command(s,command,inputs)
+                call inputs%delete()
+                if(s%document%frames%active/=frame_index)return
             end if
-            call refresh_probe_coordinates(s)
-            call sync_controls(s)
-            call s%surface%update()
-            call reset_transform_values(s)
+            if(command==frame_create_command)then
+                call refresh_probe_coordinates(s)
+                call sync_controls(s)
+                call s%surface%update()
+                call reset_transform_values(s)
+            end if
             call s%status%showMessage('Working frame · '//s%document%frames%name_at(s%document%frames%active),4500)
             return
         case(primitive_command:primitive_command+size(primitive_names),construction_command:construction_command+size(construction_names)-1, &
@@ -846,7 +852,7 @@ contains
             if(result>inspector_section_command_base.and.result<=inspector_section_command_base+size(s%inspector%headers))then
                 call s%inspector%headers(result-inspector_section_command_base)%click()
             else if(result>0)then
-                call invoke_command(s,result)
+                call activate_command(s,result)
             end if
             return
         case(toggle_assistant_command)

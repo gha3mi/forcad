@@ -14,7 +14,8 @@ module studio_mcp_exchange
     use studio_fortran_export, only: export_project_fortran
     use studio_document, only: studio_document_t,document_has_changes,document_display_name
     use studio_live_viewport, only: save_viewport_image
-    use studio_ui, only: import_document_geometry,export_geometry_selection, &
+    use studio_mesh_operations, only: mesh_source_t
+    use studio_ui, only: mesh_source_selection,import_document_geometry,export_geometry_selection, &
         load_project_workspace,mark_project_saved,new_studio_project,import_studio_project,activate_project_tab,close_project_tab,open_project_tab,start_project_tab
     use studio_units, only: unitless, unit_mm, unit_ft, unit_symbol
     use studio_mcp_arguments, only: only_fields,bounded_integer,optional_boolean
@@ -60,7 +61,7 @@ contains
         character(:),allocatable :: path,leaf,folder,staging
         logical :: removed,new_tab
 
-        path=file_argument(args,error,allow_new_tab=.true.)
+        path=file_argument(args,error,'new_tab')
         if(len(error)>0)return
         error='new_tab must be a Boolean.'
         if(.not.optional_boolean(args,'new_tab'))return
@@ -292,7 +293,7 @@ contains
         integer :: kind,variant,count,skipped,source_unit,i
         logical :: needs_source_unit,removed
 
-        path=file_argument(args,error,allow_source_unit=.true.)
+        path=file_argument(args,error,'source_unit')
         if(len(error)>0)return
         suffix=studio_exchange_suffix(path)
         if(suffix=='.fcad')then
@@ -358,10 +359,27 @@ contains
         integer(c_int) :: parent,ignored
         type(file_metadata) :: metadata
         integer(c_int) :: status
+        type(mesh_source_t) :: selection
+        integer :: mesh_id
 
-        path=file_argument(args,error)
+        path=file_argument(args,error,'mesh')
         if(len(error)>0)return
         suffix=studio_exchange_suffix(path)
+        mesh_id=s%selected_mesh
+        if(args%contains('mesh'))then
+            error='The mesh option requires a Boolean and a .vtk destination.'
+            if(.not.optional_boolean(args,'mesh').or.suffix/='.vtk')return
+            if(args%boolValue('mesh'))then
+                selection=mesh_source_selection(s)
+                mesh_id=selection%mesh_id
+                error='Select a generated mesh or its source geometry.'
+                if(mesh_id<=0)return
+            else
+                error='Select the source geometry to export sampled geometry.'
+                if(mesh_id>0)return
+            end if
+            error=''
+        end if
         if(.not.export_extension(suffix))then
             error='Use .igs, .iges, .vtk, .fcad, .f90 or .png for the export destination.'
             return
@@ -387,7 +405,7 @@ contains
             return
         end if
 
-        call publish_staged_export(s,parent,leaf,suffix,source,error)
+        call publish_staged_export(s,parent,leaf,suffix,source,error,mesh_id=mesh_id)
         ignored=close_file(parent)
         if(len(error)>0)return
 
@@ -443,12 +461,14 @@ contains
         staging=''
     end function stage_open_file
 
-    subroutine publish_staged_export(s,parent,leaf,suffix,source,error,replace)
+    subroutine publish_staged_export(s,parent,leaf,suffix,source,error,replace,mesh_id)
         type(studio_t),intent(inout) :: s
         integer(c_int),intent(in) :: parent
         character(*),intent(in) :: leaf,suffix
         character(:),allocatable,intent(out) :: source,error
         logical,intent(in),optional :: replace
+        integer,intent(in),optional :: mesh_id
+        integer :: selected_mesh
         character(:),allocatable :: output,staging
         integer(c_int) :: replacement
         logical :: removed
@@ -457,7 +477,9 @@ contains
         error='Could not prepare a private export workspace.'
         if(len(staging)==0)return
         output=staging//'/export'//suffix
-        call write_staged_export(s,suffix,output,source,error)
+        selected_mesh=0
+        if(present(mesh_id))selected_mesh=mesh_id
+        call write_staged_export(s,suffix,output,source,error,selected_mesh)
         if(len(error)==0)then
             replacement=0_c_int
             if(present(replace))replacement=merge(1_c_int,0_c_int,replace)
@@ -468,11 +490,11 @@ contains
         removed=QDir_removeRecursively(staging)
     end subroutine publish_staged_export
 
-    subroutine write_staged_export(s,suffix,output,source,error)
+    subroutine write_staged_export(s,suffix,output,source,error,mesh_id)
         type(studio_t),intent(inout) :: s
         character(*),intent(in) :: suffix,output
         character(:),allocatable,intent(out) :: source,error
-        integer :: mesh_id
+        integer,intent(in) :: mesh_id
 
         if(suffix=='.fcad')then
             source='project'
@@ -490,7 +512,6 @@ contains
             if(.not.save_viewport_image(s,output))error='Could not save the 3D viewport image.'
             return
         end if
-        mesh_id=s%selected_mesh
         if(mesh_id>0)then
             source='mesh'
             if(suffix/='.vtk')then
@@ -506,22 +527,17 @@ contains
         call export_geometry_selection(s,output,error)
     end subroutine write_staged_export
 
-    function file_argument(args,error,allow_source_unit,allow_new_tab) result(path)
+    function file_argument(args,error,extra) result(path)
         type(QJsonObject),intent(in) :: args
         character(:),allocatable,intent(out) :: error
         character(:),allocatable :: path
-        logical,optional,intent(in) :: allow_source_unit,allow_new_tab
+        character(*),optional,intent(in) :: extra
         character(:),allocatable :: fields
 
         path=''
         error='Supply a relative path inside the active project folder.'
         fields='|path|'
-        if(present(allow_source_unit))then
-            if(allow_source_unit)fields='|path|source_unit|'
-        end if
-        if(present(allow_new_tab))then
-            if(allow_new_tab)fields=fields//'new_tab|'
-        end if
+        if(present(extra))fields=fields//extra//'|'
         if(.not.only_fields(args,fields).or.args%valueType('path')/=QJsonValue_String)return
         path=args%stringValue('path')
         if(valid_file_path(path))error=''
