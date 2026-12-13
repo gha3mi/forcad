@@ -112,6 +112,7 @@ fortime = { git = "https://github.com/gha3mi/fortime.git" }
 
 [features.benchmark]
 library.source-dir = "source/core"
+dependencies.openmp = "*"
 
 [[features.benchmark.example]]
 name = "forcad_benchmark"

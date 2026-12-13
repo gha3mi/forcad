@@ -37,9 +37,7 @@ contains
         type(mcp_mailbox) :: mailbox
         character(:),allocatable :: name,error,session,review
         integer(int64) :: before,created
-        integer :: initial,unit,ios
-        character(96) :: line
-        logical :: mesh_ok
+        integer :: initial
 
         call initialize_state(w)
         call build_ui(w,empty_document=.true.)
@@ -112,18 +110,9 @@ contains
         call args%delete()
         call result%delete()
         call issue('{"command":"mesh.export","arguments":{"path":"registered-mesh.vtk"}}')
-        mesh_ok=.false.
-        open(newunit=unit,file=directory//'registered-mesh.vtk',status='old',action='read',iostat=ios)
-        if(ios==0)then
-            do
-                read(unit,'(a)',iostat=ios)line
-                if(ios/=0)exit
-                mesh_ok=trim(line)=='CELLS 12 60'
-                if(mesh_ok)exit
-            end do
-            close(unit,status='delete')
-        end if
-        call check('Export from the source writes the twelve generated quads',result%boolValue('ok').and.result%stringValue('source')=='mesh'.and.mesh_ok)
+        if(.not.result%boolValue('ok'))error stop 'Mesh export failed: '//result%stringValue('error')
+        if(result%stringValue('source')/='mesh')error stop 'Mesh export used the wrong source'
+        call check('Export from the source writes the twelve generated quads',exported_quads(directory//'registered-mesh.vtk'))
         call result%delete()
         call issue('{"command":"model.undo"}')
         call check('One Undo removes the mesh',result%boolValue('ok').and.document_undo_stamp(w%document)==created)
@@ -184,6 +173,37 @@ contains
             call ut%test(ti)%check(name=label,group='studio_operations',res=passed,expected=.true.)
             ti=ti+1
         end subroutine check
+
+        logical function exported_quads(path) result(valid)
+            character(*),intent(in) :: path
+            character(96) :: line
+            character(16) :: keyword
+            integer :: unit,ios,cr,count,entries,cells(5,12),types(12)
+
+            open(newunit=unit,file=path,status='old',action='read',iostat=ios)
+            if(ios/=0)error stop 'Cannot open the exported mesh'
+            do
+                read(unit,'(a)',iostat=ios)line
+                if(ios/=0)error stop 'Missing VTK CELLS header'
+                if(index(line,'CELLS ')==1)exit
+            end do
+            cr=index(line,achar(13))
+            if(cr>0)line(cr:)=' '
+            read(line,*,iostat=ios)keyword,count,entries
+            if(ios/=0)error stop 'Invalid VTK CELLS header'
+            valid=keyword=='CELLS'.and.count==12.and.entries==60
+            if(valid)then
+                read(unit,*,iostat=ios)cells
+                if(ios/=0)error stop 'Missing VTK connectivity'
+                read(unit,*,iostat=ios)keyword,count
+                if(ios/=0)error stop 'Missing VTK CELL_TYPES header'
+                if(keyword/='CELL_TYPES'.or.count/=12)error stop 'Invalid VTK CELL_TYPES header'
+                read(unit,*,iostat=ios)types
+                if(ios/=0)error stop 'Missing VTK cell types'
+                valid=all(cells(1,:)==4).and.all(types==9)
+            end if
+            close(unit,status='delete')
+        end function exported_quads
 
         function object(json) result(item)
             character(*),intent(in) :: json
