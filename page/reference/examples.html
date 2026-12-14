@@ -55,7 +55,7 @@
     <div id="text">
       <h1>Bundled examples</h1>
       <h2 id="studio-projects">Studio projects</h2>
-<p>Choose a screenshot under <strong>Home → Samples</strong> to open an editable project. The files are in <code>example/studio/</code>. To select a chess piece and inspect its parameter space, follow <a href="../tutorials/explore-studio.html">Explore a project in Studio</a>.</p>
+<p>Choose a screenshot under <strong>Home → Samples</strong> to open an editable project. The files are in <code>examples/studio/</code>. To select a chess piece and inspect its parameter space, follow <a href="../tutorials/explore-studio.html">Explore a project in Studio</a>.</p>
 <table>
 <thead>
 <tr>
@@ -97,8 +97,8 @@
 </figure>
 </div>
 <h2 id="fortran-examples">Fortran examples</h2>
-<p>The Fortran programs are in <code>example/core/</code>, and the benchmark is in <code>example/benchmark/</code>. From the checkout root, open a <a href="build.html">compiler shell</a> and run a target by name. Examples write exports under <code>example/output/</code>, grouped by format (<code>vtk/</code>, <code>iges/</code>, and <code>ppm/</code>). Choose a target below to read the program and see its output filenames.</p>
-<div class="codehilite"><pre><span></span><code>fpm run --example example_plate_hole_4_3d --profile release
+<p>The Fortran examples are in <code>examples/core/</code>. Run a target by name from the checkout root. Replace <code>gnu</code> with your <a href="build.html#supported-compilers">compiler environment</a>. Examples write exports under <code>examples/output/</code>, grouped by format (<code>vtk/</code>, <code>iges/</code>, and <code>ppm/</code>). Choose a target below to read the program and see its output filenames.</p>
+<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features examples,release --example example_plate_hole_4_3d
 </code></pre></div>
 
 <table>
@@ -110,62 +110,85 @@
 </thead>
 <tbody>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/demo_curve.f90"><code>demo_curve</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/demo_curve.f90"><code>demo_curve</code></a></td>
 <td>Create and sample a NURBS curve</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/demo_surface.f90"><code>demo_surface</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/demo_surface.f90"><code>demo_surface</code></a></td>
 <td>Refine a surface and export its parameter lines</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/demo_volume.f90"><code>demo_volume</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/demo_volume.f90"><code>demo_volume</code></a></td>
 <td>Create and export a volume patch</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/shape_circle.f90"><code>shape_circle</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/shape_circle.f90"><code>shape_circle</code></a></td>
 <td>Construct an exact rational circle. Try <code>shape_ring_2d</code> or <code>shape_ring_3d</code> for a surface or solid.</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/example_helix_pipe.f90"><code>example_helix_pipe</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/example_helix_pipe.f90"><code>example_helix_pipe</code></a></td>
 <td>Construct a helical pipe</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/example_plate_hole_4_3d.f90"><code>example_plate_hole_4_3d</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/example_plate_hole_4_3d.f90"><code>example_plate_hole_4_3d</code></a></td>
 <td>Construct a plate volume with an elliptical cutout</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/put_to_nurbs.f90"><code>put_to_nurbs</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/put_to_nurbs.f90"><code>put_to_nurbs</code></a></td>
 <td>Map the supplied 23,200 nodes and 20,577 hex cells into a volume. <a href="../fortran/map-mesh-nodes.html">Try it with two cells first</a>.</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/nearest_point_2d.f90"><code>nearest_point_2d</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/nearest_point_2d.f90"><code>nearest_point_2d</code></a></td>
 <td>Query a surface for the position nearest a physical point. Compare <a href="../fortran/project-a-point.html">sampled and continuous queries</a>.</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/lsq_fit_bspline_3d.f90"><code>lsq_fit_bspline_3d</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/lsq_fit_bspline_3d.f90"><code>lsq_fit_bspline_3d</code></a></td>
 <td>Fit a spline volume to sampled data</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/lsq_fit_nurbs_2d.f90"><code>lsq_fit_nurbs_2d</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/lsq_fit_nurbs_2d.f90"><code>lsq_fit_nurbs_2d</code></a></td>
 <td>Fit a rational surface to torus samples and report relative errors by coordinate. Try <code>lsq_fit_nurbs_1d</code> or <code>lsq_fit_nurbs_3d</code> for other patch ranks.</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/poisson_iga_solver_2d.f90"><code>poisson_iga_solver_2d</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/poisson_iga_solver_2d.f90"><code>poisson_iga_solver_2d</code></a></td>
 <td><a href="../iga/run-surface-poisson.html">Run the unit-square Poisson problem and inspect its field</a></td>
 </tr>
 <tr>
-<td><a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/poisson_iga_solver_3d.f90"><code>poisson_iga_solver_3d</code></a></td>
+<td><a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/poisson_iga_solver_3d.f90"><code>poisson_iga_solver_3d</code></a></td>
 <td><a href="../iga/run-volume-poisson.html">Inspect the field inside the unit cube and verify its error</a></td>
-</tr>
-<tr>
-<td><a href="https://github.com/gha3mi/forcad/tree/v1.0.0/example/benchmark"><code>forcad_benchmark</code></a></td>
-<td>Benchmark geometry, meshing and analysis workflows</td>
 </tr>
 </tbody>
 </table>
-<p>To time a single workflow, run the benchmark with a case name. Each run also checks its numerical result. <code>--help</code> lists the available cases and groups.</p>
-<div class="codehilite"><pre><span></span><code>fpm run --example forcad_benchmark --profile release -- --case mesh-volume --size small --repeat <span class="m">3</span>
+<h2 id="benchmarks">Benchmarks</h2>
+<h3 id="core">Core</h3>
+<p>The programs in <code>benchmark/core/</code> time geometry, meshing and analysis workflows. Each case in <code>forcad_benchmark</code> checks its numerical result. Use <code>--help</code> to list cases and groups.</p>
+<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features benchmark,release --example forcad_benchmark -- --case mesh-volume --size small --repeat <span class="m">3</span>
 </code></pre></div>
+
+<h3 id="studio">Studio</h3>
+<p>The benchmark in <code>benchmark/studio/</code> runs Qt offscreen at 1536 × 900. It opens a temporary copy of Chess by default. To use another project, pass <code>--project "path/to/model.fcad"</code>.</p>
+<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark -- --repeat <span class="m">3</span> --csv build/gnu.csv
+</code></pre></div>
+
+<p>For a compiler comparison, change <code>gnu</code> in both the environment and the output filename. Keep the project, repeat count, hardware and <code>OMP_NUM_THREADS</code> the same. Run one compiler at a time.</p>
+<ul>
+<li><strong>Views</strong> — <code>--case fit</code> uses the opening view. <code>--case close</code> zooms in four wheel steps. The default runs both in Presentation mode with Fast Navigation off.</li>
+<li><strong>Timing</strong> — Each view gets one warm-up pass. Each measured pass includes nine orbit and nine zoom frames. The terminal reports median and 95th-percentile frame times, throughput and peak process memory. CSV rows separate input-to-paint time from rendering time. Loading, settling, picking and file writes are outside the timed intervals.</li>
+<li><strong>Rendering</strong> — Each CSV row counts the geometry and mesh points projected for that frame (<code>projected_points</code>) and the display quads submitted for rasterization (<code>display_quads</code>). Copying a projected point to a volume face adds no projection. Quads are counted before occlusion, once even if they span several rendering bands.</li>
+<li><strong>Checks</strong> — Each input must move the camera and draw a full-quality frame. After each pass, Studio compares picks at 54 viewport positions with the warm-up results. Add <code>--capture build/gnu-frames</code> to save the warm-up viewport PNGs and pick IDs for comparison. Choose a new directory and a new CSV filename for each run.</li>
+</ul>
+<h4 id="compare-studio-builds">Compare Studio builds</h4>
+<p>Pass one CSV per build. The chart reads the project, viewport settings and compiler details from the CSVs. fpm reads the ForCAD version from <code>VERSION</code> at build time and the benchmark records it in each CSV. Visible patch counts describe the scene at load time. Zooming in can put some patches outside the viewport.</p>
+<div class="codehilite"><pre><span></span><code>pixi <span class="nb">exec</span> --spec matplotlib-base python benchmark/studio/plot.py build/gnu.csv build/intel.csv build/flang.csv
+</code></pre></div>
+
+<p>Open <code>build/studio-plots/comparison.png</code> or <code>comparison.svg</code>. Use <code>-o DIRECTORY</code> to save a separate report for another project.</p>
+<ul>
+<li><strong>Navigation speed</strong> shows frames per second for orbit and zoom. Each bar shows total frames divided by total input-to-paint time. With multiple passes, the thin line spans the slowest and fastest passes. Zoom is relative to the opening view.</li>
+<li><strong>Peak memory</strong> shows the process peak in MiB through the last measured frame. The terminal includes the final picking checks, which can raise the peak.</li>
+</ul>
+<p>The footer shows the mean per frame for each view, combining measured orbit and zoom frames across builds. These counts describe the rendering work and can change with the camera even when the project stays the same.</p>
+<p>The chart lists selected performance flags. Each CSV retains the full output of <code>compiler_options()</code>, which can include local paths.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -191,11 +214,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -232,10 +259,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -310,6 +334,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -392,11 +418,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

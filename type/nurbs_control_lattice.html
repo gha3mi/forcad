@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 1.4% of total for derived types.</p>Including implementation: 127 statements,  1.5% of total for derived types.">8 statements</a>
+                 title="<p> 2.1% of total for derived types.</p>Including implementation: 249 statements,  2.8% of total for derived types.">13 statements</a>
             </li>
 
         </ul>
@@ -97,7 +97,7 @@
       </a>
       <div id="vars-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../type/nurbs_control_lattice.html#variable-volume~6">volume</a>
+            <a class="list-group-item" href="../type/nurbs_control_lattice.html#variable-volume~7">volume</a>
         </div>
       </div>
     </div>
@@ -124,8 +124,12 @@
       </a>
       <div id="boundprocs-0" class="collapse">
         <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-edit_handle">edit_handle</a>
             <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-evaluate~2">evaluate</a>
             <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-fit">fit</a>
+            <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-get_frame">get_frame</a>
+            <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-handle_position">handle_position</a>
+            <a class="list-group-item" href="../type/nurbs_control_lattice.html#boundprocedure-rebase">rebase</a>
         </div>
       </div>
     </div>
@@ -158,7 +162,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-volume~6"></span>
+              <span class="anchor" id="variable-volume~7"></span>
               type(<a href='nurbs_volume.html'>nurbs_volume</a>),
             </td>
               <td>public</td>
@@ -183,6 +187,168 @@
 
       <section>
         <h2>Type-Bound Procedures</h2>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-edit_handle"></span>
+      <h3>
+          procedure, public ::
+  <strong>edit_handle</strong>
+        
+      </h3>
+    </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine edit_handle(this, id, error, row, position, offset, weight, frame)  
+</h3>
+
+  <p>Move one handle or its U, V or W row, optionally setting its weight.
+Position is a point, offset is a vector, both in World unless a frame
+is supplied. For a row, position targets the selected handle and the
+other row members receive the same displacement. Validate the entire
+edit before writing any coordinates or weights.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_control_lattice.html'>nurbs_control_lattice</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>id</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=:),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>error</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>row</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>position</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>offset</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>weight</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
@@ -295,13 +461,14 @@ always use the source geometry and never accumulate displacements.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine fit_lattice(this, points, error, nc, movable)  
+    private pure subroutine fit_lattice(this, points, error, nc, movable, frame, spatial)  
 </h3>
 
   <p>Bind physical control coordinates to an initially affine box. Rows with
 movable=.false. retain their coordinates exactly. A flat axis binds at
-its midpoint. Results retain the input coordinate dimension. Supply XYZ
-controls when a planar geometry needs to bend out of plane.</p>
+its midpoint. Set spatial=.true. to fill missing world coordinates with
+zeros and return XYZ. Otherwise retain the original coordinate dimension.
+An optional frame orients the box enclosing the world XYZ controls.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -389,6 +556,265 @@ controls when a planar geometry needs to bend out of plane.</p>
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>spatial</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_frame"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_frame</strong> => get_lattice_frame
+        
+      </h3>
+    </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function get_lattice_frame(this) result(frame)  
+</h3>
+
+  <p>Return the working frame captured at the last successful fit, or World.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_control_lattice.html'>nurbs_control_lattice</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='coordinate_frame.html'>coordinate_frame</a>)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-handle_position"></span>
+      <h3>
+          procedure, public ::
+  <strong>handle_position</strong>
+        
+      </h3>
+    </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function handle_position(this, id, frame) result(position)  
+</h3>
+
+  <p>Query a one-based handle in World or a supplied frame. Invalid queries return size zero.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_control_lattice.html'>nurbs_control_lattice</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>id</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>real(kind=rk), allocatable, (:)</small>
+    </h4>
+    
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-rebase"></span>
+      <h3>
+          procedure, public ::
+  <strong>rebase</strong> => rebase_lattice
+        
+      </h3>
+    </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure subroutine rebase_lattice(this, points, error)  
+</h3>
+
+  <p>Keep the fitted lattice and start the next deformation at the accepted positions.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_control_lattice.html'>nurbs_control_lattice</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>points</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=:),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>error</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -408,11 +834,11 @@ controls when a planar geometry needs to bend out of plane.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

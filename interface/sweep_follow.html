@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 0.0% of total for procedures.</p>Including implementation: 30 statements,  0.5% of total for procedures.">3 statements</a>
+                 title="<p> 0.0% of total for procedures.</p>Including implementation: 18 statements,  0.2% of total for procedures.">3 statements</a>
             </li>
 
         </ul>
@@ -138,7 +138,7 @@
     <div class="card-header codesum"><span class="anchor" id="proc-sweep_follow_curve"></span> <h3>private pure function sweep_follow_curve(profile, spine, tolerance, origin, reference) result(surface)  
 </h3></div>
     <div class="card-body">
-        <p>Carry a section along a smooth spine using its tangent and a fixed reference direction.
+        <p>Carry a section along a smooth spine using minimum-twist transport, or a supplied fixed reference.
 The initial section orientation is retained. The optional origin is the point of the
 profile attached to the initial spine point. It defaults to that spine point.
 A positive absolute tolerance bounds the tested section displacements at three
@@ -157,7 +157,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-profile~3"></span>
+              <span class="anchor" id="variable-profile~5"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -187,7 +187,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tolerance~2"></span>
+              <span class="anchor" id="variable-tolerance~11"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -202,7 +202,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~8"></span>
+              <span class="anchor" id="variable-origin~20"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -261,7 +261,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-profile~4"></span>
+              <span class="anchor" id="variable-profile~7"></span>
               type(<a href='../type/nurbs_surface.html'>nurbs_surface</a>),
             </td>
 <td>intent(in)</td>
@@ -276,7 +276,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-spine~4"></span>
+              <span class="anchor" id="variable-spine~5"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -291,7 +291,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tolerance~3"></span>
+              <span class="anchor" id="variable-tolerance~13"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -306,7 +306,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-origin~9"></span>
+              <span class="anchor" id="variable-origin~22"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -321,7 +321,7 @@ interior parameters of each accepted interval. This is a sampled approximation.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-reference~5"></span>
+              <span class="anchor" id="variable-reference~6"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -352,11 +352,11 @@ interior parameters of each accepted interval. This is a sampled approximation.<
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

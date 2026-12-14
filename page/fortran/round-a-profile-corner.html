@@ -54,24 +54,35 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Round or chamfer a profile corner</h1>
-      <p>Select an interior control index of a planar degree-one NURBS polyline with clamped ends. A fillet replaces the corner by an exact circular arc tangent to both incident segments. A chamfer trims the same distance along both segments and connects their endpoints by a straight line.</p>
-<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">finish_corner</span><span class="w"></span>
-<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_curve</span><span class="p">,</span><span class="w"> </span><span class="n">fillet_corner</span><span class="p">,</span><span class="w"> </span><span class="n">chamfer_corner</span><span class="w"></span>
+      <p>Select an interior control where two straight spans meet. Each turn uses its own plane, so the profile can be spatial. A fillet inserts an exact tangent arc. A chamfer joins two setback points with a straight segment.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">finish_corners</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_curve</span><span class="p">,</span><span class="w"> </span><span class="n">corner_candidates</span><span class="p">,</span><span class="w"> </span><span class="n">fillet_corner</span><span class="p">,</span><span class="w"> </span><span class="n">chamfer_corners_checked</span><span class="w"></span>
 <span class="w">    </span><span class="k">implicit none</span>
 <span class="k">    type</span><span class="p">(</span><span class="n">nurbs_curve</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">profile</span><span class="p">,</span><span class="w"> </span><span class="n">rounded</span><span class="p">,</span><span class="w"> </span><span class="n">beveled</span><span class="w"></span>
-<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">vertices</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">vertices</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span><span class="mi">3</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">trims</span><span class="p">(:,:,:)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="p">,</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">corners</span><span class="p">(:)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">character</span><span class="p">(:),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">detail</span><span class="w"></span>
 
-<span class="w">    </span><span class="n">vertices</span><span class="p">(</span><span class="mi">1</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">]</span><span class="w"></span>
-<span class="w">    </span><span class="n">vertices</span><span class="p">(</span><span class="mi">2</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">]</span><span class="w"></span>
-<span class="w">    </span><span class="n">vertices</span><span class="p">(</span><span class="mi">3</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">2.0_rk</span><span class="p">]</span><span class="w"></span>
-<span class="w">    </span><span class="k">call </span><span class="n">profile</span><span class="p">%</span><span class="n">set</span><span class="p">([</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.5_rk</span><span class="p">,</span><span class="mf">1.0_rk</span><span class="p">,</span><span class="mf">1.0_rk</span><span class="p">],</span><span class="n">vertices</span><span class="p">,</span><span class="n">degree</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="n">vertices</span><span class="p">(</span><span class="mi">1</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">vertices</span><span class="p">(</span><span class="mi">2</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">vertices</span><span class="p">(</span><span class="mi">3</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="n">vertices</span><span class="p">(</span><span class="mi">4</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">2.0_rk</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">profile</span><span class="p">%</span><span class="n">set</span><span class="p">([</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="mf">0.3_rk</span><span class="p">,</span><span class="mf">0.7_rk</span><span class="p">,</span><span class="mf">1.0_rk</span><span class="p">,</span><span class="mf">1.0_rk</span><span class="p">],</span><span class="n">vertices</span><span class="p">,</span><span class="n">degree</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="w"></span>
+
 <span class="w">    </span><span class="n">rounded</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fillet_corner</span><span class="p">(</span><span class="n">profile</span><span class="p">,</span><span class="w"> </span><span class="n">corner</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">radius</span><span class="o">=</span><span class="mf">0.25_rk</span><span class="p">)</span><span class="w"></span>
-<span class="w">    </span><span class="n">beveled</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">chamfer_corner</span><span class="p">(</span><span class="n">profile</span><span class="p">,</span><span class="w"> </span><span class="n">corner</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">distance</span><span class="o">=</span><span class="mf">0.25_rk</span><span class="p">)</span><span class="w"></span>
-<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">rounded</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="w"> </span><span class="p">.</span><span class="nb">or</span><span class="p">.</span><span class="w"> </span><span class="p">.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">beveled</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Corner size does not fit&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">rounded</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Fillet did not fit&#39;</span><span class="w"></span>
+
+<span class="w">    </span><span class="n">corners</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">corner_candidates</span><span class="p">(</span><span class="n">profile</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">chamfer_corners_checked</span><span class="p">(</span><span class="n">profile</span><span class="p">,</span><span class="w"> </span><span class="n">corners</span><span class="p">,</span><span class="w"> </span><span class="mf">0.25_rk</span><span class="p">,</span><span class="w"> </span><span class="n">beveled</span><span class="p">,</span><span class="w"> </span><span class="n">detail</span><span class="p">,</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">                                 </span><span class="n">distance_out</span><span class="o">=</span><span class="mf">0.15_rk</span><span class="p">,</span><span class="w"> </span><span class="n">trim_points</span><span class="o">=</span><span class="n">trims</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">beveled</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop </span><span class="n">detail</span><span class="w"></span>
 <span class="k">end program</span><span class="w"></span>
 </code></pre></div>
 
-<p>Each result is a separate curve with one parameter span per straight segment or arc on <code>[0,1]</code>. The source keeps its original parameterization. Both incident segments must have positive remaining length. The fillet operation accepts straight incident segments on a degree-one profile.</p>
+<p><code>corner_candidates</code> returns one-based control indices on an open, clamped Bézier chain. A degree-one polyline is the simplest such chain. On an existing fillet, select another straight-sided corner using the indices of the returned curve.</p>
+<p>Incoming and outgoing setbacks follow the curve’s increasing parameter. Omitting <code>distance_out</code> gives equal setbacks. <code>trims(:,1,i)</code> and <code>trims(:,2,i)</code> contain the incoming and outgoing endpoints for <code>corners(i)</code>. Use <code>fillet_corners_checked</code> to round several corners with one radius.</p>
+<p>The operation returns a new curve on <code>[0,1]</code>, with one span per retained segment, arc or bevel. Neighboring edits must leave positive length on their shared segment.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -97,11 +108,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -138,10 +153,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -216,6 +228,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -298,11 +312,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -58,7 +58,7 @@
 <h2 id="make-the-two-halves">Make the two halves</h2>
 <ol>
 <li>On Home, choose <strong>New project</strong> and select a working folder.</li>
-<li>Choose <strong>Create → Box</strong>. Name it <strong>Block</strong>, leave the origin at zero, and set width, depth, and height to <strong>2</strong>, <strong>1</strong>, and <strong>1</strong>. Choose <strong>Create</strong>.</li>
+<li>Choose <strong>Create → Box</strong>. Name it <strong>Block</strong>, leave the origin at zero, and set width, depth, and height to <strong>2</strong>, <strong>1</strong>, and <strong>1</strong>. Press <strong>Enter</strong>.</li>
 <li>Select <strong>Block</strong> under <strong>Scene → Geometry → Volumes</strong>. Choose <strong>Patch → Split patch</strong>, select <strong>U</strong>, and set <strong>Split at</strong> to <strong>0.5</strong>. Choose <strong>Split</strong>.</li>
 </ol>
 <p>The model still looks like one block. The Scene tree now lists two volumes. The lower half keeps the original name. Its <strong>U max</strong> face meets the new half’s <strong>U min</strong> face.</p>
@@ -71,10 +71,10 @@
 <p>For a close-up of the <a href="../how-to/join-volume-patches.html">interface editor</a>, follow the two face labels in its table.</p>
 <h2 id="generate-and-refine-the-mesh">Generate and refine the mesh</h2>
 <ol>
-<li>Select <strong>Block assembly</strong> under <strong>Scene → Multipatches</strong>. Choose <strong>Mesh → Generate mesh…</strong>.</li>
-<li>Choose <strong>Shared counts</strong> and enter <strong>2</strong> for U, V, and W. Enable <strong>Conforming hex mesh</strong> and choose <strong>Generate</strong>.</li>
+<li>Select <strong>Block assembly</strong> under <strong>Scene → Multipatches</strong>. Choose <strong>Mesh → Generate mesh</strong>.</li>
+<li>In <strong>Cells</strong>, choose <strong>All patches</strong> and enter <strong>2</strong> for U, V, and W. Enable <strong>Conforming</strong>. The mesh updates automatically.</li>
 <li>Select the new row under <strong>Scene → Meshes</strong> and read the counts in the status bar. Each half has eight cells. Its 27 nodes include nine on the common face, so the complete mesh has <strong>16 cells and 45 distinct nodes</strong>.</li>
-<li>With the mesh selected, choose <strong>Mesh → Remesh…</strong>. Change all three counts to <strong>4</strong>, keep <strong>Conforming hex mesh</strong> enabled, and choose <strong>Remesh</strong>. The same Scene entry now has <strong>128 cells and 225 distinct nodes</strong>. Both halves use the same 25 nodes on their common face.</li>
+<li>With the mesh selected, choose <strong>Mesh → Remesh</strong>. Choose <strong>Finer</strong> once to double all three counts to <strong>4</strong>. The same Scene entry now has <strong>128 cells and 225 distinct nodes</strong>. Both halves use the same 25 nodes on their common face.</li>
 </ol>
 <div class="doc-gallery">
   <figure class="doc-figure"><a href="../../media/first-mesh-coarse.webp"><img src="../../media/first-mesh-coarse.webp" alt="Coarse block mesh with four cells along its full length and two through its height."></a><figcaption>Two cells per direction on each half. Follow one row across the middle of the block.</figcaption></figure>
@@ -107,11 +107,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -148,10 +152,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -226,6 +227,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -308,11 +311,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

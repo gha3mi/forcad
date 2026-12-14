@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 7.4% of total for derived types.</p>Including implementation: 558 statements,  6.7% of total for derived types.">41 statements</a>
+                 title="<p> 6.8% of total for derived types.</p>Including implementation: 585 statements,  6.5% of total for derived types.">42 statements</a>
             </li>
 
         </ul>
@@ -139,6 +139,7 @@
             <a class="list-group-item" href="../type/nurbs_multipatch_volume.html#boundprocedure-export_xth_in_xg">export_Xth_in_Xg</a>
             <a class="list-group-item" href="../type/nurbs_multipatch_volume.html#boundprocedure-extend_face">extend_face</a>
             <a class="list-group-item" href="../type/nurbs_multipatch_volume.html#boundprocedure-finalize">finalize</a>
+            <a class="list-group-item" href="../type/nurbs_multipatch_volume.html#boundprocedure-get_conforming_mesh">get_conforming_mesh</a>
             <a class="list-group-item" href="../type/nurbs_multipatch_volume.html#boundprocedure-get_connection">get_connection</a>
             <a class="list-group-item" href="../type/nurbs_multipatch_volume.html#boundprocedure-get_elem">get_elem</a>
             <a class="list-group-item" href="../type/nurbs_multipatch_volume.html#boundprocedure-get_nconnection">get_nconnection</a>
@@ -2191,6 +2192,111 @@ preserved.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_conforming_mesh"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_conforming_mesh</strong>
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <blockquote>
+<p>Return sampled nodes and hexes with common interface IDs.</p>
+</blockquote>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine get_conforming_mesh(this, points, cells, error)  
+</h3>
+
+  <p>Read the current volume samples as one hex mesh. Call create to sample the patches first.
+Only recorded interfaces share node IDs. Cell rows retain patch and local element order.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='nurbs_multipatch_volume.html'>nurbs_multipatch_volume</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>points</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>cells</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=:),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>error</strong></td>
+            <td>
+                
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
       <span class="anchor" id="boundprocedure-get_connection"></span>
       <h3>
           procedure, public ::
@@ -3763,11 +3869,11 @@ connections remain valid whenever the original multipatch was valid.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

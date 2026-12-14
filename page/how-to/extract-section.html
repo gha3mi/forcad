@@ -57,14 +57,9 @@
       <p>Hold one parameter fixed to make a surface from a volume, or a curve from a surface. On a curved patch, the section follows the parameter lines and can itself be curved.</p>
 <ol>
 <li>Select a surface or volume in Scene and choose <strong>Patch → Extract section</strong>.</li>
-<li>Choose the direction to hold fixed and read <strong>Current range</strong>. For the <a href="create-a-box.html">example box</a>, select <strong>W</strong> and enter <code>0.5</code> in <strong>Section at</strong>.</li>
-<li>Choose <strong>Extract surface</strong>. Under <strong>Geometry → Surfaces</strong>, the box now has a separate section at half its height. Click the eye beside the source to see the section alone. For a surface source, the dialog offers <strong>Extract curve</strong> and the result appears under <strong>Curves</strong>.</li>
+<li>In <strong>Parameter Space</strong>, choose the direction to hold fixed. Drag the section marker on the parameter ruler or type its exact value. The highlighted section follows in the 3D view.</li>
+<li>For the <a href="create-a-box.html">example box</a>, choose <strong>W</strong>, enter <code>0.5</code> and press <strong>Enter</strong> or choose <strong>Extract</strong>. The new surface lies halfway through the box. Hide the source to see it alone. For a surface source the result is a curve.</li>
 </ol>
-<figure class="doc-figure">
-  <a href="../../media/extract-volume-section.webp"><img src="../../media/extract-volume-section.webp" width="450" height="240" alt="Extract section dialog with W selected, current range 0 to 1 and section value 0.5."></a>
-  <figcaption>U and V still vary across this surface. W is fixed everywhere on it.</figcaption>
-</figure>
-
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/slice-a-volume.html">Slice a volume and check a point on the resulting surface</a>. To retain a whole interval along W, <a href="extract-range.html">extract a range</a>.</p>
     </div>
   </article>
@@ -91,11 +86,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -132,10 +131,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -210,6 +206,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -292,11 +290,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

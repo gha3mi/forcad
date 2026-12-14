@@ -54,9 +54,9 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Move a patch by an exact distance</h1>
-      <p>Move a <a href="create-a-box.html">box</a> two units along world Z. A model transform changes its control coordinates. Orbiting the camera changes only your view.</p>
+      <p>With <strong>World</strong> active, move a <a href="create-a-box.html">box</a> two units along world Z. A model transform changes its control coordinates. Orbiting the camera changes only your view. To move along a part’s own axes, <a href="working-frame.html">activate its working frame</a>.</p>
 <ol>
-<li>Select <strong>Block</strong> in Scene. Choose <strong>Model → Exact transform…</strong> (<strong>Ctrl+T</strong>).</li>
+<li>Select <strong>Block</strong> in Scene. Choose <strong>Model → Exact…</strong> (<strong>Ctrl+T</strong>).</li>
 <li>Choose <strong>Move</strong>. Leave X and Y at <code>0</code> and enter <code>2</code> for Z. With physical <a href="choose-units.html">project units</a>, enter the distance in the display unit.</li>
 <li>Check the name at the top, then choose <strong>Apply transform</strong>. To verify the displacement, open <strong>Patch → Points + weights</strong> and inspect a corner. The original minimum Z of the example block is now 2. <strong>Undo</strong> restores it.</li>
 </ol>
@@ -65,7 +65,9 @@
   <figcaption>Enter offsets from the current position. X and Y stay fixed when only Z has an offset.</figcaption>
 </figure>
 
-<p>For a mouse-driven move, choose <strong>Model → Move</strong> and drag an axis handle. <strong>Rotate</strong> and <strong>Scale</strong> also offer handles. For an exact rotation, choose <strong>Rotate</strong> in the transform dialog and check the pivot before applying the angles.</p>
+<p><strong>Move</strong>, <strong>Rotate</strong> and <strong>Scale</strong> use the active working frame for both handles and numeric inputs. Drag an axis or enter X, Y and Z in the bar below the ribbon. The selection follows the values as you type. Press <strong>Enter</strong> or click in the viewport to finish. With <strong>Snap</strong> enabled (or while holding <strong>Shift</strong>), a move uses the configured grid spacing, rotation uses 15° increments and scaling uses increments of 0.1.</p>
+<p>For rotation, scale and affine transforms, choose <strong>Selection center</strong>, <strong>Frame origin</strong> or <strong>Custom point</strong> in the viewport or exact dialog. The selection center is the midpoint of the world bounds of all selected control points, including hidden multipatch members. A custom pivot uses the active frame and display unit. To transform joined patches together, select their multipatch in Scene. One <strong>Undo</strong> restores all its members.</p>
+<p>For a shear, open <strong>Model → Affine</strong>. Each matrix row gives one output axis and each column one input axis in the active frame. Start with the identity matrix and enter <code>0.5</code> in row X, column Y. For every unit along Y from the pivot, the geometry moves half a unit along X. With millimetres as the display unit, enter <code>5</code> for the Z translation to move the result another 5 mm along local Z in the same edit.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/transform-a-patch.html">Apply a transform to a volume</a> and check the coordinates.</p>
     </div>
   </article>
@@ -92,11 +94,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html" aria-current="page">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -133,10 +139,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -211,6 +214,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -293,11 +298,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

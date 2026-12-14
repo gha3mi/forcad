@@ -72,6 +72,39 @@
 </code></pre></div>
 
 <p>The program prints <code>1.000 1.000 1.250</code>. The block uses implicit unit weights throughout the edit. In <code>modify_Xc</code>, <code>dir=3</code> selects the physical coordinate Z. The parameter direction W indexes the control lattice. See <a href="../reference/api.html#patch-data-and-evaluation">control array ordering</a> for the row number on a larger lattice.</p>
+<h2 id="move-along-a-working-frame-axis-and-snap-to-a-grid">Move along a working-frame axis and snap to a grid</h2>
+<p>Here local X points along world Y. Move the corner 0.63 model units along local X, then snap that coordinate to the nearest half-unit measured from the frame origin. The local Y and Z coordinates stay fixed.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">snap_volume_corner</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_volume</span><span class="p">,</span><span class="w"> </span><span class="n">coordinate_frame</span><span class="p">,</span><span class="w"> </span><span class="n">make_coordinate_frame</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">nurbs_volume</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="k">block</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">coordinate_frame</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">frame</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">controls</span><span class="p">(:,:)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">candidate</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span><span class="w"> </span><span class="k">target</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">logical</span><span class="p">,</span><span class="w"> </span><span class="k">parameter</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">x_only</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[.</span><span class="n">true</span><span class="p">.,</span><span class="w"> </span><span class="p">.</span><span class="n">false</span><span class="p">.,</span><span class="w"> </span><span class="p">.</span><span class="n">false</span><span class="p">.]</span><span class="w"></span>
+<span class="w">    </span><span class="kt">logical</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">ok</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call block</span><span class="p">%</span><span class="n">set_hexahedron</span><span class="p">(</span><span class="n">L</span><span class="o">=</span><span class="p">[</span><span class="mf">1.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">1.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">1.0_rk</span><span class="p">],</span><span class="w"> </span><span class="n">nc</span><span class="o">=</span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="k">block</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Could not create the block&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="n">controls</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">block</span><span class="p">%</span><span class="n">get_Xc</span><span class="p">()</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">make_coordinate_frame</span><span class="p">([</span><span class="mf">1.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">0.25_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">0.0_rk</span><span class="p">],</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">                               </span><span class="p">[</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">1.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">0.0_rk</span><span class="p">],</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">                               </span><span class="p">[</span><span class="mf">0.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">0.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">1.0_rk</span><span class="p">],</span><span class="w"> </span><span class="n">frame</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid frame&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">frame</span><span class="p">%</span><span class="n">resolve_edit</span><span class="p">(</span><span class="n">controls</span><span class="p">(</span><span class="mi">8</span><span class="p">,:),</span><span class="w"> </span><span class="n">candidate</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">,</span><span class="w"> </span><span class="n">offset</span><span class="o">=</span><span class="p">[</span><span class="mf">0.63_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">0.0_rk</span><span class="p">,</span><span class="w"> </span><span class="mf">0.0_rk</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid offset&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">frame</span><span class="p">%</span><span class="n">grid_point</span><span class="p">(</span><span class="n">candidate</span><span class="p">,</span><span class="w"> </span><span class="mf">0.5_rk</span><span class="p">,</span><span class="w"> </span><span class="k">target</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">,</span><span class="w"> </span><span class="n">axes</span><span class="o">=</span><span class="n">x_only</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid grid&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">frame</span><span class="p">%</span><span class="n">accepts_displacement</span><span class="p">(</span><span class="k">target</span><span class="o">-</span><span class="n">controls</span><span class="p">(</span><span class="mi">8</span><span class="p">,:),</span><span class="w"> </span><span class="n">x_only</span><span class="p">,</span><span class="w"> </span><span class="mf">1.0e-12_rk</span><span class="p">))</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Off axis&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="n">controls</span><span class="p">(</span><span class="mi">8</span><span class="p">,:)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">target</span>
+<span class="k">    call block</span><span class="p">%</span><span class="n">modify_Xc</span><span class="p">(</span><span class="n">controls</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="k">block</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Could not update the controls&#39;</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="s1">&#39;(3f8.3)&#39;</span><span class="p">,</span><span class="w"> </span><span class="k">block</span><span class="p">%</span><span class="n">get_Xc</span><span class="p">(</span><span class="mi">8</span><span class="p">)</span><span class="w"></span>
+<span class="k">end program </span><span class="n">snap_volume_corner</span><span class="w"></span>
+</code></pre></div>
+
+<p>The program prints world coordinates <code>1.000 1.750 1.000</code>. To place the same corner directly, call <code>resolve_edit</code> with <code>position=[1.5_rk, 0.0_rk, 1.0_rk]</code>. A local position includes the frame origin and an offset uses only its axes. Passing a zero offset or re-entering the current local position preserves the original world coordinates exactly.</p>
+<p>Omit <code>axes</code> from <code>grid_point</code> to snap all three local coordinates. Halfway values snap away from the frame origin. To check a candidate from another source, pass its world displacement to <code>accepts_displacement</code>. The tolerance is the allowed distance in model units from the selected local axis or plane.</p>
 <p><strong>Studio equivalent.</strong> <a href="../how-to/change-control-point.html">Move a control point</a> shows the same edit in the coordinate table.</p>
     </div>
   </article>
@@ -98,11 +131,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -139,10 +176,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -217,6 +251,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -299,11 +335,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

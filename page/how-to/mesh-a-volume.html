@@ -56,9 +56,9 @@
       <h1>Mesh a curve, surface, or volume</h1>
       <p>Use cell counts to control the number of segments, quadrilaterals, or hexahedra on a single patch.</p>
 <ol>
-<li>Select a curve, surface, or volume under <strong>Scene → Geometry</strong>. Choose <strong>Mesh → Generate mesh…</strong>.</li>
-<li>Choose <strong>Cell counts</strong>. Enter a count for each available direction, then choose <strong>Generate</strong>.</li>
-<li>Select the new entry under <strong>Scene → Meshes</strong> and check the cell and node counts in the status bar. To change the resolution, choose <strong>Mesh → Remesh…</strong> with the mesh selected.</li>
+<li>Select a curve, surface, or volume under <strong>Scene → Geometry</strong>. Choose <strong>Mesh → Generate mesh</strong>.</li>
+<li>Choose <strong>Cells</strong> in the bar above the viewport. Enter a count for each available direction. The mesh updates automatically after a short pause. Press <strong>Enter</strong> to run it immediately.</li>
+<li>Select the new entry under <strong>Scene → Meshes</strong> and check the cell and node counts in the status bar. To change the resolution, choose <strong>Mesh → Remesh</strong> with the mesh selected.</li>
 </ol>
 <table>
 <thead>
@@ -91,21 +91,20 @@
 </tbody>
 </table>
 <p>The screenshots show the box. Start with <strong>Create → Box</strong> to try the same counts.</p>
-<div class="doc-gallery">
-  <figure class="doc-figure">
+<figure class="doc-figure">
     <a href="../../media/volume-mesh-counts.webp">
       <picture>
-        <source media="(max-width: 32rem)" srcset="../../media/volume-mesh-counts-detail.webp" width="342" height="65">
-        <img src="../../media/volume-mesh-counts.webp" width="448" height="244" alt="The U, V and W cell counts are set to 4, 3 and 2.">
+        <source media="(max-width: 32rem)" srcset="../../media/volume-mesh-counts-detail.webp" width="318" height="40">
+        <img src="../../media/volume-mesh-counts.webp" width="1156" height="40" alt="The U, V and W cell counts are set to 4, 3 and 2.">
       </picture>
     </a>
     <figcaption>Enter counts along the patch’s parametric directions.</figcaption>
-  </figure>
-  <figure class="doc-figure">
+</figure>
+
+<figure class="doc-figure">
     <a href="../../media/volume-mesh-grid.webp"><img src="../../media/volume-mesh-grid.webp" width="383" height="429" alt="Exterior of the generated block mesh. Its top face shows a four-by-three grid, and the side faces show two layers."></a>
     <figcaption>The top surface has 12 quadrilateral faces. Two layers fill the volume.</figcaption>
-  </figure>
-</div>
+</figure>
 
 <p><a href="export-mesh-vtk.html">Export these nodes and cells as VTK</a>. To export a fresh sampling of the geometry instead, use <a href="export-geometry-vtk.html">Export sampled geometry as VTK</a>.</p>
 <p><strong>Fortran equivalent.</strong> <a href="../fortran/sample-volume-mesh.html">Sample a volume into hexahedra</a> uses <script type="math/tex">5\times4\times3</script> sample points for the same cell counts.</p>
@@ -134,11 +133,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -175,10 +178,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -253,6 +253,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -335,11 +337,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

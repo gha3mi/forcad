@@ -54,40 +54,41 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Attach context to a message</h1>
-      <p>Use the buttons below the message box to identify what the agent should work on.</p>
+      <p>Type <code>@</code> in the message box to find a patch, multipatch or mesh by name or number. Choose an object to insert its name and identifier without changing the viewport selection.</p>
+<p>Type <code>/</code> at the start of a line to find a request such as <code>/measure</code> or <code>/mesh</code>. Click a suggestion or use the arrow keys and <strong>Enter</strong> or <strong>Tab</strong> to insert it. <strong>Esc</strong> dismisses the suggestions. Edit the request before sending it.</p>
 <table>
 <thead>
 <tr>
 <th>To share</th>
-<th>Control</th>
-<th>What to do</th>
+<th>How to attach it</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>One or more reference files</td>
-<td><strong>Attach files…</strong></td>
-<td>Select files in the picker. Name each file's role in the message if you attach several.</td>
+<td>Files</td>
+<td>Drop one or more local files onto the Assistant or choose <strong>Attach files…</strong>.</td>
 </tr>
 <tr>
-<td>A specific item in the model</td>
-<td><strong>Attach selection</strong></td>
-<td>Select the geometry or feature in ForCAD Studio first, then attach it.</td>
+<td>Clipboard image</td>
+<td>Paste into the message box with <strong>Ctrl+V</strong> or <strong>Cmd+V</strong> on macOS.</td>
 </tr>
 <tr>
-<td>The current view</td>
-<td><strong>Attach screenshot</strong></td>
-<td>Frame the relevant detail in the 3D viewport, then capture it. The image excludes the Assistant panel.</td>
+<td>Selection</td>
+<td>Select the items in Scene, the viewport or Parameter Space and choose <strong>Attach selection</strong>. This can include a face, control point or mesh cell.</td>
+</tr>
+<tr>
+<td>Current view</td>
+<td>Frame the detail in the 3D viewport and choose <strong>Attach screenshot</strong>. The image excludes the Assistant panel.</td>
 </tr>
 </tbody>
 </table>
 <figure class="doc-figure">
-  <a href="../../media/assistant-attach-selection.webp"><img src="../../media/assistant-attach-selection.webp" width="309" height="135" alt="Assistant draft with Selection · Block attached above the question Measure this volume."></a>
-  <figcaption>From left to right below the draft, attach files, the current selection or a viewport screenshot. The × on the attached item removes it from this message.</figcaption>
+  <a href="../../media/assistant-attach-selection.webp"><img src="../../media/assistant-attach-selection.webp" width="328" height="134" alt="Assistant draft with the Block selection attached to a measurement request."></a>
+  <figcaption>The buttons below the draft attach files, a selection or a viewport screenshot.</figcaption>
 </figure>
 
-<p>Check the attachments above the message box. Remove any you do not want to send, write the request, and choose <strong>Send</strong>. Attachments and the captured selection go with that message. Attach them again to include them in another request.</p>
-<p>For example, attach a drawing and the target selection, then ask “Which dimensions in this drawing are needed to rebuild the selected patch?” File selection accepts any regular file. Choose a vision-capable model when the agent must interpret an image.</p>
+<p>Select a PNG or JPEG attached as image input to see its thumbnail. Other files appear by name. Use <strong>×</strong> to remove the selected attachment. Each message includes its own attachments. While the Assistant works, prepare a follow-up with new attachments and send it when the current request finishes.</p>
+<p>For example, attach a drawing and a patch, then ask “Which dimensions in this drawing are needed to rebuild the selected patch?” Choose a vision-capable model for image interpretation. See <a href="project-data.html">Assistant project data</a> for storage and sharing details.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -113,11 +114,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -154,10 +159,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -232,6 +234,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -314,11 +318,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

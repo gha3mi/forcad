@@ -54,11 +54,12 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Edit a shared multipatch control</h1>
-      <p>Use the assembly's control editor to change an interface point or weight across its connected patches.</p>
+      <p>Select an assembly and choose <strong>Multipatch → Pick points</strong>. Drag a shared point to move it. Its incident patches follow the pointer. To place it exactly, edit X, Y, Z or weight in the viewport and press <strong>Enter</strong>. <strong>Esc</strong> cancels the gesture and <strong>Undo</strong> restores a completed edit.</p>
+<p>For several values at once, use the control table.</p>
 <ol>
 <li>Select the assembly row under <strong>Scene → Multipatches</strong>. Open <strong>Multipatch → Points + weights</strong>.</li>
-<li>Locate the <strong>Control ID</strong> and double-click the coordinate or <strong>Weight</strong> you want to edit. Enter the new value.</li>
-<li>If the assembly has a <script type="math/tex">G^1</script> join, choose <strong>Preview</strong>. The table identifies each dependent control, the affected field, and its <strong>Before</strong> and <strong>After</strong> values. Preview again if you edit a value.</li>
+<li>Locate the <strong>Control ID</strong> and double-click the coordinate or <strong>Weight</strong> you want to edit. Coordinates use the working frame shown in the dialog and the project display unit. Edit the shared ID once to update its copies across the interface.</li>
+<li>If the assembly has a <script type="math/tex">G^1</script> join, the dependent controls update automatically. The table identifies each dependent control, the affected field, and its <strong>Before</strong> and <strong>After</strong> values.</li>
 <li>Choose <strong>Apply</strong> and inspect the joined patches. <strong>Undo</strong> restores the edit and the dependent changes together.</li>
 </ol>
 <p>See <a href="../explanation/multipatch.html">Multipatch interfaces</a> for how the interface relates controls across the join.</p>
@@ -87,11 +88,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -128,10 +133,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -206,6 +208,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -288,11 +292,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

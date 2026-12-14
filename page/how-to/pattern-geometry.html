@@ -55,33 +55,40 @@
     <div id="text">
       <h1>Mirror or pattern geometry</h1>
       <ol>
-<li>In the Scene tree, select a curve, surface, volume, or multipatch.</li>
-<li>Open <strong>Model → Copies</strong> and choose the operation.</li>
+<li>Select the patches or multipatches to copy.</li>
+<li>Open <strong>Model → Copies</strong> and choose <strong>Mirror</strong>, <strong>Linear</strong> or <strong>Circular</strong>.</li>
+<li>Use the working frame or choose <strong>Pick face</strong> for a mirror or <strong>Pick edge</strong> for a pattern. Drag the handle to set the offset, spacing or angle, or type the value and press <strong>Enter</strong>. For patterns, set the number of additional copies first. A group of copies takes one Undo.</li>
 </ol>
+<p>Set the reference and spacing in the tool bar above the viewport. Choose <strong>Custom</strong> to enter a direction in the working frame.</p>
 <table>
 <thead>
 <tr>
 <th>Operation</th>
-<th>Inputs</th>
+<th>Placement</th>
+<th>Spacing</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>Mirror</strong></td>
-<td>A point on the mirror plane and its normal. For the YZ plane use the origin and normal <code>(1, 0, 0)</code>.</td>
+<td>Pick a planar face or three noncollinear points. Alternatively, choose a frame plane or enter a point and a normal.</td>
+<td>One reflected copy per source.</td>
 </tr>
 <tr>
-<td><strong>Linear</strong></td>
-<td>A displacement vector between consecutive instances and the number of additional copies.</td>
+<td><strong>Linear pattern</strong></td>
+<td>Pick a straight edge or two points, choose a frame axis, or enter a direction and a signed distance.</td>
+<td>Enter the step between copies or the total extent from the source to the last copy. Signed distances allow both directions.</td>
 </tr>
 <tr>
-<td><strong>Circular</strong></td>
-<td>A point on the rotation axis, its direction, the angle in degrees between instances, and the number of additional copies. Positive rotation follows the right-hand rule.</td>
+<td><strong>Circular pattern</strong></td>
+<td>Pick a straight edge or two points, choose a frame axis, or enter an axis direction and a point on it.</td>
+<td>Enter a signed step or total angle in degrees, or choose <strong>Full circle</strong>. Positive rotation follows the right-hand rule.</td>
 </tr>
 </tbody>
 </table>
-<p>Choose <strong>Create copies</strong>. Each assembly copy retains its internal joins. Copies remain independent, so each can be edited and meshed separately. <strong>Undo</strong> removes the complete pattern in one step.</p>
-<p>For example, to space four instances uniformly around a shaft, select the original and make three circular copies with a 90° step.</p>
+<p>The working frame sets the coordinate system for points and directions. Distance fields show the active display unit and accept scientific notation. When using picked geometry, the order of the points determines the direction.</p>
+<p>Each multipatch copy preserves its internal joins.</p>
+<p>For eight equally spaced instances around a shaft, select its straight axis reference and the objects to repeat. Choose <strong>Circular</strong>, <strong>Full circle</strong> and <strong>7</strong> additional copies. The last copy lands at 315°.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -103,15 +110,19 @@
                 <summary>Getting started</summary>
                 <ul>
               <li><a href="install.html">Launch ForCAD Studio</a></li>
-</ul></details></li>              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group" open>
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html" aria-current="page">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -148,10 +159,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html" aria-current="page">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -226,6 +234,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -308,11 +318,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

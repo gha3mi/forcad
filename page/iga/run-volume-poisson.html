@@ -56,18 +56,18 @@
       <h1>Verify a three-dimensional Poisson solution</h1>
       <p>Solve Poisson’s equation on the unit cube with zero values on all six faces. The load changes sign across the middle of each coordinate direction, which makes this a useful test of a volume implementation. If you have worked through the <a href="run-surface-poisson.html">surface example</a>, the new ingredient is integration over physical volume.</p>
 <h2 id="run-the-bundled-solver">Run the bundled solver</h2>
-<p>From the checkout root, run the solver in a <a href="../reference/build.html#build-and-run">compiler shell</a>.</p>
-<div class="codehilite"><pre><span></span><code>fpm run --example poisson_iga_solver_3d --profile release
+<p>Run the solver from the checkout root. Replace <code>gnu</code> with your <a href="../reference/build.html#supported-compilers">compiler environment</a>.</p>
+<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features examples,release --example poisson_iga_solver_3d
 </code></pre></div>
 
 <p>The example starts with six controls per direction and inserts knots at <script type="math/tex">1/3</script> and <script type="math/tex">2/3</script> along each axis. The resulting degree-five patch has <script type="math/tex">3^3=27</script> analysis elements and <script type="math/tex">8^3=512</script> scalar degrees of freedom before the boundary conditions are imposed.</p>
 <h2 id="see-inside-the-cube">See inside the cube</h2>
-<p>Open <code>example/output/vtk/poisson_iga_solver_3d_interp.vtk</code> in a VTK viewer. Select the point scalar <code>u</code> and apply a <strong>Contour</strong> filter at values <code>-0.006</code> and <code>0.006</code>. An isosurface joins positions where the computed field has the same value. The outer faces have prescribed value zero, so the interior contours reveal the sign changes.</p>
+<p>Open <code>examples/output/vtk/poisson_iga_solver_3d_interp.vtk</code> in a VTK viewer. Select the point scalar <code>u</code> and apply a <strong>Contour</strong> filter at values <code>-0.006</code> and <code>0.006</code>. An isosurface joins positions where the computed field has the same value. The outer faces have prescribed value zero, so the interior contours reveal the sign changes.</p>
 <figure class="doc-figure">
 <p><a href="../../media/iga-volume-poisson.webp"><img alt="Eight interior lobes of the computed Poisson field on the unit cube. Four positive and four negative isosurfaces alternate across the three coordinate directions." src="../../media/iga-volume-poisson.webp"></a></p>
 <figcaption>The positive contour (ochre) and negative contour (blue) each occupy four octants. Crossing any midplane reverses the sign. The outline marks the boundary of the unit cube.</figcaption>
 </figure>
-<p>For a point check, inspect the exported nodes nearest <script type="math/tex">(0.25,0.25,0.25)</script> and <script type="math/tex">(0.25,0.25,0.75)</script>. Their values are approximately <code>+0.0084163</code> and <code>−0.0084163</code>. The export samples 50 positions per direction, so the nearest layers are at <script type="math/tex">z=12/49</script> and <script type="math/tex">37/49</script>. The companion file <code>example/output/vtk/poisson_iga_solver_3d.vtk</code> contains the spline coefficients on the control net.</p>
+<p>For a point check, inspect the exported nodes nearest <script type="math/tex">(0.25,0.25,0.25)</script> and <script type="math/tex">(0.25,0.25,0.75)</script>. Their values are approximately <code>+0.0084163</code> and <code>−0.0084163</code>. The export samples 50 positions per direction, so the nearest layers are at <script type="math/tex">z=12/49</script> and <script type="math/tex">37/49</script>. The companion file <code>examples/output/vtk/poisson_iga_solver_3d.vtk</code> contains the spline coefficients on the control net.</p>
 <h2 id="check-the-error">Check the error</h2>
 <p>Write <script type="math/tex">s(t)=\sin(2\pi t)</script>. The load on the cube is the product <script type="math/tex">f(x,y,z)=s(x)s(y)s(z)</script>. The exact field is <script type="math/tex">u_{\mathrm{exact}}=f/(12\pi^2)</script>, since differentiating twice along each axis contributes <script type="math/tex">4\pi^2</script> to the eigenvalue of <script type="math/tex">-\Delta</script>.</p>
 <p>Compare the terminal’s <code>L2 error norm</code> line with this result from the unmodified example at default precision.</p>
@@ -91,7 +91,7 @@
 \,dV_{eq}\right]^{1/2}.
 </script>
 </p>
-<p>Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/example/core/poisson_iga_solver_3d.f90">Read the Fortran assembly and error calculation</a>.</p>
+<p>Small differences in the final digits can occur across builds. When comparing runs, check the degree, element count, and working precision first. Changing only the 50 × 50 × 50 visualization grid changes the exported samples independently of this quadrature check. <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/examples/core/poisson_iga_solver_3d.f90">Read the Fortran assembly and error calculation</a>.</p>
 <p>For a volume solve with an internal interface, <a href="solve-two-volumes-poisson.html">assemble two connected volumes and check the two outward fluxes</a>.</p>
     </div>
   </article>
@@ -118,11 +118,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -159,10 +163,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -237,6 +238,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -319,11 +322,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

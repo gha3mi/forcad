@@ -55,6 +55,7 @@
     <div id="text">
       <h1>ForCAD Studio</h1>
       <p><a href="install.html">Launch ForCAD Studio</a> to open the workspace. For a guided introduction, <a href="../tutorials/first-mesh.html">generate a conforming mesh</a> or <a href="../tutorials/explore-studio.html">inspect the Chess sample</a>.</p>
+<p>For large projects, <a href="../reference/studio.html#customize-viewport-quality">tune viewport quality and navigation</a> and read the frame time and cache usage in the status bar.</p>
 <h2 id="construct-and-inspect-geometry">Construct and inspect geometry</h2>
 <table>
 <thead>
@@ -74,7 +75,7 @@
 </tr>
 <tr>
 <td>Select and position</td>
-<td><a href="select-objects.html">Select objects and features</a> · <a href="transform-a-patch.html">Move a patch by an exact distance</a></td>
+<td><a href="select-objects.html">Select objects and features</a> · <a href="working-frame.html">Work in local coordinates</a> · <a href="transform-a-patch.html">Move a patch by an exact distance</a></td>
 </tr>
 <tr>
 <td>Build from profiles</td>
@@ -86,7 +87,7 @@
 </tr>
 <tr>
 <td>Inspect geometry</td>
-<td><a href="measure-geometry.html">Measure length, area, or volume</a> · <a href="../tutorials/explore-studio.html#inspect-a-volume-patch">Probe a patch and read its basis plot</a></td>
+<td><a href="measure-geometry.html">Measure distance, length, area or volume</a> · <a href="measure-geometry.html#find-a-closest-point">Find a closest point</a> · <a href="../tutorials/explore-studio.html#inspect-a-volume-patch">Probe a patch and read its basis plot</a></td>
 </tr>
 </tbody>
 </table>
@@ -115,12 +116,12 @@
 </tbody>
 </table>
 <h2 id="work-with-connected-patches">Work with connected patches</h2>
-<p><a href="join-volume-patches.html">Join volume patches</a>, <a href="edit-shared-control.html">edit a shared control point or weight</a>, or <a href="refine-a-multipatch.html">insert a knot across a join</a>.</p>
+<p><a href="join-volume-patches.html">Join volume patches</a>, <a href="../reference/studio.html#inspect-a-multipatch">inspect and edit interface continuity</a>, <a href="edit-shared-control.html">edit a shared control point or weight</a>, or <a href="refine-a-multipatch.html">insert a knot across a join</a>.</p>
 <h2 id="generate-and-inspect-meshes">Generate and inspect meshes</h2>
 <ul>
 <li><a href="mesh-a-volume.html">Mesh a curve, surface, or volume</a> using cell counts.</li>
 <li><a href="mesh-a-multipatch.html">Mesh a multipatch volume</a> using shared counts, per-patch counts, or a target size.</li>
-<li><a href="inspect-mesh-interior.html">Inspect an interior layer</a> or <a href="export-mesh-vtk.html">export mesh cells as VTK</a>.</li>
+<li><a href="inspect-mesh-interior.html">Inspect an interior layer</a>, <a href="inspect-mesh-interior.html#cut-the-mesh-with-a-plane">cut the mesh with a plane</a> or <a href="export-mesh-vtk.html">export mesh cells as VTK</a>.</li>
 </ul>
 <h2 id="save-import-and-export">Save, import, and export</h2>
 <table>
@@ -171,11 +172,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -212,10 +217,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -290,6 +292,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -372,11 +376,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

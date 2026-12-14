@@ -55,10 +55,13 @@
     <div id="text">
       <h1>Apply free-form deformation</h1>
       <ol>
-<li>Select a curve, surface, volume, or multipatch in <strong>Scene</strong>, then choose <strong>Model → Deform</strong> to start free-form deformation (FFD). The gold control lattice appears over the model in the main 3D view. The cyan wire previews the result. When the viewport is narrow, Studio temporarily enters Canvas Only and restores the layout when you finish. To affect only part of a patch, select its geometry controls before starting.</li>
-<li>In <strong>Handles</strong>, drag a gold point or enter its coordinates. Use the handle number to select a point behind another one. <strong>U row</strong>, <strong>V row</strong> and <strong>W row</strong> move a whole row. <strong>Weight</strong> changes its influence. To hold geometry controls in place, turn on <strong>Pin geometry controls</strong> and click them in the viewer. Click a red control again to release it.</li>
-<li>Choose <strong>Apply</strong> to commit. ForCAD checks affected joins and records one Undo for the geometry edit. <strong>Cancel</strong> discards the preview. You can orbit, pan and zoom throughout the edit.</li>
+<li>Select a curve, surface, volume, or multipatch in <strong>Scene</strong>, then choose <strong>Model → Deform</strong> to start free-form deformation (FFD). The gold control lattice appears over the model in the main 3D view. The shaded geometry follows the handles. The lattice controls appear in the same row as other modeling tools. To affect only part of a patch, select its geometry controls before starting.</li>
+<li>In <strong>Handles</strong>, the frame selector shows the working frame used to fit the lattice. Enter X, Y and Z in the displayed length unit, or select <strong>World</strong> to read and edit the same handle in world coordinates. Switching frames changes the coordinates shown for the same point. The lattice keeps its fitted frame even if you change the project's working frame.</li>
+<li>Use the handle number to select a gold point behind another one. Leave <strong>Free drag</strong> selected to move the point in the screen plane. Choose <strong>Lock X</strong>, <strong>Lock Y</strong> or <strong>Lock Z</strong> to constrain the motion to one axis of the selected coordinates. The colored axis appears at the active handle. Orbit the view if the axis points toward you.</li>
+<li>Choose <strong>U row</strong>, <strong>V row</strong> or <strong>W row</strong> to move every handle in that lattice row together. <strong>Weight</strong> changes a handle's influence. To hold geometry controls in place, turn on <strong>Pin</strong> and click them in the viewer. Click a red control again to release it.</li>
+<li>Release a handle to commit that drag. The lattice stays open with the same handles and pins for the next edit. For exact coordinates or weights, press <strong>Enter</strong> in the field. Each committed edit has its own <strong>Undo</strong>. <strong>Esc</strong> cancels the current drag. Choose <strong>Deform</strong> again or use <strong>×</strong> to close the lattice.</li>
 </ol>
+<p>For example, to raise a U row by 5 mm on a tilted flange, activate the flange's working frame before choosing <strong>Deform</strong>. With millimeters displayed, select a handle on the row, choose <strong>U row</strong>, and add 5 to its current <strong>Z</strong> value. A handle at Z = 30 mm should read 35 mm. Select <strong>World</strong> to see how that move changed its world coordinates.</p>
 <h3 id="change-the-control-lattice">Change the control lattice</h3>
 <p>The starting lattice has three controls and degree two on each axis. Open the property selector in the viewport panel to change it.</p>
 <table>
@@ -83,7 +86,7 @@
 </tr>
 <tr>
 <td>Knot position</td>
-<td>Choose a stored interior knot, enter a new value between its neighbors and select <strong>Move stored knot</strong>. This moves the complete knot group.</td>
+<td>Choose a stored interior knot, enter a new value between its neighbors and select <strong>Move knot</strong>. This moves the complete knot group.</td>
 </tr>
 <tr>
 <td>Tolerance</td>
@@ -96,7 +99,7 @@
 </tbody>
 </table>
 <p>Insertion and elevation preserve the current deformation and give you more handles to work with. Moving a knot, changing a weight or dragging a handle can change the shape. Only the resulting geometry is saved. The original patch degrees, knots and weights are preserved. A two-control line therefore stays straight. <a href="refine-patch.html">Refine the patch</a> first if you need more freedom to bend it. Regenerate its mesh after applying a deformation.</p>
-<p>The Assistant can work on the same viewport preview. For example, ask it to “Preview moving the middle U row up by 2 model units and keep the bottom geometry controls pinned.” You can inspect the preview, adjust it yourself, or ask the Assistant to apply or cancel it. For a large lattice, ask for a range of handle IDs and their coordinates or weights. Geometry controls and pins can be inspected separately. Applying the deformation records one Undo.</p>
+<p>The Assistant can move handles and edit lattice properties. For example, ask it to “Move the middle U row up by 2 model units and keep the bottom geometry controls pinned.” For a large lattice, ask for a range of handle IDs and their coordinates or weights.</p>
 <p>See also <a href="../fortran/free-form-deformation.html">Deform a patch control net with the Fortran API</a>.</p>
     </div>
   </article>
@@ -123,11 +126,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -164,10 +171,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -242,6 +246,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -324,11 +330,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

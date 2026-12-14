@@ -62,6 +62,7 @@
 <ul>
 <li><a href="#geometry-and-construction">Geometry and construction</a></li>
 <li><a href="#built-in-shapes">Built-in shapes</a></li>
+<li><a href="#multipatch-volumes-and-meshes">Multipatch volumes and meshes</a></li>
 <li><a href="#grids-and-numerical-utilities">Grids and numerical utilities</a></li>
 <li><a href="#patch-data-and-evaluation">Patch data and evaluation</a></li>
 <li><a href="#point-queries-fitting-and-analysis">Point queries, fitting, and analysis</a></li>
@@ -82,8 +83,28 @@
 <td><a href="../../type/nurbs_curve.html"><code>nurbs_curve</code></a>, <a href="../../type/nurbs_surface.html"><code>nurbs_surface</code></a>, <a href="../../type/nurbs_volume.html"><code>nurbs_volume</code></a></td>
 </tr>
 <tr>
+<td>Define and align local axes</td>
+<td><a href="../../type/coordinate_frame.html"><code>coordinate_frame</code></a>, <a href="../../proc/make_coordinate_frame.html"><code>make_coordinate_frame</code></a>, <a href="../../proc/frame_from_points.html"><code>frame_from_points</code></a>, <a href="../../proc/frame_from_normal.html"><code>frame_from_normal</code></a>, <a href="../../proc/align_frames.html"><code>align_frames</code></a></td>
+</tr>
+<tr>
+<td>Mirror or repeat geometry</td>
+<td><a href="../../type/geometry_pattern.html"><code>geometry_pattern</code></a> and <a href="../../proc/apply_pattern_placement.html"><code>apply_pattern_placement</code></a>. <a href="../fortran/transform-a-patch.html#mirror-and-pattern-copies">Place copies around a tilted axis</a>.</td>
+</tr>
+<tr>
 <td>Construct geometry from existing profiles</td>
 <td><a href="../../interface/extrude.html"><code>extrude</code></a>, <a href="../../interface/revolve.html"><code>revolve</code></a>, <a href="../../interface/sweep.html"><code>sweep</code></a>, <a href="../../interface/loft.html"><code>loft</code></a></td>
+</tr>
+<tr>
+<td>Follow a path or match section orientations</td>
+<td><a href="../../interface/sweep_follow_checked.html"><code>sweep_follow_checked</code></a>, <a href="../../interface/loft_matched_checked.html"><code>loft_matched_checked</code></a></td>
+</tr>
+<tr>
+<td>Round or bevel several corners</td>
+<td><a href="../../proc/fillet_corners_checked.html"><code>fillet_corners_checked</code></a>, <a href="../../proc/chamfer_corners_checked.html"><code>chamfer_corners_checked</code></a></td>
+</tr>
+<tr>
+<td>Match and fill boundary curves or faces</td>
+<td><a href="../../interface/fill_matched_checked.html"><code>fill_matched_checked</code></a></td>
 </tr>
 <tr>
 <td>Group patches and register their interfaces</td>
@@ -97,7 +118,7 @@
 </table>
 <p>Call a generic such as <code>extrude</code> by its public name. Its reference page lists the argument types for each supported overload.</p>
 <h2 id="built-in-shapes">Built-in shapes</h2>
-<p>Choose a constructor on the type of geometry you want. The circle and ring constructors place their base in the XY plane at the specified three-coordinate center. All radii, lengths and translations use the same physical unit as your model.</p>
+<p>Choose a constructor on the type of geometry you want. The constructors below accept an optional <code>frame=</code>. Circle and ring centers use three coordinates in that frame. Their base lies in its XY plane at the given local Z. Omit the frame for World coordinates. <a href="../how-to/working-frame.html">Construct an inclined rectangle</a> to see how to set the axes.</p>
 <table>
 <thead>
 <tr>
@@ -125,6 +146,37 @@
 </tbody>
 </table>
 <p>For a custom control lattice, use <code>set</code> with the coordinates and weights described below. To position the result, <a href="../fortran/transform-a-patch.html">apply a transform about a pivot</a>.</p>
+<h2 id="multipatch-volumes-and-meshes">Multipatch volumes and meshes</h2>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Public interface</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Split touching blocks into matching patches</td>
+<td><a href="../../proc/build_block_volume.html"><code>build_block_volume</code></a> returns an assembly and optional source block IDs. <a href="../fortran/build-block-volume.html">Build a stepped solid</a>.</td>
+</tr>
+<tr>
+<td>Construct a solid around an axis</td>
+<td><a href="../../proc/build_radial_volume.html"><code>build_radial_volume</code></a> takes an array of <a href="../../type/radial_volume_station.html"><code>radial_volume_station</code></a> values. <a href="../fortran/build-radial-volume.html">Set the radius profile</a>.</td>
+</tr>
+<tr>
+<td>Mesh a volume assembly</td>
+<td><a href="../fortran/sample-a-multipatch.html">Call <code>create</code> and <code>get_conforming_mesh</code></a> to obtain nodes and hexes with common interface IDs.</td>
+</tr>
+<tr>
+<td>Join existing structured grids</td>
+<td><a href="../../proc/check_volume_mesh_joins.html"><code>check_volume_mesh_joins</code></a> checks the interfaces. <a href="../../proc/join_volume_mesh.html"><code>join_volume_mesh</code></a> assembles the connected mesh.</td>
+</tr>
+<tr>
+<td>Intersect a hex cell with a plane</td>
+<td><a href="../../proc/hex_plane_section.html"><code>hex_plane_section</code></a> returns edge endpoints and interpolation fractions in polygon order.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="grids-and-numerical-utilities">Grids and numerical utilities</h2>
 <table>
 <thead>
@@ -259,11 +311,15 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -300,10 +356,7 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -378,6 +431,8 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -460,11 +515,11 @@ i=i_u+n_u(i_v-1)+n_u n_v(i_w-1).
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

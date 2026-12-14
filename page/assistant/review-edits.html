@@ -56,12 +56,55 @@
       <h1>Review a tool request</h1>
       <ol>
 <li>Before sending the request, select <strong>Tools: Live</strong> and <strong>Ask for approval</strong> in the Assistant.</li>
-<li>When <strong>ForCAD Studio approval</strong> appears, read the operation, target, and any values shown. An agent may inspect the project before requesting a change.</li>
+<li>When <strong>ForCAD Studio approval</strong> appears, read the operation, target, and any values shown. Use <strong>Locate</strong> when available to frame the target without changing the selection. <strong>Details</strong> shows the exact tool arguments.</li>
 <li>Choose <strong>Allow once</strong> to run that request or <strong>Deny</strong> to decline it. Watch the activity stream for the result before deciding on the next request.</li>
 </ol>
-<p>For a new assembly, ask the Assistant to preview the construction. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose <strong>Apply preview</strong> in the viewport to create the geometry in one Undo step, or <strong>Discard</strong> to clear the proposal. You can also ask the Assistant to apply it through the approval flow.</p>
+<p>Ask the Assistant to build a new assembly to create its patches and joins together in one approved edit. To review it on screen first, explicitly ask for a preview. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose <strong>Apply preview</strong> in the viewport to create the geometry in one Undo step, or <strong>Discard</strong> to clear the proposal. You can also ask the Assistant to apply it through the approval flow.</p>
+<p>For a mirror or pattern, ask for a preview of the selected patches or assemblies. For example, “Preview six positions around this edge, including the original.” Check the axis, angle between positions and number of new objects before applying. One Undo removes all copies.</p>
+<p>For an ordinary or shared geometry control, try “Preview moving point 8 on this assembly 5 mm along the working frame’s Z axis.” The preview shows the requested point before and after the move, plus any controls that must move to preserve a smooth join. Check the frame, units and affected controls before approving. One Undo restores the whole edit.</p>
+<p>You can also ask to snap a control to a specific patch vertex, the nearest point on a named surface or volume face, or a grid of a given spacing. Specify a reference point for the nearest-point search if needed. If you ask for movement along an axis or in a plane, Studio checks that the snap target satisfies that constraint.</p>
+<p>For a <a href="../how-to/free-form-deformation.html">free-form deformation</a>, specify both the row and its physical direction. For example, ask “Preview moving the U row through handle 14 by 5 mm along the lattice’s local Z axis. Keep the pinned controls fixed.” The fitted axes stay fixed if the current working frame changes. You can also ask for coordinates in the current working frame, World, another named frame, or a temporary frame. You can adjust the same preview in the viewport before applying it in one Undo.</p>
+<p>For measurements, ask “Measure from the first selected vertex to the second in working-frame millimeters.” The result includes a distance and signed XYZ components. For a volume, specify whether a closest-point search should use its exterior, a particular face, or include the interior.</p>
+<p>Use <code>inspect</code> with <code>{"scope":"probe","working_frame":true,"unit":"mm"}</code> to read the current probe without moving it. <code>set_probe</code> takes the same frame and unit options. They apply to physical position and derivatives. U/V/W and knot spans always use the patch’s native parameters.</p>
+<p>If the model is unitless, use model units or <a href="../how-to/choose-units.html">assign the model’s length unit</a> before requesting a distance in millimeters, centimeters, meters, inches, or feet.</p>
 <p>For existing geometry, you can <a href="review-assembly-joins.html">review the joins in an assembly</a> or <a href="preview-mesh-sizing.html">compare mesh sizes</a> before approving the edit.</p>
 <p><strong>Approve for me</strong> lets the agent run Studio changes and write exports without this confirmation. An <strong>Agent permission</strong> prompt comes from the agent's own permission system.</p>
+<h2 id="check-an-available-command">Check an available command</h2>
+<p>Ask “Which commands can I use on this selection? Check their inputs without changing the model.” The Assistant can look up commands by name, shortcut or keyword. For example, <code>list_commands</code> with <code>{"query":"model.extrude","include_schema":true}</code> returns the arguments, approval requirement and Undo support for extrusion when available.</p>
+<p>If Studio rejects an input, ask the Assistant to check the selection, units and required arguments before trying again. <strong>Approve for me</strong> still runs the same input checks.</p>
+<h2 id="work-with-a-result">Work with a result</h2>
+<p>Hover over a linked result to mark the affected objects in the viewport. The available actions depend on the result.</p>
+<table>
+<thead>
+<tr>
+<th>Result</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Geometry edit</td>
+<td><strong>Highlight</strong> marks the target. <strong>Select</strong> makes it the active selection.</td>
+</tr>
+<tr>
+<td>Assembly</td>
+<td><strong>Locate</strong> frames the affected geometry. <strong>Show joins</strong> displays the interfaces.</td>
+</tr>
+<tr>
+<td>Measurement or closest point</td>
+<td><strong>Copy value</strong> copies the result.</td>
+</tr>
+<tr>
+<td>Mesh</td>
+<td><strong>Show mesh</strong> displays the mesh. <strong>Inspect</strong> enables cell picking.</td>
+</tr>
+<tr>
+<td>Issue</td>
+<td><strong>Explain</strong> and <strong>Fix</strong> put a follow-up in the message box for review before sending.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Undo</strong> on an edit is available only while it is the latest project edit. Older results cannot change a different revision. Use <strong>Edit</strong> beside a previous question to reuse its text. Attach the relevant files or selection again before sending.</p>
 <p><strong>Stop</strong> interrupts work still in progress. If an edit has already finished, use <strong>Undo</strong> in the main window to reverse the most recent committed project edit. Repeat for any earlier edits you also want to reverse. Undo applies to the project and cannot retract an exported file.</p>
     </div>
   </article>
@@ -88,11 +131,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -129,10 +176,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -207,6 +251,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -289,11 +335,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

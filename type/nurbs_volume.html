@@ -61,7 +61,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p>23.7% of total for derived types.</p>Including implementation: 2410 statements, 28.9% of total for derived types.">132 statements</a>
+                 title="<p>21.4% of total for derived types.</p>Including implementation: 2429 statements, 27.0% of total for derived types.">132 statements</a>
             </li>
 
         </ul>
@@ -98,7 +98,7 @@
       </a>
       <div id="vars-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../type/nurbs_volume.html#variable-err~83">err</a>
+            <a class="list-group-item" href="../type/nurbs_volume.html#variable-err~79">err</a>
         </div>
       </div>
     </div>
@@ -127,7 +127,7 @@
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-ansatz~3">ansatz</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-ansatz_element~3">ansatz_element</a>
-            <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-basis~39">basis</a>
+            <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-basis~43">basis</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-bezier~3">bezier</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-cmp_xg~3">cmp_Xg</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-cmp_xth_in_xg~3">cmp_Xth_in_Xg</a>
@@ -186,7 +186,7 @@
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-remove_knots~3">remove_knots</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-reparameterize~3">reparameterize</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-restrict~3">restrict</a>
-            <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-reverse~23">reverse</a>
+            <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-reverse~24">reverse</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-rotate_xc~6">rotate_Xc</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-rotate_xg~6">rotate_Xg</a>
             <a class="list-group-item" href="../type/nurbs_volume.html#boundprocedure-set~4">set</a>
@@ -264,7 +264,7 @@ nonconvergence; and 110 unsupported trivariate IGES export.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~83"></span>
+              <span class="anchor" id="variable-err~79"></span>
               type(debug),
             </td>
               <td>public</td>
@@ -953,7 +953,7 @@ the complete element result before setting <code>err</code>.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-basis~39"></span>
+      <span class="anchor" id="boundprocedure-basis~43"></span>
       <h3>
           generic, public ::
   <strong>basis</strong> => basis_vector, basis_scalar
@@ -4957,7 +4957,7 @@ Graphics Exchange Specification (IGES), Version 4.0</em>, NBSIR 88-3813
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine fill_boundary(this, faces)  
+    private pure subroutine fill_boundary(this, faces, detail)  
 </h3>
 
   <p>Fill oriented boundaries in U-min/max, V-min/max order followed by W-min/max.
@@ -5000,6 +5000,21 @@ Opposing parameters need compatible clamped bases. All output parameter interval
             </td>
             <td>::</td>
             <td><strong>faces</strong>(:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              character(len=:),
+            </td>
+<td>intent(out),</td>
+              <td>optional,</td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>detail</strong></td>
             <td>
                 
             </td>
@@ -7564,10 +7579,11 @@ for a subsequent <code>create()</code> call.</p>
           </li>
           <li class="list-group-item">
                     <h3>
-    private pure subroutine modify_Xc_all(this, Xc)  
+    private pure subroutine modify_Xc_all(this, Xc, spatial)  
 </h3>
 
-  <p>Replace all finite control coordinates atomically at the current shape.</p>
+  <p>Replace all finite control coordinates atomically at the current shape.
+Set spatial=.true. to replace one- or two-coordinate controls with XYZ.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -7606,6 +7622,21 @@ for a subsequent <code>create()</code> call.</p>
             </td>
             <td>::</td>
             <td><strong>Xc</strong>(:,:)</td>
+            <td>
+                
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>spatial</strong></td>
             <td>
                 
             </td>
@@ -8706,7 +8737,7 @@ interior one-sided traces. Geometry is independently owned and unsampled.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-reverse~23"></span>
+      <span class="anchor" id="boundprocedure-reverse~24"></span>
       <h3>
           procedure, public ::
   <strong>reverse</strong>
@@ -9555,7 +9586,7 @@ Interior knots are uniformly spaced and simple in each direction.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine set_C(this, center, radius1, radius2, length)  
+    private pure subroutine set_C(this, center, radius1, radius2, length, frame)  
 </h3>
 
   <p>Construct an exact rational C-shaped annular extrusion.</p>
@@ -9651,6 +9682,21 @@ radial lines cross the axis.</p>
             <td><strong>length</strong></td>
             <td>
                 <p>Finite signed extrusion length; use a nonzero value for a nondegenerate volume.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame</strong></td>
+            <td>
+                <p>Express the defining coordinates in this frame. Defaults to World.</p>
             </td>
         </tr>
     </tbody>
@@ -9905,7 +9951,7 @@ vectors or control-lattice dimensions.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine set_half_ring(this, center, radius1, radius2, length)  
+    private pure subroutine set_half_ring(this, center, radius1, radius2, length, frame)  
 </h3>
 
   <p>Construct an exact rational half-annular extrusion.</p>
@@ -10003,6 +10049,21 @@ signs create crossing radial lines.</p>
                 <p>Finite signed extrusion length; use a nonzero value for a nondegenerate volume.</p>
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame</strong></td>
+            <td>
+                <p>Express the defining coordinates in this frame. Defaults to World.</p>
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -10031,7 +10092,7 @@ signs create crossing radial lines.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine set_hexahedron(this, L, nc, Wc)  
+    private pure subroutine set_hexahedron(this, L, nc, Wc, frame)  
 </h3>
 
   <p>Construct an axis-aligned hexahedral tensor-product volume.</p>
@@ -10110,6 +10171,21 @@ knot vectors follow the standard <code>set(nc=...,Xc=...)</code> policy.</p>
                 <p>Optional finite positive weights <code>[product(nc)]</code>.</p>
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame</strong></td>
+            <td>
+                <p>Express the defining coordinates in this frame. Defaults to World.</p>
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -10138,7 +10214,7 @@ knot vectors follow the standard <code>set(nc=...,Xc=...)</code> policy.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine set_ring(this, center, radius1, radius2, length)  
+    private pure subroutine set_ring(this, center, radius1, radius2, length, frame)  
 </h3>
 
   <p>Construct an exact rational annular extrusion.</p>
@@ -10234,6 +10310,21 @@ radial lines cross the axis. Zero length collapses the third direction.</p>
             <td><strong>length</strong></td>
             <td>
                 <p>Finite signed extrusion length; use a nonzero value for a nondegenerate volume.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='coordinate_frame.html'>coordinate_frame</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>frame</strong></td>
+            <td>
+                <p>Express the defining coordinates in this frame. Defaults to World.</p>
             </td>
         </tr>
     </tbody>
@@ -10482,7 +10573,7 @@ The left patch keeps the trace from below and the right patch from above.</p>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private pure subroutine transform(this, linear, translation, center)  
+    private pure subroutine transform(this, linear, translation, center, spatial)  
 </h3>
 
   <p>Apply one affine transformation to the volume in place.</p>
@@ -10569,6 +10660,21 @@ invalidates the volume as a regular IGA parameterization.</p>
             <td><strong>center</strong>(:)</td>
             <td>
                 <p>Transformation center <code>[ncoord]</code>; the origin when absent.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>spatial</strong></td>
+            <td>
+                <p>Accept a 3D map on embedded points and add missing physical coordinates when needed.</p>
             </td>
         </tr>
     </tbody>
@@ -10742,11 +10848,11 @@ changed. Extra entries are ignored and finiteness is not checked.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

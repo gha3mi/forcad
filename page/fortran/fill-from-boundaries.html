@@ -54,30 +54,36 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Fill a block from its boundary patches</h1>
-      <p>Use <code>fill_boundary</code> to construct a tensor-product NURBS block from its outer geometry. A surface takes four curves and a volume takes six surfaces. The block interpolates the compatible input boundaries using homogeneous transfinite interpolation.</p>
-<p>For a volume, pass the faces in U-min, U-max, V-min, V-max, W-min, W-max order. Each U face runs along V and W, each V face along U and W, and each W face along U and V. All directions increase with their corresponding block parameter.</p>
+      <p>Use <code>fill_matched_checked</code> to fill four open curves with a NURBS surface or six open surfaces with a NURBS volume. The boundaries can lie in any orientation. ForCAD identifies their sides from shared corners, aligns the parameter directions and matches degrees and knots on copies before building the patch. Each output parameter spans zero to one.</p>
+<p>This example reverses one face, refines another and supplies the six faces out of order. The third input sets U-min. Its two increasing directions define V and W for the resulting volume.</p>
 <div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">fill_block</span><span class="w"></span>
-<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_surface</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_volume</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_surface</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_volume</span><span class="p">,</span><span class="w"> </span><span class="n">fill_matched_checked</span><span class="w"></span>
 <span class="w">    </span><span class="k">implicit none</span>
 <span class="k">    type</span><span class="p">(</span><span class="n">nurbs_volume</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">box</span><span class="p">,</span><span class="w"> </span><span class="n">filled</span><span class="w"></span>
-<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">nurbs_surface</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">face</span><span class="p">(</span><span class="mi">6</span><span class="p">)</span><span class="w"></span>
-<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">t</span><span class="p">,</span><span class="w"> </span><span class="n">uvw</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w"></span>
-<span class="w">    </span><span class="kt">integer</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">side</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">nurbs_surface</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">face</span><span class="p">(</span><span class="mi">6</span><span class="p">),</span><span class="w"> </span><span class="n">input</span><span class="p">(</span><span class="mi">6</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">real</span><span class="p">(</span><span class="n">rk</span><span class="p">),</span><span class="w"> </span><span class="k">parameter</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">uvw</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.25_rk</span><span class="p">,</span><span class="mf">0.5_rk</span><span class="p">,</span><span class="mf">0.75_rk</span><span class="p">]</span><span class="w"></span>
+<span class="w">    </span><span class="kt">integer</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">side</span><span class="p">,</span><span class="w"> </span><span class="n">source</span><span class="p">(</span><span class="mi">6</span><span class="p">),</span><span class="w"> </span><span class="n">axes</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span><span class="mi">6</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="kt">character</span><span class="p">(:),</span><span class="w"> </span><span class="k">allocatable</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">error</span><span class="w"></span>
 
 <span class="w">    </span><span class="k">call </span><span class="n">box</span><span class="p">%</span><span class="n">set_hexahedron</span><span class="p">([</span><span class="mf">2.0_rk</span><span class="p">,</span><span class="mf">3.0_rk</span><span class="p">,</span><span class="mf">4.0_rk</span><span class="p">],[</span><span class="mi">3</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">3</span><span class="p">])</span><span class="w"></span>
-<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">box</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Invalid box&#39;</span><span class="w"></span>
 <span class="w">    </span><span class="k">do </span><span class="n">side</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">6</span><span class="w"></span>
-<span class="w">        </span><span class="n">t</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">real</span><span class="p">(</span><span class="nb">mod</span><span class="p">(</span><span class="n">side</span><span class="o">+</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="n">rk</span><span class="p">)</span><span class="w"></span>
-<span class="w">        </span><span class="n">face</span><span class="p">(</span><span class="n">side</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">box</span><span class="p">%</span><span class="n">slice</span><span class="p">((</span><span class="n">side</span><span class="o">+</span><span class="mi">1</span><span class="p">)</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">t</span><span class="p">)</span><span class="w"></span>
+<span class="w">        </span><span class="n">face</span><span class="p">(</span><span class="n">side</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">box</span><span class="p">%</span><span class="n">slice</span><span class="p">((</span><span class="n">side</span><span class="o">+</span><span class="mi">1</span><span class="p">)</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="kt">real</span><span class="p">(</span><span class="nb">mod</span><span class="p">(</span><span class="n">side</span><span class="o">+</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">),</span><span class="n">rk</span><span class="p">))</span><span class="w"></span>
 <span class="w">    </span><span class="k">end do</span>
-<span class="k">    call </span><span class="n">filled</span><span class="p">%</span><span class="n">fill_boundary</span><span class="p">(</span><span class="n">face</span><span class="p">)</span><span class="w"></span>
-<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="w"> </span><span class="n">filled</span><span class="p">%</span><span class="n">err</span><span class="p">%</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s1">&#39;Incompatible boundary faces&#39;</span><span class="w"></span>
-<span class="w">    </span><span class="n">uvw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.25_rk</span><span class="p">,</span><span class="mf">0.5_rk</span><span class="p">,</span><span class="mf">0.75_rk</span><span class="p">]</span><span class="w"></span>
+<span class="k">    </span><span class="n">face</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">face</span><span class="p">(</span><span class="mi">4</span><span class="p">)%</span><span class="n">reverse</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">face</span><span class="p">(</span><span class="mi">6</span><span class="p">)%</span><span class="n">insert_knots</span><span class="p">(</span><span class="mi">1</span><span class="p">,[</span><span class="mf">0.37_rk</span><span class="p">],[</span><span class="mi">1</span><span class="p">])</span><span class="w"></span>
+<span class="w">    </span><span class="n">input</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">face</span><span class="p">([</span><span class="mi">4</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">6</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">5</span><span class="p">])</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call </span><span class="n">fill_matched_checked</span><span class="p">(</span><span class="n">input</span><span class="p">,</span><span class="n">filled</span><span class="p">,</span><span class="n">error</span><span class="p">,</span><span class="n">anchor</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span><span class="n">side_sources</span><span class="o">=</span><span class="n">source</span><span class="p">,</span><span class="n">side_axes</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="o">&gt;</span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">error stop </span><span class="n">error</span><span class="w"></span>
+<span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">source</span><span class="w"></span>
 <span class="w">    </span><span class="k">print</span><span class="w"> </span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="nb">norm2</span><span class="p">(</span><span class="n">filled</span><span class="p">%</span><span class="n">cmp_Xg</span><span class="p">(</span><span class="n">uvw</span><span class="p">)</span><span class="o">-</span><span class="n">box</span><span class="p">%</span><span class="n">cmp_Xg</span><span class="p">(</span><span class="n">uvw</span><span class="p">))</span><span class="w"></span>
 <span class="k">end program</span><span class="w"></span>
 </code></pre></div>
 
-<p>For four curves, order them U-min, U-max, V-min, V-max. The first pair follows increasing V and the second increasing U. Call <code>surface%fill_boundary(edges)</code>. Use open clamped boundaries with compatible degrees, knots, and homogeneous weights along each shared direction. Shared corners must coincide, and adjacent volume faces must agree along their whole common edge. A valid fill interpolates the boundaries. For strongly concave shapes, verify the interior before using the block for simulation.</p>
+<p><code>source</code> lists the input used for U-min, U-max, V-min, V-max, W-min and W-max. A column of <code>axes</code> gives the original parameter directions of that face in its new order. For example, <code>[2,-1]</code> means that the first direction follows the original V and the second follows decreasing U. For a surface fill, use four source indices and one signed direction per edge.</p>
+<p>All inputs must have open, clamped parameter directions. Shared corners must coincide, and adjacent volume faces must agree along their whole common edge, including the relative NURBS weights. For strongly concave shapes, check the interior before using the block for simulation.</p>
+<p>When sides are already ordered and oriented, pass <code>auto_arrange=.false.</code> to match their spline spaces in the supplied order. For compatible bases, the shorter <code>filled%fill_boundary(face)</code> also accepts ordered inputs. U faces run along V and W, V faces along U and W, and W faces along U and V. For a surface, the two U edges run along V and the two V edges along U.</p>
+<p><a href="../how-to/fill-boundaries.html">Fill boundaries in ForCAD Studio</a></p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -103,11 +109,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -144,10 +154,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -222,6 +229,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -304,11 +313,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

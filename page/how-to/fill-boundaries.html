@@ -55,12 +55,11 @@
     <div id="text">
       <h1>Fill a surface or volume from boundaries</h1>
       <ol>
-<li>For a surface, select four curves or edges. For a volume, select six surfaces or faces. Pick them in parameter-side order to prefill the dialog.</li>
-<li>Open <strong>Create → Boundary fill</strong> and choose <strong>Surface</strong> or <strong>Volume</strong>.</li>
-<li>Check or change each assignment to <strong>U min</strong>, <strong>U max</strong>, <strong>V min</strong>, <strong>V max</strong>, and, for a volume, <strong>W min</strong> and <strong>W max</strong>. Directions run along the retained parameter axes. For example, U min and U max both run along increasing V on a surface.</li>
-<li>Name the result and choose <strong>Create</strong>.</li>
+<li>Select four curves or edges for a surface, or six surfaces or faces for a volume. Under <strong>Create → Boundary fill</strong>, choose <strong>Surface</strong> or <strong>Volume</strong>.</li>
+<li>Leave <strong>Match automatically</strong> selected. The first input defines <strong>U min</strong> and its parameter directions. Pick a different first input to change the orientation of the result. The remaining boundaries can be selected in any order.</li>
+<li>Check the side assignments and choose <strong>Create</strong>. One Undo removes it.</li>
 </ol>
-<p>The boundaries must agree after accounting for their parameter directions, spline bases and rational weights. If the fill is rejected, check the selected sides and shared endpoints or edges. A successful fill produces an editable tensor-product patch. Inspect the interior before using a strongly curved fill for simulation.</p>
+<p>Use <strong>Use parameter-side order</strong> when the inputs are already oriented and arranged as U min, U max, V min, V max, then W min and W max for a volume. ForCAD matches the degrees and knots on copies of the input patches. The boundary endpoints must meet and neighboring faces must agree along their whole shared edge. Check the interior of a strongly curved fill before meshing.</p>
     </div>
   </article>
   <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
@@ -82,15 +81,19 @@
                 <summary>Getting started</summary>
                 <ul>
               <li><a href="install.html">Launch ForCAD Studio</a></li>
-</ul></details></li>              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group" open>
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html" aria-current="page">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -127,10 +130,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html" aria-current="page">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -205,6 +205,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -287,11 +289,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -54,13 +54,14 @@
     <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
     <div id="text">
       <h1>Insert a knot</h1>
-      <p>Insert a knot to refine the representation of a single patch while keeping its shape.</p>
+      <p>Insert a knot to refine the representation of a single patch while keeping its shape. In <strong>Parameter Space</strong>, choose the insertion tool and click a gap on the active ruler to add one knot. For a joined face, ForCAD propagates the refinement to its neighbors. To specify a value or add several copies, use the dialog.</p>
 <ol>
 <li>Select a patch and choose <strong>Patch → Insert knot</strong>.</li>
 <li>Choose <strong>U</strong>, <strong>V</strong>, or <strong>W</strong> from the directions available for the patch. Enter a <strong>Knot value</strong> strictly inside the interval displayed for that direction. Use the patch's parameter units.</li>
 <li>Set <strong>Copies</strong> to the number of occurrences to add. For a new knot, start with one. The dialog shows the current multiplicity and the allowed limit.</li>
 <li>Choose <strong>Insert</strong>. The main status bar reports how many copies were inserted and along which direction. To see the updated vector, open <strong>Patch → Parameter panels</strong>, then choose <strong>Knots</strong> in <strong>Parameter Space</strong>.</li>
 </ol>
+<p>Dragging an interior knot updates the shaded geometry and the open Basis Plot together. Release to keep the new value, or press <strong>Esc</strong> to restore the previous knot.</p>
 <figure class="doc-figure">
 <p><a href="../../media/insert-knot.webp"><img alt="Insert knot dialog with the parameter direction, Knot value, and Copies fields" src="../../media/insert-knot.webp"></a></p>
 <figcaption>At 0.5 on the U axis, the dialog shows zero existing copies and a limit of three. Adding two copies gives this knot multiplicity two.</figcaption>
@@ -92,11 +93,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -133,10 +138,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -211,6 +213,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -293,11 +297,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

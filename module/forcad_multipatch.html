@@ -61,7 +61,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="13.2% of total for modules and submodules.">2869 statements</a>
+                 title="12.7% of total for modules and submodules.">3224 statements</a>
             </li>
 
         </ul>
@@ -146,12 +146,14 @@
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-append_bernstein_constraint">append_bernstein_constraint</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-append_connection">append_connection</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-append_separable_constraint">append_separable_constraint</a>
+            <a class="list-group-item" href="../module/forcad_multipatch.html#proc-apply_control_correction">apply_control_correction</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-assemble_design_gradient">assemble_design_gradient</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-check_constraint_residuals">check_constraint_residuals</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-check_new_patch">check_new_patch</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-check_patch_transform">check_patch_transform</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-connection_weight_scale">connection_weight_scale</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-constraint_rows">constraint_rows</a>
+            <a class="list-group-item" href="../module/forcad_multipatch.html#proc-continuity_control_correction">continuity_control_correction</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-continuity_tolerances">continuity_tolerances</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-element_layout">element_layout</a>
             <a class="list-group-item" href="../module/forcad_multipatch.html#proc-finish_constraint_block">finish_constraint_block</a>
@@ -308,12 +310,13 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
             <li class="list-group-item">
               <ul class="list-inline">
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
+                  <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
+                  <li class="list-inline-item">fordebug</li>
                   <li class="list-inline-item"><a href='forcad_nurbs_curve.html'>forcad_nurbs_curve</a></li>
                   <li class="list-inline-item"><a href='forcad_utils.html'>forcad_utils</a></li>
-                  <li class="list-inline-item"><a href='forcad_nurbs_surface.html'>forcad_nurbs_surface</a></li>
-                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
                   <li class="list-inline-item"><a href='forcad_nurbs_volume.html'>forcad_nurbs_volume</a></li>
-                  <li class="list-inline-item">fordebug</li>
+                  <li class="list-inline-item"><a href='forcad_kinds.html'>forcad_kinds</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
               </ul>
             </li>
         </ul>
@@ -350,8 +353,8 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
           <tbody>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/multipatch_connection.html#boundprocedure-get_continuity~2'>get_continuity</a></strong> => get_connection_continuity</td>
-                  <td><p>Return the requested continuity order.</p><a href="../type/multipatch_connection.html#boundprocedure-get_continuity~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/multipatch_connection.html#boundprocedure-get_continuity~3'>get_continuity</a></strong> => get_connection_continuity</td>
+                  <td><p>Return the requested continuity order.</p><a href="../type/multipatch_connection.html#boundprocedure-get_continuity~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -420,8 +423,8 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='../type/multipatch_connection.html#boundprocedure-set~2'>set</a></strong> => set_connection</td>
-                  <td><p>Replace all connection metadata without patch-level validation.</p><a href="../type/multipatch_connection.html#boundprocedure-set~2" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+  <strong><a href='../type/multipatch_connection.html#boundprocedure-set~3'>set</a></strong> => set_connection</td>
+                  <td><p>Replace all connection metadata without patch-level validation.</p><a href="../type/multipatch_connection.html#boundprocedure-set~3" class="pull-right"><emph>Read more&hellip;</emph></a></td>
               </tr>
           </tbody>
         </table>
@@ -453,7 +456,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~19"></span>
+              <span class="anchor" id="variable-conn~17"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -468,7 +471,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-geometric~8"></span>
+              <span class="anchor" id="variable-geometric~6"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -513,7 +516,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~119"></span>
+              <span class="anchor" id="variable-nc~130"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -528,7 +531,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~78"></span>
+              <span class="anchor" id="variable-knot~92"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -543,7 +546,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~23"></span>
+              <span class="anchor" id="variable-conn~21"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -622,7 +625,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot_a~3"></span>
+              <span class="anchor" id="variable-knot_a~2"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -667,7 +670,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot_b~3"></span>
+              <span class="anchor" id="variable-knot_b~2"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -712,7 +715,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-reverse~21"></span>
+              <span class="anchor" id="variable-reverse~22"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -727,7 +730,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tol~15"></span>
+              <span class="anchor" id="variable-tol~20"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -772,7 +775,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~21"></span>
+              <span class="anchor" id="variable-patches~20"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -787,7 +790,7 @@ T. H. Savits, "A multivariate Faa di Bruno formula with applications,"
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~17"></span>
+              <span class="anchor" id="variable-npatch~16"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -838,7 +841,7 @@ amortized constant-time append without changing mathematical data.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-current"></span>
+              <span class="anchor" id="variable-current~2"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -894,7 +897,7 @@ nonvanishing projective factor.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-connection~4"></span>
+              <span class="anchor" id="variable-connection~5"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -969,7 +972,7 @@ nonvanishing projective factor.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-side~50"></span>
+              <span class="anchor" id="variable-side~74"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1089,7 +1092,7 @@ nonvanishing projective factor.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-minimum~5"></span>
+              <span class="anchor" id="variable-minimum~4"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1104,7 +1107,7 @@ nonvanishing projective factor.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-maximum~5"></span>
+              <span class="anchor" id="variable-maximum~4"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1149,7 +1152,7 @@ nonvanishing projective factor.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~18"></span>
+              <span class="anchor" id="variable-patches~17"></span>
               class(*),
             </td>
 <td>intent(in)</td>
@@ -1209,7 +1212,7 @@ nonvanishing projective factor.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~17"></span>
+              <span class="anchor" id="variable-conn~15"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -1224,7 +1227,7 @@ nonvanishing projective factor.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~13"></span>
+              <span class="anchor" id="variable-npatch~12"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1239,7 +1242,7 @@ nonvanishing projective factor.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~35"></span>
+              <span class="anchor" id="variable-ndim~30"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1288,7 +1291,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~16"></span>
+              <span class="anchor" id="variable-patches~15"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -1303,7 +1306,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~15"></span>
+              <span class="anchor" id="variable-npatch~14"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1318,7 +1321,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~9"></span>
+              <span class="anchor" id="variable-connections~8"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in),</td>
@@ -1333,7 +1336,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nconnection~7"></span>
+              <span class="anchor" id="variable-nconnection~6"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1348,7 +1351,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~38"></span>
+              <span class="anchor" id="variable-ndim~33"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -1363,7 +1366,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rtol~4"></span>
+              <span class="anchor" id="variable-rtol~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1378,7 +1381,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-atol~4"></span>
+              <span class="anchor" id="variable-atol~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -1428,7 +1431,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~8"></span>
+              <span class="anchor" id="variable-conn~6"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -1558,7 +1561,7 @@ Relative tolerance also controls the comparison of oriented knots and projective
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~20"></span>
+              <span class="anchor" id="variable-conn~18"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -1690,7 +1693,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~13"></span>
+              <span class="anchor" id="variable-conn~11"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -1885,7 +1888,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rowptr~8"></span>
+              <span class="anchor" id="variable-rowptr~7"></span>
               integer,
             </td>
 <td>intent(inout),</td>
@@ -1900,7 +1903,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-split~3"></span>
+              <span class="anchor" id="variable-split~4"></span>
               integer,
             </td>
 <td>intent(inout),</td>
@@ -1915,7 +1918,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-col~11"></span>
+              <span class="anchor" id="variable-col~10"></span>
               integer,
             </td>
 <td>intent(inout),</td>
@@ -1930,7 +1933,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-val~11"></span>
+              <span class="anchor" id="variable-val~10"></span>
               real(kind=rk),
             </td>
 <td>intent(inout),</td>
@@ -1945,7 +1948,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-row~16"></span>
+              <span class="anchor" id="variable-row~18"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -2030,7 +2033,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~8"></span>
+              <span class="anchor" id="variable-connections~7"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(inout),</td>
@@ -2045,7 +2048,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-count~2"></span>
+              <span class="anchor" id="variable-count~4"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -2060,7 +2063,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~16"></span>
+              <span class="anchor" id="variable-conn~14"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -2100,7 +2103,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~21"></span>
+              <span class="anchor" id="variable-conn~19"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -2145,7 +2148,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot_a~2"></span>
+              <span class="anchor" id="variable-knot_a"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2160,7 +2163,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot_b~2"></span>
+              <span class="anchor" id="variable-knot_b"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2190,7 +2193,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rowptr~10"></span>
+              <span class="anchor" id="variable-rowptr~9"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -2205,7 +2208,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-split~4"></span>
+              <span class="anchor" id="variable-split~5"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -2220,7 +2223,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-col~14"></span>
+              <span class="anchor" id="variable-col~13"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -2235,7 +2238,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-val~12"></span>
+              <span class="anchor" id="variable-val~11"></span>
               real(kind=rk),
             </td>
 <td>intent(inout)</td>
@@ -2250,7 +2253,7 @@ An edge uses a constant second tangent with zero storage stride.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-row~17"></span>
+              <span class="anchor" id="variable-row~19"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -2286,6 +2289,91 @@ An edge uses a constant second tangent with zero storage stride.</p>
   </div>
 
               <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-apply_control_correction"></span> <h3>public pure subroutine <a href='../proc/apply_control_correction.html'>apply_control_correction</a>(point, weight, delta, origin)  
+</h3></div>
+    <div class="card-body">
+          
+  <p>Apply one homogeneous correction to a dependent control and its weight.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-point~27"></span>
+              real(kind=rk),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>point</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-weight~13"></span>
+              real(kind=rk),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>weight</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-delta~16"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>delta</strong>(size(point)+1)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-origin~12"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>origin</strong>(size(point))</td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+    </div>
+  </div>
+
+              <div class="card">
     <div class="card-header codesum"><span class="anchor" id="proc-assemble_design_gradient"></span> <h3>public pure subroutine <a href='../proc/assemble_design_gradient.html'>assemble_design_gradient</a>(patches, connections, nconnection, offsets, valid, local_dXc, local_dlogWc, dXc, dlogWc, err, map)  
 </h3></div>
     <div class="card-body">
@@ -2309,7 +2397,7 @@ without an active representative have ID zero.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~23"></span>
+              <span class="anchor" id="variable-patches~22"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -2324,7 +2412,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~12"></span>
+              <span class="anchor" id="variable-connections~11"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in),</td>
@@ -2339,7 +2427,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nconnection~10"></span>
+              <span class="anchor" id="variable-nconnection~9"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -2369,7 +2457,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-valid~39"></span>
+              <span class="anchor" id="variable-valid~53"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -2384,7 +2472,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-local_dxc~4"></span>
+              <span class="anchor" id="variable-local_dxc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2399,7 +2487,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-local_dlogwc~4"></span>
+              <span class="anchor" id="variable-local_dlogwc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2414,7 +2502,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dxc~4"></span>
+              <span class="anchor" id="variable-dxc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -2429,7 +2517,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dlogwc~4"></span>
+              <span class="anchor" id="variable-dlogwc~3"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -2444,7 +2532,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~69"></span>
+              <span class="anchor" id="variable-err~70"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
@@ -2459,7 +2547,7 @@ without an active representative have ID zero.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-map~17"></span>
+              <span class="anchor" id="variable-map~15"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -2503,7 +2591,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-rowptr~16"></span>
+              <span class="anchor" id="variable-rowptr~15"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -2518,7 +2606,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-col~21"></span>
+              <span class="anchor" id="variable-col~20"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -2533,7 +2621,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-val~19"></span>
+              <span class="anchor" id="variable-val~18"></span>
               real(kind=rk),
             </td>
 <td>intent(inout)</td>
@@ -2563,7 +2651,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-points~20"></span>
+              <span class="anchor" id="variable-points~27"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2578,7 +2666,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-weights~28"></span>
+              <span class="anchor" id="variable-weights~25"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2593,7 +2681,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rtol~8"></span>
+              <span class="anchor" id="variable-rtol~7"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2608,7 +2696,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-atol~6"></span>
+              <span class="anchor" id="variable-atol~5"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2623,7 +2711,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ok~40"></span>
+              <span class="anchor" id="variable-ok~44"></span>
               logical,
             </td>
 <td>intent(out)</td>
@@ -2663,7 +2751,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~39"></span>
+              <span class="anchor" id="variable-ndim~34"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -2678,7 +2766,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-patch~18"></span>
+              <span class="anchor" id="variable-patch~22"></span>
               class(*),
             </td>
 <td>intent(in)</td>
@@ -2693,7 +2781,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ready~4"></span>
+              <span class="anchor" id="variable-ready~6"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -2708,7 +2796,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~66"></span>
+              <span class="anchor" id="variable-err~67"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -2723,7 +2811,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-id~8"></span>
+              <span class="anchor" id="variable-id~9"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -2763,7 +2851,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~14"></span>
+              <span class="anchor" id="variable-patches~13"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -2778,7 +2866,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~14"></span>
+              <span class="anchor" id="variable-npatch~13"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -2793,7 +2881,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~36"></span>
+              <span class="anchor" id="variable-ndim~31"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -2808,7 +2896,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-linear~8"></span>
+              <span class="anchor" id="variable-linear~13"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2823,7 +2911,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-translation~8"></span>
+              <span class="anchor" id="variable-translation~9"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2838,7 +2926,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-center~11"></span>
+              <span class="anchor" id="variable-center~16"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -2853,7 +2941,7 @@ signed sum, its absolute-term bound and <code>atol</code> share one exponent.</p
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~64"></span>
+              <span class="anchor" id="variable-err~65"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -2895,7 +2983,7 @@ Only active normal layers enter the endpoint contraction on each rational side.<
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~26"></span>
+              <span class="anchor" id="variable-patches~25"></span>
               class(*),
             </td>
 <td>intent(in)</td>
@@ -2910,7 +2998,7 @@ Only active normal layers enter the endpoint contraction on each rational side.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~25"></span>
+              <span class="anchor" id="variable-conn~23"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -2925,7 +3013,7 @@ Only active normal layers enter the endpoint contraction on each rational side.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tol~16"></span>
+              <span class="anchor" id="variable-tol~21"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -2955,7 +3043,7 @@ Only active normal layers enter the endpoint contraction on each rational side.<
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ok~36"></span>
+              <span class="anchor" id="variable-ok~40"></span>
               logical,
             </td>
 <td>intent(out)</td>
@@ -3016,7 +3104,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~17"></span>
+              <span class="anchor" id="variable-patches~16"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -3031,7 +3119,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~10"></span>
+              <span class="anchor" id="variable-connections~9"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in),</td>
@@ -3046,7 +3134,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nconnection~8"></span>
+              <span class="anchor" id="variable-nconnection~7"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3076,7 +3164,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rowptr~13"></span>
+              <span class="anchor" id="variable-rowptr~12"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -3091,7 +3179,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-col~17"></span>
+              <span class="anchor" id="variable-col~16"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -3106,7 +3194,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-val~15"></span>
+              <span class="anchor" id="variable-val~14"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -3121,7 +3209,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-geometric~9"></span>
+              <span class="anchor" id="variable-geometric~7"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -3136,7 +3224,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-field~6"></span>
+              <span class="anchor" id="variable-field~5"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -3151,7 +3239,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~65"></span>
+              <span class="anchor" id="variable-err~66"></span>
               type(debug),
             </td>
 <td>intent(out),</td>
@@ -3181,7 +3269,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rtol~6"></span>
+              <span class="anchor" id="variable-rtol~5"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -3196,7 +3284,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-active_only~10"></span>
+              <span class="anchor" id="variable-active_only~7"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -3205,6 +3293,229 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
             </td>
             <td>::</td>
             <td><strong>active_only</strong></td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+    </div>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-continuity_control_correction"></span> <h3>public  subroutine <a href='../proc/continuity_control_correction.html'>continuity_control_correction</a>(rowptr, columns, values, map, points, weights, new_points, new_weights, pinned, delta, origin, error, max_work_bytes)  
+</h3></div>
+    <div class="card-body">
+          
+  <p>Complete a requested edit under homogeneous multipatch field constraints.
+Input coordinates are (dimension, shared control ID). Map converts patch-local
+CSR columns to shared IDs. The last correction component is the relative
+weight change. A failed edit returns a message and no correction array.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-rowptr~16"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>rowptr</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-columns~3"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>columns</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-values~16"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>values</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-map~17"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>map</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-points~28"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>points</strong>(:,:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-weights~26"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>weights</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-new_points"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>new_points</strong>(:,:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-new_weights"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>new_weights</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-pinned"></span>
+              logical,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>pinned</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-delta~15"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>delta</strong>(:,:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-origin~11"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>origin</strong>(size(points,1))</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-error~6"></span>
+              character(len=:),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>error</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-max_work_bytes"></span>
+              integer(kind=int64),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>max_work_bytes</strong></td>
             <td>
 
             </td>
@@ -3236,7 +3547,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-rtol~5"></span>
+              <span class="anchor" id="variable-rtol~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -3251,7 +3562,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-atol~5"></span>
+              <span class="anchor" id="variable-atol~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -3296,7 +3607,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-valid~34"></span>
+              <span class="anchor" id="variable-valid~48"></span>
               logical,
             </td>
 <td>intent(out)</td>
@@ -3336,7 +3647,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~19"></span>
+              <span class="anchor" id="variable-patches~18"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -3351,7 +3662,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~16"></span>
+              <span class="anchor" id="variable-npatch~15"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3366,7 +3677,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rows~10"></span>
+              <span class="anchor" id="variable-rows~9"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -3381,7 +3692,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-width~9"></span>
+              <span class="anchor" id="variable-width~11"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -3421,7 +3732,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-first~47"></span>
+              <span class="anchor" id="variable-first~54"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3451,7 +3762,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-rowptr~11"></span>
+              <span class="anchor" id="variable-rowptr~10"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3466,7 +3777,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-split~5"></span>
+              <span class="anchor" id="variable-split~6"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3481,7 +3792,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-col~15"></span>
+              <span class="anchor" id="variable-col~14"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3496,7 +3807,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-val~13"></span>
+              <span class="anchor" id="variable-val~12"></span>
               real(kind=rk),
             </td>
 <td>intent(inout)</td>
@@ -3511,7 +3822,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-factor~9"></span>
+              <span class="anchor" id="variable-factor~8"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -3541,7 +3852,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-valid~35"></span>
+              <span class="anchor" id="variable-valid~49"></span>
               logical,
             </td>
 <td>intent(out)</td>
@@ -3556,7 +3867,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-weights~22"></span>
+              <span class="anchor" id="variable-weights~19"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -3611,7 +3922,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-rowptr~15"></span>
+              <span class="anchor" id="variable-rowptr~14"></span>
               integer,
             </td>
 <td>intent(inout),</td>
@@ -3626,7 +3937,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-col~19"></span>
+              <span class="anchor" id="variable-col~18"></span>
               integer,
             </td>
 <td>intent(inout),</td>
@@ -3641,7 +3952,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-val~17"></span>
+              <span class="anchor" id="variable-val~16"></span>
               real(kind=rk),
             </td>
 <td>intent(inout),</td>
@@ -3701,7 +4012,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-valid~38"></span>
+              <span class="anchor" id="variable-valid~52"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -3716,7 +4027,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-field~7"></span>
+              <span class="anchor" id="variable-field~6"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -3731,7 +4042,7 @@ Inspect <code>err</code> for incompatible denominators or unrepresentable coeffi
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~68"></span>
+              <span class="anchor" id="variable-err~69"></span>
               type(debug),
             </td>
 <td>intent(inout),</td>
@@ -3788,7 +4099,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~6"></span>
+              <span class="anchor" id="variable-patches~5"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -3803,7 +4114,227 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~6"></span>
+              <span class="anchor" id="variable-npatch~5"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>npatch</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-connections~4"></span>
+              type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>connections</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-nconnection~3"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>nconnection</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-ndim~18"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>ndim</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-object_err~5"></span>
+              type(debug),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>object_err</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-connection~4"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>connection</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-xt_a~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>Xt_a</strong>(:,:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-xt_b~2"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>Xt_b</strong>(:,:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-weight~9"></span>
+              real(kind=rk),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              allocatable
+            </td>
+            <td>::</td>
+            <td><strong>weight</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-ngauss~12"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>ngauss</strong>(:)</td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-physical~3"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>physical</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~58"></span>
+              type(debug),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+    </div>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="proc-interface_sampling"></span> <h3>public pure subroutine <a href='../proc/interface_sampling.html'>interface_sampling</a>(ndim, npatch, connections, nconnection, res, synchronize, resolution, err)  
+</h3></div>
+    <div class="card-body">
+          
+  <p>Connected tangential axes share the largest requested sampling count.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-ndim~22"></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>ndim</strong></td>
+            <td>
+
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-npatch~8"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -3848,227 +4379,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~23"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>ndim</strong></td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-object_err~5"></span>
-              type(debug),
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>object_err</strong></td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-connection~3"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>connection</strong></td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-xt_a~3"></span>
-              real(kind=rk),
-            </td>
-<td>intent(out),</td>
-              <td></td>            <td>
-              allocatable
-            </td>
-            <td>::</td>
-            <td><strong>Xt_a</strong>(:,:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-xt_b~3"></span>
-              real(kind=rk),
-            </td>
-<td>intent(out),</td>
-              <td></td>            <td>
-              allocatable
-            </td>
-            <td>::</td>
-            <td><strong>Xt_b</strong>(:,:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-weight~11"></span>
-              real(kind=rk),
-            </td>
-<td>intent(out),</td>
-              <td></td>            <td>
-              allocatable
-            </td>
-            <td>::</td>
-            <td><strong>weight</strong>(:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-ngauss~10"></span>
-              integer,
-            </td>
-<td>intent(in),</td>
-              <td>optional</td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>ngauss</strong>(:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-physical~4"></span>
-              logical,
-            </td>
-<td>intent(in),</td>
-              <td>optional</td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>physical</strong></td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-err~57"></span>
-              type(debug),
-            </td>
-<td>intent(out),</td>
-              <td>optional</td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>err</strong></td>
-            <td>
-
-            </td>
-        </tr>
-    </tbody>
-  </table>
-
-
-    </div>
-  </div>
-
-              <div class="card">
-    <div class="card-header codesum"><span class="anchor" id="proc-interface_sampling"></span> <h3>public pure subroutine <a href='../proc/interface_sampling.html'>interface_sampling</a>(ndim, npatch, connections, nconnection, res, synchronize, resolution, err)  
-</h3></div>
-    <div class="card-body">
-          
-  <p>Connected tangential axes share the largest requested sampling count.</p>
-
-  <h4>Arguments</h4>
-      <table class="table table-striped varlist">
-    <thead>
-      <tr>
-        <th scope="col">Type</th>
-<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
-        <th scope="col"></th>
-        <th scope="col">Name</th>
-        <th scope="col"></th>
-    </thead>
-    <tbody>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-ndim~27"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>ndim</strong></td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-npatch~9"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>npatch</strong></td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-connections~6"></span>
-              type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
-            </td>
-<td>intent(in),</td>
-              <td>optional</td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>connections</strong>(:)</td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-nconnection~5"></span>
-              integer,
-            </td>
-<td>intent(in)</td>
-              <td></td>            <td>
-              
-            </td>
-            <td>::</td>
-            <td><strong>nconnection</strong></td>
-            <td>
-
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-res~19"></span>
+              <span class="anchor" id="variable-res~23"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4083,7 +4394,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-synchronize~7"></span>
+              <span class="anchor" id="variable-synchronize~4"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -4098,7 +4409,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-resolution~5"></span>
+              <span class="anchor" id="variable-resolution~4"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -4113,7 +4424,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~60"></span>
+              <span class="anchor" id="variable-err~61"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -4153,7 +4464,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-parent~7"></span>
+              <span class="anchor" id="variable-parent~10"></span>
               integer,
             </td>
 <td>intent(inout),</td>
@@ -4183,7 +4494,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~24"></span>
+              <span class="anchor" id="variable-conn~22"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -4198,7 +4509,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-a~55"></span>
+              <span class="anchor" id="variable-a~60"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4213,7 +4524,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-b~51"></span>
+              <span class="anchor" id="variable-b~56"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4258,7 +4569,7 @@ tangential parameters, or physical arc length/area on A when physical is true.</
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-merged~3"></span>
+              <span class="anchor" id="variable-merged~2"></span>
               logical,
             </td>
 <td>intent(out),</td>
@@ -4306,7 +4617,7 @@ signed affine transition implied by the connected sides.</p><a href="../proc/mul
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-connection~5"></span>
+              <span class="anchor" id="variable-connection~6"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -4437,7 +4748,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~22"></span>
+              <span class="anchor" id="variable-patches~21"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -4452,7 +4763,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~11"></span>
+              <span class="anchor" id="variable-connections~10"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in),</td>
@@ -4467,7 +4778,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nconnection~9"></span>
+              <span class="anchor" id="variable-nconnection~8"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4497,7 +4808,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-active_only~11"></span>
+              <span class="anchor" id="variable-active_only~8"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -4512,7 +4823,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-map~16"></span>
+              <span class="anchor" id="variable-map~14"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -4582,7 +4893,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~25"></span>
+              <span class="anchor" id="variable-elem~35"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -4597,7 +4908,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-first~53"></span>
+              <span class="anchor" id="variable-first~60"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4612,7 +4923,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-local~12"></span>
+              <span class="anchor" id="variable-local~16"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4627,7 +4938,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-offset~15"></span>
+              <span class="anchor" id="variable-offset~20"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4642,7 +4953,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-map~15"></span>
+              <span class="anchor" id="variable-map~13"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -4697,7 +5008,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-local~11"></span>
+              <span class="anchor" id="variable-local~15"></span>
               logical,
             </td>
 <td>intent(in)</td>
@@ -4712,7 +5023,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ids~14"></span>
+              <span class="anchor" id="variable-ids~16"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -4752,7 +5063,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~20"></span>
+              <span class="anchor" id="variable-patches~19"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -4782,7 +5093,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-elem~24"></span>
+              <span class="anchor" id="variable-elem~34"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -4797,7 +5108,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-map~14"></span>
+              <span class="anchor" id="variable-map~12"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -4867,7 +5178,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-tol~17"></span>
+              <span class="anchor" id="variable-tol~22"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -4897,7 +5208,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ok~39"></span>
+              <span class="anchor" id="variable-ok~43"></span>
               logical,
             </td>
 <td>intent(out)</td>
@@ -4967,7 +5278,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~4"></span>
+              <span class="anchor" id="variable-patches~3"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -4982,7 +5293,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~4"></span>
+              <span class="anchor" id="variable-npatch~3"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -4997,7 +5308,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~4"></span>
+              <span class="anchor" id="variable-connections~3"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in),</td>
@@ -5012,7 +5323,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-njoin~4"></span>
+              <span class="anchor" id="variable-njoin~3"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5042,7 +5353,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-member~9"></span>
+              <span class="anchor" id="variable-member~7"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5057,7 +5368,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-axis~25"></span>
+              <span class="anchor" id="variable-axis~26"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5072,7 +5383,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-parameter~10"></span>
+              <span class="anchor" id="variable-parameter~9"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -5087,7 +5398,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dirs~4"></span>
+              <span class="anchor" id="variable-dirs~3"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -5102,7 +5413,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-values~16"></span>
+              <span class="anchor" id="variable-values~14"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -5117,7 +5428,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-upper~9"></span>
+              <span class="anchor" id="variable-upper~10"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -5132,7 +5443,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~55"></span>
+              <span class="anchor" id="variable-err~56"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -5172,7 +5483,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~5"></span>
+              <span class="anchor" id="variable-patches~4"></span>
               class(*),
             </td>
 <td>intent(in)</td>
@@ -5232,7 +5543,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dirs~5"></span>
+              <span class="anchor" id="variable-dirs~4"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5247,7 +5558,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-upper~10"></span>
+              <span class="anchor" id="variable-upper~11"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5262,7 +5573,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-result~10"></span>
+              <span class="anchor" id="variable-result~6"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(out),</td>
@@ -5292,7 +5603,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~56"></span>
+              <span class="anchor" id="variable-err~57"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -5332,7 +5643,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~12"></span>
+              <span class="anchor" id="variable-patches~11"></span>
               class(*),
             </td>
 <td>intent(in)</td>
@@ -5347,7 +5658,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~12"></span>
+              <span class="anchor" id="variable-npatch~11"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5362,7 +5673,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~31"></span>
+              <span class="anchor" id="variable-ndim~26"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5377,7 +5688,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-connections~7"></span>
+              <span class="anchor" id="variable-connections~6"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(inout),</td>
@@ -5392,7 +5703,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-nconnection~6"></span>
+              <span class="anchor" id="variable-nconnection~5"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -5407,7 +5718,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~14"></span>
+              <span class="anchor" id="variable-conn~12"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(inout)</td>
@@ -5422,7 +5733,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~63"></span>
+              <span class="anchor" id="variable-err~64"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -5462,7 +5773,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~25"></span>
+              <span class="anchor" id="variable-ndim~20"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5477,7 +5788,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~7"></span>
+              <span class="anchor" id="variable-npatch~6"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5492,7 +5803,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~58"></span>
+              <span class="anchor" id="variable-err~59"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -5532,7 +5843,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~10"></span>
+              <span class="anchor" id="variable-npatch~9"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5547,7 +5858,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~29"></span>
+              <span class="anchor" id="variable-ndim~24"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5652,7 +5963,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~61"></span>
+              <span class="anchor" id="variable-err~62"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -5692,7 +6003,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-patches~10"></span>
+              <span class="anchor" id="variable-patches~9"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -5707,7 +6018,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~11"></span>
+              <span class="anchor" id="variable-npatch~10"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5722,7 +6033,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-ndim~30"></span>
+              <span class="anchor" id="variable-ndim~25"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5842,7 +6153,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-order~26"></span>
+              <span class="anchor" id="variable-order~36"></span>
               integer,
             </td>
 <td>intent(out)</td>
@@ -5857,7 +6168,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~62"></span>
+              <span class="anchor" id="variable-err~63"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -5897,7 +6208,7 @@ The disjoint sets use path compression.
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-npatch~8"></span>
+              <span class="anchor" id="variable-npatch~7"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -5927,7 +6238,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-min_res~4"></span>
+              <span class="anchor" id="variable-min_res~3"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -5942,7 +6253,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-max_res~4"></span>
+              <span class="anchor" id="variable-max_res~3"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -5957,7 +6268,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-minimum~4"></span>
+              <span class="anchor" id="variable-minimum~3"></span>
               integer,
             </td>
 <td>intent(out)</td>
@@ -5972,7 +6283,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-maximum~4"></span>
+              <span class="anchor" id="variable-maximum~3"></span>
               integer,
             </td>
 <td>intent(out)</td>
@@ -5987,7 +6298,7 @@ The disjoint sets use path compression.
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~59"></span>
+              <span class="anchor" id="variable-err~60"></span>
               type(debug),
             </td>
 <td>intent(inout)</td>
@@ -6083,7 +6394,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-parent~6"></span>
+              <span class="anchor" id="variable-parent~9"></span>
               integer,
             </td>
 <td>intent(inout)</td>
@@ -6098,7 +6409,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-offset~16"></span>
+              <span class="anchor" id="variable-offset~21"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -6113,7 +6424,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-local~15"></span>
+              <span class="anchor" id="variable-local~19"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -6153,7 +6464,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-points~19"></span>
+              <span class="anchor" id="variable-points~26"></span>
               real(kind=rk),
             </td>
 <td>intent(inout)</td>
@@ -6168,7 +6479,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-offset~17"></span>
+              <span class="anchor" id="variable-offset~22"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -6183,7 +6494,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-xc~59"></span>
+              <span class="anchor" id="variable-xc~72"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -6223,7 +6534,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-nc~120"></span>
+              <span class="anchor" id="variable-nc~131"></span>
               integer,
             </td>
 <td>intent(in),</td>
@@ -6238,7 +6549,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-knot~79"></span>
+              <span class="anchor" id="variable-knot~93"></span>
               real(kind=rk),
             </td>
 <td>intent(in),</td>
@@ -6253,7 +6564,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~26"></span>
+              <span class="anchor" id="variable-conn~24"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -6283,7 +6594,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-plane~3"></span>
+              <span class="anchor" id="variable-plane~4"></span>
               integer,
             </td>
 <td>intent(out),</td>
@@ -6313,7 +6624,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-basis~31"></span>
+              <span class="anchor" id="variable-basis~40"></span>
               real(kind=rk),
             </td>
 <td>intent(out),</td>
@@ -6353,7 +6664,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-conn~9"></span>
+              <span class="anchor" id="variable-conn~7"></span>
               type(<a href='../type/multipatch_connection.html'>multipatch_connection</a>),
             </td>
 <td>intent(in)</td>
@@ -6438,7 +6749,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-basis~32"></span>
+              <span class="anchor" id="variable-basis~41"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -6453,7 +6764,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-weights~27"></span>
+              <span class="anchor" id="variable-weights~24"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -6468,7 +6779,7 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-value~28"></span>
+              <span class="anchor" id="variable-value~33"></span>
               real(kind=rk),
             </td>
 <td>intent(out)</td>
@@ -6515,11 +6826,11 @@ Keep it outside Bernstein evaluation so a small factor survives collocation.</p>
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -60,7 +60,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 0.1% of total for procedures.">7 statements</a>
+                 title=" 0.1% of total for procedures.">8 statements</a>
             </li>
 
         </ul>
@@ -116,11 +116,11 @@
     </div>
     
     <div class="col-md-9" id='text'>
-    <h2>public pure function chamfer_corner(profile, corner, distance) result(curve)  
+    <h2>public pure function chamfer_corner(profile, corner, distance, distance_out) result(curve)  
 </h2>
     
 
-    <p>Replace one interior vertex of a planar polyline by an equal-distance straight chamfer.</p>
+    <p>Bevel one interior vertex. Distances follow the incoming and outgoing spans.</p>
 
 
     <h3>Arguments</h3>
@@ -136,7 +136,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-profile~7"></span>
+              <span class="anchor" id="variable-profile~11"></span>
               type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>),
             </td>
 <td>intent(in)</td>
@@ -151,7 +151,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-corner~2"></span>
+              <span class="anchor" id="variable-corner~5"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -166,7 +166,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-distance~2"></span>
+              <span class="anchor" id="variable-distance~4"></span>
               real(kind=rk),
             </td>
 <td>intent(in)</td>
@@ -179,12 +179,27 @@
                 
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-distance_out"></span>
+              real(kind=rk),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>distance_out</strong></td>
+            <td>
+                
+            </td>
+        </tr>
     </tbody>
   </table>
 
       <h3>Return Value
         <small>
-          <span class="anchor" id="variable-curve~4"></span>
+          <span class="anchor" id="variable-curve~5"></span>
           type(<a href='../type/nurbs_curve.html'>nurbs_curve</a>)
         </small>
       </h3>
@@ -209,11 +224,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../page/index.html">All guides</a>
       <a href="../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

@@ -56,16 +56,17 @@
       <h1>Loft between two sections</h1>
       <p>Connect two circles of different radii to make a tapered surface. The order of the circles determines which end is the start of the loft.</p>
 <ol>
-<li>Use <strong>Create → Circle</strong> twice. Name the first circle <strong>Base</strong>, set <strong>Center</strong> to <code>(0, 0, 0)</code> and <strong>Radius</strong> to <code>2</code>. Name the second <strong>Rim</strong>, set <strong>Center</strong> to <code>(0, 0, 3)</code> and <strong>Radius</strong> to <code>1</code>.</li>
-<li>Choose <strong>Create → From profiles → Loft</strong> and select <strong>Curve</strong> as the <strong>Input type</strong>. Choose a circle in <strong>Section</strong> and click <strong>Add</strong>. Repeat for any circle missing from <strong>Order</strong>. Studio already lists the curve selected when you opened the dialog.</li>
-<li>Use <strong>Move up</strong> or <strong>Move down</strong> to put <strong>Base</strong> first and <strong>Rim</strong> second. Leave <strong>Loft degree</strong> at <code>0</code> (Automatic) and choose <strong>Loft</strong>.</li>
+<li>Create two circles. For exact placement choose <strong>Create → Circle</strong>. Name the first <strong>Base</strong>, with center <code>(0, 0, 0)</code> and radius <code>2</code>. Name the second <strong>Rim</strong>, with center <code>(0, 0, 3)</code> and radius <code>1</code>.</li>
+<li>Clear the selection and choose <strong>Create → Loft</strong>. Pick <strong>Base</strong>, then <strong>Rim</strong> in the viewport or use <strong>Choose by name</strong>. The surface appears when both sections are selected.</li>
+<li>Leave the degree at 0 for automatic selection, or enter a degree. To change the order, use the <strong>Clear picks</strong> icon and pick the sections again. Click empty space in the viewport or press <strong>Enter</strong> to finish.</li>
 </ol>
-<p>The new surface meets both circles. At half its height, the radius is 1.5 units.</p>
-<p>Select a section in <strong>Order</strong> to adjust its <strong>Section axes</strong>. Reverse a curve or swap and reverse the U/V directions of a surface to control which corners correspond. <strong>Match section degrees and knots</strong> prepares copies of the input sections for lofting. Clear it to require the original degrees and knot vectors to match.</p>
 <figure class="doc-figure">
-<p><a href="../../media/loft-section-order.webp"><img alt="Loft dialog showing Base as section 1, Rim as section 2, and Loft degree 0 for automatic" src="../../media/loft-section-order.webp"></a></p>
-<figcaption>With Base first and Rim second, the surface starts on the larger circle and ends on the smaller one.</figcaption>
+  <a href="../../media/loft-section-order.webp"><img src="../../media/loft-section-order.webp" width="1156" height="40" alt="The Loft bar shows Rim as the second section, automatic degree and matching knots and degrees."></a>
 </figure>
+
+<p>The new surface meets both circles. At half its height, the radius is 1.5 units.</p>
+<p>In the bar above the viewport, select a section by name and set its axes. Reverse a curve or swap and reverse the U/V directions of a surface to control which corners correspond. <strong>Match</strong> prepares copies of the input sections for lofting. Clear it to require the original degrees and knot vectors to match.</p>
+<p>Sections use evenly spaced parameters by default. Enable <strong>Parameter</strong>, select each section and enter its value. Use strictly increasing values. For example, <code>0, 0.25, 1</code> places the middle section at one quarter of the loft parameter range.</p>
 <p><span id="in-fortran"></span>
 <strong>Fortran equivalent.</strong> <a href="../fortran/loft-sections.html">Loft a surface between two curves</a>.</p>
     </div>
@@ -93,11 +94,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html" aria-current="page">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -134,10 +139,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -212,6 +214,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -294,11 +298,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

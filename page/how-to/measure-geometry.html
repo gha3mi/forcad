@@ -64,6 +64,10 @@
 </thead>
 <tbody>
 <tr>
+<td>Distance and signed ΔX, ΔY, ΔZ</td>
+<td>Two vertices, picked in order with the viewport’s vertex selection mode</td>
+</tr>
+<tr>
 <td>Length</td>
 <td>A curve in <strong>Scene → Geometry</strong>, or an edge in the viewport</td>
 </tr>
@@ -77,8 +81,17 @@
 </tr>
 </tbody>
 </table>
-<p>Select the result field to copy its value. A line, rectangle, or box created in Studio can be measured immediately. For example, a 2 × 3 rectangle in millimeters has area <strong>6 mm²</strong>. If the dialog shows area when you wanted volume, close it, select the whole solid in the tree, and measure again.</p>
+<p>For two vertices the displacement runs from the first pick to the second, along the active working frame’s axes. Reversing the picks reverses the signs. The straight-line distance is the same in every frame.</p>
+<p>Select a length, area, or volume result field to copy its value. A line, rectangle, or box created in Studio can be measured immediately. For example, a 2 × 3 rectangle in millimeters has area <strong>6 mm²</strong>. If the dialog shows area when you wanted volume, close it, select the whole solid in the tree, and measure again.</p>
+<p>When <strong>Show on model</strong> is available, enable it to keep the measurement visible in the viewport after closing the dialog.</p>
 <p>To change the displayed units, <a href="choose-units.html">set the display unit</a> and repeat the measurement. <strong>Same as model</strong> uses the stored model unit.</p>
+<h3 id="find-a-closest-point">Find a closest point</h3>
+<p>Select a single patch, open <strong>Model → Measure</strong>, and enter the query X, Y, Z in the frame and unit shown. Choose <strong>Find closest point</strong> to see the physical hit, displacement from the query, distance and native parameters. On a volume:</p>
+<ul>
+<li><strong>Exterior</strong> searches the six boundary faces. Picking an individual face in the list restricts the search to that face.</li>
+<li><strong>Include interior</strong> searches the whole volume. A query inside a regular block can return the query itself, with distance zero to numerical precision.</li>
+</ul>
+<p>On curved or folded geometry the result is a numerical candidate. The viewport’s closest-point snap continues to use the exterior.</p>
 <figure class="doc-figure">
   <a href="../../media/measure-plate.webp"><img src="../../media/measure-plate.webp" width="336" height="146" alt="Measurement dialog for Plate showing an area of 6 mm²."></a>
   <figcaption>This rectangular plate measures 2 mm by 3 mm. Switching the display unit to centimeters gives an area of 0.06 cm².</figcaption>
@@ -110,11 +123,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html">Work in local coordinates</a></li>
               <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -151,10 +168,7 @@
               <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="set-domain.html">Set a parameter domain</a></li>
               <li><a href="edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="join-volume-patches.html">Join two volume patches</a></li>
@@ -229,6 +243,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -311,11 +327,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>

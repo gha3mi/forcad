@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="NURBS geometry and meshing with the public ForCAD API and ForCAD Studio.">
+  <title>Work in local coordinates · ForCAD</title>
+  <link rel="icon" href="../../favicon.png">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="../../css/fontawesome.min.css">
+    <link rel="stylesheet" href="../../css/brands.min.css">
+    <link rel="stylesheet" href="../../css/regular.min.css">
+    <link rel="stylesheet" href="../../css/solid.min.css">
+    <link rel="stylesheet" href="../../css/v4-font-face.min.css">
+    <link rel="stylesheet" href="../../css/v4-shims.min.css">
+    <link rel="stylesheet" href="../../css/local.css">
+    <link rel="stylesheet" href="../../css/pygments.css">
+<link rel="stylesheet" href="../../css/user.css">  <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+</head>
+<body>
+  <a class="doc-skip" href="#main-content">Skip to content</a>
+  <header class="doc-header">
+    <div class="doc-header-inner">
+      <a class="doc-brand" href="../../index.html"><img src="../../favicon.png" width="108" height="46" alt="ForCAD"><span class="doc-brand-label">Documentation</span></a>
+      <nav class="doc-primary" aria-label="Primary">
+        <a href="../../page/index.html" aria-current="location">Handbook</a>
+        <a href="../../page/reference/api.html">API reference</a>
+        <a href="../../page/reference/examples.html">Examples</a>
+      </nav>
+      <form class="doc-search" action="../../search.html" method="get" role="search">
+        <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      </form>
+      <label class="doc-theme" title="Theme for this page">
+        <span>Theme</span>
+        <select id="doc-theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main-content" class="container" tabindex="-1">
+    <div class="guide-layout">
+  <article class="guide-article" data-page="working-frame">
+    <nav class="doc-crumbs" aria-label="Breadcrumb">
+      <a href="../../index.html">Home</a>
+<span aria-hidden="true">/</span><a href='../index.html'>Handbook</a><span aria-hidden="true">/</span><a href='index.html'>ForCAD Studio</a>    </nav>
+    <a class="guide-jump" href="#guide-contents">Browse guide contents ↓</a>
+    <div id="text">
+      <h1>Work in local coordinates</h1>
+      <p>Use a working frame to build on an inclined face or enter dimensions along a part’s own axes.</p>
+<ol>
+<li>Select a planar face and a straight edge that points along the intended X direction. Choose <strong>Create → Coordinates → New frame</strong>. The face center supplies the origin, the face normal supplies Z and the edge sets X in the plane. Three vertices also work, in the order origin, positive X, then a point on the positive Y side of the XY plane.</li>
+<li>Check the origin and axis directions in World coordinates. Give the frame a name such as <strong>Flange</strong> and choose <strong>Create and use</strong>. The colored axes in the viewport mark its origin.</li>
+<li>Choose <strong>Create → Rectangle</strong>. Entering an origin of <code>(0, 0, 0)</code> places it at the frame origin. Width and height follow local X and Y. A box also extends along local Z.</li>
+<li>Use <strong>Model → Move</strong> to enter a displacement along those axes. To place an existing patch or multipatch in another frame, select it and choose <strong>Model → Align frames</strong>. <strong>From</strong> starts at the active frame. Choose <strong>To</strong> and apply. The source origin and axes map onto the destination origin and axes. The active working frame stays selected.</li>
+<li>Choose <strong>World</strong> in the frame selector above the viewport to resume global input. Switching frames leaves existing geometry in place. Saving the project preserves named frames and the active choice.</li>
+</ol>
+<p><strong>Copy and deform.</strong> In <strong>Create → Copy patch</strong>, offsets follow the axes named in the dialog. <strong>Model → Deform</strong> fits a new control lattice along the active frame. Its binding stays fixed when the working frame changes.</p>
+<h3 id="move-control-points-in-the-working-frame">Move control points in the working frame</h3>
+<p>Show the control points and select the points to move. Open the arrow beside <strong>Snap</strong> above the viewport. Under <strong>Control drag constraint</strong>, choose <strong>Free</strong> for a screen-plane drag, <strong>X</strong>, <strong>Y</strong> or <strong>Z</strong> for an axis, or <strong>XY plane</strong> to keep the grabbed control's local Z. The colored axis guides appear at the selected point. Orbit the view if the chosen axis points toward you or the XY plane appears edge-on.</p>
+<p>For example, select a shared control on a tilted flange, choose <strong>Z</strong>, and drag along the blue axis until the status bar reports <strong>5 mm</strong>. The frame and starting point stay fixed for the gesture. Releasing the mouse moves the selected controls together in one Undo step. Amber points preview dependent controls at smooth joins.</p>
+<p>The <strong>Snap</strong> menu also offers <strong>Working grid</strong>, <strong>Snap to vertices</strong> and <strong>Snap to closest point</strong>. Set <strong>Grid spacing</strong> in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free drag snaps along both axes of the selected grid and keeps the proposed perpendicular coordinate. An <strong>XY plane</strong> constraint keeps the starting local Z, regardless of the visible grid. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold <strong>Shift</strong> to use the chosen snap target temporarily.</p>
+<h3 id="orient-the-grid-and-camera">Orient the grid and camera</h3>
+<p>In <strong>View → Guides</strong>, turn on the grid and choose <strong>XY</strong>, <strong>XZ</strong> or <strong>YZ</strong>. The grid also works in an empty project. Each plane passes through the active frame origin. <strong>Normal to grid</strong> aligns the camera with the chosen plane.</p>
+<table>
+<thead>
+<tr>
+<th>Grid</th>
+<th>Right on screen</th>
+<th>Up on screen</th>
+<th>Looking from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>XY</td>
+<td>+X</td>
+<td>+Y</td>
+<td>+Z</td>
+</tr>
+<tr>
+<td>XZ</td>
+<td>+X</td>
+<td>+Z</td>
+<td>−Y</td>
+</tr>
+<tr>
+<td>YZ</td>
+<td>+Y</td>
+<td>+Z</td>
+<td>+X</td>
+</tr>
+</tbody>
+</table>
+<p>The <strong>World / Working</strong> selector in <strong>View → Camera</strong> sets the reference for the next standard view. For example, <strong>Working → Top</strong> looks down the active frame’s Z axis with its X axis pointing right. Changing the frame or grid leaves the camera in place until a view is chosen. Switching views retains the current zoom and pan. Each open tab remembers its view.</p>
+<p>The Assistant uses the same controls. For example, set the grid with <code>set_workspace</code> and <code>{"grid_plane":"XZ"}</code>, then use <code>set_camera</code> with <code>{"preset":"normal_to_grid"}</code>. For a standard view relative to the active frame, use <code>{"reference":"working","preset":"front"}</code>. Numeric yaw and pitch use World axes.</p>
+<p><strong>Inspect a section.</strong> Mesh sections can follow a working-frame axis or the active grid plane. A plane captured from a face stays fixed in World coordinates. See <a href="inspect-mesh-interior.html">Inspect a layer of volume mesh cells</a> for offsets, flipping and cell picking.</p>
+<p><strong>One operation.</strong> For a rectangle or another planar primitive, choose <strong>Use selection</strong> in its placement field to orient that operation directly from the selected geometry.</p>
+<p><strong>Assistant.</strong> Ask for the available coordinate frames. A construction step can specify a saved name such as <code>"frame":"Flange"</code>, or supply a temporary frame. For example, a rectangle step for a tilted face is</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="nt">&quot;op&quot;</span><span class="p">:</span><span class="s2">&quot;rectangle&quot;</span><span class="p">,</span><span class="nt">&quot;name&quot;</span><span class="p">:</span><span class="s2">&quot;Flange face&quot;</span><span class="p">,</span><span class="nt">&quot;origin&quot;</span><span class="p">:[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">],</span><span class="nt">&quot;values&quot;</span><span class="p">:[</span><span class="mi">4</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">0</span><span class="p">],</span><span class="w"></span>
+<span class="w"> </span><span class="nt">&quot;frame&quot;</span><span class="p">:{</span><span class="nt">&quot;origin&quot;</span><span class="p">:[</span><span class="mi">10</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">5</span><span class="p">],</span><span class="nt">&quot;x_direction&quot;</span><span class="p">:[</span><span class="mi">1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">],</span><span class="nt">&quot;z_direction&quot;</span><span class="p">:[</span><span class="mi">-1</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">]}}</span><span class="w"></span>
+</code></pre></div>
+
+<p>The Assistant can also pass a frame to <code>build_curved_volume</code>, <code>transform_scene</code> and <code>closest_point</code>. Those tools default to World. Closest-point positions use the requested frame and U/V/W remain native patch parameters. The Assistant accepts working-frame, grid and fixed mesh cuts through <code>set_mesh_view</code>. Its <code>section_offset</code> uses model units. Frame origins use model units. Axis directions and NURBS weights are dimensionless.</p>
+<p><strong>Fortran API.</strong> Pass the optional frame directly to a primitive constructor. This example creates the same tilted rectangle.</p>
+<div class="codehilite"><pre><span></span><code><span class="k">program </span><span class="n">inclined_rectangle</span><span class="w"></span>
+<span class="w">    </span><span class="k">use </span><span class="n">forcad</span><span class="p">,</span><span class="w"> </span><span class="k">only</span><span class="p">:</span><span class="w"> </span><span class="n">rk</span><span class="p">,</span><span class="w"> </span><span class="n">nurbs_surface</span><span class="p">,</span><span class="w"> </span><span class="n">coordinate_frame</span><span class="p">,</span><span class="w"> </span><span class="n">make_coordinate_frame</span><span class="w"></span>
+<span class="w">    </span><span class="k">implicit none</span>
+<span class="k">    type</span><span class="p">(</span><span class="n">nurbs_surface</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">face</span><span class="w"></span>
+<span class="w">    </span><span class="k">type</span><span class="p">(</span><span class="n">coordinate_frame</span><span class="p">)</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">flange</span><span class="w"></span>
+<span class="w">    </span><span class="kt">logical</span><span class="w"> </span><span class="kd">::</span><span class="w"> </span><span class="n">ok</span><span class="w"></span>
+
+<span class="w">    </span><span class="k">call </span><span class="n">make_coordinate_frame</span><span class="p">([</span><span class="mi">1</span><span class="mf">0._rk</span><span class="p">,</span><span class="mf">0._rk</span><span class="p">,</span><span class="mf">5._rk</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mf">1._rk</span><span class="p">,</span><span class="mf">0._rk</span><span class="p">,</span><span class="mf">1._rk</span><span class="p">],</span><span class="w"> </span><span class="p">&amp;</span><span class="w"></span>
+<span class="w">                               </span><span class="p">[</span><span class="o">-</span><span class="mf">1._rk</span><span class="p">,</span><span class="mf">0._rk</span><span class="p">,</span><span class="mf">1._rk</span><span class="p">],</span><span class="w"> </span><span class="n">flange</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">)</span><span class="w"></span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">ok</span><span class="p">)</span><span class="w"> </span><span class="k">error stop</span><span class="w"> </span><span class="s2">&quot;Invalid frame&quot;</span><span class="w"></span>
+<span class="w">    </span><span class="k">call </span><span class="n">face</span><span class="p">%</span><span class="n">set_tetragon</span><span class="p">([</span><span class="mf">4._rk</span><span class="p">,</span><span class="mf">2._rk</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="n">frame</span><span class="o">=</span><span class="n">flange</span><span class="p">)</span><span class="w"></span>
+<span class="k">end program</span><span class="w"></span>
+</code></pre></div>
+
+<p>To use the same XZ orientation in Fortran, import <code>plane_xz</code> from <code>forcad</code> and assign <code>section = flange%on_plane(plane_xz)</code> to another <code>coordinate_frame</code>.</p>
+<p>The block and radial multipatch builders accept the same <code>frame=</code> argument. Define all block bounds or radial stations in that one local system. For deformation, <code>lattice%fit(points,error,frame=flange)</code> takes world-space 3D controls and fits the lattice along the frame axes.</p>
+    </div>
+  </article>
+  <nav class="guide-nav" id="guide-contents" aria-label="Guide contents" tabindex="-1">
+    <a class="guide-root" href="../index.html">Guide contents</a>
+      <details>
+        <summary>Tutorials</summary>
+        <ul>
+          <li><a href="../tutorials/index.html">Tutorials overview</a></li>
+              <li><a href="../tutorials/first-curve.html">Evaluate your first NURBS curve</a></li>
+              <li><a href="../tutorials/first-mesh.html">Build your first conforming mesh</a></li>
+              <li><a href="../tutorials/explore-studio.html">Explore a project in Studio</a></li>
+        </ul>
+      </details>
+      <details open>
+        <summary>ForCAD Studio</summary>
+        <ul>
+          <li><a href="index.html">ForCAD Studio overview</a></li>
+              <li><details class="guide-group">
+                <summary>Getting started</summary>
+                <ul>
+              <li><a href="install.html">Launch ForCAD Studio</a></li>
+</ul></details></li>              <li><details class="guide-group" open>
+                <summary>Construction</summary>
+                <ul>
+              <li><a href="create-a-box.html">Create a box</a></li>
+              <li><a href="working-frame.html" aria-current="page">Work in local coordinates</a></li>
+              <li><a href="transform-a-patch.html">Move a patch by an exact distance</a></li>
+              <li><a href="extrude-a-profile.html">Extrude a profile</a></li>
+              <li><a href="revolve-a-profile.html">Revolve a profile</a></li>
+              <li><a href="sweep-a-profile.html">Sweep a profile along a curve</a></li>
+              <li><a href="loft-sections.html">Loft between two sections</a></li>
+              <li><a href="fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="pattern-geometry.html">Mirror or pattern geometry</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Projects and exchange</summary>
+                <ul>
+              <li><a href="choose-units.html">Set model and display units</a></li>
+              <li><a href="save-project.html">Save a project</a></li>
+              <li><a href="copy-between-projects.html">Copy objects between project tabs</a></li>
+              <li><a href="import-fcad.html">Import an FCAD project</a></li>
+              <li><a href="import-iges.html">Import IGES geometry</a></li>
+              <li><a href="export-iges.html">Export a patch as IGES</a></li>
+              <li><a href="export-geometry-vtk.html">Export sampled geometry as VTK</a></li>
+              <li><a href="export-mesh-vtk.html">Export a generated mesh as VTK</a></li>
+              <li><a href="export-fortran.html">Export a project as Fortran</a></li>
+              <li><a href="exchange-files.html">Project and exchange commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Selection and inspection</summary>
+                <ul>
+              <li><a href="select-objects.html">Select objects and features</a></li>
+              <li><a href="measure-geometry.html">Measure selected geometry</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Patch editing</summary>
+                <ul>
+              <li><a href="free-form-deformation.html">Apply free-form deformation</a></li>
+              <li><a href="change-control-point.html">Move a control point</a></li>
+              <li><a href="change-weight.html">Change a control weight</a></li>
+              <li><a href="edit-shared-control.html">Edit a shared multipatch control</a></li>
+              <li><a href="insert-knot.html">Insert a knot</a></li>
+              <li><a href="remove-knot.html">Remove a knot</a></li>
+              <li><a href="split-a-patch.html">Split a patch</a></li>
+              <li><a href="extract-range.html">Extract part of a patch</a></li>
+              <li><a href="extract-section.html">Extract a section at one parameter</a></li>
+              <li><a href="extract-face.html">Extract a volume face</a></li>
+              <li><a href="elevate-degree.html">Elevate the degree of a patch</a></li>
+              <li><a href="reduce-degree.html">Reduce the degree of a patch</a></li>
+              <li><a href="refine-patch.html">Subdivide the knot spans of a patch</a></li>
+              <li><a href="set-domain.html">Set a parameter domain</a></li>
+              <li><a href="edit-a-patch.html">Patch editing commands</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Multipatch assembly</summary>
+                <ul>
+              <li><a href="join-volume-patches.html">Join two volume patches</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Multipatch editing</summary>
+                <ul>
+              <li><a href="refine-a-multipatch.html">Insert a knot across a multipatch join</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Meshing</summary>
+                <ul>
+              <li><a href="mesh-a-volume.html">Mesh a curve, surface, or volume</a></li>
+              <li><a href="mesh-a-multipatch.html">Mesh a multipatch volume</a></li>
+              <li><a href="inspect-mesh-interior.html">Inspect a layer of volume mesh cells</a></li>
+</ul></details></li>        </ul>
+      </details>
+      <details>
+        <summary>Fortran API</summary>
+        <ul>
+          <li><a href="../fortran/index.html">Fortran API overview</a></li>
+              <li><details class="guide-group">
+                <summary>Setup</summary>
+                <ul>
+              <li><a href="../fortran/build-library.html">Build the Fortran library</a></li>
+              <li><a href="../fortran/run-curve-example.html">Run the bundled curve example</a></li>
+              <li><a href="../fortran/handle-errors.html">Recover from a rejected edit</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Construction</summary>
+                <ul>
+              <li><a href="../fortran/periodic-curve.html">Construct a periodic NURBS curve</a></li>
+              <li><a href="../fortran/extrude-a-surface.html">Extrude a surface into a volume</a></li>
+              <li><a href="../fortran/revolve-a-profile.html">Revolve a curve into a surface</a></li>
+              <li><a href="../fortran/sweep-a-profile.html">Sweep a curve along a path</a></li>
+              <li><a href="../fortran/loft-sections.html">Loft a surface between two curves</a></li>
+              <li><a href="../fortran/fill-from-boundaries.html">Fill a block from its boundary patches</a></li>
+              <li><a href="../fortran/round-a-profile-corner.html">Round or chamfer a profile corner</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Fitting</summary>
+                <ul>
+              <li><a href="../fortran/fit-a-curve.html">Fit a B-spline curve to measured points</a></li>
+              <li><a href="../fortran/fit-a-surface.html">Fit a surface to grid measurements</a></li>
+              <li><a href="../fortran/fit-a-volume.html">Fit a NURBS volume to a sample grid</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Evaluation</summary>
+                <ul>
+              <li><a href="../fortran/evaluate-a-surface.html">Evaluate a surface point and its tangents</a></li>
+              <li><a href="../fortran/evaluate-rational-basis.html">Evaluate the rational basis of a curve</a></li>
+              <li><a href="../fortran/project-a-point.html">Project a point onto a surface</a></li>
+              <li><a href="../fortran/locate-a-point-in-a-volume.html">Locate a physical point in a volume</a></li>
+              <li><a href="../fortran/measure-a-patch.html">Measure a patch in Fortran</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Patch editing</summary>
+                <ul>
+              <li><a href="../fortran/transform-a-patch.html">Transform a patch about a pivot</a></li>
+              <li><a href="../fortran/move-volume-control.html">Move a volume control point</a></li>
+              <li><a href="../fortran/change-curve-weight.html">Change a curve weight</a></li>
+              <li><a href="../fortran/insert-a-knot.html">Insert a knot in a curve</a></li>
+              <li><a href="../fortran/remove-a-knot.html">Remove a knot from a curve</a></li>
+              <li><a href="../fortran/refine-a-patch.html">Refine the knot spans of a surface</a></li>
+              <li><a href="../fortran/elevate-degree.html">Elevate a surface degree</a></li>
+              <li><a href="../fortran/reduce-degree.html">Reduce a curve degree within a tolerance</a></li>
+              <li><a href="../fortran/set-domain.html">Change a parameter interval</a></li>
+              <li><a href="../fortran/reverse-a-patch.html">Reverse a parameter direction</a></li>
+              <li><a href="../fortran/slice-a-volume.html">Extract a face or section from a volume</a></li>
+              <li><a href="../fortran/extract-a-subpatch.html">Extract a parameter range</a></li>
+              <li><a href="../fortran/split-a-volume.html">Split a volume at a parameter</a></li>
+              <li><a href="../fortran/extract-bezier-element.html">Extract a Bézier element</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Geometry editing</summary>
+                <ul>
+              <li><a href="../fortran/free-form-deformation.html">Apply free-form deformation to a patch control net</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Multipatch assembly</summary>
+                <ul>
+              <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Meshing</summary>
+                <ul>
+              <li><a href="../fortran/sample-volume-mesh.html">Get hexahedral nodes and cells</a></li>
+              <li><a href="../fortran/sample-a-multipatch.html">Size grids on connected volumes</a></li>
+              <li><a href="../fortran/map-mesh-nodes.html">Map an existing hex mesh into a volume</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>File exchange</summary>
+                <ul>
+              <li><a href="../fortran/export-volume-vtk.html">Export a sampled volume to VTK</a></li>
+              <li><a href="../fortran/export-curve-iges.html">Export a NURBS curve to IGES</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Integration and basis functions</summary>
+                <ul>
+              <li><a href="../fortran/control-ids-on-a-knot-span.html">Find the active control points on a knot span</a></li>
+              <li><a href="../fortran/integrate-a-surface-field.html">Integrate a field over a surface</a></li>
+</ul></details></li>              <li><details class="guide-group">
+                <summary>Shape sensitivity</summary>
+                <ul>
+              <li><a href="../fortran/curve-length-sensitivity.html">Differentiate arc length with respect to a control point and weight</a></li>
+              <li><a href="../fortran/shared-control-sensitivity.html">Assemble the length sensitivity of a shared control point</a></li>
+              <li><a href="../fortran/shared-face-volume-sensitivity.html">Differentiate the volumes on either side of a shared face</a></li>
+</ul></details></li>        </ul>
+      </details>
+      <details>
+        <summary>AI Assistant</summary>
+        <ul>
+          <li><a href="../assistant/index.html">AI Assistant overview</a></li>
+              <li><a href="../assistant/connect-agent.html">Connect an agent</a></li>
+              <li><a href="../assistant/first-edit.html">Approve your first edit</a></li>
+              <li><a href="../assistant/attach-context.html">Attach context to a message</a></li>
+              <li><a href="../assistant/review-edits.html">Review a tool request</a></li>
+              <li><a href="../assistant/review-assembly-joins.html">Review assembly joins before applying them</a></li>
+              <li><a href="../assistant/preview-mesh-sizing.html">Preview mesh sizing on a volume assembly</a></li>
+              <li><a href="../assistant/configure-team.html">Configure an agent team</a></li>
+              <li><a href="../assistant/roles-and-skills.html">Agent roles and skills</a></li>
+              <li><a href="../assistant/save-chat.html">Save a chat</a></li>
+              <li><a href="../assistant/reopen-chat.html">Reopen a chat</a></li>
+              <li><a href="../assistant/delete-chat.html">Delete a saved chat</a></li>
+              <li><a href="../assistant/project-data.html">Where Assistant data goes</a></li>
+        </ul>
+      </details>
+      <details>
+        <summary>Isogeometric analysis</summary>
+        <ul>
+          <li><a href="../iga/index.html">Isogeometric analysis overview</a></li>
+              <li><a href="../iga/run-surface-poisson.html">Reproduce a two-dimensional Poisson solution</a></li>
+              <li><a href="../iga/run-volume-poisson.html">Verify a three-dimensional Poisson solution</a></li>
+              <li><a href="../iga/solve-poisson.html">Solve a one-dimensional Poisson problem</a></li>
+              <li><a href="../iga/share-interface-dofs.html">Share scalar degrees of freedom across an interface</a></li>
+              <li><a href="../iga/solve-two-patch-poisson.html">Solve Poisson across two surface patches</a></li>
+              <li><a href="../iga/solve-two-volumes-poisson.html">Solve 3D Poisson across two volumes</a></li>
+        </ul>
+      </details>
+      <details>
+        <summary>Explanation</summary>
+        <ul>
+          <li><a href="../explanation/index.html">Explanation overview</a></li>
+              <li><a href="../explanation/spline-geometry.html">NURBS geometry and parameter space</a></li>
+              <li><a href="../explanation/multipatch.html">Multipatch interfaces and conforming meshes</a></li>
+        </ul>
+      </details>
+      <details>
+        <summary>Reference</summary>
+        <ul>
+          <li><a href="../reference/index.html">Reference overview</a></li>
+              <li><a href="../reference/api.html">Public Fortran API</a></li>
+              <li><a href="../reference/studio.html">Studio controls</a></li>
+              <li><a href="../reference/cli.html">Studio command line</a></li>
+              <li><a href="../reference/studio-fortran.html">Studio and Fortran equivalents</a></li>
+              <li><a href="../reference/file-formats.html">File formats</a></li>
+              <li><a href="../reference/build.html">Build environments</a></li>
+              <li><a href="../reference/examples.html">Bundled examples</a></li>
+        </ul>
+      </details>
+    <a class="guide-jump" href="#text">Back to the guide ↑</a>
+  </nav>
+</div>
+
+  </main>
+  <footer class="doc-footer">
+    <div class="doc-footer-inner">
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
+      <a href="../../page/index.html">All guides</a>
+      <a href="../../page/reference/api.html">Public API</a>
+      <a href="https://github.com/gha3mi/forcad">GitHub</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
+    </div>
+  </footer>
+</body>
+</html>

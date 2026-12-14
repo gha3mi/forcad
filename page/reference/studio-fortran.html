@@ -65,7 +65,7 @@
 </ul>
 </div>
 <h2 id="evaluate-a-patch">Evaluate a patch</h2>
-<p>With the Assistant, give a physical XYZ point and identify a curve, surface or volume face to find a closest-point candidate. The result gives its model-space position, distance and native parameters. For a volume, you can specify one face or search the whole exterior. To inspect derivatives there, select the patch and ask the Assistant to set its probe at those parameters. The probe returns the position and first derivatives in each active parameter direction.</p>
+<p>In <a href="../how-to/measure-geometry.html#find-a-closest-point"><strong>Model → Measure</strong></a>, enter a point in the displayed frame. For a volume, search one face, the exterior or the entire solid. The Assistant accepts the same search choices. Specify the frame for physical positions and derivatives. U, V and W are always patch parameters.</p>
 <table>
 <thead>
 <tr>
@@ -98,6 +98,10 @@
 </thead>
 <tbody>
 <tr>
+<td><a href="../how-to/working-frame.html"><strong>Create → Coordinates → New frame</strong></a></td>
+<td>Define a <a href="../../type/coordinate_frame.html"><code>coordinate_frame</code></a> with <code>make_coordinate_frame</code> and pass it to the constructor with <code>frame=</code>. <a href="../fortran/build-block-volume.html">Build in a tilted frame</a>.</td>
+</tr>
+<tr>
 <td><a href="../how-to/create-a-box.html"><strong>Create → Box</strong></a></td>
 <td>Create a volume with <code>set_hexahedron(L, nc)</code>. <a href="../fortran/sample-volume-mesh.html">Sample the box into hexahedra</a>.</td>
 </tr>
@@ -118,20 +122,24 @@
 <td><a href="../../interface/loft.html"><code>loft</code></a> builds geometry through ordered sections. Section matching and signed parameter axes align differently parameterized inputs. <a href="../fortran/loft-sections.html">Loft between two circles</a>.</td>
 </tr>
 <tr>
-<td><a href="../how-to/fill-boundaries.html"><strong>Create → Fill surface / Fill volume</strong></a></td>
-<td><a href="../fortran/fill-from-boundaries.html">Fill a block</a> from four edges or six faces with <code>fill_boundary</code>.</td>
+<td><a href="../how-to/fill-boundaries.html"><strong>Create → Boundary fill → Surface / Volume</strong></a></td>
+<td><a href="../fortran/fill-from-boundaries.html">Fill a block</a> from four edges or six faces with <code>fill_matched_checked</code> or <code>fill_boundary</code>.</td>
 </tr>
 <tr>
 <td><a href="../how-to/round-profile-corner.html"><strong>Create → Fillet / Chamfer</strong></a></td>
-<td><a href="../fortran/round-a-profile-corner.html">Round or bevel a planar profile corner</a> with <code>fillet_corner</code> or <code>chamfer_corner</code>.</td>
+<td><a href="../fortran/round-a-profile-corner.html">Round or bevel profile corners</a> with <code>fillet_corner</code> or <code>chamfer_corner</code>.</td>
 </tr>
 <tr>
-<td><a href="../how-to/pattern-geometry.html"><strong>Model → Mirror / Linear pattern / Circular pattern</strong></a></td>
-<td>Copy the source patch and pass a translation, a <code>plane_reflection</code> matrix or an <code>axis_rotation</code> matrix to <code>transform</code>.</td>
+<td><a href="../how-to/pattern-geometry.html"><strong>Model → Copies → Mirror / Linear / Circular</strong></a></td>
+<td><a href="../fortran/transform-a-patch.html#mirror-and-pattern-copies">Define a <code>geometry_pattern</code> and call <code>apply_pattern_placement</code> on each copy</a>.</td>
 </tr>
 <tr>
 <td><a href="../how-to/free-form-deformation.html"><strong>Model → Deform</strong></a></td>
 <td><a href="../fortran/free-form-deformation.html">Fit and edit a NURBS control lattice</a> with <code>nurbs_control_lattice%fit</code> and <code>%evaluate</code>, then update the patch with <code>modify_Xc</code>.</td>
+</tr>
+<tr>
+<td><a href="../how-to/working-frame.html"><strong>Model → Align frames</strong></a></td>
+<td><a href="../fortran/transform-a-patch.html#align-two-frames">Use <code>align_frames</code> with <code>transform</code></a> to map the source origin and axes onto the target.</td>
 </tr>
 <tr>
 <td><a href="../how-to/transform-a-patch.html"><strong>Model → Move, Rotate, Scale</strong></a></td>
@@ -216,7 +224,7 @@
 <td>For a volume assembly, use <a href="../../type/nurbs_multipatch_volume.html"><code>nurbs_multipatch_volume</code></a>. <a href="../fortran/join-volume-patches.html">Register two members and connect their U faces</a>.</td>
 </tr>
 <tr>
-<td><strong>Multipatch → Check interfaces</strong></td>
+<td><strong>Multipatch → Check</strong></td>
 <td>The assembly's <code>is_valid</code> checks the registered connections.</td>
 </tr>
 <tr>
@@ -229,7 +237,11 @@
 </tr>
 <tr>
 <td><strong>Mesh → Generate mesh</strong> · <a href="../how-to/mesh-a-multipatch.html">conforming volume assembly</a></td>
-<td><a href="../fortran/sample-a-multipatch.html">Sample the assembly with <code>create</code></a> using per-patch counts or a target size. Joined directions can share their sampling. Studio then assigns common node IDs on shared faces. <a href="../how-to/export-fortran.html">Export the complete reconstruction</a>.</td>
+<td><a href="../fortran/sample-a-multipatch.html">Sample the assembly with <code>create</code></a> using per-patch counts or a target size. Use <code>synchronize=.true.</code> to match face grids, then call <code>get_conforming_mesh</code> for shared node IDs. <a href="../how-to/export-fortran.html">Export the complete reconstruction</a>.</td>
+</tr>
+<tr>
+<td><a href="../how-to/inspect-mesh-interior.html#cut-the-mesh-with-a-plane"><strong>Mesh → Section</strong></a></td>
+<td><a href="../../proc/hex_plane_section.html"><code>hex_plane_section</code></a> computes the section polygon of one linear hex.</td>
 </tr>
 </tbody>
 </table>
@@ -294,11 +306,15 @@
                 <summary>Construction</summary>
                 <ul>
               <li><a href="../how-to/create-a-box.html">Create a box</a></li>
+              <li><a href="../how-to/working-frame.html">Work in local coordinates</a></li>
               <li><a href="../how-to/transform-a-patch.html">Move a patch by an exact distance</a></li>
               <li><a href="../how-to/extrude-a-profile.html">Extrude a profile</a></li>
               <li><a href="../how-to/revolve-a-profile.html">Revolve a profile</a></li>
               <li><a href="../how-to/sweep-a-profile.html">Sweep a profile along a curve</a></li>
               <li><a href="../how-to/loft-sections.html">Loft between two sections</a></li>
+              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
+              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
+              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Projects and exchange</summary>
                 <ul>
@@ -335,10 +351,7 @@
               <li><a href="../how-to/refine-patch.html">Subdivide the knot spans of a patch</a></li>
               <li><a href="../how-to/set-domain.html">Set a parameter domain</a></li>
               <li><a href="../how-to/edit-a-patch.html">Patch editing commands</a></li>
-</ul></details></li>              <li><a href="../how-to/fill-boundaries.html">Fill a surface or volume from boundaries</a></li>
-              <li><a href="../how-to/round-profile-corner.html">Fillet or chamfer a profile corner</a></li>
-              <li><a href="../how-to/pattern-geometry.html">Mirror or pattern geometry</a></li>
-              <li><details class="guide-group">
+</ul></details></li>              <li><details class="guide-group">
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../how-to/join-volume-patches.html">Join two volume patches</a></li>
@@ -413,6 +426,8 @@
                 <summary>Multipatch assembly</summary>
                 <ul>
               <li><a href="../fortran/join-volume-patches.html">Join two volume patches</a></li>
+              <li><a href="../fortran/build-block-volume.html">Join blocks along part of a face</a></li>
+              <li><a href="../fortran/build-radial-volume.html">Build a curved solid from radius stations</a></li>
 </ul></details></li>              <li><details class="guide-group">
                 <summary>Meshing</summary>
                 <ul>
@@ -495,11 +510,11 @@
   </main>
   <footer class="doc-footer">
     <div class="doc-footer-inner">
-      <span>ForCAD v1.0.0 · © 2026 Seyed Ali Ghasemi</span>
+      <span>ForCAD v1.1.0 · © 2026 Seyed Ali Ghasemi</span>
       <a href="../../page/index.html">All guides</a>
       <a href="../../page/reference/api.html">Public API</a>
       <a href="https://github.com/gha3mi/forcad">GitHub</a>
-      <a href="https://github.com/gha3mi/forcad/blob/v1.0.0/LICENSE">BSD 3-Clause license</a>
+      <a href="https://github.com/gha3mi/forcad/blob/v1.1.0/LICENSE">BSD 3-Clause license</a>
       <a href="https://forddocs.readthedocs.io/">Built with FORD</a>
     </div>
   </footer>
