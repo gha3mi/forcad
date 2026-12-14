@@ -1,3 +1,36 @@
+## [v1.1.0](https://github.com/gha3mi/forcad/compare/v1.0.0...v1.1.0)
+
+### ForCAD Studio
+
+- Define a working frame from a face and an edge or from three vertices. Save named frames in the project and align geometry between frames.
+- Use local coordinates for construction, transforms, control point snapping, deformation, measurements, camera views and mesh sections.
+- Enter exact dimensions in the toolbar or drag handles in the viewport. Edit control points and weights directly on the model.
+- Color multipatch interfaces by continuity, inspect a shared boundary and edit its constraint. Refine or coarsen a mesh for one patch or the whole assembly.
+
+### AI Assistant
+
+- Follow tool activity in the conversation. Locate or select the affected geometry from a result, inspect a mesh or undo the latest edit.
+- Studio and the Assistant share a command registry and input checks. The Assistant can use named frames for construction, edits and queries.
+
+### Fortran library
+
+- Construct and align local coordinate frames with `coordinate_frame`, `make_coordinate_frame` and `align_frames`. Create mirror copies and linear or circular patterns with `geometry_pattern`.
+- Extend extrusion, revolution, sweep and loft to oriented profiles and paths. Add minimum-twist sweeps, multi-corner fillets and chamfers, and boundary matching for fills.
+- Build block and radial volume assemblies in Core. Check interfaces and assemble conforming hexahedral meshes with shared node IDs.
+
+### Performance and fixes
+
+- Speed up close-up orbit and zoom with native quad rendering and picking, parallel shading and occlusion checks. Customize viewport quality and monitor frame rate and viewport cache usage in the status bar.
+- Load large projects in the background with progress feedback. Improve window snapping and compact layouts.
+- Fix box and lasso selection on sectioned meshes, Qt callback lifetimes, Windows toolchain selection and export verification.
+
+### Build and benchmarks
+
+- Studio remains the default fpm target. Use `features = ["core"]` in a Fortran dependency to build without Qt.
+- Update build scripts for the new `source/`, `examples/` and `benchmark/` directories. Select `core-tests` or `studio-tests` when running `fpm test`. See the [build commands](https://gha3mi.github.io/forcad/page/reference/build.html#build-and-run).
+- Compare Studio builds using frame times, peak memory, projected points and display quads for overview and close-up navigation.
+- Add experimental LFortran 0.70 configurations for Linux, macOS and Windows. These builds do not yet pass the full test suite.
+
 ## [v1.0.0](https://github.com/gha3mi/forcad/compare/v0.16.1...v1.0.0)
 
 ### ForCAD Studio

@@ -114,7 +114,7 @@ For an unjoined pair, review the boundaries in **Edit multipatch** before adding
 | Toggle fullscreen | F11 |
 | Previous or next project tab | Ctrl+Shift+Tab or Ctrl+Tab |
 
-The status bar at the bottom of the workspace gives selection details, command guidance, and feedback after edits.
+The status bar shows selection details, command guidance and feedback after edits. When opening a large project, it tracks geometry loading, mesh loading and fitting the view. Editing resumes when the project is ready.
 
 Choose **About ForCAD Studio** at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.
 

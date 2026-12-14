@@ -14,6 +14,8 @@ For two vertices the displacement runs from the first pick to the second, along 
 
 Select a length, area, or volume result field to copy its value. A line, rectangle, or box created in Studio can be measured immediately. For example, a 2 × 3 rectangle in millimeters has area **6 mm²**. If the dialog shows area when you wanted volume, close it, select the whole solid in the tree, and measure again.
 
+When **Show on model** is available, enable it to keep the measurement visible in the viewport after closing the dialog.
+
 To change the displayed units, [set the display unit](choose-units.html) and repeat the measurement. **Same as model** uses the stored model unit.
 
 ### Find a closest point

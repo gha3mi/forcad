@@ -24,9 +24,23 @@ For existing geometry, you can [review the joins in an assembly](review-assembly
 
 **Approve for me** lets the agent run Studio changes and write exports without this confirmation. An **Agent permission** prompt comes from the agent's own permission system.
 
-### Work with a result
+## Check an available command
 
-Hover over a linked result to mark the affected objects in the viewport. **Locate** fits them in view and **Select** changes the selection. Mesh results offer **Show mesh** and **Inspect** for cell picking. **Explain** and **Fix** put a follow-up in the message box for review before sending.
+Ask “Which commands can I use on this selection? Check their inputs without changing the model.” The Assistant can look up commands by name, shortcut or keyword. For example, `list_commands` with `{"query":"model.extrude","include_schema":true}` returns the arguments, approval requirement and Undo support for extrusion when available.
+
+If Studio rejects an input, ask the Assistant to check the selection, units and required arguments before trying again. **Approve for me** still runs the same input checks.
+
+## Work with a result
+
+Hover over a linked result to mark the affected objects in the viewport. The available actions depend on the result.
+
+| Result | Actions |
+| --- | --- |
+| Geometry edit | **Highlight** marks the target. **Select** makes it the active selection. |
+| Assembly | **Locate** frames the affected geometry. **Show joins** displays the interfaces. |
+| Measurement or closest point | **Copy value** copies the result. |
+| Mesh | **Show mesh** displays the mesh. **Inspect** enables cell picking. |
+| Issue | **Explain** and **Fix** put a follow-up in the message box for review before sending. |
 
 **Undo** on an edit is available only while it is the latest project edit. Older results cannot change a different revision. Use **Edit** beside a previous question to reuse its text. Attach the relevant files or selection again before sending.
 

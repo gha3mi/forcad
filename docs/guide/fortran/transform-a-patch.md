@@ -27,6 +27,17 @@ The corner originally at `(2, 0, 0)` moves to `(1, 1, 3)`. For a point \(\mathbf
 
 A diagonal matrix scales the coordinate axes. Use a square matrix with the same dimension as the physical coordinates. The operation updates the controls and any previously sampled geometry in place. To move connected members together, call the assembly’s `transform` with the same arguments.
 
+## Align two frames
+
+To move a part between [working frames](../how-to/working-frame.html) in Studio, use **Model → Align frames**. In Fortran, pass two `coordinate_frame` values to [`align_frames`](../../proc/align_frames.html). The returned translation already accounts for both origins. Use it with the default pivot.
+
+```fortran
+call align_frames(source, target, linear, offset)
+call part%transform(linear=linear, translation=offset)
+```
+
+Here `linear` is a `real(rk)` matrix of shape `(3,3)` and `offset` is a `real(rk)` vector of length 3. A point at the source origin moves to the target origin, and the source axes rotate onto the target axes.
+
 ## Mirror and pattern copies
 
 Use a `geometry_pattern` to place copies about an arbitrary plane or axis. For example, distribute the original volume and seven copies evenly about a tilted axis:

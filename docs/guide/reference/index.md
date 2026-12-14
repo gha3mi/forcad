@@ -18,3 +18,4 @@ Use this section when you know what you need to look up. For step-by-step instru
 | Import and export support by format | [File formats](file-formats.html) |
 | Compiler and platform support, dependencies, and precision | [Build environments](build.html) |
 | Sample projects and runnable Fortran targets | [Bundled examples](examples.html) |
+| Geometry timings, viewport performance and compiler comparisons | [Core and Studio benchmarks](examples.html#benchmarks) |

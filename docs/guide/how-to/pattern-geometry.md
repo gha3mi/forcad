@@ -1,7 +1,8 @@
 title: Mirror or pattern geometry
+category: Construction
 
 1. Select the patches or multipatches to copy.
-2. Open **Model → Copies** and choose **Mirror**, **Linear pattern** or **Circular pattern**.
+2. Open **Model → Copies** and choose **Mirror**, **Linear** or **Circular**.
 3. Use the working frame or choose **Pick face** for a mirror or **Pick edge** for a pattern. Drag the handle to set the offset, spacing or angle, or type the value and press **Enter**. For patterns, set the number of additional copies first. A group of copies takes one Undo.
 
 Set the reference and spacing in the tool bar above the viewport. Choose **Custom** to enter a direction in the working frame.
@@ -16,4 +17,4 @@ The working frame sets the coordinate system for points and directions. Distance
 
 Each multipatch copy preserves its internal joins.
 
-For eight equally spaced instances around a shaft, select its straight axis reference and the objects to repeat. Choose **Circular pattern**, **Full circle** and **7** additional copies. The last copy lands at 315°.
+For eight equally spaced instances around a shaft, select its straight axis reference and the objects to repeat. Choose **Circular**, **Full circle** and **7** additional copies. The last copy lands at 315°.

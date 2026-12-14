@@ -1,6 +1,6 @@
 <h1><img src="logo/logo.png" alt="ForCAD" width="320"></h1>
 
-[![ForCAD v1.0.0](https://img.shields.io/badge/ForCAD-v1.0.0-336d91)](https://github.com/gha3mi/forcad/releases/tag/v1.0.0)
+[![ForCAD v1.1.0](https://img.shields.io/badge/ForCAD-v1.1.0-336d91)](https://github.com/gha3mi/forcad/tree/v1.1.0)
 [![Build and tests](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml/badge.svg)](https://github.com/gha3mi/forcad/actions/workflows/CI-CD.yml)
 [![Documentation](https://img.shields.io/badge/docs-FORD-336d91)](https://gha3mi.github.io/forcad/)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
@@ -106,7 +106,7 @@ Install [Pixi](https://pixi.sh/). On macOS and Windows, complete the [platform s
 ```sh
 git clone https://github.com/gha3mi/forcad.git
 cd forcad
-git switch --detach v1.0.0
+git switch --detach v1.1.0
 ```
 
 From the ForCAD folder, run the launch command for a compiler supported on your platform.
@@ -118,20 +118,20 @@ From the ForCAD folder, run the launch command for a compiler supported on your 
 | LLVM Flang | 23.1.6 | ✓ | — | ✓ | `pixi run -e flang fpm run --profile release` |
 | NVIDIA HPC SDK (beta) | 26.11ng-beta | ✓ | — | — | `pixi run -e nvhpc fpm run --profile release` |
 
-The first launch installs the Pixi environment and builds Studio. For NVIDIA, install the 26.11ng-beta HPC SDK first and add its compilers to your `PATH`. The [build reference](https://gha3mi.github.io/forcad/page/reference/build.html) lists compiler versions and debug commands.
+Pixi sets up the environment on first launch. For NVIDIA, install the HPC SDK first and add its compilers to your `PATH`.
 
 ## Use ForCAD in Fortran
 
-Add the released version to your project's `fpm.toml`.
+To use ForCAD without Qt, add this dependency to your project’s `fpm.toml`.
 
 ```toml
 [dependencies]
-forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.0.0" }
+forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.1.0", features = ["core"] }
 ```
 
-On `dev`, build Core with `pixi run -e gnu fpm build --features core,release`. A project beside the checkout can use `forcad = { path = "../forcad", features = ["core"] }` instead.
+From a checkout, build Core with `pixi run -e gnu fpm build --features core,release`. The handbook lists [build and test commands](https://gha3mi.github.io/forcad/page/reference/build.html#build-and-run) and [benchmarks](https://gha3mi.github.io/forcad/page/reference/examples.html#benchmarks).
 
-To evaluate a NURBS curve from your own data, supply a knot vector, one row of coordinates per control point, and one weight per row. This function returns the coordinates at parameter `u`.
+This function evaluates a NURBS curve at parameter `u`. Supply a knot vector, one row of coordinates per control point and one weight per row.
 
 ```fortran
 function point_on_curve(knots, control_points, weights, u) result(point)
@@ -149,7 +149,7 @@ end function point_on_curve
 
 Place the function inside a program or module. For a runnable program with example inputs, see [Evaluate your first NURBS curve](https://gha3mi.github.io/forcad/page/tutorials/first-curve.html).
 
-**Dependencies.** ForCAD uses OpenMP, [forIGES](https://github.com/rweed/forIGES) for IGES exchange, and [fordebug](https://github.com/gha3mi/fordebug) for diagnostics. ForCAD Studio uses Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran).
+**Dependencies.** Core uses [forIGES](https://github.com/rweed/forIGES) for IGES exchange and [fordebug](https://github.com/gha3mi/fordebug) for diagnostics. ForCAD Studio also uses OpenMP, Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran).
 
 ## Precision configuration
 
@@ -166,15 +166,17 @@ Use `real(rk)` for geometry. Choose at most one flag supported by your compiler.
 
 | Task | What you can do |
 | --- | --- |
-| [Build geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Start with primitives, define Bézier, B-spline or NURBS patches from control points, or fit splines to measured data in Fortran. Extrude, revolve, sweep or loft sections. Fill a surface from four curves or a volume from six faces. |
-| [Edit and refine patches](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Move control points, adjust weights, insert or remove knots, and raise or lower the degree. Split a patch or extract a face, section or parameter range. |
+| [Build geometry](https://gha3mi.github.io/forcad/page/fortran/index.html) | Define Bézier, B-spline or NURBS patches from controls, primitives or fitted data. Extrude, revolve, sweep, loft or fill boundaries. Fillet or chamfer profile corners. |
+| [Work in local coordinates](https://gha3mi.github.io/forcad/page/how-to/working-frame.html) | Define a frame from a face and an edge or three points. Build on a tilted plane, align parts, snap controls and measure along local axes. |
+| [Edit and refine patches](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Drag dimensions and control points or type exact values and weights in the viewport. Edit knots and degree, split a patch or extract a face, section or parameter range. |
 | [Transform and deform](https://gha3mi.github.io/forcad/page/how-to/free-form-deformation.html) | Move, rotate, scale or mirror geometry. Repeat patches and assemblies in linear or circular patterns. Bend a patch or a whole assembly with an editable NURBS control lattice. |
-| [Connect patches](https://gha3mi.github.io/forcad/page/explanation/multipatch.html) | Join curve ends, surface edges or volume faces. Propagate splits across connected patches, extend a free volume face and preserve tangent continuity when editing shared controls. |
-| [Generate structured meshes](https://gha3mi.github.io/forcad/page/how-to/mesh-a-multipatch.html) | Generate line, quadrilateral and hexahedral cells by count or target size. Match nodes across joined volume faces and inspect interior cells in Studio. |
-| [Inspect and measure](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Explore parameter domains and basis plots, find closest points, and measure curve length, surface area or solid volume. |
+| [Connect patches](https://gha3mi.github.io/forcad/page/explanation/multipatch.html) | Join curve ends, surface edges or volume faces. Color joins by continuity, preserve tangency when editing shared controls, propagate splits and extend free faces. |
+| [Generate structured meshes](https://gha3mi.github.io/forcad/page/how-to/mesh-a-multipatch.html) | Generate line, quadrilateral and hexahedral cells by count or target size. Match nodes across joined faces, refine or coarsen the mesh and inspect cells on a section plane. |
+| [Navigate large models](https://gha3mi.github.io/forcad/page/reference/studio.html#customize-viewport-quality) | Tune sampling and antialiasing. Keep full detail while navigating or reduce it during motion. Monitor frame time and viewport cache usage. |
+| [Inspect and measure](https://gha3mi.github.io/forcad/page/reference/studio-fortran.html) | Explore parameter domains and basis plots, probe derivatives, find closest points and measure distance, length, area or volume. |
 | [Isogeometric analysis](https://gha3mi.github.io/forcad/page/iga/index.html) | Use basis values, physical gradients and quadrature weights to assemble systems in Fortran with shared degrees of freedom across patches. |
 | [Shape sensitivity](https://gha3mi.github.io/forcad/page/fortran/shared-face-volume-sensitivity.html) | Compute how lengths, areas and volumes respond to changes in control positions or weights, including controls shared by adjacent patches. |
 | [Save and exchange models](https://gha3mi.github.io/forcad/page/reference/file-formats.html) | Work in FCAD project tabs with Undo and Redo. Exchange IGES curves and surfaces, export VTK geometry or meshes, or rebuild a project from generated Fortran code. |
-| [AI Assistant](https://gha3mi.github.io/forcad/page/assistant/index.html) | Ask an agent to build geometry from dimensions or reference images, edit the model, or generate a mesh. Review proposed edits or coordinate a team of agents. |
+| [AI Assistant](https://gha3mi.github.io/forcad/page/assistant/index.html) | Ask an agent to build geometry from dimensions or reference images, edit the model, or generate a mesh. Review changes, locate results in the viewport or coordinate a team of agents. |
 
 [Report an issue](https://github.com/gha3mi/forcad/issues) · [Cite ForCAD](https://doi.org/10.5281/zenodo.10904447) · [BSD 3-Clause License](LICENSE)

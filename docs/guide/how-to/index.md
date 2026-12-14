@@ -45,6 +45,8 @@ ordered_subpage: exchange-files.md
 
 [Launch ForCAD Studio](install.html) to open the workspace. For a guided introduction, [generate a conforming mesh](../tutorials/first-mesh.html) or [inspect the Chess sample](../tutorials/explore-studio.html).
 
+For large projects, [tune viewport quality and navigation](../reference/studio.html#customize-viewport-quality) and read the frame time and cache usage in the status bar.
+
 ## Construct and inspect geometry
 
 | Task | Guides |
@@ -54,7 +56,7 @@ ordered_subpage: exchange-files.md
 | Select and position | [Select objects and features](select-objects.html) · [Work in local coordinates](working-frame.html) · [Move a patch by an exact distance](transform-a-patch.html) |
 | Build from profiles | [Extrude](extrude-a-profile.html) · [Revolve](revolve-a-profile.html) · [Sweep along a curve](sweep-a-profile.html) · [Loft between sections](loft-sections.html) |
 | Change the shape | [Deform using a control lattice](free-form-deformation.html) · [Move a control point](change-control-point.html) · [Change a weight](change-weight.html) |
-| Inspect geometry | [Measure length, area, or volume](measure-geometry.html) · [Probe a patch and read its basis plot](../tutorials/explore-studio.html#inspect-a-volume-patch) |
+| Inspect geometry | [Measure distance, length, area or volume](measure-geometry.html) · [Find a closest point](measure-geometry.html#find-a-closest-point) · [Probe a patch and read its basis plot](../tutorials/explore-studio.html#inspect-a-volume-patch) |
 
 ## Edit a patch
 
@@ -68,13 +70,13 @@ Use the [Patch ribbon](edit-a-patch.html) to work on one curve, surface, or volu
 
 ## Work with connected patches
 
-[Join volume patches](join-volume-patches.html), [edit a shared control point or weight](edit-shared-control.html), or [insert a knot across a join](refine-a-multipatch.html).
+[Join volume patches](join-volume-patches.html), [inspect and edit interface continuity](../reference/studio.html#inspect-a-multipatch), [edit a shared control point or weight](edit-shared-control.html), or [insert a knot across a join](refine-a-multipatch.html).
 
 ## Generate and inspect meshes
 
 - [Mesh a curve, surface, or volume](mesh-a-volume.html) using cell counts.
 - [Mesh a multipatch volume](mesh-a-multipatch.html) using shared counts, per-patch counts, or a target size.
-- [Inspect an interior layer](inspect-mesh-interior.html) or [export mesh cells as VTK](export-mesh-vtk.html).
+- [Inspect an interior layer](inspect-mesh-interior.html), [cut the mesh with a plane](inspect-mesh-interior.html#cut-the-mesh-with-a-plane) or [export mesh cells as VTK](export-mesh-vtk.html).
 
 ## Save, import, and export
 

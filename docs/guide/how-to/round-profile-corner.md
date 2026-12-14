@@ -1,4 +1,5 @@
 title: Fillet or chamfer a profile corner
+category: Construction
 
 1. Select an open profile. Pick one or more interior controls to preselect those corners.
 2. Open **Create → Profile corners** and choose **Fillet** for a tangent circular arc or **Chamfer** for a straight bevel.
