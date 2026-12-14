@@ -7,27 +7,25 @@ For a first assembly with known counts, [build a two-patch block and refine its 
 
 ## Set the sizing
 
-1. Select the assembly under **Scene → Multipatches**. Choose **Multipatch → Check interfaces** and read the result in the status bar.
-2. Choose **Mesh → Generate mesh…**. If the assembly already has a mesh, the button reads **Remesh…**.
-3. Choose a sizing method from the table below. Enable **Conforming hex mesh**, then choose **Generate** or **Remesh**.
+1. Select the assembly under **Scene → Multipatches**. Choose **Multipatch → Check** and read the result in the status bar.
+2. Choose **Mesh → Generate mesh**. If the assembly already has a mesh, the button reads **Remesh**.
+3. In the bar below the ribbon, set **Cells** for U, V and W or choose **Size**. Enable **Conforming**. The mesh updates after a short pause. Press **Enter** to run it immediately. Each completed change takes one **Undo**.
 4. Select the entry under **Scene → Meshes**. The main status bar gives its total cell and node counts. Click the eye beside the mesh to show it if hidden.
+
+<figure class="doc-figure">
+  <a href="../../media/mesh-counts.webp"><img src="../../media/mesh-counts.webp" width="1156" height="40" alt="The Bracket mesh bar shows mixed counts for 25 patches, synchronized joins and a conforming mesh."></a>
+</figure>
 
 | Sizing method | When to use it |
 | --- | --- |
-| **Shared counts** | Enter the same U, V and W cell counts for every member. |
-| **Per patch** | Enter different counts for each member. On each joined face, match the counts along its two mapped directions. A swap in the face orientation can pair U on one member with V on the other. |
-| **Target size** | Enter a positive **Target cell size** in the displayed length unit. Enable **Synchronize joined directions**, then choose **Preview counts** to inspect the estimates per member. Preview again after changing the size. |
-
-<figure class="doc-figure" markdown="1">
-
-[![White Rook target size 1.5 with synchronized directions, estimated cells per member and Conforming hex mesh selected](../../media/mesh-counts.webp)](../../media/mesh-counts.webp)
-
-<figcaption>The first core patch has 8 × 8 × 1 cells and the first sector has 7 × 8 × 1. Only the corresponding directions along a join must match.</figcaption>
-</figure>
+| **Cells** | Type a count to set it for every member along that axis. **Mixed** keeps the individual counts. The model shows their range. |
+| **Coarser** and **Finer** | Use the grid buttons beside the inputs to adjust the selected member or all patches. **Finer** doubles each count. **Coarser** halves each count and rounds up. In **Size** mode they halve or double the length instead. |
+| **All patches** | Select a member to set individual counts. Choose **All patches** to edit the assembly together. On each joined face, match the counts along its two mapped directions. A swap in the face orientation can pair U on one member with V on the other. |
+| **Size** | Enter a positive cell size in the displayed length unit. **Size** applies to the whole assembly. Enable **Sync joins** to match counts along connected directions. |
 
 ## Replace an existing mesh
 
-In the bundled **Chess** project, filter Scene for **White Rook** and select the **a1** assembly. Remesh at a **Target size** of **1.5** with synchronized directions and conforming hexes. Then select its mesh under **Meshes**, open **Remesh…** again, and set **Shared counts** to **3 × 3 × 3**. Enable the mesh’s eye and **Mesh → Meshes only** to see the new grid.
+In the bundled **Chess** project, filter Scene for **White Rook** and select the **a1** assembly. Remesh at a **Size** of **1.5** with synchronized directions and conforming hexes. Then select its mesh under **Meshes**, open **Remesh** again, and set **Cells** to **3 × 3 × 3**. Enable the mesh’s eye and **Mesh → Meshes only** to see the new grid.
 
 <div class="doc-gallery">
   <figure class="doc-figure">

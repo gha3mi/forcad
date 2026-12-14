@@ -38,7 +38,7 @@ If you'd like to add new features, fix bugs, or enhance existing functionality, 
 
 ### Sharing Examples
 
-Place Fortran examples in `example/core/` and Studio projects in `example/studio/`. Write example exports under `example/output/` and document how to run or open the example.
+Place Fortran examples in `examples/core/` and Studio projects in `examples/studio/`. Keep core benchmarks in `benchmark/core/` and Qt viewport benchmarks in `benchmark/studio/`. Declare any additional library on the program that uses it in `fpm.toml`. Write example exports under `examples/output/` and document how to run or open the example.
 
 ### Release version
 
@@ -52,13 +52,22 @@ The root [VERSION](VERSION) file supplies the package versions, the Studio About
 - Write clear, concise, and well-commented code.
 - Thoroughly test your changes before submission.
 
-### Core unit tests
+Register each Studio action in the [command registry](source/studio/shared/studio_command_registry.f90) with its ID, stable key, label, icon and availability rules. The ribbon, Find Command and Assistant share these definitions.
 
-Run `pixi run -e gnu fpm test --profile debug` from the repository root.
-Add assertions to the matching module in `test/core/check_*.f90`. The suites
-share a ForUnitTest result and advance `ti` once per check. Update the expected
-count in `test/check.f90` when adding checks. Core and Studio tests write to separate temporary
-directories under `test/output/` and remove them when they finish.
+- Use `view_action` for direct view controls and `edit_action` for direct changes requiring review. Mark switches with `switch=.true.` and expose their state in `switch_enabled`.
+- For actions with inputs, specify the tool and any fixed operation. Studio derives the named action’s schema from the tool. Use `activate_command` in the GUI and `execute(command, arguments)` through MCP.
+- Keep local dialogs and window management in the GUI. A new tool needs an input schema and a handler that calls the existing Studio or ForCAD operation. Test validation, approval and Undo through the same path.
+
+### Core and Studio unit tests
+
+Run both suites from the repository root. Replace `gnu` with your compiler environment and `debug` with `release` for optimized tests.
+
+```sh
+pixi run -e gnu fpm test --features core-tests,debug
+pixi run -e gnu fpm test --features studio-tests,debug
+```
+
+Add assertions to the matching module under `test/core/` or `test/studio/`. Increment `ti` once per check and update `ntests` in `test/core/check_core.F90` or `test/studio/check_studio.f90`. Each suite cleans up its own temporary directory under `test/output/`.
 
 ### Documentation
 
@@ -95,4 +104,4 @@ Use the [Conventional Commits](https://www.conventionalcommits.org/) specificati
   * **docs**: documentation only changes
   * **style**: changes that do not affect the meaning of the code (white-space, formatting, etc.)
   * **perf**: a code change that improves performance
-  * **chore**: other changes that don't modify `src`, `example` or `test` files
+  * **chore**: other changes that don't modify `source`, `examples` or `test` files

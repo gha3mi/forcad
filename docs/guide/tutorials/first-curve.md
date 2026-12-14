@@ -2,7 +2,7 @@ title: Evaluate your first NURBS curve
 
 Build a quadratic curve from three control points, evaluate it halfway along
 its parameter interval, and see what changes when you move the middle control
-point. [Prepare a ForCAD checkout](../reference/build.html#prepare-a-checkout) and open its [compiler shell](../reference/build.html#build-and-run). On Windows, complete the first build through Pixi before entering the shell. Keep this shell open so your project can find the same compiler and Qt.
+point. [Prepare a ForCAD checkout](../reference/build.html#prepare-a-checkout) and open a compiler shell there with `pixi shell -e gnu`. Replace `gnu` with your [compiler environment](../reference/build.html#supported-compilers). This separate project uses fpm outside the ForCAD checkout.
 
 ## Add the dependency
 
@@ -12,8 +12,16 @@ In the compiler shell, move to the parent of the ForCAD checkout. Create a separ
 name = "first-curve"
 
 [dependencies]
-forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.0.0" }
+forcad = { path = "../forcad", features = ["core"] }
 ```
+
+If the project is elsewhere, replace the local path dependency with the tagged library.
+
+```toml
+forcad = { git = "https://github.com/gha3mi/forcad.git", tag = "v1.1.0", features = ["core"] }
+```
+
+Both forms select the Fortran library without Studio or Qt.
 
 ## Write the program
 

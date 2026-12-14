@@ -33,6 +33,8 @@ ordered_subpage: extract-a-subpatch.md
 ordered_subpage: split-a-volume.md
 ordered_subpage: extract-bezier-element.md
 ordered_subpage: join-volume-patches.md
+ordered_subpage: build-block-volume.md
+ordered_subpage: build-radial-volume.md
 ordered_subpage: sample-volume-mesh.md
 ordered_subpage: sample-a-multipatch.md
 ordered_subpage: map-mesh-nodes.md
@@ -50,6 +52,7 @@ To use ForCAD in your own fpm project, start with [Evaluate your first NURBS cur
 
 | Starting point | Operation |
 | --- | --- |
+| Local axes or a tilted work plane | [Define a frame](../how-to/working-frame.html) and [align a part between frames](transform-a-patch.html#align-two-frames) |
 | Known dimensions | [Construct a built-in curve, surface or volume](../reference/api.html#built-in-shapes) |
 | A smooth closed loop | [Construct a periodic curve and check its seam](periodic-curve.html) |
 | An existing profile | [Extrude in a direction](extrude-a-surface.html), [revolve about an axis](revolve-a-profile.html) or [sweep along a path](sweep-a-profile.html) |
@@ -83,6 +86,7 @@ To use ForCAD in your own fpm project, start with [Evaluate your first NURBS cur
 
 | Goal | Operation |
 | --- | --- |
+| Build connected volumes | [Join blocks that touch along part of a face](build-block-volume.html) or [define a curved solid by radius stations](build-radial-volume.html) |
 | Connect patches | [Join two volumes and identify their shared controls](join-volume-patches.html) |
 | Generate a structured mesh | [Get nodes and hex cells from one volume](sample-volume-mesh.html) or [size matching grids across a patch interface](sample-a-multipatch.html) |
 | Reuse an existing mesh | [Map its nodes into a NURBS volume](map-mesh-nodes.html) |

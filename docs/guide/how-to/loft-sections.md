@@ -3,20 +3,19 @@ category: Construction
 
 Connect two circles of different radii to make a tapered surface. The order of the circles determines which end is the start of the loft.
 
-1. Use **Create → Circle** twice. Name the first circle **Base**, set **Center** to `(0, 0, 0)` and **Radius** to `2`. Name the second **Rim**, set **Center** to `(0, 0, 3)` and **Radius** to `1`.
-2. Choose **Create → From profiles → Loft** and select **Curve** as the **Input type**. Choose a circle in **Section** and click **Add**. Repeat for any circle missing from **Order**. Studio already lists the curve selected when you opened the dialog.
-3. Use **Move up** or **Move down** to put **Base** first and **Rim** second. Leave **Loft degree** at `0` (Automatic) and choose **Loft**.
+1. Create two circles. For exact placement choose **Create → Circle**. Name the first **Base**, with center `(0, 0, 0)` and radius `2`. Name the second **Rim**, with center `(0, 0, 3)` and radius `1`.
+2. Clear the selection and choose **Create → Loft**. Pick **Base**, then **Rim** in the viewport or use **Choose by name**. The surface appears when both sections are selected.
+3. Leave the degree at 0 for automatic selection, or enter a degree. To change the order, use the **Clear picks** icon and pick the sections again. Click empty space in the viewport or press **Enter** to finish.
+
+<figure class="doc-figure">
+  <a href="../../media/loft-section-order.webp"><img src="../../media/loft-section-order.webp" width="1156" height="40" alt="The Loft bar shows Rim as the second section, automatic degree and matching knots and degrees."></a>
+</figure>
 
 The new surface meets both circles. At half its height, the radius is 1.5 units.
 
-Select a section in **Order** to adjust its **Section axes**. Reverse a curve or swap and reverse the U/V directions of a surface to control which corners correspond. **Match section degrees and knots** prepares copies of the input sections for lofting. Clear it to require the original degrees and knot vectors to match.
+In the bar above the viewport, select a section by name and set its axes. Reverse a curve or swap and reverse the U/V directions of a surface to control which corners correspond. **Match** prepares copies of the input sections for lofting. Clear it to require the original degrees and knot vectors to match.
 
-<figure class="doc-figure" markdown="1">
-
-[![Loft dialog showing Base as section 1, Rim as section 2, and Loft degree 0 for automatic](../../media/loft-section-order.webp)](../../media/loft-section-order.webp)
-
-<figcaption>With Base first and Rim second, the surface starts on the larger circle and ends on the smaller one.</figcaption>
-</figure>
+Sections use evenly spaced parameters by default. Enable **Parameter**, select each section and enter its value. Use strictly increasing values. For example, `0, 0.25, 1` places the middle section at one quarter of the loft parameter range.
 
 <span id="in-fortran"></span>
 **Fortran equivalent.** [Loft a surface between two curves](../fortran/loft-sections.html).

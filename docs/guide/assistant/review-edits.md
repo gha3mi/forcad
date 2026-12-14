@@ -1,13 +1,47 @@
 title: Review a tool request
 
 1. Before sending the request, select **Tools: Live** and **Ask for approval** in the Assistant.
-2. When **ForCAD Studio approval** appears, read the operation, target, and any values shown. An agent may inspect the project before requesting a change.
+2. When **ForCAD Studio approval** appears, read the operation, target, and any values shown. Use **Locate** when available to frame the target without changing the selection. **Details** shows the exact tool arguments.
 3. Choose **Allow once** to run that request or **Deny** to decline it. Watch the activity stream for the result before deciding on the next request.
 
-For a new assembly, ask the Assistant to preview the construction. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose **Apply preview** in the viewport to create the geometry in one Undo step, or **Discard** to clear the proposal. You can also ask the Assistant to apply it through the approval flow.
+Ask the Assistant to build a new assembly to create its patches and joins together in one approved edit. To review it on screen first, explicitly ask for a preview. The viewport shows the proposed patches and labels the joining sides. You can ask for a different profile, dimension or join while the proposal is on screen. Choose **Apply preview** in the viewport to create the geometry in one Undo step, or **Discard** to clear the proposal. You can also ask the Assistant to apply it through the approval flow.
+
+For a mirror or pattern, ask for a preview of the selected patches or assemblies. For example, “Preview six positions around this edge, including the original.” Check the axis, angle between positions and number of new objects before applying. One Undo removes all copies.
+
+For an ordinary or shared geometry control, try “Preview moving point 8 on this assembly 5 mm along the working frame’s Z axis.” The preview shows the requested point before and after the move, plus any controls that must move to preserve a smooth join. Check the frame, units and affected controls before approving. One Undo restores the whole edit.
+
+You can also ask to snap a control to a specific patch vertex, the nearest point on a named surface or volume face, or a grid of a given spacing. Specify a reference point for the nearest-point search if needed. If you ask for movement along an axis or in a plane, Studio checks that the snap target satisfies that constraint.
+
+For a [free-form deformation](../how-to/free-form-deformation.html), specify both the row and its physical direction. For example, ask “Preview moving the U row through handle 14 by 5 mm along the lattice’s local Z axis. Keep the pinned controls fixed.” The fitted axes stay fixed if the current working frame changes. You can also ask for coordinates in the current working frame, World, another named frame, or a temporary frame. You can adjust the same preview in the viewport before applying it in one Undo.
+
+For measurements, ask “Measure from the first selected vertex to the second in working-frame millimeters.” The result includes a distance and signed XYZ components. For a volume, specify whether a closest-point search should use its exterior, a particular face, or include the interior.
+
+Use `inspect` with `{"scope":"probe","working_frame":true,"unit":"mm"}` to read the current probe without moving it. `set_probe` takes the same frame and unit options. They apply to physical position and derivatives. U/V/W and knot spans always use the patch’s native parameters.
+
+If the model is unitless, use model units or [assign the model’s length unit](../how-to/choose-units.html) before requesting a distance in millimeters, centimeters, meters, inches, or feet.
 
 For existing geometry, you can [review the joins in an assembly](review-assembly-joins.html) or [compare mesh sizes](preview-mesh-sizing.html) before approving the edit.
 
 **Approve for me** lets the agent run Studio changes and write exports without this confirmation. An **Agent permission** prompt comes from the agent's own permission system.
+
+## Check an available command
+
+Ask “Which commands can I use on this selection? Check their inputs without changing the model.” The Assistant can look up commands by name, shortcut or keyword. For example, `list_commands` with `{"query":"model.extrude","include_schema":true}` returns the arguments, approval requirement and Undo support for extrusion when available.
+
+If Studio rejects an input, ask the Assistant to check the selection, units and required arguments before trying again. **Approve for me** still runs the same input checks.
+
+## Work with a result
+
+Hover over a linked result to mark the affected objects in the viewport. The available actions depend on the result.
+
+| Result | Actions |
+| --- | --- |
+| Geometry edit | **Highlight** marks the target. **Select** makes it the active selection. |
+| Assembly | **Locate** frames the affected geometry. **Show joins** displays the interfaces. |
+| Measurement or closest point | **Copy value** copies the result. |
+| Mesh | **Show mesh** displays the mesh. **Inspect** enables cell picking. |
+| Issue | **Explain** and **Fix** put a follow-up in the message box for review before sending. |
+
+**Undo** on an edit is available only while it is the latest project edit. Older results cannot change a different revision. Use **Edit** beside a previous question to reuse its text. Attach the relevant files or selection again before sending.
 
 **Stop** interrupts work still in progress. If an edit has already finished, use **Undo** in the main window to reverse the most recent committed project edit. Repeat for any earlier edits you also want to reverse. Undo applies to the project and cannot retract an exported file.

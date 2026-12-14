@@ -1,0 +1,660 @@
+module studio_state
+    use forcad, only: coordinate_frame,world_frame,plane_xy,nurbs_volume
+    use studio_mesh_section,only: mesh_section_settings
+    use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
+    use studio_forcad, only: studio_native_patch
+    use studio_window_frame, only: window_frame
+    use studio_deformation_edit, only: deformation_edit
+    use qt_core, only: qt_slot
+    use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
+    use studio_document_tabs, only: studio_document_tabs_t
+    use studio_display_sampling_policy, only: quality_settings_t
+    use studio_display_cache, only: viewport_display_cache
+    use studio_commands, only: viewport_layer_count, default_viewport_layers, &
+        viewport_shaded,viewport_wireframe,quality_balanced
+    use qt, only: QAction, QDoubleSpinBox, QImage, QLabel, QMainWindow, QPushButton, QSplitter, &
+        QStackedWidget, QTableWidget, QTimer, QToolButton, QWidget, Qt_NoButton, QtfWidget, qt_string
+    use, intrinsic :: iso_c_binding, only: c_double
+    use, intrinsic :: iso_fortran_env, only: int64
+    use studio_single_patch, only: single_patch_info, single_patch_scene, single_patch_plot, initialize_studio_patch_catalog
+    use studio_scene, only: frame_studio_scene, studio_scene_count, studio_scene_is_visible,scene_has_entry
+    use studio_construction_draft, only: construction_draft
+    use studio_interface_preview, only: interface_review
+    use studio_interface_display, only: interface_display,interface_path
+    use qt, only: QThread
+    use studio_mesh_operations,only: mesh_source_t,document_mesh_job
+    use studio_mesh, only: studio_mesh_t
+    use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
+    use studio_measurements, only: measurement_annotation
+    use studio_selection, only: selection_set_t, selection_target_t, selection_patch, selection_control
+    use studio_status_bar, only: studio_status_t
+    use studio_inspector, only: studio_inspector_t
+    use studio_workspace_widgets, only: workspace_widgets_t
+    use studio_document, only: studio_document_t, document_mesh_count, document_mesh_source_group, append_document_mesh, document_mesh_valid
+    implicit none(type, external)
+    private
+
+    public :: studio_t, studio_action_binding_t, workspace_diagnostic_t, canvas_gesture_t, viewport_transform_t
+    public :: callback_workspace,sync_tool_row
+    public :: dp, knot_select_tool, knot_insert_tool, knot_remove_tool, knot_split_tool, mesh_exterior, mesh_lattice, mesh_layer
+    public :: axis_rgb, viewport_world_axes
+    public :: studio_mesh_count, append_studio_mesh, adjust_mesh_selection_after_removal
+    public :: studio_mesh_source_group, studio_mesh_valid, studio_mesh_cell_label, clear_mesh_selection
+    public :: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count
+    public :: initialize_state, repaint_all, clear_control_dependency_preview
+    public :: selected_patch_controls
+    public :: area_click, area_box, area_lasso
+    integer, parameter, public :: default_assistant_width=328
+    integer, parameter :: dp = c_double
+    integer, parameter :: knot_select_tool=0,knot_insert_tool=1,knot_remove_tool=2,knot_split_tool=3
+    integer, parameter :: mesh_exterior=0,mesh_lattice=1,mesh_layer=2
+    character(12),parameter, public :: mesh_presentation_names(mesh_exterior:mesh_layer)=[character(12):: &
+        'Exterior','Full lattice','Cell layer']
+    public :: viewport_shaded, viewport_wireframe
+    integer, parameter :: area_click=0,area_box=1,area_lasso=2
+    integer, parameter :: axis_rgb(3,3)=reshape([94,221,219, 135,181,247, 234,155,214],[3,3])
+    real(dp), parameter :: viewport_world_axes(3,3)=world_frame%axes
+
+    type,public :: viewport_workload_t
+        integer(int64) :: projected_points=0_int64,display_quads=0_int64
+    end type viewport_workload_t
+
+    type :: canvas_gesture_t
+        integer :: pointer_button=Qt_NoButton
+        logical :: pointer_displaced=.false., probe_dragging=.false., middle_orbit=.false.
+        integer :: domain_pointer=0, domain_button=Qt_NoButton
+        real(dp) :: domain_last(2)=0.0_dp, volume_probe_depth=0.0_dp
+        integer :: area_count=0
+        real(dp), allocatable :: area_points(:,:)
+        integer :: viewport_hover(4)=0,viewport_mesh_hover(3)=0,viewport_shared_hover=0
+        real(dp) :: hover_position(2)=0.0_dp,frame_time_ms=0.0_dp
+    end type canvas_gesture_t
+
+    type,public :: live_patch_grid
+        integer :: id=0,counts(3)=1
+        real(dp),allocatable :: points(:,:)
+    end type
+
+    type :: control_dependency_source_t
+        type(live_patch_grid),allocatable :: grids(:)
+        type(multipatch_controls_t) :: member_controls
+        type(studio_native_patch) :: basis_patch
+        type(single_patch_plot) :: basis_plot
+        integer :: basis_axis=0,basis_member=0
+        real(dp) :: basis_probe(3)=0
+        logical :: derivative=.false.
+        integer :: assembly=0, point=0
+        logical :: attempted=.false.
+        real(dp) :: position(3)=0.0_dp
+        character(:), allocatable :: error
+    end type control_dependency_source_t
+
+    type :: control_drag_t
+        character(:),allocatable :: frame_name
+        type(coordinate_frame) :: frame
+        real(dp) :: origin(3)=0.0_dp,axes(2,3)=0.0_dp,scale=1.0_dp,grid_spacing=1.0_dp,last_pointer(2)=0.0_dp
+        integer :: grid_plane=plane_xy
+        integer :: constraint=0,snap_target=vertex_snap,point=0,kind=0,patch=0,assembly=0
+        integer(int64) :: stamps(3)=0_int64
+        logical :: free_axes(3)=.true.,projection_visible=.true.,snap_rejected=.false.
+        integer,allocatable :: points(:),member_points(:)
+    end type
+
+    type :: viewport_transform_t
+        real(dp) :: typed_values(3)=0
+        type(coordinate_frame) :: frame=world_frame
+        real(dp) :: grid_spacing=1.0_dp
+        integer :: axis=0,mode=0,kind=0,group=0,viewport_size(2)=0
+        integer,allocatable :: variants(:)
+        integer(int64),allocatable :: revisions(:)
+        real(dp) :: pivot(3)=0.0_dp,screen(2)=0.0_dp,start(2)=0.0_dp
+        real(dp) :: linear(3,3)=viewport_world_axes,offset(3)=0.0_dp,view(14)=0.0_dp,basis(3,2)=0.0_dp
+        real(dp) :: plane(2,2)=0.0_dp,spin_last=0.0_dp,spin_total=0.0_dp,amount=0.0_dp
+        logical :: snapped=.false.,numeric=.false.
+    end type viewport_transform_t
+
+    type :: interface_bar
+        type(QWidget) :: row
+        type(QLabel) :: sides,jet_label
+        type(QComboBox) :: mode
+        type(QLineEdit) :: order,jet
+        type(QCheckBox) :: reverse,swap,flip(2)
+        logical :: updating=.false.
+    end type
+
+    type, public :: studio_callback_t
+        type(studio_t), pointer :: workspace => null()
+    end type studio_callback_t
+
+    type :: studio_action_binding_t
+        type(studio_t), pointer :: state => null()
+        integer :: command=0
+    end type studio_action_binding_t
+
+    type :: workspace_diagnostic_t
+        character(:), allocatable :: message, selection_key
+        integer(int64) :: document_revision=0_int64
+    end type workspace_diagnostic_t
+
+    type, extends(QtfWidget) :: studio_canvas_t
+    contains
+        procedure :: update => invalidate_canvas
+    end type studio_canvas_t
+
+    type, public :: viewport_deformation_editor
+        type(deformation_edit), allocatable :: draft
+        type(nurbs_volume),allocatable :: drag_start
+        procedure(qt_slot),pointer,nopass :: commit=>null()
+        logical :: ready=.false.
+        character(:),allocatable :: target
+        type(QWidget) :: panel
+        type(QLabel) :: degree
+        type(QWidget) :: sections(3)
+        type(QRegularExpressionValidator) :: decimal
+        type(QComboBox) :: page,axis,knots,mode,coordinates,drag_constraint
+        type(QSpinBox) :: index
+        type(QLineEdit) :: field(4),knot,tolerance,bounds(2)
+        type(QCheckBox) :: pin
+        real(dp), allocatable :: handles(:,:),weights(:),knot_values(:)
+        real(dp) :: last(2),displayed(4)
+        integer(int64) :: revision=0_int64
+        integer :: active=1,unit=0
+        logical :: sync=.false.,drag=.false.,evaluated=.false.,drag_changed=.false.
+    end type
+
+    type :: viewport_control_fields
+        logical :: ready=.false.
+        type(QWidget) :: bar
+        type(QLabel) :: label
+        type(QLineEdit) :: field(4)
+        type(QRegularExpressionValidator) :: validator
+        type(coordinate_frame) :: frame
+        integer :: point=0,unit=0,target(3)=0
+        integer(int64) :: stamp=-1,document=-1
+        real(dp) :: values(4)=0,world(3)=0
+        logical :: sync=.false.,editing=.false.
+    end type
+
+    type :: canvas_mesh_sizing
+        procedure(qt_slot),pointer,nopass :: leave=>null()
+        type(QWidget) :: bar
+        type(QLabel) :: axes(3),caption,counts_label
+        type(QSpinBox) :: counts(3)
+        type(QLineEdit) :: size
+        type(QRegularExpressionValidator) :: validator
+        type(QCheckBox) :: conforming,match_joins
+        type(QWidget) :: assembly_row
+        type(QComboBox) :: member
+        integer :: member_index=0
+        type(QPushButton) :: physical,by_cells,coarser,finer
+        type(QTimer) :: idle,collect
+        type(QThread) :: worker
+        type(document_mesh_job),pointer :: job=>null()
+        type(mesh_source_t) :: source
+        integer,allocatable :: cells(:,:),target_cells(:,:),edited_cells(:,:)
+        integer :: count_range(2,3)=0
+        integer :: handle_patch=0
+        integer(int64) :: stamp=0,document=0,generation=0,serial=0,running=0
+        integer :: unit=0
+        logical :: sync=.false.,active=.false.,pending=.false.,synchronize=.true.
+    end type
+
+    type :: ruler_extraction
+        type(QWidget) :: bar
+        type(QLabel) :: title
+        type(QLineEdit) :: field(2)
+        logical :: ready=.false.,placed(2)=.false.
+        type(studio_native_patch) :: source
+        type(live_patch_grid) :: guides(2)
+        integer :: handles=0,active=0,axis=0,kind=0,id=0
+        integer(int64) :: stamp=0,document=0
+        real(dp) :: values(2)=0
+        logical :: sync=.false.
+    end type
+
+    type :: canvas_construction
+        type(construction_draft),allocatable :: feature_draft
+        type(QSpinBox) :: copies
+        type(QLabel) :: copies_label
+        type(QPushButton) :: reference,pick_points
+        type(selection_target_t) :: references(3)
+        integer :: point_count=0,points_needed=0
+        type(QCheckBox) :: asymmetric
+        type(QLineEdit) :: outgoing
+        integer,allocatable :: corner_ids(:),chosen(:)
+        real(dp),allocatable :: corner_points(:,:)
+        logical :: picking_reference=.false.
+        real(dp) :: reference_origin(3)=0
+        type(QWidget) :: bar,dimensions,identity
+        type(QComboBox) :: shape,plane,line_mode
+        type(QLineEdit) :: object_name,coordinates(3)
+        type(QLabel) :: origin_label,frame_label
+        type(coordinate_frame) :: picked_plane
+        type(QWidget) :: parameters,origin_row,vector_row
+        type(QLabel) :: parameter_frame,point_label,tolerance_label,degree_label
+        type(QComboBox) :: axis,spacing,sweep_mode,section,orientation,assembly,profile_pick
+        type(selection_target_t),allocatable :: profile_choices(:)
+        type(QCheckBox) :: place_xy,attach,match_sections,custom_spacing,reverse
+        type(QSpinBox) :: degree
+        type(QLineEdit) :: axis_vector(3),axis_origin(3),tolerance,section_value
+        type(QPushButton) :: remove_source,all_corners
+        integer,allocatable :: assembly_ids(:),section_maps(:)
+        real(dp),allocatable :: section_values(:)
+        real(dp) :: default_axis(3)=0
+        logical :: axis_valid=.true.
+        type(QLabel) :: dimension_label(3)
+        type(QLineEdit) :: dimension_input(3)
+        integer :: dimension_count=0,dimension_drag=0
+        real(dp) :: dimension_start=0,dimension_press=0,dimension_step=0
+        logical :: exact=.false.
+        type(QLabel) :: prompt
+        type(QLineEdit) :: value
+        logical :: ready=.false.
+        type(coordinate_frame) :: frame
+        type(selection_target_t),allocatable :: sources(:)
+        type(studio_native_patch) :: candidate
+        type(live_patch_grid) :: grid
+        character(:),allocatable :: name
+        integer(int64) :: stamp=0,document=0
+        integer :: command=0,phase=0,kind=0,unit=0
+        logical :: sync=.false.,drag=.false.
+        real(dp) :: anchor(3)=0,point(3)=0,direction(3)=0,press(2)=0,amount=0,start_amount=0,radius=0,outer=0,start_angle=0
+    end type
+
+    type :: studio_t
+        type(studio_callback_t) :: callback
+        type(construction_draft),allocatable :: construction
+        type(QWidget) :: tool_strip,frame_row
+        logical :: transform_visible=.false.
+        type(interface_review),allocatable :: interfaces
+        integer(int64) :: interface_serial=0
+        integer(int64) :: construction_serial=0
+        type(viewport_deformation_editor) :: deformation
+        type(canvas_mesh_sizing) :: mesh_tool
+        type(measurement_annotation) :: annotation
+        type(ruler_extraction) :: extraction
+        type(canvas_construction) :: tool
+        type(viewport_control_fields) :: control_fields
+        type(selection_set_t) :: selection
+        type(selection_set_t) :: isolation
+        type(selection_set_t) :: assistant_focus
+        type(qt_string), allocatable :: isolation_mesh_names(:)
+        logical :: applying_selection=.false.
+        type(workspace_widgets_t) :: widgets
+        type(studio_action_binding_t) :: action_bindings(384)
+        integer :: action_count=0
+        type(studio_document_t) :: document
+        type(studio_document_tabs_t) :: project_tabs
+        type(workspace_diagnostic_t) :: diagnostic
+        type(studio_inspector_t) :: inspector
+        type(QMainWindow) :: window
+        type(window_frame) :: frame
+        type(QStackedWidget) :: pages
+        type(QWidget) :: home_page
+        type(studio_canvas_t) :: surface
+        type(QtfWidget) :: domain, basis, workspace
+        logical :: viewport_frame_is_preview=.false.
+        type(QImage) :: viewport_frame
+        real(dp) :: viewport_frame_scale=0.0_dp, viewport_frame_camera(3)=0.0_dp
+        type(studio_status_t) :: status
+        type(QDoubleSpinBox) :: probe_u, probe_v, probe_w
+        type(QLabel) :: probe_label, diagnostic_label, basis_title
+        type(QLabel) :: panel_titles(8)
+        type(QTableWidget) :: knot_table
+        type(QLineEdit) :: knot_exact
+        type(QPushButton) :: basis_buttons(2), knot_buttons(3)
+        type(QPushButton) :: close_buttons(8)
+        type(QToolButton) :: viewport_display,domain_display,basis_display
+        type(QAction) :: viewport_presets(2),viewport_layers(viewport_layer_count),domain_overlays(5),basis_options(2)
+        type(QAction) :: viewport_grid
+        type(QAction) :: toolbar_actions(17), panel_actions(8)
+        type(QWidget) :: panels(8), left_column, lower_row, command_ribbon, viewport_controls
+        type(QWidget) :: assistant_overlay, assistant_space, panel_resize_guide
+        type(QtfWidget) :: viewport_aperture
+        type(QSplitter) :: columns, center_rows, assistant_columns
+        integer :: assistant_width=default_assistant_width
+        real(dp) :: u = 0.35_dp, v = 0.70_dp, w = 0.45_dp
+        real(dp) :: domain_yaw=0.0_dp, domain_pitch=0.0_dp
+        real(dp) :: domain_zoom=1.0_dp,domain_pan_x=0.0_dp,domain_pan_y=0.0_dp
+        logical :: domain_edit_knots=.false., domain_knot_details=.false.
+        integer :: domain_knot_tool=knot_select_tool
+        type(coordinate_frame) :: camera_frame
+        integer :: grid_plane=plane_xy
+        logical :: working_views=.false.
+        real(dp) :: yaw = 0.0_dp, pitch = 0.0_dp, zoom = 1.0_dp
+        real(dp) :: pan_x = 0.0_dp, pan_y = 0.0_dp
+        real(dp) :: fitted_view(5)=0.0_dp
+        integer :: feature_pick_mode=0, viewport_feature(4)=0
+        logical :: updating_transform_pivot=.false.
+        integer :: transform_mode=0,transform_pivot_mode=0
+        real(dp) :: transform_custom_pivot(3)=0.0_dp
+        type(viewport_transform_t) :: transform_drag
+        type(canvas_gesture_t) :: canvas_gesture
+        type(viewport_display_cache) :: display_cache
+        integer :: area_selection_tool=area_click
+        logical :: snap_enabled=.false., control_snapped=.false.
+        integer :: snap_target=vertex_snap,control_constraint=0
+        real(dp) :: grid_spacing=1.0_dp
+        type(control_drag_t) :: control_drag
+        logical :: canvas_only=.false., before_canvas_focus=.true., before_canvas_project=.true., before_canvas_ai=.true.
+        real(dp) :: last_x = 0.0_dp, last_y = 0.0_dp
+        logical :: dragging = .false., updating = .false., focused_surface = .false.
+        integer :: selected_control = 0
+        logical :: control_dragging = .false.
+        real(dp) :: control_preview(3) = 0.0_dp
+        type(live_patch_grid) :: knot_drag_grid
+        type(control_dependency_source_t) :: control_dependency_source
+        type(multipatch_control_preview_t) :: control_dependency_preview
+        logical :: saved_panels(8) = .true.
+        integer :: normal_columns(3) = [264,1041,342], normal_center(2) = [488,293]
+        logical :: remember_workspace = .false.
+        logical :: home_active=.false., resume_assistant=.false.
+        logical :: opening_project=.false.
+        logical :: geometry_edges=.true.
+        integer :: viewport_style=viewport_shaded,viewport_quality=quality_balanced
+        logical :: layers(viewport_layer_count) = default_viewport_layers,temporary_points=.false.
+        logical :: domain_layers(5) = [.true., .true., .true., .false., .false.]
+        logical :: basis_legend=.true.,basis_probe_guide=.true.,basis_derivative=.false.
+        type(quality_settings_t) :: custom_quality
+        type(QTimer) :: performance_timer
+        type(viewport_workload_t) :: frame_workload
+        integer(int64) :: first_frame=0_int64,last_frame=0_int64
+        integer :: frames_drawn=0
+        logical :: world_grid=.true., interactive_quality=.true.
+        type(QTimer) :: zoom_quality_timer,viewport_hover_timer,viewport_resize_timer
+        ! Parameter Space, its knot editor and the basis plot share this direction.
+        integer :: entity_kind = 2, knot_axis = 1, surface_tool = 2
+        real(dp), allocatable :: live_knots(:), live_knot_groups(:)
+        type(single_patch_scene) :: live_scene
+        integer :: selected_multipatch=0
+        integer :: refinement_preview_kind=0
+        logical, allocatable :: refinement_preview_patches(:)
+        type(multipatch_controls_t) :: shared_controls
+        integer :: shared_controls_assembly=0
+        integer, allocatable :: selected_shared_controls(:)
+        integer :: selected_mesh=0, mesh_cell(3)=0
+        type(interface_display) :: join_view
+        type(interface_path),allocatable :: interface_paths(:)
+        type(interface_bar) :: join_bar
+        logical :: mesh_pick=.false., mesh_only=.false.
+        logical :: mesh_shaded=.true.
+        integer :: mesh_view=mesh_exterior, mesh_layer_axis=3, mesh_layer_index=1
+        type(mesh_section_settings) :: section
+        logical :: physical_knots=.false.
+        type(single_patch_info) :: live_probe
+        type(single_patch_plot) :: live_plot,knot_drag_plot
+        real(dp), allocatable :: live_slice(:,:)
+        real(dp) :: live_normalized(3) = -1.0_dp, live_slice_w = -1.0_dp
+        integer :: live_probe_axis = 0, live_plot_axis = 0
+        logical :: live_plot_derivative=.false.
+    end type studio_t
+contains
+
+    function selected_patch_controls(s,kind,id,point) result(points)
+        type(studio_t),intent(in) :: s
+        integer,intent(in) :: kind,id,point
+        integer,allocatable :: points(:)
+
+        if(s%selection%contains(selection_target_t(selection_control,id,kind,item=point)))then
+            associate(items=>s%selection%items)
+                points=pack(items%item,items%category==selection_control.and.items%id==id.and.items%rank==kind)
+            end associate
+        else
+            points=[point]
+        end if
+    end function selected_patch_controls
+
+    function callback_workspace(data) result(workspace)
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: workspace
+
+        nullify(workspace)
+        if(.not.present(data))return
+        select type(data)
+        type is(studio_callback_t)
+            workspace=>data%workspace
+        end select
+    end function callback_workspace
+    logical function scene_patch_drawn(s,kind,variant) result(drawn)
+        type(studio_t), intent(in) :: s
+        integer, intent(in) :: kind,variant
+
+        drawn=.false.
+        if(s%mesh_only)return
+        if(.not.scene_has_entry(s%document%scene,kind,variant))return
+        if(.not.studio_scene_is_visible(s%document%scene,kind,variant,s%document%patches))return
+        if(.not.s%document%scene%catalog(kind)%entries(variant)%patch%valid)return
+        drawn=s%isolation%count()==0.or.s%isolation%contains(selection_target_t(selection_patch,variant,kind))
+    end function scene_patch_drawn
+
+    logical function scene_mesh_drawn(s,id) result(drawn)
+        type(studio_t), intent(in) :: s
+        integer, intent(in) :: id
+        integer :: i
+
+        drawn=.false.
+        if(id<1.or.id>studio_mesh_count(s))return
+        if(.not.s%document%meshes(id)%visible)return
+        if(.not.studio_mesh_valid(s,id))return
+        if(s%isolation%count()==0)then
+            drawn=.true.
+            return
+        end if
+        associate(mesh=>s%document%meshes(id))
+            if(allocated(s%isolation_mesh_names).and.allocated(mesh%name))then
+                do i=1,size(s%isolation_mesh_names)
+                    if(s%isolation_mesh_names(i)%s/=mesh%name)cycle
+                    drawn=.true.
+                    return
+                end do
+            end if
+            if(.not.allocated(mesh%parts))return
+            if(size(mesh%parts)==0)return
+            drawn=all([(s%isolation%contains(selection_target_t(selection_patch,mesh%parts(i)%variant,mesh%kind)),i=1,size(mesh%parts))])
+        end associate
+    end function scene_mesh_drawn
+
+    integer function scene_drawn_patch_count(s) result(n)
+        type(studio_t), intent(in) :: s
+        integer :: i
+
+        n=0
+        if(s%mesh_only)return
+        if(s%isolation%count()==0)then
+            n=studio_scene_count(s%document%scene)
+            return
+        end if
+        do i=1,s%isolation%count()
+            associate(target=>s%isolation%items(i))
+                if(target%category/=selection_patch)cycle
+                if(scene_patch_drawn(s,target%rank,target%id))n=n+1
+            end associate
+        end do
+    end function scene_drawn_patch_count
+
+    integer function studio_mesh_count(s) result(n)
+        type(studio_t), intent(in) :: s
+
+        n=document_mesh_count(s%document)
+    end function studio_mesh_count
+
+    subroutine append_studio_mesh(s,mesh)
+        type(studio_t), intent(inout) :: s
+        type(studio_mesh_t), intent(inout) :: mesh
+
+        call append_document_mesh(s%document,mesh)
+    end subroutine append_studio_mesh
+
+    subroutine adjust_mesh_selection_after_removal(s,id)
+        type(studio_t), intent(inout) :: s
+        integer, intent(in) :: id
+
+        if(s%selected_mesh==id)call clear_mesh_selection(s)
+        if(s%selected_mesh>id)s%selected_mesh=s%selected_mesh-1
+    end subroutine adjust_mesh_selection_after_removal
+
+    integer function studio_mesh_source_group(s,id) result(group)
+        type(studio_t), intent(in) :: s
+        integer, intent(in) :: id
+
+        group=document_mesh_source_group(s%document,id)
+    end function studio_mesh_source_group
+
+    logical function studio_mesh_valid(s,id) result(valid)
+        type(studio_t), intent(in) :: s
+        integer, intent(in) :: id
+
+        valid=document_mesh_valid(s%document,id)
+    end function studio_mesh_valid
+
+    function studio_mesh_cell_label(s,target) result(label)
+        type(studio_t), intent(in) :: s
+        type(selection_target_t), intent(in), optional :: target
+        character(:), allocatable :: label
+        character(48) :: number
+        integer :: id,part,cell,i
+
+        label=''
+        id=s%selected_mesh
+        part=s%mesh_cell(1)
+        cell=s%mesh_cell(2)
+        if(present(target))then
+            id=target%id
+            part=target%part
+            cell=target%item
+        end if
+        if(.not.studio_mesh_valid(s,id))return
+        if(.not.s%document%meshes(id)%visible)return
+        associate(mesh=>s%document%meshes(id))
+            if(part<1.or.part>size(mesh%parts).or.cell<1)return
+            if(cell>size(mesh%parts(part)%cells,1))return
+            do i=1,part-1
+                cell=cell+size(mesh%parts(i)%cells,1)
+            end do
+            write(number,'(a,i0)') 'Cell ',cell
+            label=trim(number)
+            if(mesh%group>0)then
+                write(number,'(a,i0)') ' · Patch ',part
+                label=label//trim(number)
+            end if
+        end associate
+    end function studio_mesh_cell_label
+
+    subroutine clear_mesh_selection(s)
+        type(studio_t), intent(inout) :: s
+        s%selected_mesh=0
+        s%mesh_cell=0
+        s%mesh_pick=.false.
+    end subroutine clear_mesh_selection
+
+    subroutine initialize_state(s)
+        type(studio_t), intent(inout) :: s
+        call initialize_studio_patch_catalog(s%document%patches)
+        ! Reset presentation controls while retaining native patches and Qt handles.
+        s%u=0.35_dp; s%v=0.70_dp; s%w=0.45_dp
+        s%domain_yaw=0.0_dp; s%domain_pitch=0.0_dp
+        s%domain_zoom=1.0_dp; s%domain_pan_x=0.0_dp; s%domain_pan_y=0.0_dp
+        s%domain_edit_knots=.false.; s%domain_knot_details=.false.
+        s%domain_knot_tool=knot_select_tool
+        s%knot_drag_grid=live_patch_grid()
+        s%knot_drag_plot=single_patch_plot()
+        s%camera_frame=world_frame
+        s%grid_plane=plane_xy
+        s%working_views=.false.
+        s%yaw=0.0_dp; s%pitch=0.0_dp; s%zoom=1.0_dp
+        s%pan_x=0.0_dp; s%pan_y=0.0_dp
+        call frame_studio_scene(s%document%scene)
+        s%last_x=0.0_dp; s%last_y=0.0_dp; s%dragging=.false.
+        if(allocated(s%selection%items))deallocate(s%selection%items)
+        s%selected_control=0; s%control_dragging=.false.
+        call clear_control_dependency_preview(s)
+        s%shared_controls=multipatch_controls_t()
+        s%shared_controls_assembly=0
+        if(allocated(s%selected_shared_controls))deallocate(s%selected_shared_controls)
+        s%viewport_feature=0; s%control_snapped=.false.
+        s%transform_mode=0
+        s%transform_pivot_mode=0
+        s%transform_custom_pivot=0.0_dp
+        s%transform_drag=viewport_transform_t()
+        s%annotation=measurement_annotation()
+        s%canvas_gesture=canvas_gesture_t()
+        s%area_selection_tool=area_click
+        call clear_mesh_selection(s)
+        s%mesh_only=.false.
+        s%join_view=interface_display()
+        if(allocated(s%interface_paths))deallocate(s%interface_paths)
+        s%mesh_shaded=.true.
+        s%mesh_view=mesh_exterior; s%mesh_layer_axis=3; s%mesh_layer_index=1
+        s%section=mesh_section_settings()
+        s%viewport_style=viewport_shaded
+        s%geometry_edges=.true.
+        s%viewport_quality=quality_balanced
+        s%custom_quality=quality_settings_t()
+        s%physical_knots=.false.
+        s%layers=default_viewport_layers
+        s%temporary_points=.false.
+        s%feature_pick_mode=0
+        s%domain_layers=[.true.,.true.,.true.,.false.,.false.]
+        s%basis_legend=.true.; s%basis_probe_guide=.true.; s%basis_derivative=.false.
+        s%world_grid=.true.
+        s%interactive_quality=.true.
+        if(.not.s%zoom_quality_timer%isNull())call s%zoom_quality_timer%stop()
+        s%entity_kind=2; s%knot_axis=1; s%surface_tool=2
+        s%live_scene%valid=.false.; s%live_probe%valid=.false.; s%live_plot%valid=.false.
+    end subroutine initialize_state
+
+    subroutine sync_tool_row(s)
+        type(studio_t),intent(inout) :: s
+        logical :: creating,sizing,transforming,editing,deforming,idle,joining,quality
+
+        if(s%tool_strip%isNull())return
+        deforming=allocated(s%deformation%draft)
+        creating=.not.deforming.and.s%tool%command/=0
+        sizing=.not.(deforming.or.creating).and.s%mesh_tool%active
+        transforming=.not.(deforming.or.creating.or.sizing).and.s%transform_visible
+        editing=.not.(deforming.or.creating.or.sizing.or.transforming).and.s%control_fields%point>0
+        call s%deformation%panel%setVisible(deforming)
+        call s%tool%bar%setVisible(creating)
+        call s%mesh_tool%bar%setVisible(sizing)
+        call s%widgets%transform_strip%setVisible(transforming)
+        call s%control_fields%bar%setVisible(editing)
+        idle=.not.(deforming.or.creating.or.sizing.or.transforming.or.editing)
+        quality=.false.
+        associate(ribbon=>s%widgets%ribbon)
+            if(.not.ribbon%quality_bar%isNull())then
+                call ribbon%quality_button%setEnabled(idle)
+                if(.not.idle.or.s%widgets%ribbon_tabs%currentIndex()/=view_ribbon_tab)call ribbon%quality_button%setChecked(.false.)
+                quality=ribbon%quality_button%isChecked()
+                call ribbon%quality_bar%setVisible(quality)
+            end if
+        end associate
+        joining=idle.and..not.quality.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only
+        if(.not.s%join_bar%row%isNull())call s%join_bar%row%setVisible(joining)
+        call s%frame_row%setVisible(idle.and..not.joining.and..not.quality)
+        call s%widgets%canvas_mesh%panel%setVisible(s%widgets%ribbon_tabs%currentIndex()==mesh_ribbon_tab)
+    end subroutine sync_tool_row
+
+    subroutine clear_control_dependency_preview(s)
+        type(studio_t), intent(inout) :: s
+        type(control_dependency_source_t) :: empty_source
+
+        if(allocated(s%control_dependency_source%basis_patch%geometry))then
+            if(.not.s%basis%isNull())call s%basis%update()
+        end if
+        s%control_dependency_source=empty_source
+        s%control_dependency_preview=multipatch_control_preview_t()
+    end subroutine clear_control_dependency_preview
+    subroutine invalidate_canvas(self)
+        class(studio_canvas_t),intent(in) :: self
+
+        call self%setProperty('studioSceneNeedsPaint',.true.)
+        call self%QWidget%update()
+    end subroutine invalidate_canvas
+
+    subroutine repaint_all(s)
+        type(studio_t), intent(inout) :: s
+        call s%surface%update()
+        call s%domain%update()
+        call s%basis%update()
+    end subroutine repaint_all
+end module studio_state

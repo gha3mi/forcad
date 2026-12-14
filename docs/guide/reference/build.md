@@ -1,6 +1,6 @@
 title: Build environments
 
-Use a Pixi compiler environment to build the Fortran library, run the tests, or launch ForCAD Studio. Each environment includes fpm and Qt.
+Use Pixi to choose a compiler and run fpm. Studio is the default target. The `core` feature builds the Fortran library without linking Qt.
 
 ## Platform prerequisites
 
@@ -12,19 +12,19 @@ Install [Pixi](https://pixi.sh/) on all platforms.
 
 ## Prepare a checkout
 
-Clone ForCAD and check out the `v1.0.0` tag.
+Clone the repository and select the release tag.
 
 ```sh
 git clone https://github.com/gha3mi/forcad.git
 cd forcad
-git switch --detach v1.0.0
+git switch --detach v1.1.0
 ```
 
 Run the Pixi commands below from this folder. The first build fetches the dependencies.
 
 ## Supported compilers
 
-CI runs the debug and release tests and checks Studio on the platforms below. The GNU, Intel and LLVM versions are pinned in [pixi.lock](https://github.com/gha3mi/forcad/blob/v1.0.0/pixi.lock). The NVIDIA toolchain comes from the HPC SDK.
+CI runs the debug and release tests and checks Studio on the platforms below. The GNU, Intel and LLVM versions are pinned in [pixi.lock](https://github.com/gha3mi/forcad/blob/v1.1.0/pixi.lock). The NVIDIA toolchain comes from the HPC SDK.
 
 | Fortran compiler | Version | Pixi environment | Supported platforms |
 | --- | --- | --- | --- |
@@ -33,32 +33,31 @@ CI runs the debug and release tests and checks Studio on the platforms below. Th
 | LLVM Flang (`flang`) | 23.1.6 | `flang` | Linux x86-64, Windows x64 |
 | NVIDIA Fortran (`nvfortran`) | 26.11ng-beta | `nvhpc` | Linux x86-64 |
 
+The `lfortran` environment is experimental. LFortran 0.70 is included in CI on Linux, macOS and Windows, but the full test suite does not yet pass.
+
 On macOS, GNU Fortran builds the Fortran code and Clang++ builds the Qt bindings against libc++.
 
 On Linux, `nvhpc` selects `nvfortran`, `nvc` and `nvc++` from the installed SDK. Both Fortran profiles use `-Kieee` to preserve subnormal values and IEEE floating-point behavior.
 
 ## Build and run
 
-On Windows, run fpm through Pixi from the checkout root. Pixi prepares the Qt bindings with the selected compiler before calling fpm. Use `intel` in place of `flang` for Intel.
+Run these commands from the checkout root. Replace `gnu` with the compiler environment for your platform. On Windows, Pixi prepares the Qt bindings for Studio, its tests and its viewport benchmark.
 
-```sh
-pixi run -e flang fpm build --profile release
-pixi run -e flang fpm test --profile debug
-pixi run -e flang fpm run --profile release
-```
+| Goal | Command |
+| --- | --- |
+| Launch Studio | `pixi run -e gnu fpm run --profile release` |
+| Test Studio | `pixi run -e gnu fpm test --features studio-tests,debug` |
+| Build Core | `pixi run -e gnu fpm build --features core,release` |
+| Test Core | `pixi run -e gnu fpm test --features core-tests,debug` |
+| Run a geometry example | `pixi run -e gnu fpm run --features examples,release --example demo_curve` |
+| Benchmark Core | `pixi run -e gnu fpm run --features benchmark,release --example forcad_benchmark` |
+| Benchmark Studio | `pixi run -e gnu fpm run --features studio-benchmark,release --example studio_benchmark` |
 
-On Linux or macOS, enter a compiler shell and run fpm directly.
+See [Benchmarks](examples.html#benchmarks) for project selection, timings and compiler comparisons.
 
-```sh
-pixi shell -e gnu
-fpm build --profile release
-fpm test --profile debug
-fpm run --profile release
-```
+Use `debug` for development or `release` for optimized builds. With `--features`, include the build mode in the feature list and omit `--profile`. For example, `pixi run -e gnu fpm test --features core-tests,release` runs the optimized Core tests.
 
-On Windows, after the first build through Pixi, you can also run fpm directly in `pixi shell -e flang` or `pixi shell -e intel`. Use the same environment for the build and the shell. To build a separate project that depends on ForCAD, enter the compiler shell from the ForCAD checkout before changing to your project directory.
-
-Debug and Release flags are specified per compiler and operating system in [fpm.toml](https://github.com/gha3mi/forcad/blob/v1.0.0/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/v1.0.0/pixi.toml) defines the tool versions and Qt environment.
+The compiler flags for each platform and build mode are in [fpm.toml](https://github.com/gha3mi/forcad/blob/v1.1.0/fpm.toml). [pixi.toml](https://github.com/gha3mi/forcad/blob/v1.1.0/pixi.toml) defines the tool versions and Qt environment.
 
 ## Working precision
 
@@ -78,8 +77,10 @@ These switches select the core library’s working kind. Use the default for the
 
 | To build or run | What it uses |
 | --- | --- |
-| Library and Studio | fpm, Fortran and C/C++ compilers, OpenMP, Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran). [forIGES](https://github.com/rweed/forIGES) writes IGES geometry and [fordebug](https://github.com/gha3mi/fordebug) supplies diagnostics. Pixi supplies pkg-config on Unix and Python for the Windows Qt setup. |
-| Tests and examples | [forunittest](https://github.com/gha3mi/forunittest) runs assertions. The image examples use [forimage](https://github.com/gha3mi/forimage) and [forcolormap](https://github.com/vmagnin/forcolormap). Timed examples use [fortime](https://github.com/gha3mi/fortime). fpm fetches their Fortran dependencies. |
+| Core | fpm 0.14, a Fortran compiler, [forIGES](https://github.com/rweed/forIGES) for IGES exchange and [fordebug](https://github.com/gha3mi/fordebug) for diagnostics. |
+| Studio | Core, OpenMP, C/C++ compilers, Qt 6 and [qt-fortran](https://github.com/jacobwilliams/qt-fortran). Pixi supplies pkg-config on Unix and Python for the Windows Qt setup. |
+| Tests | Both suites use [forunittest](https://github.com/gha3mi/forunittest) and OpenMP. Only the Studio suite needs Qt. |
+| Examples and benchmarks | Image examples use [forimage](https://github.com/gha3mi/forimage) and [forcolormap](https://github.com/vmagnin/forcolormap). Image examples, Poisson solvers and the nearest-point benchmark use [fortime](https://github.com/gha3mi/fortime). The Studio benchmark also needs Qt. |
 | Optional Assistant | [Connect an installed agent](../assistant/connect-agent.html) to use the Assistant in Studio. |
 | Documentation and lint | Pixi provides FORD for `pixi run docs` and Fortitude for `pixi run lint`. |
 

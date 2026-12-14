@@ -24851,7 +24851,44 @@ contains
 
         call check_rational_fit(ut, ti)
         call check_lattice_binding(ut,ti)
+        call check_framed_lattice(ut,ti)
+        call check_spatial_control_update(ut,ti)
+        call check_tensor_grid_sampling(ut,ti)
     end subroutine run_nurbs_volume_tests
+
+    subroutine check_tensor_grid_sampling(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_volume) :: volume
+        real(rk),parameter :: u(*)=[0.0_rk,0.2_rk,0.5_rk,0.9_rk,1.0_rk]
+        real(rk),parameter :: v(*)=[1.0_rk,0.25_rk,0.25_rk,0.0_rk],w(*)=[0.0_rk,0.7_rk,1.0_rk]
+        real(rk) :: controls(24,3),weights(24)
+        real(rk),allocatable :: parameters(:,:),sampled(:,:),paired(:,:)
+        integer :: i,mode
+        logical :: valid
+
+        do i=1,size(weights)
+            controls(i,:)=real([mod(i,4),i*i,mod(3*i,7)],rk)/24.0_rk
+            weights(i)=1.0_rk+real(mod(i,3),rk)
+        end do
+        call ndgrid(u,v,w,parameters)
+        valid=.true.
+        do mode=1,2
+            if(mode==1)then
+                call volume%set(nc=[4,3,2],degree=[2,2,1],Xc=controls)
+            else
+                call volume%set(nc=[4,3,2],degree=[2,2,1],Xc=controls,Wc=weights)
+            end if
+            call volume%create(Xt1=u,Xt2=v,Xt3=w)
+            sampled=volume%get_Xg()
+            paired=volume%cmp_Xg(parameters)
+            valid=valid.and.volume%err%ok.and.all(shape(sampled)==shape(parameters)).and.all(shape(sampled)==shape(paired))
+            if(valid)valid=maxval(abs(sampled-paired))<=64.0_rk*epsilon(1.0_rk)*maxval(abs(paired))
+        end do
+        call ut%test(ti)%check(name="Polynomial and rational volume grids match paired evaluation in parameter order", &
+            res=valid,expected=.true.,group="forcad_nurbs_volume")
+        ti=ti+1
+    end subroutine check_tensor_grid_sampling
 
     subroutine check_rational_fit(ut, ti)
         use forcad_utils, only: linspace, ndgrid
@@ -24946,6 +24983,182 @@ contains
             if(correct)correct=all(mapped==xyz(:,:i))
         end do
         call ut%test(ti)%check(res=correct,expected=.true.,msg='Lattice keeps the physical dimension of 1D and 2D curves')
+        ti=ti+1
+    end subroutine
+
+    subroutine check_framed_lattice(ut,ti)
+        use forcad, only: coordinate_frame,nurbs_control_lattice
+        use, intrinsic :: ieee_arithmetic, only: ieee_value,ieee_quiet_nan
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_control_lattice) :: lattice
+        type(coordinate_frame) :: frame,captured,bad
+        real(rk),parameter :: z5(3)=[0.0_rk,0.0_rk,5.0_rk], tol=64*epsilon(1.0_rk)
+        real(rk) :: xyz(3,3),target(3),expected(3),tiny_net(2,3)
+        real(rk),allocatable :: handles(:,:),weights(:),mapped(:,:),before(:,:)
+        integer :: i,dim
+        logical :: correct
+        character(:),allocatable :: error
+
+        ! Local X, Y, Z point along world Y, Z, X respectively.
+        frame%origin=[7.0_rk,11.0_rk,-13.0_rk]
+        frame%axes=reshape([0,1,0,0,0,1,1,0,0],[3,3])
+        xyz(1,:)=frame%point_to_world([2.0_rk,4.0_rk,6.0_rk])
+        xyz(3,:)=frame%point_to_world([4.0_rk,8.0_rk,12.0_rk])
+        xyz(2,:)=(xyz(1,:)+xyz(3,:))/2
+        call lattice%fit(xyz,error,frame=frame)
+        if(len(error)>0)error stop error
+        captured=lattice%get_frame()
+        correct=all(captured%origin==frame%origin).and.all(captured%axes==frame%axes)
+        correct=correct.and.all(lattice%handle_position(1,captured)==[2,4,6])
+        correct=correct.and.all(lattice%handle_position(27,captured)==[4,8,12])
+        correct=correct.and.all(lattice%handle_position(1)==xyz(1,:))
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='FFD returns the actual fit frame and world or local box corners')
+        ti=ti+1
+
+        handles=lattice%volume%get_Xc()
+        call lattice%edit_handle(14,error,row=1,offset=z5,frame=captured)
+        if(len(error)>0)error stop error
+        correct=.true.
+        do i=1,size(handles,1)
+            expected=handles(i,:)
+            if(i>=13.and.i<=15)expected=expected+[5,0,0]
+            correct=correct.and.all(lattice%handle_position(i)==expected)
+        end do
+        call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.true.])
+        if(len(error)>0)error stop error
+        correct=correct.and.all(mapped(1,:)==xyz(1,:)).and.all(mapped(3,:)==xyz(3,:))
+        correct=correct.and.maxval(abs(mapped(2,:)-xyz(2,:)-[1.25_rk,0.0_rk,0.0_rk]))<tol
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Five along local Z moves the middle U row along world X')
+        ti=ti+1
+
+        handles=lattice%volume%get_Xc()
+        target=lattice%handle_position(14,captured)+[2,0,0]
+        call lattice%edit_handle(14,error,row=2,position=target,frame=captured,weight=2.0_rk)
+        if(len(error)>0)error stop error
+        weights=lattice%volume%get_Wc()
+        correct=.true.
+        do i=1,size(handles,1)
+            expected=handles(i,:)
+            if(any(i==[11,14,17]))expected=expected+[0,2,0]
+            correct=correct.and.all(lattice%handle_position(i)==expected)
+            correct=correct.and.weights(i)==merge(2,1,any(i==[11,14,17]))
+        end do
+        target=[1.0_rk,2.0_rk,3.0_rk]
+        call lattice%edit_handle(5,error,position=target)
+        if(len(error)>0)error stop error
+        correct=correct.and.all(lattice%handle_position(5)==target)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Absolute local row edits translate the V row and set only its weights')
+        ti=ti+1
+
+        handles=lattice%volume%get_Xc()
+        bad=frame
+        bad%axes(:,2)=bad%axes(:,1)
+        call lattice%edit_handle(14,error,row=3,position=target,offset=z5)
+        correct=len(error)>0
+        call lattice%edit_handle(14,error,offset=z5,weight=0.0_rk)
+        correct=correct.and.len(error)>0
+        call lattice%edit_handle(14,error,row=4,offset=z5)
+        correct=correct.and.len(error)>0
+        call lattice%edit_handle(28,error,weight=2.0_rk)
+        correct=correct.and.len(error)>0
+        call lattice%edit_handle(14,error,offset=z5,frame=bad)
+        correct=correct.and.len(error)>0
+        target(2)=ieee_value(0.0_rk,ieee_quiet_nan)
+        call lattice%edit_handle(14,error,position=target,weight=1.0_rk)
+        correct=correct.and.len(error)>0
+        call lattice%fit(xyz,error,frame=bad)
+        captured=lattice%get_frame()
+        correct=correct.and.len(error)>0.and.all(captured%origin==frame%origin).and.all(captured%axes==frame%axes)
+        correct=correct.and.size(lattice%handle_position(0))==0.and.size(lattice%handle_position(14,bad))==0
+        correct=correct.and.all(lattice%volume%get_Xc()==handles).and.all(lattice%volume%get_Wc()==weights)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Invalid row, ID, weight, frame or position preserves the lattice')
+        ti=ti+1
+
+        call lattice%volume%insert_knots(1,[0.5_rk],[1])
+        call lattice%volume%elevate_degree(2,1)
+        lattice%volume=lattice%volume%reparameterize(3,-1.0_rk,1.0_rk)
+        if(.not.lattice%volume%err%ok)error stop 'Unexpected lattice refinement error'
+        captured=lattice%get_frame()
+        correct=all(captured%origin==frame%origin).and.all(captured%axes==frame%axes)
+        handles=lattice%volume%get_Xc()
+        weights=lattice%volume%get_Wc()
+        call lattice%edit_handle(18,error,row=3,weight=4.0_rk)
+        if(len(error)>0)error stop error
+        weights(2:34:16)=4.0_rk
+        correct=correct.and.all(lattice%volume%get_Xc()==handles).and.all(lattice%volume%get_Wc()==weights)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Refinement retains the frame and uses the new W row stride')
+        ti=ti+1
+
+        ! The tiny box is resolvable around the source but collapses at the remote frame origin.
+        tiny_net(1,:)=[1.0_rk,2.0_rk,3.0_rk]*epsilon(1.0_rk)
+        tiny_net(2,:)=2*tiny_net(1,:)
+        captured=frame
+        captured%origin=1.0_rk/epsilon(1.0_rk)
+        call lattice%fit(tiny_net,error,frame=captured)
+        if(len(error)>0)error stop error
+        correct=all(lattice%handle_position(1)==tiny_net(1,:)).and.all(lattice%handle_position(27)==tiny_net(2,:))
+        target=lattice%handle_position(14,captured)
+        before=lattice%volume%get_Xc()
+        call lattice%edit_handle(14,error,position=target,frame=captured)
+        correct=correct.and.len(error)==0.and.all(lattice%volume%get_Xc()==before)
+        call lattice%evaluate(mapped,error)
+        correct=correct.and.len(error)==0.and.all(mapped==tiny_net)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Remote frame origins preserve tiny fit extents and unchanged handle edits')
+        ti=ti+1
+
+        xyz=0.0_rk
+        xyz(:,1)=[0.0_rk,0.5_rk,1.0_rk]
+        frame%axes=reshape([1,0,0,0,0,1,0,-1,0],[3,3])
+        correct=.true.
+        do dim=1,2
+            xyz(:,2)=merge(2.0_rk,0.0_rk,dim==2)
+            call lattice%fit(xyz(:,:dim),error,frame=frame,spatial=.true.)
+            if(len(error)>0)error stop error
+            call lattice%evaluate(mapped,error)
+            if(len(error)>0.or.size(mapped,2)/=3)error stop 'Expected XYZ output from spatial binding'
+            correct=correct.and.all(mapped==xyz)
+            call lattice%edit_handle(14,error,row=1,offset=[0.0_rk,4.0_rk,0.0_rk],frame=frame)
+            if(len(error)>0)error stop error
+            call lattice%evaluate(mapped,error,pinned=[.true.,.false.,.true.])
+            if(len(error)>0)error stop error
+            correct=correct.and.all(mapped(:,1:2)==xyz(:,1:2)).and.all(mapped(:,3)==[0,1,0])
+        end do
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Spatial fitting embeds 1D and 2D world controls and can bend them into Z')
+        ti=ti+1
+    end subroutine
+
+    subroutine check_spatial_control_update(ut,ti)
+        use forcad, only: nurbs_curve
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: surface
+        type(nurbs_volume) :: volume
+        real(rk) :: xyz(8,3),w(8)
+        integer :: i
+        logical :: correct
+
+        xyz=0.0_rk
+        xyz(:,1)=[(real(i,rk),i=1,8)]
+        w=xyz(:,1)
+        call curve%set(nc=3,degree=2,Xc=xyz(:3,:1),Wc=w(:3))
+        call curve%modify_Xc(xyz(:3,:3))
+        correct=.not.curve%err%ok
+        call curve%err%reset()
+        call curve%modify_Xc(xyz(:3,:),spatial=.true.)
+        correct=correct.and.curve%is_valid().and.size(curve%get_Xc(),2)==3.and.all(curve%get_Wc()==w(:3))
+        call surface%set(nc=[2,2],degree=[1,1],Xc=xyz(:4,:2),Wc=w(:4))
+        call surface%modify_Xc(xyz(:4,:),spatial=.true.)
+        correct=correct.and.surface%is_valid().and.size(surface%get_Xc(),2)==3.and.all(surface%get_Wc()==w(:4))
+        call volume%set(nc=[2,2,2],degree=[1,1,1],Xc=xyz(:,:1),Wc=w)
+        call volume%modify_Xc(xyz,spatial=.true.)
+        correct=correct.and.volume%is_valid().and.size(volume%get_Xc(),2)==3.and.all(volume%get_Wc()==w)
+        call volume%modify_Xc(xyz(:,:2),spatial=.true.)
+        correct=correct.and..not.volume%err%ok
+        call volume%err%reset()
+        correct=correct.and.all(volume%get_Xc()==xyz)
+        call ut%test(ti)%check(res=correct,expected=.true.,msg='Spatial control replacement promotes each patch rank to XYZ at fixed topology')
         ti=ti+1
     end subroutine
 

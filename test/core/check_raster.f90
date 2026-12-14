@@ -1,0 +1,318 @@
+module forcad_test_raster
+    use, intrinsic :: iso_fortran_env, only: real64,int32
+    use forunittest, only: unit_tests
+    implicit none
+    private
+    public :: run_raster_tests
+contains
+
+    subroutine run_raster_tests(ut,ti)
+        use forcad_raster, only: face_raster,raster_sample_counts,projected_face_hit,bounds_occluded,raster_order,prepare_raster_order
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: buffer,band
+        type(raster_order),allocatable :: order
+        real(real64) :: face(3,4),color(3),weights(4),sample(3),depth,section(3,8),section_weights(8)
+        integer(int32) :: pixels(12),band_pixels(12)
+        integer :: first,last,extent(2),origin(2),step
+        integer :: x,y,lane,covered,winding,level,lanes,side
+        real(real64) :: xy(2),nearest_depth,shades(3,4)
+        real(real64) :: lower(3),upper(3)
+        logical :: hit,ok
+
+        face(1,:)=[0,5,7,0]
+        face(2,:)=[0,0,6,6]
+        face(3,:)=[0,0,8,0]
+        color=[180,90,45]
+        sample=sum(face,dim=2)/4
+        call projected_face_hit(face,sample(:2),weights,depth,hit)
+        ok=hit.and.maxval(abs(weights-0.25_real64))<1.0e-12_real64.and.abs(depth-sample(3))<1.0e-12_real64
+        face(1,:)=face(1,:)+0.5_real64
+        face(2,:)=face(2,:)+0.5_real64
+        call buffer%initialize(9,8,multisample=.false.)
+        call buffer%shaded_quad(face,spread(color,2,4),255)
+        call ut%test(ti)%check(name='Warped four-node face draws and picks its bilinear midpoint',group='forcad_raster', &
+            res=ok.and.abs(buffer%depth_at(3.5_real64,3.5_real64)-2)<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,4,0,0]
+        face(2,:)=[0,0,0,4]
+        face(3,:)=[0,1,1,0]
+        call projected_face_hit(face,[0.75_real64,0.75_real64],weights,depth,hit)
+        call ut%test(ti)%check(name='Folded quad picks the nearer of its two intersections',group='forcad_raster', &
+            res=hit.and.abs(depth-0.75_real64)<1.0e-12_real64,expected=.true.)
+        ti=ti+1
+
+        section(1,:)=[0,6,6,4,4,2,2,0]
+        section(2,:)=[0,0,5,5,2,2,5,5]
+        section(3,:)=3
+        call buffer%initialize(8,7,multisample=.false.)
+        call buffer%section_polygon(section,color)
+        call projected_face_hit(section,[3.5_real64,3.5_real64],section_weights,depth,hit)
+        ok=.not.hit.and.buffer%depth_at(3.5_real64,3.5_real64)<0
+        call projected_face_hit(section,[5.5_real64,3.5_real64],section_weights,depth,hit)
+        call ut%test(ti)%check(name='Section drawing and picking preserve separate spans of a concave cut',group='forcad_raster', &
+            res=ok.and.hit.and.abs(depth-3)<1.0e-12_real64.and.buffer%depth_at(5.5_real64,3.5_real64)==3,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0.13_real64,10.81_real64,11.63_real64,0.41_real64]
+        face(2,:)=[0.31_real64,8.29_real64,10.77_real64,2.41_real64]
+        face(3,:)=[0,2,5,-1]
+        ok=.true.
+        do level=1,size(raster_sample_counts)
+            lanes=raster_sample_counts(level)
+            side=1
+            do while(side**2<lanes)
+                side=2*side
+            end do
+            do winding=1,2
+                call buffer%initialize(12,12,sample_count=lanes)
+                call buffer%cover_full_frame()
+                call buffer%flat_quad(face,color,255)
+                do y=1,12
+                    call buffer%resolve_row(y,pixels)
+                    do x=1,12
+                        covered=0
+                        nearest_depth=-huge(nearest_depth)
+                        do lane=0,side**2-1
+                            if(lanes<side**2.and.mod(lane+lane/side,2)/=0)cycle
+                            xy=[x-1,y-1]+([mod(lane,side),lane/side]+0.5_real64)/side
+                            call projected_face_hit(face,xy,weights,depth,hit)
+                            if(.not.hit)cycle
+                            covered=covered+1
+                            nearest_depth=max(nearest_depth,depth)
+                        end do
+                        ok=ok.and.ibits(pixels(x),24,8)==(255*covered+lanes/2)/lanes
+                        if(covered>0)ok=ok.and.abs(buffer%depth_at(x-0.5_real64,y-0.5_real64)-nearest_depth)<1.0e-11_real64
+                    end do
+                end do
+                face=face(:,[1,4,3,2])
+            end do
+        end do
+        call ut%test(ti)%check(name='Thin oblique quad coverage and depth match exact hits for every sample count', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        call buffer%initialize(12,4,sample_count=3)
+        call ut%test(ti)%check(name='Unsupported raster sampling does not allocate a partial frame', &
+            group='forcad_raster',res=buffer%ready(),expected=.false.)
+        ti=ti+1
+
+        face(1,:)=[0,12,12,0]
+        face(2,:)=[0,0,4,4]
+        face(3,:)=2
+        call buffer%initialize(12,4,multisample=.false.)
+        call buffer%cover_full_frame()
+        call buffer%flat_quad(face,[0,0,100]*1.0_real64,255)
+        call buffer%line([0.5_real64,2.5_real64,0.0_real64],[10.5_real64,2.5_real64,1.0_real64], &
+            color,255,1.0_real64,bias=1.5_real64)
+        call buffer%resolve_row(3,pixels)
+        call ut%test(ti)%check(name='Depth culling keeps the visible end of a biased edge crossing a face', &
+            group='forcad_raster',res=ibits(pixels(1),16,8)==0.and.ibits(pixels(11),16,8)==180,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,11,0]
+        face(2,:)=[0,0,4,4]
+        face(3,:)=0.5_real64*face(1,:)-face(2,:)
+        shades=spread(color,2,4)
+        shades(1,:)=color(1)+[-0.42_real64,0.12_real64,0.39_real64,-0.27_real64]
+        ok=.true.
+        do winding=1,2
+            call buffer%initialize(12,4,multisample=.false.)
+            call buffer%cover_full_frame()
+            call buffer%shaded_quad(face,shades,255)
+            do y=1,4
+                call buffer%resolve_row(y,pixels)
+                do x=1,11
+                    xy=[x-0.5_real64,y-0.5_real64]
+                    call projected_face_hit(face,xy,weights,depth,hit)
+                    ok=ok.and.hit.and.ibits(pixels(x),16,8)==180
+                    ok=ok.and.abs(buffer%depth_at(xy(1),xy(2))-depth)<1.0e-12_real64
+                end do
+            end do
+            face(3,3)=face(3,3)+2.0_real64
+        end do
+        call ut%test(ti)%check(name='Sub-channel shading preserves native planar and warped quad depths', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,12,0]
+        shades(1,:)=[0.49_real64,0.51_real64,0.51_real64,0.49_real64]
+        shades(2,:)=nearest(0.5_real64,-1.0_real64)
+        shades(3,:)=0.5_real64
+        call buffer%initialize(12,4,multisample=.false.)
+        call buffer%cover_full_frame()
+        call buffer%shaded_quad(face,shades,255)
+        call buffer%resolve_row(2,pixels)
+        ok=all(ibits(pixels(:6),16,8)==0).and.all(ibits(pixels(7:),16,8)==1)
+        ok=ok.and.all(ibits(pixels,8,8)==0).and.all(ibits(pixels,0,8)==1)
+        call ut%test(ti)%check(name='Shaded gradients keep both sides of a half-channel rounding boundary', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0.13_real64,11.81_real64,11.63_real64,0.41_real64]
+        face(2,:)=[0.31_real64,0.29_real64,3.77_real64,3.41_real64]
+        face(3,:)=0.63_real64*face(1,:)-0.43_real64*face(2,:)
+        call buffer%initialize(12,4,multisample=.false.)
+        call buffer%cover_full_frame()
+        shades=spread(color,2,4)
+        shades(1,:)=shades(1,:)+[0.2_real64,0.3_real64,-0.2_real64,0.0_real64]
+        call buffer%shaded_quad(face,shades,255)
+        shades(1,:)=30
+        shades(2,:)=[160,200,190,185]
+        call buffer%shaded_quad(face,shades,255)
+        ok=.true.
+        do y=1,4
+            call buffer%resolve_row(y,pixels)
+            ok=ok.and.all(ibits(pixels,16,8)<=30)
+        end do
+        call ut%test(ti)%check(name='Coincident planar faces keep the same depth order across shading changes', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,12,0]
+        face(2,:)=[0,0,3,3]
+        face(3,:)=3
+        call buffer%initialize(12,4,multisample=.true.)
+        call buffer%cover_full_frame()
+        call buffer%flat_quad(face,color,255)
+        lower=[0,0,1]
+        upper=[12,4,2]
+        ok=bounds_occluded(buffer,lower,upper,[1,3]).and..not.bounds_occluded(buffer,lower,upper)
+        upper=[12,2,3]
+        ok=ok.and..not.bounds_occluded(buffer,lower,upper)
+        face(1,:)=[0.0_real64,11.5_real64,11.5_real64,0.0_real64]
+        face(2,:)=[0,0,4,4]
+        call buffer%flat_quad(face,color,255)
+        upper=[12,4,2]
+        ok=ok.and..not.bounds_occluded(buffer,lower,upper)
+        call ut%test(ti)%check(name='Opaque depth culls only fully covered bounds and preserves ties and uncovered samples', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+
+        face(1,:)=[0,12,0,12]
+        face(2,:)=[0,0,4,4]
+        face(3,:)=2
+        call buffer%initialize(12,4,multisample=.true.)
+        call buffer%cover_full_frame()
+        call prepare_raster_order(buffer,order,[2,3])
+        order%index=2
+        call buffer%shaded_grid(face,spread(color,2,4),2,[2,3],order)
+        order%index=1
+        shades=spread(color,2,4)
+        shades(1,:)=[40,50,60,70]
+        call buffer%shaded_grid(face,shades,2,[2,3],order)
+        call buffer%resolve_row(2,pixels)
+        ok=all(ibits(pixels,16,8)==180)
+        order%index=3
+        call buffer%shaded_grid(face,shades,2,[2,3],order)
+        call buffer%resolve_row(3,pixels)
+        ok=ok.and.all(ibits(pixels,16,8)<=70).and.all(ibits(pixels,16,8)>=40)
+        face(3,:)=[3,3,3,4]
+        order%index=1
+        call buffer%shaded_grid(face,spread(color,2,4),2,[2,3],order)
+        call buffer%resolve_row(2,pixels)
+        ok=ok.and.all(ibits(pixels,16,8)==180)
+        call buffer%resolve_row(1,pixels)
+        call ut%test(ti)%check(name='Front-to-back grids use scene order only for equal depths within the active band', &
+            group='forcad_raster',res=ok.and.all(pixels==0),expected=.true.)
+        ti=ti+1
+
+        ok=.true.
+        do lane=1,2
+            call buffer%initialize(12*lane,7*lane,5,9,lane==1,lane)
+            call buffer%cover_full_frame()
+            call draw_test_faces(buffer)
+            do first=1,7,3
+                last=min(7,first+2)
+                call band%initialize(12*lane,7*lane,5,9,lane==1,lane,rows=[first,first+2])
+                call band%cover_full_frame()
+                call draw_test_faces(band)
+                call band%image_bounds(origin,extent,step)
+                ok=ok.and.all(origin==[5,9+(first-1)*lane]).and.all(extent==[12,last-first+1]).and.step==lane
+                do y=first,last
+                    call buffer%resolve_row(y,pixels)
+                    call band%resolve_row(y-first+1,band_pixels)
+                    ok=ok.and.all(pixels==band_pixels)
+                    do x=1,12
+                        xy=[5,9]+([x,y]-0.5_real64)*lane
+                        ok=ok.and.band%depth_at(xy(1),xy(2))==buffer%depth_at(xy(1),xy(2))
+                    end do
+                end do
+                if(first>1)ok=ok.and.band%depth_at(6.0_real64,9.5_real64)<0.0_real64
+            end do
+        end do
+        call ut%test(ti)%check(name='Raster bands preserve full frame colors and depths at offsets and reduced resolution', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+        call check_grid_lighting(ut,ti)
+        call band%initialize(12,7,rows=[8,9])
+        call ut%test(ti)%check(name='A band entirely outside the viewport has no pixel storage', &
+            group='forcad_raster',res=band%ready(),expected=.false.)
+        ti=ti+1
+    end subroutine run_raster_tests
+
+    subroutine check_grid_lighting(ut,ti)
+        use forcad_raster, only: face_raster,raster_sample_counts,grid_lighting,render_grid,shade_grid_colors
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(face_raster) :: reference,band
+        type(grid_lighting) :: lighting
+        integer,parameter :: width=257,height=13
+        real(real64) :: grid(3,width*height)
+        real(real64),allocatable :: colors(:,:)
+        integer(int32) :: pixels(12),expected(12)
+        integer :: i,j,lane,x,y,step
+        logical :: ok
+
+        lighting=grid_lighting(2.0_real64,[real(real64)::128,90,160],[real(real64)::220,195,90],0.3_real64)
+        do j=1,height
+            do i=1,width
+                grid(:,i+(j-1)*width)=[4.0_real64+i/16.0_real64,8.0_real64+j, &
+                    sin(i*0.19_real64)*cos(j*0.4_real64)]
+            end do
+        end do
+        call shade_grid_colors(grid,[width,height],lighting%scale,lighting%base,lighting%tint,lighting%amount,colors)
+        ok=.true.
+        do lane=1,size(raster_sample_counts)
+            do step=1,2
+                call reference%initialize(12*step,7*step,5,9,pixel_step=step,sample_count=raster_sample_counts(lane))
+                call reference%cover_full_frame()
+                call reference%shaded_grid(grid,colors,width)
+                call band%initialize(12*step,7*step,5,9,pixel_step=step,rows=[2,5],sample_count=raster_sample_counts(lane))
+                call band%cover_full_frame()
+                call render_grid(band,grid,width,rows=[2,5],lighting=lighting)
+                do y=2,5
+                    call reference%resolve_row(y,expected)
+                    call band%resolve_row(y-1,pixels)
+                    ok=ok.and.all(pixels==expected).and.any(expected/=0)
+                    do x=1,12
+                        ok=ok.and.reference%depth_at(5.5_real64+(x-1)*step,9.5_real64+(y-1)*step)== &
+                            band%depth_at(5.5_real64+(x-1)*step,9.5_real64+(y-1)*step)
+                    end do
+                end do
+            end do
+        end do
+        call ut%test(ti)%check(name='On-demand grid lighting preserves colors and depths across bands, subpixel cells and cache reuse', &
+            group='forcad_raster',res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine check_grid_lighting
+
+    subroutine draw_test_faces(buffer)
+        use forcad_raster, only: face_raster
+        type(face_raster),intent(inout) :: buffer
+        real(real64) :: quad(3,4),cut(3,5),rgb(3)
+
+        rgb=[180,90,45]
+        quad(1,:)=[3,30,31,2]
+        quad(2,:)=[6,9,24,26]
+        quad(3,:)=[1,3,7,2]
+        call buffer%flat_quad(quad,rgb,255)
+        cut(1,:)=[5,10,19,17,9]
+        cut(2,:)=[9,7,12,23,21]
+        cut(3,:)=4
+        call buffer%section_polygon(cut,2*rgb)
+        call buffer%line([4,8,7]*1.0_real64,[29,24,6]*1.0_real64,rgb,185,1.5_real64)
+    end subroutine draw_test_faces
+
+end module forcad_test_raster

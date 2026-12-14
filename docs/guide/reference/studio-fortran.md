@@ -6,7 +6,7 @@ Find a Studio command and a worked example using the public ForCAD API. A [curve
 
 ## Evaluate a patch
 
-With the Assistant, give a physical XYZ point and identify a curve, surface or volume face to find a closest-point candidate. The result gives its model-space position, distance and native parameters. For a volume, you can specify one face or search the whole exterior. To inspect derivatives there, select the patch and ask the Assistant to set its probe at those parameters. The probe returns the position and first derivatives in each active parameter direction.
+In [**Model → Measure**](../how-to/measure-geometry.html#find-a-closest-point), enter a point in the displayed frame. For a volume, search one face, the exterior or the entire solid. The Assistant accepts the same search choices. Specify the frame for physical positions and derivatives. U, V and W are always patch parameters.
 
 | ForCAD Studio | Public Fortran API |
 | --- | --- |
@@ -18,15 +18,17 @@ With the Assistant, give a physical XYZ point and identify a curve, surface or v
 
 | ForCAD Studio | Public Fortran API |
 | --- | --- |
+| [**Create → Coordinates → New frame**](../how-to/working-frame.html) | Define a [`coordinate_frame`](../../type/coordinate_frame.html) with `make_coordinate_frame` and pass it to the constructor with `frame=`. [Build in a tilted frame](../fortran/build-block-volume.html). |
 | [**Create → Box**](../how-to/create-a-box.html) | Create a volume with `set_hexahedron(L, nc)`. [Sample the box into hexahedra](../fortran/sample-volume-mesh.html). |
 | [**Create → Extrude**](../how-to/extrude-a-profile.html) | [`extrude`](../../interface/extrude.html) constructs a surface from a curve or a volume from a surface. [Run a volume extrusion](../fortran/extrude-a-surface.html). |
 | [**Create → Revolve**](../how-to/revolve-a-profile.html) | [`revolve`](../../interface/revolve.html) revolves a profile about an axis. [Build a quarter-cylinder wall](../fortran/revolve-a-profile.html). |
 | [**Create → Sweep**](../how-to/sweep-a-profile.html) | [`sweep`](../../interface/sweep.html) translates a profile along a path. The optional moving frame follows the path tangent to a requested tolerance. [Sweep a tilted line along a circle](../fortran/sweep-a-profile.html). |
 | [**Create → Loft**](../how-to/loft-sections.html) | [`loft`](../../interface/loft.html) builds geometry through ordered sections. Section matching and signed parameter axes align differently parameterized inputs. [Loft between two circles](../fortran/loft-sections.html). |
-| [**Create → Fill surface / Fill volume**](../how-to/fill-boundaries.html) | [Fill a block](../fortran/fill-from-boundaries.html) from four edges or six faces with `fill_boundary`. |
-| [**Create → Fillet / Chamfer**](../how-to/round-profile-corner.html) | [Round or bevel a planar profile corner](../fortran/round-a-profile-corner.html) with `fillet_corner` or `chamfer_corner`. |
-| [**Model → Mirror / Linear pattern / Circular pattern**](../how-to/pattern-geometry.html) | Copy the source patch and pass a translation, a `plane_reflection` matrix or an `axis_rotation` matrix to `transform`. |
+| [**Create → Boundary fill → Surface / Volume**](../how-to/fill-boundaries.html) | [Fill a block](../fortran/fill-from-boundaries.html) from four edges or six faces with `fill_matched_checked` or `fill_boundary`. |
+| [**Create → Fillet / Chamfer**](../how-to/round-profile-corner.html) | [Round or bevel profile corners](../fortran/round-a-profile-corner.html) with `fillet_corner` or `chamfer_corner`. |
+| [**Model → Copies → Mirror / Linear / Circular**](../how-to/pattern-geometry.html) | [Define a `geometry_pattern` and call `apply_pattern_placement` on each copy](../fortran/transform-a-patch.html#mirror-and-pattern-copies). |
 | [**Model → Deform**](../how-to/free-form-deformation.html) | [Fit and edit a NURBS control lattice](../fortran/free-form-deformation.html) with `nurbs_control_lattice%fit` and `%evaluate`, then update the patch with `modify_Xc`. |
+| [**Model → Align frames**](../how-to/working-frame.html) | [Use `align_frames` with `transform`](../fortran/transform-a-patch.html#align-two-frames) to map the source origin and axes onto the target. |
 | [**Model → Move, Rotate, Scale**](../how-to/transform-a-patch.html) | [Apply a matrix and translation with `transform`](../fortran/transform-a-patch.html). |
 
 ## Edit a patch
@@ -52,10 +54,11 @@ With the Assistant, give a physical XYZ point and identify a curve, surface or v
 | ForCAD Studio | Public Fortran API |
 | --- | --- |
 | [**Multipatch → New multipatch**](../how-to/join-volume-patches.html) | For a volume assembly, use [`nurbs_multipatch_volume`](../../type/nurbs_multipatch_volume.html). [Register two members and connect their U faces](../fortran/join-volume-patches.html). |
-| **Multipatch → Check interfaces** | The assembly's `is_valid` checks the registered connections. |
+| **Multipatch → Check** | The assembly's `is_valid` checks the registered connections. |
 | [**Multipatch → Insert knot** or **Elevate degree**](../how-to/refine-a-multipatch.html) | Studio follows the mapped interface directions and applies [`insert_knots`](../fortran/insert-a-knot.html) or [`elevate_degree`](../fortran/elevate-degree.html) to the affected members. |
 | **Mesh → Generate mesh** · [one patch](../how-to/mesh-a-volume.html) | `create` samples the patch. `get_Xg` returns nodes and `get_elem_Xg_vis` returns cell connectivity. [Generate 24 hex cells in Fortran](../fortran/sample-volume-mesh.html). |
-| **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | [Sample the assembly with `create`](../fortran/sample-a-multipatch.html) using per-patch counts or a target size. Joined directions can share their sampling. Studio then assigns common node IDs on shared faces. [Export the complete reconstruction](../how-to/export-fortran.html). |
+| **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | [Sample the assembly with `create`](../fortran/sample-a-multipatch.html) using per-patch counts or a target size. Use `synchronize=.true.` to match face grids, then call `get_conforming_mesh` for shared node IDs. [Export the complete reconstruction](../how-to/export-fortran.html). |
+| [**Mesh → Section**](../how-to/inspect-mesh-interior.html#cut-the-mesh-with-a-plane) | [`hex_plane_section`](../../proc/hex_plane_section.html) computes the section polygon of one linear hex. |
 
 ## Exchange and project operations
 

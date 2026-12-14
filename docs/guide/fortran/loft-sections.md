@@ -33,4 +33,6 @@ wall = loft_matched(sections, degree=1)
 
 By default, the first point of each section corresponds to the first point of the next. If the second curve runs backward, pass `axes=[1,-1]`. For surface sections, each column of `axes(2,n)` is a signed permutation of U and V, such as `[-2,1]`. Check the section seams on closed profiles. Corresponding endpoints and sides must describe the intended design.
 
+For three sections, `wall = loft_matched(sections, parameters=[-1.0_rk, 0.25_rk, 2.0_rk])` interpolates the middle section at `0.25_rk` in the new direction. The supplied values define the actual parameter domain and must increase in section order. The same argument works with `loft`.
+
 **Studio equivalent.** [Loft between two sections](../how-to/loft-sections.html).

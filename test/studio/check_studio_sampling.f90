@@ -1,8 +1,8 @@
 module forcad_test_studio_sampling
     use forunittest, only: unit_tests
     use, intrinsic :: iso_c_binding, only: dp => c_double
-    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation
-    use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts
+    use studio_commands, only: quality_fast,quality_balanced,quality_fine,quality_presentation,quality_custom
+    use studio_display_sampling_policy, only: display_sampling_error, display_sample_counts, quality_settings_t, quality_settings
     implicit none
     private
     public :: run_studio_sampling_tests
@@ -13,6 +13,7 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
+        type(quality_settings_t) :: custom
         integer, parameter :: n = 17
         real(dp) :: points(3, n), error(3), u, saddle(3, 4)
         integer :: i, base(3), near(3), far(3), levels(3,4)
@@ -67,6 +68,16 @@ contains
         near = display_sample_counts(base, 1, error, 1.0e8_dp, max_points=64, quality=quality_presentation)
         call ut%test(ti)%check(name="Presentation respects the display budget", group="studio_sampling", &
             res=near(1)<=64, expected=.true.)
+        ti = ti + 1
+        custom = quality_settings(quality_presentation)
+        near = display_sample_counts(base, 1, error, 0.6_dp/error(1), quality=quality_custom, custom=custom)
+        call ut%test(ti)%check(name="Custom tolerance matches Presentation at the same target", group="studio_sampling", &
+            res=near, expected=levels(:,quality_presentation))
+        ti = ti + 1
+        custom%adaptive = .false.
+        near = display_sample_counts(base, 1, error, 1.0e8_dp, previous=near, quality=quality_custom, custom=custom)
+        call ut%test(ti)%check(name="Disabling adaptive refinement restores the base sampling", group="studio_sampling", &
+            res=near, expected=base)
         ti = ti + 1
         base = [2, 2, 1]
         saddle = reshape([0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 1.0_dp, 1.0_dp, 1.0_dp], [3, 4])

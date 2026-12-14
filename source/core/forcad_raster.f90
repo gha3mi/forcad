@@ -1,0 +1,1174 @@
+module forcad_raster
+    use forcad_utils, only: quad_grid_offsets
+    use, intrinsic :: iso_fortran_env, only: int8,int32,int64,dp=>real64
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    implicit none(type, external)
+    private
+
+    public :: bounds_occluded, shade_grid_colors, prepare_raster_order
+    public :: projected_face_light,shade_sample_grid,render_grid
+    public :: quad_may_cover_sample, projected_face_hit
+
+    type :: projected_quad
+        real(dp) :: origin(3),u(3),v(3),uv(3),a,det
+    end type projected_quad
+
+    type, public :: grid_lighting
+        real(dp) :: scale,base(3),tint(3),amount
+    end type grid_lighting
+
+    type :: quad_shading
+        real(dp) :: base(3),u(3),v(3),uv(3)
+    end type quad_shading
+
+    integer, parameter, public :: raster_sample_counts(*)=[1,2,4,8,16]
+    integer, parameter :: max_samples=maxval(raster_sample_counts)
+    real(dp), parameter :: empty_depth=-huge(1.0_dp)
+
+    type, public :: raster_order
+        integer :: index=0
+        integer,private,allocatable :: owner(:,:,:)
+    end type raster_order
+
+    type, public :: face_raster
+        private
+        real(dp),allocatable :: depth(:,:,:)
+        integer(int32),allocatable :: colors(:,:,:)
+        integer :: samples=0,pixel_step=1,sample_rows=1,samples_per_row=1
+        real(dp) :: offsets(2,max_samples)=0.0_dp,sample_margin=0.0_dp
+        integer :: origin(2)=[0,0], extent(2)=[0,0], first(2)=[1,1], last(2)=[0,0]
+    contains
+        procedure :: initialize
+        procedure :: ready
+        procedure :: cover_full_frame
+        procedure :: shaded_grid
+        procedure :: shaded_quad
+        procedure :: section_polygon
+        procedure :: flat_quad
+        procedure :: line
+        procedure :: polyline
+        procedure :: grid_edges
+        procedure :: image_bounds
+        procedure :: resolve_row
+        procedure :: depth_at
+    end type face_raster
+
+
+contains
+
+    subroutine initialize(self,width,height,x_origin,y_origin,multisample,pixel_step,rows,sample_count)
+        class(face_raster),intent(out) :: self
+        integer,intent(in) :: width,height
+        integer,intent(in),optional :: x_origin,y_origin,pixel_step
+        logical,intent(in),optional :: multisample
+        integer,intent(in),optional :: rows(2)
+        integer,intent(in),optional :: sample_count
+        integer :: allocation_status,first,last,x,y,lane
+
+        if(width<=0.or.height<=0)return
+        if(present(pixel_step))self%pixel_step=max(1,pixel_step)
+        self%extent=1+([width,height]-1)/self%pixel_step
+        first=1
+        last=self%extent(2)
+        if(present(rows))then
+            first=max(first,rows(1))
+            last=min(last,rows(2))
+            if(first>last)return
+        end if
+        self%sample_margin=8.0_dp*spacing(real(maxval(self%extent),dp))
+        self%samples=4
+        if(present(multisample))then
+            if(.not.multisample)self%samples=1
+        end if
+        if(present(sample_count))self%samples=sample_count
+        if(.not.any(self%samples==raster_sample_counts))return
+        select case(self%samples)
+        case(2,4)
+            self%sample_rows=2
+        case(8,16)
+            self%sample_rows=4
+        case default
+            self%sample_rows=1
+        end select
+        self%samples_per_row=self%samples/self%sample_rows
+        lane=0
+        do y=0,self%sample_rows-1
+            do x=0,self%sample_rows-1
+                if(self%samples_per_row<self%sample_rows.and.mod(x+y,2)/=0)cycle
+                lane=lane+1
+                self%offsets(:,lane)=([x,y]+0.5_dp)/self%sample_rows
+            end do
+        end do
+        allocate(self%depth(self%samples,self%extent(1),first:last),stat=allocation_status)
+        if(allocation_status/=0)return
+        allocate(self%colors(self%samples,self%extent(1),first:last),stat=allocation_status)
+        if(allocation_status/=0)then
+            deallocate(self%depth)
+            return
+        end if
+        self%depth=empty_depth
+        self%colors=0_int32
+        if(present(x_origin))self%origin(1)=x_origin
+        if(present(y_origin))self%origin(2)=y_origin
+        self%first=[self%extent(1),last]
+    end subroutine initialize
+
+    logical function ready(self)
+        class(face_raster),intent(in) :: self
+
+        ready=allocated(self%depth)
+    end function ready
+
+    subroutine cover_full_frame(self)
+        class(face_raster),intent(inout) :: self
+
+        if(.not.self%ready())return
+        self%first=[1,lbound(self%depth,3)]
+        self%last=[self%extent(1),ubound(self%depth,3)]
+    end subroutine cover_full_frame
+
+    pure logical function quad_may_cover_sample(self,points) result(covered)
+        class(face_raster),intent(in) :: self
+        real(dp),intent(in) :: points(3,4)
+        real(dp) :: lower,upper,sample_step,first_sample
+        integer :: axis
+
+        sample_step=real(self%pixel_step,dp)/self%sample_rows
+        covered=.false.
+        do axis=1,2
+            lower=minval(points(axis,:))-self%origin(axis)
+            upper=maxval(points(axis,:))-self%origin(axis)
+            if(.not.(upper-lower<sample_step))cycle
+            first_sample=self%offsets(axis,1)*self%pixel_step
+            lower=max(0.0_dp,lower-self%sample_margin*self%pixel_step)
+            upper=min(real(self%extent(axis),dp)*self%pixel_step,upper+self%sample_margin*self%pixel_step)
+            if(lower>upper)return
+            if(first_sample+sample_step*ceiling((lower-first_sample)/sample_step,kind=int64)>upper)return
+        end do
+        covered=.true.
+    end function quad_may_cover_sample
+
+    function shade_sample_grid(points,counts,scale,base,tint,amount) result(rgb)
+        real(dp),intent(in) :: points(:,:),scale,base(3),tint(3),amount
+        integer,intent(in) :: counts(2)
+        real(dp),allocatable :: rgb(:,:)
+        call shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
+    end function shade_sample_grid
+
+    subroutine shade_grid_colors(points,counts,scale,base,tint,amount,rgb)
+        real(dp),intent(in) :: points(:,:),scale,base(3),tint(3),amount
+        integer,intent(in) :: counts(2)
+        real(dp),allocatable,intent(out) :: rgb(:,:)
+        integer :: vertex
+        type(grid_lighting) :: lighting
+
+        if(any(counts<1).or.size(points,1)/=3.or.size(points,2)/=product(counts).or.scale<=0)then
+            allocate(rgb(3,0))
+            return
+        end if
+        lighting=grid_lighting(scale,base,tint,amount)
+        allocate(rgb(3,product(counts)))
+        do vertex=1,size(points,2)
+            rgb(:,vertex)=lit_vertex(points,vertex,counts(1),lighting)
+        end do
+    end subroutine shade_grid_colors
+
+    pure function lit_vertex(points,vertex,width,lighting) result(rgb)
+        real(dp),intent(in) :: points(:,:)
+        integer,intent(in) :: vertex,width
+        type(grid_lighting),intent(in) :: lighting
+        real(dp),parameter :: main_light(3)=[-0.38_dp,-0.45_dp,0.808_dp],fill_light(3)=[0.78_dp,0.32_dp,0.54_dp], &
+            halfway(3)=[-0.204_dp,-0.241_dp,0.948_dp]
+        real(dp) :: a(3),b(3),normal(3),length,light,gloss,color(3)
+        real(dp) :: rgb(3)
+        integer :: i,fa,fb,sa,sb
+
+        i=mod(vertex-1,width)
+        fa=merge(1,0,i>0)
+        fb=merge(1,0,i<width-1)
+        sa=merge(width,0,vertex>width)
+        sb=merge(width,0,vertex<=size(points,2)-width)
+        a=points(:,vertex+fb)-points(:,vertex-fa)
+        b=points(:,vertex+sb)-points(:,vertex-sa)
+        a(:2)=a(:2)/lighting%scale
+        b(:2)=b(:2)/lighting%scale
+        normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
+        length=norm2(normal)
+        if(length>tiny(1.0_dp))then
+            normal=sign(1.0_dp,normal(3))*normal/length
+        else
+            normal=[0.0_dp,0.0_dp,1.0_dp]
+        end if
+        light=0.56_dp+0.40_dp*max(0.0_dp,dot_product(normal,main_light))+0.13_dp*max(0.0_dp,dot_product(normal,fill_light))
+        gloss=24.0_dp*max(0.0_dp,dot_product(normal,halfway))**16
+        color=min(255.0_dp,light*lighting%base+gloss)
+        rgb=(1.0_dp-lighting%amount)*color+lighting%amount*lighting%tint
+    end function lit_vertex
+
+    pure real(dp) function projected_face_light(points,vertices,scale) result(light)
+        real(dp), intent(in) :: points(:,:),scale
+        integer, intent(in) :: vertices(4)
+        real(dp) :: a(3),b(3),normal(3),length
+
+        a=points(:,vertices(2))-points(:,vertices(1))
+        b=points(:,vertices(4))-points(:,vertices(1))
+        a(:2)=a(:2)/scale; b(:2)=b(:2)/scale
+        normal=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)]
+        length=norm2(normal)
+        light=0.0_dp
+        if(length>tiny(1.0_dp))light=abs(dot_product(normal/length,[-0.35_dp,-0.45_dp,0.82_dp]))
+    end function projected_face_light
+
+    pure function quad_map(points) result(map)
+        real(dp), intent(in) :: points(3,4)
+        type(projected_quad) :: map
+
+        map%origin=points(:,1)
+        map%u=points(:,2)-points(:,1)
+        map%v=points(:,4)-points(:,1)
+        map%uv=points(:,3)-points(:,4)-map%u
+        map%a=cross2(map%uv(:2),map%u(:2))
+        map%det=cross2(map%u(:2),map%v(:2))
+    end function quad_map
+
+    pure real(dp) function cross2(a,b)
+        real(dp),intent(in) :: a(2),b(2)
+        cross2=a(1)*b(2)-a(2)*b(1)
+    end function cross2
+
+    pure subroutine quad_point(map,xy,uv,depth,hit,half_open)
+        type(projected_quad),intent(in) :: map
+        real(dp),intent(in) :: xy(2)
+        real(dp),intent(out) :: uv(2),depth
+        logical,intent(out) :: hit
+        logical,intent(in) :: half_open
+        real(dp),parameter :: tol=32*epsilon(1.0_dp)
+        real(dp) :: r(2),b,c,discriminant,root,roots(2),u,v,d,h(2),jac
+        integer :: i,n
+
+        hit=.false.
+        depth=-huge(1.0_dp)
+        uv=0
+        r=xy-map%origin(:2)
+        b=cross2(r,map%uv(:2))-map%det
+        c=cross2(r,map%v(:2))
+        if(abs(map%a)<=tol*abs(b))then
+            if(b==0)return
+            roots(1)=-c/b
+            n=1
+        else
+            discriminant=b*b-4*map%a*c
+            if(discriminant< -tol*(b*b+abs(4*map%a*c)))return
+            discriminant=max(0.0_dp,discriminant)
+            root=-0.5_dp*(b+sign(sqrt(discriminant),b))
+            if(root==0)then
+                roots(1)=-b/(2*map%a)
+                n=1
+            else
+                roots=[root/map%a,c/root]
+                n=2
+            end if
+        end if
+        do i=1,n
+            u=roots(i)
+            if(u< -tol.or.u>1+tol)cycle
+            h=map%v(:2)+u*map%uv(:2)
+            if(abs(h(1))>abs(h(2)))then
+                v=(r(1)-u*map%u(1))/h(1)
+            else
+                if(h(2)==0)cycle
+                v=(r(2)-u*map%u(2))/h(2)
+            end if
+            if(v< -tol.or.v>1+tol)cycle
+            if(half_open.and.min(u,v,1-u,1-v)<=tol)then
+                jac=cross2(map%u(:2)+v*map%uv(:2),h)
+                if(u<=tol.and..not.owns_edge(-h,jac))cycle
+                if(u>=1-tol.and..not.owns_edge(h,jac))cycle
+                if(v<=tol.and..not.owns_edge(map%u(:2),jac))cycle
+                if(v>=1-tol.and..not.owns_edge(-map%u(:2)-map%uv(:2),jac))cycle
+            end if
+            d=map%origin(3)+u*map%u(3)+v*(map%v(3)+u*map%uv(3))
+            if(d<depth)cycle
+            depth=d
+            uv=max(0.0_dp,min(1.0_dp,[u,v]))
+            hit=.true.
+        end do
+    end subroutine quad_point
+
+    pure logical function owns_edge(tangent,jac)
+        real(dp),intent(in) :: tangent(2),jac
+        real(dp) :: delta(2)
+
+        delta=sign(1.0_dp,jac)*tangent
+        owns_edge=delta(2)>0.or.(delta(2)==0.and.delta(1)<0)
+    end function owns_edge
+
+    pure subroutine projected_face_hit(points,xy,weights,depth,hit)
+        real(dp),intent(in) :: points(:,:),xy(2)
+        real(dp),intent(out) :: weights(:),depth
+        logical,intent(out) :: hit
+        real(dp) :: uv(2),x(size(weights)),t(size(weights)),fraction,edge(2),relative(2),scale,edge_depth
+        integer :: edges(size(weights)),i,j,k,pair,count
+
+        hit=.false.
+        weights=0
+        depth=-huge(1.0_dp)
+        if(size(points,1)/=3.or.size(points,2)/=size(weights).or.size(weights)<3)return
+        if(.not.all(ieee_is_finite(xy)).or..not.all(ieee_is_finite(points)))return
+        if(any(xy<minval(points(:2,:),dim=2)).or.any(xy>maxval(points(:2,:),dim=2)))return
+        if(size(weights)==4)then
+            call quad_point(quad_map(points),xy,uv,depth,hit,.false.)
+            if(hit)weights=[(1-uv(1))*(1-uv(2)),uv(1)*(1-uv(2)),uv(1)*uv(2),(1-uv(1))*uv(2)]
+        else
+            call polygon_crossings(points,xy(2),edges,x,t,count)
+            do pair=1,count-1,2
+                if(x(pair+1)<=x(pair).or.xy(1)<x(pair).or.xy(1)>x(pair+1))cycle
+                fraction=(xy(1)-x(pair))/(x(pair+1)-x(pair))
+                do k=pair,pair+1
+                    i=edges(k)
+                    j=mod(i,size(weights))+1
+                    weights(i)=weights(i)+(1-t(k))*merge(1-fraction,fraction,k==pair)
+                    weights(j)=weights(j)+t(k)*merge(1-fraction,fraction,k==pair)
+                end do
+                depth=dot_product(points(3,:),weights)
+                hit=.true.
+                return
+            end do
+        end if
+        if(hit)return
+        scale=8*epsilon(1.0_dp)*max(1.0_dp,maxval(abs(points(:2,:))))
+        do i=1,size(weights)
+            j=mod(i,size(weights))+1
+            edge=points(:2,j)-points(:2,i)
+            relative=xy-points(:2,i)
+            fraction=0
+            if(dot_product(edge,edge)>tiny(scale))fraction=max(0.0_dp,min(1.0_dp,dot_product(relative,edge)/dot_product(edge,edge)))
+            if(maxval(abs(relative-fraction*edge))>scale)cycle
+            edge_depth=points(3,i)+fraction*(points(3,j)-points(3,i))
+            if(edge_depth<depth)cycle
+            weights=0
+            weights(i)=1-fraction
+            weights(j)=fraction
+            depth=edge_depth
+            hit=.true.
+        end do
+    end subroutine projected_face_hit
+
+    pure subroutine polygon_crossings(points,y,edges,x,t,count)
+        real(dp),intent(in) :: points(:,:),y
+        integer,intent(out) :: edges(:),count
+        real(dp),intent(out) :: x(:),t(:)
+        integer :: i,j,k
+        real(dp) :: f,at
+
+        count=0
+        do i=1,size(points,2)
+            j=mod(i,size(points,2))+1
+            if(y<=min(points(2,i),points(2,j)).or.y>max(points(2,i),points(2,j)))cycle
+            f=(y-points(2,i))/(points(2,j)-points(2,i))
+            at=points(1,i)+f*(points(1,j)-points(1,i))
+            k=count
+            do while(k>0)
+                if(x(k)<=at)exit
+                x(k+1)=x(k)
+                t(k+1)=t(k)
+                edges(k+1)=edges(k)
+                k=k-1
+            end do
+            x(k+1)=at
+            t(k+1)=f
+            edges(k+1)=i
+            count=count+1
+        end do
+    end subroutine polygon_crossings
+
+    pure function raster_rows(self,rows) result(active)
+        class(face_raster),intent(in) :: self
+        integer,intent(in),optional :: rows(2)
+        integer :: active(2)
+
+        active=[lbound(self%depth,3),ubound(self%depth,3)]
+        if(present(rows))then
+            active(1)=max(active(1),rows(1))
+            active(2)=min(active(2),rows(2))
+        end if
+    end function raster_rows
+
+    subroutine prepare_raster_order(self,order,rows)
+        class(face_raster),intent(in) :: self
+        type(raster_order),allocatable,intent(out) :: order
+        integer,intent(in),optional :: rows(2)
+        integer :: active(2),status
+
+        if(.not.self%ready())return
+        active=raster_rows(self,rows)
+        if(active(1)>active(2))return
+        allocate(order)
+        allocate(order%owner(self%samples,self%extent(1),active(1):active(2)),stat=status)
+        if(status/=0)then
+            deallocate(order)
+            return
+        end if
+        order%owner=0
+    end subroutine prepare_raster_order
+
+    subroutine shaded_grid(self,points,colors,width,rows,order)
+        class(face_raster),intent(inout) :: self
+        real(dp),contiguous,intent(in) :: points(:,:),colors(:,:)
+        integer,intent(in) :: width
+        integer,intent(in),optional :: rows(2)
+        type(raster_order),optional,intent(inout) :: order
+
+        call render_grid(self,points,width,rows,order,colors=colors)
+    end subroutine shaded_grid
+
+    subroutine render_grid(self,points,width,rows,order,lighting,colors)
+        class(face_raster),intent(inout) :: self
+        real(dp),contiguous,intent(in) :: points(:,:)
+        real(dp),optional,contiguous,intent(in) :: colors(:,:)
+        type(grid_lighting),optional,intent(in) :: lighting
+        integer,intent(in) :: width
+        integer,intent(in),optional :: rows(2)
+        type(raster_order),optional,intent(inout) :: order
+        integer,parameter :: slots=256
+        integer :: offsets(4),start,base,vertices(4),active(2),keys(slots),k,slot
+        real(dp) :: cache(3,slots),pos(3,4),lower(2),upper(2)
+        integer :: first(2),last(2)
+        real(dp) :: ymin,ymax,quad(3,4),rgb(3,4),xmin,xmax
+
+        if(.not.self%ready())return
+        if(width<2.or.size(points,1)/=3)return
+        if(mod(size(points,2),width)/=0)return
+        if(present(lighting))then
+            if(lighting%scale<=0)return
+            keys(:min(slots,size(points,2)))=0
+        else
+            if(.not.present(colors))return
+            if(any(shape(points)/=shape(colors)))return
+        end if
+        active=raster_rows(self,rows)
+        if(active(1)>active(2))return
+        if(present(order))then
+            if(.not.allocated(order%owner))return
+            if(size(order%owner,1)/=self%samples.or.size(order%owner,2)/=self%extent(1))return
+            if(lbound(order%owner,3)>active(1).or.ubound(order%owner,3)<active(2))return
+        end if
+        offsets=quad_grid_offsets(width)
+        xmin=self%origin(1)
+        xmax=xmin+self%extent(1)*real(self%pixel_step,dp)
+        ymin=self%origin(2)+(active(1)-1)*real(self%pixel_step,dp)
+        ymax=self%origin(2)+active(2)*real(self%pixel_step,dp)
+        do start=1,size(points,2)-width,width
+            if(maxval(points(2,start:start+2*width-1))<ymin.or.minval(points(2,start:start+2*width-1))>ymax)cycle
+            do base=start,start+width-2
+                vertices=base+offsets
+                quad=points(:,vertices)
+                if(maxval(quad(2,:))<ymin.or.minval(quad(2,:))>ymax)cycle
+                if(maxval(quad(1,:))<xmin.or.minval(quad(1,:))>xmax)cycle
+                if(.not.quad_may_cover_sample(self,quad))cycle
+                if(.not.visible_quad(self,quad,rows,pos,lower,upper,first,last))cycle
+                if(present(lighting))then
+                    do k=1,4
+                        slot=1+mod(vertices(k)-1,slots)
+                        if(keys(slot)/=vertices(k))then
+                            cache(:,slot)=lit_vertex(points,vertices(k),width,lighting)
+                            keys(slot)=vertices(k)
+                        end if
+                        rgb(:,k)=cache(:,slot)
+                    end do
+                else
+                    rgb=colors(:,vertices)
+                end if
+                if(.not.all(ieee_is_finite(rgb)))cycle
+                call fill_quad(self,pos,lower,upper,first,last,255,rgb(:,1),rgb,order)
+            end do
+        end do
+    end subroutine render_grid
+
+    pure real(dp) function depth_ceiling(lo,hi) result(ceiling)
+        real(dp),intent(in) :: lo,hi
+
+        real(dp) :: margin
+
+        margin=sqrt(epsilon(hi))*max(1.0_dp,abs(lo),abs(hi))
+        ceiling=huge(hi)
+        if(hi<=huge(hi)-margin)ceiling=hi+margin
+    end function depth_ceiling
+
+    pure logical function bounds_occluded(self,lo,hi,rows) result(hidden)
+        class(face_raster),intent(in) :: self
+        real(dp),intent(in) :: lo(3),hi(3)
+        integer,intent(in),optional :: rows(2)
+        integer :: first(2),last(2),active(2)
+        real(dp) :: lower(2),upper(2)
+
+        hidden=.false.
+        if(.not.allocated(self%depth))return
+        if(.not.all(ieee_is_finite([lo,hi])))return
+        if(any(lo>hi))return
+        lower=(lo(:2)-self%origin)/self%pixel_step-self%offsets(:,self%samples)-self%sample_margin
+        upper=(hi(:2)-self%origin)/self%pixel_step-self%offsets(:,1)+self%sample_margin
+        if(.not.all(ieee_is_finite(lower)).or..not.all(ieee_is_finite(upper)))return
+        lower=max(lower,0.0_dp)
+        upper=min(upper,real(self%extent-1,dp))
+        active=raster_rows(self,rows)
+        lower(2)=max(lower(2),real(active(1)-1,dp))
+        upper(2)=min(upper(2),real(active(2)-1,dp))
+        hidden=.true.
+        if(any(lower>upper))return
+        first=1+ceiling(lower)
+        last=1+floor(upper)
+        if(any(first>last))return
+        hidden=span_occluded(self,first,last,lo(3),hi(3))
+    end function bounds_occluded
+
+    pure logical function span_occluded(self,first,last,lo,hi) result(hidden)
+        class(face_raster),intent(in) :: self
+        integer,intent(in) :: first(2),last(2)
+        real(dp),intent(in) :: lo,hi
+        real(dp) :: nearest
+        integer :: x,y
+
+        hidden=.false.
+        if(self%depth(1,first(1),first(2))<=hi)return
+        if(self%depth(1,last(1),last(2))<=hi)return
+        nearest=depth_ceiling(lo,hi)
+        if(self%samples>1)then
+            do y=first(2),last(2)
+                do x=first(1),last(1)
+                    if(.not.all(self%depth(:,x,y)>nearest))return
+                end do
+            end do
+        else
+            do y=first(2),last(2)
+                if(.not.all(self%depth(1,first(1):last(1),y)>nearest))return
+            end do
+        end if
+        hidden=.true.
+    end function span_occluded
+
+    subroutine shaded_quad(self,points,colors,opacity,rows)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: points(3,4),colors(3,4)
+        integer,intent(in) :: opacity
+        integer,optional,intent(in) :: rows(2)
+
+        if(.not.all(ieee_is_finite(colors)))return
+        call draw_quad(self,points,opacity,colors(:,1),rows,colors)
+    end subroutine shaded_quad
+
+    subroutine flat_quad(self,points,rgb,opacity,rows)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: points(3,4),rgb(3)
+        integer,intent(in) :: opacity
+        integer,optional,intent(in) :: rows(2)
+
+        call draw_quad(self,points,opacity,rgb,rows)
+    end subroutine flat_quad
+
+    pure subroutine store_opaque(z,color,s,x,y,depth,fragment,order)
+        real(dp),intent(inout) :: z
+        integer(int32),intent(inout) :: color
+        integer,intent(in) :: s,x,y
+        real(dp),intent(in) :: depth
+        integer(int32),intent(in) :: fragment
+        type(raster_order),optional,intent(inout) :: order
+
+        if(present(order))then
+            if(depth==z)then
+                if(order%index<order%owner(s,x,y))return
+            end if
+            order%owner(s,x,y)=order%index
+        end if
+        color=fragment
+        z=depth
+    end subroutine store_opaque
+
+    subroutine planar_fill(self,pos,first,last,slope,alpha,fragment,map,shading,order)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: pos(3,4),slope(2)
+        integer,intent(in) :: first(2),last(2),alpha
+        integer(int32),intent(in) :: fragment
+        type(projected_quad),intent(in) :: map
+        type(quad_shading),intent(in),optional :: shading
+        type(raster_order),optional,intent(inout) :: order
+        real(dp) :: uv(2),hit_depth,sample_depth
+        integer(int32) :: ink
+        logical :: hit
+        real(dp) :: sx(2),sy,d,lo,hi,ceiling
+        integer :: row,lane,s,x,y,first_x,last_x,side,next,sides(4),n,k
+        real(dp) :: ymin(4),ymax(4),dxdy(4),xmin(4)
+
+        ceiling=depth_ceiling(minval(pos(3,:)),maxval(pos(3,:)))
+        do side=1,4
+            next=mod(side,4)+1
+            if(pos(2,side)<=pos(2,next))then
+                ymin(side)=pos(2,side)
+                ymax(side)=pos(2,next)
+                xmin(side)=pos(1,side)
+            else
+                ymin(side)=pos(2,next)
+                ymax(side)=pos(2,side)
+                xmin(side)=pos(1,next)
+            end if
+            dxdy(side)=0
+            if(ymax(side)>ymin(side))dxdy(side)=(pos(1,next)-pos(1,side))/(pos(2,next)-pos(2,side))
+        end do
+        do y=first(2),last(2)
+            do row=1,self%samples,self%samples_per_row
+                sy=y-1+self%offsets(2,row)
+                n=0
+                do side=1,4
+                    if(sy<=ymin(side).or.sy>ymax(side))cycle
+                    n=n+1
+                    sides(n)=side
+                end do
+                if(n/=2)cycle
+                do k=1,2
+                    side=sides(k)
+                    sx(k)=xmin(side)+(sy-ymin(side))*dxdy(side)
+                end do
+                lo=minval(sx)
+                hi=maxval(sx)
+                do lane=0,self%samples_per_row-1
+                    s=row+lane
+                    first_x=2+floor(max(real(first(1)-2,dp),min(real(last(1),dp),lo-self%offsets(1,s))))
+                    last_x=1+floor(max(real(first(1)-2,dp),min(real(last(1)-1,dp),hi-self%offsets(1,s))))
+                    if(first_x>last_x)cycle
+                    d=pos(3,1)+(first_x-1+self%offsets(1,s)-pos(1,1))*slope(1)+(sy-pos(2,1))*slope(2)
+                    if(present(shading))then
+                        do x=first_x,last_x
+                            sample_depth=min(d,ceiling)
+                            d=d+slope(1)
+                            if(sample_depth<self%depth(s,x,y))cycle
+                            call quad_point(map,[x-1+self%offsets(1,s),sy],uv,hit_depth,hit,.false.)
+                            if(.not.hit)cycle
+                            ink=shaded_fragment(shading,uv,alpha)
+                            if(alpha==255)then
+                                call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,ink,order)
+                            else
+                                self%colors(s,x,y)=blend_sample(ink,self%colors(s,x,y),alpha)
+                            end if
+                        end do
+                        cycle
+                    end if
+                    do x=first_x,last_x
+                        sample_depth=min(d,ceiling)
+                        if(sample_depth>=self%depth(s,x,y))then
+                            if(alpha==255)then
+                                call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,sample_depth,fragment,order)
+                            else
+                                self%colors(s,x,y)=blend_sample(fragment,self%colors(s,x,y),alpha)
+                            end if
+                        end if
+                        d=d+slope(1)
+                    end do
+                end do
+            end do
+        end do
+    end subroutine planar_fill
+
+    logical function visible_quad(self,points,rows,pos,lower,upper,first,last) result(visible)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: points(3,4)
+        integer,intent(in),optional :: rows(2)
+        real(dp),intent(out) :: pos(3,4),lower(2),upper(2)
+        integer,intent(out) :: first(2),last(2)
+
+        visible=.false.
+        if(.not.all(ieee_is_finite(points)))return
+        pos=points
+        pos(1,:)=points(1,:)-self%origin(1)
+        pos(2,:)=points(2,:)-self%origin(2)
+        if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
+        lower=[minval(pos(1,:)),minval(pos(2,:))]
+        upper=[maxval(pos(1,:)),maxval(pos(2,:))]
+        call face_sample_span(self,lower,upper,first,last,rows)
+        if(any(first>last))return
+        visible=.not.span_occluded(self,first,last,minval(points(3,:)),maxval(points(3,:)))
+    end function visible_quad
+
+    subroutine draw_quad(self,points,opacity,rgb,rows,colors)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: points(3,4),rgb(3)
+        integer,intent(in) :: opacity
+        integer,optional,intent(in) :: rows(2)
+        real(dp),optional,intent(in) :: colors(3,4)
+        real(dp) :: pos(3,4),lower(2),upper(2)
+        integer :: first(2),last(2)
+
+        if(opacity<=0.or..not.self%ready())return
+        if(.not.all(ieee_is_finite(rgb)))return
+        if(.not.visible_quad(self,points,rows,pos,lower,upper,first,last))return
+        call fill_quad(self,pos,lower,upper,first,last,min(opacity,255),rgb,colors)
+    end subroutine draw_quad
+
+    subroutine fill_quad(self,pos,lo_bounds,hi_bounds,first,last,alpha,rgb,colors,order)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: pos(3,4),rgb(3),lo_bounds(2),hi_bounds(2)
+        integer,intent(in) :: alpha,first(2),last(2)
+        real(dp),optional,intent(in) :: colors(3,4)
+        type(raster_order),optional,intent(inout) :: order
+        type(projected_quad) :: map
+        type(quad_shading) :: shading
+        real(dp) :: uv(2),depth,xy(2),zmax,slope(2),jac(4),vdet
+        real(dp) :: axis(2),diagonal(2),offsets(4),strip_min,strip_max,strip_pad,offset
+        logical :: use_strip
+        real(dp) :: lower(2),upper(2),padding(2)
+        real(dp) :: t(4),span(4),sy,lo,hi
+        integer :: edges(4),ix,jx,k,scan_rows,count
+        integer :: x,y,s
+        integer(int32) :: fragment
+        logical :: hit,smooth
+
+        zmax=maxval(pos(3,:))
+        lower=lo_bounds
+        upper=hi_bounds
+        map=quad_map(pos)
+        smooth=.false.
+        if(present(colors))then
+            shading%base=rgb
+            shading%u=colors(:,2)-rgb
+            shading%v=colors(:,4)-rgb
+            shading%uv=colors(:,3)-colors(:,4)-shading%u
+            smooth=any(shading%u/=0).or.any(shading%v/=0).or.any(shading%uv/=0)
+            if(smooth.and.maxval(upper-lower)>=1.5_dp)smooth=.not.uniform_display_color(colors)
+        end if
+        if(.not.smooth)fragment=fragment_color(rgb,alpha)
+        if(map%det/=0)then
+            slope=[map%u(3)*map%v(2)-map%v(3)*map%u(2),map%u(1)*map%v(3)-map%v(1)*map%u(3)]/map%det
+            if(abs(map%uv(3)-dot_product(slope,map%uv(:2)))<=64*epsilon(1.0_dp)*maxval(abs(pos(3,:))))then
+                vdet=cross2(map%uv(:2),map%v(:2))
+                jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
+                if(all(jac>=0).or.all(jac<=0))then
+                    if(smooth)then
+                        call planar_fill(self,pos,first,last,slope,alpha,0_int32,map,shading,order)
+                    else
+                        call planar_fill(self,pos,first,last,slope,alpha,fragment,map,order=order)
+                    end if
+                    return
+                end if
+            end if
+        end if
+        padding=self%sample_margin+128*epsilon(1.0_dp)*max(abs(lower),abs(upper))
+        lower=lower-padding
+        upper=upper+padding
+        scan_rows=0
+        if(last(1)-first(1)>12)then
+            vdet=cross2(map%uv(:2),map%v(:2))
+            jac=[map%det,map%det-map%a,map%det+vdet,map%det-map%a+vdet]
+            if(all(jac>=0).or.all(jac<=0))scan_rows=self%sample_rows
+        end if
+        use_strip=all(last-first>=2).and.maxval(max(abs(lower),abs(upper)))<sqrt(huge(1.0_dp))/8
+        if(use_strip)then
+            diagonal=pos(:2,3)-pos(:2,1)
+            axis=pos(:2,4)-pos(:2,2)
+            if(sum(abs(axis))>sum(abs(diagonal)))diagonal=axis
+            axis=[-diagonal(2),diagonal(1)]
+            offsets=axis(1)*(pos(1,:)-pos(1,1))+axis(2)*(pos(2,:)-pos(2,1))
+            strip_pad=dot_product(abs(axis),padding)
+            strip_min=minval(offsets)-strip_pad
+            strip_max=maxval(offsets)+strip_pad
+        end if
+        do y=first(2),last(2)
+            ix=first(1)
+            jx=last(1)
+            if(scan_rows>0)then
+                lo=huge(lo)
+                hi=-huge(hi)
+                do k=1,scan_rows
+                    sy=y-1+self%offsets(2,1+(k-1)*self%samples_per_row)
+                    call polygon_crossings(pos,sy,edges,span,t,count)
+                    if(count<2)cycle
+                    lo=min(lo,span(1))
+                    hi=max(hi,span(count))
+                end do
+                if(lo<=hi)then
+                    ix=max(ix,1+floor(max(0.0_dp,min(real(jx,dp),lo-1))))
+                    jx=min(jx,1+ceiling(max(0.0_dp,min(real(jx,dp),hi))))
+                end if
+            end if
+            do x=ix,jx
+                do s=1,self%samples
+                    if(self%depth(s,x,y)>zmax)cycle
+                    xy=real([x-1,y-1],dp)+self%offsets(:,s)
+                    if(any(xy<lower).or.any(xy>upper))cycle
+                    if(use_strip)then
+                        offset=dot_product(axis,xy-pos(:2,1))
+                        if(offset<strip_min.or.offset>strip_max)cycle
+                    end if
+                    call quad_point(map,xy,uv,depth,hit,.true.)
+                    if(.not.hit.or.depth<self%depth(s,x,y))cycle
+                    if(smooth)fragment=shaded_fragment(shading,uv,alpha)
+                    if(alpha==255)then
+                        call store_opaque(self%depth(s,x,y),self%colors(s,x,y),s,x,y,depth,fragment,order)
+                    else
+                        self%colors(s,x,y)=blend_sample(fragment,self%colors(s,x,y),alpha)
+                    end if
+                end do
+            end do
+        end do
+    end subroutine fill_quad
+
+    subroutine section_polygon(self,points,rgb)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: points(:,:),rgb(3)
+        real(dp) :: pos(3,size(points,2)),sx,key(size(points,2)),f(size(points,2)),z(2),d
+        integer :: x,y,s,first(2),last(2),edges(size(points,2)),next(2),pair,count,nodes(2)
+        integer(int32) :: fragment
+
+        if(size(points,1)/=3.or.size(points,2)<3.or..not.self%ready())return
+        if(.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(rgb)))return
+        if(size(points,2)==4)then
+            call self%flat_quad(points,rgb,255)
+            return
+        end if
+        pos=points
+        pos(1,:)=points(1,:)-self%origin(1)
+        pos(2,:)=points(2,:)-self%origin(2)
+        if(self%pixel_step/=1)pos(:2,:)=pos(:2,:)/self%pixel_step
+        call face_sample_span(self,minval(pos(:2,:),dim=2),maxval(pos(:2,:),dim=2),first,last)
+        fragment=fragment_color(rgb,255)
+        do y=first(2),last(2)
+            do s=1,self%samples
+                call polygon_crossings(pos,y-1+self%offsets(2,s),edges,key,f,count)
+                do pair=1,count-1,2
+                    if(key(pair)>=key(pair+1))cycle
+                    nodes=edges(pair:pair+1)
+                    next=mod(nodes,size(points,2))+1
+                    z=pos(3,nodes)+f(pair:pair+1)*(pos(3,next)-pos(3,nodes))
+                    do x=first(1),last(1)
+                        sx=x-1+self%offsets(1,s)
+                        if(sx<=key(pair).or.sx>key(pair+1))cycle
+                        d=z(1)+(sx-key(pair))*(z(2)-z(1))/(key(pair+1)-key(pair))
+                        if(d<self%depth(s,x,y))cycle
+                        self%depth(s,x,y)=d
+                        self%colors(s,x,y)=fragment
+                    end do
+                end do
+            end do
+        end do
+    end subroutine section_polygon
+
+    subroutine face_sample_span(self,lower,upper,first,last,rows)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: lower(2),upper(2)
+        integer,intent(out) :: first(2),last(2)
+        integer,optional,intent(in) :: rows(2)
+        real(dp) :: lo(2),hi(2)
+        integer :: active(2)
+
+        lo=lower-self%offsets(:,self%samples)-self%sample_margin
+        hi=upper-self%offsets(:,1)+self%sample_margin
+        first=1
+        last=0
+        if(any(hi<0).or.any(lo>real(self%extent-1,dp)))return
+        first=ceiling(max(lo,0.0_dp))+1
+        last=floor(min(hi,real(self%extent-1,dp)))+1
+        active=raster_rows(self,rows)
+        first(2)=max(first(2),active(1))
+        last(2)=min(last(2),active(2))
+        if(.not.present(rows).and.all(first<=last))then
+            self%first=min(self%first,first)
+            self%last=max(self%last,last)
+        end if
+    end subroutine face_sample_span
+
+    subroutine line(self,first,last,rgb,opacity,width,bias,rows)
+        integer,optional,intent(in) :: rows(2)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: first(3),last(3),rgb(3),width
+        integer,intent(in) :: opacity
+        real(dp),intent(in),optional :: bias
+        real(dp) :: depth_offset
+        integer :: alpha
+
+        alpha=min(opacity,255)
+        if(.not.self%ready().or.alpha<=0.or.width<=0.0_dp)return
+        if(.not.ieee_is_finite(width).or..not.all(ieee_is_finite(rgb)))return
+        depth_offset=0.0_dp
+        if(present(bias))depth_offset=bias
+        if(.not.ieee_is_finite(depth_offset))return
+        call raster_line(self,first,last,alpha,fragment_color(rgb,alpha),stroke_radius(self,width),depth_offset, &
+            alpha==255.and..not.present(bias),rows)
+    end subroutine line
+
+    subroutine polyline(self,points,rgb,opacity,width,bias,rows)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: points(:,:),rgb(3),width,bias
+        integer,intent(in) :: opacity
+        integer,optional,intent(in) :: rows(2)
+        integer(int32) :: fragment
+        integer :: alpha,node,active(2)
+        real(dp) :: radius,ymin,ymax
+
+        alpha=min(opacity,255)
+        if(.not.self%ready().or.alpha<=0.or.width<=0.0_dp.or.size(points,2)==0)return
+        if(.not.ieee_is_finite(width).or..not.ieee_is_finite(bias).or..not.all(ieee_is_finite(rgb)))return
+        fragment=fragment_color(rgb,alpha)
+        radius=stroke_radius(self,width)
+        if(size(points,2)==1)call raster_line(self,points(:,1),points(:,1),alpha,fragment,radius,bias,.false.,rows)
+        active=raster_rows(self,rows)
+        ymin=self%origin(2)+(active(1)-1-radius-1.0_dp)*self%pixel_step
+        ymax=self%origin(2)+(active(2)+radius+1.0_dp)*self%pixel_step
+        do node=1,size(points,2)-1
+            if(max(points(2,node),points(2,node+1))<ymin.or.min(points(2,node),points(2,node+1))>ymax)cycle
+            call raster_line(self,points(:,node),points(:,node+1),alpha,fragment,radius,bias,.false.,rows)
+        end do
+    end subroutine polyline
+
+    subroutine grid_edges(self,points,edges,strides,rgb,opacities,width,bias,rows)
+        integer,optional,intent(in) :: rows(2)
+        class(face_raster),intent(inout) :: self
+        real(dp),contiguous,intent(in) :: points(:,:)
+        real(dp),intent(in) :: rgb(3),width,bias
+        integer(int8),contiguous,intent(in) :: edges(:,:)
+        integer,intent(in) :: strides(:),opacities(:)
+        integer(int32) :: fragments(size(opacities))
+        real(dp) :: radius
+        integer :: i,node,axis,weight
+
+        if(.not.self%ready().or.width<=0.0_dp)return
+        if(.not.ieee_is_finite(width).or..not.ieee_is_finite(bias).or..not.all(ieee_is_finite(rgb)))return
+        radius=stroke_radius(self,width)
+        do i=1,size(opacities)
+            fragments(i)=fragment_color(rgb,opacities(i))
+        end do
+        do node=1,size(points,2)
+            do axis=1,size(strides)
+                weight=int(edges(axis,node))
+                if(weight==0)cycle
+                call raster_line(self,points(:,node),points(:,node+strides(axis)), &
+                    opacities(weight),fragments(weight),radius,bias,.false.,rows)
+            end do
+        end do
+    end subroutine grid_edges
+
+    pure real(dp) function stroke_radius(self,width) result(radius)
+        class(face_raster),intent(in) :: self
+        real(dp),intent(in) :: width
+
+        radius=0.5_dp*width
+        if(self%pixel_step>1)radius=max(0.5_dp,radius/self%pixel_step)
+    end function stroke_radius
+
+    subroutine raster_line(self,first,last,alpha,fragment,radius,depth_offset,store_depth,rows)
+        integer,optional,intent(in) :: rows(2)
+        class(face_raster),intent(inout) :: self
+        real(dp),intent(in) :: first(3),last(3),radius,depth_offset
+        integer,intent(in) :: alpha
+        integer(int32),intent(in) :: fragment
+        logical,intent(in) :: store_depth
+        real(dp) :: start(2),finish(2),delta(2),v(2),length_squared,pixel_fraction,depth
+        real(dp) :: max_depth
+        real(dp) :: t_start,t_end,low_t,high_t,lower_x,upper_x,first_sample,last_sample,margin(2),radius_squared
+        integer :: x,y,sample,lo,hi,row_lo,row_hi,active(2)
+        logical :: full_detail,short_segment
+
+        if(.not.all(ieee_is_finite(first)).or..not.all(ieee_is_finite(last)))return
+        start=first(:2)-real(self%origin,dp)
+        finish=last(:2)-real(self%origin,dp)
+        if(self%pixel_step>1)then
+            start=start/self%pixel_step
+            finish=finish/self%pixel_step
+        end if
+        delta=finish-start
+        length_squared=sum(delta**2)
+        if(.not.ieee_is_finite(length_squared))return
+        radius_squared=radius**2
+        first_sample=self%offsets(1,1)
+        last_sample=self%offsets(1,self%samples)
+        full_detail=self%pixel_step==1
+        margin=0.0_dp
+        if(full_detail)margin=(abs(start)+abs(finish)+radius+1.0_dp)*(16.0_dp*epsilon(1.0_dp))
+        call line_sample_span(min(start(2),finish(2))-radius,max(start(2),finish(2))+radius, &
+            first_sample,last_sample,self%extent(2),margin(2),full_detail,lo,hi)
+
+        active=raster_rows(self,rows)
+        lo=max(lo,active(1))
+        hi=min(hi,active(2))
+        if(lo>hi)return
+        max_depth=max(first(3),last(3))+depth_offset
+        max_depth=max_depth+8*epsilon(1.0_dp)*max(1.0_dp,abs(first(3)),abs(last(3)),abs(depth_offset))
+        short_segment=full_detail.and.maxval(abs(delta))<=2.0_dp
+        if(short_segment)then
+            call line_sample_span(min(start(1),finish(1))-radius,max(start(1),finish(1))+radius, &
+                first_sample,last_sample,self%extent(1),margin(1),full_detail,row_lo,row_hi)
+        end if
+        do y=lo,hi
+            if(.not.short_segment)then
+                low_t=0.0_dp
+                high_t=1.0_dp
+                if(abs(delta(2))>tiny(1.0_dp))then
+                    t_start=(real(y-1,dp)+first_sample-radius-margin(2)-start(2))/delta(2)
+                    t_end=(real(y-1,dp)+last_sample+radius+margin(2)-start(2))/delta(2)
+                    low_t=max(0.0_dp,min(t_start,t_end))
+                    high_t=min(1.0_dp,max(t_start,t_end))
+                    if(low_t>high_t)cycle
+                end if
+                lower_x=start(1)+min(low_t*delta(1),high_t*delta(1))-radius
+                upper_x=start(1)+max(low_t*delta(1),high_t*delta(1))+radius
+                call line_sample_span(lower_x,upper_x,first_sample,last_sample,self%extent(1),margin(1),full_detail,row_lo,row_hi)
+            end if
+            if(row_lo>row_hi)cycle
+            if(.not.present(rows))then
+                self%first=min(self%first,[row_lo,y])
+                self%last=max(self%last,[row_hi,y])
+            end if
+            do x=row_lo,row_hi
+                do sample=1,self%samples
+                    if(self%depth(sample,x,y)>max_depth)cycle
+                    v=[real(x-1,dp),real(y-1,dp)]+self%offsets(:,sample)-start
+                    pixel_fraction=0.0_dp
+                    if(length_squared>tiny(1.0_dp))pixel_fraction=max(0.0_dp,min(1.0_dp,dot_product(v,delta)/length_squared))
+                    if(sum((v-pixel_fraction*delta)**2)>radius_squared)cycle
+                    depth=(1.0_dp-pixel_fraction)*first(3)+pixel_fraction*last(3)+depth_offset
+                    if(depth<self%depth(sample,x,y))cycle
+                    if(alpha==255)then
+                        self%colors(sample,x,y)=fragment
+                    else
+                        self%colors(sample,x,y)=blend_sample(fragment,self%colors(sample,x,y),alpha)
+                    end if
+                    if(store_depth)self%depth(sample,x,y)=depth
+                end do
+            end do
+        end do
+    end subroutine raster_line
+
+    pure subroutine line_sample_span(lower,upper,first_sample,last_sample,extent,margin,full_detail,first,last)
+        real(dp),intent(in) :: lower,upper,first_sample,last_sample,margin
+        integer,intent(in) :: extent
+        logical,intent(in) :: full_detail
+        integer,intent(out) :: first,last
+        real(dp) :: lo,hi
+
+        first=1
+        last=0
+        if(full_detail)then
+            lo=lower-last_sample-margin
+            hi=upper-first_sample+margin
+            if(hi<0.0_dp.or.lo>real(extent-1,dp))return
+            first=ceiling(max(lo,0.0_dp))+1
+        else
+            if(upper<0.0_dp.or.lower>=real(extent,dp))return
+            first=floor(max(lower,0.0_dp))+1
+            hi=upper
+        end if
+        last=floor(min(hi,real(extent-1,dp)))+1
+    end subroutine line_sample_span
+
+    pure integer(int32) function packed_rgba(rgb,alpha) result(color)
+        integer,intent(in) :: rgb(3),alpha
+
+        color=ior(shiftl(int(alpha,int32),24),ior(shiftl(int(rgb(1),int32),16), &
+            ior(shiftl(int(rgb(2),int32),8),int(rgb(3),int32))))
+    end function packed_rgba
+
+    pure integer(int32) function shaded_fragment(shading,uv,alpha) result(color)
+        type(quad_shading),intent(in) :: shading
+        real(dp),intent(in) :: uv(2)
+        integer,intent(in) :: alpha
+
+        color=fragment_color(shading%base+uv(1)*shading%u+uv(2)*(shading%v+uv(1)*shading%uv),alpha)
+    end function shaded_fragment
+
+    pure logical function uniform_display_color(colors) result(uniform)
+        real(dp),intent(in) :: colors(3,4)
+        real(dp) :: lo,hi,channel,margin
+        integer :: i
+
+        uniform=.false.
+        do i=1,3
+            lo=minval(colors(i,:))
+            hi=maxval(colors(i,:))
+            if(lo<0.0_dp.or.hi>255.0_dp)return
+            channel=anint(lo)
+            margin=32*epsilon(1.0_dp)*max(1.0_dp,hi)
+            if(lo<=channel-0.5_dp+margin.or.hi>=channel+0.5_dp-margin)return
+        end do
+        uniform=.true.
+    end function uniform_display_color
+
+    pure integer(int32) function fragment_color(rgb,alpha) result(color)
+        real(dp),intent(in) :: rgb(3)
+        integer,intent(in) :: alpha
+        integer :: channels(3)
+        real(dp) :: scaled(3)
+
+        scaled=max(0.0_dp,min(255.0_dp,rgb))
+        channels=shiftr(int(2*scaled)+1,1)
+        if(alpha<255)channels=(channels*alpha+127)/255
+        color=packed_rgba(channels,alpha)
+    end function fragment_color
+
+    pure integer(int32) function blend_sample(front,back,alpha) result(color)
+        integer(int32),value :: front,back
+        integer,value :: alpha
+        integer :: channels(3),a
+
+        channels=[ibits(front,16,8),ibits(front,8,8),ibits(front,0,8)]+ &
+            ([ibits(back,16,8),ibits(back,8,8),ibits(back,0,8)]*(255-alpha)+127)/255
+        a=alpha+(ibits(back,24,8)*(255-alpha)+127)/255
+        color=packed_rgba(channels,a)
+    end function blend_sample
+
+    pure subroutine image_bounds(self,origin,extent,step)
+        class(face_raster),intent(in) :: self
+        integer,intent(out) :: origin(2),extent(2),step
+
+        step=self%pixel_step
+        extent=max(0,self%last-self%first+1)
+        origin=self%origin+(self%first-1)*step
+    end subroutine image_bounds
+
+    pure subroutine resolve_row(self,row,pixels)
+        class(face_raster),intent(in) :: self
+        integer,intent(in) :: row
+        integer(int32),intent(out) :: pixels(:)
+        integer(int32) :: pixel
+        integer :: y,x,i,alpha,rgb(3),width
+
+        width=self%last(1)-self%first(1)+1
+        y=self%first(2)+row-1
+        if(.not.allocated(self%colors).or.width/=size(pixels).or.row<1.or.y>self%last(2))then
+            pixels=0
+            return
+        end if
+        if(self%samples==1)then
+            pixels=self%colors(1,self%first(1):self%last(1),y)
+            return
+        end if
+        do i=1,width
+            x=self%first(1)+i-1
+            associate(samples=>self%colors(:,x,y))
+                pixel=samples(1)
+                if(all(samples==pixel))then
+                    pixels(i)=pixel
+                else
+                    alpha=sum(ibits(samples,24,8))
+                    rgb=[sum(ibits(samples,16,8)),sum(ibits(samples,8,8)),sum(ibits(samples,0,8))]
+                    rgb=(255*rgb+alpha/2)/alpha
+                    alpha=(alpha+self%samples/2)/self%samples
+                    pixels(i)=packed_rgba((rgb*alpha+127)/255,alpha)
+                end if
+            end associate
+        end do
+    end subroutine resolve_row
+
+    real(dp) function depth_at(self,x,y) result(depth)
+        class(face_raster),intent(in) :: self
+        real(dp),intent(in) :: x,y
+        real(dp) :: local(2)
+        integer :: pixel(2)
+
+        depth=empty_depth
+        if(.not.self%ready())return
+        local=([x,y]-real(self%origin,dp))/self%pixel_step
+        if(.not.all(ieee_is_finite(local)))return
+        if(any(local<0.0_dp).or.any(local>=real(self%extent,dp)))return
+        pixel=floor(local)+1
+        if(pixel(2)<lbound(self%depth,3).or.pixel(2)>ubound(self%depth,3))return
+        depth=maxval(self%depth(:,pixel(1),pixel(2)))
+    end function depth_at
+
+end module forcad_raster

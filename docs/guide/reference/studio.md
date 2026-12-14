@@ -12,6 +12,8 @@ title: Studio controls
 | Fit all visible geometry | F |
 | Restore the isometric view | R |
 | Fit the selection | Shift+F |
+| Inspect an object | Double-click it in the viewport or Scene |
+| Isolate or restore | Click **Isolate selection** in the Scene header. Click it again to restore visibility. |
 | Add to selection | Shift+click |
 | Toggle an item in the selection | Ctrl+click |
 | Clear the selection or cancel area selection | Esc |
@@ -21,6 +23,18 @@ title: Studio controls
 
 In the viewport's **Snap** menu, **Snap to closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
 
+## Edit in the viewport
+
+| Action | Input |
+| --- | --- |
+| Adjust a dimension | Drag its label. Hold Shift for finer steps, or type the value in its field. |
+| Transform on one axis | Drag the handle, or click the axis and type an exact value. |
+| Edit controls | Choose **Pick points** in **Patch** or **Multipatch**. Click it again to restore the previous display. |
+| Keep a measurement visible | Choose **Show on model** in **Measure**. |
+| Adjust mesh density | Use the + and − handles for one direction. For the [whole mesh](../how-to/mesh-a-multipatch.html#set-the-sizing), use the **Coarser** and **Finer** grid buttons. |
+
+Press Enter to accept a value or Esc to cancel the current edit. Undo restores the previous geometry or mesh.
+
 ## Work in Parameter Space
 
 Open **Patch → Parameter panels** with a curve, surface, or volume selected.
@@ -29,8 +43,8 @@ Open **Patch → Parameter panels** with a curve, surface, or volume selected.
 | --- | --- |
 | Zoom or pan the parameter view | Scroll to zoom, middle-drag to pan |
 | Orbit a volume’s parameter cube | Right-drag or Shift+middle-drag |
-| Move a knot group | Choose **Knots**, then drag its handle |
-| Change an exact knot value or its multiplicity | Use the [Patch ribbon commands](../how-to/edit-a-patch.html#refine-or-reparameterize) |
+| Move a knot group | In **Knots**, drag the handle or double-click an interior knot and enter its value. |
+| Change knot multiplicity | Use the [Patch ribbon commands](../how-to/edit-a-patch.html#refine-or-reparameterize) |
 
 The [Chess tutorial](../tutorials/explore-studio.html#inspect-a-volume-patch) shows how the probe corresponds to a point on the geometry.
 
@@ -40,6 +54,9 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 
 | To see | Control |
 | --- | --- |
+| Members of the selected multipatch | **Multipatch → Patches** temporarily colors neighboring patches and their shaded mesh faces. |
+| Saved joins | **Multipatch → Continuity** colors shared endpoints, edges and face outlines by their continuity constraint. |
+| Joins that need attention | **Multipatch → Issues** highlights invalid joins, ambiguous matches and matching boundaries without a saved join. |
 | Continuous shaded faces | **View → Shaded** |
 | Show or hide patch boundaries | Toggle **View → Edges** in **Shaded** mode. **Wireframe** always draws the outlines and remembers your shaded edge setting. |
 | Geometry outlines | **View → Wireframe** |
@@ -48,6 +65,41 @@ The **Display** menu in the viewport toolbar groups shading, presets and guides.
 | Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
 
 To change a patch’s color, select it in Scene and choose **View → Color**. **Translucent** lets you see overlapping geometry. Use the eye next to the Scene row to toggle visibility.
+
+### Customize viewport quality
+
+Open **View** and click the settings icon beside **Fast navigation**. Start from any preset. Editing a value selects **Custom** and updates the viewport. The slider recalls your last custom settings even after switching presets.
+
+| Setting | Effect |
+| --- | --- |
+| **Spacing** | Target spacing in pixels for the base surface and volume display grids. Smaller values retain more detail on distant patches. |
+| **Adaptive** | Refine curved geometry as it grows on screen. Switch this off to use the base samples. |
+| **Tolerance** | Target screen error in pixels for adaptive refinement. Smaller values make close-ups smoother. |
+| **Antialiasing** | Use 1×, 2×, 4×, 8× or 16× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
+
+ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at **Balanced**. Display settings leave the geometry, mesh cells and picking unchanged.
+
+While a project is open, the status bar shows viewport performance just before **Messages**. **fps** measures the frame rate during consecutive redraws. A dash means there are too few frames to measure a rate. **ms** is the time to render the last frame. **Cache** measures the memory used by the viewport image and refined display grids. Compact windows keep the value in MiB and omit the Cache label. Home hides the readout.
+
+### Inspect a multipatch
+
+Select one multipatch in **Scene**. Use **Patches** on its own or combine it with **Continuity** or **Issues**. The display colors leave the saved patch colors unchanged.
+
+Click a legend entry to isolate that category. Click it again to restore the full overlay. Hover over a marker or outline to highlight both patches and read their boundary names, orientation and validation result in the status bar.
+
+| Color | Meaning |
+| --- | --- |
+| Blue | C0 or G0, matching positions |
+| Green or cyan | G1 or C1, respectively |
+| Purple or gold | G2 or C2, respectively |
+| Indigo | Higher order. Hover to see the exact order. |
+| Dashed gray | Free, a registered join without a continuity constraint |
+| Dashed red | A saved join failed validation |
+| Orange or peach | Ambiguous match or unjoined pair, respectively |
+
+Click a saved join to edit its continuity and orientation in the tool bar. **C** selects parametric continuity and **G** selects geometric continuity. Enter the order and, for geometric continuity above order zero, the transition derivatives. Each accepted change is one Undo step. Press Esc to close the controls.
+
+For an unjoined pair, review the boundaries in **Edit multipatch** before adding the join. Ordinary exterior boundaries need no join. [How interface orientation works](../explanation/multipatch.html)
 
 ## Workspace
 
@@ -62,7 +114,7 @@ To change a patch’s color, select it in Scene and choose **View → Color**. *
 | Toggle fullscreen | F11 |
 | Previous or next project tab | Ctrl+Shift+Tab or Ctrl+Tab |
 
-The status bar at the bottom of the workspace gives selection details, command guidance, and feedback after edits.
+The status bar shows selection details, command guidance and feedback after edits. When opening a large project, it tracks geometry loading, mesh loading and fitting the view. Editing resumes when the project is ready.
 
 Choose **About ForCAD Studio** at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.
 

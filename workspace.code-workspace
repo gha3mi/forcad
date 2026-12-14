@@ -8,16 +8,16 @@
 	"settings": {
 		"fortran.linter.modOutput": "${workspaceFolder}/mod/",
 		"fortran.fortls.directories": [
-			"${workspaceFolder}/src",
+			"${workspaceFolder}/source",
 			"${workspaceFolder}/test",
 			"${workspaceFolder}/app",
-			"${workspaceFolder}/example/core",
-			"${workspaceFolder}/example/benchmark"
+			"${workspaceFolder}/examples/core",
+			"${workspaceFolder}/benchmark"
 		],
 		"fortran.fortls.excludeDirectories": [
 			"${workspaceFolder}/doc",
 			"${workspaceFolder}/tmp",
-			"${workspaceFolder}/example/output",
+			"${workspaceFolder}/examples/output",
 			"${workspaceFolder}/test/output"
 		]
 	}

@@ -1,6 +1,7 @@
 module forcad_test_nurbs_construction
 
     use forcad_nurbs_construction, only: extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    use forcad_nurbs_construction, only: fillet_corners_checked, chamfer_corners_checked, corner_candidates
     use forcad_kinds, only: rk
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -1192,7 +1193,7 @@ contains
         invalid_surface = sweep(&
             profile = curve,&
             spine   = spine,&
-            origin  = [0.0_rk,0.0_rk])
+            origin  = [real(rk) ::])
         call curve%err%print()
         call spine%err%print()
         call surface%err%print()
@@ -1204,7 +1205,7 @@ contains
             name     = "sweep origin diagnostic",&
             res      = invalid_surface%err%ok,&
             expected = .false.,&
-            msg      = "A mismatched sweep origin must return a recoverable diagnostic.",&
+            msg      = "An empty sweep origin must return a recoverable diagnostic.",&
             group    = "forcad_nurbs_construction")
         ti = ti + 1
 
@@ -3139,7 +3140,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
         call axis_curve%err%print()
         call invalid_curve%err%print()
         call curve_sections(1)%err%print()
@@ -3235,7 +3236,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
         call axis_curve%err%print()
@@ -3333,7 +3334,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3436,7 +3437,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3541,7 +3542,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3648,7 +3649,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3757,7 +3758,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3871,7 +3872,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -3987,7 +3988,7 @@ contains
         result_volume = sweep(&
             profile = polynomial_surface,&
             spine   = axis_curve,&
-            origin  = [0.0_rk, 0.0_rk])
+            origin  = [real(rk) ::])
 
         result_surface = loft([axis_curve], degree=1)
 
@@ -4180,10 +4181,327 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_profile_frames(ut,ti)
+        use forcad, only: coordinate_frame,place_profile
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: profile,rail,inclined,placed_rail
+        type(nurbs_surface) :: flat,placed,reference,result
+        type(coordinate_frame) :: frame
+        real(rk),parameter :: k(4)=[0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+        real(rk) :: c,s,uv(2),difference
+        integer :: i,j
+        logical :: ok
+        c=cos(0.61_rk)
+        s=sin(0.61_rk)
+        frame%axes=reshape([1.0_rk,0.0_rk,0.0_rk,0.0_rk,c,s,0.0_rk,-s,c],[3,3])
+        frame%origin=[4.0_rk,-3.0_rk,7.0_rk]
+        call profile%set(k,reshape([2.0_rk,3.0_rk,0.0_rk,0.0_rk],[2,2]),degree=1)
+        call rail%set(Xc=reshape([2.0_rk,2.0_rk,0.0_rk,0.0_rk,2.0_rk,2.0_rk],[3,2]), &
+            Wc=[1.0_rk,sqrt(0.5_rk),1.0_rk])
+        inclined=place_profile(profile,frame)
+        placed_rail=place_profile(rail,frame)
+        reference=sweep_follow(profile,rail,0.0001_rk)
+        result=sweep_follow(inclined,placed_rail,0.0001_rk)
+        ok=reference%err%ok.and.result%err%ok
+        difference=0.0_rk
+        if (ok) then
+            do i=0,30
+                do j=0,10
+                    uv=[j/10.0_rk,i/30.0_rk]
+                    difference=max(difference,norm2(result%cmp_Xg(uv)-frame%point_to_world(reference%cmp_Xg(uv))))
+                end do
+            end do
+        end if
+        call ut%test(ti)%check(name='rotated minimum-twist quarter circle',res=ok.and.difference<500*epsilon(c),expected=.true., &
+            msg='Changing the rail and profile placement changed sweep twist.',group='forcad_nurbs_construction')
+        ti=ti+1
+        flat=extrude(profile,[0.0_rk,1.0_rk])
+        placed=place_profile(flat,frame)
+        ok=placed%err%ok.and.all(placed%get_degree()==flat%get_degree()).and.size(placed_rail%get_Wc())==3
+        if (ok) ok=norm2(placed%cmp_Xg([0.3_rk,0.7_rk])-frame%point_to_world([2.3_rk,0.7_rk,0.0_rk]))<100*epsilon(c)
+        call ut%test(ti)%check(name='tilted planar profiles',res=ok,expected=.true., &
+            msg='Planar placement lost geometry or spline data.',group='forcad_nurbs_construction')
+        ti=ti+1
+        result=revolve(inclined,frame%origin,frame%axes(:,2),huge(c))
+        call ut%test(ti)%check(name='unrepresentable revolution',res=result%err%ok,expected=.false., &
+            msg='An unrepresentable revolution should return a diagnostic.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
+    subroutine check_sweep_coordinates(ut, ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_curve) :: profile, path
+        type(nurbs_surface) :: surface
+        type(nurbs_volume) :: volume
+        real(rk), parameter :: knots(4) = [0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+        real(rk), allocatable :: point(:)
+
+        call profile%set(knot=knots,Xc=reshape([0.0_rk,1.0_rk],[2,1]),degree=1)
+        call path%set(knot=knots,Xc=reshape([0.0_rk,0.0_rk,0.0_rk,2.0_rk],[2,2]),degree=1)
+        surface = sweep(profile,path,origin=[0.0_rk,0.0_rk,4.0_rk])
+        point = surface%cmp_Xg([1.0_rk,1.0_rk])
+        call ut%test(ti)%check(name='Sweep with a spatial attachment and planar path', &
+            res=point, expected=[1.0_rk,2.0_rk,-4.0_rk], tol=epsilon(1.0_rk), group='forcad_nurbs_construction')
+        ti = ti + 1
+        call path%set(knot=knots,Xc=reshape([0.0_rk,0.0_rk,0.0_rk,0.0_rk,0.0_rk,3.0_rk],[2,3]),degree=1)
+        volume = sweep(surface,path,origin=[1.0_rk])
+        point = volume%cmp_Xg([1.0_rk,1.0_rk,1.0_rk])
+        call ut%test(ti)%check(name='Volume sweep pads trailing attachment coordinates', &
+            res=point, expected=[0.0_rk,2.0_rk,-1.0_rk], tol=epsilon(1.0_rk), group='forcad_nurbs_construction')
+        ti = ti + 1
+    end subroutine check_sweep_coordinates
+
+    subroutine check_spatial_corners(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_curve) :: profile,rounded,beveled,repeated,rejected
+        real(rk),parameter :: tol=500.0_rk*epsilon(1.0_rk)
+        real(rk),parameter :: k(6)=[0.0_rk,0.0_rk,0.2_rk,0.7_rk,1.0_rk,1.0_rk]
+        real(rk),parameter :: points(4,3)=reshape([0,2,2,2, 0,0,2,2, 0,0,0,2],[4,3])
+        real(rk),allocatable :: ends(:,:,:)
+        real(rk) :: t,center(3),factor,scaled(4,3)
+        real(rk),parameter :: mixed(7,2)=reshape([0,1,2,2,2,3,4, 0,1,0,1,2,2,2],[7,2])
+        integer,allocatable :: choices(:)
+        character(:),allocatable :: detail
+        integer :: i
+        logical :: ok
+
+        call profile%set(k,points,degree=1)
+        choices=corner_candidates(profile)
+        ok=size(choices)==2
+        if(ok)ok=all(choices==[2,3])
+        call fillet_corners_checked(profile,[3,2],0.5_rk,rounded,detail,ends)
+        ok=ok.and.rounded%err%ok.and.allocated(ends)
+        if(ok)then
+            ok=norm2(ends(:,1,1)-[2.0_rk,1.5_rk,0.0_rk])<tol.and. &
+               norm2(ends(:,2,2)-[2.0_rk,0.5_rk,0.0_rk])<tol
+            center=[2.0_rk,1.5_rk,0.5_rk]
+            do i=0,10
+                t=(3.0_rk+real(i,rk)/10)/5
+                ok=ok.and.abs(norm2(rounded%cmp_Xg(t)-center)-0.5_rk)<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='fillets in different turn planes',res=ok,expected=.true., &
+            msg='Spatial turns lost their input order, tangent endpoints or constant radius.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call chamfer_corners_checked(profile,[2,3],0.25_rk,beveled,detail,0.5_rk,ends)
+        ok=beveled%err%ok.and.allocated(ends)
+        if(ok)ok=norm2(ends(:,1,2)-[2.0_rk,1.75_rk,0.0_rk])<tol.and. &
+            norm2(ends(:,2,2)-[2.0_rk,2.0_rk,0.5_rk])<tol.and. &
+            norm2(beveled%cmp_Xg(0.7_rk)-[2.0_rk,1.875_rk,0.25_rk])<tol
+        call ut%test(ti)%check(name='asymmetric spatial chamfers',res=ok,expected=.true., &
+            msg='Incoming or outgoing setback was measured in the wrong direction.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        rounded=fillet_corner(profile,2,0.5_rk)
+        choices=corner_candidates(rounded)
+        ok=size(choices)==1
+        if(ok)ok=choices(1)==7
+        call fillet_corners_checked(rounded,[7],0.25_rk,repeated,detail)
+        ok=ok.and.repeated%err%ok
+        if(ok)then
+            do i=0,10
+                t=1.0_rk+real(i,rk)/10
+                ok=ok.and.norm2(rounded%cmp_Xg(t/4)-repeated%cmp_Xg(t/5))<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='successive exact fillets',res=ok,expected=.true., &
+            msg='Editing a second vertex changed the previously rounded span.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call chamfer_corners_checked(profile,[2,3],0.8_rk,rejected,detail,1.3_rk,ends)
+        ok=.not.rejected%err%ok.and.index(detail,'combined')>0.and..not.allocated(ends)
+        call fillet_corners_checked(profile,[3,2],1.0_rk,rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'combined')>0
+        call ut%test(ti)%check(name='shared span trim budget',res=ok,expected=.true., &
+            msg='Adjacent modifications consumed their shared span without a diagnostic.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call fillet_corners_checked(rounded,[3],0.25_rk,rejected,detail)
+        ok=.not.rejected%err%ok.and.index(detail,'straight')>0
+        call fillet_corners_checked(rounded,[4],0.25_rk,rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'endpoint')>0
+        call chamfer_corners_checked(profile,[2,2],0.25_rk,rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'twice')>0
+        call ut%test(ti)%check(name='invalid corner selections',res=ok,expected=.true., &
+            msg='Curved incident spans, interior Bezier handles or repeated controls were accepted.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call profile%elevate_degree(2)
+        choices=corner_candidates(profile)
+        ok=size(choices)==2
+        if(ok)ok=all(choices==[4,7])
+        call fillet_corners_checked(profile,[4,7],0.5_rk,repeated,detail)
+        ok=ok.and.repeated%err%ok
+        if(ok)then
+            center=[2.0_rk,1.5_rk,0.5_rk]
+            do i=0,10
+                t=(3.0_rk+real(i,rk)/10)/5
+                ok=ok.and.abs(norm2(repeated%cmp_Xg(t)-center)-0.5_rk)<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='degree-elevated spatial fillets',res=ok,expected=.true., &
+            msg='Higher-degree straight incident spans did not retain an exact circular turn.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call profile%set([0.0_rk,0.0_rk,0.0_rk,0.2_rk,0.2_rk,0.7_rk,0.7_rk,1.0_rk,1.0_rk,1.0_rk], &
+            mixed,[2.0_rk,0.8_rk,1.5_rk,2.0_rk,0.6_rk,1.0_rk,3.0_rk],degree=2)
+        call fillet_corners_checked(profile,[5],0.5_rk,repeated,detail)
+        ok=repeated%err%ok
+        if(ok)then
+            do i=0,10
+                t=real(i,rk)/10
+                ok=ok.and.norm2(repeated%cmp_Xg(t/4)-profile%cmp_Xg(t*0.2_rk))<tol
+            end do
+        end if
+        call ut%test(ti)%check(name='preserved rational span',res=ok,expected=.true., &
+            msg='An untouched rational span changed when another corner was rounded.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        ok=.true.
+        do i=-1,1,2
+            factor=scale(1.0_rk,i*maxexponent(1.0_rk)/4)
+            scaled=points*factor
+            call profile%set(k,scaled,degree=1)
+            call fillet_corners_checked(profile,[2,3],0.5_rk*factor,rounded,detail,ends)
+            ok=ok.and.rounded%err%ok
+            if(rounded%err%ok)ok=ok.and.norm2(ends(:,1,1)/factor-[1.5_rk,0.0_rk,0.0_rk])<tol
+        end do
+        scaled=points+64.0_rk
+        call profile%set(k,scaled,degree=1)
+        call chamfer_corners_checked(profile,[2],epsilon(1.0_rk),rejected,detail)
+        ok=ok.and..not.rejected%err%ok.and.index(detail,'precision')>0
+        call ut%test(ti)%check(name='corner size and coordinate scales',res=ok,expected=.true., &
+            msg='A resolvable corner failed or coincident trim points were accepted.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
+
+    subroutine check_spatial_patterns(ut,ti)
+        use forcad_nurbs_construction, only: geometry_pattern,pattern_placement,apply_pattern_placement,pattern_join, &
+            mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(geometry_pattern) :: p
+        type(nurbs_curve) :: seed,copy
+        type(nurbs_volume) :: solid,reflected
+        real(rk),parameter :: tol=100*epsilon(1.0_rk),pi=acos(-1.0_rk),unit2(2,2)=reshape([1,0,0,1],[2,2])
+        real(rk) :: a(3,3),t(3),c(3),step,theta,angle,v(3),want(3),size_measure
+        real(rk) :: derivatives(4),jet(2,3,3,2),projective(2,3,3),before(2,3),values(3,7)
+        integer :: i,j,sa,sb,signum
+        character(:),allocatable :: detail
+        logical :: ok
+
+        call seed%set(Xc=reshape([0.0_rk,2.0_rk,0.0_rk,1.0_rk],[2,2]),Wc=[1.0_rk,2.0_rk])
+        call seed%create(5)
+        p=geometry_pattern(mode=linear_pattern,copies=4,direction=[4.0_rk,8.0_rk,0.0_rk],spacing=pattern_extent)
+        p%origin=scale(1.0_rk,digits(1.0_rk)+1)
+        call pattern_placement(p,1,a,t,c,detail,step)
+        ok=len(detail)==0.and.all(t==[1,2,0]).and.step==0
+        copy=seed
+        call apply_pattern_placement(copy,p,4,detail)
+        ok=ok.and.len(detail)==0.and.size(copy%get_Xc(1))==2
+        if(ok)ok=all(copy%get_Xc(2)==[6,9]).and.all(copy%get_Xg(1)==[4,8]).and.all(copy%get_Wc()==seed%get_Wc())
+        copy=seed
+        call copy%transform(unit2,t(:2),p%origin(:2))
+        if(ok)ok=all(copy%get_Xc(1)==[1,2])
+        call ut%test(ti)%check(name='linear extent and distant frame origin',res=ok,expected=.true., &
+            msg='A linear copy lost its translation, weights or planar samples.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p=geometry_pattern(mode=mirror_copy,direction=[1.0_rk,0.0_rk,1.0_rk],origin=[2.0_rk,0.0_rk,1.0_rk])
+        copy=seed
+        call apply_pattern_placement(copy,p,1,detail)
+        ok=len(detail)==0.and.size(copy%get_Xc(1))==3.and.size(copy%get_Xg(1))==3
+        if(ok)ok=norm2(copy%get_Xc(2)-[3,1,1])<tol.and.norm2(copy%get_Xg(1)-[3,0,3])<tol
+        call ut%test(ti)%check(name='tilted plane reflects and embeds planar curves',res=ok,expected=.true., &
+            msg='The reflected control net or cached samples missed the mirror plane.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        call solid%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[2,2,2])
+        reflected=solid
+        call apply_pattern_placement(reflected,p,1,detail)
+        ok=len(detail)==0
+        if(ok)then
+            v=solid%cmp_Xg([0.7_rk,0.4_rk,0.8_rk])
+            want=[3-v(3),v(2),3-v(1)]
+            ok=norm2(reflected%cmp_Xg([0.3_rk,0.6_rk,0.2_rk])-want)<tol
+            call reflected%cmp_volume(size_measure,strict=.true.)
+            ok=ok.and.abs(size_measure-24)<100*tol
+        end if
+        call ut%test(ti)%check(name='tilted volume mirror preserves volume orientation',res=ok,expected=.true., &
+            msg='The reflected volume has changed shape or inverted orientation.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        sa=1
+        sb=6
+        derivatives=[1,2,3,4]
+        before=reshape([1,2,3,4,5,6],[2,3])
+        jet=0
+        jet(:,:,2,2)=before
+        projective(:,:,1)=before
+        projective(:,:,2)=2*before
+        projective(:,:,3)=3*before
+        call pattern_join(mirror_copy,3,sa,sb,derivatives,jet,projective)
+        ok=sa==2.and.sb==5.and.all(derivatives==[1,-2,3,-4]).and.all(jet(:,:,2,2)==-before(2:1:-1,3:1:-1))
+        ok=ok.and.all(projective(:,:,1)==before(2:1:-1,3:1:-1)).and.all(projective(:,:,2)==-2*before(2:1:-1,3:1:-1))
+        ok=ok.and.all(projective(:,:,3)==3*before(2:1:-1,3:1:-1))
+        call ut%test(ti)%check(name='reflected volume interface derivatives',res=ok,expected=.true., &
+            msg='Reflected boundary sides or interface derivative coefficients are inconsistent.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p=geometry_pattern(mode=circular_pattern,copies=7,direction=[1.0_rk,1.0_rk,0.0_rk], &
+            origin=[2.0_rk,3.0_rk,5.0_rk],spacing=pattern_full)
+        ok=.true.
+        do signum=-1,1,2
+            p%angle=real(signum,rk)
+            do i=1,p%copies
+                call pattern_placement(p,i,a,t,c,detail,step)
+                theta=signum*i*pi/4
+                v=c+a(:,3)+t
+                want=p%origin+[sin(theta)/sqrt(2.0_rk),-sin(theta)/sqrt(2.0_rk),cos(theta)]
+                ok=ok.and.len(detail)==0.and.abs(step-signum*45)<tol.and.norm2(v-want)<tol
+                ok=ok.and.norm2(v-(p%origin+[0,0,1]))>0.5_rk
+                do j=1,i-1
+                    ok=ok.and.norm2(v-values(:,j))>0.5_rk
+                end do
+                values(:,i)=v
+            end do
+        end do
+        call ut%test(ti)%check(name='signed full circles on an inclined axis',res=ok,expected=.true., &
+            msg='Full-circle spacing changed orientation or repeated a position.',group='forcad_nurbs_construction')
+        ti=ti+1
+
+        p%copies=3
+        p%spacing=pattern_extent
+        p%angle=-90
+        call pattern_placement(p,3,a,t,c,detail,step)
+        ok=len(detail)==0.and.step==-30.and.abs(a(1,3)+1/sqrt(2.0_rk))<tol
+        p%spacing=pattern_step
+        p%direction=[0,0,1]
+        p%angle=-epsilon(1.0_rk)
+        call pattern_placement(p,1,a,t,c,detail)
+        angle=p%angle*pi/180
+        ok=ok.and.len(detail)==0.and.abs(a(2,1)/angle-1)<tol
+        p%direction=[1,1,0]
+        call pattern_placement(p,1,a,t,c,detail)
+        ok=ok.and.len(detail)==0.and.abs(4*(a(1,2)/angle)/angle-1)<tol
+        p%angle=120
+        call pattern_placement(p,3,a,t,c,detail)
+        ok=ok.and.len(detail)>0
+        call ut%test(ti)%check(name='angle precision, extent and coincident copies',res=ok,expected=.true., &
+            msg='The requested angle lost precision or a coincident endpoint was accepted.',group='forcad_nurbs_construction')
+        ti=ti+1
+    end subroutine
+
     subroutine run_nurbs_construction_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
+        call check_sweep_coordinates(ut, ti)
         call forcad_nurbs_construction_0001(ut, ti)
         call forcad_nurbs_construction_0002(ut, ti)
         call forcad_nurbs_construction_0003(ut, ti)
@@ -4249,6 +4567,9 @@ contains
         call forcad_nurbs_construction_0063(ut, ti)
         call forcad_nurbs_construction_0064(ut, ti)
         call check_general_construction(ut,ti)
+        call check_spatial_corners(ut,ti)
+        call check_spatial_patterns(ut,ti)
+        call check_profile_frames(ut,ti)
 
     end subroutine run_nurbs_construction_tests
 

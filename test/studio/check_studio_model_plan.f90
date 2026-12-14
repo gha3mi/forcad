@@ -1,8 +1,13 @@
 module forcad_test_studio_model_plan
     use forunittest, only: unit_tests
-    use forcad, only: rk, nurbs_volume
+    use forcad, only: rk, nurbs_volume, nurbs_curve, nurbs_surface
+    use studio_forcad, only: radial_volume_station, stage_radial_volume
+    use studio_forcad, only: multipatch_join
+    use studio_mcp_construction, only: preview_model
+    use studio_state, only: studio_t
+    use qt, only: QJsonDocument, QJsonDocument_fromJson, QJsonObject
     use studio_model_plan, only: model_step, build_model_plan, model_plan_text
-    use studio_forcad, only: native_patch_kind
+    use studio_forcad, only: native_patch_kind, stage_studio_construction, sweep_operation
     use studio_single_patch, only: studio_native_patch
     implicit none
     private
@@ -14,6 +19,8 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
+        type(radial_volume_station) :: levels(2)
+        type(multipatch_join), allocatable :: joins(:)
         type(model_step) :: steps(3)
         type(studio_native_patch), allocatable :: patches(:)
         character(96), allocatable :: names(:)
@@ -22,6 +29,80 @@ contains
         integer :: ranks(2),i
         type(model_step) :: many(13)
         character(8) :: label
+
+        type(studio_t), target :: state
+        type(QJsonDocument) :: json
+        type(QJsonObject) :: args, result
+        real(rk), allocatable :: controls(:,:)
+        logical :: correct
+
+        type(studio_native_patch) :: profile(1), rail, swept
+        type(nurbs_curve) :: line
+        real(rk), parameter :: knots(4) = [0.0_rk,0.0_rk,1.0_rk,1.0_rk]
+        real(rk), allocatable :: endpoint(:)
+
+        levels(1)%radius=2.0_rk
+        levels(2)%z=1.0_rk
+        levels(2)%radius=1.0_rk
+        call stage_radial_volume(levels,patches,names,joins,error)
+        correct=len(error)==0
+        if (correct) correct=size(patches)==12.and.size(joins)==20.and.names(1)=='Span 1 · Core 1'.and. &
+            names(12)=='Span 1 · Sector 8'.and.any([(joins(i)%flip(1),i=1,size(joins))])
+        call ut%test(ti)%check(name='Studio retains core radial patch names and oriented joins', &
+            group='studio_model_plan',res=correct,expected=.true.)
+        ti=ti+1
+        call line%set(knot=knots,Xc=reshape([0.0_rk,1.0_rk,0.0_rk,0.0_rk],[2,2]),degree=1)
+        allocate(profile(1)%geometry,source=line)
+        call line%set(knot=knots,Xc=reshape([0.0_rk,0.0_rk,0.0_rk,2.0_rk],[2,2]),degree=1)
+        allocate(rail%geometry,source=line)
+        call stage_studio_construction(sweep_operation,profile,swept,error,spine=rail,attachment=[0.0_rk,0.0_rk,3.0_rk])
+        correct=.false.
+        if(allocated(swept%geometry))then
+            select type(surface=>swept%geometry)
+            type is(nurbs_surface)
+                endpoint=surface%cmp_Xg([1.0_rk,1.0_rk])
+                if(size(endpoint)==3)correct=all(abs(endpoint-[1.0_rk,2.0_rk,-3.0_rk])<=epsilon(1.0_rk))
+            end select
+        end if
+        call ut%test(ti)%check(name='Studio preserves sweep attachment Z',group='studio_model_plan',res=correct,expected=.true.)
+        ti=ti+1
+
+        json=QJsonDocument_fromJson('{"steps":[{"op":"nurbs","name":"Profile","degrees":[2],'// &
+            '"knots":[[0,0,0,1,1,1]],"points":[[1],[2,3],[4,5,6]]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        correct=.false.
+        if(len(error)==0.and.allocated(state%construction))then
+            select type(curve=>state%construction%patches(1)%geometry)
+            type is(nurbs_curve)
+                controls=curve%get_Xc()
+                if(all(shape(controls)==[3,3]))correct=all(controls==reshape([1,2,4,0,3,5,0,0,6],[3,3]))
+            end select
+        end if
+        call ut%test(ti)%check(name='Assistant accepts X, XY and XYZ controls',group='studio_model_plan',res=correct,expected=.true.)
+        ti=ti+1
+        call result%delete()
+        call args%delete()
+        call json%delete()
+
+        json=QJsonDocument_fromJson('{"steps":[{"op":"box","name":"Tilted","origin":[3,4,5],"values":[1,2,5],"normal":[0,3,-4]}]}')
+        args=json%object()
+        result=QJsonObject()
+        call preview_model(state,args,result,error)
+        correct=.false.
+        if(len(error)==0.and.allocated(state%construction))then
+            select type(box=>state%construction%patches(1)%geometry)
+            type is(nurbs_volume)
+                endpoint=box%cmp_Xg([0.0_rk,0.0_rk,1.0_rk])
+                correct=all(abs(endpoint-[3.0_rk,7.0_rk,1.0_rk])<1.0e-12_rk)
+            end select
+        end if
+        call ut%test(ti)%check(name='Assistant places box on tilted axis',group='studio_model_plan',res=correct,expected=.true.)
+        ti=ti+1
+        call result%delete()
+        call args%delete()
+        call json%delete()
 
         steps(1) = model_step('rectangle','Base', origin=[-1.0_rk, -2.0_rk, 0.0_rk], values=[2.0_rk, 4.0_rk, 0.0_rk])
         steps(2) = model_step('extrude','Solid', source=1, values=[0.0_rk, 0.0_rk, 3.0_rk])

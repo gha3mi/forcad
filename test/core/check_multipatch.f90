@@ -3,6 +3,8 @@ module forcad_test_multipatch
     use, intrinsic :: ieee_arithmetic, only: ieee_next_after
     use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, &
         nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
+    use forcad, only: continuity_control_correction, apply_control_correction
+    use, intrinsic :: iso_fortran_env, only: int64
     use fordebug, only: debug
     use forcad_multipatch, only: multipatch_chain_rule_coefficients, multipatch_composition_coefficients, &
         multipatch_connection, multipatch_compatible_trace_space, multipatch_growth_capacity, &
@@ -511,8 +513,47 @@ contains
         call forcad_multipatch_0021(ut, ti)
         call forcad_multipatch_0022(ut, ti)
 
+        call check_control_correction(ut,ti)
         call run_multipatch_support_tests(ut, ti)
     end subroutine run_multipatch_tests
+
+    subroutine check_control_correction(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        real(rk) :: points(2,2),target(2,2),origin(2),weight
+        real(rk), allocatable :: delta(:,:)
+        character(:), allocatable :: message
+        logical :: ok
+        integer, parameter :: rows(2)=[1,3],cols(2)=[1,2],map(2)=[1,2]
+        real(rk), parameter :: vals(2)=[1.0_rk,-1.0_rk],weights(2)=[1.0_rk,2.0_rk]
+
+        points=reshape([1.0_rk,2.0_rk,3.0_rk,4.0_rk],[2,2])
+        target=points
+        target(:,1)=points(:,1)+2.0_rk
+        call continuity_control_correction(rows,cols,vals,map,points,weights,target,[2.0_rk,2.0_rk], &
+            [.true.,.false.],delta,origin,message)
+        ok=len(message)==0.and.allocated(delta)
+        if (ok) then
+            weight=weights(2)
+            call apply_control_correction(points(:,2),weight,delta(2,:),origin)
+            ok=maxval(abs(points(:,2)-[4.0_rk,5.0_rk]))<100*epsilon(1.0_rk).and.abs(weight-4.0_rk)<100*epsilon(1.0_rk)
+        end if
+        call ut%test(ti)%check(name='A pinned rational 2D edit adjusts the dependent position and weight', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call continuity_control_correction(rows,cols,vals,map,points,weights,target,weights, &
+            [.true.,.true.],delta,origin,message)
+        ok=len(message)>0.and..not.allocated(delta)
+        call ut%test(ti)%check(name='Incompatible pinned controls return no correction', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+        call continuity_control_correction(rows,cols,vals,map,points,weights,target,weights, &
+            [.true.,.false.],delta,origin,message,max_work_bytes=0_int64)
+        ok=index(message,'memory')>0.and..not.allocated(delta)
+        call ut%test(ti)%check(name='Control correction respects the caller workspace budget', &
+            res=ok,expected=.true.,group='forcad_multipatch')
+        ti=ti+1
+    end subroutine check_control_correction
 
     subroutine run_multipatch_support_tests(ut, ti)
         type(unit_tests), intent(inout) :: ut

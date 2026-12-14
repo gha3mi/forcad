@@ -13,7 +13,12 @@ use forcad, only: rk, nurbs_curve
 | Task | Public interface |
 | --- | --- |
 | Define, evaluate, edit, or measure a patch | [`nurbs_curve`](../../type/nurbs_curve.html), [`nurbs_surface`](../../type/nurbs_surface.html), [`nurbs_volume`](../../type/nurbs_volume.html) |
+| Define and align local axes | [`coordinate_frame`](../../type/coordinate_frame.html), [`make_coordinate_frame`](../../proc/make_coordinate_frame.html), [`frame_from_points`](../../proc/frame_from_points.html), [`frame_from_normal`](../../proc/frame_from_normal.html), [`align_frames`](../../proc/align_frames.html) |
+| Mirror or repeat geometry | [`geometry_pattern`](../../type/geometry_pattern.html) and [`apply_pattern_placement`](../../proc/apply_pattern_placement.html). [Place copies around a tilted axis](../fortran/transform-a-patch.html#mirror-and-pattern-copies). |
 | Construct geometry from existing profiles | [`extrude`](../../interface/extrude.html), [`revolve`](../../interface/revolve.html), [`sweep`](../../interface/sweep.html), [`loft`](../../interface/loft.html) |
+| Follow a path or match section orientations | [`sweep_follow_checked`](../../interface/sweep_follow_checked.html), [`loft_matched_checked`](../../interface/loft_matched_checked.html) |
+| Round or bevel several corners | [`fillet_corners_checked`](../../proc/fillet_corners_checked.html), [`chamfer_corners_checked`](../../proc/chamfer_corners_checked.html) |
+| Match and fill boundary curves or faces | [`fill_matched_checked`](../../interface/fill_matched_checked.html) |
 | Group patches and register their interfaces | [`nurbs_multipatch_curve`](../../type/nurbs_multipatch_curve.html), [`nurbs_multipatch_surface`](../../type/nurbs_multipatch_surface.html), [`nurbs_multipatch_volume`](../../type/nurbs_multipatch_volume.html), [`multipatch_connection`](../../type/multipatch_connection.html) |
 | Integrate a physical quantity | [Curve length](../../type/nurbs_curve.html#boundprocedure-cmp_length), [surface area](../../type/nurbs_surface.html#boundprocedure-cmp_area), [volume](../../type/nurbs_volume.html#boundprocedure-cmp_volume) |
 
@@ -21,7 +26,7 @@ Call a generic such as `extrude` by its public name. Its reference page lists th
 
 ## Built-in shapes
 
-Choose a constructor on the type of geometry you want. The circle and ring constructors place their base in the XY plane at the specified three-coordinate center. All radii, lengths and translations use the same physical unit as your model.
+Choose a constructor on the type of geometry you want. The constructors below accept an optional `frame=`. Circle and ring centers use three coordinates in that frame. Their base lies in its XY plane at the given local Z. Omit the frame for World coordinates. [Construct an inclined rectangle](../how-to/working-frame.html) to see how to set the axes.
 
 | Geometry | Public constructors | Example |
 | --- | --- | --- |
@@ -30,6 +35,16 @@ Choose a constructor on the type of geometry you want. The circle and ring const
 | Rectangular or annular volume | `set_hexahedron`, `set_ring`, `set_half_ring`, `set_C` | [Build a tube and cut a section](../fortran/slice-a-volume.html) |
 
 For a custom control lattice, use `set` with the coordinates and weights described below. To position the result, [apply a transform about a pivot](../fortran/transform-a-patch.html).
+
+## Multipatch volumes and meshes
+
+| Task | Public interface |
+| --- | --- |
+| Split touching blocks into matching patches | [`build_block_volume`](../../proc/build_block_volume.html) returns an assembly and optional source block IDs. [Build a stepped solid](../fortran/build-block-volume.html). |
+| Construct a solid around an axis | [`build_radial_volume`](../../proc/build_radial_volume.html) takes an array of [`radial_volume_station`](../../type/radial_volume_station.html) values. [Set the radius profile](../fortran/build-radial-volume.html). |
+| Mesh a volume assembly | [Call `create` and `get_conforming_mesh`](../fortran/sample-a-multipatch.html) to obtain nodes and hexes with common interface IDs. |
+| Join existing structured grids | [`check_volume_mesh_joins`](../../proc/check_volume_mesh_joins.html) checks the interfaces. [`join_volume_mesh`](../../proc/join_volume_mesh.html) assembles the connected mesh. |
+| Intersect a hex cell with a plane | [`hex_plane_section`](../../proc/hex_plane_section.html) returns edge endpoints and interpolation fractions in polygon order. |
 
 ## Grids and numerical utilities
 

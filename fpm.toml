@@ -8,6 +8,13 @@ copyright  = "Copyright 2026, Seyed Ali Ghasemi"
 categories = ["graphics"]
 keywords   = ["Fortran", "CAD","NURBS", "b-spline","bezier","rational bezier","geometry"]
 
+test = []
+
+[build]
+auto-executables = false
+auto-tests = false
+auto-examples = true
+
 [install]
 library = true
 
@@ -16,22 +23,117 @@ implicit-typing   = false
 implicit-external = false
 source-form       = "free"
 
-[preprocess.cpp]
-macros = ["FORCAD_RELEASE_VERSION={version}"]
+[profiles]
+default = ["studio"]
+debug = ["debug"]
+release = ["release"]
 
 [dependencies]
-openmp = "*"
-qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
-forIGES = {git="https://github.com/rweed/forIGES.git"}
-fordebug = {git="https://github.com/gha3mi/fordebug.git", tag="v0.2.1", preprocess.cpp.macros=["FOR_DEBUG", "NOPURE_DEBUG"]}
+forIGES = { git = "https://github.com/rweed/forIGES.git" }
+fordebug = { git = "https://github.com/gha3mi/fordebug.git", tag = "v0.2.1", preprocess.cpp.macros = ["FOR_DEBUG", "NOPURE_DEBUG"] }
 
-[dev-dependencies]
-forunittest = {git="https://github.com/gha3mi/forunittest", tag="v0.3.2"}
+[features.core]
+library.source-dir = "source/core"
 
-[[executable]]
-name = "forcad-studio"
-source-dir = "app"
-main = "main.f90"
+[features.studio]
+library.source-dir = "source"
+dependencies.openmp = "*"
+dependencies.qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
+preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
+linux.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad-studio.f90" }]
+macos.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad-studio.f90" }]
+windows.executable = [{ name = "forcad-studio", source-dir = "app", main = "forcad-studio.f90", link = ["qtf", "advapi32", "bcrypt"] }]
+
+[features.core-tests]
+library.source-dir = "source/core"
+dependencies.openmp = "*"
+dev-dependencies.forunittest = { git = "https://github.com/gha3mi/forunittest", tag = "v0.3.2" }
+test = [{ name = "check-core", source-dir = "test/core", main = "check_core.F90" }]
+
+[features.studio-tests]
+library.source-dir = "source"
+dependencies.openmp = "*"
+dependencies.qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
+preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
+dev-dependencies.forunittest = { git = "https://github.com/gha3mi/forunittest", tag = "v0.3.2" }
+linux.test = [{ name = "check-studio", source-dir = "test/studio", main = "check_studio.f90" }]
+macos.test = [{ name = "check-studio", source-dir = "test/studio", main = "check_studio.f90" }]
+windows.test = [{ name = "check-studio", source-dir = "test/studio", main = "check_studio.f90", link = ["qtf", "advapi32", "bcrypt"] }]
+
+[features.examples]
+library.source-dir = "source/core"
+dependencies.openmp = "*"
+
+[[features.examples.example]]
+name = "logo"
+source-dir = "logo"
+main = "logo.f90"
+
+[[features.examples.example]]
+name = "example_ppm1"
+source-dir = "examples/core"
+main = "example_ppm1.f90"
+[features.examples.example.dependencies]
+forimage = { git = "https://github.com/gha3mi/forimage.git" }
+forcolormap = { git = "https://github.com/vmagnin/forcolormap.git" }
+fortime = { git = "https://github.com/gha3mi/fortime.git" }
+
+[[features.examples.example]]
+name = "example_ppm2"
+source-dir = "examples/core"
+main = "example_ppm2.f90"
+[features.examples.example.dependencies]
+forimage = { git = "https://github.com/gha3mi/forimage.git" }
+forcolormap = { git = "https://github.com/vmagnin/forcolormap.git" }
+fortime = { git = "https://github.com/gha3mi/fortime.git" }
+
+[[features.examples.example]]
+name = "example_ppm3"
+source-dir = "examples/core"
+main = "example_ppm3.f90"
+[features.examples.example.dependencies]
+forimage = { git = "https://github.com/gha3mi/forimage.git" }
+forcolormap = { git = "https://github.com/vmagnin/forcolormap.git" }
+fortime = { git = "https://github.com/gha3mi/fortime.git" }
+
+[[features.examples.example]]
+name = "poisson_iga_solver_2d"
+source-dir = "examples/core"
+main = "poisson_iga_solver_2d.f90"
+[features.examples.example.dependencies]
+fortime = { git = "https://github.com/gha3mi/fortime.git" }
+
+[[features.examples.example]]
+name = "poisson_iga_solver_3d"
+source-dir = "examples/core"
+main = "poisson_iga_solver_3d.f90"
+[features.examples.example.dependencies]
+fortime = { git = "https://github.com/gha3mi/fortime.git" }
+
+[features.benchmark]
+library.source-dir = "source/core"
+dependencies.openmp = "*"
+
+[[features.benchmark.example]]
+name = "forcad_benchmark"
+source-dir = "benchmark/core"
+main = "forcad_benchmark.f90"
+
+[[features.benchmark.example]]
+name = "nearest_point_2d_bench"
+source-dir = "benchmark/core"
+main = "nearest_point_2d_bench.f90"
+[features.benchmark.example.dependencies]
+fortime = { git = "https://github.com/gha3mi/fortime.git" }
+
+[features.studio-benchmark]
+library.source-dir = "source"
+dependencies.openmp = "*"
+dependencies.qt-fortran = { git = "https://github.com/jacobwilliams/qt-fortran", tag = "0.1.0" }
+preprocess.cpp.macros = ["FORCAD_RELEASE_VERSION={version}"]
+linux.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90" }]
+macos.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90" }]
+windows.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90", link = ["qtf", "advapi32", "bcrypt", "psapi"] }]
 
 [features.debug]
 gfortran.linux.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
@@ -42,13 +144,15 @@ ifx.linux.flags = "-O0 -g -warn all -check bounds -traceback -fp-model precise"
 ifx.macos.flags = ""
 ifx.windows.flags = "/Od /debug:full /warn:all /check:bounds /traceback /fp:precise"
 
-flang.linux.flags = "-O0 -g -pedantic"
+flang.linux.flags = "-O0 -g -pedantic -fopenmp"
 flang.macos.flags = "-O0 -g -pedantic"
 flang.windows.flags = "-O0 -g -pedantic"
 
-nvfortran.linux.flags = "-O0 -g -Minform=warn -Kieee"
+lfortran.linux.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation"
+lfortran.macos.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation"
+lfortran.windows.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation"
 
-windows.build.link = ["advapi32", "bcrypt"]
+nvfortran.linux.flags = "-O0 -g -Minform=warn -Kieee"
 
 [features.release]
 gfortran.linux.flags = "-O3 -ffree-line-length-none"
@@ -64,71 +168,15 @@ flang.linux.link-time-flags = "-fuse-ld=lld"
 flang.macos.flags = "-O3"
 flang.windows.flags = "-O3"
 
+lfortran.linux.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation --fast --no-fast-math"
+lfortran.macos.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation --fast --no-fast-math"
+lfortran.windows.flags = "--realloc-lhs-arrays --no-style-suggestions --separate-compilation --fast --no-fast-math"
+
 nvfortran.linux.flags = "-O3 -Kieee"
-
-windows.build.link = ["advapi32", "bcrypt"]
-
-[[example]]
-name       = "logo"
-source-dir = "logo"
-main       = "logo.f90"
-
-[[example]]
-name       = "example_ppm1"
-source-dir = "example/core"
-main       = "example_ppm1.f90"
-[example.dependencies]
-forimage    = {git="https://github.com/gha3mi/forimage.git"}
-forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
-fortime     = {git="https://github.com/gha3mi/fortime.git"}
-
-[[example]]
-name       = "example_ppm2"
-source-dir = "example/core"
-main       = "example_ppm2.f90"
-[example.dependencies]
-forimage    = {git="https://github.com/gha3mi/forimage.git"}
-forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
-fortime     = {git="https://github.com/gha3mi/fortime.git"}
-
-[[example]]
-name       = "example_ppm3"
-source-dir = "example/core"
-main       = "example_ppm3.f90"
-[example.dependencies]
-forimage    = {git="https://github.com/gha3mi/forimage.git"}
-forcolormap = {git="https://github.com/vmagnin/forcolormap.git"}
-fortime     = {git="https://github.com/gha3mi/fortime.git"}
-
-[[example]]
-name       = "forcad_benchmark"
-source-dir = "example/benchmark"
-main       = "forcad_benchmark.f90"
-
-[[example]]
-name       = "nearest_point_2d_bench"
-source-dir = "example/core"
-main       = "nearest_point_2d_bench.f90"
-[example.dependencies]
-fortime = {git="https://github.com/gha3mi/fortime.git"}
-
-[[example]]
-name       = "poisson_iga_solver_2d"
-source-dir = "example/core"
-main       = "poisson_iga_solver_2d.f90"
-[example.dependencies]
-fortime     = {git="https://github.com/gha3mi/fortime.git"}
-
-[[example]]
-name       = "poisson_iga_solver_3d"
-source-dir = "example/core"
-main       = "poisson_iga_solver_3d.f90"
-[example.dependencies]
-fortime     = {git="https://github.com/gha3mi/fortime.git"}
 
 [extra.ford]
 project             = "ForCAD"
-src_dir             = ["src/core"]
+src_dir             = ["source/core"]
 display             = ["public"]
 output_dir          = "docs/ford"
 page_dir            = "docs/guide"
@@ -143,4 +191,4 @@ favicon             = "logo/logo.png"
 
 
 [extra.fortitude.check]
-ignore = ["C003", "C051", "C061", "C143", "C191", "E001", "S001", "S061", "S081", "S241"]
+ignore = ["C003", "C051", "C061", "C143", "C191", "S001", "S061", "S081", "S241"]

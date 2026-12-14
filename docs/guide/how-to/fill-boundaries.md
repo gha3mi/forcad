@@ -1,8 +1,8 @@
 title: Fill a surface or volume from boundaries
+category: Construction
 
-1. For a surface, select four curves or edges. For a volume, select six surfaces or faces. Pick them in parameter-side order to prefill the dialog.
-2. Open **Create → Boundary fill** and choose **Surface** or **Volume**.
-3. Check or change each assignment to **U min**, **U max**, **V min**, **V max**, and, for a volume, **W min** and **W max**. Directions run along the retained parameter axes. For example, U min and U max both run along increasing V on a surface.
-4. Name the result and choose **Create**.
+1. Select four curves or edges for a surface, or six surfaces or faces for a volume. Under **Create → Boundary fill**, choose **Surface** or **Volume**.
+2. Leave **Match automatically** selected. The first input defines **U min** and its parameter directions. Pick a different first input to change the orientation of the result. The remaining boundaries can be selected in any order.
+3. Check the side assignments and choose **Create**. One Undo removes it.
 
-The boundaries must agree after accounting for their parameter directions, spline bases and rational weights. If the fill is rejected, check the selected sides and shared endpoints or edges. A successful fill produces an editable tensor-product patch. Inspect the interior before using a strongly curved fill for simulation.
+Use **Use parameter-side order** when the inputs are already oriented and arranged as U min, U max, V min, V max, then W min and W max for a volume. ForCAD matches the degrees and knots on copies of the input patches. The boundary endpoints must meet and neighboring faces must agree along their whole shared edge. Check the interior of a strongly curved fill before meshing.

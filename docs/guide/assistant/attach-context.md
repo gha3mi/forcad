@@ -1,18 +1,21 @@
 title: Attach context to a message
 
-Use the buttons below the message box to identify what the agent should work on.
+Type `@` in the message box to find a patch, multipatch or mesh by name or number. Choose an object to insert its name and identifier without changing the viewport selection.
 
-| To share | Control | What to do |
-| --- | --- | --- |
-| One or more reference files | **Attach files…** | Select files in the picker. Name each file's role in the message if you attach several. |
-| A specific item in the model | **Attach selection** | Select the geometry or feature in ForCAD Studio first, then attach it. |
-| The current view | **Attach screenshot** | Frame the relevant detail in the 3D viewport, then capture it. The image excludes the Assistant panel. |
+Type `/` at the start of a line to find a request such as `/measure` or `/mesh`. Click a suggestion or use the arrow keys and **Enter** or **Tab** to insert it. **Esc** dismisses the suggestions. Edit the request before sending it.
+
+| To share | How to attach it |
+| --- | --- |
+| Files | Drop one or more local files onto the Assistant or choose **Attach files…**. |
+| Clipboard image | Paste into the message box with **Ctrl+V** or **Cmd+V** on macOS. |
+| Selection | Select the items in Scene, the viewport or Parameter Space and choose **Attach selection**. This can include a face, control point or mesh cell. |
+| Current view | Frame the detail in the 3D viewport and choose **Attach screenshot**. The image excludes the Assistant panel. |
 
 <figure class="doc-figure">
-  <a href="../../media/assistant-attach-selection.webp"><img src="../../media/assistant-attach-selection.webp" width="309" height="135" alt="Assistant draft with Selection · Block attached above the question Measure this volume."></a>
-  <figcaption>From left to right below the draft, attach files, the current selection or a viewport screenshot. The × on the attached item removes it from this message.</figcaption>
+  <a href="../../media/assistant-attach-selection.webp"><img src="../../media/assistant-attach-selection.webp" width="328" height="134" alt="Assistant draft with the Block selection attached to a measurement request."></a>
+  <figcaption>The buttons below the draft attach files, a selection or a viewport screenshot.</figcaption>
 </figure>
 
-Check the attachments above the message box. Remove any you do not want to send, write the request, and choose **Send**. Attachments and the captured selection go with that message. Attach them again to include them in another request.
+Select a PNG or JPEG attached as image input to see its thumbnail. Other files appear by name. Use **×** to remove the selected attachment. Each message includes its own attachments. While the Assistant works, prepare a follow-up with new attachments and send it when the current request finishes.
 
-For example, attach a drawing and the target selection, then ask “Which dimensions in this drawing are needed to rebuild the selected patch?” File selection accepts any regular file. Choose a vision-capable model when the agent must interpret an image.
+For example, attach a drawing and a patch, then ask “Which dimensions in this drawing are needed to rebuild the selected patch?” Choose a vision-capable model for image interpretation. See [Assistant project data](project-data.html) for storage and sharing details.

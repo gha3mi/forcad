@@ -1,7 +1,7 @@
 title: Split a patch
 category: Patch editing
 
-Divide a curve, surface, or volume at an interior parameter. For an assembly member, the split follows connected interfaces.
+Divide a curve, surface, or volume at an interior parameter. For an assembly member, the split follows connected interfaces. To split visually, choose the split tool in **Parameter Space** and click the active ruler. The cut snaps to a nearby knot. For an exact parameter, use the ribbon command.
 
 1. Select the patch under **Scene → Geometry**. For a multipatch, select the member to cut.
 2. Choose **Patch → Split patch**. Select a parameter direction and enter an interior value in **Split at**. For example, for U in `[0, 1]`, enter `0.5` to divide the interval in half.

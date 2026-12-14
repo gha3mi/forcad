@@ -1,6 +1,6 @@
 module forcad_test_multipatch_volume
 
-    use forcad_kinds, only: rk
+    use forcad, only: rk, build_radial_volume, radial_volume_station, build_block_volume
     use fordebug, only: debug
     use forcad_multipatch, only: multipatch_connection
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
@@ -283,13 +283,20 @@ contains
 
 
     subroutine forcad_multipatch_volume_0008(ut, ti)
+        use forcad_nurbs_construction, only: geometry_pattern,mirror_copy,apply_pattern_placement,pattern_join
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
         real(rk), parameter :: multipatch_volume_tol = 1.0e-10_rk
         type(nurbs_volume) :: vg2_a
         type(nurbs_volume) :: vg2_b
-        type(nurbs_multipatch_volume) :: mp_g2
+        type(nurbs_multipatch_volume) :: mp_g2,mirrored
+        type(geometry_pattern) :: reflection
+        character(5),parameter :: side_names(2)=['u_min','u_max']
+        character(:),allocatable :: error
+        real(rk) :: derivatives(2)
+        integer :: side_a,side_b
+        logical :: valid
         real(rk) :: xg2_a(12,3)
         real(rk) :: xg2_b(12,3)
         real(rk) :: knot_open(4)
@@ -326,9 +333,24 @@ contains
         call vg2_b%err%print()
         call mp_g2%err%print()
 
+        valid=mp_g2%is_valid(multipatch_volume_tol)
+        reflection=geometry_pattern(mode=mirror_copy,direction=[1.0_rk,-2.0_rk,3.0_rk])
+        call apply_pattern_placement(vg2_a,reflection,1,error)
+        valid=valid.and.len(error)==0
+        call apply_pattern_placement(vg2_b,reflection,1,error)
+        valid=valid.and.len(error)==0
+        side_a=2
+        side_b=1
+        derivatives=[0.5_rk,-0.25_rk]
+        call pattern_join(mirror_copy,3,side_a,side_b,derivatives)
+        call mirrored%add_patch(vg2_a,id1)
+        call mirrored%add_patch(vg2_b,id2)
+        call mirrored%connect(id1,side_names(side_a),id2,side_names(side_b),continuity=2,geometric=.true.,reparameterization=derivatives)
+        valid=valid.and.mirrored%is_valid(multipatch_volume_tol)
+
         call ut%test(ti)%check(&
-            name     = "volume valid G2",&
-            res      = mp_g2%is_valid(multipatch_volume_tol),&
+            name     = "volume G2 before and after a tilted mirror",&
+            res      = valid,&
             expected = .true.,&
             msg      = "nonlinearly reparameterized hexahedral patches should be G2",&
             group    = "forcad_multipatch_volume")
@@ -3105,6 +3127,112 @@ contains
         ti=ti+1
     end subroutine
 
+    subroutine check_matched_fills(ut,ti)
+        use forcad_nurbs_construction, only: fill_matched_checked
+        use forcad_nurbs_curve, only: nurbs_curve
+        use forcad_nurbs_surface, only: nurbs_surface
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(nurbs_volume) :: box,volume
+        type(nurbs_surface) :: face(6),input(6),surface
+        type(nurbs_curve) :: edge(4),shuffled(4)
+        real(rk),parameter :: uv(2)=[0.24_rk,0.68_rk],uvw(3)=[0.19_rk,0.41_rk,0.77_rk]
+        real(rk) :: xyz(3),weights(27)
+        integer :: i,j,axis,sources(6),axes(2,6)
+        logical :: ok
+        character(:),allocatable :: error
+
+        call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[3,3,3])
+        call box%insert_knots(1,[0.3_rk],[1])
+        call box%rotate_Xc(29.0_rk,52.0_rk,13.0_rk)
+        do i=1,6
+            face(i)=box%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        do i=1,4
+            edge(i)=face(5)%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        call edge(2)%insert_knots([0.71_rk],[1])
+        edge(2)=edge(2)%reparameterize(-3.0_rk,9.0_rk)
+        call edge(3)%elevate_degree(1)
+        shuffled(1)=edge(3)%reverse()
+        shuffled(2)=edge(1)
+        shuffled(3)=edge(4)
+        shuffled(4)=edge(2)%reverse()
+        call fill_matched_checked(shuffled,surface,error,anchor=2,side_sources=sources,side_axes=axes)
+        ok=surface%err%ok.and.len(error)==0.and.all(sources(:4)==[2,4,1,3]).and.all(axes(1,:4)==[1,-1,-1,1])
+        if (ok) ok=norm2(surface%cmp_Xg(uv)-face(5)%cmp_Xg(uv))<1.0e-10_rk
+        call ut%test(ti)%check(name="Arrange tilted, refined curves around an anchored fill",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        input(1)=face(5)%reparameterize([-2,1])
+        input(2)=face(3)%reparameterize([2,-1])
+        input(3)=face(1)
+        input(4)=face(6)%reparameterize([-1,-2])
+        input(5)=face(2)%reparameterize([2,1])
+        input(6)=face(4)%reparameterize([1,-2])
+        call input(2)%elevate_degree(1,1)
+        call input(6)%insert_knots(1,[0.37_rk],[1])
+        call fill_matched_checked(input,volume,error,anchor=3,side_sources=sources,side_axes=axes)
+        ok=volume%err%ok.and.len(error)==0.and.all(sources==[3,5,2,6,1,4]).and.all(axes(:,5)==[2,-1])
+        if (ok) ok=volume%get_nc(1)==box%get_nc(1)+1.and.norm2(volume%cmp_Xg(uvw)-box%cmp_Xg(uvw))<1.0e-10_rk
+        call ut%test(ti)%check(name="Arrange rotated, individually refined and flipped faces",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        call fill_matched_checked(edge,surface,error,auto_arrange=.false.)
+        ok=surface%err%ok.and.len(error)==0
+        if (ok) ok=norm2(surface%cmp_Xg(uv)-face(5)%cmp_Xg(uv))<1.0e-10_rk
+        edge(1)=edge(1)%reverse()
+        call fill_matched_checked(edge,surface,error,auto_arrange=.false.)
+        ok=ok.and..not.surface%err%ok.and.index(error,'shared')>0
+        call ut%test(ti)%check(name="Ordered fill matches spline spaces and preserves supplied directions",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        shuffled(4)=shuffled(2)
+        call fill_matched_checked(shuffled,surface,error)
+        ok=.not.surface%err%ok.and.len(error)>0
+        call shuffled(4)%translate_Xc([0.1_rk,0.3_rk,0.8_rk])
+        call fill_matched_checked(shuffled,surface,error)
+        ok=ok.and..not.surface%err%ok.and.len(error)>0
+        call ut%test(ti)%check(name="Automatic fill rejects duplicate and disconnected boundaries",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        call box%finalize()
+        weights=[(1.0_rk+0.02_rk*i,i=1,27)]
+        call box%set_hexahedron([2.0_rk,3.0_rk,4.0_rk],[3,3,3],weights)
+        do i=1,6
+            face(i)=box%slice((i+1)/2,real(mod(i+1,2),rk))
+        end do
+        call face(4)%elevate_degree(2,1)
+        call face(1)%insert_knots(2,[0.4_rk],[1])
+        call fill_matched_checked(face,volume,error)
+        ok=volume%err%ok.and.len(error)==0
+        do i=1,6
+            axis=(i+1)/2
+            do j=1,3
+                if (j==axis) then
+                    xyz(j)=real(mod(i+1,2),rk)
+                else
+                    xyz(j)=uv(merge(j,j-1,j<axis))
+                end if
+            end do
+            if (ok) ok=norm2(volume%cmp_Xg(xyz)-box%cmp_Xg(xyz))<1.0e-10_rk
+        end do
+        call ut%test(ti)%check(name="Rational fill preserves the six original face traces",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+
+        input=face
+        call input(1)%modify_Xc(input(1)%get_Xc(2,1)+0.01_rk,2,1)
+        call fill_matched_checked(input,volume,error)
+        ok=.not.volume%err%ok.and.index(error,'shared')>0
+        input=face
+        call input(1)%modify_Wc(input(1)%get_Wc(2)*1.1_rk,2)
+        call fill_matched_checked(input,volume,error)
+        ok=ok.and..not.volume%err%ok.and.index(error,'shared')>0
+        call ut%test(ti)%check(name="Matching corners cannot hide unequal edge traces or weights",res=ok,expected=.true.,group="forcad_nurbs_construction")
+        ti=ti+1
+    end subroutine
+
+
     subroutine check_boundary_operations(ut,ti)
         use forcad_multipatch, only: opposite_side
         use forcad_nurbs_curve, only: nurbs_curve
@@ -3221,12 +3349,144 @@ contains
         ti=ti+1
     end subroutine check_boundary_operations
 
+    subroutine check_constructed_volumes(ut,ti)
+        use forcad, only: coordinate_frame,make_coordinate_frame
+        type(coordinate_frame) :: placement
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(radial_volume_station) :: levels(14)
+        type(nurbs_multipatch_volume) :: solid
+        type(nurbs_volume) :: patch
+        integer, allocatable :: ids(:,:),owners(:)
+        character(:), allocatable :: message
+        real(rk) :: lower(3,2),upper(3,2),point(3)
+        real(rk), allocatable :: nodes(:,:),reference(:,:)
+        integer, allocatable :: hexes(:,:),reference_cells(:,:),slots(:,:)
+        integer :: i
+        logical :: ok
+
+        levels(1)%radius=2.0_rk
+        levels(2)%z=2.0_rk
+        levels(2)%radius=2.0_rk
+        levels(2)%control_radius=4.0_rk
+        call build_radial_volume(levels(:2),solid,ids,message)
+        ok=solid%err%ok.and.allocated(ids).and.len(message)==0
+        if (ok) ok=solid%get_npatch()==12.and.solid%get_nconnection()==20
+        if (ok) then
+            patch=solid%get_patch(ids(5,1))
+            point=patch%cmp_Xg([1.0_rk,0.37_rk,0.5_rk])
+            ok=abs(norm2(point(:2))-3.0_rk)<100*epsilon(1.0_rk).and.abs(point(3)-1.0_rk)<100*epsilon(1.0_rk)
+        end if
+        call ut%test(ti)%check(name='Radial assembly preserves the circular boundary and joins', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+
+        call make_coordinate_frame([4.0_rk,-5.0_rk,2.0_rk],[1.0_rk,1.0_rk,0.0_rk],[-1.0_rk,1.0_rk,2.0_rk],placement,ok)
+        slots=ids
+        call solid%create(res=[3,3,3])
+        call solid%get_conforming_mesh(reference,reference_cells,message)
+        call build_radial_volume(levels(:2),solid,ids,message,placement)
+        ok=len(message)==0
+        if(ok)ok=all(ids==slots).and.solid%get_nconnection()==20
+        if(ok)then
+            call solid%create(res=[3,3,3])
+            call solid%get_conforming_mesh(nodes,hexes,message)
+            ok=len(message)==0
+        end if
+        if(ok)ok=all(shape(reference)==shape(nodes)).and.all(shape(reference_cells)==shape(hexes))
+        if(ok)then
+            ok=all(hexes==reference_cells)
+            do i=1,size(nodes,1)
+                ok=ok.and.norm2(nodes(i,:)-placement%point_to_world(reference(i,:)))<200*epsilon(1.0_rk)
+            end do
+        end if
+        call ut%test(ti)%check(name='Oriented radial assembly keeps patch IDs and conforming hex connectivity', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+
+        do i=1,size(levels)
+            levels(i)%z=real(i-1,rk)
+            levels(i)%radius=1.0_rk
+            levels(i)%control_radius=0.0_rk
+            if (i>1) levels(i)%sectors=[1]
+        end do
+        call build_radial_volume(levels,solid,ids)
+        ok=solid%err%ok.and.solid%get_npatch()==13.and.solid%get_nconnection()==12
+        if (ok) ok=all(ids(5,:)==[(i,i=1,13)]).and.count(ids/=0)==13
+        call ut%test(ti)%check(name='Radial volumes accept long sparse station lists', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        levels(2)%sectors=[1,4]
+        call build_radial_volume(levels(:2),solid,ids,message)
+        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(ids).and.index(message,'connect')>0
+        call ut%test(ti)%check(name='Disconnected radial sectors return no partial assembly', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+
+        lower(:,1)=0.0_rk
+        upper(:,1)=[1.0_rk,2.0_rk,1.0_rk]
+        lower(:,2)=[1.0_rk,0.0_rk,0.0_rk]
+        upper(:,2)=[2.0_rk,1.0_rk,1.0_rk]
+        call build_block_volume(lower,upper,solid,owners,message)
+        ok=solid%err%ok.and.len(message)==0.and.solid%get_npatch()==3.and.solid%get_nconnection()==2
+        if (ok) ok=all(owners==[1,1,2])
+        call ut%test(ti)%check(name='Partial block contacts split into matching whole faces', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call solid%get_conforming_mesh(nodes,hexes,message)
+        ok=len(message)>0.and..not.allocated(nodes).and..not.allocated(hexes)
+        call ut%test(ti)%check(name='Unsampled assemblies return no mesh',res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call solid%create(res=[2,2,2])
+        call solid%get_conforming_mesh(nodes,hexes,message)
+        ok=len(message)==0
+        if (ok) ok=all(shape(nodes)==[16,3]).and.all(shape(hexes)==[3,8])
+        if (ok) ok=count([(any(hexes(1,:)==hexes(2,i)),i=1,8)])==4.and.count([(any(hexes(1,:)==hexes(3,i)),i=1,8)])==4
+        call ut%test(ti)%check(name='Conforming hex mesh uses four shared node IDs on each joined face', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        reference=nodes
+        reference_cells=hexes
+        call build_block_volume(lower,upper,solid,owners,message,placement)
+        ok=len(message)==0
+        if(ok)ok=all(owners==[1,1,2])
+        if(ok)then
+            call solid%create(res=[2,2,2])
+            call solid%get_conforming_mesh(nodes,hexes,message)
+            ok=len(message)==0
+        end if
+        if(ok)then
+            ok=all(hexes==reference_cells)
+            do i=1,size(nodes,1)
+                ok=ok.and.norm2(nodes(i,:)-placement%point_to_world(reference(i,:)))<200*epsilon(1.0_rk)
+            end do
+        end if
+        call ut%test(ti)%check(name='Oriented block assembly preserves shared face node IDs', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        lower(1,2)=0.5_rk
+        call build_block_volume(lower,upper,solid,owners,message)
+        ok=.not.solid%err%ok.and.solid%get_npatch()==0.and..not.allocated(owners).and.index(message,'overlap')>0
+        call ut%test(ti)%check(name='Overlapping blocks return a diagnostic and no patches', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call build_block_volume(lower(:,:1),upper(:,:1),solid)
+        call solid%create(res=[2,2,2])
+        call solid%get_conforming_mesh(nodes,hexes,message)
+        ok=len(message)==0
+        if (ok) ok=all(shape(nodes)==[8,3]).and.all(shape(hexes)==[1,8])
+        call ut%test(ti)%check(name='One volume returns its mesh without interface records', &
+            res=ok,expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+    end subroutine check_constructed_volumes
+
     subroutine run_multipatch_volume_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         character(*), intent(in) :: export_directory
 
         output_dir = export_directory
+        call check_constructed_volumes(ut,ti)
 
         call forcad_multipatch_volume_0001(ut, ti)
         call forcad_multipatch_volume_0002(ut, ti)
@@ -3290,6 +3550,7 @@ contains
         call forcad_multipatch_volume_0062(ut, ti)
         call check_face_bernstein_shear(ut, ti)
         call check_boundary_operations(ut,ti)
+        call check_matched_fills(ut,ti)
 
     end subroutine run_multipatch_volume_tests
 
