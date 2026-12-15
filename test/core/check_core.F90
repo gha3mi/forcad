@@ -1,6 +1,7 @@
 program check_core
 
     use forcad_test_facade, only: run_facade_tests
+    use forcad_test_model, only: run_model_tests
     use forcad_test_nurbs_construction, only: run_nurbs_construction_tests
     use forcad_test_kinds, only: run_kinds_tests
     use forcad_test_multipatch, only: run_multipatch_tests
@@ -17,7 +18,7 @@ program check_core
 
     implicit none
 
-    integer, parameter :: ntests = 1835
+    integer, parameter :: ntests = 1872
     type(unit_tests) :: ut
     integer :: ti, status
     integer(int64) :: stamp
@@ -35,6 +36,7 @@ program check_core
     ti = 1
 
     call run_facade_tests(ut, ti)
+    call run_model_tests(ut, ti)
     call run_raster_tests(ut, ti)
     call run_nurbs_construction_tests(ut, ti)
     call run_kinds_tests(ut, ti)

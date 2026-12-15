@@ -1,0 +1,519 @@
+!> Arithmetic for design dimensions. Resolve references when the definition
+!! changes so a drag only evaluates the compiled instructions.
+module forcad_parameters
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use, intrinsic :: iso_fortran_env, only: int64
+    use forcad_kinds, only: rk
+    implicit none
+    private
+    public :: name_index, quantity, expression, compile_expression, evaluate_expression
+    public :: valid_parameter_name, length_scale, replace_literal
+
+    integer, parameter :: literal=1, reference=2, negate=3, plus=4, minus=5, product=6, quotient=7
+    integer, parameter :: sine=8, cosine=9, tangent=10, absolute=11, root=12, minimum=13, maximum=14
+    character(4), parameter :: functions(sine:maximum) = [character(4) :: 'sin','cos','tan','abs','sqrt','min','max']
+    character(*), parameter :: letters='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_'
+    character(*), parameter :: digits='0123456789'
+    real(rk), parameter :: pi=acos(-1.0_rk)
+
+    type :: symbol
+        character(:), allocatable :: name
+        integer :: next=0
+    end type
+
+    ! Append-only identities. Rollback removes only uncommitted additions.
+    type :: name_index
+        private
+        type(symbol), allocatable :: entries(:)
+        integer, allocatable :: head(:)
+        integer :: count=0
+    contains
+        procedure :: find
+        procedure :: insert
+        procedure :: truncate
+        procedure :: label
+    end type
+
+    type :: quantity
+        real(rk) :: value=0.0_rk
+        integer :: powers(2)=0  !! Exponents of model length and radians.
+    end type
+
+    type :: instruction
+        integer :: op=0, id=0
+        type(quantity) :: number
+    end type
+
+    type :: expression
+        character(:), allocatable :: text
+        type(instruction), allocatable :: code(:)
+        logical :: editable=.false.
+    end type
+
+contains
+
+    pure function lower(text) result(key)
+        character(*), intent(in) :: text
+        character(len(text)) :: key
+        integer :: i
+        key=text
+        do i=1,len(text)
+            if (text(i:i)>='A'.and.text(i:i)<='Z') key(i:i)=achar(iachar(text(i:i))+32)
+        end do
+    end function
+
+    pure logical function valid_parameter_name(name)
+        character(*), intent(in) :: name
+        valid_parameter_name=.false.
+        if (len_trim(name)==0) return
+        if (index(letters,name(1:1))==0) return
+        valid_parameter_name=verify(trim(name),letters//digits)==0.and.lower(name)/='pi'
+    end function
+
+    pure integer function bucket(name,n)
+        character(*), intent(in) :: name
+        integer, intent(in) :: n
+        integer(int64) :: hash
+        integer :: i
+        hash=0
+        do i=1,len_trim(name)
+            hash=modulo(31*hash+iachar(name(i:i)),int(n,int64))
+        end do
+        bucket=int(hash)+1
+    end function
+
+    pure integer function find(self,name) result(id)
+        class(name_index), intent(in) :: self
+        character(*), intent(in) :: name
+        character(len_trim(name)) :: key
+        id=0
+        if (self%count==0) return
+        key=lower(trim(name))
+        id=self%head(bucket(key,size(self%head)))
+        do while(id>0)
+            if (lower(self%entries(id)%name)==key) return
+            id=self%entries(id)%next
+        end do
+    end function
+
+    function label(self,id) result(name)
+        class(name_index), intent(in) :: self
+        integer, intent(in) :: id
+        character(:), allocatable :: name
+        name=self%entries(id)%name
+    end function
+
+    subroutine insert(self,name,id)
+        class(name_index), intent(inout) :: self
+        character(*), intent(in) :: name
+        integer, intent(out) :: id
+        type(symbol), allocatable :: grown(:)
+        integer :: i,b
+
+        if (.not.allocated(self%entries)) then
+            allocate(self%entries(16),self%head(32))
+            self%head=0
+        end if
+        if (self%count==size(self%entries)) then
+            allocate(grown(2*self%count))
+            deallocate(self%head)
+            allocate(self%head(2*size(grown)),source=0)
+            do i=1,self%count
+                grown(i)%name=self%entries(i)%name
+                deallocate(self%entries(i)%name)
+                b=bucket(lower(grown(i)%name),size(self%head))
+                grown(i)%next=self%head(b)
+                self%head(b)=i
+            end do
+            call move_alloc(grown,self%entries)
+        end if
+        id=self%count+1
+        self%count=id
+        b=bucket(lower(name),size(self%head))
+        self%entries(id)%name=trim(name)
+        self%entries(id)%next=self%head(b)
+        self%head(b)=id
+    end subroutine
+
+    subroutine truncate(self,count)
+        class(name_index), intent(inout) :: self
+        integer, intent(in) :: count
+        integer :: i,b
+        do i=self%count,count+1,-1
+            b=bucket(lower(self%entries(i)%name),size(self%head))
+            self%head(b)=self%entries(i)%next
+            deallocate(self%entries(i)%name)
+        end do
+        self%count=count
+    end subroutine
+
+    !> Metres per model unit. Zero denotes unitless geometry.
+    pure real(rk) function length_scale(unit)
+        character(*), intent(in) :: unit
+        select case(lower(unit))
+        case('','unitless')
+            length_scale=0.0_rk
+        case('mm')
+            length_scale=0.001_rk
+        case('cm')
+            length_scale=0.01_rk
+        case('m')
+            length_scale=1.0_rk
+        case('in')
+            length_scale=0.0254_rk
+        case('ft')
+            length_scale=0.3048_rk
+        case default
+            length_scale=-1.0_rk
+        end select
+    end function
+
+    !> Compile the arithmetic grammar into postfix instructions. The depth
+    !! guard bounds parser stack use for malformed interactive input.
+    subroutine compile_expression(text,names,scale,formula,references,error)
+        character(*), intent(in) :: text
+        type(name_index), intent(in) :: names
+        real(rk), intent(in) :: scale
+        type(expression), intent(out) :: formula
+        integer, allocatable, intent(out) :: references(:)
+        character(:), allocatable, intent(out) :: error
+        type(instruction), allocatable :: buffer(:)
+        integer :: pos,last,used,i,n
+
+        error=''
+        pos=1
+        last=len_trim(text)
+        used=0
+        allocate(buffer(last))
+        call parse(1,1)
+        if (len(error)>0) return
+        if (pos<=last) then
+            error='Unexpected input near '//text(pos:last)
+            return
+        end if
+        formula%text=text(:last)
+        formula%code=buffer(:used)
+        ! A direct numerical edit may replace only a literal, never a link.
+        formula%editable=formula%editable.and.(used==1.or.(used==2.and.buffer(used)%op==negate))
+        allocate(references(count(formula%code%op==reference)))
+        n=0
+        do i=1,used
+            if (buffer(i)%op/=reference) cycle
+            n=n+1
+            references(n)=buffer(i)%id
+        end do
+
+    contains
+
+        subroutine skip_spaces()
+            do while(pos<=last)
+                if (text(pos:pos)/=' '.and.text(pos:pos)/=achar(9)) exit
+                pos=pos+1
+            end do
+        end subroutine
+
+        logical function take(ch)
+            character, intent(in) :: ch
+            call skip_spaces()
+            take=pos<=last
+            if (take) take=text(pos:pos)==ch
+            if (take) pos=pos+1
+        end function
+
+        subroutine emit(op,id,number)
+            integer, intent(in) :: op
+            integer, intent(in), optional :: id
+            type(quantity), intent(in), optional :: number
+            used=used+1
+            buffer(used)%op=op
+            if (present(id)) buffer(used)%id=id
+            if (present(number)) buffer(used)%number=number
+        end subroutine
+
+        recursive subroutine parse(priority,depth)
+            integer, intent(in) :: priority,depth
+            integer :: op,level
+            if (depth>128) then
+                error='Expression nesting is too deep.'
+                return
+            end if
+            if (take('-')) then
+                call parse(3,depth+1)
+                if (len(error)==0) call emit(negate)
+            else if (take('+')) then
+                call parse(3,depth+1)
+            else if (take('(')) then
+                call parse(1,depth+1)
+                if (len(error)>0) return
+                if (.not.take(')')) error='Missing closing parenthesis.'
+            else if (pos>last) then
+                error='Expected a number or parameter.'
+            else if (index(digits//'.',text(pos:pos))>0) then
+                call read_number()
+            else
+                call read_name(depth)
+            end if
+            do while(len(error)==0)
+                call skip_spaces()
+                if (pos>last) return
+                select case(text(pos:pos))
+                case('+')
+                    level=1
+                    op=plus
+                case('-')
+                    level=1
+                    op=minus
+                case('*')
+                    level=2
+                    op=product
+                case('/')
+                    level=2
+                    op=quotient
+                case default
+                    return
+                end select
+                if (level<priority) return
+                pos=pos+1
+                call parse(level+1,depth+1)
+                if (len(error)==0) call emit(op)
+            end do
+        end subroutine
+
+        recursive subroutine read_name(depth)
+            integer, intent(in) :: depth
+            character(:), allocatable :: name
+            integer :: start,op,id
+            start=pos
+            do while(pos<=last)
+                if (index(letters//digits,text(pos:pos))==0) exit
+                pos=pos+1
+            end do
+            if (pos==start) then
+                error='Expected a number or parameter near '//text(pos:last)
+                return
+            end if
+            name=lower(text(start:pos-1))
+            if (take('(')) then
+                op=findloc(functions,name,dim=1)+sine-1
+                if (op<sine) then
+                    error='Unknown function '//name
+                    return
+                end if
+                call parse(1,depth+1)
+                if (len(error)>0) return
+                if (op==minimum.or.op==maximum) then
+                    if (.not.take(',')) then
+                        error='Expected two arguments for '//name
+                        return
+                    end if
+                    call parse(1,depth+1)
+                    if (len(error)>0) return
+                end if
+                if (.not.take(')')) then
+                    error='Check the arguments of '//name
+                    return
+                end if
+                call emit(op)
+            else if (name=='pi') then
+                call emit(literal,number=quantity(pi,[0,0]))
+            else
+                id=names%find(name)
+                if (id==0) then
+                    error='Unknown parameter '//name
+                    return
+                end if
+                call emit(reference,id=id)
+            end if
+        end subroutine
+
+        subroutine read_number()
+            type(quantity) :: q
+            character(:), allocatable :: unit
+            integer :: start,status
+            real(rk) :: factor
+            logical :: has_digits,fraction
+
+            start=pos
+            call scan_digits(has_digits)
+            if (pos<=last) then
+                if (text(pos:pos)=='.') then
+                    pos=pos+1
+                    call scan_digits(fraction)
+                    has_digits=has_digits.or.fraction
+                end if
+            end if
+            if (.not.has_digits) then
+                error='Expected digits.'
+                return
+            end if
+            if (pos<=last) then
+                if (index('eE',text(pos:pos))>0) then
+                    pos=pos+1
+                    if (pos<=last) then
+                        if (index('+-',text(pos:pos))>0) pos=pos+1
+                    end if
+                    call scan_digits(has_digits)
+                    if (.not.has_digits) then
+                        error='Expected exponent digits.'
+                        return
+                    end if
+                end if
+            end if
+            read(text(start:pos-1),*,iostat=status) q%value
+            if (status/=0) then
+                error='Invalid number.'
+                return
+            end if
+            call skip_spaces()
+            start=pos
+            do while(pos<=last)
+                if (index(letters,text(pos:pos))==0) exit
+                pos=pos+1
+            end do
+            unit=lower(text(start:pos-1))
+            select case(unit)
+            case('')
+            case('rad','deg')
+                if (unit=='deg') q%value=q%value*(pi/180.0_rk)
+                q%powers(2)=1
+            case default
+                factor=length_scale(unit)
+                if (factor<=0.or.scale<=0) then
+                    error='Invalid length unit for this model '//unit
+                    return
+                end if
+                q%value=q%value*(factor/scale)
+                q%powers(1)=1
+            end select
+            if (.not.ieee_is_finite(q%value)) then
+                error='Number is outside the supported range.'
+                return
+            end if
+            formula%editable=.true.
+            call emit(literal,number=q)
+        end subroutine
+
+        subroutine scan_digits(found)
+            logical, intent(out) :: found
+            integer :: start
+            start=pos
+            do while(pos<=last)
+                if (index(digits,text(pos:pos))==0) exit
+                pos=pos+1
+            end do
+            found=pos>start
+        end subroutine
+    end subroutine compile_expression
+
+    !> Store the typed number directly. Its expression is formatted on demand
+    !! so a stream of drag events requires no decimal conversion or parsing.
+    subroutine replace_literal(formula,number)
+        type(expression), intent(out) :: formula
+        type(quantity), intent(in) :: number
+        formula%editable=.true.
+        allocate(formula%code(1))
+        formula%code(1)=instruction(literal,0,number)
+    end subroutine
+
+    !> Evaluate only a previously compiled expression. Angles are in radians.
+    !! Addition preserves dimensions, products and ratios combine exponents.
+    subroutine evaluate_expression(formula,values,result,error)
+        type(expression), intent(in) :: formula
+        type(quantity), intent(in) :: values(:)
+        type(quantity), intent(out) :: result
+        character(:), allocatable, intent(out) :: error
+        type(quantity) :: stack(size(formula%code)),b
+        integer :: i,n,op
+
+        error=''
+        if (size(formula%code)==1) then
+            if (formula%code(1)%op==literal) then
+                result=formula%code(1)%number
+            else
+                result=values(formula%code(1)%id)
+            end if
+            return
+        end if
+        n=0
+        do i=1,size(formula%code)
+            op=formula%code(i)%op
+            select case(op)
+            case(literal)
+                n=n+1
+                stack(n)=formula%code(i)%number
+                cycle
+            case(reference)
+                n=n+1
+                stack(n)=values(formula%code(i)%id)
+                cycle
+            case(plus,minus,minimum,maximum,product,quotient)
+                b=stack(n)
+                n=n-1
+                if (op/=product.and.op/=quotient) then
+                    if (any(stack(n)%powers/=b%powers)) then
+                        error='Incompatible dimensions.'
+                        return
+                    end if
+                end if
+            case default
+                ! Unary operations use only the top operand.
+            end select
+
+            associate(a=>stack(n))
+                select case(op)
+                case(negate)
+                    a%value=-a%value
+                case(absolute)
+                    a%value=abs(a%value)
+                case(plus)
+                    a%value=a%value+b%value
+                case(minus)
+                    a%value=a%value-b%value
+                case(minimum)
+                    a%value=min(a%value,b%value)
+                case(maximum)
+                    a%value=max(a%value,b%value)
+                case(product)
+                    a%value=a%value*b%value
+                    a%powers=a%powers+b%powers
+                case(quotient)
+                    if (b%value==0.0_rk) then
+                        error='Division by zero.'
+                        return
+                    end if
+                    a%value=a%value/b%value
+                    a%powers=a%powers-b%powers
+                case(root)
+                    if (a%value<0.or.any(mod(a%powers,2)/=0)) then
+                        error='Square root needs a nonnegative value and even unit powers.'
+                        return
+                    end if
+                    a%value=sqrt(a%value)
+                    a%powers=a%powers/2
+                case(sine,cosine,tangent)
+                    if (a%powers(1)/=0.or.a%powers(2)<0.or.a%powers(2)>1) then
+                        error='Expected an angle or a scalar in radians.'
+                        return
+                    end if
+                    a%powers=0
+                    select case(op)
+                    case(sine)
+                        a%value=sin(a%value)
+                    case(cosine)
+                        a%value=cos(a%value)
+                    case default
+                        a%value=tan(a%value)
+                    end select
+                case default
+                    error='Invalid arithmetic operation.'
+                    return
+                end select
+                if (.not.ieee_is_finite(a%value).or.any(abs(a%powers)>ishft(huge(1),-1))) then
+                    error='Result is outside the supported range.'
+                    return
+                end if
+            end associate
+        end do
+        result=stack(1)
+    end subroutine
+end module forcad_parameters
