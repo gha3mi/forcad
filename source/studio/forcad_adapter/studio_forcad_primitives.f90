@@ -1,6 +1,6 @@
 module studio_forcad_primitives
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, revolve, extrude, rotation, axis_rotation, coordinate_frame
+    use forcad, only: rk, nurbs_curve, nurbs_surface, nurbs_volume, circular_arc, extrude, axis_rotation, coordinate_frame
     use studio_forcad_transforms, only: studio_native_patch
     implicit none(type, external)
     private
@@ -15,7 +15,7 @@ module studio_forcad_primitives
         'Point','Line','Circle','Arc','Rectangle','Box','Cylinder surface','Tube volume']
     character(len=9), parameter :: primitive_actions(8)=[character(len=9):: &
         'point','line','circle','arc','rectangle','box','cylinder','tube']
-    real(rk), parameter :: origin_at_zero(3)=0.0_rk,positive_z(3)=[0.0_rk,0.0_rk,1.0_rk]
+    real(rk), parameter :: origin_at_zero(3)=0.0_rk
     real(rk), parameter :: radians_per_degree=acos(-1.0_rk)/180.0_rk
 
 contains
@@ -27,11 +27,11 @@ contains
         type(coordinate_frame), intent(in), optional :: frame
         type(studio_native_patch), intent(out) :: object
         character(:), allocatable, intent(out) :: error
-        type(nurbs_curve) :: curve,carrier
-        type(nurbs_surface) :: surface,revolved
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: surface
         type(nurbs_volume) :: volume
         type(coordinate_frame) :: placement
-        real(rk) :: radial(3),matrix(3,3),unit(3),axis(3)
+        real(rk) :: matrix(3,3),unit(3),axis(3)
         logical :: valid
 
         error='Choose a supported primitive type.'
@@ -77,16 +77,9 @@ contains
             call curve%set_circle(origin_at_zero,values(1),frame=placement)
             allocate(object%geometry,source=curve)
         case(arc_shape)
-            error='Use a positive radius and a nonzero sweep from −360° to 360°.'
-            if(values(1)<=0.0_rk.or.values(3)==0.0_rk.or.abs(values(3))>360.0_rk)return
-            ! Reuse the exact ForCAD revolution, then extract the circular
-            ! boundary of the cylindrical patch at the start of its carrier.
-            radial=[values(1),0.0_rk,0.0_rk]
-            call set_segment(carrier,radial,radial+positive_z)
-            revolved=revolve(carrier,origin_at_zero,positive_z,values(3)*radians_per_degree)
-            curve=revolved%slice(1,0.0_rk)
-            matrix=matmul(placement%axes,rotation(0.0_rk,0.0_rk,modulo(values(2),360.0_rk)))
-            call curve%transform(matrix,placement%origin)
+            call circular_arc(placement,values(1),modulo(values(2),360.0_rk)*radians_per_degree, &
+                values(3)*radians_per_degree,curve,error)
+            if(len(error)>0)return
             allocate(object%geometry,source=curve)
         case(rectangle_shape)
             error='Width and height must be greater than zero.'

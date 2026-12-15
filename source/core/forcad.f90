@@ -75,7 +75,8 @@ module forcad
     use forcad_nurbs_construction, only: pattern_placement,apply_pattern_placement,pattern_side,pattern_join
     use forcad_nurbs_construction, only: loft_checked,loft_matched_checked,sweep_follow_checked
     use forcad_nurbs_construction, only: fill_matched_checked,fillet_corners_checked,chamfer_corners_checked,corner_candidates
-    use forcad_nurbs_construction, only: place_profile, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    use forcad_nurbs_construction, only: place_profile, circular_arc, extrude, revolve, sweep, loft, loft_matched, &
+        sweep_follow, fillet_corner, chamfer_corner
     use forcad_multipatch, only: multipatch_connection, opposite_side, continuity_control_correction, apply_control_correction
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
     use forcad_multipatch_surface, only: nurbs_multipatch_surface
@@ -96,7 +97,7 @@ module forcad
     public pattern_placement,apply_pattern_placement,pattern_side,pattern_join
     public loft_checked,loft_matched_checked,sweep_follow_checked
     public fill_matched_checked,fillet_corners_checked,chamfer_corners_checked,corner_candidates
-    public place_profile, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    public place_profile, circular_arc, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
     public continuity_control_correction, apply_control_correction
     public opposite_side, multipatch_connection, nurbs_multipatch_curve, nurbs_multipatch_surface, nurbs_multipatch_volume
     public structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches

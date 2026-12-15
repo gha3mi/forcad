@@ -21,6 +21,10 @@ contains
         call check_value_edits(ut,ti)
         call check_construction(ut,ti)
         call check_dependencies(ut,ti)
+        call check_profiles(ut,ti)
+        call check_sections(ut,ti)
+        call check_placements(ut,ti)
+        call check_edits(ut,ti)
         call check_names(ut,ti)
         call check_references(ut,ti)
         call check_instances(ut,ti)
@@ -674,6 +678,313 @@ contains
         call restored%get_surface('Face',face)
         call ut%test(ti)%check(name='Reattach a frozen reference after reopening the design',group=group, &
             res=norm2(face%cmp_Xg(t(:2))-[2,3,4]),expected=0.0_rk,tol=tol)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_profiles(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(coordinate_frame) :: frame
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        real(rk) :: xyz(3),volume
+        logical :: ok
+        integer(int64) :: before
+        real(rk), parameter :: zero(3)=0.0_rk
+
+        call make_coordinate_frame([3,5,7]*1.0_rk,[1,0,0]*1.0_rk,[0,1,1]*1.0_rk,frame,ok)
+        call design%set_frame('Base',frame)
+        call design%set_parameter('Depth','5 mm')
+        call design%location('Pin',[character(6) :: '1','2','Depth'],frame_name='Base')
+        call design%get_point('Pin',xyz)
+        call ut%test(ti)%check(name='Point in a named frame binds vector expressions',group=group, &
+            res=ok.and.design%err%ok.and.norm2(xyz-frame%point_to_world([1,2,5]*1.0_rk))<tol,expected=.true.)
+        ti=ti+1
+        call design%arc('Quarter',2.0_rk,'90 deg','-90 deg',frame_name='Base')
+        call design%boundary('End','Quarter','right')
+        call design%get_point('End',xyz)
+        call ut%test(ti)%check(name='Signed arc ends on the local X axis',group=group, &
+            res=design%err%ok.and.norm2(xyz-frame%point_to_world([2,0,0]*1.0_rk))<tol,expected=.true.)
+        ti=ti+1
+        call design%cylinder('Wall',2,'Depth',frame_name='Base')
+        call design%tube('Pipe',1,2,'Depth',frame_name='Base')
+        call design%get_surface('Wall',face)
+        call design%get_volume('Pipe',solid)
+        call ut%test(ti)%check(name='Linked cylinder and hollow tube',group=group, &
+            res=design%err%ok.and.face%is_valid().and.solid%is_valid(),expected=.true.)
+        ti=ti+1
+        call design%line('Rail',zero,[character(6) :: '0','0','Depth'],frame_name='Base')
+        call design%rectangle('Base plate',2,3.0_rk,frame_name='Base')
+        call design%sweep('Slide','Base plate','Rail')
+        call design%sweep('Follow','Base plate','Rail',tolerance='0.01 mm')
+        call design%line('Edge',[2,0,0],[2,0,3],frame_name='Base')
+        call design%revolve('Turn','Edge',[0,0,1],'pi / 2')
+        call design%get_surface('Turn',face)
+        call ut%test(ti)%check(name='Revolve a profile in its working frame',group=group, &
+            res=design%err%ok.and.face%is_valid(),expected=.true.)
+        ti=ti+1
+        before=design%revision('Turn')
+        call design%set_value('Depth',8.0_rk)
+        call design%get_volume('Slide',solid)
+        call solid%cmp_volume(volume)
+        call ut%test(ti)%check(name='A change to the path alone rebuilds the exact sweep',group=group, &
+            res=design%err%ok.and.abs(volume-48)<48*tol.and.design%revision('Turn')==before,expected=.true.)
+        ti=ti+1
+        call design%get_volume('Follow',solid)
+        call solid%cmp_volume(volume)
+        call ut%test(ti)%check(name='Minimum-twist sweep follows the same tilted path',group=group, &
+            res=volume,expected=48.0_rk,tol=48*tol)
+        ti=ti+1
+        call design%polyline('Corner',reshape([0,5,5,0,0,4,0,0,0],[3,3]),frame_name='Base')
+        call design%fillet('Round','Corner',2,'Depth / 8')
+        call design%chamfer('Bevel','Corner',2,1,2)
+        call design%get_curve('Round',curve)
+        call ut%test(ti)%check(name='A driven fillet and asymmetric chamfer share the original corner',group=group, &
+            res=design%err%ok.and.curve%get_nc()>3.and.design%id('Bevel')>0,expected=.true.)
+        ti=ti+1
+        before=design%revision('Slide')
+        call design%set_value('Depth',100.0_rk)
+        call ut%test(ti)%check(name='Oversized fillet rolls back linked primitives and sweeps',group=group, &
+            res=.not.design%err%ok.and.design%revision('Slide')==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%arc('Bad',1,0,'Depth')
+        call ut%test(ti)%check(name='Reject a length in an angle slot',group=group, &
+            res=.not.design%err%ok.and.design%id('Bad')==0,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_sections(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,imported
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        character(5), parameter :: sides(*)=['u_min','u_max','v_min','v_max','w_min','w_max']
+        real(rk) :: measure
+        integer :: i,unit
+        integer(int64) :: rev
+
+        call design%set_parameter('Gap','5 mm')
+        call design%rectangle('Lower',4,3)
+        call design%set_frame('Axes')
+        call design%move('Upper','Lower',[character(4) :: '0','0','Gap'],frame_name='Axes')
+        call design%loft('Block',['Lower','Upper'],1)
+        call design%set_value('Gap',6.0_rk)
+        call design%get_volume('Block',solid)
+        call solid%cmp_volume(measure)
+        call ut%test(ti)%check(name='Loft rebuilds when only the last section moves',group=group, &
+            res=design%err%ok.and.abs(measure-72)<72*tol,expected=.true.)
+        ti=ti+1
+        do i=1,6
+            call design%boundary(sides(i),'Block',sides(i))
+        end do
+        call design%fill('Closed',sides)
+        call design%get_volume('Closed',solid)
+        call solid%cmp_volume(measure)
+        call ut%test(ti)%check(name='Six linked faces fill the lofted block',group=group, &
+            res=design%err%ok.and.abs(measure-72)<72*tol,expected=.true.)
+        ti=ti+1
+        do i=1,4
+            call design%boundary('edge'//sides(i),'Lower',sides(i))
+        end do
+        call design%fill('Sheet','edge'//sides(1:4))
+        call design%loft('Ruled',['edgev_min','edgev_max'])
+        call design%get_surface('Sheet',face)
+        call face%cmp_area(measure)
+        call ut%test(ti)%check(name='Four linked edges fill the original sheet',group=group, &
+            res=design%err%ok.and.abs(measure-12)<12*tol,expected=.true.)
+        ti=ti+1
+        call design%get_surface('Ruled',face)
+        call face%cmp_area(measure)
+        call ut%test(ti)%check(name='Loft between two named edges',group=group,res=measure,expected=12.0_rk,tol=12*tol)
+        ti=ti+1
+        rev=design%revision('Closed')
+        call design%move('Upper','w_max',[0,0,1])
+        call ut%test(ti)%check(name='Detect dependency cycles through secondary sections',group=group, &
+            res=.not.design%err%ok.and.design%revision('Closed')==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%rename('Upper','Lid')
+        call design%rename('Gap','Height')
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        call imported%box('Unrelated',1,1,1)
+        call imported%read_design(unit,prefix='Part_')
+        close(unit)
+        call imported%set_value('Part_Height',8.0_rk)
+        call imported%get_volume('Part_Closed',solid)
+        call solid%cmp_volume(measure)
+        call ut%test(ti)%check(name='Import preserves ordered sections, linked frames, literals and renamed drivers',group=group, &
+            res=imported%err%ok.and.abs(measure-96)<96*tol.and.design%revision('Closed')==rev,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_placements(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(geometry_pattern) :: repeat
+        type(coordinate_frame) :: base,frame
+        type(nurbs_volume) :: solid
+        real(rk) :: xyz(3),volume
+        integer :: evaluated,rebuilt
+        integer(int64) :: rev
+        logical :: ok
+        real(rk), parameter :: shear(3,3)=reshape([1,0,0,1,1,0,0,0,1],[3,3])
+
+        call make_coordinate_frame([3,5,7]*1.0_rk,[1,0,0]*1.0_rk,[0,1,1]*1.0_rk,base,ok)
+        call design%set_frame('Base',base)
+        call design%set_parameter('Pitch','5 mm')
+        call design%box('Block',2,3,4,frame_name='Base')
+        call design%move('Lift','Block',[character(6) :: '0','0','Pitch'])
+        call design%rotate('Spin','Lift',[0,0,1],'90 deg',pivot=[1,0,0])
+        call design%get_frame('Spin',frame)
+        xyz=base%point_to_world([1,-1,5]*1.0_rk)
+        call ut%test(ti)%check(name='Local rotation about a custom pivot follows the translated frame',group=group, &
+            res=ok.and.design%err%ok.and.norm2(frame%origin-xyz)<tol,expected=.true.)
+        ti=ti+1
+        call design%scale('Stretch','Spin',[2,1,3])
+        call design%affine('Shear','Stretch',shear,offset=[0,0,2],frame_name='Base')
+        call design%mirror('Reflected','Shear',[0,0,1],frame_name='Base')
+        call design%get_volume('Reflected',solid)
+        call solid%cmp_volume(volume)
+        call design%get_frame('Reflected',frame)
+        xyz=base%point_to_world([0,-1,-7]*1.0_rk)
+        call ut%test(ti)%check(name='Anisotropic scale, shear and reflection preserve a valid volume',group=group, &
+            res=design%err%ok.and.abs(volume-144)<144*tol.and.norm2(frame%origin-xyz)<tol,expected=.true.)
+        ti=ti+1
+        call design%rotate('Bad','Block',[0,0,1],'90 deg',pivot=[0,0])
+        call ut%test(ti)%check(name='An incomplete pivot cannot silently move an object',group=group, &
+            res=.not.design%err%ok.and.design%id('Bad')==0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_parameter('Count','3')
+        repeat=geometry_pattern(mode=linear_pattern)
+        call design%pattern('Tiles','Block',repeat,copies='Count',direction=[character(6) :: '0','0','Pitch'],frame_name='Base')
+        call design%instance('Last','Tiles',3)
+        call design%get_frame('Last',frame)
+        call ut%test(ti)%check(name='Pattern spacing uses the linked local axis',group=group, &
+            res=design%err%ok.and.norm2(frame%origin-base%origin-15*base%axes(:,3))<tol,expected=.true.)
+        ti=ti+1
+        rev=design%revision('Last')
+        call design%set_value('Count',2.0_rk)
+        call ut%test(ti)%check(name='Shrinking a pattern cannot silently lose a named instance',group=group, &
+            res=.not.design%err%ok.and.design%revision('Last')==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_value('Count',3.5_rk)
+        call ut%test(ti)%check(name='Fractional count fails before placement',group=group, &
+            res=.not.design%err%ok.and.design%revision('Last')==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_value('Pitch',7.0_rk)
+        call design%get_frame('Last',frame)
+        call ut%test(ti)%check(name='Changing the fourth argument rebuilds only dependent placements',group=group, &
+            res=design%err%ok.and.norm2(frame%origin-base%origin-21*base%axes(:,3))<tol,expected=.true.)
+        ti=ti+1
+        call design%move('Clamped','Block',[character(20) :: '0','0','min(Pitch,5 mm)'])
+        call design%set_value('Pitch',8.0_rk)
+        call design%statistics(evaluated,rebuilt)
+        call ut%test(ti)%check(name='Skip identical derived geometry and avoid materializing a pattern',group=group, &
+            res=design%err%ok.and.evaluated==9.and.rebuilt==6,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_edits(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,restored
+        type(nurbs_volume) :: solid
+        type(nurbs_surface) :: face
+        type(nurbs_curve) :: curve
+        type(coordinate_frame) :: base
+        integer(int64) :: before
+        real(rk) :: measure,first(3)
+        real(rk), allocatable :: original(:,:),moved(:,:)
+        integer :: unit
+        logical :: ok
+
+        call make_coordinate_frame([1,2,3]*1.0_rk,[1,0,0]*1.0_rk,[0,1,1]*1.0_rk,base,ok)
+        call design%set_parameter('Steps','2')
+        call design%set_parameter('Dz','5 mm')
+        call design%box('Raw',20,40,5,frame=base)
+        call design%refine('Raised','Raw',1,'Steps',1)
+        call design%insert_knot('Dense','Raised',2,0.5_rk)
+        call design%get_volume('Dense',solid)
+        call solid%cmp_volume(measure)
+        call ut%test(ti)%check(name='Refinement elevates and subdivides without changing volume',group=group, &
+            res=ok.and.design%err%ok.and.all(solid%get_nc()==[4,3,2]).and.abs(measure-4000)<4000*tol,expected=.true.)
+        ti=ti+1
+        call design%split('A','Dense',1,'1/4','left')
+        call design%split('B','Dense',1,'1/4','right')
+        call design%get_volume('A',solid)
+        call solid%cmp_volume(measure)
+        call ut%test(ti)%check(name='Named left split',group=group,res=measure,expected=1000.0_rk,tol=4000*tol)
+        ti=ti+1
+        call design%get_volume('B',solid)
+        call solid%cmp_volume(measure)
+        call ut%test(ti)%check(name='Named right split',group=group,res=measure,expected=3000.0_rk,tol=4000*tol)
+        ti=ti+1
+        call design%extract('Band','B',1,0.25_rk,'3/4')
+        call design%section('Slice','Band',3,0.5_rk)
+        call design%get_surface('Slice',face)
+        call face%cmp_area(measure)
+        call ut%test(ti)%check(name='Repeated normalized intervals use the current domain',group=group, &
+            res=design%err%ok.and.abs(measure-300)<300*tol,expected=.true.)
+        ti=ti+1
+        call design%section('Edge','Slice',2,0.5_rk)
+        call design%get_curve('Edge',curve)
+        call curve%cmp_length(measure)
+        call ut%test(ti)%check(name='A named surface section yields a curve',group=group,res=measure,expected=7.5_rk,tol=100*tol)
+        ti=ti+1
+        call design%get_volume('Dense',solid)
+        first=solid%get_Xc(1)
+        call design%move_control('Moved','Dense',1,[character(3) :: '0','0','Dz'])
+        call design%weight('Weighted','Moved',1,'Steps/4')
+        call design%get_volume('Weighted',solid)
+        call ut%test(ti)%check(name='A 5 mm local Z control edit followed by a weight edit',group=group, &
+            res=design%err%ok.and.norm2(solid%get_Xc(1)-first-5*base%axes(:,3))<tol.and. &
+            abs(solid%get_Wc(1)-0.5_rk)<tol,expected=.true.)
+        ti=ti+1
+        before=design%revision('Weighted')
+        call design%set_value('Steps',3.0_rk)
+        call ut%test(ti)%check(name='Changing the net cannot retarget an ordered control edit',group=group, &
+            res=.not.design%err%ok.and.design%revision('Weighted')==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%move_control('Moved','Dense',999,[0,0,1])
+        call ut%test(ti)%check(name='Out-of-range control retains the old chain',group=group, &
+            res=.not.design%err%ok.and.design%revision('Weighted')==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%get_volume('Raw',solid)
+        original=solid%get_Xc()
+        call design%deform('Bent','Raw',1,[character(3) :: '0','0','Dz'],nc=[2,2,2],row=1)
+        call design%get_volume('Bent',solid)
+        moved=solid%get_Xc()
+        ok=design%err%ok
+        if (ok) ok=norm2(moved-original)>1.and.maxval(abs(matmul(moved-original,base%axes(:,:2))))<100*tol
+        call ut%test(ti)%check(name='A lattice row moves only along the local normal',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        call restored%read_design(unit)
+        close(unit)
+        call restored%set_value('Dz',2.0_rk)
+        call restored%get_volume('Weighted',solid)
+        ok=restored%err%ok
+        if (ok) ok=norm2(solid%get_Xc(1)-first-2*base%axes(:,3))<tol
+        call ut%test(ti)%check(name='Ordered control edits stay live after reload',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call restored%get_volume('Bent',solid)
+        ok=restored%err%ok
+        if (ok) ok=maxval(abs(solid%get_Xc()-original-0.4_rk*(moved-original)))<100*tol
+        call ut%test(ti)%check(name='Deformation regenerates from the undeformed original',group=group,res=ok,expected=.true.)
         ti=ti+1
     end subroutine
 end module forcad_test_model

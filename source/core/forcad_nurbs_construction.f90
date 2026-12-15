@@ -84,7 +84,7 @@ module forcad_nurbs_construction
 
     private
     public fillet_corners_checked, chamfer_corners_checked, corner_candidates
-    public extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
+    public circular_arc, extrude, revolve, sweep, loft, loft_matched, sweep_follow, fillet_corner, chamfer_corner
 
     public :: geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
     public :: pattern_placement,apply_pattern_placement,pattern_side,pattern_join
@@ -709,6 +709,30 @@ contains
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
+    !> Exact circular arc in the frame XY plane. Angles are in radians.
+    !! Revolve just the starting point in local coordinates to avoid
+    !! subtracting large world coordinates or building a carrier surface.
+    pure subroutine circular_arc(frame,radius,start,sweep_angle,curve,error)
+        type(coordinate_frame), intent(in) :: frame
+        real(rk), intent(in) :: radius,start,sweep_angle
+        type(nurbs_curve), intent(out) :: curve
+        character(:), allocatable, intent(out) :: error
+        real(rk), parameter :: zero(3)=0.0_rk, axis(3)=[0,0,1]
+        real(rk), allocatable :: controls(:,:),weights(:),knots(:)
+        real(rk) :: initial(1,3)
+
+        error='Use a valid frame, positive radius and nonzero sweep of at most one turn.'
+        if (.not.frame%valid().or..not.all(ieee_is_finite([radius,start,sweep_angle]))) return
+        if (radius<=0.or.sweep_angle==0.or.abs(sweep_angle)>2*acos(-1.0_rk)) return
+        initial(1,:)=radius*[cos(start),sin(start),0.0_rk]
+        call revolution_control_net(initial,[1.0_rk],zero,axis,sweep_angle,controls,weights,knots,curve%err)
+        if (.not.curve%err%ok) return
+        call place_frame_controls(controls,frame,curve%err)
+        if (.not.curve%err%ok) return
+        call curve%set(degree=2,knot=knots,Xc=controls,Wc=weights)
+        if (curve%err%ok) error=''
+    end subroutine
+
     !> Construct exact quadratic rational-arc control layers for a revolution.
     pure subroutine revolution_control_net(Xc, Wc, axis_point, axis_direction, angle, Xc_out, Wc_out, knot, err)
         real(rk), intent(in), contiguous :: Xc(:,:), Wc(:), axis_point(:), axis_direction(:)

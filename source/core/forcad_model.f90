@@ -42,6 +42,19 @@
 !!
 !! Use id and name for lookups and dependencies for direct relationships.
 !! A pattern needs an explicit instance before selecting a face or point.
+!! For an ordered edit give the result a new name and use it as the next
+!! source. Arguments accept default integers, real(rk) and expressions.
+!! For a vector with mixed expressions and constants, use a character
+!! array. Angles default to radians and positions along knots use [0,1].
+!!
+!! ```fortran
+!! call design%set_parameter('Rise','5 mm')
+!! call design%move('Lifted','Profile',[character(4) :: '0','0','Rise'])
+!! call design%loft('Body',[character(7) :: 'Profile','Lifted'])
+!! call design%refine('Refined','Body',axis=1,parts=3,increase=1)
+!! call design%split('Half','Refined',axis=2,at=0.5_rk,side='left')
+!! ```
+!!
 !! Reissue a selector with the same name to change the attachment. Detach
 !! holds the last exact result, with downstream links still live.
 !! write_design and read_design use native unformatted streams with the
@@ -57,16 +70,24 @@ module forcad_model
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
     use forcad_nurbs_volume, only: nurbs_volume
-    use forcad_nurbs_construction, only: extrude, geometry_pattern, pattern_placement, apply_pattern_placement, mirror_copy
+    use forcad_nurbs_construction, only: extrude, geometry_pattern, linear_pattern, loft_matched_checked, fill_matched_checked
+    use forcad_model_operations, only: geometry, dimension, control_layout, domain, valid_layout, check_input, build_primitive, &
+        construct_profile, transform_shape, edit_shape, resolve_pattern, place_copy, &
+        scalar, rectangle, circle, box, extrusion, end_face, work_frame, boundary, point, pattern, instance, &
+        location, polyline, arc, cylinder, tube, revolution, sweeping, lofting, filling, fillet, chamfer, &
+        translation, rotation, scaling, reflection, affine, refinement, insertion, subdivision, extraction, &
+        section, control, weight, deformation
     use forcad_multipatch, only: connection_side
     implicit none
     private
     public :: parametric_model
 
-    integer, parameter :: scalar=1, rectangle=2, circle=3, box=4, extrusion=5, end_face=6
-    integer, parameter :: work_frame=7, boundary=8, point=9, pattern=10, instance=11
+    type :: argument
+        character(:), allocatable :: text
+        real(rk) :: number=0.0_rk
+    end type
 
-    character(*), parameter :: signature='ForCAD design 1'
+    character(*), parameter :: signature='ForCAD design 2'
 
     type :: id_list
         integer, allocatable :: ids(:)
@@ -77,21 +98,16 @@ module forcad_model
     end type
 
     type :: definition
-        integer :: op=scalar, source=0, selector=0
+        integer :: op=scalar, source=0, selector=0, frame_id=0
+        ! Operand order matters for lofts and sweeps, even with repeated inputs.
+        integer, allocatable :: others(:)
         logical :: detached=.false.
         real(rk) :: parameters(3)=0
         type(geometry_pattern), allocatable :: placement
-        type(coordinate_frame) :: frame
+        ! Only an independently placed primitive or datum owns a fixed frame.
+        type(coordinate_frame), allocatable :: frame
         type(expression), allocatable :: args(:)
         integer, allocatable :: parents(:)
-    end type
-
-    type :: geometry
-        type(coordinate_frame) :: frame
-        real(rk) :: lengths(3)=0.0_rk
-        type(nurbs_curve), allocatable :: curve
-        type(nurbs_surface), allocatable :: surface
-        type(nurbs_volume), allocatable :: volume
     end type
 
     type :: node
@@ -124,7 +140,7 @@ module forcad_model
         type(quantity), allocatable :: numbers(:)
         integer :: count=0, evaluated=0, rebuilt=0
         integer(int64) :: generation=0
-        real(rk) :: scale=0.001_rk
+        real(rk) :: unit_scale=0.001_rk
         character(2) :: unit='mm'
         character(:), allocatable :: diagnostic
     contains
@@ -148,6 +164,31 @@ module forcad_model
         procedure :: get_parameter
         procedure :: set_value
         procedure :: get_count
+        procedure :: location => define_location
+        procedure :: line => define_line
+        procedure :: polyline => define_polyline
+        procedure :: arc => define_arc
+        procedure :: cylinder => define_cylinder
+        procedure :: tube => define_tube
+        procedure :: revolve => define_revolve
+        procedure :: sweep => define_sweep
+        procedure :: loft => define_loft
+        procedure :: fill => define_fill
+        procedure :: fillet => define_fillet
+        procedure :: chamfer => define_chamfer
+        procedure :: move => define_move
+        procedure :: rotate => define_rotate
+        procedure :: scale => define_scale
+        procedure :: mirror => define_mirror
+        procedure :: affine => define_affine
+        procedure :: refine => define_refine
+        procedure :: insert_knot => define_insert_knot
+        procedure :: split => define_split
+        procedure :: extract => define_extract
+        procedure :: section => define_section
+        procedure :: move_control => define_move_control
+        procedure :: weight => define_weight
+        procedure :: deform => define_deform
         procedure :: rectangle => define_rectangle
         procedure :: circle => define_circle
         procedure :: box => define_box
@@ -322,10 +363,10 @@ contains
         scale=length_scale(unit)
         if (scale<0) then
             call fail(self,'Choose mm, cm, m, in, ft or unitless.')
-        else if (self%count/=0.and.self%scale/=scale) then
+        else if (self%count/=0.and.self%unit_scale/=scale) then
             call fail(self,'Choose the model unit before adding definitions.')
         else
-            self%scale=scale
+            self%unit_scale=scale
             self%unit=unit
             if (scale==0) self%unit=''
         end if
@@ -368,6 +409,7 @@ contains
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: names(:),formulas(:)
         type(edit), allocatable :: edits(:)
+        type(argument) :: input(1)
         integer :: i,id,old_count
         character(:), allocatable :: error
 
@@ -410,7 +452,8 @@ contains
                     end if
                 end if
                 allocate(edits(i)%rule)
-                call compile_inputs(self,edits(i)%rule,[formulas(i)],error)
+                input(1)%text=formulas(i)
+                call compile_inputs(self,edits(i)%rule,input,error)
                 if (len(error)/=0) then
                     error=trim(names(i))//' - '//error
                     exit
@@ -426,7 +469,7 @@ contains
     subroutine compile_inputs(self,rule,formulas,error)
         class(parametric_model), intent(inout) :: self
         type(definition), intent(inout) :: rule
-        character(*), intent(in) :: formulas(:)
+        type(argument), intent(in) :: formulas(:)
         character(:), allocatable, intent(out) :: error
         integer, allocatable :: refs(:)
         type(id_list) :: parents
@@ -435,8 +478,22 @@ contains
         error=''
         allocate(rule%args(size(formulas)))
         if (rule%source/=0) call parents%append(rule%source)
+        if (rule%frame_id>0) call parents%append(rule%frame_id)
+        if (allocated(rule%others)) then
+            do i=1,size(rule%others)
+                call parents%append(rule%others(i))
+            end do
+        end if
         do i=1,size(formulas)
-            call compile_expression(formulas(i),self%names,self%scale,rule%args(i),refs,error)
+            if (.not.allocated(formulas(i)%text)) then
+                if (.not.ieee_is_finite(formulas(i)%number)) then
+                    error='Supply a finite number.'
+                    return
+                end if
+                call replace_literal(rule%args(i),quantity(formulas(i)%number,[0,0]))
+                cycle
+            end if
+            call compile_expression(formulas(i)%text,self%names,self%unit_scale,rule%args(i),refs,error)
             if (len(error)/=0) return
             do j=1,size(refs)
                 id=refs(j)
@@ -570,7 +627,7 @@ contains
         character(*), intent(in) :: name
         type(coordinate_frame), optional, intent(in) :: frame
         character(*), optional, intent(in) :: source
-        call define_feature(self,name,work_frame,[character(1) ::],frame,source)
+        call define_feature(self,name,work_frame,[argument ::],frame,source)
     end subroutine
 
     subroutine get_frame(self,name,frame)
@@ -596,7 +653,7 @@ contains
         integer :: index
         index=connection_side(side,3)
         if (index==0) index=connection_side(side,1)
-        call define_feature(self,name,boundary,[character(1) ::],source=source,selector=index)
+        call define_feature(self,name,boundary,[argument ::],source=source,selector=index)
     end subroutine
 
     !> Anchor to normalized coordinates in the actual active knot domains.
@@ -604,7 +661,7 @@ contains
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,source
         real(rk), intent(in) :: parameters(:)
-        call define_feature(self,name,point,[character(1) ::],source=source,parameters=parameters)
+        call define_feature(self,name,point,[argument ::],source=source,parameters=parameters)
     end subroutine
 
     subroutine get_point(self,name,xyz)
@@ -614,7 +671,7 @@ contains
         integer :: id
         id=self%id(name)
         if (id>0) then
-            if (any(self%nodes(id)%rule%op==[point,boundary])) then
+            if (any(self%nodes(id)%rule%op==[point,boundary,location])) then
                 if (dimension(self%nodes(id)%output)==0) then
                     xyz=self%nodes(id)%output%frame%origin
                     return
@@ -625,81 +682,468 @@ contains
         call fail(self,'Expected a point named '//trim(name))
     end subroutine
 
-    !> A pattern stores a placement rule. Only explicitly named instances
-    !! materialize geometry, even for very large copy counts.
-    subroutine define_pattern(self,name,source,placement)
+
+    ! Scalars bind either as native numbers or as compiled expressions. A
+    ! numeric argument never passes through a decimal conversion during edits.
+    elemental subroutine bind_input(arg,value)
+        type(argument), intent(out) :: arg
+        class(*), intent(in) :: value
+        select type(value)
+        type is(character(*))
+            arg%text=trim(value)
+        type is(real(rk))
+            arg%number=value
+        type is(integer)
+            arg%number=real(value,rk)
+        class default
+            arg%text=''
+        end select
+    end subroutine
+
+    subroutine bind_vector(self,args,xyz)
+        class(parametric_model), intent(inout) :: self
+        type(argument), intent(inout) :: args(3)
+        class(*), optional, intent(in) :: xyz(:)
+        if (.not.present(xyz).or..not.self%err%ok) return
+        if (size(xyz)/=3) then
+            call fail(self,'Supply three coordinates for X, Y and Z.')
+            return
+        end if
+        call bind_input(args,xyz)
+    end subroutine
+
+    !> Register a fixed placement for additional copies. Optional drivers
+    !! override the corresponding fields. A driven angle is in radians.
+    subroutine define_pattern(self,name,source,placement,copies,direction,angle,origin,frame_name)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,source
         type(geometry_pattern), intent(in) :: placement
-        call define_feature(self,name,pattern,[character(1) ::],source=source,placement=placement)
+        class(*), optional, intent(in) :: copies,direction(:),angle,origin(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(8)
+
+        if (present(copies).or.present(direction).or.present(angle).or.present(origin)) then
+            a(1)%number=real(placement%copies,rk)
+            a(2:4)%number=placement%direction
+            a(5)%number=placement%angle*(acos(-1.0_rk)/180.0_rk)
+            a(6:8)%number=placement%origin
+            if (present(copies)) call bind_input(a(1),copies)
+            call bind_vector(self,a(2:4),direction)
+            if (present(angle)) call bind_input(a(5),angle)
+            call bind_vector(self,a(6:8),origin)
+            call define_feature(self,name,pattern,a,source=source,placement=placement,frame_name=frame_name)
+        else
+            call define_feature(self,name,pattern,[argument ::],source=source,placement=placement,frame_name=frame_name)
+        end if
+    end subroutine
+
+    !> A free point in local coordinates, distinct from a point on a patch.
+    subroutine define_location(self,name,xyz,frame,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: xyz(:)
+        type(coordinate_frame), optional, intent(in) :: frame
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(3)
+        call bind_vector(self,a,xyz)
+        call define_feature(self,name,location,a,frame,frame_name)
+    end subroutine
+
+    subroutine define_line(self,name,first,last,frame,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: first(:),last(:)
+        type(coordinate_frame), optional, intent(in) :: frame
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(6)
+        call bind_vector(self,a(:3),first)
+        call bind_vector(self,a(4:),last)
+        call define_feature(self,name,polyline,a,frame,frame_name)
+    end subroutine
+
+    !> Each row of points is one XYZ vertex, in the chosen frame.
+    subroutine define_polyline(self,name,points,frame,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: points(:,:)
+        type(coordinate_frame), optional, intent(in) :: frame
+        character(*), optional, intent(in) :: frame_name
+        type(argument), allocatable :: a(:)
+        integer :: i
+        if (.not.self%err%ok) return
+        if (size(points,2)/=3.or.size(points,1)<2) then
+            call fail(self,'Supply at least two XYZ vertices, one per row.')
+            return
+        end if
+        allocate(a(size(points)))
+        do i=1,size(points,1)
+            call bind_input(a(3*i-2:3*i),points(i,:))
+        end do
+        call define_feature(self,name,polyline,a,frame,frame_name)
+    end subroutine
+
+    subroutine define_arc(self,name,radius,start,angle,frame,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: radius,start,angle
+        type(coordinate_frame), optional, intent(in) :: frame
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(3)
+        call bind_input(a(1),radius)
+        call bind_input(a(2),start)
+        call bind_input(a(3),angle)
+        call define_feature(self,name,arc,a,frame,frame_name)
+    end subroutine
+
+    subroutine define_cylinder(self,name,radius,height,frame,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: radius,height
+        type(coordinate_frame), optional, intent(in) :: frame
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(2)
+        call bind_input(a(1),radius)
+        call bind_input(a(2),height)
+        call define_feature(self,name,cylinder,a,frame,frame_name)
+    end subroutine
+
+    subroutine define_tube(self,name,inner,outer,height,frame,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: inner,outer,height
+        type(coordinate_frame), optional, intent(in) :: frame
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(3)
+        call bind_input(a(1),inner)
+        call bind_input(a(2),outer)
+        call bind_input(a(3),height)
+        call define_feature(self,name,tube,a,frame,frame_name)
+    end subroutine
+
+    !> The axis and pivot are local to the source frame unless named explicitly.
+    subroutine define_revolve(self,name,source,axis,angle,pivot,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        class(*), intent(in) :: axis(:),angle
+        class(*), optional, intent(in) :: pivot(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(7)
+        call bind_vector(self,a(:3),axis)
+        call bind_input(a(4),angle)
+        call bind_vector(self,a(5:),pivot)
+        call define_feature(self,name,revolution,a,source=source,frame_name=frame_name)
+    end subroutine
+
+    !> Supply a positive tolerance to use minimum-twist transport. Omit
+    !! tolerance for an exact translational sweep.
+    subroutine define_sweep(self,name,source,path,tolerance,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source,path
+        class(*), optional, intent(in) :: tolerance
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(1)
+        if (present(tolerance)) call bind_input(a(1),tolerance)
+        call define_feature(self,name,sweeping,a(:merge(1,0,present(tolerance))),source=source,others=[path],frame_name=frame_name)
+    end subroutine
+
+    subroutine define_loft(self,name,sections,degree)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,sections(:)
+        class(*), optional, intent(in) :: degree
+        type(argument) :: a(1)
+        if (.not.self%err%ok) return
+        if (size(sections)<2) then
+            call fail(self,'Choose at least two sections.')
+            return
+        end if
+        a(1)%number=min(size(sections)-1,3)
+        if (present(degree)) call bind_input(a(1),degree)
+        call define_feature(self,name,lofting,a,source=sections(1),others=sections(2:))
+    end subroutine
+
+    subroutine define_fill(self,name,boundaries)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,boundaries(:)
+        if (.not.self%err%ok) return
+        if (size(boundaries)/=4.and.size(boundaries)/=6) then
+            call fail(self,'Choose four bounding curves or six bounding surfaces.')
+            return
+        end if
+        call define_feature(self,name,filling,[argument ::],source=boundaries(1),others=boundaries(2:))
+    end subroutine
+
+    subroutine define_fillet(self,name,source,corner,radius)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: corner
+        class(*), intent(in) :: radius
+        type(argument) :: a(1)
+        call bind_input(a(1),radius)
+        call define_feature(self,name,fillet,a,source=source,selector=corner)
+    end subroutine
+
+    subroutine define_chamfer(self,name,source,corner,distance,distance_out)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: corner
+        class(*), intent(in) :: distance
+        class(*), optional, intent(in) :: distance_out
+        type(argument) :: a(2)
+        call bind_input(a,distance)
+        if (present(distance_out)) call bind_input(a(2),distance_out)
+        call define_feature(self,name,chamfer,a,source=source,selector=corner)
+    end subroutine
+
+    subroutine define_move(self,name,source,offset,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        class(*), intent(in) :: offset(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(3)
+        call bind_vector(self,a,offset)
+        call define_feature(self,name,translation,a,source=source,frame_name=frame_name)
+    end subroutine
+
+    subroutine define_rotate(self,name,source,axis,angle,pivot,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        class(*), intent(in) :: axis(:),angle
+        class(*), optional, intent(in) :: pivot(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(7)
+        call bind_vector(self,a(:3),axis)
+        call bind_input(a(4),angle)
+        call bind_vector(self,a(5:),pivot)
+        call define_feature(self,name,rotation,a,source=source,frame_name=frame_name)
+    end subroutine
+
+    subroutine define_scale(self,name,source,factors,pivot,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        class(*), intent(in) :: factors(:)
+        class(*), optional, intent(in) :: pivot(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(6)
+        call bind_vector(self,a(:3),factors)
+        call bind_vector(self,a(4:),pivot)
+        call define_feature(self,name,scaling,a,source=source,frame_name=frame_name)
+    end subroutine
+
+    subroutine define_mirror(self,name,source,normal,pivot,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        class(*), intent(in) :: normal(:)
+        class(*), optional, intent(in) :: pivot(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(6)
+        call bind_vector(self,a(:3),normal)
+        call bind_vector(self,a(4:),pivot)
+        call define_feature(self,name,reflection,a,source=source,frame_name=frame_name)
+    end subroutine
+
+    subroutine define_affine(self,name,source,linear,offset,pivot,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        class(*), intent(in) :: linear(:,:)
+        class(*), optional, intent(in) :: offset(:),pivot(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(15)
+        integer :: i
+        if (.not.self%err%ok) return
+        if (any(shape(linear)/=3)) then
+            call fail(self,'Supply a 3 by 3 affine matrix.')
+            return
+        end if
+        do i=1,3
+            call bind_input(a(3*i-2:3*i),linear(:,i))
+        end do
+        call bind_vector(self,a(10:12),offset)
+        call bind_vector(self,a(13:15),pivot)
+        call define_feature(self,name,affine,a,source=source,frame_name=frame_name)
+    end subroutine
+
+    !> Split each nonempty span into parts after optional degree elevation.
+    subroutine define_refine(self,name,source,axis,parts,increase)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: axis
+        class(*), intent(in) :: parts
+        class(*), optional, intent(in) :: increase
+        type(argument) :: a(2)
+        call bind_input(a(1),parts)
+        if (present(increase)) call bind_input(a(2),increase)
+        call define_feature(self,name,refinement,a,source=source,selector=axis)
+    end subroutine
+
+    subroutine define_insert_knot(self,name,source,axis,at,multiplicity)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: axis
+        class(*), intent(in) :: at
+        class(*), optional, intent(in) :: multiplicity
+        type(argument) :: a(2)
+        call bind_input(a(1),at)
+        a(2)%number=1
+        if (present(multiplicity)) call bind_input(a(2),multiplicity)
+        call define_feature(self,name,insertion,a,source=source,selector=axis)
+    end subroutine
+
+    !> Select one half of a split using a normalized position and side.
+    subroutine define_split(self,name,source,axis,at,side)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source,side
+        integer, intent(in) :: axis
+        class(*), intent(in) :: at
+        type(argument) :: a(1)
+        integer :: part
+        if (.not.self%err%ok) return
+        part=connection_side(side,1)
+        if (part==0.or.axis<1.or.axis>3) then
+            call fail(self,'Choose a valid axis and the left or right part of a split.')
+            return
+        end if
+        call bind_input(a(1),at)
+        call define_feature(self,name,subdivision,a,source=source,selector=merge(-axis,axis,part==1))
+    end subroutine
+
+    subroutine define_extract(self,name,source,axis,lower,upper)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: axis
+        class(*), intent(in) :: lower,upper
+        type(argument) :: a(2)
+        call bind_input(a(1),lower)
+        call bind_input(a(2),upper)
+        call define_feature(self,name,extraction,a,source=source,selector=axis)
+    end subroutine
+
+    subroutine define_section(self,name,source,axis,at)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: axis
+        class(*), intent(in) :: at
+        type(argument) :: a(1)
+        call bind_input(a(1),at)
+        call define_feature(self,name,section,a,source=source,selector=axis)
+    end subroutine
+
+    subroutine define_move_control(self,name,source,index,offset,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: index
+        class(*), intent(in) :: offset(:)
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(3)
+        call bind_vector(self,a,offset)
+        call define_feature(self,name,control,a,source=source,selector=index,frame_name=frame_name)
+    end subroutine
+
+    subroutine define_weight(self,name,source,index,value)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: index
+        class(*), intent(in) :: value
+        type(argument) :: a(1)
+        call bind_input(a(1),value)
+        call define_feature(self,name,weight,a,source=source,selector=index)
+    end subroutine
+
+    !> Fit the Core control lattice to the current source, then displace a
+    !! handle or row in local coordinates. Row zero means one handle.
+    subroutine define_deform(self,name,source,handle,offset,nc,row,handle_weight,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: handle
+        class(*), intent(in) :: offset(:)
+        integer, optional, intent(in) :: nc(3),row
+        class(*), optional, intent(in) :: handle_weight
+        character(*), optional, intent(in) :: frame_name
+        type(argument) :: a(8)
+        a(:3)%number=3
+        if (present(nc)) a(:3)%number=real(nc,rk)
+        if (present(row)) a(4)%number=row
+        call bind_vector(self,a(5:7),offset)
+        if (present(handle_weight)) call bind_input(a(8),handle_weight)
+        call define_feature(self,name,deformation,a(:merge(8,7,present(handle_weight))),source=source, &
+            selector=handle,frame_name=frame_name)
     end subroutine
 
     subroutine define_instance(self,name,source,index)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,source
         integer, intent(in) :: index
-        call define_feature(self,name,instance,[character(1) ::],source=source,selector=index)
+        call define_feature(self,name,instance,[argument ::],source=source,selector=index)
     end subroutine
 
     !> Supply a fixed frame or a named frame that follows its definition.
     !! Lengths can be literals, named parameters or complete expressions.
     subroutine define_rectangle(self,name,width,height,frame,frame_name)
         class(parametric_model), intent(inout) :: self
-        character(*), intent(in) :: name,width,height
+        character(*), intent(in) :: name
+        class(*), intent(in) :: width,height
         type(coordinate_frame), optional, intent(in) :: frame
         character(*), optional, intent(in) :: frame_name
-        character(max(len(width),len(height))) :: formulas(2)
-        formulas(1)=width
-        formulas(2)=height
+        type(argument) :: formulas(2)
+        call bind_input(formulas(1),width)
+        call bind_input(formulas(2),height)
         call define_feature(self,name,rectangle,formulas,frame,frame_name)
     end subroutine
 
     subroutine define_circle(self,name,radius,frame,frame_name)
         class(parametric_model), intent(inout) :: self
-        character(*), intent(in) :: name,radius
+        character(*), intent(in) :: name
+        class(*), intent(in) :: radius
         type(coordinate_frame), optional, intent(in) :: frame
         character(*), optional, intent(in) :: frame_name
-        call define_feature(self,name,circle,[radius],frame,frame_name)
+        type(argument) :: formulas(1)
+        call bind_input(formulas(1),radius)
+        call define_feature(self,name,circle,formulas,frame,frame_name)
     end subroutine
 
     subroutine define_box(self,name,width,depth,height,frame,frame_name)
         class(parametric_model), intent(inout) :: self
-        character(*), intent(in) :: name,width,depth,height
+        character(*), intent(in) :: name
+        class(*), intent(in) :: width,depth,height
         type(coordinate_frame), optional, intent(in) :: frame
         character(*), optional, intent(in) :: frame_name
-        character(max(len(width),len(depth),len(height))) :: formulas(3)
-        formulas(1)=width
-        formulas(2)=depth
-        formulas(3)=height
+        type(argument) :: formulas(3)
+        call bind_input(formulas(1),width)
+        call bind_input(formulas(2),depth)
+        call bind_input(formulas(3),height)
         call define_feature(self,name,box,formulas,frame,frame_name)
     end subroutine
 
     !> The signed distance follows the source frame's local Z axis.
     subroutine define_extrusion(self,name,source,distance)
         class(parametric_model), intent(inout) :: self
-        character(*), intent(in) :: name,source,distance
-        call define_feature(self,name,extrusion,[distance],source=source)
+        character(*), intent(in) :: name,source
+        class(*), intent(in) :: distance
+        type(argument) :: formulas(1)
+        call bind_input(formulas(1),distance)
+        call define_feature(self,name,extrusion,formulas,source=source)
     end subroutine
 
     !> Retain a reference to the final W face of a solid extrusion.
     subroutine define_end_face(self,name,source)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,source
-        call define_feature(self,name,end_face,[character(1) ::],source=source)
+        call define_feature(self,name,end_face,[argument ::],source=source)
     end subroutine
 
-    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement)
+    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement,others,frame_name)
         class(parametric_model), intent(inout) :: self
-        character(*), intent(in) :: name,formulas(:)
+        character(*), intent(in) :: name
+        type(argument), intent(in) :: formulas(:)
         integer, intent(in) :: op
         type(coordinate_frame), optional, intent(in) :: frame
         character(*), optional, intent(in) :: source
         integer, optional, intent(in) :: selector
         real(rk), optional, intent(in) :: parameters(:)
         type(geometry_pattern), optional, intent(in) :: placement
+        character(*), optional, intent(in) :: others(:),frame_name
         type(edit) :: change(1)
         character(:), allocatable :: error
-        integer :: old_count,id,parent
+        integer :: old_count,id,parent,i,n
 
         if (.not.self%err%ok) return
         self%evaluated=0
@@ -738,6 +1182,8 @@ contains
                     return
                 end if
                 rule%frame=frame
+            else if (.not.present(source)) then
+                allocate(rule%frame)
             end if
             if (present(source)) then
                 parent=self%names%find(source)
@@ -750,6 +1196,36 @@ contains
                     return
                 end if
                 rule%source=parent
+            end if
+            if (present(frame_name)) then
+                rule%frame_id=self%id(frame_name)
+                if (rule%frame_id>0) then
+                    if (self%nodes(rule%frame_id)%rule%op/=work_frame) rule%frame_id=0
+                end if
+                if (rule%frame_id==0) then
+                    call fail(self,'Unknown working frame '//trim(frame_name))
+                    return
+                end if
+            end if
+            n=0
+            if (present(others)) then
+                n=size(others)
+                allocate(rule%others(n))
+                do i=1,n
+                    parent=self%id(others(i))
+                    if (parent>0) then
+                        if (self%nodes(parent)%rule%op==scalar) parent=0
+                    end if
+                    if (parent==0) then
+                        call fail(self,'Expected source geometry for '//trim(others(i)))
+                        return
+                    end if
+                    rule%others(i)=parent
+                end do
+            end if
+            if (.not.valid_layout(op,size(formulas),n,rule%selector)) then
+                call fail(self,trim(name)//' - Check the input count, axis and selection index.')
+                return
             end if
             call compile_inputs(self,rule,formulas,error)
             if (len(error)/=0) then
@@ -775,6 +1251,11 @@ contains
         integer :: i
         same_inputs=.false.
         if (a%source/=b%source.or.size(a%args)/=size(b%args).or.a%detached) return
+        if (a%frame_id/=b%frame_id.or.(allocated(a%others).neqv.allocated(b%others))) return
+        if (allocated(a%others)) then
+            if (size(a%others)/=size(b%others)) return
+            if (any(a%others/=b%others)) return
+        end if
         if (a%selector/=b%selector.or.any(a%parameters/=b%parameters)) return
         if (allocated(a%placement)) then
             associate(x=>a%placement,y=>b%placement)
@@ -782,9 +1263,16 @@ contains
                 if (any(x%origin/=y%origin).or.any(x%direction/=y%direction)) return
             end associate
         end if
-        if (any(a%frame%origin/=b%frame%origin).or.any(a%frame%axes/=b%frame%axes)) return
+        if (allocated(a%frame)) then
+            if (any(a%frame%origin/=b%frame%origin).or.any(a%frame%axes/=b%frame%axes)) return
+        end if
         do i=1,size(a%args)
-            if (a%args(i)%text/=b%args(i)%text) return
+            if (allocated(a%args(i)%text).neqv.allocated(b%args(i)%text)) return
+            if (allocated(a%args(i)%text)) then
+                if (a%args(i)%text/=b%args(i)%text) return
+            else
+                if (a%args(i)%code(1)%number%value/=b%args(i)%code(1)%number%value) return
+            end if
         end do
         same_inputs=.true.
     end function
@@ -953,6 +1441,16 @@ contains
                             error='Changing output dimension would invalidate existing references.'
                             exit
                         end if
+                        do j=1,item%users%count
+                            associate(user=>self%nodes(item%users%ids(j))%rule)
+                                if (.not.any(user%op==[control,weight,fillet,chamfer])) cycle
+                                if (any(control_layout(item%output)/=control_layout(output))) then
+                                    error='Control layout changed. Reattach '//self%name(item%users%ids(j))//' first.'
+                                    exit
+                                end if
+                            end associate
+                        end do
+                        if (len(error)/=0) exit
                     end if
                     call move_alloc(item%output,saved(i)%output)
                     call move_alloc(output,item%output)
@@ -975,48 +1473,6 @@ contains
         end do
     end subroutine
 
-
-    integer function dimension(body) result(n)
-        type(geometry), intent(in) :: body
-        n=0
-        if (allocated(body%curve)) n=1
-        if (allocated(body%surface)) n=2
-        if (allocated(body%volume)) n=3
-    end function
-
-    ! Map fractions to active knot spans. A stored side never depends on
-    ! tessellation, display order or a nearest-point tolerance.
-    subroutine domain(body,axis,lo,hi,wrapped)
-        type(geometry), intent(in) :: body
-        integer, intent(in) :: axis
-        real(rk), intent(out) :: lo,hi
-        logical, intent(out) :: wrapped
-
-        select case(dimension(body))
-        case(1)
-            associate(c=>body%curve)
-                lo=c%get_knot(c%get_degree()+1)
-                hi=c%get_knot(c%get_nc()+1)
-                wrapped=c%get_parameter_wrapping()
-            end associate
-        case(2)
-            associate(s=>body%surface)
-                lo=s%get_knot(axis,s%get_degree(axis)+1)
-                hi=s%get_knot(axis,s%get_nc(axis)+1)
-                wrapped=s%get_parameter_wrapping(axis)
-            end associate
-        case(3)
-            associate(v=>body%volume)
-                lo=v%get_knot(axis,v%get_degree(axis)+1)
-                hi=v%get_knot(axis,v%get_nc(axis)+1)
-                wrapped=v%get_parameter_wrapping(axis)
-            end associate
-        case default
-            lo=0
-            hi=0
-            wrapped=.false.
-        end select
-    end subroutine
 
     subroutine locate_point(body,parameters,xyz,error)
         type(geometry), intent(in) :: body
@@ -1094,41 +1550,6 @@ contains
         end select
     end subroutine
 
-    subroutine place_instance(self,parent,index,output,error)
-        class(parametric_model), intent(in) :: self
-        integer, intent(in) :: parent,index
-        type(geometry), intent(inout) :: output
-        character(:), allocatable, intent(out) :: error
-        real(rk) :: linear(3,3),offset(3),pivot(3)
-
-        error='Select a pattern and one of its additional copies.'
-        if (self%nodes(parent)%rule%op/=pattern) return
-        associate(rule=>self%nodes(parent)%rule)
-            call pattern_placement(rule%placement,index,linear,offset,pivot,error)
-            if (len(error)/=0) return
-            ! Copy just the selected shape. The source's input dimensions
-            ! belong to its own rebuild key, never to the instance.
-            associate(source=>self%nodes(rule%source)%output)
-                if (allocated(source%curve)) then
-                    output%curve=source%curve
-                    call apply_pattern_placement(output%curve,rule%placement,index,error)
-                else if (allocated(source%surface)) then
-                    output%surface=source%surface
-                    call apply_pattern_placement(output%surface,rule%placement,index,error)
-                else
-                    output%volume=source%volume
-                    call apply_pattern_placement(output%volume,rule%placement,index,error)
-                end if
-            end associate
-            associate(frame=>output%frame)
-                frame%origin=matmul(linear,frame%origin-pivot)+pivot+offset
-                frame%axes=matmul(linear,frame%axes)
-                if (rule%placement%mode==mirror_copy) frame%axes(:,2)=-frame%axes(:,2)
-                if (.not.frame%valid()) error='The placed frame is invalid.'
-            end associate
-        end associate
-    end subroutine
-
     !> Reuse Core's exact constructors. An unchanged derived dimension
     !! (for example a clamped radius) can keep its existing geometry.
     subroutine build_output(self,id,output,error)
@@ -1137,10 +1558,10 @@ contains
         type(geometry), allocatable, intent(out) :: output
         character(:), allocatable, intent(out) :: error
         type(quantity) :: q
-        real(rk) :: lengths(3),vector(3),linear(3,3),offset(3),pivot(3)
-        integer :: i,parent
+        real(rk) :: lengths(3),vector(3),normal(3),x(size(self%nodes(id)%rule%args))
+        integer :: i,parent,n
+        type(coordinate_frame) :: frame
         logical :: changed,valid
-        real(rk), parameter :: zero(3)=0.0_rk
 
         error=''
         lengths=0
@@ -1148,36 +1569,49 @@ contains
             do i=1,size(rule%args)
                 call evaluate_expression(rule%args(i),self%numbers,q,error)
                 if (len(error)/=0) return
-                if (q%powers(2)/=0.or.q%powers(1)<0.or.q%powers(1)>1) then
-                    error='Expected a length in model units.'
-                    return
+                call check_input(rule%op,i,q%value,q%powers,error)
+                if (rule%op==pattern.and.i>=2.and.i<=4) then
+                    if (rule%placement%mode/=linear_pattern.and.any(q%powers/=0)) error='Use a dimensionless direction.'
                 end if
-                if (q%value==0.or.(q%value<0.and.rule%op/=extrusion)) then
-                    error='Use positive dimensions or a nonzero signed extrusion distance.'
-                    return
-                end if
-                lengths(i)=q%value
+                if (len(error)/=0) return
+                x(i)=q%value
             end do
+            n=min(3,size(x))
+            lengths(:n)=x(:n)
             parent=rule%source
             changed=item%editing.or..not.allocated(item%output)
             if (parent>0) changed=changed.or.self%nodes(parent)%revision>self%generation
+            if (rule%frame_id>0) changed=changed.or.self%nodes(rule%frame_id)%revision>self%generation
+            if (allocated(rule%others)) then
+                do i=1,size(rule%others)
+                    if (self%nodes(rule%others(i))%revision>self%generation) changed=.true.
+                end do
+            end if
             if (.not.changed) then
-                if (all(lengths==item%output%lengths)) return
+                if (all(lengths==item%output%lengths)) then
+                    if (size(x)<=3) return
+                    if (all(x(4:)==item%output%extra_values)) return
+                end if
             end if
             allocate(output)
-            output%frame=rule%frame
             output%lengths=lengths
+            if (size(x)>3) output%extra_values=x(4:)
             if (parent>0) then
                 if (self%nodes(parent)%rule%op==pattern.and.rule%op/=instance) then
                     error='Ambiguous pattern reference. Select one instance by index.'
                     return
                 end if
-                if (any(rule%op==[rectangle,circle,box]).and.self%nodes(parent)%rule%op/=work_frame) then
+                if (any(rule%op==[rectangle,circle,box,location,polyline,arc,cylinder,tube]).and. &
+                    self%nodes(parent)%rule%op/=work_frame) then
                     error='Use a named working frame for placement.'
                     return
                 end if
                 output%frame=self%nodes(parent)%output%frame
+            else
+                output%frame=rule%frame
             end if
+            if (rule%op/=pattern) frame=output%frame
+            if (rule%frame_id>0) frame=self%nodes(rule%frame_id)%output%frame
             select case(rule%op)
             case(work_frame)
                 return
@@ -1192,28 +1626,37 @@ contains
                     error='Choose a curve, surface or volume as the pattern source.'
                     return
                 end if
-                call pattern_placement(rule%placement,rule%placement%copies,linear,offset,pivot,error)
+                call resolve_pattern(rule%placement,x,frame,output,error)
                 return
             case(instance)
-                call place_instance(self,parent,rule%selector,output,error)
-                if (len(error)/=0) return
-            case(rectangle)
-                allocate(output%surface)
-                call output%surface%set_tetragon(lengths(1:2),[2,2],frame=output%frame)
-            case(circle)
-                allocate(output%curve)
-                call output%curve%set_circle(zero,lengths(1),frame=output%frame)
-            case(box)
-                allocate(output%volume)
-                call output%volume%set_hexahedron(lengths,[2,2,2],frame=output%frame)
+                if (self%nodes(parent)%rule%op/=pattern) then
+                    error='Select an instance of a named pattern.'
+                    return
+                end if
+                call place_copy(self%nodes(self%nodes(parent)%rule%source)%output, &
+                    self%nodes(parent)%output%placement,rule%selector,output,error)
+            case(rectangle,circle,box,location,polyline,arc,cylinder,tube)
+                call build_primitive(rule%op,x,output,error)
+                if (rule%op==location) return
+            case(revolution,fillet,chamfer)
+                call construct_profile(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error)
+            case(sweeping)
+                call construct_profile(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error, &
+                    self%nodes(rule%others(1))%output)
+            case(lofting,filling)
+                call build_sections(self,rule,x,output,error)
+            case(translation,rotation,scaling,reflection,affine)
+                call transform_shape(rule%op,x,self%nodes(parent)%output,frame,output,error)
+            case(refinement,insertion,subdivision,extraction,section,control,weight,deformation)
+                call edit_shape(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error)
             case(extrusion)
                 vector=lengths(1)*output%frame%axes(:,3)
                 associate(profile=>self%nodes(parent)%output)
                     if (allocated(profile%curve)) then
                         output%surface=extrude(profile%curve,vector)
                     else if (allocated(profile%surface)) then
-                        if (self%nodes(parent)%rule%op==extrusion.or.self%nodes(parent)%rule%op==instance) then
-                            call profile%surface%plane_normal(offset,valid)
+                        if (.not.any(self%nodes(parent)%rule%op==[rectangle,end_face])) then
+                            call profile%surface%plane_normal(normal,valid)
                             if (.not.valid) then
                                 error='Extrusion needs a planar surface.'
                                 return
@@ -1240,11 +1683,61 @@ contains
                 return
             end select
         end associate
+        if (len(error)/=0) return
         valid=.false.
         if (allocated(output%curve)) valid=output%curve%err%ok.and.output%curve%is_valid()
         if (allocated(output%surface)) valid=output%surface%err%ok.and.output%surface%is_valid()
         if (allocated(output%volume)) valid=output%volume%err%ok.and.output%volume%is_valid()
         if (.not.valid) error='Construction returned invalid NURBS geometry.'
+    end subroutine
+
+
+    subroutine build_sections(self,rule,x,output,error)
+        class(parametric_model), intent(in) :: self
+        type(definition), intent(in) :: rule
+        real(rk), intent(in) :: x(:)
+        type(geometry), intent(inout) :: output
+        character(:), allocatable, intent(out) :: error
+        type(nurbs_curve), allocatable :: curves(:)
+        type(nurbs_surface), allocatable :: surfaces(:)
+        integer :: i,n,rank,ids(1+size(rule%others))
+
+        ids=[rule%source,rule%others]
+        n=size(ids)
+        rank=dimension(self%nodes(ids(1))%output)
+        error='Use only curves or only surfaces as sections.'
+        if (rank/=1.and.rank/=2) return
+        do i=2,n
+            if (dimension(self%nodes(ids(i))%output)/=rank) return
+        end do
+        if (rule%op==filling) then
+            error='Fill requires four curves or six surfaces.'
+            if (n/=2*(rank+1)) return
+        else
+            error='Loft degree must be lower than the number of sections.'
+            if (int(x(1))>=n) return
+        end if
+        if (rank==1) then
+            allocate(curves(n),output%surface)
+            do i=1,n
+                curves(i)=self%nodes(ids(i))%output%curve
+            end do
+            if (rule%op==lofting) then
+                call loft_matched_checked(curves,degree=int(x(1)),result=output%surface,detail=error)
+            else
+                call fill_matched_checked(curves,output%surface,error,auto_arrange=.true.)
+            end if
+        else
+            allocate(surfaces(n),output%volume)
+            do i=1,n
+                surfaces(i)=self%nodes(ids(i))%output%surface
+            end do
+            if (rule%op==lofting) then
+                call loft_matched_checked(surfaces,degree=int(x(1)),result=output%volume,detail=error)
+            else
+                call fill_matched_checked(surfaces,output%volume,error,auto_arrange=.true.)
+            end if
+        end if
     end subroutine
 
     !> Return independent native geometry for the existing direct API.
@@ -1325,7 +1818,7 @@ contains
     subroutine write_design(self,unit)
         class(parametric_model), intent(inout) :: self
         integer, intent(in) :: unit
-        integer :: i,j,status
+        integer :: i,j,status,others
         character(:), allocatable :: label,formula
         real(rk) :: value
 
@@ -1335,7 +1828,11 @@ contains
             if (status/=0) exit
             label=self%name(i)
             associate(rule=>self%nodes(i)%rule)
-                write(unit,iostat=status) len(label),label,rule%op,rule%source,rule%selector,merge(1,0,rule%detached)
+                others=0
+                if (allocated(rule%others)) others=size(rule%others)
+                write(unit,iostat=status) len(label),label,rule%op,rule%source,rule%selector,merge(1,0,rule%detached), &
+                    rule%frame_id,others,size(rule%args)
+                if (status==0.and.others>0) write(unit,iostat=status) rule%others
             end associate
         end do
         do i=1,self%count
@@ -1357,8 +1854,12 @@ contains
                     if (status/=0) exit
                     if (allocated(rule%args(j)%text)) then
                         formula=rule%args(j)%text
-                    else
+                    else if (rule%op==scalar) then
                         call self%get_parameter(self%name(i),value,formula)
+                    else
+                        write(unit,iostat=status) 0,rule%args(j)%code(1)%number%value
+                        if (status/=0) exit
+                        cycle
                     end if
                     write(unit,iostat=status) len(formula),formula
                 end do
@@ -1390,7 +1891,7 @@ contains
         end if
         old_count=self%count
         n=incoming%count
-        if (old_count>0.and.self%scale/=incoming%scale) then
+        if (old_count>0.and.self%unit_scale/=incoming%unit_scale) then
             call fail(self,'Import requires matching model units.')
             return
         end if
@@ -1425,6 +1926,8 @@ contains
             do i=1,n
                 associate(rule=>changes(i)%rule)
                     if (rule%source>0) rule%source=rule%source+old_count
+                    if (rule%frame_id>0) rule%frame_id=rule%frame_id+old_count
+                    if (allocated(rule%others)) rule%others=rule%others+old_count
                     rule%parents=rule%parents+old_count
                     do j=1,size(rule%args)
                         call remap_expression(rule%args(j),self%names,old_count)
@@ -1441,7 +1944,7 @@ contains
             return
         end if
         self%unit=incoming%unit
-        self%scale=incoming%scale
+        self%unit_scale=incoming%unit_scale
         if (present(id_map)) id_map=[(old_count+i,i=1,n)]
     end subroutine
 
@@ -1456,18 +1959,23 @@ contains
         if (status==0) fits_stream=n>=0.and.bytes-pos+1>=n
     end function
 
-    subroutine read_text(unit,text,status)
+    subroutine read_text(unit,text,status,number)
         integer, intent(in) :: unit
         character(:), allocatable, intent(out) :: text
         integer, intent(out) :: status
+        real(rk), optional, intent(out) :: number
         integer :: n
 
         read(unit,iostat=status) n
         if (status/=0) return
-        status=1
-        if (n<1.or..not.fits_stream(unit,int(n,int64))) return
-        allocate(character(n) :: text,stat=status)
-        if (status==0) read(unit,iostat=status) text
+        if (n==0.and.present(number)) then
+            read(unit,iostat=status) number
+        else
+            status=1
+            if (n<1.or..not.fits_stream(unit,int(n,int64))) return
+            allocate(character(n) :: text,stat=status)
+            if (status==0) read(unit,iostat=status) text
+        end if
         if (status/=0) return
     end subroutine
 
@@ -1477,28 +1985,34 @@ contains
         character(:), allocatable, intent(out) :: error
         character(len(signature)) :: header
         character(:), allocatable :: label
-        integer :: n,i,op,source,selector,frozen,id,status,bits,digits
+        integer :: n,i,op,source,selector,frozen,id,status,bits,digits,others,frame_id
+        integer, allocatable :: arity(:)
 
         error='Invalid or incomplete design stream.'
         read(unit,iostat=status) header,bits,digits,model%unit,n
         if (status/=0) return
         if (header/=signature.or.bits/=storage_size(0.0_rk).or.digits/=precision(0.0_rk)) return
-        model%scale=length_scale(model%unit)
-        if (model%scale<0.or.n<0.or.n>shiftr(huge(n),1)) return
-        if (.not.fits_stream(unit,5_int64*n*(storage_size(n)/8))) return
+        model%unit_scale=length_scale(model%unit)
+        if (model%unit_scale<0.or.n<0.or.n>shiftr(huge(n),1)) return
+        if (.not.fits_stream(unit,8_int64*n*(storage_size(n)/8))) return
+        allocate(arity(n))
         do i=1,n
             call read_text(unit,label,status)
             if (status/=0) return
             if (index(label,' ')==1.or.model%id(label)/=0) return
-            read(unit,iostat=status) op,source,selector,frozen
+            read(unit,iostat=status) op,source,selector,frozen,frame_id,others,arity(i)
             if (status/=0) return
-            if (op<scalar.or.op>instance.or.source<0.or.source>n.or.frozen<0.or.frozen>1) return
+            if (op<scalar.or.op>deformation.or.source<0.or.source>n.or.frozen<0.or.frozen>1) return
             if (op==scalar.and.(source/=0.or..not.valid_parameter_name(label))) return
+            if (frame_id<0.or.frame_id>n) return
+            if (frame_id/=0.and..not.any(op==[pattern,revolution,sweeping,translation,rotation,scaling,reflection, &
+                affine,control,deformation])) return
             if (frozen==1) then
+                if (others/=0.or.arity(i)/=0.or.frame_id/=0) return
                 if (source/=0.or..not.any(op==[end_face,boundary,point,work_frame,instance])) return
             else
-                if (source==0.and.any(op==[extrusion,end_face,boundary,point,pattern,instance])) return
-                if (op==point.and.(selector<1.or.selector>3)) return
+                if (source==0.and.(op>=revolution.or.any(op==[extrusion,end_face,boundary,point,pattern,instance]))) return
+                if (.not.valid_layout(op,arity(i),others,selector)) return
             end if
             call reserve(model,i)
             call model%names%insert(label,id)
@@ -1509,23 +2023,29 @@ contains
                 rule%source=source
                 rule%selector=selector
                 rule%detached=frozen==1
+                rule%frame_id=frame_id
+                if (others>0) then
+                    if (.not.fits_stream(unit,int(others,int64)*(storage_size(n)/8))) return
+                    allocate(rule%others(others))
+                    read(unit,iostat=status) rule%others
+                    if (status/=0) return
+                    if (any(rule%others<1.or.rule%others>n)) return
+                end if
             end associate
         end do
         do i=1,n
-            call decode_rule(model,i,unit,error)
+            call decode_rule(model,i,unit,arity(i),error)
             if (len(error)/=0) return
         end do
         error=''
     end subroutine
 
-    subroutine decode_rule(model,id,unit,error)
+    subroutine decode_rule(model,id,unit,n,error)
         type(parametric_model), intent(inout) :: model
-        integer, intent(in) :: id,unit
+        integer, intent(in) :: id,unit,n
         character(:), allocatable, intent(out) :: error
-        type(expression) :: text(3)
-        integer, parameter :: arity(*)=[1,2,1,3,1,0,0,0,0,0,0]
-        integer :: i,n,status,width
-        character(:), allocatable :: formulas(:)
+        type(argument), allocatable :: formulas(:)
+        integer :: i,status
 
         error='Invalid definition of '//model%name(id)
         associate(rule=>model%nodes(id)%rule)
@@ -1538,6 +2058,7 @@ contains
             if (rule%source>0) then
                 if (model%nodes(rule%source)%rule%op==scalar) return
             else if (rule%op/=scalar) then
+                allocate(rule%frame)
                 read(unit,iostat=status) rule%frame%origin,rule%frame%axes
                 if (status/=0) return
                 if (.not.rule%frame%valid()) return
@@ -1551,16 +2072,19 @@ contains
                 read(unit,iostat=status) rule%placement
                 if (status/=0) return
             end if
-            n=arity(rule%op)
-            width=1
+            if (rule%frame_id/=0) then
+                if (model%nodes(rule%frame_id)%rule%op/=work_frame) return
+            end if
+            if (allocated(rule%others)) then
+                do i=1,size(rule%others)
+                    if (model%nodes(rule%others(i))%rule%op==scalar) return
+                end do
+            end if
+            if (.not.fits_stream(unit,int(n,int64)*(storage_size(n)/8))) return
+            allocate(formulas(n))
             do i=1,n
-                call read_text(unit,text(i)%text,status)
+                call read_text(unit,formulas(i)%text,status,formulas(i)%number)
                 if (status/=0) return
-                width=max(width,len(text(i)%text))
-            end do
-            allocate(character(width) :: formulas(n))
-            do i=1,n
-                formulas(i)=text(i)%text
             end do
             call compile_inputs(model,rule,formulas,error)
         end associate
