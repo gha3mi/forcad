@@ -339,6 +339,15 @@ derivatives.</p><a href="../interface/compute_dtgc.html" class="pull-right"><emp
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_dtgc~2.html'>compute_dTgc</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense first parametric derivatives of the volume basis.
+The last derivative dimension follows parameter directions 1, 2, and 3.
+Optional <code>Tgc</code> is computed in the same pass.
+For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_dtgc~3.html'>compute_dTgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense first parametric derivatives of the surface basis.
@@ -346,16 +355,7 @@ Derivative component 1 is with respect to the first parameter and
 component 2 to the second. Values and gradients share one local pass.
 Scalar <code>elem</code> selections support either full weights or local weights
 when size(Wc)==size(elem) differs from product(nc).
-For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_dtgc~3.html'>compute_dTgc</a></td>
-                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense first parametric derivatives of the volume basis.
-The last derivative dimension follows parameter directions 1, 2, and 3.
-Optional <code>Tgc</code> is computed in the same pass.
-For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~3.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
+For <script type="math/tex">\alpha\in\{u,v\}</script>, rational derivatives use</p><a href="../interface/compute_dtgc~3.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/compute_knot_vector.html'>compute_knot_vector</a></td>
@@ -377,6 +377,16 @@ For <script type="math/tex">\alpha\in\{u,v,w\}</script>, rational derivatives us
                </tr>
 			   <tr>
                  <td><a href='../interface/compute_tgc~2.html'>compute_Tgc</a></td>
+                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
+                 <td>Interface</td>
+                 <td><p>Evaluate dense trivariate tensor-product basis values.
+Scalar overloads return <code>product(nc)</code> values; vector overloads return one
+row per parameter triple. Rational overloads normalize with <code>Wc</code>.
+For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
+<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='../interface/compute_tgc~3.html'>compute_Tgc</a></td>
                  <td><a href='../module/forcad_nurbs_surface.html'>forcad_nurbs_surface</a></td>
                  <td>Interface</td>
                  <td><p>Evaluate dense tensor-product surface basis values.
@@ -387,16 +397,6 @@ size(Wc)==size(elem) differs from product(nc), weights are local to that
 selection; otherwise normalization uses the complete active support.
 For <script type="math/tex">B_{ij}=N_{i,p}(u)M_{j,q}(v)</script>,
 <script type="math/tex">R_{ij}=B_{ij}w_{ij}/\sum_{ab}B_{ab}w_{ab}</script>.</p></td>
-               </tr>
-			   <tr>
-                 <td><a href='../interface/compute_tgc~3.html'>compute_Tgc</a></td>
-                 <td><a href='../module/forcad_nurbs_volume.html'>forcad_nurbs_volume</a></td>
-                 <td>Interface</td>
-                 <td><p>Evaluate dense trivariate tensor-product basis values.
-Scalar overloads return <code>product(nc)</code> values; vector overloads return one
-row per parameter triple. Rational overloads normalize with <code>Wc</code>.
-For <script type="math/tex">B_{ijk}=N_{i,p}(u)M_{j,q}(v)L_{k,r}(w)</script>,
-<script type="math/tex">R_{ijk}=B_{ijk}w_{ijk}/\sum_{abc}B_{abc}w_{abc}</script>.</p></td>
                </tr>
 			   <tr>
                  <td><a href='../proc/connection_weight_scale.html'>connection_weight_scale</a></td>

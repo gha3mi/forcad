@@ -98,7 +98,7 @@
       </a>
       <div id="vars-0" class="collapse">
         <div class="list-group list-group-flush">
-            <a class="list-group-item" href="../type/nurbs_curve.html#variable-err~6">err</a>
+            <a class="list-group-item" href="../type/nurbs_curve.html#variable-err~34">err</a>
         </div>
       </div>
     </div>
@@ -127,7 +127,7 @@
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-ansatz">ansatz</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-ansatz_element">ansatz_element</a>
-            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-basis">basis</a>
+            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-basis~22">basis</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-bezier">bezier</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-cmp_xg">cmp_Xg</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-cmp_xth_in_xg">cmp_Xth_in_Xg</a>
@@ -140,7 +140,7 @@
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-cmp_length">cmp_length</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-cmp_nc">cmp_nc</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-create~3">create</a>
-            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-derivative~2">derivative</a>
+            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-derivative~5">derivative</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-derivative2">derivative2</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-derivative_order">derivative_order</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-derivative_order_active">derivative_order_active</a>
@@ -182,7 +182,7 @@
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-remove_knots">remove_knots</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-reparameterize">reparameterize</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-restrict">restrict</a>
-            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-reverse~3">reverse</a>
+            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-reverse~14">reverse</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-rotate_xc~2">rotate_Xc</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-rotate_xg~2">rotate_Xg</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-set">set</a>
@@ -193,7 +193,7 @@
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-set_elem_xg_vis">set_elem_Xg_vis</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-set_half_circle">set_half_circle</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-split">split</a>
-            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-transform~2">transform</a>
+            <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-transform~3">transform</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-translate_xc~2">translate_Xc</a>
             <a class="list-group-item" href="../type/nurbs_curve.html#boundprocedure-translate_xg~2">translate_Xg</a>
         </div>
@@ -237,7 +237,7 @@ connectivity while retaining parameters for create() to refresh.</p>
 </div>
 <p>Fitting and the separate
 <code>rotate_Xc</code> or <code>translate_Xc</code> operations do not automatically recompute
-every sampled or connectivity cache. <a href="../type/nurbs_curve.html#boundprocedure-transform~2">transform</a> instead
+every sampled or connectivity cache. <a href="../type/nurbs_curve.html#boundprocedure-transform~3">transform</a> instead
 keeps an existing <code>Xg</code> cache affine-consistent with <code>Xc</code>. Rebuild
 connectivity after a spline-space change. The fixed-shape
 modify_Xc/modify_Wc operations discard sampled points and display
@@ -259,7 +259,7 @@ connectivity while keeping parameters for create() to refresh.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-err~6"></span>
+              <span class="anchor" id="variable-err~34"></span>
               type(debug),
             </td>
               <td>public</td>
@@ -966,7 +966,7 @@ without it, the existing sticky object diagnostic is retained.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-basis"></span>
+      <span class="anchor" id="boundprocedure-basis~22"></span>
       <h3>
           generic, public ::
   <strong>basis</strong> => basis_vector, basis_scalar
@@ -2450,7 +2450,7 @@ together after validation; a failed request preserves the previous cache.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-derivative~2"></span>
+      <span class="anchor" id="boundprocedure-derivative~5"></span>
       <h3>
           generic, public ::
   <strong>derivative</strong> => derivative_vector, derivative_scalar
@@ -2728,7 +2728,7 @@ and a recoverable diagnostic.</p>
   <p>Evaluate second parametric derivatives at a vector of parameters.
 Optional lower derivatives and values are returned from the same
 rational or polynomial evaluation path. Parameter selection and
-validation are the same as for the vector <a href="../type/nurbs_curve.html#boundprocedure-derivative~2">derivative</a>
+validation are the same as for the vector <a href="../type/nurbs_curve.html#boundprocedure-derivative~5">derivative</a>
 overload; sampled geometry and its matching parameters remain unchanged.</p>
 
   <h4>Arguments</h4>
@@ -4127,7 +4127,7 @@ The polynomial/rational property follows <a href="../type/nurbs_curve.html#bound
 including its exact uniform-weight classification.</p>
 <p>The routine requires initialized curve data. File-system and writer
 failures are delegated to <code>forIGES</code> and are not converted to
-<a href="../type/nurbs_curve.html#variable-err~6">err</a>.</p>
+<a href="../type/nurbs_curve.html#variable-err~34">err</a>.</p>
 <p><strong>Format reference:</strong> U.S. National Bureau of Standards, <em>Initial
 Graphics Exchange Specification (IGES), Version 4.0</em>, NBSIR 88-3813
 (1988), Rational B-Spline Curve Entity 126.
@@ -7785,7 +7785,7 @@ caches. Invalid bounds or source diagnostics belong to the returned curve.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-reverse~3"></span>
+      <span class="anchor" id="boundprocedure-reverse~14"></span>
       <h3>
           procedure, public ::
   <strong>reverse</strong>
@@ -9273,7 +9273,7 @@ Failure leaves both results empty with the same diagnostic.</p>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-transform~2"></span>
+      <span class="anchor" id="boundprocedure-transform~3"></span>
       <h3>
           procedure, public ::
   <strong>transform</strong>

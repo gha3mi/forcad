@@ -179,7 +179,7 @@
 </ul>
 <h4 id="compare-studio-builds">Compare Studio builds</h4>
 <p>Pass one CSV per build. The chart reads the project, viewport settings and compiler details from the CSVs. fpm reads the ForCAD version from <code>VERSION</code> at build time and the benchmark records it in each CSV. Visible patch counts describe the scene at load time. Zooming in can put some patches outside the viewport.</p>
-<div class="codehilite"><pre><span></span><code>pixi <span class="nb">exec</span> --spec matplotlib-base python benchmark/studio/plot.py build/gnu.csv build/intel.csv build/flang.csv
+<div class="codehilite"><pre><span></span><code>pixi run -e gnu fpm run --features studio-plot,release --example studio_plot -- build/gnu.csv build/intel.csv build/flang.csv
 </code></pre></div>
 
 <p>Open <code>build/studio-plots/comparison.png</code> or <code>comparison.svg</code>. Use <code>-o DIRECTORY</code> to save a separate report for another project.</p>
