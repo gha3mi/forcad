@@ -427,14 +427,17 @@ contains
     !===============================================================================
 
 
-    pure subroutine outward_face_normal(this,side,normal,valid)
+    !> Optionally return the exact planar surface used to determine the
+    !! outward orientation. Leave it unallocated when the face is invalid.
+    pure subroutine outward_face_normal(this,side,normal,valid,surface)
         class(nurbs_volume),intent(in) :: this
         integer,intent(in) :: side
         real(rk),intent(out) :: normal(3)
         logical,intent(out) :: valid
+        type(nurbs_surface),allocatable,optional,intent(out) :: surface
         real(rk) :: t(3),lo,hi
         real(rk),allocatable :: derivative(:)
-        type(nurbs_surface) :: face
+        type(nurbs_surface),allocatable :: face
         integer :: i,axis,order(3)
 
         normal=0.0_rk
@@ -460,6 +463,7 @@ contains
         lo=dot_product(normal,derivative)
         valid=abs(lo)>64.0_rk*epsilon(lo)*norm2(derivative)
         if(valid)normal=sign(1.0_rk,lo)*merge(-1.0_rk,1.0_rk,mod(side,2)==1)*normal
+        if(valid.and.present(surface))call move_alloc(face,surface)
     end subroutine outward_face_normal
 
     !===============================================================================

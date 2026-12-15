@@ -1,6 +1,6 @@
 module forcad_test_model
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad, only: rk, parametric_model, coordinate_frame, make_coordinate_frame, &
+    use forcad, only: rk, parametric_model, geometry_pattern, linear_pattern, coordinate_frame, make_coordinate_frame, &
         nurbs_curve, nurbs_surface, nurbs_volume, nurbs_multipatch_volume
     use forunittest, only: unit_tests
     implicit none
@@ -21,6 +21,11 @@ contains
         call check_value_edits(ut,ti)
         call check_construction(ut,ti)
         call check_dependencies(ut,ti)
+        call check_names(ut,ti)
+        call check_references(ut,ti)
+        call check_instances(ut,ti)
+        call check_storage(ut,ti)
+        call check_snapshots(ut,ti)
     end subroutine
 
     subroutine check_parameters(ut,ti)
@@ -336,6 +341,339 @@ contains
         call design%circle('Other','Wall')
         call ut%test(ti)%check(name='Reject geometry as a numeric argument',group=group, &
             res=.not.design%err%ok.and.design%revision('Other')==0,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_names(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        integer :: id,visited,rebuilt
+        integer, allocatable :: inputs(:),users(:)
+        integer(int64) :: before
+        character(:), allocatable :: formula
+        real(rk) :: value
+
+        call design%set_parameter('mm','2 mm')
+        call design%set_parameter('min','4 mm')
+        call design%set_parameter('Size','min(mm + MM, min) + 1 mm')
+        call design%rectangle('Base','mm','mm')
+        id=design%id('mM')
+        before=design%revision('Base')
+        call design%rename('mm','Width')
+        call design%rename('min','Limit')
+        call design%rename('base','Base plate')
+        call design%statistics(visited,rebuilt)
+        call design%get_parameter('Size',value,formula)
+        call ut%test(ti)%check(name='Rename bound operands only, retaining units and functions',group=group, &
+            res=formula=='min(Width + Width, Limit) + 1 mm'.and.design%err%ok,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Renamed definition retains its model ID',group=group, &
+            res=design%id('width')==id.and.design%name(id)=='Width'.and.design%id('mm')==0,expected=.true.)
+        ti=ti+1
+        call ut%test(ti)%check(name='Rename leaves evaluated geometry unchanged',group=group, &
+            res=visited==0.and.rebuilt==0.and.design%revision('Base plate')==before,expected=.true.)
+        ti=ti+1
+        call design%dependencies('Width',users=users)
+        call design%dependencies('Size',inputs=inputs)
+        call ut%test(ti)%check(name='Repeated references create one link per definition',group=group, &
+            res=size(users)==2.and.size(inputs)==2.and.any(inputs==id).and.any(users==design%id('Size')),expected=.true.)
+        ti=ti+1
+        call design%rename('Limit','wIdTh')
+        call ut%test(ti)%check(name='Reject ambiguous rename without changing the table',group=group, &
+            res=.not.design%err%ok.and.design%id('Limit')/=id.and.design%id('Width')==id,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_value('Width',1.0_rk)
+        call design%get_parameter('Size',value)
+        call ut%test(ti)%check(name='Renamed driver updates its consumers',group=group,res=value,expected=3.0_rk,tol=tol)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_references(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(coordinate_frame) :: frame,top
+        type(nurbs_volume) :: solid
+        real(rk) :: xyz(3),expected(3)
+        integer :: id
+        integer(int64) :: before
+        logical :: ok
+        integer, allocatable :: inputs(:)
+        real(rk), parameter :: zero(3)=0.0_rk
+
+        call make_coordinate_frame(zero,[1,0,0]*1.0_rk,[0,1,1]*1.0_rk,frame,ok)
+        call design%set_frame('Fixture',frame)
+        call design%set_parameter('W','20 mm')
+        call design%box('Block','W','2*W','5 mm',frame_name='Fixture')
+        call design%boundary('Top','Block','w_max')
+        call design%boundary('Edge','Top','v_max')
+        call design%boundary('Corner','Edge','max')
+        call design%point('Middle','Top',[0.5_rk,0.5_rk])
+        call design%set_frame('Seat',source='Middle')
+        call design%box('Cap','1','2','3',frame_name='Seat')
+        call design%get_point('Corner',xyz)
+        expected=matmul(frame%axes,[20,40,5]*1.0_rk)
+        call ut%test(ti)%check(name='Follow a tilted face, edge and endpoint',group=group, &
+            res=ok.and.design%err%ok.and.norm2(xyz-expected)<tol,expected=.true.)
+        ti=ti+1
+        call design%rename('Fixture','Datum')
+        call design%rename('Block','Body')
+        frame%origin=[4,5,6]*1.0_rk
+        call design%set_frame('Datum',frame)
+        call design%set_value('W',30.0_rk)
+        call design%get_frame('Seat',top)
+        call design%get_volume('Cap',solid)
+        expected=frame%origin+matmul(frame%axes,[15,30,5]*1.0_rk)
+        call ut%test(ti)%check(name='Moved datum and resized solid drive a linked local frame',group=group, &
+            res=design%err%ok.and.norm2(top%origin-expected)<tol.and.norm2(solid%cmp_Xg(zero)-expected)<tol,expected=.true.)
+        ti=ti+1
+        call design%boundary('Side','Body','u_min')
+        call design%get_frame('Side',top)
+        call ut%test(ti)%check(name='Side face frame points out of the volume',group=group, &
+            res=norm2(top%axes(:,3)+frame%axes(:,1)),expected=0.0_rk,tol=tol)
+        ti=ti+1
+        before=design%revision()
+        call design%boundary('Edge','Top','w_max')
+        call ut%test(ti)%check(name='A surface cannot provide a W boundary',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%point('Middle','Top',[1.1_rk,0.0_rk])
+        call ut%test(ti)%check(name='Reject out of range parametric anchors',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_frame('Datum',source='Top')
+        call ut%test(ti)%check(name='Detect cyclic placement through face and frame',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%boundary('Top','Side','v_max')
+        call ut%test(ti)%check(name='Changing a referenced face into an edge is atomic',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%boundary('Top','Edge','min')
+        call ut%test(ti)%check(name='Reject cycle through a dependent edge',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        id=design%id('Top')
+        call design%detach('Top')
+        call design%dependencies('Top',inputs=inputs)
+        before=design%revision('Cap')
+        call design%set_value('W',40.0_rk)
+        call design%get_point('Middle',xyz)
+        call ut%test(ti)%check(name='Detached face freezes descendants without invalidating them',group=group, &
+            res=size(inputs)==0.and.design%revision('Cap')==before.and.norm2(xyz-expected)<tol,expected=.true.)
+        ti=ti+1
+        call design%boundary('Top','Body','w_max')
+        call design%get_point('Middle',xyz)
+        expected=frame%origin+matmul(frame%axes,[20,40,5]*1.0_rk)
+        call ut%test(ti)%check(name='Reattach the named face in place',group=group, &
+            res=design%err%ok.and.design%id('Top')==id.and.norm2(xyz-expected)<tol,expected=.true.)
+        ti=ti+1
+        call design%point('Center','Body',[0.5_rk,0.5_rk,0.5_rk])
+        call design%get_point('Center',xyz)
+        call ut%test(ti)%check(name='Volume anchor follows its true parametric position',group=group, &
+            res=norm2(xyz-expected+2.5_rk*frame%axes(:,3)),expected=0.0_rk,tol=tol)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_instances(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(geometry_pattern) :: copies
+        integer :: visited,rebuilt
+        integer(int64) :: before
+        real(rk) :: xyz(3)
+
+        call design%set_parameter('Pitch','4')
+        call design%rectangle('Tile','min(2,Pitch)','4')
+        copies=geometry_pattern(mode=linear_pattern,copies=1000000,direction=[10,0,0]*1.0_rk)
+        call design%pattern('Tiles','Tile',copies)
+        call design%instance('Last tile','Tiles',copies%copies)
+        call design%statistics(visited,rebuilt)
+        call ut%test(ti)%check(name='Resolve only the named copy of a million placements',group=group, &
+            res=design%err%ok.and.rebuilt==1.and.visited==1,expected=.true.)
+        ti=ti+1
+        call design%point('Center','Last tile',[0.5_rk,0.5_rk])
+        before=design%revision('Last tile')
+        call design%set_value('Pitch',3.0_rk)
+        call design%statistics(visited,rebuilt)
+        call ut%test(ti)%check(name='An unchanged pattern source reuses its placed geometry',group=group, &
+            res=rebuilt==0.and.design%revision('Last tile')==before,expected=.true.)
+        ti=ti+1
+        before=design%revision()
+        copies%copies=2
+        call design%pattern('Tiles','Tile',copies)
+        call ut%test(ti)%check(name='Missing instance rolls back the pattern change',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'Last tile')>0.and.design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%get_point('Center',xyz)
+        call ut%test(ti)%check(name='Preserve previous placement on failure',group=group, &
+            res=xyz(1),expected=10000001.0_rk,tol=tol)
+        ti=ti+1
+        call design%boundary('Ambiguous','Tiles','u_max')
+        call ut%test(ti)%check(name='Whole pattern cannot stand in for one member',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'Ambiguous pattern reference')>0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%instance('Last tile','Tiles',2)
+        call design%pattern('Tiles','Tile',copies)
+        call design%get_point('Center',xyz)
+        call ut%test(ti)%check(name='Explicit instance reassignment permits shrinking the pattern',group=group, &
+            res=xyz(1),expected=21.0_rk,tol=tol)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_storage(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,restored,other,duplicate
+        type(coordinate_frame) :: frame
+        type(geometry_pattern) :: copies
+        integer :: unit,id
+        integer, allocatable :: ids(:)
+        real(rk) :: xyz(3),value
+        integer(int64) :: before
+        character(:), allocatable :: formula
+
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%set_parameters([character(6) :: 'Length','W'],[character(6) :: '2 * W','20 mm'])
+        call design%rename('W','Width')
+        call design%set_value('Width',30.0_rk)
+        frame%origin=[1,2,3]*1.0_rk
+        call design%set_frame('Fixture',frame)
+        call design%rectangle('Base','Width','Length',frame_name='Fixture')
+        call design%extrude('Solid','Base','5 mm')
+        copies=geometry_pattern(mode=linear_pattern,copies=2,direction=[10,0,0]*1.0_rk)
+        call design%pattern('Row','Solid',copies)
+        call design%instance('Copy','Row',2)
+        call design%boundary('Top','Copy','w_max')
+        call design%point('Tip','Top',[1,1]*1.0_rk)
+        call design%rename('Copy','Last')
+        id=design%id('Tip')
+        duplicate=design
+        call duplicate%set_value('Width',10.0_rk)
+        call duplicate%get_point('Tip',xyz)
+        call ut%test(ti)%check(name='Copied model has independent graph and results',group=group, &
+            res=duplicate%id('Tip')==id.and.norm2(xyz-[31,22,8])<tol,expected=.true.)
+        ti=ti+1
+        call design%write_design(unit)
+        rewind(unit)
+        call restored%read_design(unit)
+        call restored%get_point('Tip',xyz)
+        call ut%test(ti)%check(name='Restore handles, typed edits, forward references and named instances',group=group, &
+            res=restored%err%ok.and.restored%id('Tip')==id.and.norm2(xyz-[51,62,8])<tol,expected=.true.)
+        ti=ti+1
+        rewind(unit)
+        call restored%read_design(unit,'R_',ids)
+        call restored%set_value('R_Width',12.0_rk)
+        call restored%get_point('R_Tip',xyz)
+        call restored%get_parameter('R_Length',value,formula)
+        call ut%test(ti)%check(name='Import remaps geometry and formula bindings',group=group, &
+            res=restored%err%ok.and.ids(id)==restored%id('R_Tip').and.formula=='2 * R_Width'.and. &
+            norm2(xyz-[33,26,8])<tol,expected=.true.)
+        ti=ti+1
+        call restored%get_point('Tip',xyz)
+        call ut%test(ti)%check(name='Imported edits never affect the original branch',group=group, &
+            res=norm2(xyz-[51,62,8]),expected=0.0_rk,tol=tol)
+        ti=ti+1
+        before=restored%revision()
+        rewind(unit)
+        call restored%read_design(unit,'r_')
+        call ut%test(ti)%check(name='Name collisions reject the whole import',group=group, &
+            res=.not.restored%err%ok.and.restored%revision()==before,expected=.true.)
+        ti=ti+1
+        call restored%err%reset()
+        call restored%rename('R_Width','W2')
+        call restored%get_parameter('R_Length',value,formula)
+        call ut%test(ti)%check(name='Renamed imported expression retains its source spans',group=group, &
+            res=formula=='2 * W2',expected=.true.)
+        ti=ti+1
+        call other%set_length_unit('unitless')
+        call other%set_parameter('Ratio','1')
+        rewind(unit)
+        call other%read_design(unit)
+        call ut%test(ti)%check(name='Reject incompatible model units on import',group=group, &
+            res=.not.other%err%ok.and.other%id('Tip')==0,expected=.true.)
+        ti=ti+1
+        close(unit)
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call other%err%reset()
+        call other%write_design(unit)
+        rewind(unit)
+        call other%read_design(unit,'Copy_')
+        call ut%test(ti)%check(name='Unitless models retain their unit policy',group=group, &
+            res=other%err%ok.and.other%id('Copy_Ratio')>0,expected=.true.)
+        ti=ti+1
+        close(unit)
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        endfile(unit)
+        rewind(unit)
+        before=design%revision()
+        call design%read_design(unit,'Partial_')
+        call ut%test(ti)%check(name='Incomplete stream leaves all existing results untouched',group=group, &
+            res=.not.design%err%ok.and.before==design%revision().and.design%id('Partial_Width')==0,expected=.true.)
+        ti=ti+1
+        close(unit)
+    end subroutine
+
+    subroutine check_snapshots(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,restored
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: face
+        type(nurbs_volume) :: solid
+        type(geometry_pattern) :: copies
+        integer :: unit
+        real(rk) :: xyz(3),t(3)
+        integer, allocatable :: inputs(:)
+
+        call design%box('Block','10','20','30')
+        call design%circle('Hole','4')
+        copies=geometry_pattern(mode=linear_pattern,copies=1,direction=[5,0,0]*1.0_rk)
+        call design%pattern('Shapes','Block',copies)
+        call design%instance('Copy','Shapes',1)
+        call design%detach('Copy')
+        call design%boundary('Face','Block','w_max')
+        call design%detach('Face')
+        call design%pattern('Holes','Hole',copies)
+        call design%instance('Rim','Holes',1)
+        call design%detach('Rim')
+        call design%point('Anchor','Rim',[0.0_rk])
+        call design%detach('Anchor')
+        call design%box('Block','2','3','4')
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        call restored%read_design(unit)
+        close(unit)
+        call restored%get_point('Anchor',xyz)
+        call restored%get_curve('Rim',curve)
+        call restored%dependencies('Rim',inputs)
+        call ut%test(ti)%check(name='Detached rational geometry and points survive reload',group=group, &
+            res=restored%err%ok.and.size(inputs)==0.and.norm2(xyz-[9,0,0])<tol.and. &
+            norm2(curve%cmp_Xg(0.0_rk)-xyz)<tol,expected=.true.)
+        ti=ti+1
+        t=1
+        call restored%get_surface('Face',face)
+        call restored%get_volume('Copy',solid)
+        call ut%test(ti)%check(name='Frozen non-rational surface and volume preserve their exact shapes',group=group, &
+            res=norm2(face%cmp_Xg(t(:2))-[10,20,30])<tol.and.norm2(solid%cmp_Xg(t)-[15,20,30])<tol,expected=.true.)
+        ti=ti+1
+        call restored%boundary('Face','Block','w_max')
+        call restored%get_surface('Face',face)
+        call ut%test(ti)%check(name='Reattach a frozen reference after reopening the design',group=group, &
+            res=norm2(face%cmp_Xg(t(:2))-[2,3,4]),expected=0.0_rk,tol=tol)
         ti=ti+1
     end subroutine
 end module forcad_test_model

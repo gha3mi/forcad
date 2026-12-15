@@ -7,7 +7,7 @@ module forcad_parameters
     implicit none
     private
     public :: name_index, quantity, expression, compile_expression, evaluate_expression
-    public :: valid_parameter_name, length_scale, replace_literal
+    public :: valid_parameter_name, length_scale, replace_literal, remap_expression
 
     integer, parameter :: literal=1, reference=2, negate=3, plus=4, minus=5, product=6, quotient=7
     integer, parameter :: sine=8, cosine=9, tangent=10, absolute=11, root=12, minimum=13, maximum=14
@@ -32,6 +32,7 @@ module forcad_parameters
         procedure :: insert
         procedure :: truncate
         procedure :: label
+        procedure :: rename => rename_definition
     end type
 
     type :: quantity
@@ -42,6 +43,7 @@ module forcad_parameters
     type :: instruction
         integer :: op=0, id=0
         type(quantity) :: number
+        integer :: first=0, last=0
     end type
 
     type :: expression
@@ -135,6 +137,82 @@ contains
         self%head(b)=id
     end subroutine
 
+    ! The model checks uniqueness before changing a label. Only two hash
+    ! chains change, even for designs containing many unrelated features.
+    subroutine rename_definition(self,id,name)
+        class(name_index), intent(inout) :: self
+        integer, intent(in) :: id
+        character(*), intent(in) :: name
+        integer :: b,i
+
+        b=bucket(lower(self%entries(id)%name),size(self%head))
+        i=self%head(b)
+        if (i==id) then
+            self%head(b)=self%entries(id)%next
+        else
+            do while(self%entries(i)%next/=id)
+                i=self%entries(i)%next
+            end do
+            self%entries(i)%next=self%entries(id)%next
+        end if
+        self%entries(id)%name=trim(name)
+        b=bucket(lower(name),size(self%head))
+        self%entries(id)%next=self%head(b)
+        self%head(b)=id
+    end subroutine
+
+    ! Operand tokens remain in lexical order in the postfix program. Update
+    ! only bound identifiers, preserving spaces, function names and units.
+    subroutine remap_expression(formula,names,offset,renamed)
+        type(expression), intent(inout) :: formula
+        type(name_index), intent(in) :: names
+        integer, intent(in) :: offset
+        integer, optional, intent(in) :: renamed
+        integer :: i,n,shift,src,dst
+        logical :: changed
+        character(:), allocatable :: text
+
+        if (.not.allocated(formula%text)) return
+        n=len(formula%text)
+        changed=.false.
+        do i=1,size(formula%code)
+            associate(token=>formula%code(i))
+                if (token%op/=reference) cycle
+                if (present(renamed)) then
+                    if (token%id/=renamed) cycle
+                end if
+                changed=.true.
+                token%id=token%id+offset
+                n=n+len(names%entries(token%id)%name)-(token%last-token%first+1)
+            end associate
+        end do
+        if (.not.changed) return
+        allocate(character(n) :: text)
+        src=1
+        shift=0
+        do i=1,size(formula%code)
+            associate(token=>formula%code(i))
+                if (token%op/=reference) cycle
+                if (present(renamed)) then
+                    if (token%id/=renamed) then
+                        token%first=token%first+shift
+                        token%last=token%last+shift
+                        cycle
+                    end if
+                end if
+                dst=src+shift
+                text(dst:token%first+shift-1)=formula%text(src:token%first-1)
+                src=token%last+1
+                token%first=token%first+shift
+                token%last=token%first+len(names%entries(token%id)%name)-1
+                text(token%first:token%last)=names%entries(token%id)%name
+                shift=token%last+1-src
+            end associate
+        end do
+        text(src+shift:)=formula%text(src:)
+        formula%text=text
+    end subroutine
+
     subroutine truncate(self,count)
         class(name_index), intent(inout) :: self
         integer, intent(in) :: count
@@ -167,6 +245,30 @@ contains
             length_scale=-1.0_rk
         end select
     end function
+
+    ! An overflowing decimal can raise SIGFPE inside formatted input, before
+    ! IOSTAT is returned. Preserve the caller's floating-point environment.
+    subroutine read_literal(text,value,status)
+        use, intrinsic :: ieee_exceptions, only: ieee_overflow, ieee_support_halting, ieee_get_halting_mode, &
+            ieee_set_halting_mode, ieee_get_flag, ieee_set_flag
+        character(*), intent(in) :: text
+        real(rk), intent(out) :: value
+        integer, intent(out) :: status
+        logical :: halting,overflow
+
+        halting=.false.
+        if (ieee_support_halting(ieee_overflow)) call ieee_get_halting_mode(ieee_overflow,halting)
+        if (halting) then
+            call ieee_get_flag(ieee_overflow,overflow)
+            call ieee_set_halting_mode(ieee_overflow,.false.)
+        end if
+        read(text,*,iostat=status) value
+        if (halting) then
+            call ieee_set_flag(ieee_overflow,overflow)
+            call ieee_set_halting_mode(ieee_overflow,.true.)
+        end if
+        if (status/=0) value=0
+    end subroutine
 
     !> Compile the arithmetic grammar into postfix instructions. The depth
     !! guard bounds parser stack use for malformed interactive input.
@@ -323,6 +425,8 @@ contains
                     return
                 end if
                 call emit(reference,id=id)
+                buffer(used)%first=start
+                buffer(used)%last=start+len(name)-1
             end if
         end subroutine
 
@@ -359,7 +463,7 @@ contains
                     end if
                 end if
             end if
-            read(text(start:pos-1),*,iostat=status) q%value
+            call read_literal(text(start:pos-1),q%value,status)
             if (status/=0) then
                 error='Invalid number.'
                 return
@@ -382,7 +486,14 @@ contains
                     error='Invalid length unit for this model '//unit
                     return
                 end if
-                q%value=q%value*(factor/scale)
+                factor=factor/scale
+                if (factor>1) then
+                    if (q%value>huge(factor)/factor) then
+                        error='Number is outside the supported range.'
+                        return
+                    end if
+                end if
+                q%value=q%value*factor
                 q%powers(1)=1
             end select
             if (.not.ieee_is_finite(q%value)) then

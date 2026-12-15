@@ -135,7 +135,7 @@ module forcad_multipatch
     character(*), parameter :: insufficient_memory='There is not enough available memory to solve the affected continuity constraints.'
 
     public plan_member_split, rebuild_split_interfaces
-    public multipatch_connection, opposite_side
+    public multipatch_connection, opposite_side, connection_side
     public check_constraint_residuals, store_constraint_points, finish_constraint_block, finish_constraint_matrix
     public valid_multipatch, record_connection, resolve_patch_interface, interface_sampling
     public check_new_patch, check_patch_transform, require_patches, sampling_bounds, sample_count
