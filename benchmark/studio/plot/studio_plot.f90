@@ -1,11 +1,17 @@
 !> Compare ForCAD Studio benchmark CSVs with Fortran and fplotlib.
 program studio_plot
-    use, intrinsic :: iso_fortran_env, only: i64 => int64, error_unit
+    use, intrinsic :: iso_fortran_env, only: i64 => int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fplotlib, only: dp, axes, clf, rc, figure, add_axes, axis, xlim, ylim, &
                         axhspan, axhline, hlines, text, title, spines, tick_params, &
                         set_axisbelow, locator_params, grid, xticks, yticks, tick_format, &
                         bar, bar_label, add_rectangle, savefig
+    use studio_plot_cli, only: fail, parse_cli, ensure_dir
+    use studio_plot_str, only: MAX_LINES, wrapped_lines_t, int_to_str, format_int_commas, &
+                               format_real_commas_1, format_fps_label, wrap_text, &
+                               parse_int, parse_i64, parse_real
+    use studio_plot_csv, only: parse_csv_line, strip_utf8_bom
+    use studio_plot_re, only: detect_compiler, filter_display_flags
     implicit none
 
     ! Palette and UTF-8 glyphs
@@ -18,13 +24,11 @@ program studio_plot
     character(len=*), parameter :: TABLE_HEADER_BG = "#e9f0f5"
     character(len=*), parameter :: FOOTER_BG = "#f3f7fa"
 
-    character(len=2), parameter :: U_DOT   = achar(194)//achar(183)               ! U+00B7 middle dot
-    character(len=2), parameter :: U_TIMES = achar(195)//achar(151)               ! U+00D7 multiplication sign
-    character(len=3), parameter :: U_EMDASH = achar(226)//achar(128)//achar(148)  ! U+2014 em dash
+    character(len=2), parameter :: U_DOT   = achar(194)//achar(183) ! U+00B7 middle dot
+    character(len=2), parameter :: U_TIMES = achar(195)//achar(151) ! U+00D7 multiplication sign
 
     integer, parameter :: MAX_RUNS = 32
     integer, parameter :: MAX_COLS = 40
-    integer, parameter :: MAX_LINES = 16
     integer, parameter :: MAX_REPS = 128
 
     type :: settings_t
@@ -54,11 +58,6 @@ program studio_plot
         integer(i64)        :: work_quads(2) = 0_i64
     end type run_t
 
-    type :: wrapped_lines_t
-        integer :: n = 0
-        character(len=256) :: lines(MAX_LINES) = ""
-    end type wrapped_lines_t
-
     character(len=512) :: csv_paths(MAX_RUNS), output_dir
     type(run_t) :: runs(MAX_RUNS)
     integer :: n_runs, i, j, cnt
@@ -87,371 +86,6 @@ program studio_plot
     call draw_comparison(runs(1:n_runs), trim(output_dir))
 
 contains
-
-    subroutine fail(msg)
-        character(len=*), intent(in) :: msg
-        write(error_unit, "(a)") "Error: "//trim(msg)
-        stop 1
-    end subroutine fail
-
-    subroutine parse_cli(paths, n, out_dir)
-        character(len=512), intent(out) :: paths(:)
-        integer, intent(out) :: n
-        character(len=512), intent(out) :: out_dir
-        integer :: nargs, k
-        character(len=512) :: arg
-
-        n = 0
-        out_dir = "build/studio-plots"
-        nargs = command_argument_count()
-        k = 1
-        do while (k <= nargs)
-            call get_command_argument(k, arg)
-            select case (trim(arg))
-            case ("-h", "--help")
-                write(*, "(a)") "Usage: studio_plot [-o OUTPUT_DIR] CSV [CSV ...]"
-                write(*, "(a)") "Compare ForCAD Studio benchmark CSVs with fplotlib."
-                stop 0
-            case ("-o", "--output")
-                k = k + 1
-                if (k > nargs) call fail("Missing directory after "//trim(arg))
-                call get_command_argument(k, out_dir)
-            case default
-                if (len_trim(arg) >= 9 .and. arg(1:9) == "--output=") then
-                    out_dir = arg(10:)
-                else if (arg(1:1) == "-") then
-                    call fail("Unknown option: "//trim(arg))
-                else
-                    n = n + 1
-                    if (n > size(paths)) call fail("Too many CSV files (max 32)")
-                    paths(n) = trim(arg)
-                end if
-            end select
-            k = k + 1
-        end do
-        if (n < 1) call fail("Pass at least one Studio benchmark CSV file.")
-    end subroutine parse_cli
-
-    subroutine ensure_dir(dir)
-        character(len=*), intent(in) :: dir
-        integer :: estat
-        if (len_trim(dir) == 0 .or. trim(dir) == ".") return
-        call execute_command_line('mkdir -p "'//trim(dir)//'"', exitstat=estat)
-        if (estat /= 0) call fail("Cannot create output directory: "//trim(dir))
-    end subroutine ensure_dir
-
-    pure function to_lower(s) result(res)
-        character(len=*), intent(in) :: s
-        character(len=len(s)) :: res
-        integer :: i, ic
-        res = s
-        do i = 1, len(s)
-            ic = iachar(s(i:i))
-            if (ic >= iachar("A") .and. ic <= iachar("Z")) then
-                res(i:i) = achar(ic + 32)
-            end if
-        end do
-    end function to_lower
-
-    pure function int_to_str(val) result(s)
-        integer, intent(in) :: val
-        character(len=32) :: s
-        write(s, "(i0)") val
-    end function int_to_str
-
-    pure function format_int_commas(val) result(s)
-        integer(i64), intent(in) :: val
-        character(len=64) :: s
-        character(len=32) :: raw
-        integer :: n, i, pos, rem
-        logical :: neg
-
-        neg = val < 0_i64
-        write(raw, "(i0)") abs(val)
-        raw = adjustl(raw)
-        n = len_trim(raw)
-        s = ""
-        pos = 1
-        if (neg) then
-            s(1:1) = "-"
-            pos = 2
-        end if
-        do i = 1, n
-            s(pos:pos) = raw(i:i)
-            pos = pos + 1
-            rem = n - i
-            if (rem > 0 .and. mod(rem, 3) == 0) then
-                s(pos:pos) = ","
-                pos = pos + 1
-            end if
-        end do
-    end function format_int_commas
-
-    pure function format_real_commas_1(val) result(s)
-        real(dp), intent(in) :: val
-        character(len=64) :: s
-        character(len=32) :: raw
-        integer :: dot
-        integer(i64) :: whole
-        write(raw, "(f24.1)") val
-        raw = adjustl(raw)
-        dot = index(raw, ".")
-        read(raw(1:dot-1), *) whole
-        s = trim(format_int_commas(whole))//raw(dot:len_trim(raw))
-    end function format_real_commas_1
-
-    pure function format_fps_label(v) result(s)
-        real(dp), intent(in) :: v
-        character(len=32) :: s
-        if (v >= 1.0_dp) then
-            write(s, "(f16.1)") v
-        else
-            write(s, "(g12.2)") v
-        end if
-        s = adjustl(s)
-    end function format_fps_label
-
-    subroutine parse_csv_line(line, fields, n_fields)
-        character(len=*), intent(in) :: line
-        character(len=4096), intent(out) :: fields(:)
-        integer, intent(out) :: n_fields
-        integer :: i, nlen, pos
-        logical :: in_quotes
-        character(len=1) :: ch
-
-        n_fields = 1
-        fields(1) = ""
-        pos = 0
-        in_quotes = .false.
-        nlen = len_trim(line)
-
-        ! Strip trailing CR if present
-        if (nlen > 0) then
-            if (iachar(line(nlen:nlen)) == 13) nlen = nlen - 1
-        end if
-
-        i = 1
-        do while (i <= nlen)
-            ch = line(i:i)
-            if (in_quotes) then
-                if (ch == '"') then
-                    if (i < nlen .and. line(i+1:i+1) == '"') then
-                        pos = pos + 1
-                        if (pos <= len(fields(n_fields))) fields(n_fields)(pos:pos) = '"'
-                        i = i + 2
-                        cycle
-                    else
-                        in_quotes = .false.
-                    end if
-                else
-                    pos = pos + 1
-                    if (pos <= len(fields(n_fields))) fields(n_fields)(pos:pos) = ch
-                end if
-            else
-                if (ch == '"') then
-                    in_quotes = .true.
-                else if (ch == ',') then
-                    n_fields = n_fields + 1
-                    if (n_fields > size(fields)) call fail("CSV row has too many columns")
-                    fields(n_fields) = ""
-                    pos = 0
-                else
-                    pos = pos + 1
-                    if (pos <= len(fields(n_fields))) fields(n_fields)(pos:pos) = ch
-                end if
-            end if
-            i = i + 1
-        end do
-    end subroutine parse_csv_line
-
-    subroutine extract_version(text, ver)
-        character(len=*), intent(in) :: text
-        character(len=64), intent(out) :: ver
-        integer :: i, j, k, n
-        logical :: found_dot
-
-        ver = ""
-        n = len_trim(text)
-        i = 1
-        do while (i <= n)
-            if (is_digit(text(i:i))) then
-                j = i
-                do while (j <= n .and. is_digit(text(j:j)))
-                    j = j + 1
-                end do
-                found_dot = (j < n .and. text(j:j) == "." .and. is_digit(text(j+1:j+1)))
-                if (found_dot) then
-                    k = j + 1
-                    do while (k <= n .and. is_ver_char(text(k:k)))
-                        k = k + 1
-                    end do
-                    ver = text(i:k-1)
-                    return
-                end if
-                i = j
-            else
-                i = i + 1
-            end if
-        end do
-    end subroutine extract_version
-
-    pure logical function is_digit(ch)
-        character(len=1), intent(in) :: ch
-        is_digit = (ch >= "0" .and. ch <= "9")
-    end function is_digit
-
-    pure logical function is_ver_char(ch)
-        character(len=1), intent(in) :: ch
-        is_ver_char = (ch >= "0" .and. ch <= "9") .or. &
-                      (ch >= "a" .and. ch <= "z") .or. &
-                      (ch >= "A" .and. ch <= "Z") .or. &
-                      ch == "_" .or. ch == "." .or. ch == "-"
-    end function is_ver_char
-
-    subroutine detect_compiler(description, options, name, version)
-        character(len=*), intent(in) :: description, options
-        character(len=64), intent(out) :: name, version
-        character(len=512) :: low
-        integer :: p, p2, p3, sp
-
-        call extract_version(description, version)
-        low = to_lower(trim(description))
-
-        if (index(low, "nvidia") > 0 .and. index(low, "flang") > 0) then
-            name = "NVIDIA"
-            p = index(options, "/hpc_sdk/")
-            if (p > 0) then
-                p2 = index(options(p+9:), "/")
-                if (p2 > 0) then
-                    p2 = p + 9 + p2
-                    p3 = index(options(p2:), "/compilers/")
-                    if (p3 > 1) then
-                        version = options(p2:p2+p3-2)
-                        return
-                    end if
-                end if
-            end if
-            version = "Flang "//trim(version)
-            return
-        end if
-
-        if (index(low, "gcc") > 0 .or. index(low, "gfortran") > 0) then
-            name = "GNU Fortran"
-        else if (index(low, "intel") > 0) then
-            name = "Intel ifx"
-        else if (index(low, "flang") > 0) then
-            name = "LLVM Flang"
-        else if (index(low, "lfortran") > 0) then
-            name = "LFortran"
-        else if (index(low, "nvfortran") > 0 .or. index(low, "nvidia") > 0) then
-            name = "NVIDIA"
-        else
-            sp = index(trim(adjustl(description)), " ")
-            if (sp > 1) then
-                name = adjustl(description(1:sp-1))
-            else
-                name = adjustl(description)
-            end if
-        end if
-    end subroutine detect_compiler
-
-    subroutine filter_display_flags(options, out_flags)
-        character(len=*), intent(in) :: options
-        character(len=1024), intent(out) :: out_flags
-        integer :: i, j, k, n, m
-        character(len=256) :: tok, next_tok
-        logical :: keep
-
-        out_flags = ""
-        n = len_trim(options)
-        i = 1
-        do while (i <= n)
-            do while (i <= n .and. options(i:i) <= " ")
-                i = i + 1
-            end do
-            if (i > n) exit
-            j = i
-            do while (j <= n .and. options(j:j) > " ")
-                j = j + 1
-            end do
-            tok = options(i:j-1)
-            i = j
-
-            ! Handle two-token "-fp-model <mode>"
-            if (trim(tok) == "-fp-model") then
-                k = i
-                do while (k <= n .and. options(k:k) <= " ")
-                    k = k + 1
-                end do
-                if (k <= n) then
-                    m = k
-                    do while (m <= n .and. options(m:m) > " ")
-                        m = m + 1
-                    end do
-                    next_tok = options(k:m-1)
-                    tok = trim(tok)//" "//trim(next_tok)
-                    i = m
-                end if
-            end if
-
-            keep = flag_matches(trim(tok))
-            if (keep) then
-                if (len_trim(out_flags) == 0) then
-                    out_flags = trim(tok)
-                else
-                    out_flags = trim(out_flags)//" "//trim(tok)
-                end if
-            end if
-        end do
-
-        if (len_trim(out_flags) == 0) out_flags = U_EMDASH
-    end subroutine filter_display_flags
-
-    pure logical function flag_matches(tok)
-        character(len=*), intent(in) :: tok
-        integer :: i, l
-        character(len=16), parameter :: prefixes(21) = [ &
-            "-O        ", "/O        ", "-g        ", "-ipo      ", "-flto     ", &
-            "-march    ", "-mcpu     ", "-mtune    ", "-K        ", "-fast     ", &
-            "--fast    ", "-fp-      ", "/fp:      ", "-ffp-     ", "-ffast-   ", &
-            "--no-fast-", "-mp       ", "-fopenmp  ", "-qopenmp  ", "/Qopenmp  ", &
-            "--openmp  " ]
-        ! Note: matches plot.py groups (plus --openmp is omitted in plot.py; keep exact parity!)
-        flag_matches = .false.
-        do i = 1, 20
-            l = len_trim(prefixes(i))
-            if (len(tok) >= l) then
-                if (tok(1:l) == prefixes(i)(1:l)) then
-                    flag_matches = .true.
-                    return
-                end if
-            end if
-        end do
-    end function flag_matches
-
-    subroutine parse_int(s, val, path)
-        character(len=*), intent(in) :: s, path
-        integer, intent(out) :: val
-        integer :: ios
-        read(s, *, iostat=ios) val
-        if (ios /= 0) call fail(path//": invalid integer value '"//trim(s)//"'")
-    end subroutine parse_int
-
-    subroutine parse_i64(s, val, path)
-        character(len=*), intent(in) :: s, path
-        integer(i64), intent(out) :: val
-        integer :: ios
-        read(s, *, iostat=ios) val
-        if (ios /= 0) call fail(path//": invalid integer value '"//trim(s)//"'")
-    end subroutine parse_i64
-
-    subroutine parse_real(s, val, path)
-        character(len=*), intent(in) :: s, path
-        real(dp), intent(out) :: val
-        integer :: ios
-        read(s, *, iostat=ios) val
-        if (ios /= 0) call fail(path//": invalid numeric value '"//trim(s)//"'")
-    end subroutine parse_real
 
     subroutine read_run(path, run)
         character(len=*), intent(in) :: path
@@ -484,12 +118,7 @@ contains
 
         read(u, "(a)", iostat=ios) line
         if (ios /= 0) call fail(path//": empty CSV file")
-        ! Strip UTF-8 BOM if present
-        if (len_trim(line) >= 3) then
-            if (iachar(line(1:1)) == 239 .and. iachar(line(2:2)) == 187 .and. iachar(line(3:3)) == 191) then
-                line = line(4:)
-            end if
-        end if
+        call strip_utf8_bom(line)
 
         call parse_csv_line(line, hdr, n_hdr)
         col_idx = 0
@@ -659,49 +288,6 @@ contains
             end if
         end do
     end subroutine check_matching_runs
-
-    subroutine wrap_text(text, max_width, res)
-        character(len=*), intent(in) :: text
-        integer, intent(in) :: max_width
-        type(wrapped_lines_t), intent(out) :: res
-        integer :: i, j, n
-        character(len=256) :: word, cur
-
-        res%n = 0
-        cur = ""
-        n = len_trim(text)
-        i = 1
-        do while (i <= n)
-            do while (i <= n .and. text(i:i) <= " ")
-                i = i + 1
-            end do
-            if (i > n) exit
-            j = i
-            do while (j <= n .and. text(j:j) > " ")
-                j = j + 1
-            end do
-            word = text(i:j-1)
-            i = j
-
-            if (len_trim(cur) == 0) then
-                cur = trim(word)
-            else if (len_trim(cur) + 1 + len_trim(word) <= max_width) then
-                cur = trim(cur)//" "//trim(word)
-            else
-                res%n = res%n + 1
-                if (res%n <= MAX_LINES) res%lines(res%n) = trim(cur)
-                cur = trim(word)
-            end if
-        end do
-        if (len_trim(cur) > 0) then
-            res%n = res%n + 1
-            if (res%n <= MAX_LINES) res%lines(res%n) = trim(cur)
-        end if
-        if (res%n == 0) then
-            res%n = 1
-            res%lines(1) = ""
-        end if
-    end subroutine wrap_text
 
     subroutine build_workload_str(s, res)
         type(settings_t), intent(in) :: s
@@ -898,7 +484,7 @@ contains
             total_flag_lines = total_flag_lines + flag_lines(i)%n
         end do
 
-        ! Exact GridSpec geometry matching benchmark/studio/plot.py
+        ! GridSpec geometry matching the original layout
         heights = [ 0.76_dp, 0.93_dp, 2.85_dp, 0.98_dp, &
                     0.36_dp * real(1 + total_flag_lines, dp), 0.15_dp, &
                     0.32_dp * real(total_detail_rows, dp) + 0.24_dp ]
@@ -930,15 +516,13 @@ contains
         chart_b = y_bot(3)
         chart_h = dh(3)
 
-        ! Configure figure matching mpl.rcParams
+        ! Configure figure
         call clf()
         call rc(text_color=INK, fontsize=11.0_dp, facecolor="white", parse_math=.false.)
         call figure(figsize=[fig_w, fig_h], dpi=175.0_dp)
         call axis("off")
 
-        ! ------------------------------------------------------------------
         ! 1. Header banner
-        ! ------------------------------------------------------------------
         h_head = add_axes([0.0_dp, 1.0_dp - header_h, 1.0_dp, header_h])
         call axis("off")
         call xlim(0.0_dp, 1.0_dp)
@@ -955,9 +539,7 @@ contains
         call text(0.955_dp, 0.53_dp, "ForCAD Studio v"//trim(runs(1)%settings%studio_version), &
                   fontsize=13.0_dp, fontweight="bold", color=SUBTITLE_COLOR, ha="right", va="center")
 
-        ! ------------------------------------------------------------------
         ! 2. Navigation speed chart (left)
-        ! ------------------------------------------------------------------
         repeated = (runs(1)%settings%repeats > 1)
         if (n_runs > 5) then
             rot = 90.0_dp
@@ -980,7 +562,6 @@ contains
         call xlim(x_lo, x_hi)
         call xticks(tick_pos(1:n_cases), tick_labs(1:n_cases))
 
-        ! Compute speed y-limit
         ymax_speed = 0.0_dp
         do i = 1, n_runs
             do c_idx = 1, n_cases
@@ -1000,10 +581,8 @@ contains
             ymax_speed = ymax_speed * 1.16_dp
         end if
         call ylim(0.0_dp, ymax_speed)
-
         call axhline(0.0_dp, color=BASELINE_COLOR, lw=1.0_dp)
 
-        ! Below-axis group divider lines and labels using blended xaxis transform
         do j = 1, n_views
             iv = view_ids(j)
             center = 2.0_dp * real(j - 1, dp) + 0.5_dp
@@ -1045,9 +624,7 @@ contains
                       ha="right", transform="axes", fontsize=10.0_dp, color=MUTED)
         end if
 
-        ! ------------------------------------------------------------------
         ! 3. Peak memory chart (right)
-        ! ------------------------------------------------------------------
         h_mem = add_axes([gs_left + w0 + gap, chart_b, w1, chart_h])
         call title("Peak memory", loc="left", fontsize=16.0_dp, fontweight="bold", pad=32.0_dp)
         call text(0.0_dp, 1.064_dp, "Resident memory (MiB)   "//U_DOT//"   Lower is better", &
@@ -1085,7 +662,6 @@ contains
             ymax_mem = ymax_mem * 1.16_dp
         end if
         call ylim(0.0_dp, ymax_mem)
-
         call axhline(0.0_dp, color=BASELINE_COLOR, lw=1.0_dp)
 
         mem_w = min(0.66_dp, 0.22_dp * real(n_runs, dp))
@@ -1097,24 +673,19 @@ contains
         call text(0.5_dp, -0.10_dp, "Process peak through the last measured frame", &
                   transform="axes", fontsize=9.5_dp, color=MUTED, ha="center")
 
-        ! ------------------------------------------------------------------
         ! 4. Compiler key table
-        ! ------------------------------------------------------------------
         h_key = add_axes([gs_left, y_bot(5), W_avail, dh(5)])
         call axis("off")
         total_key_h = real(1 + total_flag_lines, dp)
         call xlim(0.0_dp, 1.0_dp)
         call ylim(0.0_dp, total_key_h)
 
-        ! Header band at top row: y in [total_key_h - 1, total_key_h]
         call axhspan(total_key_h - 1.0_dp, total_key_h, color=TABLE_HEADER_BG)
         y_cur = total_key_h - 0.5_dp
         call text(0.014_dp, y_cur, "Compiler", color=INK, fontsize=10.5_dp, fontweight="bold", va="center")
         call text(0.210_dp, y_cur, "Version", color=INK, fontsize=10.5_dp, fontweight="bold", va="center")
         call text(0.375_dp, y_cur, "Selected Fortran flags", color=INK, fontsize=10.5_dp, fontweight="bold", va="center")
 
-        ! Compute square swatch dimensions in data coordinates
-        ! Axes physical size: (W_avail * fig_w) x (dh(5) * fig_h) inches
         swatch_h = 0.36_dp
         swatch_w = swatch_h * (dh(5) * fig_h / total_key_h) / (W_avail * fig_w)
 
@@ -1134,9 +705,7 @@ contains
             call axhline(total_key_h - real(row_idx, dp), color=GRID_COLOR, lw=0.8_dp)
         end do
 
-        ! ------------------------------------------------------------------
         ! 5. Metadata footer box
-        ! ------------------------------------------------------------------
         h_foot = add_axes([gs_left, y_bot(7), W_avail, dh(7)])
         call axis("off")
         total_foot_h = real(total_detail_rows, dp) + 0.70_dp
