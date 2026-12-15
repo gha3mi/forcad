@@ -135,6 +135,11 @@ linux.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", m
 macos.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90" }]
 windows.example = [{ name = "studio_benchmark", source-dir = "benchmark/studio", main = "studio_benchmark.f90", link = ["qtf", "advapi32", "bcrypt", "psapi"] }]
 
+[features.studio-plot]
+library.source-dir = "source/core"
+dependencies.fplotlib = { git = "https://github.com/fortran-lang/fplotlib", rev = "3c16b024707dbcdccd56e73437a8b8c675bf86ec" }
+example = [{ name = "studio_plot", source-dir = "benchmark/studio/plot", main = "studio_plot.f90" }]
+
 [features.debug]
 gfortran.linux.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"
 gfortran.macos.flags = "-O0 -g -Wall -Wimplicit-interface -fcheck=bounds -fbacktrace -ffree-line-length-none"

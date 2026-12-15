@@ -83,7 +83,7 @@ For a compiler comparison, change `gnu` in both the environment and the output f
 Pass one CSV per build. The chart reads the project, viewport settings and compiler details from the CSVs. fpm reads the ForCAD version from `VERSION` at build time and the benchmark records it in each CSV. Visible patch counts describe the scene at load time. Zooming in can put some patches outside the viewport.
 
 ```sh
-pixi exec --spec matplotlib-base python benchmark/studio/plot.py build/gnu.csv build/intel.csv build/flang.csv
+pixi run -e gnu fpm run --features studio-plot,release --example studio_plot -- build/gnu.csv build/intel.csv build/flang.csv
 ```
 
 Open `build/studio-plots/comparison.png` or `comparison.svg`. Use `-o DIRECTORY` to save a separate report for another project.
