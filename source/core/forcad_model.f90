@@ -30,6 +30,20 @@
 !! min, max, sin, cos and tan. Use mm, cm, m, in, ft, deg or rad after
 !! numbers. Trigonometric functions take angles or scalar radians.
 !!
+!! To study the same solid without editing it, declare
+!! `real(rk), allocatable :: volumes(:)` and `real(rk) :: slope`.
+!!
+!! ```fortran
+!! call design%design_sweep('Width',[10,20,30]*1.0_rk,'Solid',volumes)
+!! call design%sensitivity('Width','Solid',slope)
+!! ```
+!!
+!! Volumes are 1000, 4000, 9000 in cubic model units. At Width = 30
+!! the local derivative is 600 in square model units. The samples use
+!! the same constraint solver as an edit. They evaluate only paths
+!! from the drivers to the requested results, leaving other consumers
+!! (including meshes) alone. No sample is committed.
+!!
 !! References are local to the model. For example, a datum anchored on
 !! the top face follows the profile when its dimensions change.
 !!
@@ -117,7 +131,7 @@ module forcad_model
         location, polyline, arc, cylinder, tube, revolution, sweeping, lofting, filling, fillet, chamfer, &
         translation, rotation, scaling, reflection, affine, refinement, insertion, subdivision, extraction, &
         section, control, weight, deformation, assembly, member_patch, meshing, sketch, sketch_edge, &
-        build_sketch, select_sketch_edge
+        build_sketch, select_sketch_edge, measure_geometry
     use forcad_model_sketch, only: sketch_constraint, sketch_layout, check_sketch, same_sketch
     use forcad_model_assemblies, only: same_joins, write_joins, read_joins, fits_stream
     use forcad_multipatch, only: connection_side, multipatch_connection
@@ -126,7 +140,17 @@ module forcad_model
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
     implicit none
     private
-    public :: parametric_model
+    public :: parametric_model, design_response
+
+    !> One scalar result of a parameter study. A name alone selects a
+    !! parameter, length, area or volume. Use axis=1,2,3 for the world
+    !! coordinates of a named point, or add vertex for a local sketch
+    !! coordinate. Both indices start at one. Use ngauss for a fixed
+    !! quadrature order per span and direction. Zero uses degree + 1.
+    type :: design_response
+        character(:), allocatable :: name
+        integer :: axis=0, vertex=0, ngauss=0
+    end type
 
     type :: argument
         character(:), allocatable :: text
@@ -211,6 +235,9 @@ module forcad_model
         procedure :: set_parameters
         procedure :: get_parameter
         procedure :: set_value
+        procedure, private :: sweep_single, sweep_table, sensitivity_single, sensitivity_table
+        generic :: design_sweep => sweep_single, sweep_table
+        generic :: sensitivity => sensitivity_single, sensitivity_table
         procedure :: get_count
         procedure :: location => define_location
         procedure :: line => define_line
@@ -1670,14 +1697,36 @@ contains
         type(id_list), intent(inout) :: affected
         character(:), allocatable, intent(out) :: error
         type(previous_result), allocatable :: saved(:)
-        type(geometry), allocatable :: output
         integer, allocatable :: order(:)
-        integer :: i,j,id
-        type(quantity) :: value
+        integer :: done,rebuilt
 
         call regeneration_order(self,affected,order,error)
         if (len(error)/=0) return
         allocate(saved(size(order)))
+        call evaluate_order(self,order,saved,done,rebuilt,error)
+        if (len(error)/=0) then
+            call restore_results(self,order(:done),saved)
+            return
+        end if
+        self%evaluated=size(order)
+        self%rebuilt=rebuilt
+    end subroutine
+
+    ! Both edits and parameter studies evaluate the same ordered definitions.
+    ! Only replaced outputs move into saved. A successful edit keeps the new
+    ! outputs, while a study restores the originals after each observation.
+    subroutine evaluate_order(self,order,saved,done,rebuilt,error)
+        class(parametric_model), intent(inout) :: self
+        integer, intent(in) :: order(:)
+        type(previous_result), intent(inout) :: saved(:)
+        integer, intent(out) :: done,rebuilt
+        character(:), allocatable, intent(out) :: error
+        type(geometry), allocatable :: output
+        integer :: i,j,id
+        type(quantity) :: value
+
+        error=''
+        rebuilt=0
         do i=1,size(order)
             id=order(i)
             associate(item=>self%nodes(id))
@@ -1714,25 +1763,408 @@ contains
                     end if
                     call move_alloc(item%output,saved(i)%output)
                     call move_alloc(output,item%output)
-                    if (dimension(item%output)>0.or.allocated(item%output%group)) self%rebuilt=self%rebuilt+1
+                    if (dimension(item%output)>0.or.allocated(item%output%group)) rebuilt=rebuilt+1
                 end if
                 item%revision=self%generation+1
             end associate
         end do
-        if (len(error)==0) then
-            self%evaluated=size(order)
-            return
-        end if
-        error=self%names%label(id)//' - '//error
-        do j=1,i-1
+        done=i-1
+        if (len(error)/=0) error=self%names%label(order(i))//' - '//error
+    end subroutine
+
+    subroutine restore_results(self,order,saved)
+        class(parametric_model), intent(inout) :: self
+        integer, intent(in) :: order(:)
+        type(previous_result), intent(inout) :: saved(:)
+        integer :: j,id
+
+        do j=1,size(order)
             id=order(j)
             if (self%nodes(id)%revision<=self%generation) cycle
             self%nodes(id)%revision=saved(j)%revision
             self%numbers(id)=saved(j)%number
-            call move_alloc(saved(j)%output,self%nodes(id)%output)
+            if (.not.self%nodes(id)%rule%detached) call move_alloc(saved(j)%output,self%nodes(id)%output)
         end do
     end subroutine
 
+
+    !> Vary a driving literal in model units or radians. Return one scalar
+    !! per input in the given order, or no array if any case is invalid.
+    subroutine sweep_single(self,parameter,values,target,results,axis,vertex,ngauss)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: parameter,target
+        real(rk), intent(in) :: values(:)
+        real(rk), allocatable, intent(out) :: results(:)
+        integer, optional, intent(in) :: axis,vertex,ngauss
+        type(design_response) :: request(1)
+        real(rk), allocatable :: table(:,:)
+
+        request(1)%name=target
+        if (present(axis)) request(1)%axis=axis
+        if (present(vertex)) request(1)%vertex=vertex
+        if (present(ngauss)) request(1)%ngauss=ngauss
+        call self%sweep_table([parameter],reshape(values,[size(values),1]),request,table)
+        if (self%err%ok) results=table(:,1)
+    end subroutine
+
+    !> Each row of samples is a simultaneous setting of the named parameters.
+    !! Each column of results corresponds to one requested design_response.
+    !! Reuse one evaluation order and one rollback buffer for all rows.
+    subroutine sweep_table(self,parameters,samples,targets,results)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: parameters(:)
+        real(rk), intent(in) :: samples(:,:)
+        type(design_response), intent(in) :: targets(:)
+        real(rk), allocatable, intent(out) :: results(:,:)
+        type(previous_result), allocatable :: saved(:)
+        integer, allocatable :: order(:)
+        integer :: drivers(size(parameters)),ids(size(targets)),i
+        real(rk) :: original(size(parameters))
+        character(:), allocatable :: error
+        character(24) :: row
+
+        if (.not.self%err%ok) return
+        if (size(samples,1)==0.or.size(samples,2)/=size(parameters)) then
+            call fail(self,'Supply sample rows with one column per driving parameter.')
+            return
+        end if
+        call study_inputs(self,parameters,targets,drivers,ids)
+        if (.not.self%err%ok) return
+        call study_order(self,drivers,ids,order)
+        if (.not.self%err%ok) return
+        original=self%numbers(drivers)%value
+        allocate(saved(size(order)),results(size(samples,1),size(ids)))
+        do i=1,size(samples,1)
+            if (i>1) then
+                if (all(samples(i,:)==samples(i-1,:))) then
+                    results(i,:)=results(i-1,:)
+                    cycle
+                end if
+            end if
+            call observe(self,drivers,original,samples(i,:),order,saved,targets,ids,results(i,:),error)
+            if (len(error)==0) cycle
+            deallocate(results)
+            write(row,'(i0)') i
+            call fail(self,'Sample '//trim(row)//' - '//error)
+            return
+        end do
+    end subroutine
+
+    !> Numerical total derivative of one result with respect to a driving
+    !! literal. Step is the outer half-width in model units or radians.
+    subroutine sensitivity_single(self,parameter,target,derivative,step,axis,vertex,ngauss)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: parameter,target
+        real(rk), intent(out) :: derivative
+        real(rk), optional, intent(in) :: step
+        integer, optional, intent(in) :: axis,vertex,ngauss
+        type(design_response) :: request(1)
+        real(rk), allocatable :: jacobian(:,:)
+
+        derivative=0
+        request(1)%name=target
+        if (present(axis)) request(1)%axis=axis
+        if (present(vertex)) request(1)%vertex=vertex
+        if (present(ngauss)) request(1)%ngauss=ngauss
+        if (present(step)) then
+            call self%sensitivity_table([parameter],request,jacobian,[step])
+        else
+            call self%sensitivity_table([parameter],request,jacobian)
+        end if
+        if (self%err%ok) derivative=jacobian(1,1)
+    end subroutine
+
+    !> Rows index responses, columns index drivers. Central differences
+    !! at h and h/2 include the effect of solving the constraints. Only
+    !! continuous drivers with valid samples on both sides are suitable.
+    subroutine sensitivity_table(self,parameters,targets,jacobian,steps)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: parameters(:)
+        type(design_response), intent(in) :: targets(:)
+        real(rk), allocatable, intent(out) :: jacobian(:,:)
+        real(rk), optional, intent(in) :: steps(:)
+        type(previous_result), allocatable :: saved(:)
+        integer, allocatable :: order(:)
+        integer :: drivers(size(parameters)),ids(size(targets)),i,j,k
+        real(rk) :: x,h,trial(4),baseline(size(ids)),values(size(ids),4)
+        character(:), allocatable :: error
+
+        if (.not.self%err%ok) return
+        if (present(steps)) then
+            if (size(steps)/=size(parameters)) then
+                call fail(self,'Supply one sensitivity step per driving parameter.')
+                return
+            end if
+        end if
+        call study_inputs(self,parameters,targets,drivers,ids)
+        if (.not.self%err%ok) return
+        call read_responses(self,targets,ids,baseline,error)
+        if (len(error)/=0) then
+            call fail(self,error)
+            return
+        end if
+        allocate(jacobian(size(ids),size(drivers)))
+        do j=1,size(drivers)
+            x=self%numbers(drivers(j))%value
+            h=epsilon(x)**0.2_rk*merge(abs(x),1.0_rk,x/=0)
+            if (present(steps)) h=steps(j)
+            error='Choose a finite, positive and representable sensitivity step.'
+            if (.not.ieee_is_finite(h)) exit
+            if (h<=spacing(x).or.h>huge(x)-abs(x)) exit
+            ! Use a symmetric representable interval even when the user
+            ! step is only a few spacings of a large driving value.
+            if (h<abs(x)) h=2*((abs(x)+h/2)-abs(x))
+            if (h>huge(x)-abs(x)) exit
+            trial=[x-h,x-h/2,x+h/2,x+h]
+            if (any(trial(2:)<=trial(:3)).or.trial(2)>=x.or.trial(3)<=x) exit
+            call study_order(self,drivers(j:j),ids,order)
+            if (.not.self%err%ok) then
+                deallocate(jacobian)
+                return
+            end if
+            allocate(saved(size(order)))
+            do k=1,4
+                call observe(self,drivers(j:j),[x],trial(k:k),order,saved,targets,ids,values(:,k),error,baseline)
+                if (len(error)/=0) exit
+            end do
+            deallocate(saved)
+            if (len(error)/=0) exit
+            do i=1,size(ids)
+                call differentiate(baseline(i),values(i,:),h,jacobian(i,j),error)
+                if (len(error)/=0) then
+                    error=targets(i)%name//' - '//error
+                    exit
+                end if
+            end do
+            if (len(error)/=0) exit
+        end do
+        if (len(error)>0) then
+            deallocate(jacobian)
+            call fail(self,'Sensitivity to '//trim(parameters(j))//' - '//error)
+        end if
+    end subroutine
+
+    ! Combine the two central slopes to remove their leading O(h**2)
+    ! error. Check one-sided agreement so a cusp such as abs(0) does
+    ! not silently return a zero derivative.
+    subroutine differentiate(base,values,h,slope,error)
+        real(rk), intent(in) :: base,values(:),h
+        real(rk), intent(out) :: slope
+        character(:), allocatable, intent(out) :: error
+        real(rk) :: delta(4),left,right,scale,roundoff
+
+        error='Derivative exceeds the numerical range.'
+        scale=max(abs(base),maxval(abs(values)))
+        if (scale<=huge(h)/32) then
+            delta=values-base
+            roundoff=2048*epsilon(h)*scale
+            scale=1
+        else
+            delta=values/scale-base/scale
+            roundoff=2048*epsilon(h)
+        end if
+        left=delta(1)-4*delta(2)
+        right=4*delta(3)-delta(4)
+        ! At a smooth extremum the one-sided gap shrinks as h shrinks.
+        ! Compare it with the change in each side under step halving.
+        if (abs(left-right)>max(roundoff,abs(delta(1)-2*delta(2))+abs(delta(4)-2*delta(3)))) then
+            error='One-sided sensitivities disagree. Check the step and solution branch.'
+            return
+        end if
+        slope=(8*(delta(3)-delta(2))-(delta(4)-delta(1)))/6
+        if (h<1) then
+            if (abs(slope)>huge(h)*h) return
+        end if
+        slope=slope/h
+        if (abs(slope)>huge(h)/scale) return
+        slope=slope*scale
+        error=''
+    end subroutine
+
+    subroutine study_inputs(self,parameters,targets,drivers,ids)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: parameters(:)
+        type(design_response), intent(in) :: targets(:)
+        integer, intent(out) :: drivers(:),ids(:)
+        integer :: i,id
+        character(:), allocatable :: error
+
+        if (size(parameters)==0.or.size(targets)==0) then
+            call fail(self,'Choose at least one driver and one response.')
+            return
+        end if
+        do i=1,size(parameters)
+            id=self%id(parameters(i))
+            if (id>0) then
+                if (self%nodes(id)%rule%op==scalar) then
+                    if (.not.self%nodes(id)%rule%args(1)%editable) id=0
+                else
+                    id=0
+                end if
+            end if
+            if (id==0) then
+                call fail(self,'Expected a driving literal for '//trim(parameters(i)))
+                return
+            end if
+            drivers(i)=id
+        end do
+        if (size(drivers)>1) then
+            do i=1,size(drivers)
+                if (self%nodes(drivers(i))%pending==0) exit
+                self%nodes(drivers(i))%pending=0
+            end do
+            self%nodes(drivers(:i-1))%pending=-1
+            if (i<=size(drivers)) then
+                call fail(self,'Repeated driving parameter '//trim(parameters(i)))
+                return
+            end if
+        end if
+        do i=1,size(targets)
+            if (.not.allocated(targets(i)%name)) then
+                call fail(self,'Supply a response name.')
+                return
+            end if
+            ids(i)=self%id(targets(i)%name)
+            if (ids(i)==0) then
+                call fail(self,'Unknown response '//targets(i)%name)
+                return
+            end if
+            call check_response(self%nodes(ids(i)),targets(i),error)
+            if (len(error)==0) cycle
+            call fail(self,targets(i)%name//' - '//error)
+            return
+        end do
+    end subroutine
+
+    ! Validate selectors before a sample can trigger any geometry work.
+    subroutine check_response(item,r,error)
+        type(node), intent(in) :: item
+        type(design_response), intent(in) :: r
+        character(:), allocatable, intent(out) :: error
+
+        error=''
+        associate(rule=>item%rule)
+            if (r%ngauss<0.or.(r%ngauss>0.and.(rule%op==scalar.or.r%axis/=0.or.r%vertex/=0))) then
+                error='Quadrature order applies to measures only and must be nonnegative.'
+            else if (rule%op==scalar) then
+                if (r%axis/=0.or.r%vertex/=0) error='Parameters have no coordinate axes.'
+            else if (r%vertex/=0) then
+                if (rule%op/=sketch.or.r%vertex<1.or.r%vertex>rule%selector) then
+                    error='Choose an existing vertex of a sketch.'
+                else if (r%axis<1.or.r%axis>rule%layout%ndim) then
+                    error='Choose a local sketch coordinate.'
+                end if
+            else if (r%axis/=0) then
+                if (r%axis<1.or.r%axis>3.or..not.any(rule%op==[point,location,boundary]).or. &
+                    dimension(item%output)/=0) error='Choose a point and a world axis from 1 to 3.'
+            else if (dimension(item%output)==0.and..not.allocated(item%output%group)) then
+                error='Select a parameter, coordinate, curve, surface, volume or assembly.'
+            end if
+        end associate
+    end subroutine
+
+    ! Sort once, then walk backwards from the requested results. Only
+    ! definitions on paths from a driver to a response need evaluation.
+    subroutine study_order(self,drivers,ids,order)
+        class(parametric_model), intent(inout) :: self
+        integer, intent(in) :: drivers(:),ids(:)
+        integer, allocatable, intent(out) :: order(:)
+        type(id_list) :: affected
+        character(:), allocatable :: error
+        integer :: i,j,id,parent,n
+
+        do i=1,size(drivers)
+            call affected%append(drivers(i))
+            self%nodes(drivers(i))%pending=0
+        end do
+        call regeneration_order(self,affected,order,error)
+        if (len(error)==0) then
+            do i=1,size(ids)
+                if (self%nodes(ids(i))%pending==0) self%nodes(ids(i))%pending=1
+            end do
+            n=size(order)
+            ! Editable literals have no parents, so they lead the order.
+            do i=size(order),size(drivers)+1,-1
+                id=order(i)
+                if (self%nodes(id)%pending==0) cycle
+                associate(parents=>self%nodes(id)%rule%parents)
+                    do j=1,size(parents)
+                        parent=parents(j)
+                        if (self%nodes(parent)%pending==0) self%nodes(parent)%pending=1
+                    end do
+                end associate
+                order(n)=id
+                n=n-1
+            end do
+            order=order(n+1:)
+        end if
+        do i=1,affected%count
+            self%nodes(affected%ids(i))%pending=-1
+        end do
+        if (len(error)/=0) call fail(self,error)
+    end subroutine
+
+    subroutine observe(self,drivers,original,sample,order,saved,targets,ids,result,error,baseline)
+        class(parametric_model), intent(inout) :: self
+        integer, intent(in) :: drivers(:),order(:),ids(:)
+        real(rk), intent(in) :: original(:),sample(:)
+        type(previous_result), intent(inout) :: saved(:)
+        type(design_response), intent(in) :: targets(:)
+        real(rk), intent(out) :: result(:)
+        character(:), allocatable, intent(out) :: error
+        real(rk), optional, intent(in) :: baseline(:)
+        integer :: done,rebuilt
+
+        error='Use finite parameter values.'
+        if (.not.all(ieee_is_finite(sample))) return
+        if (all(sample==original)) then
+            call read_responses(self,targets,ids,result,error)
+            return
+        end if
+        self%numbers(drivers)%value=sample
+        call evaluate_order(self,order,saved,done,rebuilt,error)
+        if (len(error)==0) call read_responses(self,targets,ids,result,error,baseline)
+        call restore_results(self,order(:done),saved)
+        self%numbers(drivers)%value=original
+    end subroutine
+
+    subroutine read_responses(self,targets,ids,result,error,baseline)
+        class(parametric_model), intent(inout) :: self
+        type(design_response), intent(in) :: targets(:)
+        integer, intent(in) :: ids(:)
+        real(rk), intent(out) :: result(:)
+        character(:), allocatable, intent(out) :: error
+        real(rk), optional, intent(in) :: baseline(:)
+        real(rk) :: xyz(3)
+        integer :: i,id
+
+        error=''
+        do i=1,size(ids)
+            id=ids(i)
+            associate(item=>self%nodes(id),r=>targets(i))
+                if (item%rule%op==scalar) then
+                    result(i)=self%numbers(id)%value
+                else if (present(baseline).and.item%revision<=self%generation) then
+                    ! An independent or unchanged feature needs no new quadrature.
+                    result(i)=baseline(i)
+                else if (r%vertex/=0) then
+                    xyz=item%output%frame%point_to_local(item%output%curve%get_Xc(r%vertex))
+                    result(i)=xyz(r%axis)
+                else if (r%axis/=0) then
+                    result(i)=item%output%frame%origin(r%axis)
+                else
+                    call measure_geometry(item%output,r%ngauss,result(i),error)
+                end if
+            end associate
+            if (len(error)==0) then
+                if (.not.ieee_is_finite(result(i))) error='Non-finite response.'
+            end if
+            if (len(error)/=0) then
+                error=targets(i)%name//' - '//error
+                return
+            end if
+        end do
+    end subroutine
 
     subroutine locate_point(body,parameters,xyz,error)
         type(geometry), intent(in) :: body

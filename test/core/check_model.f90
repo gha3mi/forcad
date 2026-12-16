@@ -2,6 +2,7 @@ module forcad_test_model
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk, parametric_model, sketch_constraint, geometry_pattern, linear_pattern, coordinate_frame, make_coordinate_frame, &
         nurbs_curve, nurbs_surface, nurbs_volume, nurbs_multipatch_volume, multipatch_connection
+    use forcad, only: design_response
     use forunittest, only: unit_tests
     implicit none
     private
@@ -27,6 +28,9 @@ contains
         call check_spatial_lines(ut,ti)
         call check_spatial_rank(ut,ti)
         call check_spatial_errors(ut,ti)
+        call check_study_spatial(ut,ti)
+        call check_study_inputs(ut,ti)
+
 
         call check_sketch_profile(ut,ti)
         call check_sketch_solver(ut,ti)
@@ -59,7 +63,10 @@ contains
         character(5), parameter :: sides(*)=['South','East ','North','West ']
         character(8), parameter :: dimensions(*)=[character(8) :: 'Width','2*Width']
         integer, parameter :: seed(4,2)=reshape([0,8,7,1,0,1,15,14],[4,2])
-        integer :: i,free,unit,n,m
+        integer :: i,free,unit,n,m,evaluated,rebuilt
+        type(design_response) :: targets(4)
+        real(rk), allocatable :: values(:),table(:,:)
+        real(rk) :: slope
         integer(int64) :: rev
         integer, allocatable :: redundant(:)
         logical :: ok
@@ -91,12 +98,47 @@ contains
             call design%sketch_edge(sides(i),'Outline',i)
         end do
         call design%fill('Face',sides)
-        call design%extrude('Plate','Face','5 mm')
+        call design%set_parameter('Depth','5 mm')
+        call design%extrude('Plate','Face','Depth')
         call design%get_volume('Plate',solid)
         volume=0
         if (design%err%ok) call solid%cmp_volume(volume)
         call ut%test(ti)%check(name='Tilted sketch edges drive a 20 by 40 by 5 plate',group=group, &
             res=volume,expected=4000.0_rk,tol=4000*tol)
+        ti=ti+1
+        rev=design%revision()
+        call design%statistics(n,m)
+        call design%design_sweep('Width',[10,20,20,30]*1.0_rk,'Plate',values)
+        ok=design%err%ok
+        if (ok) ok=norm2(values-[1000,4000,4000,9000])<10000*tol
+        call ut%test(ti)%check(name='Ordered sweep of a tilted sketch, fill and extrusion',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sensitivity('Width','Plate',slope)
+        call ut%test(ti)%check(name='Plate volume follows both constrained sides',group=group,res=slope, &
+            expected=400.0_rk,tol=400*sqrt(epsilon(slope)))
+        ti=ti+1
+        targets(1)=design_response('Outline')
+        targets(2)=design_response('Outline',axis=2,vertex=3)
+        targets(3)=design_response('Face')
+        targets(4)=design_response('Plate')
+        call design%design_sweep(['Width','Depth'],reshape([10,30,3,7]*1.0_rk,[2,2]),targets,table)
+        ok=design%err%ok
+        if (ok) ok=all(shape(table)==[2,4])
+        if (ok) ok=norm2(table-reshape([60,180,20,60,200,1800,600,12600],[2,4]))<15000*tol
+        call ut%test(ti)%check(name='One row sets both drivers and reads four dependent results',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sensitivity(['Width','Depth'],targets,table,steps=[0.1_rk,0.2_rk])
+        ok=design%err%ok
+        if (ok) ok=all(shape(table)==[4,2])
+        if (ok) ok=norm2(table-reshape([6,2,80,400,0,0,0,800],[4,2]))<800*sqrt(epsilon(slope))
+        call ut%test(ti)%check(name='Jacobian of perimeter, local Y, area and volume',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%statistics(evaluated,rebuilt)
+        ok=design%err%ok.and.design%revision()==rev.and.design%revision('Plate')==rev.and.evaluated==n.and.rebuilt==m
+        call design%get_volume('Plate',solid)
+        if (design%err%ok) call solid%cmp_volume(volume)
+        call ut%test(ti)%check(name='Studies preserve live solid, revisions and edit statistics',group=group, &
+            res=ok.and.abs(volume-4000)<4000*tol,expected=.true.)
         ti=ti+1
         call design%box('Unrelated',1,2,3)
         rev=design%revision('Unrelated')
@@ -622,6 +664,176 @@ contains
         ok=design%err%ok.and.design%revision()==rev
         if (ok) ok=free==6.and.norm2(p(2,:)-[0,0,2])<tol
         call ut%test(ti)%check(name='Failed spatial edits leave the original path intact',group=group,res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_study_spatial(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(coordinate_frame) :: frame
+        type(design_response) :: targets(3)
+        real(rk), allocatable :: values(:),p(:,:),jac(:,:)
+        real(rk) :: slope,original(3),current(3)
+        integer(int64) :: rev
+        logical :: ok
+
+        call make_coordinate_frame([3,5,7]*1.0_rk,[1,1,0]*1.0_rk,[1,-1,2]*1.0_rk,frame,ok)
+        call design%set_parameter('Length','13 mm')
+        call design%sketch('Brace',reshape([0,3,0,4,0,10],[2,3]),[sketch_constraint('fix',1), &
+            sketch_constraint('dx',1,2,driver=1),sketch_constraint('distance_xy',1,2,driver=2), &
+            sketch_constraint('distance',1,2,driver=3)],[character(6) :: '3 mm','5 mm','Length'],frame=frame)
+        call design%sketch_edge('Link','Brace',1)
+        call design%boundary('Tip','Link','right')
+        call design%get_point('Tip',original)
+        rev=design%revision()
+        call design%design_sweep('Length',[13,10,8]*1.0_rk,'Brace',values,axis=3,vertex=2)
+        ok=ok.and.design%err%ok
+        if (ok) ok=norm2(values-sqrt([144,75,39]*1.0_rk))<20*tol
+        call ut%test(ti)%check(name='Local depth sweep respects fixed 5 mm projection',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sensitivity('Length','Brace',slope,axis=3,vertex=2)
+        call ut%test(ti)%check(name='Implicit derivative of constrained depth',group=group,res=slope, &
+            expected=13.0_rk/12,tol=sqrt(epsilon(slope)))
+        ti=ti+1
+        targets(1)=design_response('Tip',axis=1)
+        targets(2)=design_response('Tip',axis=2)
+        targets(3)=design_response('Tip',axis=3)
+        call design%sensitivity(['Length'],targets,jac)
+        ok=design%err%ok
+        if (ok) ok=norm2(jac(:,1)-frame%axes(:,3)*13/12)<sqrt(epsilon(slope))
+        call ut%test(ti)%check(name='Point derivatives follow the rotated local Z axis',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%design_sweep('Length',[10,4,11]*1.0_rk,'Tip',values,axis=3)
+        ok=.not.design%err%ok.and..not.allocated(values).and.index(design%message(),'Sample 2')>0
+        ok=ok.and.index(design%message(),'Brace')>0.and.design%revision()==rev
+        call design%err%reset()
+        call design%get_point('Tip',current)
+        call ut%test(ti)%check(name='Infeasible sample identifies the row and constraint without partial results',group=group, &
+            res=ok.and.design%err%ok.and.all(original==current),expected=.true.)
+        ti=ti+1
+        call design%sensitivity('Length','Tip',slope,axis=3,step=10.0_rk)
+        ok=.not.design%err%ok.and.design%revision()==rev.and.index(design%message(),'Length')>0
+        call design%err%reset()
+        call design%get_sketch('Brace',p)
+        if (design%err%ok) ok=ok.and.norm2(p(2,:)-[3,4,12])<20*tol
+        call ut%test(ti)%check(name='Failed perturbation restores the spatial constraint solution',group=group, &
+            res=ok.and.design%err%ok,expected=.true.)
+        ti=ti+1
+        call design%set_value('Length',sqrt(50.0_rk))
+        call design%get_point('Tip',current)
+        ok=design%err%ok.and.design%revision('Tip')==rev+1
+        if (ok) ok=norm2(frame%point_to_local(current)-[3,4,5])<10*tol
+        call ut%test(ti)%check(name='Normal edits remain live after a failed study',group=group,res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_study_inputs(ut,ti)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(design_response) :: targets(2)
+        type(multipatch_connection) :: join(1)
+        real(rk), allocatable :: values(:),table(:,:)
+        integer(int64) :: rev
+        character(:), allocatable :: formula
+        logical :: ok
+        real(rk) :: slope,x
+        real(rk), parameter :: pi=acos(-1.0_rk),accuracy=sqrt(epsilon(1.0_rk))
+
+        call design%set_parameter('Width','2 cm')
+        call design%set_parameter('Depth','5 mm')
+        call design%set_parameter('Ratio','Depth/Width')
+        call design%set_parameter('Pitch','30 deg')
+        call design%set_parameter('Shift','Width*sin(Pitch)')
+        call design%set_parameter('CountU','2')
+        call design%circle('Circle','Width')
+        call design%rectangle('Base','Width','Depth')
+        call design%extrude('Block','Base',1)
+        call design%end_face('Top','Block')
+        call design%extrude('Upper','Top',1)
+        call join(1)%set(1,6,2,5,0)
+        call design%assembly('Stack',['Block','Upper'],join)
+        call design%mesh('Grid','Stack',[character(6) :: 'CountU','1','1'])
+        call design%set_parameter('Scaled','CountU*Width')
+        rev=design%revision()
+        call design%sensitivity('Width','Circle',slope,ngauss=12)
+        call ut%test(ti)%check(name='Rational circle derivative with custom quadrature',group=group, &
+            res=slope,expected=2*pi,tol=accuracy)
+        ti=ti+1
+        call design%sensitivity('Pitch','Shift',slope)
+        call ut%test(ti)%check(name='Angle steps are radians even for degree literals',group=group, &
+            res=slope,expected=10*sqrt(3.0_rk),tol=accuracy)
+        ti=ti+1
+        call design%sensitivity('CountU','Scaled',slope)
+        call ut%test(ti)%check(name='Independent integer mesh policy stays outside the response path',group=group, &
+            res=slope,expected=20.0_rk,tol=accuracy)
+        ti=ti+1
+        call design%sensitivity('CountU','Block',slope)
+        call ut%test(ti)%check(name='Unrelated driver gives zero sensitivity',group=group, &
+            res=design%err%ok.and.slope==0.and.design%revision('Grid')==rev-1,expected=.true.)
+        ti=ti+1
+        targets(1)=design_response('Width')
+        targets(2)=design_response('Ratio')
+        call design%design_sweep(['Width','Depth'],reshape([2,4,0,2]*1.0_rk,[2,2]),targets,table)
+        ok=design%err%ok
+        if (ok) ok=norm2(table-reshape([2.0_rk,4.0_rk,0.0_rk,0.5_rk],[2,2]))<tol
+        call ut%test(ti)%check(name='Drivers and formula responses use model units in the same row',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%design_sweep('Width',[1,0]*1.0_rk,'Ratio',values)
+        ok=.not.design%err%ok.and..not.allocated(values).and.index(design%message(),'Sample 2')>0
+        call design%err%reset()
+        call design%get_parameter('Width',x,formula)
+        call ut%test(ti)%check(name='Expression failure restores original unit text and value',group=group, &
+            res=ok.and.x==20.and.formula=='2 cm'.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%design_sweep('Ratio',[1.0_rk],'Ratio',values)
+        ok=.not.design%err%ok.and..not.allocated(values)
+        call design%err%reset()
+        call design%design_sweep('Width',[1.0_rk],'Unknown',values)
+        ok=ok.and..not.design%err%ok.and..not.allocated(values)
+        call design%err%reset()
+        call design%design_sweep('Width',[real(rk) ::],'Width',values)
+        ok=ok.and..not.design%err%ok.and..not.allocated(values)
+        call design%err%reset()
+        call design%design_sweep('Width',[1.0_rk,ieee_value(1.0_rk,ieee_quiet_nan)],'Width',values)
+        call ut%test(ti)%check(name='Reject derived drivers, unknown targets, empty and nonfinite cases',group=group, &
+            res=ok.and..not.design%err%ok.and..not.allocated(values),expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%design_sweep(['Width','width'],reshape([1,2]*1.0_rk,[1,2]),targets,table)
+        ok=.not.design%err%ok.and..not.allocated(table)
+        call design%err%reset()
+        call design%design_sweep(['Width','Depth'],reshape([1,2]*1.0_rk,[2,1]),targets,table)
+        call ut%test(ti)%check(name='Reject duplicate drivers and incomplete sample rows',group=group, &
+            res=ok.and..not.design%err%ok.and..not.allocated(table),expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sensitivity('Width','Block',slope,step=0.0_rk)
+        ok=.not.design%err%ok
+        call design%err%reset()
+        call design%sensitivity('Width','Block',slope,step=tiny(x))
+        ok=ok.and..not.design%err%ok
+        call design%err%reset()
+        call design%sensitivity(['Width','Depth'],targets,table,steps=[1.0_rk])
+        call ut%test(ti)%check(name='Sensitivity rejects zero, unrepresentable and missing steps',group=group, &
+            res=ok.and..not.design%err%ok.and..not.allocated(table),expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%design_sweep('Width',[1.0_rk],'Block',values,axis=1,vertex=1)
+        ok=.not.design%err%ok.and..not.allocated(values)
+        call design%err%reset()
+        call design%design_sweep('Width',[2.0_rk],'Grid',values)
+        call ut%test(ti)%check(name='Invalid response selectors leave the model untouched',group=group, &
+            res=ok.and..not.design%err%ok.and..not.allocated(values).and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_parameter('Offset','0 mm')
+        call design%set_parameter('Gap','abs(Offset)')
+        call design%sensitivity('Offset','Gap',slope)
+        call ut%test(ti)%check(name='One-sided disagreement detects a cusp at zero',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'One-sided')>0,expected=.true.)
         ti=ti+1
     end subroutine
 
@@ -1590,7 +1802,8 @@ contains
         type(coordinate_frame) :: frame
         type(multipatch_connection) :: join(1),link
         integer, allocatable :: cells(:,:),counts(:,:),map(:)
-        real(rk), allocatable :: points(:,:)
+        real(rk), allocatable :: points(:,:),volumes(:)
+        real(rk) :: slope
         integer :: i,unit,evaluated,rebuilt
         integer(int64) :: before,solid,grid
         logical :: ok
@@ -1612,6 +1825,15 @@ contains
         if (ok) ok=all(shape(points)==[12,3]).and.all(shape(cells)==[2,8])
         if (ok) ok=count([(any(cells(1,:)==cells(2,i)),i=1,8)])==4
         call ut%test(ti)%check(name='Reversed tilted join shares one face of hex nodes',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%design_sweep('Width',[15,30]*1.0_rk,'Stack',volumes)
+        ok=design%err%ok
+        if (ok) ok=norm2(volumes-[6000,12000])<15000*tol
+        call ut%test(ti)%check(name='Sweep measures both oriented blocks in a connected volume',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sensitivity('Width','Stack',slope)
+        call ut%test(ti)%check(name='Total derivative of connected volume',group=group, &
+            res=slope,expected=400.0_rk,tol=400*sqrt(epsilon(slope)))
         ti=ti+1
         before=design%revision()
         call design%assembly('Stack',['Lower','Upper'],join)

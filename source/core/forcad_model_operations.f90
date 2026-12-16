@@ -3,6 +3,7 @@
 module forcad_model_operations
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
+    use fordebug, only: debug
     use forcad_model_sketch, only: sketch_layout, sketch_report, solve_sketch
     use forcad_model_assemblies, only: connected_group, connected_mesh
     use forcad_utils, only: coordinate_frame, frame_from_points, axis_rotation
@@ -17,7 +18,7 @@ module forcad_model_operations
     public :: geometry, dimension, control_layout, domain, valid_layout, check_input, build_primitive, construct_profile, &
         transform_shape, edit_shape, resolve_pattern, place_copy
 
-    public :: build_sketch, select_sketch_edge
+    public :: build_sketch, select_sketch_edge, measure_geometry
     integer, parameter, public :: scalar=1, rectangle=2, circle=3, box=4, extrusion=5, end_face=6
     integer, parameter, public :: work_frame=7, boundary=8, point=9, pattern=10, instance=11
     integer, parameter, public :: location=12, polyline=13, arc=14, cylinder=15, tube=16
@@ -176,6 +177,58 @@ contains
         if (allocated(body%surface)) n=2
         if (allocated(body%volume)) n=3
     end function
+
+    !> Integrate the current geometry, including any connected control
+    !! corrections. A group owns its corrected patches, so summing the
+    !! original inputs would give a different result after an assembly edit.
+    subroutine measure_geometry(body,ngauss,value,error)
+        type(geometry), intent(inout) :: body
+        integer, intent(in) :: ngauss
+        real(rk), intent(out) :: value
+        character(:), allocatable, intent(out) :: error
+        type(geometry) :: member
+        real(rk) :: part
+        integer :: i
+
+        if (.not.allocated(body%group)) then
+            call integrate(body,value)
+            return
+        end if
+        value=0
+        associate(g=>body%group)
+            do i=1,size(g%members)
+                if (allocated(g%curves)) member%curve=g%curves%get_patch(i)
+                if (allocated(g%surfaces)) member%surface=g%surfaces%get_patch(i)
+                if (allocated(g%volumes)) member%volume=g%volumes%get_patch(i)
+                call integrate(member,part)
+                if (len(error)/=0) return
+                if (part>huge(part)-value) then
+                    error='The combined measure is too large.'
+                    return
+                end if
+                value=value+part
+            end do
+        end associate
+    contains
+        subroutine integrate(patch,total)
+            type(geometry), intent(inout) :: patch
+            real(rk), intent(out) :: total
+            type(debug) :: diagnostic
+
+            if (allocated(patch%curve)) then
+                call patch%curve%cmp_length(total,merge(ngauss,patch%curve%get_degree()+1,ngauss>0),err=diagnostic)
+            else if (allocated(patch%surface)) then
+                call patch%surface%cmp_area(total,merge(ngauss,patch%surface%get_degree()+1,ngauss>0),err=diagnostic)
+            else if (allocated(patch%volume)) then
+                call patch%volume%cmp_volume(total,merge(ngauss,patch%volume%get_degree()+1,ngauss>0),err=diagnostic)
+            else
+                error='Select a parameter, coordinate, curve, surface, volume or assembly.'
+                return
+            end if
+            error=''
+            if (.not.diagnostic%ok) error='Geometry integration failed.'
+        end subroutine
+    end subroutine
 
     ! An ordinal control reference is meaningful only on the same layout.
     function control_layout(body) result(layout)
