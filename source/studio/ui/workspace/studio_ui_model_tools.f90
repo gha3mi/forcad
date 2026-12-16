@@ -54,57 +54,13 @@ contains
 
     module procedure update_assembly_ribbon
         integer::i
-        integer,allocatable::mesh_ids(:)
-        logical::can_connect,can_fit,members_shown,can_refine
-        character(:),allocatable::fit_caption,fit_hint,visibility_caption
+        logical::can_connect,can_refine
 
         can_connect=any(eligible_assembly_ranks(s))
         call s%widgets%ribbon%assembly_connect_action%setEnabled(can_connect)
-        can_fit=.false.
-        members_shown=.false.
         can_refine=.false.
-        fit_caption='Fit members'
-        fit_hint='Frame the visible members of the selected multipatch.'
-        if(s%mesh_only)then
-            fit_caption='Fit mesh'
-            fit_hint='Frame the visible meshes of the selected multipatch.'
-        end if
-        if(has_group)then
-            can_refine=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
-            if(s%mesh_only)then
-                mesh_ids=selection_mesh_records(s)
-                can_fit=any([(scene_mesh_drawn(s,mesh_ids(i)),i=1,size(mesh_ids))])
-                if(.not.can_fit)fit_hint='Show a mesh for this multipatch first.'
-            else
-                associate(group=>s%document%multipatches%groups(s%selected_multipatch)%definition)
-                    can_fit=any([(scene_patch_drawn(s,group%kind,group%members(i)),i=1,size(group%members))])
-                end associate
-                if(.not.can_fit)fit_hint='Show a member of this multipatch first.'
-            end if
-            members_shown=multipatch_members_shown(s)
-        else
-            fit_hint='Select one multipatch to fit.'
-        end if
+        if(has_group)can_refine=allocated(s%document%multipatches%groups(s%selected_multipatch)%native)
         call sync_interface_display(s,has_group.and..not.s%mesh_only)
-        associate(action=>s%widgets%ribbon%assembly_fit_action)
-            call action%setEnabled(can_fit)
-            call action%setText(fit_caption)
-            call action%setIconText(fit_caption)
-            call set_status_hint(action,studio_tooltip(fit_caption,fit_hint))
-        end associate
-        visibility_caption='Show members'
-        if(members_shown)visibility_caption='Hide members'
-        associate(action=>s%widgets%ribbon%assembly_visibility_action)
-            call action%setEnabled(has_group)
-            call action%setText(visibility_caption)
-            call action%setIconText(visibility_caption)
-            call set_status_hint(action,studio_tooltip(visibility_caption,'Change visibility for every member of the selected multipatch.'))
-            if(members_shown)then
-                call action%setIcon(s%widgets%project_browser%visible_icon)
-            else
-                call action%setIcon(s%widgets%project_browser%hidden_icon)
-            end if
-        end associate
         do i=1,size(s%widgets%ribbon%assembly_refine_actions)
             call s%widgets%ribbon%assembly_refine_actions(i)%setEnabled(can_refine)
         end do
@@ -303,10 +259,6 @@ contains
         s%widgets%syncing_volume_mesh_controls=.true.
         call s%widgets%ribbon%volume_mesh_controls%setEnabled(extent>0)
         call s%widgets%ribbon%volume_mesh_modes(s%mesh_view+1)%setChecked(.true.)
-        call s%widgets%ribbon%volume_mesh_layer_controls%setVisible(extent>0.and.s%mesh_view==mesh_layer)
-        call s%widgets%ribbon%volume_mesh_axis%setCurrentIndex(s%mesh_layer_axis-1)
-        call s%widgets%ribbon%volume_mesh_layer%setRange(1,max(1,extent))
-        call s%widgets%ribbon%volume_mesh_layer%setValue(s%mesh_layer_index)
         call sync_canvas_mesh_controls(s,extent)
         s%widgets%syncing_volume_mesh_controls=.false.
     end subroutine sync_volume_mesh_controls
@@ -322,9 +274,12 @@ contains
             layer=max(1,min(s%mesh_layer_index,extent))
             offset=nint(100.0_dp*s%section%fraction)
             call hud%layer_controls%setVisible(extent>0.and.s%mesh_view==mesh_layer)
+            call hud%layer_axis%setCurrentIndex(s%mesh_layer_axis-1)
+            call hud%layer_number%setRange(1,max(1,extent))
+            call hud%layer_number%setValue(layer)
             call hud%layer_index%setRange(1,max(1,extent))
             call hud%layer_index%setValue(layer)
-            call hud%layer_value%setText(integer_text(layer)//' / '//integer_text(extent))
+            call hud%layer_count%setText('/ '//integer_text(extent))
             if(s%section%mode==section_fixed)then
                 if(hud%section_axis%count()==section_fixed+1)call hud%section_axis%addItem('Fixed plane')
                 call hud%section_axis%setCurrentIndex(section_fixed+1)
@@ -551,7 +506,7 @@ contains
         description=trim(mesh_presentation_names(s%mesh_view))
         if(s%mesh_view==mesh_layer)then
             axis=s%mesh_layer_axis
-            description=parameter_directions(axis:axis)//' layer '//integer_text(s%widgets%ribbon%volume_mesh_layer%value())
+            description=parameter_directions(axis:axis)//' layer '//integer_text(s%widgets%canvas_mesh%layer_number%value())
         end if
         axis=s%section%mode
         if(axis>0)then

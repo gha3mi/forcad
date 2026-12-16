@@ -3,7 +3,7 @@ category: Patch editing
 
 Create an independent NURBS surface from one of the six parameter boundaries of a volume.
 
-1. Select the volume under **Scene → Geometry → Volumes** and choose **Patch → Extract face**.
+1. Select the volume under **Scene → Geometry → Volumes** and choose **Patch → Extract → Face**.
 2. Choose a boundary. For the [example box](create-a-box.html), **W max · 1** is its top face. Choosing the button creates the surface immediately.
 3. Look under **Geometry → Surfaces** for **Block · W = 1**. To inspect the surface by itself, click the eye beside the original volume. **Undo** reverses the extraction.
 

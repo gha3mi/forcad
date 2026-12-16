@@ -586,18 +586,6 @@ contains
         case(elevate_degree_command,reduce_degree_command)
             call run_degree_editor(s,command==reduce_degree_command)
             return
-        case(add_patch_command)
-            i=create_studio_patch(s%window,s%entity_kind,s%document%model_unit,active_length_unit(s),s%document%patches, &
-                s%document%frames%current(),s%document%frames%name_at(s%document%frames%active))
-            if(i>0)then
-                call rebuild_project_tree(s)
-                call select_entity(s,i)
-                s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
-                call frame_workspace_scene(s)
-                call s%surface%update()
-                call s%status%showMessage('Added '//single_patch_name(i,active_patch_id(i,catalog=s%document%patches),catalog=s%document%patches),5000)
-            end if
-            return
         case(frame_choice_command,frame_create_command,frame_align_command)
             if(s%home_active)return
             if(command==frame_align_command)then
@@ -643,7 +631,7 @@ contains
             if(allocated(preview))call finish_gui_construction(s,preview,text)
             if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
             return
-        case(project_duplicate_command,project_rename_command)
+        case(add_patch_command,project_duplicate_command,project_rename_command)
             call run_project_edit(s,command)
             return
         case(project_remove_command)

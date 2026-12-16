@@ -7,29 +7,38 @@ module studio_workspace_widgets
     implicit none(type, external)
     private
 
+    type, public :: ribbon_item
+        type(QToolButton) :: button
+        integer :: priority
+    end type
+
+    type :: ribbon_layout
+        type(ribbon_item),allocatable :: items(:)
+        integer :: level=0,required(0:3)=0
+    end type
+
     type, public :: studio_ribbon_controls
+        type(ribbon_layout) :: pages(0:6)
+        type(QAction) :: select_action,orbit_action,redo_action,offset_copy
         type(QComboBox) :: grid_plane,camera_reference,mesh_updates
         type(QPushButton) :: update_meshes
-        type(QAction) :: working_frame,align_frames
+        type(QAction) :: align_frames
         type(QAction) :: assistant_toggle_action,alternate_redo_action
-        type(QAction) :: assembly_connect_action,assembly_fit_action,assembly_visibility_action,interface_guides_action
+        type(QAction) :: assembly_connect_action,interface_guides_action
         type(QAction) :: patch_colors_action,interface_issues_action
         type(QAction) :: assembly_refine_actions(2)
         type(QAction) :: mesh_generate_action,mesh_edges_action,mesh_export_action,mesh_pick_action
         type(QAction) :: mesh_only_action,mesh_shaded_action,physical_knot_action
         type(QToolButton) :: volume_mesh_modes(3)
-        type(QComboBox) :: volume_mesh_axis
-        type(QSpinBox) :: volume_mesh_layer
-        type(QWidget) :: volume_mesh_controls,volume_mesh_layer_controls
-        type(QAction) :: transform_tools(4),pattern_tools(3),deform
+        type(QWidget) :: volume_mesh_controls
+        type(QAction) :: transform_tools(3),pattern_tools(3),deform
         type(QAction) :: patch_tool_actions(5)
         type(QAction) :: refinement_action
         type(QAction) :: parameters_ribbon
         type(QAction) :: profile_actions(4),measure_action,view_fit_action,view_visibility_action
         type(QSlider) :: quality_slider
-        type(QLabel) :: quality_label
-        type(QCheckBox) :: navigation_detail,adaptive
-        type(QToolButton) :: quality_button
+        type(QCheckBox) :: adaptive
+        type(QToolButton) :: quality_button,navigation_detail
         type(QWidget) :: quality_bar
         type(QLineEdit) :: spacing,tolerance
         type(QRegularExpressionValidator) :: quality_validator
@@ -81,9 +90,10 @@ module studio_workspace_widgets
 
     type :: canvas_mesh_controls
         type(QWidget) :: panel, layer_controls, section_position
-        type(QComboBox) :: section_axis
+        type(QComboBox) :: layer_axis,section_axis
+        type(QSpinBox) :: layer_number
         type(QSlider) :: layer_index, section_offset
-        type(QLabel) :: layer_value, section_value
+        type(QLabel) :: layer_count, section_value
         type(QPushButton) :: section_flip
         type(QLineEdit) :: section_distance
     end type canvas_mesh_controls
@@ -111,6 +121,7 @@ module studio_workspace_widgets
         type(QPushButton) :: transform_snap_button
         type(QAction) :: export_iges_action, export_vtk_action, canvas_action, pick_actions(6), snap_mode_actions(4),control_drag_actions(0:4),grid_step_action
         type(QPushButton) :: edit_frame
+        type(QLabel) :: frame_title
         type(QComboBox) :: viewport_frame
         type(QToolButton) :: viewport_snap,viewport_pick,viewport_fit,viewport_orientation,viewport_visibility
         type(QAction) :: viewport_snap_action,viewport_click_action,camera_view_actions(7),free_orbit_action

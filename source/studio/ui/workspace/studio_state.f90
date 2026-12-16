@@ -334,7 +334,7 @@ module studio_state
         type(QToolButton) :: viewport_display,domain_display,basis_display
         type(QAction) :: viewport_presets(2),viewport_layers(viewport_layer_count),domain_overlays(5),basis_options(2)
         type(QAction) :: viewport_grid
-        type(QAction) :: toolbar_actions(17), panel_actions(8)
+        type(QAction) :: panel_actions(8)
         type(QWidget) :: panels(8), left_column, lower_row, command_ribbon, viewport_controls
         type(QWidget) :: assistant_overlay, assistant_space, panel_resize_guide
         type(QtfWidget) :: viewport_aperture

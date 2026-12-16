@@ -56,6 +56,8 @@ module studio_command_registry
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
         icon_bounding_edge, icon_restore, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
     use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
+    use studio_icons, only: icon_pick_multipatch,icon_new_multipatch,icon_clean_display,icon_control_structure, &
+        icon_duplicate,icon_offset_copy,icon_knot_values,icon_align_frames,icon_frame_normal,icon_domain_panel,icon_basis_panel
     use studio_icons, only: icon_design_parameters,icon_frame,icon_add_frame,icon_mirror,icon_linear_pattern,icon_circular_pattern, &
         icon_fillet,icon_chamfer,icon_fit_selection,icon_camera_front,icon_camera_top,icon_mesh_size
     use studio_commands, only: viewport_style_names,viewport_shaded,viewport_wireframe,toggle_parameter_panels_command
@@ -144,7 +146,7 @@ module studio_command_registry
         command_entry(pick_mode_base+2, 'pick.edges', 'Pick edges', view_action, 'select edges boundary'), &
         command_entry(pick_mode_base+3, 'pick.vertices', 'Pick vertices', view_action, 'select corners points'), &
         command_entry(pick_controls_command, 'pick.controls', 'Pick control points', view_action, 'select spline controls vertices'), &
-        command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups'), &
+        command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups', glyph=icon_pick_multipatch), &
         command_entry(transform_command, 'model.transform', 'Exact transform', 'transform_selection', 'numeric move translate rotation scale matrix affine', shortcut='Ctrl+T', caption='Exact transform…', glyph=38), &
         command_entry(affine_geometry_command, 'model.affine', 'Affine matrix', 'transform_selection', 'linear matrix offset pivot', op='affine', caption='Affine matrix…', glyph=62), &
         command_entry(inspect_design_command, 'design.inspect', 'Project parameters', 'inspect_design', 'expressions dimensions features dependencies', glyph=icon_design_parameters), &
@@ -162,15 +164,15 @@ module studio_command_registry
         command_entry(fill_volume_command, 'model.fill-volume', 'Fill volume from six faces', 'construct', 'boundary transfinite block', op='fill_volume'), &
         command_entry(fillet_command, 'model.fillet', 'Fillet profile corners', 'construct', 'round radius tangent arc polyline', op='fillet', caption='Fillet', glyph=icon_fillet), &
         command_entry(chamfer_command, 'model.chamfer', 'Chamfer profile corners', 'construct', 'bevel asymmetric setback polyline', op='chamfer', caption='Chamfer', glyph=icon_chamfer), &
-        command_entry(project_duplicate_command, 'model.duplicate', 'Duplicate selected patch', edit_action, 'copy object project', min_dimension=1), &
-        command_entry(project_rename_command, 'model.rename', 'Rename selected patch', 'rename_patch', 'name label object project'), &
+        command_entry(project_duplicate_command, 'model.duplicate', 'Duplicate selected patch', edit_action, 'copy object project', min_dimension=1, caption='Duplicate patch', glyph=icon_duplicate), &
+        command_entry(project_rename_command, 'model.rename', 'Rename selected patch', 'rename_patch', 'name label object project', caption='Rename patch…', glyph=68), &
         command_entry(split_patch_command, 'model.split', 'Split at parameter', 'edit_patch', 'divide partition parameter modeling', min_dimension=1, op='split', caption='Split patch', glyph=90), &
         command_entry(extract_patch_command, 'model.extract', 'Extract range', 'edit_patch', 'restrict trim bounded patch interval modeling', min_dimension=1, op='extract', glyph=91), &
         command_entry(extract_section_command, 'model.extract-section', 'Extract section', 'edit_patch', 'exact isoparametric surface curve slice', min_dimension=2, op='extract_section', glyph=icon_extract_section), &
         command_entry(extract_face_command, 'model.extract-face', 'Extract face', 'edit_patch', 'exact volume boundary surface slice', min_dimension=3, op='extract_face', glyph=icon_extract_face), &
         command_entry(reverse_patch_command, 'model.reverse', 'Reverse parameter direction', 'edit_patch', 'flip orientation active axis U V W modeling', min_dimension=1, op='reverse', caption='Reverse direction', glyph=92), &
         command_entry(measure_geometry_command, 'model.measure', 'Measure geometry', 'measure', 'inspect length area volume dimensions', caption='Measure', glyph=icon_measure), &
-        command_entry(add_patch_command, 'model.copy', 'Copy a starting patch', 'copy_patch', 'new create duplicate existing patch'), &
+        command_entry(add_patch_command, 'model.copy', 'Offset copy', 'copy_patch', 'new create duplicate existing patch displacement', caption='Offset copy…', glyph=icon_offset_copy), &
         command_entry(undo_patch_command, 'model.undo', 'Undo modeling edit', 'undo', 'restore geometry point knot degree', shortcut='Ctrl+Z', caption='Undo', glyph=4), &
         command_entry(redo_patch_command, 'model.redo', 'Redo modeling edit', 'redo', 'restore last undone geometry change', shortcut='Ctrl+Shift+Z', caption='Redo', glyph=5), &
         command_entry(refine_command, 'model.refine', 'Refine patch', 'edit_patch', 'split spans subdivide h p k degree elevation', min_dimension=1, op='refine', glyph=64), &
@@ -188,13 +190,13 @@ module studio_command_registry
         command_entry(primitive_command+8, 'model.tube', 'Tube volume', 'build_model', 'create primitive', op='tube'), &
         command_entry(frame_create_command, 'frame.create', 'New working frame', 'set_working_frame', 'coordinate system local plane axes', glyph=icon_add_frame, field='definition'), &
         command_entry(frame_choice_command, 'frame.choose', 'Choose working frame', 'set_working_frame', 'coordinate system world local', glyph=icon_frame), &
-        command_entry(frame_align_command, 'frame.align', 'Align frames', 'transform_selection', 'transform coordinates source target', op='align', glyph=icon_frame), &
+        command_entry(frame_align_command, 'frame.align', 'Align frames', 'transform_selection', 'transform coordinates source target', op='align', glyph=icon_align_frames), &
         command_entry(edit_controls_command, 'controls.edit', 'Control points & weights', 'edit_patch', 'edit coordinates xyz weight', shortcut='Ctrl+E', op='control', caption='Points + weights', glyph=22), &
         command_entry(show_knots_command, 'knots.show', 'Edit knots in domain', view_action, 'knot vectors topology handle editor', min_dimension=1), &
         command_entry(domain_details_command, 'knots.groups', 'Show knot groups', view_action, 'parameter knot editing domain table', min_dimension=1), &
         command_entry(insert_knot_command, 'knots.insert', 'Insert knot', 'edit_patch', 'add knot refine multiplicity', min_dimension=1, op='insert_knot', glyph=65), &
         command_entry(remove_knot_command, 'knots.remove', 'Remove knot', 'edit_patch', 'delete knot multiplicity', min_dimension=1, op='remove_knot', glyph=66), &
-        command_entry(edit_knot_values_command, 'knots.values', 'Edit knot values', 'edit_patch', 'move modify knot vector', min_dimension=1, op='set_knot_values', caption='Knot values', glyph=68), &
+        command_entry(edit_knot_values_command, 'knots.values', 'Edit knot values', 'edit_patch', 'move modify knot vector', min_dimension=1, op='set_knot_values', caption='Knot values', glyph=icon_knot_values), &
         command_entry(edit_interval_command, 'knots.domain', 'Set parameter range', 'edit_patch', 'domain bounds range reparameterize', min_dimension=1, op='set_interval', caption='Set domain', glyph=63), &
         command_entry(knots_u_command, 'knots.u', 'Knot axis U', view_action, 'parameter space knot vector', min_dimension=1), &
         command_entry(knots_v_command, 'knots.v', 'Knot axis V', view_action, 'parameter space knot vector', min_dimension=2), &
@@ -206,7 +208,7 @@ module studio_command_registry
         command_entry(elevate_degree_command, 'degree.elevate', 'Elevate degree', 'edit_patch', 'increase degree refine order', min_dimension=1, op='elevate_degree', glyph=icon_degree_elevate), &
         command_entry(reduce_degree_command, 'degree.reduce', 'Reduce degree', 'edit_patch', 'lower degree tolerance order', min_dimension=1, op='reduce_degree', glyph=icon_degree_reduce), &
         command_entry(inspect_patch_command, 'patch.inspect', 'Show Parameter Space and Basis Plot', view_action, min_dimension=1, caption='Inspect parameters', glyph=33), &
-        command_entry(new_multipatch_command, 'multipatch.create', 'New multipatch', 'assemble', 'create group assembly connect multi-patch interfaces', shortcut='Ctrl+Shift+M', caption='New multipatch…', glyph=87), &
+        command_entry(new_multipatch_command, 'multipatch.create', 'New multipatch', 'assemble', 'create group assembly connect multi-patch interfaces', shortcut='Ctrl+Shift+M', caption='New multipatch…', glyph=icon_new_multipatch), &
         command_entry(edit_multipatch_command, 'multipatch.edit', 'Edit assembly', 'assemble', 'manage assembly group membership connection interface', caption='Edit multipatch…', glyph=88, field='id'), &
         command_entry(insert_assembly_knot_command, 'multipatch.insert-knot', 'Insert multipatch knot', 'edit_patch', 'refine assembly connected knot split span', op='insert_knot'), &
         command_entry(elevate_assembly_degree_command, 'multipatch.elevate-degree', 'Elevate multipatch degree', 'edit_patch', 'refine assembly connected increase degree', op='elevate_degree'), &
@@ -237,7 +239,7 @@ module studio_command_registry
         command_entry(bottom_view_command, 'camera.bottom', 'Bottom view', view_action, 'camera orientation underside'), &
         command_entry(zoom_in_command, 'camera.zoom-in', 'Zoom in', view_action, 'camera magnify', shortcut='Ctrl++'), &
         command_entry(zoom_out_command, 'camera.zoom-out', 'Zoom out', view_action, 'camera reduce', shortcut='Ctrl+-'), &
-        command_entry(frame_normal_command, 'camera.frame_normal', 'Look normal to working grid', edit_action, 'camera frame view'), &
+        command_entry(frame_normal_command, 'camera.frame_normal', 'Look normal to working grid', edit_action, 'camera frame view', caption='Normal to grid', glyph=icon_frame_normal), &
         command_entry(translate_geometry_command, 'view.move-gizmo', 'Move', view_action, 'move shift offset', glyph=9), &
         command_entry(rotate_geometry_command, 'view.rotate-gizmo', 'Rotate', view_action, 'orientation angles pivot', glyph=60), &
         command_entry(scale_geometry_command, 'view.scale-gizmo', 'Scale', view_action, 'resize factors pivot', glyph=61), &
@@ -267,8 +269,8 @@ module studio_command_registry
         command_entry(project_isolate_command, 'display.isolate', 'Isolate selection', view_action, 'hide other objects visibility scene', glyph=icon_isolate), &
         command_entry(project_show_all_command, 'display.show-all', 'Show all objects', edit_action, 'reveal unhide geometry and meshes visibility scene', caption='Show all', glyph=31), &
         command_entry(interactive_quality_command, 'display.interactive', 'Fast navigation', view_action, 'viewport display antialiasing zoom performance', glyph=icon_settings, switch=.true.), &
-        command_entry(clean_display_command, 'display.clean', 'Clean display', view_action, 'display preset shaded', caption='Clean preview', glyph=8), &
-        command_entry(control_structure_command, 'display.structure', 'Control structure', view_action, 'display preset net lattice polygon', min_dimension=1, glyph=22), &
+        command_entry(clean_display_command, 'display.clean', 'Clean display', view_action, 'display preset shaded', glyph=icon_clean_display), &
+        command_entry(control_structure_command, 'display.structure', 'Control structure', view_action, 'display preset net lattice polygon', min_dimension=1, glyph=icon_control_structure), &
         command_entry(shaded_display_command, 'display.shaded-faces', 'Shaded', view_action, 'display geometry faces', caption=trim(viewport_style_names(viewport_shaded)), glyph=viewport_style_icons(viewport_shaded)), &
         command_entry(geometry_edges_command, 'display.edges', 'Edges', view_action, 'show hide boundary outlines on shaded geometry', glyph=icon_bounding_edge, switch=.true.), &
         command_entry(fast_shaded_display_command, 'display.fast-shaded', 'Fast Shaded', view_action, 'viewport display performance zoom', glyph=icon_fast_shaded), &
@@ -285,8 +287,8 @@ module studio_command_registry
         command_entry(fullscreen_command, 'layout.fullscreen', 'Toggle fullscreen', view_action, 'full screen window display', shortcut='F11', caption='Fullscreen', glyph=icon_fullscreen, switch=.true.), &
         command_entry(reset_presentation_command, 'layout.reset-defaults', 'Reset saved workspace layout and controls', edit_action, caption='Restore workspace defaults', glyph=icon_settings), &
         command_entry(toggle_panel_command_base+1, 'layout.scene', 'Scene panel', view_action, caption='Scene', glyph=2, switch=.true.), &
-        command_entry(toggle_panel_command_base+5, 'layout.domain', 'Parameter Space', view_action, min_dimension=1, glyph=63, switch=.true.), &
-        command_entry(toggle_panel_command_base+6, 'layout.basis', 'Basis Plot', view_action, min_dimension=1, glyph=23, switch=.true.), &
+        command_entry(toggle_panel_command_base+5, 'layout.domain', 'Parameter Space', view_action, min_dimension=1, glyph=icon_domain_panel, switch=.true.), &
+        command_entry(toggle_panel_command_base+6, 'layout.basis', 'Basis Plot', view_action, min_dimension=1, glyph=icon_basis_panel, switch=.true.), &
         command_entry(toggle_panel_command_base+8, 'layout.inspector', 'Inspector panel', view_action, caption='Inspector', glyph=40, switch=.true.), &
         command_entry(close_panel_command_base+1, 'layout.close-scene', 'Close Scene', view_action), &
         command_entry(close_panel_command_base+5, 'layout.close-domain', 'Close Parameter Space', view_action), &

@@ -400,7 +400,8 @@ contains
         can_remove=context%can_remove_knot
         call s%widgets%edit_controls_action%setEnabled(command_enabled(edit_controls_command,context))
         call s%widgets%undo_patch_action%setEnabled(context%can_undo)
-        call s%toolbar_actions(5)%setEnabled(context%can_redo)
+        call s%widgets%ribbon%redo_action%setEnabled(context%can_redo)
+        call s%widgets%ribbon%offset_copy%setEnabled(command_enabled(add_patch_command,context))
         call s%widgets%ribbon%alternate_redo_action%setEnabled(context%can_redo)
         call s%widgets%insert_knot_action%setEnabled(can_edit)
         call s%widgets%insert_knot_button%setEnabled(can_edit)

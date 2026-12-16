@@ -575,6 +575,7 @@ contains
         call inline_rectangle()
         call inline_sections()
         call exact_box()
+        call ribbon_copies()
         call measure_and_isolate()
         call compact_workspace()
         call ruler_sections()
@@ -1027,6 +1028,41 @@ contains
             call invoke_command(w,redo_patch_command)
         end subroutine
 
+        subroutine ribbon_copies()
+            use studio_scene,only: set_studio_material,get_studio_material
+            use studio_commands,only: model_ribbon_tab
+            type(QToolButton) :: duplicate,offset
+            type(qt_string),target :: input
+            integer :: copy,rgb(3),opacity,original(3),alpha
+            integer(int64) :: before
+            logical :: ok
+
+            call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
+            call w%command_ribbon%findChild('studioModelDuplicateButton',duplicate)
+            call w%command_ribbon%findChild('studioCopyPatchButton',offset)
+            call select_patch(box,3)
+            call get_studio_material(w%document%scene,3,box,original,alpha)
+            call set_studio_material(w%document%scene,3,box,[10,20,30],140)
+            before=document_undo_stamp(w%document)
+            call duplicate%click()
+            copy=active_patch_id(3,w%document%patches)
+            call get_studio_material(w%document%scene,3,copy,rgb,opacity)
+            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140
+            call invoke_command(w,undo_patch_command)
+            call check('Duplicate preserves the source appearance in one edit',ok.and.document_undo_stamp(w%document)==before)
+            call select_patch(box,3)
+            input%s='copy'
+            if(.not.offset%isEnabled())error stop 'No offset copy for the selected box'
+            call QTimer_singleShot(0,apply_frame_copy,input)
+            call offset%click()
+            copy=active_patch_id(3,w%document%patches)
+            call get_studio_material(w%document%scene,3,copy,rgb,opacity)
+            ok=copy/=box.and.all(rgb==[10,20,30]).and.opacity==140
+            call invoke_command(w,undo_patch_command)
+            call check('Offset copy preserves the source appearance in one edit',ok.and.document_undo_stamp(w%document)==before)
+            call set_studio_material(w%document%scene,3,box,original,alpha)
+        end subroutine
+
         subroutine measure_and_isolate()
             use studio_commands,only: measure_geometry_command
             type(qt_string),target :: result
@@ -1063,6 +1099,26 @@ contains
             call check('Patch and Multipatch share a temporary point picking mode',ok.and.before==document_undo_stamp(w%document))
         end subroutine
 
+        subroutine check_ribbon_width()
+            use qt,only: QSize
+            type(QWidget) :: strip,page
+            type(QSize) :: hint
+            integer :: tab
+            logical :: fits
+
+            fits=.true.
+            do tab=0,w%widgets%ribbon_tabs%count()-1
+                call w%widgets%ribbon_tabs%setCurrentIndex(tab)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                strip=w%widgets%ribbon_tabs%widget(tab)
+                call strip%findChild('studioRibbonPage',page)
+                hint=page%minimumSizeHint()
+                if(hint%width>w%command_ribbon%width())fits=.false.
+            end do
+            call check('All ribbon pages fit at compact desktop width',fits)
+        end subroutine
+
         subroutine compact_workspace()
             use qt,only: QObject
             use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
@@ -1073,7 +1129,7 @@ contains
             type(QLabel) :: performance,caption
             type(QToolButton) :: parameters,measure
             type(QObject) :: group
-            type(QWidget) :: quick
+            type(QWidget) :: quick,control
             type(QRect) :: last_tab
             real(rk) :: initial(3),bounds(4)
             type(viewport_camera) :: camera
@@ -1081,12 +1137,21 @@ contains
             integer :: scene_width,mode_x,panel_top
 
             call w%window%resize(1180,740)
+            call check_ribbon_width()
             call w%widgets%ribbon_tabs%setCurrentIndex(model_ribbon_tab)
             call select_patch(box,3)
             call set_panel_visibility(w,5,.false.)
             call set_panel_visibility(w,6,.false.)
             call set_panel_visibility(w,8,.false.)
             call QApplication_processEvents()
+            call w%command_ribbon%findChild('studioViewportQuality',control)
+            ok=control%isNull()
+            call w%command_ribbon%findChild('studioVolumeMeshLayer',control)
+            ok=ok.and.control%isNull()
+            call w%tool_strip%findChild('studioViewportQuality',control)
+            ok=ok.and..not.control%isNull()
+            call w%tool_strip%findChild('studioVolumeMeshLayer',control)
+            call check('Quality and cell layer inputs belong only to the tool row',ok.and..not.control%isNull())
             call w%command_ribbon%findChild('studioDesignParametersButton',parameters)
             call w%command_ribbon%findChild('studioMeasureButton',measure)
             group=parameters%parent()

@@ -6,7 +6,7 @@ Insert a knot to refine the representation of a single patch while keeping its s
 1. Select a patch and choose **Patch → Insert knot**.
 2. Choose **U**, **V**, or **W** from the directions available for the patch. Enter a **Knot value** strictly inside the interval displayed for that direction. Use the patch's parameter units.
 3. Set **Copies** to the number of occurrences to add. For a new knot, start with one. The dialog shows the current multiplicity and the allowed limit.
-4. Choose **Insert**. The main status bar reports how many copies were inserted and along which direction. To see the updated vector, open **Patch → Parameter panels**, then choose **Knots** in **Parameter Space**.
+4. Choose **Insert**. The main status bar reports how many copies were inserted and along which direction. To see the updated vector, open **Patch → Domain plots**, then choose **Knots** in **Parameter Space**.
 
 Dragging an interior knot updates the shaded geometry and the open Basis Plot together. Release to keep the new value, or press **Esc** to restore the previous knot.
 

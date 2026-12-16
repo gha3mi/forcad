@@ -11,8 +11,8 @@ category: Projects and exchange
 
 <a href="../../media/project-exchange-ribbon.webp">
   <picture>
-    <source media="(max-width: 32rem)" srcset="../../media/project-exchange-ribbon-detail.webp" width="288" height="105">
-    <img src="../../media/project-exchange-ribbon.webp" width="568" height="105" alt="Exchange group on the Project ribbon, with Export VTK and Export IGES beside Export Fortran">
+    <source media="(max-width: 32rem)" srcset="../../media/project-exchange-ribbon-detail.webp" width="341" height="80">
+    <img src="../../media/project-exchange-ribbon.webp" width="672" height="80" alt="Exchange group on the Project ribbon, with Export VTK and Export IGES beside Export Fortran">
   </picture>
 </a>
 
@@ -21,7 +21,7 @@ category: Projects and exchange
 
 - **Selected geometry** — [Export sampled geometry as VTK](export-geometry-vtk.html) or [export a curve or surface as IGES](export-iges.html).
 - **Whole project** — [Export a Fortran program](export-fortran.html) to rebuild the model.
-- **Generated mesh** — Select its row under **Scene → Meshes**, then use [Mesh → Export mesh (VTK)](export-mesh-vtk.html) to write its nodes and cells.
+- **Generated mesh** — Select its row under **Scene → Meshes**, then use [Mesh → Export VTK](export-mesh-vtk.html) to write its nodes and cells.
 
 ## Import curves or surfaces from IGES
 

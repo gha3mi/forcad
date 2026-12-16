@@ -116,7 +116,6 @@ module studio_ui
         single_patch_count, single_patch_name, single_patch_controls, read_single_patch_controls, commit_single_patch_controls, &
         single_patch_revision, initialize_studio_patch_catalog, &
         commit_single_patch_interval, commit_single_patch_refinement, single_patch_refinement_limits, single_patch_available, &
-        add_single_patch, &
         commit_single_patch_reverse,studio_native_patch,publish_native_patches
     use studio_patch_range_dialog, only: edit_studio_patch_range
     use studio_control_editor, only: edit_single_patch_controls, edit_multipatch_controls, control_index_text=>index_text
@@ -125,7 +124,6 @@ module studio_ui
         commit_document_multipatch_controls,joined_patch_assembly,assembly_control_id,set_multipatch_control_displacement
     use studio_knot_editor, only: edit_single_patch_knots
     use studio_degree_editor, only: edit_single_patch_degree
-    use studio_create_patch, only: create_studio_patch
     use studio_forcad, only: primitive_names
     use studio_construction, only: construction_names
     use studio_parameter_editor, only: edit_single_patch_knot_values, parse_parameter_number, number_text, parameter_number_pattern
@@ -574,11 +572,6 @@ module studio_ui
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s
         end subroutine select_scene_mesh_source
-
-        module logical function multipatch_members_shown(s) result(visible)
-            implicit none(type, external)
-            type(studio_t), intent(in) :: s
-        end function multipatch_members_shown
 
         module subroutine forget_workspace_selection(s)
             implicit none(type, external)

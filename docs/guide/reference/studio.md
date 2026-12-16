@@ -2,6 +2,10 @@ title: Studio controls
 
 [TOC]
 
+On narrow windows, some ribbon commands show only their icons. Hover over an icon to read its name and shortcut in the status bar. Use the horizontal scrollbar if a tab needs more space.
+
+**Save**, **Undo**, **Redo**, **Inspector** and **Assistant** stay at the top right. The row below the ribbon shows the working frame or the active tool's settings.
+
 ## Navigate and select
 
 | Viewport action | Input |
@@ -37,7 +41,7 @@ Press Enter to accept a value or Esc to cancel the current edit. Undo restores t
 
 ## Work in Parameter Space
 
-Open **Patch → Parameter panels** with a curve, surface, or volume selected.
+Open **Patch → Domain plots** with a curve, surface, or volume selected.
 
 | Action | Input |
 | --- | --- |
@@ -50,17 +54,17 @@ The [Chess tutorial](../tutorials/explore-studio.html#inspect-a-volume-patch) sh
 
 ## Display the model
 
-The **Display** menu in the viewport toolbar groups shading, presets and guides. **Control structure** makes the control lattice visible on selected geometry. **Clean preview** clears the construction guides. Turn on **Knot lines** to see knot boundaries on the physical patch.
+Under **View → Presets**, choose **Controls** to show the control lattice on selected geometry or **Clean** to hide construction guides. The viewport toolbar also offers both presets under **Display**. Turn on **Knot lines** to see knot boundaries on the physical patch.
 
 | To see | Control |
 | --- | --- |
-| Members of the selected multipatch | **Multipatch → Patches** temporarily colors neighboring patches and their shaded mesh faces. |
+| Members of the selected multipatch | **Multipatch → Patch colors** temporarily colors neighboring patches and their shaded mesh faces. |
 | Saved joins | **Multipatch → Continuity** colors shared endpoints, edges and face outlines by their continuity constraint. |
 | Joins that need attention | **Multipatch → Issues** highlights invalid joins, ambiguous matches and matching boundaries without a saved join. |
 | Continuous shaded faces | **View → Shaded** |
 | Show or hide patch boundaries | Toggle **View → Edges** in **Shaded** mode. **Wireframe** always draws the outlines and remembers your shaded edge setting. |
 | Geometry outlines | **View → Wireframe** |
-| Adjust viewport detail | **View → Viewport quality**. Choose **Fast** for large scenes, **Balanced** for everyday work, **Fine** for smoother curves or **Presentation** for close-ups. |
+| Adjust viewport detail | **View → Quality**. Choose **Fast** for large scenes, **Balanced** for everyday work, **Fine** for smoother curves or **Presentation** for close-ups. |
 | Keep navigation responsive | Enable **Fast navigation** for a lighter preview during orbit, pan and zoom. The viewport restores the selected quality when movement stops. |
 | Interior mesh cells | [**Mesh → Cell layer**](../how-to/inspect-mesh-interior.html) |
 
@@ -68,14 +72,14 @@ To change a patch’s color, select it in Scene and choose **View → Color**. *
 
 ### Customize viewport quality
 
-Open **View** and click the settings icon beside **Fast navigation**. Start from any preset. Editing a value selects **Custom** and updates the viewport. The slider recalls your last custom settings even after switching presets.
+On the **View** tab, click the current preset under **Quality** (for example **Balanced**). In the bar below the ribbon, drag the slider or use the arrow keys to step through presets. Changing a setting selects **Custom** and updates the viewport. Return to **Custom** to recall the last settings.
 
 | Setting | Effect |
 | --- | --- |
 | **Spacing** | Target spacing in pixels for the base surface and volume display grids. Smaller values retain more detail on distant patches. |
 | **Adaptive** | Refine curved geometry as it grows on screen. Switch this off to use the base samples. |
 | **Tolerance** | Target screen error in pixels for adaptive refinement. Smaller values make close-ups smoother. |
-| **Antialiasing** | Use 1×, 2×, 4×, 8× or 16× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
+| **AA** (antialiasing) | Use 1×, 2×, 4×, 8× or 16× samples per pixel on shaded faces and meshes. Higher settings take longer to draw. |
 
 ForCAD Studio remembers these settings when launched without arguments. Command-line captures start at **Balanced**. Display settings leave the geometry, mesh cells and picking unchanged.
 
@@ -83,7 +87,7 @@ While a project is open, the status bar shows viewport performance just before *
 
 ### Inspect a multipatch
 
-Select one multipatch in **Scene**. Use **Patches** on its own or combine it with **Continuity** or **Issues**. The display colors leave the saved patch colors unchanged.
+Select one multipatch in **Scene**. Use **Patch colors** on its own or combine it with **Continuity** or **Issues**. The display colors leave the saved patch colors unchanged.
 
 Click a legend entry to isolate that category. Click it again to restore the full overlay. Hover over a marker or outline to highlight both patches and read their boundary names, orientation and validation result in the status bar.
 
@@ -99,7 +103,7 @@ Click a legend entry to isolate that category. Click it again to restore the ful
 
 Click a saved join to edit its continuity and orientation in the tool bar. **C** selects parametric continuity and **G** selects geometric continuity. Enter the order and, for geometric continuity above order zero, the transition derivatives. Each accepted change is one Undo step. Press Esc to close the controls.
 
-For an unjoined pair, review the boundaries in **Edit multipatch** before adding the join. Ordinary exterior boundaries need no join. [How interface orientation works](../explanation/multipatch.html)
+For an unjoined pair, choose **Multipatch → Edit…** to review the boundaries before adding the join. Ordinary exterior boundaries need no join. [How interface orientation works](../explanation/multipatch.html)
 
 ## Workspace
 
@@ -108,7 +112,7 @@ For an unjoined pair, review the boundaries in **Edit multipatch** before adding
 | Open the interaction guide | F1 |
 | Find a command | Ctrl+K |
 | Find objects in Scene | Ctrl+F |
-| Toggle Parameter panels | Shift+F11 |
+| Toggle domain plots | Shift+F11 |
 | Toggle Assistant | Ctrl+Shift+A |
 | Toggle Canvas only | Ctrl+Shift+F |
 | Toggle fullscreen | F11 |

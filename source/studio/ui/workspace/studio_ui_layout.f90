@@ -8,7 +8,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_ruler_extract,only: build_ruler_extract,sync_ruler_extract,cancel_ruler_extract
     use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
     use studio_state,only: sync_tool_row
-    use studio_icons,only: icon_add_frame,icon_frame
+    use studio_icons,only: icon_add_frame,icon_frame_normal,icon_knot_values,icon_pick_multipatch
     use studio_commands,only: frame_create_command,frame_normal_command
     use qt,only: QScrollArea,Qt_ScrollBarAsNeeded,QSizePolicy_Fixed
     use studio_signals, only: connect_notification
@@ -349,6 +349,7 @@ contains
         if(index<0)return
         select type(s=>data)
         type is(studio_t)
+            call sync_ribbon_density(s,s%window%width()-2*workspace_side_inset)
             call sync_tool_row(s)
             call refresh_workspace_status(s)
         end select
@@ -370,8 +371,9 @@ contains
         logical :: fullscreen, restore_icon
 
         call layout_window_grips(s%frame)
-        call sync_ribbon_density(s)
+        call sync_ribbon_density(s,s%window%width()-2*workspace_side_inset)
         call sync_home_density(s)
+        if(.not.s%widgets%frame_title%isNull())call s%widgets%frame_title%setVisible(s%window%width()>=920)
         call s%widgets%find_command_button%setToolButtonStyle(merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=760))
         button_style=merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=quick_action_label_width)
         call s%command_ribbon%findChild('studioQuickInspectorButton',quick_inspector)
@@ -923,7 +925,7 @@ contains
     end subroutine build_selection_filter
 
     module procedure sync_selection_filter
-        integer,parameter :: pick_icons(0:5)=[18,icon_bounding_face,icon_bounding_edge,icon_bounding_vertex,22,87]
+        integer,parameter :: pick_icons(0:5)=[18,icon_bounding_face,icon_bounding_edge,icon_bounding_vertex,22,icon_pick_multipatch]
         integer :: i,glyph
         character(:),allocatable :: target,method,hint
         type(QIcon) :: icon
@@ -931,9 +933,9 @@ contains
 
         if(s%widgets%viewport_pick%isNull())return
         clicking=s%surface_tool==1.and.s%area_selection_tool==area_click.and.s%transform_mode==0
-        call s%toolbar_actions(6)%setChecked(clicking)
+        call s%widgets%ribbon%select_action%setChecked(clicking)
         call s%widgets%viewport_click_action%setChecked(clicking)
-        call s%toolbar_actions(7)%setChecked(s%surface_tool==2)
+        call s%widgets%ribbon%orbit_action%setChecked(s%surface_tool==2)
         do i=1,size(s%widgets%area_selection_actions)
             call s%widgets%area_selection_actions(i)%setChecked(s%area_selection_tool==i)
         end do
@@ -1191,20 +1193,22 @@ contains
         row=QHBoxLayout(s%frame_row)
         call row%setContentsMargins(10,2,10,2)
         call row%setSpacing(6)
-        call row%addWidget(QLabel('Working frame'))
+        s%widgets%frame_title=QLabel('Working frame',s%frame_row)
+        call row%addWidget(s%widgets%frame_title)
         associate(combo=>s%widgets%viewport_frame)
             combo=QComboBox(s%frame_row)
             call combo%setObjectName('studioViewportFrame')
             call combo%setAccessibleName('Working coordinate frame')
             call set_status_hint(combo,'Choose the working axes for coordinates and transforms')
-            call combo%setFixedWidth(148)
+            call combo%setMinimumWidth(84)
+            call combo%setMaximumWidth(148)
             call combo%currentIndexChanged%connect(on_working_frame,s%callback)
             call row%addWidget(combo)
         end associate
         call domain_button(row,button,s,frame_create_command,icon_add_frame,'CreateFrame','New coordinate frame')
         call domain_button(row,s%widgets%edit_frame,s,0,68,'EditFrame','Edit working frame and linked geometry')
         call s%widgets%edit_frame%clicked%connect(edit_working_frame,s%callback)
-        call domain_button(row,button,s,frame_normal_command,icon_frame,'NormalToGrid','Look normal to the working grid')
+        call domain_button(row,button,s,frame_normal_command,icon_frame_normal,'NormalToGrid','Look normal to the working grid')
         call build_mesh_section_controls(row,s%frame_row,s)
         call row%addStretch()
         call stack%addWidget(s%frame_row)
@@ -1381,10 +1385,10 @@ contains
 
     subroutine build_volume_mesh_controls(s)
         type(studio_t),intent(inout),target::s
-        type(QHBoxLayout)::fields,layer_row
+        type(QHBoxLayout)::fields
         integer,parameter :: glyphs(mesh_exterior:mesh_layer)=[icon_mesh_exterior,icon_mesh_lattice,icon_mesh_layer]
         type(QButtonGroup)::modes
-        integer::axis,mode
+        integer::mode
         character(31),parameter :: button_names(mesh_exterior:mesh_layer)=[character(31):: &
             'studioVolumeMeshExteriorButton','studioVolumeMeshLatticeButton','studioVolumeMeshLayerButton']
         character(64),parameter :: hints(mesh_exterior:mesh_layer)=[character(64):: &
@@ -1393,8 +1397,7 @@ contains
             'Cell layer · Inspect one layer of cells along U, V, or W.']
 
         call s%widgets%ribbon%volume_mesh_controls%setFixedHeight(52)
-        call s%widgets%ribbon%volume_mesh_controls%setStyleSheet( &
-            'QComboBox,QSpinBox { min-height:20px; padding-top:1px; padding-bottom:1px; }')
+        call s%widgets%ribbon%volume_mesh_controls%setObjectName('studioVolumeMeshControls')
         fields=QHBoxLayout(s%widgets%ribbon%volume_mesh_controls)
         call fields%setContentsMargins(1,0,1,0)
         call fields%setSpacing(2)
@@ -1421,34 +1424,10 @@ contains
         call s%widgets%ribbon%volume_mesh_modes(s%mesh_view+1)%setChecked(.true.)
         call modes%idClicked%connect(volume_mesh_style_changed,s)
 
-        s%widgets%ribbon%volume_mesh_layer_controls=QWidget(s%widgets%ribbon%volume_mesh_controls)
-        layer_row=QHBoxLayout(s%widgets%ribbon%volume_mesh_layer_controls)
-        call layer_row%setContentsMargins(0,0,0,0)
-        call layer_row%setSpacing(4)
-        s%widgets%ribbon%volume_mesh_axis=QComboBox(s%widgets%ribbon%volume_mesh_layer_controls)
-        call s%widgets%ribbon%volume_mesh_axis%setObjectName('studioVolumeMeshLayerAxis')
-        call s%widgets%ribbon%volume_mesh_axis%setAccessibleName('Volume mesh layer direction')
-        call set_status_hint(s%widgets%ribbon%volume_mesh_axis,'Direction normal to the visible cell layer')
-        call s%widgets%ribbon%volume_mesh_axis%setFixedSize(58,28)
-        do axis=1,3
-            call s%widgets%ribbon%volume_mesh_axis%addItem(parameter_directions(axis:axis))
-        end do
-        call s%widgets%ribbon%volume_mesh_axis%setCurrentIndex(s%mesh_layer_axis-1)
-        call layer_row%addWidget(s%widgets%ribbon%volume_mesh_axis,1)
-        s%widgets%ribbon%volume_mesh_layer=QSpinBox(s%widgets%ribbon%volume_mesh_layer_controls)
-        call s%widgets%ribbon%volume_mesh_layer%setObjectName('studioVolumeMeshLayer')
-        call s%widgets%ribbon%volume_mesh_layer%setAccessibleName('Volume mesh cell layer number')
-        call set_status_hint(s%widgets%ribbon%volume_mesh_layer,'Cell layer number')
-        call s%widgets%ribbon%volume_mesh_layer%setFixedSize(84,28)
-        call s%widgets%ribbon%volume_mesh_layer%setRange(1,1)
-        call layer_row%addWidget(s%widgets%ribbon%volume_mesh_layer,1)
-        call fields%addWidget(s%widgets%ribbon%volume_mesh_layer_controls)
-        call s%widgets%ribbon%volume_mesh_controls%setObjectName('studioVolumeMeshControls')
-        call s%widgets%ribbon%volume_mesh_axis%currentIndexChanged%connect(volume_mesh_axis_changed,s)
-        call s%widgets%ribbon%volume_mesh_layer%valueChanged%connect(volume_mesh_layer_changed,s)
     end subroutine build_volume_mesh_controls
 
     subroutine build_mesh_section_controls(stack,parent,s)
+        use studio_icons, only: icon_flip_section
         type(QWidget), intent(in) :: parent
         type(QHBoxLayout), intent(inout) :: stack
         type(studio_t), intent(inout), target :: s
@@ -1460,27 +1439,43 @@ contains
             hud%panel=QWidget(parent)
             call hud%panel%setObjectName('studioMeshSectionControls')
             row=QHBoxLayout(hud%panel)
-            call row%setContentsMargins(8,0,0,0)
+            call row%setContentsMargins(4,0,0,0)
             call row%setSpacing(6)
             hud%layer_controls=QWidget(hud%panel)
             layer=QHBoxLayout(hud%layer_controls)
             call layer%setContentsMargins(0,0,0,0)
             call layer%setSpacing(4)
             call layer%addWidget(QLabel('Layer'))
+            hud%layer_axis=QComboBox(hud%layer_controls)
+            call hud%layer_axis%setObjectName('studioVolumeMeshLayerAxis')
+            call hud%layer_axis%setAccessibleName('Volume mesh layer direction')
+            call set_status_hint(hud%layer_axis,'Direction normal to the visible cell layer')
+            call hud%layer_axis%setFixedSize(52,26)
+            do i=1,3
+                call hud%layer_axis%addItem(parameter_directions(i:i))
+            end do
+            call hud%layer_axis%setCurrentIndex(s%mesh_layer_axis-1)
+            call layer%addWidget(hud%layer_axis)
             hud%layer_index=QSlider(Qt_Horizontal,hud%layer_controls)
             call configure_mesh_scrubber(hud%layer_index,'studioCanvasMeshLayer','Cell layer number',1,1)
             call layer%addWidget(hud%layer_index,1)
-            hud%layer_value=QLabel('',hud%layer_controls)
-            call configure_mesh_value(hud%layer_value)
-            call layer%addWidget(hud%layer_value)
+            hud%layer_number=QSpinBox(hud%layer_controls)
+            call hud%layer_number%setObjectName('studioVolumeMeshLayer')
+            call hud%layer_number%setAccessibleName('Volume mesh cell layer number')
+            call set_status_hint(hud%layer_number,'Cell layer number')
+            call hud%layer_number%setFixedSize(76,26)
+            call hud%layer_number%setRange(1,1)
+            call layer%addWidget(hud%layer_number)
+            hud%layer_count=QLabel('',hud%layer_controls)
+            call configure_mesh_value(hud%layer_count)
+            call layer%addWidget(hud%layer_count)
 
             call row%addWidget(hud%layer_controls)
-            call row%addWidget(QLabel('Section'))
             hud%section_axis=QComboBox(hud%panel)
             call hud%section_axis%setObjectName('studioCanvasMeshSectionAxis')
             call hud%section_axis%setAccessibleName('Mesh section plane')
             call set_status_hint(hud%section_axis,'Cut on a working axis, the viewport grid, or a selected planar face')
-            call hud%section_axis%setFixedSize(128,26)
+            call hud%section_axis%setFixedSize(116,26)
             call hud%section_axis%addItem('No cut')
             do i=1,3
                 call hud%section_axis%addItem('Cut '//axes(i:i))
@@ -1505,6 +1500,7 @@ contains
             call set_status_hint(hud%section_distance,'Signed distance from the plane origin · Enter to set the cut')
             call section%addWidget(hud%section_distance)
             hud%section_flip=QPushButton('Flip',hud%section_position)
+            call hud%section_flip%setIcon(line_icon(icon_flip_section))
             call hud%section_flip%setCheckable(.true.)
             call hud%section_flip%setAccessibleName('Flip the retained side')
             call set_status_hint(hud%section_flip,'Keep the opposite side of the same section plane')
@@ -1512,6 +1508,8 @@ contains
             call hud%section_flip%clicked%connect(mesh_section_flip_clicked,s)
             call hud%section_distance%returnPressed%connect(mesh_section_distance_entered,s)
             call row%addWidget(hud%section_position)
+            call hud%layer_axis%currentIndexChanged%connect(volume_mesh_axis_changed,s)
+            call hud%layer_number%valueChanged%connect(volume_mesh_layer_changed,s)
             call hud%layer_index%valueChanged%connect(volume_mesh_layer_changed,s)
             call hud%section_axis%currentIndexChanged%connect(mesh_section_axis_changed,s)
             call hud%section_offset%valueChanged%connect(mesh_section_offset_changed,s)
@@ -1528,7 +1526,8 @@ contains
         call slider%setProperty('viewportSlider',.true.)
         call slider%setAccessibleName(label)
         call set_status_hint(slider,label//' · Drag or use the arrow keys')
-        call slider%setFixedSize(144,24)
+        call slider%setMinimumSize(68,24)
+        call slider%setMaximumWidth(144)
         call slider%setRange(lower,upper)
     end subroutine configure_mesh_scrubber
 
@@ -2007,7 +2006,7 @@ contains
         call s%widgets%domain_groups_button%setCheckable(.true.)
         call domain_button(row,s%widgets%insert_knot_button,s,insert_knot_command,65,'InsertKnotButton','Insert at an exact value')
         call domain_button(row,s%widgets%remove_knot_button,s,remove_knot_command,66,'RemoveKnotButton','Remove at an exact value')
-        call domain_button(row,s%widgets%domain_values_button,s,edit_knot_values_command,68,'DomainKnotValues','Edit exact knot values')
+        call domain_button(row,s%widgets%domain_values_button,s,edit_knot_values_command,icon_knot_values,'DomainKnotValues','Edit exact knot values')
         call layout%addWidget(s%widgets%domain_knot_tools)
 
         knot_frame=QWidget()
@@ -2166,26 +2165,13 @@ contains
     end subroutine
 
     module procedure sync_controls
-        use qt, only: QFontMetrics,Qt_ElideRight
         logical::was_updating
         integer::i,preset
-        type(QFontMetrics) :: metrics
-        character(:),allocatable :: frame_name
         call refresh_parameters(s)
         call sync_ruler_extract(s)
         was_updating=s%updating; s%updating=.true.
         call sync_frame_selector(s)
-        if(.not.s%widgets%ribbon%working_frame%isNull())then
-            frame_name=s%document%frames%name_at(s%document%frames%active)
-            call set_status_hint(s%widgets%ribbon%working_frame,'Working frame · '//frame_name)
-            if(s%document%frames%active/=0)then
-                metrics=QFontMetrics(s%command_ribbon%font())
-                frame_name=metrics%elidedText(frame_name,Qt_ElideRight,100)
-                call metrics%delete()
-            end if
-            call s%widgets%ribbon%working_frame%setIconText(frame_name)
-            call sync_alignment_action(s)
-        end if
+        call sync_alignment_action(s)
         preset=0
         if(s%viewport_style==viewport_shaded.and.s%geometry_edges)preset=display_style(s%layers)
         call sync_viewport_style(s)
@@ -2211,11 +2197,6 @@ contains
         call s%widgets%ribbon%grid_plane%setCurrentIndex(s%grid_plane-1)
         call s%widgets%ribbon%camera_reference%setCurrentIndex(merge(1,0,s%working_views))
         call sync_transform_controls(s)
-        call s%toolbar_actions(11)%setChecked(s%layers(1))
-        call s%toolbar_actions(12)%setChecked(s%layers(2))
-        call s%toolbar_actions(15)%setChecked(s%domain_layers(1))
-        call s%toolbar_actions(16)%setChecked(s%layers(3))
-        call s%toolbar_actions(17)%setChecked(s%domain_layers(4))
         call sync_parameter_panels(s)
         call s%widgets%domain_probe_button%setChecked(.not.s%domain_edit_knots)
         call s%widgets%domain_knots_button%setChecked(s%domain_edit_knots)

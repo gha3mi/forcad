@@ -6,13 +6,13 @@ Start with an empty project and build a solid from two volume patches. You will 
 
 1. On Home, choose **New project** and select a working folder.
 2. Choose **Create → Box**. Name it **Block**, leave the origin at zero, and set width, depth, and height to **2**, **1**, and **1**. Press **Enter**.
-3. Select **Block** under **Scene → Geometry → Volumes**. Choose **Patch → Split patch**, select **U**, and set **Split at** to **0.5**. Choose **Split**.
+3. Select **Block** under **Scene → Geometry → Volumes**. Choose **Patch → Split**, select **U**, and set **Split at** to **0.5**. Choose **Split**.
 
 The model still looks like one block. The Scene tree now lists two volumes. The lower half keeps the original name. Its **U max** face meets the new half’s **U min** face.
 
 ## Join the common face
 
-1. Choose **Multipatch → New multipatch**, set **Patch type** to **Volume**, name the assembly **Block assembly**, and check both volumes under **Members**.
+1. Choose **Multipatch → New…**, set **Patch type** to **Volume**, name the assembly **Block assembly**, and check both volumes under **Members**.
 2. Under **Interfaces**, choose **Add**. Use **Block / U max** for patch A and the other volume’s **U min** for patch B. Keep **Parametric**, **Order 0**, and the default orientation. The V and W directions already agree because both halves came from the same box.
 3. Choose **Check this interface**, then **Add to draft**. Choose **Check interfaces**. Once the interface passes, choose **Create multipatch**.
 
@@ -30,4 +30,4 @@ For a close-up of the [interface editor](../how-to/join-volume-patches.html), fo
   <figure class="doc-figure"><a href="../../media/first-mesh-fine.webp"><img src="../../media/first-mesh-fine.webp" alt="The same block and camera angle with eight cells along its length and four through its height."></a><figcaption>Four cells per direction on each half. The solid keeps its dimensions.</figcaption></figure>
 </div>
 
-Use **Project → Save** to keep the geometry, assembly, and mesh in one `.fcad` file. Next, [pick a cell inside the volume](../how-to/inspect-mesh-interior.html) or [export the mesh to VTK](../how-to/export-mesh-vtk.html).
+Press **Ctrl+S** to keep the geometry, assembly, and mesh in one `.fcad` file. Next, [pick a cell inside the volume](../how-to/inspect-mesh-interior.html) or [export the mesh to VTK](../how-to/export-mesh-vtk.html).

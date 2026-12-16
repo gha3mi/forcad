@@ -3,10 +3,10 @@ category: Patch editing
 
 Use **Refine patch** to divide every span along a direction by the same amount.
 
-1. Select one patch and open **Patch → Refine patch**.
+1. Select one patch and open **Patch → Refine**.
 2. Select a direction, or **All** to apply the same settings along all available directions.
 3. Enter **Divisions per span**. For example, enter **2** to split each span in two. Leave **Degree increase** at **0** to keep the current degree.
-4. Choose **Refine patch**. Open **Patch → Parameter panels** and inspect **Knots** to see the new divisions. **Undo** restores the previous representation.
+4. Choose **Refine patch**. Open **Patch → Domain plots** and inspect **Knots** to see the new divisions. **Undo** restores the previous representation.
 
 <figure class="doc-figure">
   <a href="../../media/refine-patch.webp">

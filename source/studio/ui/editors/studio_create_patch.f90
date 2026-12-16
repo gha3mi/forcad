@@ -8,12 +8,13 @@ module studio_create_patch
         QDialogButtonBox_Cancel, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, &
         QSizePolicy_Fixed, QSizePolicy_Ignored, QVBoxLayout, QWidget
     use studio_units, only: unitless,length_caption,model_length
+    use studio_scene, only: project_geometry_targets
     use studio_single_patch, only: add_single_patch, single_patch_count, single_patch_name, active_patch_id, &
-        single_patch_available, studio_patch_catalog
+        studio_patch_catalog
     use studio_theme, only: studio_style_primary
     implicit none(type, external)
     private
-    public :: create_studio_patch
+    public :: create_studio_patch,copy_patch_name
 
     character(len=7), parameter :: geometry_names(3)=[character(len=7)::'Curve','Surface','Volume']
 
@@ -26,20 +27,24 @@ module studio_create_patch
         type(QDoubleSpinBox) :: offset(3)
         type(studio_patch_catalog), pointer :: catalog=>null()
         character(len=:), allocatable :: suggested_name
-        integer,allocatable :: source_variants(:)
-        integer :: kind=0,created_kind=0,model_unit=unitless,display_unit=unitless
+        integer,allocatable :: sources(:,:),source_variants(:)
+        integer :: kind=0,copied_source=0,model_unit=unitless,display_unit=unitless
     end type patch_creator
 
 contains
 
-    integer function create_studio_patch(parent,initial_kind,model_unit,display_unit,catalog,frame,frame_name) result(kind)
+    integer function create_studio_patch(parent,initial_kind,model_unit,display_unit,catalog,frame,frame_name, &
+        source_id,include_templates) result(kind)
         class(QWidget), intent(in) :: parent
         integer, intent(in) :: initial_kind
         integer,intent(in),optional::model_unit,display_unit
         type(studio_patch_catalog), intent(inout), target, optional :: catalog
         type(coordinate_frame),optional,intent(in) :: frame
         character(*),optional,intent(in) :: frame_name
+        integer,intent(out),optional :: source_id
+        logical,intent(in),optional :: include_templates
         type(patch_creator), target :: editor
+        logical :: templates
         type(QVBoxLayout) :: layout
         type(QHBoxLayout) :: placement,types
         type(QButtonGroup) :: group
@@ -51,19 +56,27 @@ contains
         character(3), parameter :: axes='XYZ'
 
         kind=0
+        if(present(source_id))source_id=0
+        templates=.not.present(catalog)
+        if(present(include_templates))templates=include_templates
+        editor%sources=project_geometry_targets(templates,catalog)
+        if(size(editor%sources,2)==0)then
+            call publish_window_status(parent,'Create a patch to copy first.',warning=.true.)
+            return
+        end if
         if(present(frame))editor%frame=frame
         if(present(catalog))editor%catalog=>catalog
         if(present(model_unit))editor%model_unit=model_unit
         if(present(display_unit))editor%display_unit=display_unit
         editor%dialog=QDialog(parent)
         call editor%dialog%setObjectName('studioCreatePatchDialog')
-        call editor%dialog%setWindowTitle('Copy patch')
+        call editor%dialog%setWindowTitle('Offset copy')
         call editor%dialog%setMinimumWidth(464)
         layout=QVBoxLayout(editor%dialog)
         call layout%setContentsMargins(18,16,18,16)
         call layout%setSpacing(10)
 
-        label=QLabel('Copy patch',editor%dialog)
+        label=QLabel('Offset copy',editor%dialog)
         call label%setObjectName('studioDialogTitle')
         call layout%addWidget(label)
         call set_status_hint(editor%dialog,'Choose a source patch and place the copy with an optional offset.')
@@ -82,6 +95,7 @@ contains
             call editor%kinds(rank)%setObjectName('studioCreatePatch'//trim(geometry_names(rank)))
             call editor%kinds(rank)%setCheckable(.true.)
             call editor%kinds(rank)%setProperty('autoDefault',.false.)
+            call editor%kinds(rank)%setEnabled(any(editor%sources(1,:)==rank))
             call group%addButton(editor%kinds(rank),rank)
             call types%addWidget(editor%kinds(rank),1)
         end do
@@ -137,7 +151,9 @@ contains
         call cancel%setMinimumWidth(80)
         call layout%addWidget(buttons)
 
-        call update_geometry(editor,max(1,min(size(geometry_names),initial_kind)))
+        rank=initial_kind
+        if(.not.any(editor%sources(1,:)==rank))rank=editor%sources(1,1)
+        call update_geometry(editor,rank)
         call group%idClicked%connect(geometry_changed,editor)
         call connect_notification(editor%source%currentIndexChanged,source_changed,editor)
         call connect_notification(editor%name%textChanged,name_changed,editor)
@@ -145,61 +161,55 @@ contains
         call buttons%rejected%connect(cancel_patch,editor)
         call editor%name%setFocus()
 
-        if (editor%dialog%exec()==QDialog_Accepted) kind=editor%created_kind
+        if(editor%dialog%exec()==QDialog_Accepted)then
+            kind=editor%kind
+            if(present(source_id))source_id=editor%copied_source
+        end if
         call editor%dialog%delete()
     end function create_studio_patch
 
     subroutine update_geometry(editor,kind)
         type(patch_creator), intent(inout) :: editor
         integer, intent(in) :: kind
-        integer :: variant,count
-        logical :: use_suggestion
+        integer :: variant
 
-        if (kind==editor%kind.or.kind<1.or.kind>size(geometry_names)) return
-        editor%kind=kind
-        use_suggestion=.not.allocated(editor%suggested_name)
-        if (allocated(editor%suggested_name)) use_suggestion=editor%name%text()==editor%suggested_name
+        if(kind==editor%kind.or.kind<1.or.kind>size(geometry_names))return
+        ! Ignore index changes until the new list and its active source are ready.
+        editor%kind=0
         call editor%kinds(kind)%setChecked(.true.)
         call editor%source%clear()
-        count=single_patch_count(kind,editor%catalog)
-        editor%source_variants=pack([(variant,variant=1,count)], &
-            [(single_patch_available(kind,variant,editor%catalog),variant=1,count)])
+        editor%source_variants=pack(editor%sources(2,:),editor%sources(1,:)==kind)
         do variant=1,size(editor%source_variants)
             call editor%source%addItem(single_patch_name(kind,editor%source_variants(variant),editor%catalog))
         end do
-        call editor%source%setEnabled(size(editor%source_variants)>0)
-        call editor%add%setEnabled(size(editor%source_variants)>0)
-        if(size(editor%source_variants)>0)then
-            call editor%source%setCurrentIndex(max(0,findloc(editor%source_variants,active_patch_id(kind,editor%catalog),dim=1)-1))
-        end if
-        editor%suggested_name=next_patch_name(kind,editor%catalog)
-        if (use_suggestion) call editor%name%setText(editor%suggested_name)
-        if(size(editor%source_variants)==0)then
-            call publish_window_status(editor%dialog,'There are no patches of this type to copy.',warning=.true.,blocking=.true.)
-        else
-            call publish_window_status(editor%dialog,'',blocking=.true.)
-        end if
+        variant=findloc(editor%source_variants,active_patch_id(kind,editor%catalog),dim=1)
+        call editor%source%setCurrentIndex(max(0,variant-1))
+        editor%kind=kind
+        call source_changed(editor)
     end subroutine update_geometry
 
-    function next_patch_name(kind,catalog) result(name)
-        integer, intent(in) :: kind
-        type(studio_patch_catalog), intent(in), optional :: catalog
-        character(len=:), allocatable :: name
-        character(len=24) :: number
-        integer :: serial,rank,variant,catalog_size
+    function copy_patch_name(source,catalog) result(name)
+        character(*),intent(in) :: source
+        type(studio_patch_catalog),intent(in),optional :: catalog
+        character(:),allocatable :: name
+        character(24) :: number
+        integer :: serial,rank,variant
 
-        catalog_size=sum([(single_patch_count(rank,catalog),rank=1,size(geometry_names))])
-        candidate: do serial=1,catalog_size+1
-            write(number,'(i0)') serial
-            name=trim(geometry_names(kind))//' '//trim(number)
+        name=source//' copy'
+        serial=1
+        candidate: do
             do rank=1,size(geometry_names)
                 do variant=1,single_patch_count(rank,catalog)
-                    if (single_patch_name(rank,variant,catalog)==name) cycle candidate
+                    if(single_patch_name(rank,variant,catalog)/=name)cycle
+                    serial=serial+1
+                    write(number,'(i0)')serial
+                    name=source//' copy '//trim(number)
+                    cycle candidate
                 end do
             end do
             return
         end do candidate
-    end function next_patch_name
+    end function copy_patch_name
 
     subroutine geometry_changed(kind,data)
         integer, intent(in) :: kind
@@ -214,8 +224,14 @@ contains
     subroutine source_changed(data)
         class(*), intent(inout), optional :: data
 
+        logical :: suggest
         select type(editor=>data)
         type is(patch_creator)
+            if(editor%kind==0)return
+            suggest=.true.
+            if(allocated(editor%suggested_name))suggest=editor%name%text()==editor%suggested_name
+            editor%suggested_name=copy_patch_name(editor%source%currentText(),editor%catalog)
+            if(suggest)call editor%name%setText(editor%suggested_name)
             call publish_window_status(editor%dialog,'',blocking=.true.)
         end select
     end subroutine source_changed
@@ -250,7 +266,7 @@ contains
                 call editor%name%setFocus()
                 return
             end if
-            editor%created_kind=kind
+            editor%copied_source=source
             call editor%dialog%accept()
         end select
     end subroutine add_patch

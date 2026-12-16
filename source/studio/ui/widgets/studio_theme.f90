@@ -254,7 +254,9 @@ contains
             'QWidget#studioRibbonFrame { background:'//studio_ribbon_fill//'; border:0; border-bottom:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#ribbonGroup { background:transparent; border:0; border-left:1px solid '//studio_divider//'; }'// &
             'QWidget#ribbonGroup[firstRibbonGroup="true"] { border-left:0; }'// &
-            'QComboBox#studioMeshUpdates,QPushButton#studioUpdateMeshes { min-height:20px; padding-top:1px; padding-bottom:1px; }'// &
+            'QWidget#ribbonGroup QComboBox { min-height:20px; padding:1px 18px 1px 6px; }'// &
+            'QWidget#ribbonGroup QComboBox::drop-down { width:18px; }'// &
+            'QPushButton#studioUpdateMeshes { min-height:20px; padding-top:1px; padding-bottom:1px; }'// &
             'QWidget#studioRibbonQuickDivider { background:'//studio_divider//'; }'// &
             'QToolButton[ribbonQuickAction="true"] { padding:3px 7px; font-size:13px;'// &
             ' color:#dce9f1; background:transparent; border:1px solid transparent; }'// &
@@ -447,7 +449,7 @@ contains
         case(primitive_command+box_shape); description='Create a box volume from a corner and its three side lengths.'
         case(primitive_command+cylinder_shape); description='Create a cylindrical surface along the placement normal from a base center, radius, and height.'
         case(primitive_command+tube_shape); description='Create a hollow volume along the placement normal from two radii and a height.'
-        case(add_patch_command); description='Create a new patch from an existing patch of the same kind.'
+        case(add_patch_command); description='Choose a source patch, name the copy and set its offset in the working frame.'
         case(extrude_command); description='Extend a curve or surface along a specified direction and distance.'
         case(revolve_command); description='Rotate a curve or surface profile around an axis through a specified angle.'
         case(sweep_command); description='Move a curve or surface profile along a guide curve.'
@@ -511,7 +513,7 @@ contains
         case(viewport_layer_base+3); description='Show control points on the selected geometry.'
         case(viewport_layer_base+parameter_lines_layer-1)
             description='Show evenly sampled lines on the selected surface or volume, or sample marks and a direction arrow on the selected curve.'
-        case(project_duplicate_command); description='Create a separate copy of the selected patch.'
+        case(project_duplicate_command); description='Copy the selected patch in place, keeping its color and opacity.'
         case(project_rename_command); description='Change the selected scene object’s name.'
         case(project_remove_command); description='Remove the selected objects from the scene. Undo restores them.'
         case(project_isolate_command); description='Show only the selection until you exit isolation.'

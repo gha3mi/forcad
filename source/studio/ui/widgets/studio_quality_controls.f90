@@ -1,6 +1,6 @@
 module studio_quality_controls
     use qt, only: QWidget,QToolButton,QLabel,QHBoxLayout,QVBoxLayout,QSlider,QCheckBox,Qt_Horizontal,QComboBox, &
-        QLineEdit,QRegularExpressionValidator,QShortcut,Qt_WidgetWithChildrenShortcut
+        QLineEdit,QRegularExpressionValidator,QShortcut,Qt_WidgetWithChildrenShortcut,QSizePolicy_Ignored,QSizePolicy_Preferred
     use forcad_raster, only: raster_sample_counts
     use studio_display_sampling_policy, only: quality_settings_t,quality_settings
     use studio_commands, only: viewport_quality_names,quality_fast,quality_custom
@@ -9,7 +9,7 @@ module studio_quality_controls
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_presentation_text, only: number_text,integer_text
     use studio_status_hints, only: set_status_hint
-    use studio_icons, only: line_icon,icon_settings,icon_close
+    use studio_icons, only: line_icon,icon_quality,icon_fast_shaded,icon_close
     use studio_signals, only: connect_notification
     implicit none(type,external)
     private
@@ -17,52 +17,40 @@ module studio_quality_controls
 
 contains
 
-    subroutine build_quality_controls(s,group,column)
+    subroutine build_quality_controls(s,group,column,style_tile)
         type(studio_t),intent(inout),target :: s
         type(QWidget),intent(in) :: group
         type(QVBoxLayout),intent(inout) :: column
-        type(QHBoxLayout) :: levels,navigation
+        interface
+            subroutine style_tile(button,stacked)
+                import QToolButton
+                implicit none(type,external)
+                type(QToolButton),intent(inout) :: button
+                logical,intent(in),optional :: stacked
+            end subroutine
+        end interface
 
-        call column%setSpacing(1)
-        levels=QHBoxLayout()
-        call levels%setSpacing(6)
-        call column%addLayout(levels)
-        associate(controls=>s%widgets%ribbon)
-            controls%quality_slider=QSlider(Qt_Horizontal,group)
-            call controls%quality_slider%setObjectName('studioViewportQuality')
-            call controls%quality_slider%setAccessibleName('Viewport quality')
-            call controls%quality_slider%setProperty('viewportSlider',.true.)
-            call controls%quality_slider%setRange(quality_fast,quality_custom)
-            call controls%quality_slider%setPageStep(1)
-            call controls%quality_slider%setProperty('tracking',.false.)
-            call controls%quality_slider%setMinimumSize(86,24)
-            call set_status_hint(controls%quality_slider,'Viewport quality · Fast, Balanced, Fine, Presentation or Custom · Use the arrows to step')
-            call levels%addWidget(controls%quality_slider)
-            controls%quality_label=QLabel('',group)
-            call controls%quality_label%setObjectName('studioViewportQualityLabel')
-            call controls%quality_label%setMinimumWidth(84)
-            call levels%addWidget(controls%quality_label)
-            controls%navigation_detail=QCheckBox('Fast navigation',group)
-            call controls%navigation_detail%setObjectName('studioNavigationDetail')
-            call set_status_hint(controls%navigation_detail,'Use a lighter preview during orbit, pan and zoom. Restore the chosen quality when movement stops.')
-            navigation=QHBoxLayout()
-            call navigation%addWidget(controls%navigation_detail)
-            call navigation%addStretch()
-            controls%quality_button=QToolButton(group)
-            call controls%quality_button%setObjectName('studioQualitySettings')
-            call controls%quality_button%setAccessibleName('Viewport quality settings')
-            call controls%quality_button%setCheckable(.true.)
-            call controls%quality_button%setIcon(line_icon(icon_settings))
-            call controls%quality_button%setIconSize(16,16)
-            call controls%quality_button%setFixedSize(26,24)
-            call set_status_hint(controls%quality_button,'Edit sample spacing, refinement and antialiasing')
-            call controls%quality_button%clicked%connect(toggle_bar,s)
-            call navigation%addWidget(controls%quality_button)
-            call column%addLayout(navigation)
-            call sync_quality_controls(s)
-            call controls%quality_slider%sliderMoved%connect(preview_quality_label,s)
-            call controls%quality_slider%valueChanged%connect(quality_changed,s)
-            call controls%navigation_detail%clicked%connect(navigation_detail_clicked,s)
+        associate(c=>s%widgets%ribbon)
+            c%quality_button=QToolButton(group)
+            call c%quality_button%setObjectName('studioQualitySettings')
+            call c%quality_button%setAccessibleName('Viewport quality settings')
+            call c%quality_button%setCheckable(.true.)
+            call c%quality_button%setIcon(line_icon(icon_quality))
+            call c%quality_button%setText(trim(viewport_quality_names(s%viewport_quality)))
+            call style_tile(c%quality_button,.true.)
+            call set_status_hint(c%quality_button,'Choose a quality preset or edit display sampling, refinement and antialiasing.')
+            call c%quality_button%clicked%connect(toggle_bar,s)
+            call column%addWidget(c%quality_button)
+            c%navigation_detail=QToolButton(group)
+            call c%navigation_detail%setObjectName('studioNavigationDetail')
+            call c%navigation_detail%setText('Fast navigation')
+            call c%navigation_detail%setAccessibleName('Fast navigation')
+            call c%navigation_detail%setIcon(line_icon(icon_fast_shaded))
+            call c%navigation_detail%setCheckable(.true.)
+            call style_tile(c%navigation_detail,.true.)
+            call set_status_hint(c%navigation_detail,'Reduce detail during orbit, pan and zoom. Restore the chosen quality when movement stops.')
+            call c%navigation_detail%clicked%connect(navigation_detail_clicked,s)
+            call column%addWidget(c%navigation_detail)
         end associate
     end subroutine build_quality_controls
 
@@ -71,7 +59,6 @@ contains
         type(QVBoxLayout),intent(inout) :: stack
         type(QWidget),intent(in) :: page
         type(QHBoxLayout) :: row
-        type(QLabel) :: title
         type(QToolButton) :: close_button
         type(QShortcut) :: escape
         integer :: i
@@ -82,28 +69,34 @@ contains
             call c%quality_bar%setProperty('liveTool',.true.)
             row=QHBoxLayout(c%quality_bar)
             call row%setContentsMargins(10,2,6,2)
-            call row%setSpacing(6)
-            title=QLabel('Quality')
-            call title%setObjectName('studioToolCaption')
-            call row%addWidget(title)
+            call row%setSpacing(4)
+            c%quality_slider=QSlider(Qt_Horizontal,c%quality_bar)
+            call c%quality_slider%setObjectName('studioViewportQuality')
+            call c%quality_slider%setAccessibleName('Viewport quality preset')
+            call c%quality_slider%setProperty('viewportSlider',.true.)
+            call c%quality_slider%setRange(quality_fast,quality_custom)
+            call c%quality_slider%setPageStep(1)
+            call c%quality_slider%setProperty('tracking',.false.)
+            call c%quality_slider%setMinimumSize(74,24)
+            call c%quality_slider%setMaximumWidth(164)
+            call set_status_hint(c%quality_slider,'Fast, Balanced, Fine, Presentation or Custom · Use the arrow keys to step')
+            call row%addWidget(c%quality_slider,1)
             c%quality_validator=QRegularExpressionValidator(parameter_number_pattern,c%quality_bar)
             call add_field(c%spacing,'Spacing','Target spacing for the base display grid in pixels · Smaller values retain more detail')
-            call row%addSpacing(8)
             c%adaptive=QCheckBox('Adaptive',c%quality_bar)
             call c%adaptive%setObjectName('studioQualityAdaptive')
             call set_status_hint(c%adaptive,'Refine curved geometry as it grows on screen')
             call row%addWidget(c%adaptive)
+            call row%addSpacing(4)
             call add_field(c%tolerance,'Tolerance','Target display error in pixels · Smaller values refine curved areas more')
-            call row%addSpacing(8)
-            call row%addWidget(QLabel('Antialiasing'))
             c%antialiasing=QComboBox(c%quality_bar)
             call c%antialiasing%setObjectName('studioQualitySamples')
             call c%antialiasing%setAccessibleName('Antialiasing samples per pixel')
-            call c%antialiasing%setFixedWidth(72)
+            call c%antialiasing%setFixedWidth(90)
             do i=1,size(raster_sample_counts)
-                call c%antialiasing%addItem(integer_text(raster_sample_counts(i))//'×')
+                call c%antialiasing%addItem(integer_text(raster_sample_counts(i))//'× AA')
             end do
-            call set_status_hint(c%antialiasing,'Samples per pixel for shaded faces and meshes · Higher values smooth edges and take longer')
+            call set_status_hint(c%antialiasing,'Antialiasing samples per pixel · Higher values smooth edges and take longer')
             call row%addWidget(c%antialiasing)
             call row%addStretch()
             close_button=QToolButton(c%quality_bar)
@@ -115,6 +108,8 @@ contains
             call row%addWidget(close_button)
             call stack%addWidget(c%quality_bar)
             call sync_quality_controls(s)
+            call c%quality_slider%sliderMoved%connect(preview_quality_label,s)
+            call c%quality_slider%valueChanged%connect(quality_changed,s)
             call c%adaptive%clicked%connect(edit_quality,s)
             call connect_notification(c%antialiasing%currentIndexChanged,edit_quality,s)
             call close_button%clicked%connect(close_bar,s)
@@ -132,8 +127,10 @@ contains
             call field%setObjectName('studioQuality'//name)
             call field%setAccessibleName(name//' in pixels')
             call set_status_hint(field,hint)
-            call field%setFixedWidth(88)
-            call row%addWidget(field)
+            call field%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+            call field%setMinimumWidth(56)
+            call field%setMaximumWidth(88)
+            call row%addWidget(field,1)
             call row%addWidget(QLabel('px'))
             call connect_notification(field%textChanged,edit_quality,s)
             call field%editingFinished%connect(finish_quality,s)
@@ -146,6 +143,7 @@ contains
         type is(studio_t)
             call sync_quality_controls(s)
             call sync_tool_row(s)
+            if(s%widgets%ribbon%quality_button%isChecked())call s%widgets%ribbon%quality_slider%setFocus()
         end select
     end subroutine toggle_bar
 
@@ -155,6 +153,7 @@ contains
         type is(studio_t)
             call s%widgets%ribbon%quality_button%setChecked(.false.)
             call sync_tool_row(s)
+            call s%widgets%ribbon%quality_button%setFocus()
         end select
     end subroutine close_bar
 
@@ -163,7 +162,7 @@ contains
         class(*),intent(inout),optional :: data
         select type(s=>data)
         type is(studio_t)
-            call s%widgets%ribbon%quality_label%setText(trim(viewport_quality_names(value)))
+            call s%widgets%ribbon%quality_button%setText(trim(viewport_quality_names(value)))
         end select
     end subroutine preview_quality_label
 
@@ -172,14 +171,7 @@ contains
         class(*),intent(inout),optional :: data
         select type(s=>data)
         type is(studio_t)
-            associate(c=>s%widgets%ribbon)
-                if(c%syncing_quality)return
-                call set_viewport_quality(s,value)
-                if(value==quality_custom.and.c%quality_button%isEnabled())then
-                    call c%quality_button%setChecked(.true.)
-                    call sync_tool_row(s)
-                end if
-            end associate
+            if(.not.s%widgets%ribbon%syncing_quality)call set_viewport_quality(s,value)
         end select
     end subroutine quality_changed
 
@@ -274,7 +266,7 @@ contains
             if(c%quality_slider%isNull().or.c%syncing_quality)return
             c%syncing_quality=.true.
             call c%quality_slider%setValue(s%viewport_quality)
-            call c%quality_label%setText(trim(viewport_quality_names(s%viewport_quality)))
+            call c%quality_button%setText(trim(viewport_quality_names(s%viewport_quality)))
             call c%navigation_detail%setChecked(s%interactive_quality)
             if(.not.c%quality_bar%isNull())then
                 options=quality_settings(s%viewport_quality,s%custom_quality)

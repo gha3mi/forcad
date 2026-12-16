@@ -2,6 +2,8 @@ submodule(studio_ui) studio_ui_project
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_display_refinement, only: finish_display_refinement
     use studio_document, only: set_document_project_directory
+    use studio_create_patch, only: create_studio_patch,copy_patch_name
+    use studio_single_patch, only: add_single_patch
     use studio_fortran_export, only: export_project_fortran
     use studio_status_hints, only: register_status_menu
     use qt, only: QFileDialog_ExistingFiles,QInputDialog_getItem, QHeaderView, QScrollBar, QFontMetrics, Qt_ControlModifier, Qt_Key_A, Qt_ElideRight
@@ -704,15 +706,6 @@ contains
             end if
         end if
     end procedure sync_patch_visibility_button
-
-    module procedure multipatch_members_shown
-        integer::i
-
-        associate(definition=>s%document%multipatches%groups(s%selected_multipatch)%definition)
-            visible=all([(studio_scene_is_visible(s%document%scene,definition%kind,definition%members(i),catalog=s%document%patches), &
-                i=1,size(definition%members))])
-        end associate
-    end procedure multipatch_members_shown
 
     module procedure on_tree_selection
         integer::kind,variant,group,branch_kind,mesh
@@ -1728,51 +1721,58 @@ contains
     end subroutine refresh_restored_patch
 
     module procedure run_project_edit
-        integer::kind,variant,created,suffix,rgb(3),opacity
+        integer::kind,variant,created,rgb(3),opacity
         integer(int64)::revision
         type(selection_target_t)::target
         character(:),allocatable::name,edited,error
         logical::accepted
 
-        target=primary_workspace_target(s)
-        if(target%category/=selection_patch)return
-        kind=target%rank
-        variant=target%id
-        if(.not.document_patch(s,kind,variant))return
-        name=single_patch_name(kind,variant,catalog=s%document%patches)
-        select case(command)
-        case(project_duplicate_command)
-            edited=name//' copy'
-            suffix=2
-            do while(project_name_exists(s,edited))
-                edited=name//' copy '//integer_text(suffix)
-                suffix=suffix+1
-            end do
-            call add_single_patch(kind,variant,edited,created,error,catalog=s%document%patches)
-            if(len(error)==0)then
-                call get_studio_material(s%document%scene,kind,variant,rgb,opacity)
-                call refresh_studio_scene(s%document%scene,catalog=s%document%patches)
-                call set_studio_material(s%document%scene,kind,created,rgb,opacity)
-            end if
-        case(project_rename_command)
-            revision=single_patch_revision(kind,variant,catalog=s%document%patches)
-            edited=QInputDialog_getText('Rename patch','New patch name',text=name,ok=accepted,parent=s%window)
-            if(.not.accepted.or.trim(adjustl(edited))==name)return
-            if(single_patch_revision(kind,variant,catalog=s%document%patches)/=revision)return
-            call rename_project_patch(s,kind,variant,edited,error)
-            if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
-            return
-        case default
-            return
-        end select
-        if(len(error)>0)then
-            call s%status%showMessage(error,5000,warning=.true.)
-            return
+        if(command==add_patch_command)then
+            kind=create_studio_patch(s%window,s%entity_kind,s%document%model_unit,active_length_unit(s),s%document%patches, &
+                s%document%frames%current(),s%document%frames%name_at(s%document%frames%active),variant,s%document%show_templates)
+            if(kind==0)return
+            created=active_patch_id(kind,catalog=s%document%patches)
+        else
+            target=primary_workspace_target(s)
+            if(target%category/=selection_patch)return
+            kind=target%rank
+            variant=target%id
+            if(.not.document_patch(s,kind,variant))return
+            name=single_patch_name(kind,variant,catalog=s%document%patches)
+            select case(command)
+            case(project_duplicate_command)
+                edited=copy_patch_name(name,s%document%patches)
+                call add_single_patch(kind,variant,edited,created,error,catalog=s%document%patches)
+                if(len(error)>0)then
+                    call s%status%showMessage(error,5000,warning=.true.)
+                    return
+                end if
+            case(project_rename_command)
+                revision=single_patch_revision(kind,variant,catalog=s%document%patches)
+                edited=QInputDialog_getText('Rename patch','New patch name',text=name,ok=accepted,parent=s%window)
+                if(.not.accepted.or.trim(adjustl(edited))==name)return
+                if(single_patch_revision(kind,variant,catalog=s%document%patches)/=revision)return
+                call rename_project_patch(s,kind,variant,edited,error)
+                if(len(error)>0)call s%status%showMessage(error,5000,warning=.true.)
+                return
+            case default
+                return
+            end select
         end if
+
+        ! The new scene entry is allocated by rebuild_project_tree. Inherit
+        ! appearance as part of creation, without a second material edit.
         s%live_scene%valid=.false.
         call rebuild_project_tree(s)
-        call select_patch(s,kind,reveal=.false.)
-        call s%status%showMessage('Duplicated '//name,3500)
+        call get_studio_material(s%document%scene,kind,variant,rgb,opacity)
+        call set_studio_material(s%document%scene,kind,created,rgb,opacity)
+        call select_patch(s,kind,created,reveal=.false.)
+        if(command==add_patch_command)then
+            s%zoom=1.0_dp; s%pan_x=0.0_dp; s%pan_y=0.0_dp
+            call frame_workspace_scene(s)
+            call s%surface%update()
+        end if
+        call s%status%showMessage('Created '//single_patch_name(kind,created,catalog=s%document%patches),3500)
     end procedure run_project_edit
 
     module procedure rename_project_patch
@@ -1789,20 +1789,6 @@ contains
         call repaint_all(s)
         call s%status%showMessage('Renamed patch to '//trim(adjustl(name)),3500)
     end procedure rename_project_patch
-
-    logical function project_name_exists(s,name) result(exists)
-        type(studio_t),intent(in)::s
-        character(*),intent(in)::name
-        integer::kind,variant
-
-        exists=.true.
-        do kind=1,3
-            do variant=1,single_patch_count(kind,catalog=s%document%patches)
-                if(single_patch_name(kind,variant,catalog=s%document%patches)==name)return
-            end do
-        end do
-        exists=.false.
-    end function project_name_exists
 
     module procedure set_patch_visibility
         integer :: targets(2,size(variants))
