@@ -2,8 +2,7 @@ module studio_viewport_camera
     use forcad, only: coordinate_frame,world_frame,rk
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use qt, only: QIcon,QPoint,QTimer,QWidget,Qt_LeftButton,Qt_MiddleButton,Qt_RightButton
-    use studio_icons, only: line_icon,icon_camera_front,icon_camera_back,icon_camera_left,icon_camera_right, &
-        icon_camera_top,icon_camera_bottom
+    use studio_icons, only: line_icon,camera_icons,icon_orbit
     use studio_status_hints, only: set_status_hint
     use studio_state, only: studio_t, dp, studio_mesh_count, mesh_layer, mesh_lattice, scene_patch_drawn, scene_mesh_drawn
     use studio_commands, only: quality_fast
@@ -34,9 +33,6 @@ module studio_viewport_camera
     real(dp), parameter :: camera_yaw(7)=[live_yaw_offset,0.0_dp,pi,0.5_dp*pi,-0.5_dp*pi,0.0_dp,0.0_dp]
     real(dp), parameter :: camera_pitch(7)=[live_pitch_offset,0.0_dp,0.0_dp,0.0_dp,0.0_dp,0.5_dp*pi,-0.5_dp*pi]
     real(dp), parameter :: orientation_tolerance=64.0_dp*epsilon(1.0_dp)
-    integer, parameter :: free_orbit_icon=28
-    integer, parameter :: camera_icons(7)=[25,icon_camera_front,icon_camera_back,icon_camera_left, &
-        icon_camera_right,icon_camera_top,icon_camera_bottom]
     character(14), parameter :: camera_names(7)=[character(14):: &
         'Isometric view','Front view','Back view','Left view','Right view','Top view','Bottom view']
     character(2),parameter :: grid_plane_names(3)=['XY','XZ','YZ']
@@ -545,7 +541,7 @@ contains
     subroutine sync_viewport_orientation(s)
         type(studio_t),intent(inout) :: s
         type(QIcon) :: icon
-        character(:),allocatable :: hint
+        character(:),allocatable :: hint,reference
         integer :: orientation,i,glyph
 
         if(s%widgets%viewport_orientation%isNull().or.s%widgets%free_orbit_action%isNull())return
@@ -553,14 +549,17 @@ contains
         if(orientation==s%widgets%displayed_viewport_orientation.and.(s%working_views.eqv.s%widgets%displayed_working_views))return
         s%widgets%displayed_working_views=s%working_views
         s%widgets%displayed_viewport_orientation=orientation
+        reference=trim(merge('Working','World  ',s%working_views))
+        call s%widgets%viewport_orientation_heading%setText(reference//' views')
         do i=1,size(s%widgets%camera_view_actions)
             call s%widgets%camera_view_actions(i)%setChecked(i==orientation)
         end do
         call s%widgets%free_orbit_action%setChecked(orientation==0)
-        hint='View orientation · Free orbit'
-        glyph=free_orbit_icon
+        call s%widgets%free_orbit_action%setProperty('visible',orientation==0)
+        hint='Free orbit · '//reference//' views'
+        glyph=icon_orbit
         if(orientation>0)then
-            hint=trim(merge('Working','World  ',s%working_views))//' · '//trim(camera_names(orientation))
+            hint=reference//' · '//trim(camera_names(orientation))
             glyph=camera_icons(orientation)
         end if
         icon=line_icon(glyph)

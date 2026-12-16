@@ -50,16 +50,19 @@ module studio_command_registry
         close_panel_command_base, domain_split_command, inspector_section_command_base, diagnose_with_ai_command, &
         find_command, resume_project_command, studio_samples, transform_apply_command
     use studio_icons, only: &
-        icon_free_form_deformation, icon_bounding_vertex, icon_box_selection, icon_close, icon_copy, icon_degree_elevate, &
+        icon_free_form_deformation, icon_bounding_face, icon_box_selection, icon_close, icon_copy, icon_degree_elevate, &
         icon_degree_reduce, icon_export, icon_extract_face, icon_extract_section, icon_face_grid, &
         icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, icon_chevron, icon_chevron_right, &
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
-        icon_bounding_edge, icon_restore, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
+        icon_bounding_edge, icon_exit_isolation, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
     use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
-    use studio_icons, only: icon_pick_multipatch,icon_new_multipatch,icon_clean_display,icon_control_structure, &
+    use studio_icons, only: icon_control_points,icon_new_multipatch,icon_clean_display,icon_control_structure, &
         icon_duplicate,icon_offset_copy,icon_knot_values,icon_align_frames,icon_frame_normal,icon_domain_panel,icon_basis_panel
     use studio_icons, only: icon_design_parameters,icon_frame,icon_add_frame,icon_mirror,icon_linear_pattern,icon_circular_pattern, &
-        icon_fillet,icon_chamfer,icon_fit_selection,icon_camera_front,icon_camera_top,icon_mesh_size
+        icon_fillet,icon_chamfer,icon_fit_selection,icon_mesh_size
+    use studio_icons, only: icon_select,icon_orbit,icon_assistant,icon_units,icon_snap,icon_grid_spacing, &
+        camera_icons,pick_icons,snap_icons,control_drag_icons
+    use studio_commands, only: control_drag_names, vertex_snap, closest_snap, grid_snap
     use studio_commands, only: viewport_style_names,viewport_shaded,viewport_wireframe,toggle_parameter_panels_command
     implicit none(type, external)
     private
@@ -81,7 +84,7 @@ module studio_command_registry
         logical :: has_visible_geometry=.false., has_selection=.false., can_fit_selection=.false., can_deform=.false.
         logical :: can_copy=.false., can_paste=.false.
         logical :: has_multipatch=.false., can_create_multipatch=.false., can_edit_assembly_controls=.false.
-        logical :: has_mesh=.false., has_selected_mesh=.false., has_visible_mesh=.false.
+        logical :: has_mesh=.false., has_mesh_targets=.false., has_selected_mesh=.false., has_visible_mesh=.false.
         logical :: has_shaded_mesh=.false., mesh_only=.false.
         logical :: can_edit=.false., can_remove_knot=.false., can_reduce_degree=.false.
         logical :: can_restructure_patch=.false., can_undo=.false., can_redo=.false.
@@ -127,7 +130,7 @@ module studio_command_registry
         command_entry(save_project_command, 'project.save', 'Save project', 'save_project', 'write file studio fcad', shortcut='Ctrl+S', glyph=3), &
         command_entry(save_as_command, 'project.save-as', 'Save project as', 'save_project', 'write copy file studio fcad', shortcut='Ctrl+Shift+S', glyph=icon_save_as, field='path'), &
         command_entry(project_folder_command, 'project.folder', 'Working folder', local_only, 'project directory files attachments assistant', glyph=82), &
-        command_entry(units_command, 'project.units', 'Project units', 'set_project_units', 'millimeters meters inches display scale', glyph=84), &
+        command_entry(units_command, 'project.units', 'Project units', 'set_project_units', 'millimeters meters inches display scale', glyph=icon_units), &
         command_entry(screenshot_command, 'project.screenshot', 'Capture screenshot', 'export_file', 'capture export image png save', shortcut='Ctrl+Alt+S', caption='Screenshot', glyph=icon_screenshot, extension='.png'), &
         command_entry(close_project_tab_command, 'project.close', 'Close project tab', 'close_project_tab', 'document file', shortcut='Ctrl+W', caption='Close tab', glyph=icon_close), &
         command_entry(copy_geometry_command, 'clipboard.copy', 'Copy selected objects from this project', edit_action, caption='Copy', glyph=icon_copy), &
@@ -136,17 +139,17 @@ module studio_command_registry
         command_entry(select_surface_command, 'workspace.surface', 'Recall last surface', view_action, 'select surface geometry scene patch', shortcut='Ctrl+2'), &
         command_entry(select_volume_command, 'workspace.volume', 'Recall last volume', view_action, 'select volume geometry scene patch', shortcut='Ctrl+3'), &
         command_entry(reset_controls_command, 'workspace.reset', 'Reset workspace controls', view_action, 'restore camera defaults', shortcut='Ctrl+R', caption='Reset view and tools', glyph=icon_refresh), &
-        command_entry(scene_exit_isolation_command, 'scene.exit-isolation', 'Exit isolation', view_action, 'restore previous scene visibility unisolate', glyph=icon_restore), &
+        command_entry(scene_exit_isolation_command, 'scene.exit-isolation', 'Exit isolation', view_action, 'restore previous scene visibility unisolate', glyph=icon_exit_isolation), &
         command_entry(scene_reveal_command, 'scene.reveal', 'Reveal in Scene', view_action, 'locate browser tree selection', glyph=2), &
         command_entry(project_expand_command, 'scene.expand', 'Expand all Scene tree branches', view_action, caption='Expand all', glyph=icon_chevron), &
         command_entry(project_collapse_command, 'scene.collapse', 'Collapse all Scene tree branches', view_action, caption='Collapse all', glyph=icon_chevron_right), &
-        command_entry(clear_selection_command, 'selection.clear', 'Clear selection', view_action, 'deselect none', glyph=icon_clear_selection), &
-        command_entry(pick_mode_base, 'pick.automatic', 'Automatic picking', view_action, 'select body face edge vertex'), &
-        command_entry(pick_mode_base+1, 'pick.faces', 'Pick faces', view_action, 'select face boundary'), &
-        command_entry(pick_mode_base+2, 'pick.edges', 'Pick edges', view_action, 'select edges boundary'), &
-        command_entry(pick_mode_base+3, 'pick.vertices', 'Pick vertices', view_action, 'select corners points'), &
-        command_entry(pick_controls_command, 'pick.controls', 'Pick control points', view_action, 'select spline controls vertices'), &
-        command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups', glyph=icon_pick_multipatch), &
+        command_entry(clear_selection_command, 'selection.clear', 'Clear selection', view_action, 'deselect none', shortcut='Esc', glyph=icon_clear_selection), &
+        command_entry(pick_mode_base, 'pick.automatic', 'Automatic picking', view_action, 'select body face edge vertex', caption='Auto', glyph=pick_icons(0)), &
+        command_entry(pick_mode_base+1, 'pick.faces', 'Pick faces', view_action, 'select face boundary', caption='Faces', glyph=pick_icons(1)), &
+        command_entry(pick_mode_base+2, 'pick.edges', 'Pick edges', view_action, 'select edges boundary', caption='Edges', glyph=pick_icons(2)), &
+        command_entry(pick_mode_base+3, 'pick.vertices', 'Pick vertices', view_action, 'select corners points', caption='Vertices', glyph=pick_icons(3)), &
+        command_entry(pick_controls_command, 'pick.controls', 'Pick control points', view_action, 'select spline controls vertices', caption='Control points', glyph=pick_icons(4)), &
+        command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups', caption='Multipatches', glyph=pick_icons(5)), &
         command_entry(transform_command, 'model.transform', 'Exact transform', 'transform_selection', 'numeric move translate rotation scale matrix affine', shortcut='Ctrl+T', caption='Exact transform…', glyph=38), &
         command_entry(affine_geometry_command, 'model.affine', 'Affine matrix', 'transform_selection', 'linear matrix offset pivot', op='affine', caption='Affine matrix…', glyph=62), &
         command_entry(inspect_design_command, 'design.inspect', 'Project parameters', 'inspect_design', 'expressions dimensions features dependencies', glyph=icon_design_parameters), &
@@ -220,45 +223,45 @@ module studio_command_registry
         command_entry(open_mesh_dialog_command, 'mesh.sizing', 'Generate mesh', 'mesh', 'remesh regenerate structured sizing cell counts target size', glyph=icon_generate_mesh), &
         command_entry(mesh_edges_command, 'mesh.toggle-visibility', 'Show or hide selected meshes', edit_action, 'visibility generated mesh cells viewport', caption='Show meshes', glyph=31), &
         command_entry(export_mesh_command, 'mesh.export', 'Export mesh (VTK)', 'export_file', 'save generated structured cells connectivity', glyph=icon_export, extension='.vtk'), &
-        command_entry(mesh_pick_command, 'mesh.pick', 'Pick mesh cells', view_action, 'select line quadrilateral hexahedron cell viewport', glyph=icon_mesh_pick, switch=.true.), &
+        command_entry(mesh_pick_command, 'mesh.pick', 'Pick mesh cells', view_action, 'select line quadrilateral hexahedron cell viewport', caption='Mesh cells', glyph=icon_mesh_pick, switch=.true.), &
         command_entry(mesh_only_command, 'mesh.only', 'Meshes only', view_action, 'hide CAD geometry display mesh viewport filter', glyph=icon_mesh, switch=.true.), &
         command_entry(mesh_shaded_command, 'mesh.shaded', 'Filled mesh faces', view_action, 'shade solid faces wireframe mesh display appearance', glyph=icon_mesh_shaded, switch=.true.), &
         command_entry(scene_select_mesh_source_command, 'mesh.select-source', 'Select mesh source', view_action, 'locate original geometry in scene browser', glyph=icon_scene_reference), &
         command_entry(generate_mesh_command, 'mesh.generate', 'Generate mesh with current sizing', 'mesh'), &
         command_entry(mesh_patch_counts_command, 'mesh.cell-counts', 'Mesh cell counts', 'mesh', field='patch_cells'), &
         command_entry(mesh_target_size_command, 'mesh.target-size', 'Mesh target size', 'mesh', glyph=icon_mesh_size, field='target_size'), &
-        command_entry(isometric_view_command, 'camera.isometric', 'Isometric view', view_action, 'camera reset home', shortcut='R'), &
+        command_entry(isometric_view_command, 'camera.isometric', 'Isometric view', view_action, 'camera reset home', shortcut='R', caption='Isometric', glyph=camera_icons(1)), &
         command_entry(fit_scene_command, 'camera.fit', 'Fit scene', view_action, 'camera frame visible geometry', shortcut='F', caption='Fit all', glyph=19), &
         command_entry(fit_selection_command, 'camera.fit-selection', 'Fit selection', view_action, 'camera frame all selected geometry', shortcut='Shift+F', glyph=icon_fit_selection), &
         command_entry(fit_around_panels_command, 'camera.fit-panels', 'Fit around panels', view_action, 'camera fit clear work area', caption='Fit area', glyph=icon_fit_panels), &
-        command_entry(front_view_command, 'camera.front', 'Front view', view_action, 'camera orientation', caption='Front', glyph=icon_camera_front), &
-        command_entry(back_view_command, 'camera.back', 'Back view', view_action, 'camera orientation rear'), &
-        command_entry(left_view_command, 'camera.left', 'Left view', view_action, 'camera orientation side'), &
-        command_entry(right_view_command, 'camera.right', 'Right view', view_action, 'camera orientation side'), &
-        command_entry(top_view_command, 'camera.top', 'Top view', view_action, 'camera orientation', caption='Top', glyph=icon_camera_top), &
-        command_entry(bottom_view_command, 'camera.bottom', 'Bottom view', view_action, 'camera orientation underside'), &
-        command_entry(zoom_in_command, 'camera.zoom-in', 'Zoom in', view_action, 'camera magnify', shortcut='Ctrl++'), &
-        command_entry(zoom_out_command, 'camera.zoom-out', 'Zoom out', view_action, 'camera reduce', shortcut='Ctrl+-'), &
+        command_entry(front_view_command, 'camera.front', 'Front view', view_action, 'camera orientation', caption='Front', glyph=camera_icons(2)), &
+        command_entry(back_view_command, 'camera.back', 'Back view', view_action, 'camera orientation rear', caption='Back', glyph=camera_icons(3)), &
+        command_entry(left_view_command, 'camera.left', 'Left view', view_action, 'camera orientation side', caption='Left', glyph=camera_icons(4)), &
+        command_entry(right_view_command, 'camera.right', 'Right view', view_action, 'camera orientation side', caption='Right', glyph=camera_icons(5)), &
+        command_entry(top_view_command, 'camera.top', 'Top view', view_action, 'camera orientation', caption='Top', glyph=camera_icons(6)), &
+        command_entry(bottom_view_command, 'camera.bottom', 'Bottom view', view_action, 'camera orientation underside', caption='Bottom', glyph=camera_icons(7)), &
+        command_entry(zoom_in_command, 'camera.zoom-in', 'Zoom in', view_action, 'camera magnify', shortcut='Ctrl++', glyph=7), &
+        command_entry(zoom_out_command, 'camera.zoom-out', 'Zoom out', view_action, 'camera reduce', shortcut='Ctrl+-', glyph=6), &
         command_entry(frame_normal_command, 'camera.frame_normal', 'Look normal to working grid', edit_action, 'camera frame view', caption='Normal to grid', glyph=icon_frame_normal), &
         command_entry(translate_geometry_command, 'view.move-gizmo', 'Move', view_action, 'move shift offset', glyph=9), &
         command_entry(rotate_geometry_command, 'view.rotate-gizmo', 'Rotate', view_action, 'orientation angles pivot', glyph=60), &
         command_entry(scale_geometry_command, 'view.scale-gizmo', 'Scale', view_action, 'resize factors pivot', glyph=61), &
-        command_entry(snap_off_command, 'view.snap-off', 'Turn snapping off', view_action, 'disable control placement snapping', caption='Snap off', glyph=0), &
-        command_entry(snap_vertex_command, 'view.snap-vertex', 'Snap to vertices', view_action, 'snap corner point control placement', glyph=icon_bounding_vertex), &
-        command_entry(snap_closest_command, 'view.snap-closest', 'Snap to closest point', view_action, 'snap geometry curve surface volume control placement', glyph=93), &
-        command_entry(select_tool_command, 'view.select', 'Select tool', view_action, 'pick probe cursor', caption='Select', glyph=18), &
-        command_entry(orbit_tool_command, 'view.orbit', 'Orbit tool', view_action, 'rotate navigate camera', caption='Orbit', glyph=28), &
-        command_entry(grid_spacing_command, 'view.grid-spacing', 'Grid spacing', 'set_workspace', 'snap grid step distance', field='grid_step'), &
-        command_entry(box_selection_command, 'view.box', 'Use box selection in the viewport', view_action, caption='Box selection', glyph=icon_box_selection), &
-        command_entry(lasso_selection_command, 'view.lasso', 'Use lasso selection in the viewport', view_action, caption='Lasso selection', glyph=icon_lasso_selection), &
+        command_entry(snap_off_command, 'view.snap-off', 'Turn snapping off', view_action, 'disable control placement snapping', caption='Off', glyph=snap_icons(1)), &
+        command_entry(snap_vertex_command, 'view.snap-vertex', 'Snap to vertices', view_action, 'snap corner point control placement', caption='Vertices', glyph=snap_icons(vertex_snap)), &
+        command_entry(snap_closest_command, 'view.snap-closest', 'Snap to closest point', view_action, 'snap geometry curve surface volume control placement', caption='Closest point', glyph=snap_icons(closest_snap)), &
+        command_entry(select_tool_command, 'view.select', 'Select tool', view_action, 'pick probe cursor', caption='Click', glyph=icon_select), &
+        command_entry(orbit_tool_command, 'view.orbit', 'Orbit tool', view_action, 'rotate navigate camera', caption='Orbit', glyph=icon_orbit), &
+        command_entry(grid_spacing_command, 'view.grid-spacing', 'Grid spacing', 'set_workspace', 'snap grid step distance', caption='Grid spacing…', glyph=icon_grid_spacing, field='grid_step'), &
+        command_entry(box_selection_command, 'view.box', 'Use box selection in the viewport', view_action, caption='Box', glyph=icon_box_selection), &
+        command_entry(lasso_selection_command, 'view.lasso', 'Use lasso selection in the viewport', view_action, caption='Lasso', glyph=icon_lasso_selection), &
         command_entry(transform_done_command, 'view.end-transform', 'Close the 3D transform handles', view_action), &
-        command_entry(snap_command, 'view.snap', 'Toggle snapping', view_action), &
-        command_entry(snap_grid_command, 'view.snap-grid', 'Snap ordinary controls to the working grid', view_action), &
-        command_entry(control_drag_base, 'view.control-free', 'Drag controls freely', view_action), &
-        command_entry(control_drag_base+1, 'view.control-x', 'Drag controls along working X', view_action), &
-        command_entry(control_drag_base+2, 'view.control-y', 'Drag controls along working Y', view_action), &
-        command_entry(control_drag_base+3, 'view.control-z', 'Drag controls along working Z', view_action), &
-        command_entry(control_drag_base+4, 'view.control-xy', 'Drag controls on working XY', view_action), &
+        command_entry(snap_command, 'view.snap', 'Toggle snapping', view_action, caption='Snap', glyph=icon_snap), &
+        command_entry(snap_grid_command, 'view.snap-grid', 'Snap ordinary controls to the working grid', view_action, caption='Working grid', glyph=snap_icons(grid_snap)), &
+        command_entry(control_drag_base, 'view.control-free', 'Drag controls freely', view_action, 'constraint unrestricted', caption=control_drag_names(0), glyph=control_drag_icons(0)), &
+        command_entry(control_drag_base+1, 'view.control-x', 'Drag controls along working X', view_action, 'constraint axis', caption=control_drag_names(1), glyph=control_drag_icons(1)), &
+        command_entry(control_drag_base+2, 'view.control-y', 'Drag controls along working Y', view_action, 'constraint axis', caption=control_drag_names(2), glyph=control_drag_icons(2)), &
+        command_entry(control_drag_base+3, 'view.control-z', 'Drag controls along working Z', view_action, 'constraint axis', caption=control_drag_names(3), glyph=control_drag_icons(3)), &
+        command_entry(control_drag_base+4, 'view.control-xy', 'Drag controls on working XY', view_action, 'constraint plane', caption=control_drag_names(4), glyph=control_drag_icons(4)), &
         command_entry(toggle_patch_visibility_command, 'display.toggle-visibility', 'Show or hide selection', edit_action, 'scene object visibility eye', shortcut='Ctrl+Shift+H'), &
         command_entry(physical_knots_command, 'display.physical-knots', 'Knot lines', view_action, 'geometry viewport physical knot boundaries spans grid', glyph=63, switch=.true.), &
         command_entry(wireframe_layer_command, 'display.wire-layer', 'Face grid', view_action, 'display wire overlay surface volume parameter lattice', alternate_id=viewport_layer_base+1, glyph=icon_face_grid, switch=.true.), &
@@ -277,12 +280,12 @@ module studio_command_registry
         command_entry(wireframe_display_command, 'display.wireframe', 'Wireframe', view_action, 'display geometry mesh edges', caption=trim(viewport_style_names(viewport_wireframe)), glyph=viewport_style_icons(viewport_wireframe)), &
         command_entry(project_hide_selection_command, 'display.hide-selection', 'Hide selection', edit_action, 'scene object visibility', caption='Hide selected', glyph=32), &
         command_entry(shaded_edges_display_command, 'display.shaded-edges', 'Show filled faces and geometry edges', view_action), &
-        command_entry(shaded_layer_command, 'display.shaded', 'Toggle shaded geometry', view_action, alternate_id=viewport_layer_base, caption='Fill selected faces', glyph=8, switch=.true.), &
+        command_entry(shaded_layer_command, 'display.shaded', 'Toggle shaded geometry', view_action, alternate_id=viewport_layer_base, caption='Fill selected faces', glyph=icon_bounding_face, switch=.true.), &
         command_entry(control_net_layer_command, 'display.control-net', 'Control net', view_action, alternate_id=viewport_layer_base+2, glyph=22, switch=.true.), &
-        command_entry(viewport_layer_base+3, 'display.control-points', 'Control points', view_action, glyph=icon_bounding_vertex, switch=.true.), &
+        command_entry(viewport_layer_base+3, 'display.control-points', 'Control points', view_action, glyph=icon_control_points, switch=.true.), &
         command_entry(toggle_patch_inspection_command, 'layout.toggle-focus', 'Domain plots', view_action, 'show hide parameter panels basis plot inspection', shortcut='Shift+F11', min_dimension=1, glyph=icon_parameter_panels), &
         command_entry(restore_layout_command, 'layout.restore', 'Restore all panels', view_action, 'window layout workspace', caption='Restore panels', glyph=icon_refresh), &
-        command_entry(toggle_assistant_command, 'layout.assistant', 'Toggle Assistant', view_action, 'open close show hide agent chat OpenCode Codex Claude Ollama', shortcut='Ctrl+Shift+A', caption='Assistant', glyph=29, switch=.true.), &
+        command_entry(toggle_assistant_command, 'layout.assistant', 'Toggle Assistant', view_action, 'open close show hide agent chat OpenCode Codex Claude Ollama', shortcut='Ctrl+Shift+A', caption='Assistant', glyph=icon_assistant, switch=.true.), &
         command_entry(canvas_command, 'layout.canvas', 'Toggle canvas only', view_action, 'full viewport ribbon hide panels', shortcut='Ctrl+Shift+F', caption='Canvas Only', glyph=icon_maximize, switch=.true.), &
         command_entry(fullscreen_command, 'layout.fullscreen', 'Toggle fullscreen', view_action, 'full screen window display', shortcut='F11', caption='Fullscreen', glyph=icon_fullscreen, switch=.true.), &
         command_entry(reset_presentation_command, 'layout.reset-defaults', 'Reset saved workspace layout and controls', edit_action, caption='Restore workspace defaults', glyph=icon_settings), &
@@ -368,7 +371,7 @@ contains
         case(find_command)
             visual=command_presentation_t('Find command',27)
         case(diagnose_with_ai_command)
-            visual=command_presentation_t('Ask Assistant…',29)
+            visual=command_presentation_t('Ask Assistant…',icon_assistant)
         case(toggle_parameter_panels_command)
             visual=command_presentation_t('Domain plots',icon_parameter_panels)
         case default
@@ -517,7 +520,7 @@ contains
         case(toggle_patch_visibility_command,project_isolate_command)
             enabled=state%has_selection
         case(project_show_all_command)
-            enabled=geometry.or.state%has_mesh.or.state%has_visible_mesh
+            enabled=geometry.or.state%has_mesh
         case(physical_knots_command)
             enabled=state%has_visible_geometry.and..not.state%mesh_only
         case(reset_probe_command,basis_u_command:basis_w_command,knots_u_command:knots_w_command, &
@@ -564,7 +567,7 @@ contains
         case(mesh_patch_counts_command)
             enabled=state%can_mesh.and.state%has_multipatch
         case(mesh_edges_command)
-            enabled=state%has_mesh
+            enabled=state%has_mesh_targets
         case(mesh_pick_command)
             enabled=state%has_visible_mesh
         case(mesh_only_command)

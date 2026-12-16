@@ -12,10 +12,11 @@ module studio_ribbon
     use studio_workspace_widgets, only: studio_ribbon_controls,ribbon_item
     use studio_quality_controls, only: build_quality_controls
     use studio_icons, only: icon_align_frames,icon_interfaces,icon_patch_colors,icon_interface_issues,icon_parameter_panels
+    use studio_icons, only: icon_select,icon_clear_selection,icon_orbit,icon_control_points,icon_face_grid,icon_bounding_face
     use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
         icon_measure,icon_design_parameters,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
-        icon_free_form_deformation,icon_bounding_vertex,icon_bounding_edge,viewport_style_icons, &
+        icon_free_form_deformation,icon_bounding_edge,viewport_style_icons, &
         icon_degree_elevate,icon_degree_reduce,icon_extract_section,icon_extract_face,icon_generate_mesh, &
         icon_refresh,icon_maximize,icon_duplicate,icon_offset_copy,icon_knot_values, &
         icon_pick_multipatch,icon_new_multipatch,icon_clean_display,icon_control_structure,icon_domain_panel,icon_basis_panel
@@ -126,7 +127,7 @@ contains
         call make_command(s%surface,'Redo','Ctrl+Shift+Z',s,redo_patch_command,5,controls%redo_action)
         call make_command(s%surface,'Redo','Ctrl+Y',s,redo_patch_command,0,controls%alternate_redo_action)
         call make_command(s%surface,'Save project','Ctrl+S',s,save_project_command,3,save_action)
-        call make_command(s%surface,'Control points','',s,pick_controls_command,icon_bounding_vertex,pick_points_action)
+        call make_command(s%surface,'Control points','',s,pick_controls_command,icon_control_points,pick_points_action)
         call make_command(s%surface,'Control points and weights…','Ctrl+E',s,edit_controls_command,22,edit_controls_action)
         call make_command(s%surface,'Quit','Ctrl+Q',s,close_window_command,0,action)
         call make_command(s%surface,'Domain plots','Shift+F11',s,toggle_patch_inspection_command,icon_parameter_panels,controls%parameters_ribbon)
@@ -234,9 +235,11 @@ contains
             call ribbon_page(tabs,24,groups)
             call ribbon_group(groups,'Selection',group,row,priority=2)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Select','',select_tool_command,18,'Select','studioModelSelectButton',controls%select_action,column=column)
+            call ribbon_command(row,group,'Click','',select_tool_command,icon_select,'Click', &
+                'studioModelSelectButton',controls%select_action,column=column)
             call controls%select_action%setCheckable(.true.)
-            call ribbon_command(row,group,'Clear selection','',clear_selection_command,icon_close,'Clear','studioModelClearSelectionButton',column=column)
+            call ribbon_command(row,group,'Clear selection','',clear_selection_command,icon_clear_selection,'Clear', &
+                'studioModelClearSelectionButton',controls%clear_selection_action,column=column)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Box selection','',box_selection_command,icon_box_selection,'Box', &
                 'studioBoxSelectionButton',s%widgets%area_selection_actions(1),column=column)
@@ -244,10 +247,6 @@ contains
                 'studioLassoSelectionButton',s%widgets%area_selection_actions(2),column=column)
             call s%widgets%area_selection_actions(1)%setCheckable(.true.)
             call s%widgets%area_selection_actions(2)%setCheckable(.true.)
-            call set_status_hint(s%widgets%area_selection_actions(1),studio_tooltip('Box selection', &
-                'Drag left to right for enclosed items or right to left for crossed items. Shift adds, Ctrl toggles, Esc cancels.'))
-            call set_status_hint(s%widgets%area_selection_actions(2),studio_tooltip('Lasso selection', &
-                'Draw around or across items in the viewport. Shift adds, Ctrl toggles, Esc cancels.'))
             call ribbon_group(groups,'Design',group,row)
             call ribbon_command(row,group,'Project parameters','',inspect_design_command,icon_design_parameters,'Parameters', &
                 'studioDesignParametersButton')
@@ -466,13 +465,13 @@ contains
             call column%addWidget(controls%update_meshes)
 
             call ribbon_group(groups,'Inspect',group,row)
-            call ribbon_command(row,group,'Pick mesh cells','',mesh_pick_command,icon_mesh_pick, &
+            call ribbon_command(row,group,'Mesh cells','',mesh_pick_command,icon_mesh_pick, &
                 'Pick cells','studioPickMeshCellButton',controls%mesh_pick_action)
             call controls%mesh_pick_action%setCheckable(.true.)
 
             call ribbon_group(groups,'Display',group,row,priority=3)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Show meshes only','',mesh_only_command,icon_mesh, &
+            call ribbon_command(row,group,'Meshes only','',mesh_only_command,icon_mesh, &
                 'Meshes only','studioMeshOnlyButton',controls%mesh_only_action,column=column)
             call ribbon_command(row,group,'Show or hide meshes for the selection','',mesh_edges_command,31,'Show meshes', &
                 'studioMeshVisibilityButton',controls%mesh_edges_action,column=column)
@@ -506,8 +505,8 @@ contains
                 'studioViewParameterSpaceButton','studioViewBasisPlotButton']
             character(len=26),parameter::camera_buttons(7)=[character(len=26)::'studioCameraIsoButton','studioCameraFrontButton', &
                 'studioCameraBackButton','studioCameraLeftButton','studioCameraRightButton','studioCameraTopButton','studioCameraBottomButton']
-            integer,parameter::layer_icons(viewport_layer_count)=[8,21,22,icon_bounding_vertex,24]
-            character(len=20),parameter::layer_labels(viewport_layer_count)=[character(len=20)::'Shaded geometry','Wire overlay', &
+            integer,parameter::layer_icons(viewport_layer_count)=[icon_bounding_face,icon_face_grid,22,icon_control_points,24]
+            character(len=20),parameter::layer_labels(viewport_layer_count)=[character(len=20)::'Fill selected faces','Face grid', &
                 'Control net','Control points','Parameter lines']
             character(len=20),parameter::presets(*)=[character(len=20)::'Clean display','Control structure']
             character(len=32),parameter::preset_buttons(*)=[character(len=32):: &
@@ -554,14 +553,16 @@ contains
 
             call ribbon_group(groups,'Camera',group,row,priority=1)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Orbit','',orbit_tool_command,28,'Orbit','studioOrbitToolButton',controls%orbit_action,column=column)
+            call ribbon_command(row,group,'Orbit','',orbit_tool_command,icon_orbit,'Orbit', &
+                'studioOrbitToolButton',controls%orbit_action,column=column)
             call controls%orbit_action%setCheckable(.true.)
-            call ribbon_command(row,group,'Fit scene','F',fit_scene_command,19,'Fit all','studioViewFitSceneButton',column=column)
+            call ribbon_command(row,group,'Fit all','F',fit_scene_command,19,'Fit all', &
+                'studioViewFitSceneButton',controls%fit_all_action,column=column)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Fit selection','Shift+F',fit_selection_command,icon_fit_selection,'Fit selection', &
                 'studioViewFitSelectionButton',controls%view_fit_action,column=column)
-            call ribbon_command(row,group,'Fit around panels','',fit_around_panels_command,icon_fit_panels,'Fit area', &
-                'studioFitClearAreaButton',column=column)
+            call ribbon_command(row,group,'Fit area','',fit_around_panels_command,icon_fit_panels,'Fit area', &
+                'studioFitClearAreaButton',controls%fit_area_action,column=column)
             call ribbon_column(row,column)
             call make_command(s%surface,'Zoom in','Ctrl++',s,zoom_in_command,7,action)
             call compact_icon_action(row,group,action,'studioViewZoomInButton',column)

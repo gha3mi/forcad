@@ -20,6 +20,7 @@ submodule(studio_ui) studio_ui_model_tools
         prepare_document_mesh,sample_document_mesh,publish_document_mesh
     use studio_multipatch_collection, only: publish_constructed_assembly
     use studio_workspace_selection, only: selection_mesh_records
+    use studio_workspace_widgets, only: set_menu_heading
     implicit none(type, external)
     character(len=6),parameter :: transform_captions(3)=[character(len=6)::'Move','Rotate','Scale']
 contains
@@ -154,7 +155,6 @@ contains
         if(can_pick)pick_hint='Click a visible cell to inspect it in the viewport.'
         if(s%mesh_pick)pick_hint='Click a cell to inspect it. Turn off Pick cells to select whole objects.'
         call set_status_hint(s%widgets%ribbon%mesh_pick_action,studio_tooltip('Pick cells',pick_hint))
-        call s%widgets%ribbon%mesh_pick_action%setChecked(s%mesh_pick)
         call sync_selection_filter(s)
         call s%widgets%ribbon%mesh_only_action%setEnabled(can_pick.or.s%mesh_only)
         call s%widgets%ribbon%mesh_only_action%setChecked(s%mesh_only)
@@ -543,25 +543,43 @@ contains
         end do
     end procedure has_visible_meshes
 
+    function grid_spacing_text(s) result(spacing)
+        type(studio_t),intent(in) :: s
+        character(:),allocatable :: spacing
+        integer :: unit
+
+        unit=active_length_unit(s)
+        spacing=number_text(display_length(s%grid_spacing,s%document%model_unit,unit))
+        if(unit/=unitless)spacing=spacing//' '//trim(unit_symbol(unit))
+    end function grid_spacing_text
+
     module procedure sync_snap_controls
         integer::active,i
+        character(:),allocatable :: frame,spacing,hint
 
         active=1
         if(s%snap_enabled)active=s%snap_target
+        frame=s%document%frames%name_at(s%document%frames%active)
+        call set_menu_heading(s%widgets%viewport_control_heading,s%widgets%viewport_snap,'Control drag · '//frame)
         do i=0,4
             call s%widgets%control_drag_actions(i)%setChecked(i==s%control_constraint)
         end do
-        call s%widgets%grid_step_action%setText('Grid spacing · '//number_text(display_length(s%grid_spacing, &
-            s%document%model_unit,active_length_unit(s)))//' '//trim(unit_symbol(active_length_unit(s)))//'…')
+        spacing=grid_spacing_text(s)
+        call s%widgets%grid_step_action%setText('Grid spacing ('//spacing//')…')
         do i=1,size(s%widgets%snap_mode_actions)
             call s%widgets%snap_mode_actions(i)%setChecked(i==active)
         end do
         call s%widgets%viewport_snap_action%setChecked(s%snap_enabled)
         if(s%snap_enabled)then
-            call set_status_hint(s%widgets%viewport_snap,'Snap on · '//s%widgets%snap_mode_actions(active)%text()//' · Click to turn off')
+            hint='Snap on · '//s%widgets%snap_mode_actions(active)%text()
+            if(active==grid_snap)hint=hint//' · '//spacing
+            hint=hint//' · Click to turn off'
         else
-            call set_status_hint(s%widgets%viewport_snap,'Snap off · Click to turn on · Hold Shift to snap temporarily')
+            hint='Snap off · Click to turn on · Hold Shift to snap temporarily'
         end if
+        if(s%control_constraint/=0)hint=hint//' · Drag '//trim(control_drag_names(s%control_constraint))//' · '//frame
+        call set_status_hint(s%widgets%viewport_snap,hint)
+        call s%widgets%viewport_snap%setAccessibleName(hint)
     end procedure sync_snap_controls
 
     function transform_input_unit(s) result(unit)
@@ -807,7 +825,8 @@ contains
         context%can_paste=project_clipboard_in_scope(s)
         context%has_isolation=s%isolation%count()>0
         mesh_ids=selection_mesh_records(s)
-        context%has_mesh=size(mesh_ids)>0
+        context%has_mesh=studio_mesh_count(s)>0
+        context%has_mesh_targets=size(mesh_ids)>0
         context%has_selected_mesh=studio_mesh_valid(s,s%selected_mesh)
         context%has_visible_mesh=has_visible_meshes(s)
         context%has_shaded_mesh=has_visible_meshes(s,2)
@@ -2342,7 +2361,7 @@ contains
         if(.not.s%snap_enabled)then
             message='Snap off · Hold Shift to snap temporarily'
         else if(s%transform_mode>0.and.command==snap_command)then
-            message='Snap on · Move 0.1 model units · Rotate 15° · Scale 0.1×'
+            message='Snap on · Move '//grid_spacing_text(s)//' · Rotate 15° · Scale 0.1×'
         else if(s%snap_target==grid_snap)then
             message='Working grid snap · Free snaps both grid axes · Constrained drags snap along the chosen axes'
         else if(s%snap_target==closest_snap)then

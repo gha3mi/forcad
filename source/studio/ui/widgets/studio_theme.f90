@@ -23,6 +23,9 @@ module studio_theme
         geometry_edges_command, shaded_display_command
     use studio_forcad_primitives, only: point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
     use studio_commands, only: deform_command
+    use studio_commands, only: pick_mode_base,pick_controls_command,pick_multipatch_command,project_hide_selection_command, &
+        snap_command,snap_off_command,snap_vertex_command,snap_closest_command,snap_grid_command,grid_spacing_command, &
+        control_drag_base,world_grid_command,box_selection_command,lasso_selection_command
     implicit none(type, external)
     private
 
@@ -215,8 +218,10 @@ contains
             'border-left-color:'//studio_active_edge//'; }'// &
             'QMenu#studioViewportContext::item:disabled, QMenu#studioProjectContextMenu::item:disabled {'// &
             'color:'//studio_secondary_text//'; }'// &
-            'QMenu[viewportMenu="true"]::item:checked { color:#e5ffff; background:#21444d;'// &
+            'QMenu[viewportMenu="true"]::item { padding:4px 20px 4px 8px; }'// &
+            'QMenu[viewportMenu="true"]::item:checked { color:#e5ffff; background:'//studio_selected_fill//';'// &
             'border-left-color:'//studio_active_edge//'; }'// &
+            'QMenu[viewportMenu="true"]::item:selected:enabled { background:#315367; border-left-color:'//studio_focus//'; }'// &
             'QMenu[viewportMenu="true"]::indicator:checked { '//check_mark//' width:13px; height:13px; }'// &
             'QMenu::separator { background:'//studio_divider//'; height:1px; margin:3px 7px; }')
 
@@ -239,7 +244,6 @@ contains
             'QWidget#studioViewportControlsFrame { background:'//studio_viewport_controls_fill// &
             '; border:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#studioViewerDivider { background:'//studio_divider//'; }'// &
-            'QWidget#studioCanvasMeshControls { border-top:1px solid '//studio_divider//'; }'// &
             'QLabel#studioCanvasMeshValue { color:#c5dbeb; font-weight:600; }'// &
             'QSlider[viewportSlider="true"] { background:transparent; border:0; }'// &
             'QSlider[viewportSlider="true"]::groove:horizontal { height:4px; background:#385061; }'// &
@@ -273,20 +277,18 @@ contains
             'QToolButton[viewerSettings="true"]:hover,QToolButton[viewerSettings="true"]:pressed { background:'//studio_hover//'; }'// &
             'QToolButton[viewerSettings="true"]::menu-indicator { image:none; width:0; }'// &
             'QToolButton[viewportMenu="true"] { padding:0 11px 0 1px; }'// &
-            'QToolButton[viewportMenu="true"]:focus { border-color:'//studio_active_edge//'; }'// &
             'QToolButton[viewportMenu="true"]::menu-indicator { '//down_arrow// &
             'subcontrol-origin:border; subcontrol-position:right center; right:3px; width:7px; height:5px; }'// &
             'QToolButton[viewportSplit="true"] { padding:0 12px 0 0; }'// &
             'QToolButton[viewportSplit="true"]::menu-button { width:11px; border-left:1px solid '//studio_divider//'; }'// &
             'QToolButton[viewportSplit="true"]::menu-button:hover { background:'//studio_hover//'; }'// &
             'QToolButton[viewportSplit="true"]::menu-arrow { '//down_arrow//' width:7px; height:5px; }'// &
-            'QToolButton#studioViewportSnapButton:checked,QToolButton#studioViewportVisibilityButton:checked {'// &
+            'QToolButton[viewportMenu="true"]:checked {'// &
             'background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
-            'QToolButton#studioViewportPickButton { background:'//studio_heading//';'// &
-            'border-color:'//studio_divider//'; }'// &
-            'QToolButton#studioViewportPickButton:hover { background:'//studio_hover//'; border-color:'//studio_frame_edge//'; }'// &
-            'QToolButton#studioViewportPickButton:focus { border-color:'//studio_active_edge//'; }'// &
-            'QPushButton#studioExitCanvasOnly { padding:0; }'// &
+            'QToolButton[viewportMenu="true"]:focus,QPushButton#studioExitCanvasOnly:focus {'// &
+            'background:#315367; border-color:'//studio_focus//'; }'// &
+            'QPushButton#studioExitCanvasOnly { padding:0; background:'//studio_heading//'; border-color:'//studio_frame_edge//'; }'// &
+            'QPushButton#studioExitCanvasOnly:hover { background:'//studio_hover//'; border-color:'//studio_active_edge//'; }'// &
             'QWidget#studioDomainKnotTools { background:'//studio_panel_fill//'; border-top:1px solid '//studio_divider//'; }')
 
         css = css//( &
@@ -425,19 +427,21 @@ contains
             'QSplitter::handle:horizontal { border-left:3px solid #182735; border-right:3px solid #182735;'// &
             'background:'//studio_divider//'; }'// &
             'QWidget#studioStatusContent { background:#151e27; border-top:1px solid '//studio_frame_edge//' }'// &
-            'QLabel#studioStatusWarning { color:#ffcd89; }'// &
-            'QLabel#studioViewportPerformance { color:#80dcd3; border-left:1px solid #334653; padding:0 6px; }'// &
+            'QWidget#studioStatusContent QLabel,QWidget#studioStatusContent QToolButton { font-size:13px; }'// &
+            'QLabel#studioStatusScene,QLabel#studioViewportPerformance { color:'//studio_secondary_text//';'// &
+            'border-left:1px solid '//studio_frame_edge//'; padding:0 6px; }'// &
+            'QLabel#studioViewportPerformance { color:#80dcd3; }'// &
             'QProgressBar#studioStatusProgress { background:#283d4c; border:0; }'// &
             'QProgressBar#studioStatusProgress::chunk { background:'//studio_active_edge//'; }'// &
             'QLabel#studioStatusGuidance { color:#d4e4ef; }'// &
-            'QWidget#studioStatusContent QToolButton { color:#c1d5e1; background:transparent; border:0; '// &
-            'border-left:1px solid #334653; padding:3px 8px; min-height:19px; }'// &
-            'QWidget#studioStatusContent QToolButton:hover,QWidget#studioStatusContent QToolButton:focus { '// &
-            'background:#273a49; border-left-color:#65b6bd; color:#f1f7fb; }'// &
-            'QToolButton#studioStatusAssistant { color:#b9e2e3; }'// &
-            'QLabel#studioAssistantElapsed { color:#a9c4d6; padding:0 3px; }'// &
-            'QWidget#studioMessagesFrame { background:'//studio_messages_fill//'; border:1px solid #4a6476; }'// &
-            'QLabel#studioMessagesTitle { color:#e5eef5; font-weight:700; }'// &
+            'QLabel#studioStatusGuidance[warning="true"] { color:#ffcd89; }'// &
+            'QWidget#studioStatusContent QToolButton { color:#c1d5e1; background:transparent; border:1px solid transparent;'// &
+            'border-left-color:'//studio_frame_edge//'; padding:2px 5px; min-height:19px; }'// &
+            'QWidget#studioStatusContent QToolButton#studioStatusAssistant { color:#b9e2e3; }'// &
+            'QWidget#studioStatusContent QToolButton#studioStatusAssistant[approval="true"] { color:#ffcd89; background:#3b3026; }'// &
+            'QWidget#studioStatusContent QToolButton:hover { background:'//studio_hover//'; border-left-color:'//studio_active_edge//'; }'// &
+            'QWidget#studioStatusContent QToolButton:focus { background:'//studio_hover//'; border-color:'//studio_focus//'; }'// &
+            'QWidget#studioMessagesFrame { background:'//studio_messages_fill//'; border:1px solid '//studio_frame_edge//'; }'// &
             'QPlainTextEdit#studioMessagesList { background:#14212b; border:1px solid #364b5b; padding:6px; }'// &
             'QScrollBar:vertical { width:8px; background:#17212a; }'// &
             'QScrollBar::handle:vertical { min-height:24px; background:#4c6474; }'// &
@@ -457,11 +461,11 @@ contains
 
         tip=trim(title)
         if(len(tip)==0)return
-        if(present(description))then
-            if(len_trim(description)>0)tip=tip//' · '//trim(description)
-        end if
         if(present(shortcut))then
             if(len_trim(shortcut)>0)tip=tip//' · '//trim(shortcut)
+        end if
+        if(present(description))then
+            if(len_trim(description)>0)tip=tip//' · '//trim(description)
         end if
     end function studio_tooltip
 
@@ -546,10 +550,28 @@ contains
         case(wireframe_display_command); description='Draw geometry and mesh edges without filled faces.'
         case(geometry_edges_command); description='Show or hide boundary edges on shaded geometry. Wireframe always shows edges.'
         case(shaded_display_command); description='Show filled geometry with the current edge and quality settings.'
-        case(fit_scene_command); description='Frame all visible geometry and meshes in the viewport.'
-        case(fit_selection_command); description='Frame the current selection without changing its geometry.'
-        case(fit_around_panels_command); description='Frame the scene within the viewport area clear of panels.'
+        case(fit_scene_command); description='Frame visible geometry and meshes.'
+        case(fit_selection_command); description='Frame the selected objects.'
+        case(fit_around_panels_command); description='Fit the scene between open panels.'
+        case(box_selection_command); description='Drag right to enclose or left to cross. Shift adds, Ctrl toggles, Esc cancels.'
+        case(lasso_selection_command); description='Draw around or across objects. Shift adds, Ctrl toggles, Esc cancels.'
         case(select_tool_command); description='Pick objects or elements in the viewport.'
+        case(pick_mode_base); description='Pick the feature under the pointer.'
+        case(pick_mode_base+1); description='Pick faces on surfaces and volumes.'
+        case(pick_mode_base+2); description='Pick a boundary edge.'
+        case(pick_mode_base+3); description='Pick a corner or curve endpoint.'
+        case(pick_controls_command); description='Select and drag control points.'
+        case(pick_multipatch_command); description='Pick an entire multipatch through any member.'
+        case(snap_command); description='Toggle snapping. Hold Shift to snap temporarily.'
+        case(snap_off_command); description='Turn off snapping and keep the last target.'
+        case(snap_vertex_command); description='Snap to a nearby corner or endpoint.'
+        case(snap_closest_command); description='Snap to the nearest point on visible geometry.'
+        case(snap_grid_command); description='Snap to the working grid at the chosen spacing.'
+        case(grid_spacing_command); description='Set the snap interval in project display units.'
+        case(control_drag_base); description='Drag a control point without an axis constraint.'
+        case(control_drag_base+1:control_drag_base+3); description='Drag along this axis of the working frame.'
+        case(control_drag_base+4); description='Drag in the working XY plane at constant local Z.'
+        case(world_grid_command); description='Show or hide the working grid.'
         case(orbit_tool_command); description='Drag to rotate the camera around the displayed scene.'
         case(color_command); description='Change the display color of the selected patch or multipatch.'
         case(translucent_command); description='Toggle transparency to see geometry behind the selection.'
@@ -565,6 +587,7 @@ contains
         case(project_rename_command); description='Change the selected scene object’s name.'
         case(project_remove_command); description='Remove the selected objects from the scene. Undo restores them.'
         case(project_isolate_command); description='Show only the selection until you exit isolation.'
+        case(project_hide_selection_command); description='Hide the selected items without deleting them.'
         case(project_show_all_command); description='Show all scene objects and exit isolation.'
         case(scene_exit_isolation_command); description='Restore the visibility settings from before isolation.'
         case(clear_selection_command); description='Deselect every item in the scene and viewport.'

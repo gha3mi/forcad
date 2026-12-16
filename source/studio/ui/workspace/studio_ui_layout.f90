@@ -9,7 +9,8 @@ submodule(studio_ui) studio_ui_layout
     use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
     use studio_state,only: sync_tool_row
     use studio_tool_style, only: tool_number,tool_row,exit_transform
-    use studio_icons,only: icon_add_frame,icon_frame_normal,icon_knot_values,icon_pick_multipatch
+    use studio_icons,only: icon_add_frame,icon_frame_normal,icon_knot_values,icon_select,icon_orbit,pick_icons
+    use studio_icons,only: icon_snap,snap_icons,icon_grid_spacing,control_drag_icons,icon_exit_canvas,icon_exit_isolation
     use studio_commands,only: frame_create_command,frame_normal_command
     use qt,only: QScrollArea,Qt_ScrollBarAsNeeded,QSizePolicy_Fixed
     use studio_signals, only: connect_notification
@@ -27,6 +28,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_scene, only: pick_selected_control,pick_shared_control,viewport_patch_target
     use studio_selection_status, only: selection_status_text,mesh_counts_text
     use studio_status_hints, only: register_status_hints,register_status_menu
+    use studio_status_bar, only: camera_guidance
     use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel,build_panel_header,style_panel_action
     use studio_command_registry, only: command_visual
     implicit none(type, external)
@@ -35,7 +37,6 @@ submodule(studio_ui) studio_ui_layout
     integer, parameter :: quick_action_label_width=1280, assistant_min_width=318
     character(*), parameter :: center_column_name='studioCenterColumn', inspector_column_name='studioInspectorColumn'
     character(*), parameter :: assistant_space_name='studioAssistantSpace'
-    character(*), parameter :: camera_guidance='Orbit: Shift+middle or right drag · Pan: Middle drag · Zoom: Scroll'
     integer, parameter :: viewer_button_width=27, viewport_button_width=34, viewer_button_height=26, viewer_icon_size=18
 contains
     module procedure build_ui
@@ -142,7 +143,6 @@ contains
         call s%widgets%panel_layout_timer%timeout%connect(on_panel_layout_settled,s)
         s%viewport_aperture=QtfWidget()
         call s%viewport_aperture%setObjectName('studioViewportAperture')
-        call set_status_hint(s%viewport_aperture,camera_guidance)
         call s%viewport_aperture%setMinimumSize(230,172)
         call connect_notification(s%viewport_aperture%resizeEvent,on_viewport_aperture_resize,s)
         call build_viewport_controls(s)
@@ -232,9 +232,12 @@ contains
         call s%status%context%clicked%connect(on_status_selection,s%callback)
         call s%status%unit_button%clicked%connect(on_status_units,s%callback)
         call s%status%assistant%clicked%connect(on_status_assistant,s%callback)
-        call set_status_hint(s%status%context,'Open the Inspector for selection details')
+        call set_status_hint(s%status%context,'Inspect selection')
         call set_status_hint(s%status%unit_button,'Change project units')
-        call set_status_hint(s%status%assistant,'Open the Assistant')
+        call set_status_hint(s%status%assistant,'Open Assistant · Ctrl+Shift+A')
+        call set_status_hint(s%status%performance,'Frame rate · Last frame time · Viewport cache size')
+        call set_status_hint(s%status%messages,'View project messages and warnings')
+        call set_status_hint(s%status%close_drawer,'Close Messages · Esc')
         call s%widgets%ribbon_tabs%currentChanged%connect(on_ribbon_tab_changed,s)
         call show_ready(s)
         call refresh_inspector(s)
@@ -252,7 +255,7 @@ contains
     end procedure build_ui
 
     module procedure refresh_workspace_status
-        character(:),allocatable :: guidance
+        character(:),allocatable :: guidance,selection,compact
         integer :: mesh_id
 
         if(s%mesh_tool%active)then
@@ -297,20 +300,25 @@ contains
                 continue
             end select
         end if
-        if(s%isolation%count()>0)guidance='Scene isolated · Exit isolation to restore visibility'
+        if(s%isolation%count()>0)guidance='Isolated · Exit isolation to restore visibility'
         if(s%mesh_only)guidance='Meshes only · Select a visible mesh'
         if(s%mesh_pick)guidance='Select a visible mesh cell'
         select case(s%area_selection_tool)
         case(area_box)
-            guidance='Box select · Drag left to right to enclose, right to left to cross'
+            guidance='Box · Drag right to enclose or left to cross'
         case(area_lasso)
-            guidance='Lasso select · Draw around or across the objects'
+            guidance='Lasso · Draw around or across objects'
         case default
             continue
         end select
         if(s%transform_mode>0)guidance=transform_gizmo_hint(s)
-        call s%status%setContext(selection_status_text(s),project_unit_status(s),guidance, &
-            compact=selection_status_text(s,compact=.true.))
+        if(guidance=='Ready')then
+            call set_status_hint(s%viewport_aperture,camera_guidance)
+        else
+            call set_status_hint(s%viewport_aperture,guidance)
+        end if
+        call selection_status_text(s,selection,compact)
+        call s%status%setContext(selection,project_unit_status(s),guidance,compact)
     end procedure refresh_workspace_status
 
     subroutine inspect_canvas_selection(s)
@@ -778,7 +786,8 @@ contains
         call menu%setObjectName('studioProjectSelectionMenu')
         find=QShortcut('Ctrl+F',s%surface)
         call find%activated%connect(focus_scene_search,s%callback)
-        call menu_action(menu,'Show all','',s,project_show_all_command,31)
+        call menu_action(menu,'Show all','',s,project_show_all_command,31,s%widgets%viewport_show_all_action)
+        call s%widgets%viewport_show_all_action%setObjectName('studioViewportShowAll')
         call menu%addSeparator()
         call menu_action(menu,'Expand all','',s,project_expand_command,30)
         call menu_action(menu,'Collapse all','',s,project_collapse_command,36)
@@ -793,7 +802,11 @@ contains
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
-        call invoke_command(s,merge(scene_exit_isolation_command,project_isolate_command,s%isolation%count()>0))
+        if(s%isolation%count()>0)then
+            call s%widgets%viewport_exit_isolation_action%trigger()
+        else
+            call s%widgets%viewport_isolate_action%trigger()
+        end if
         call s%widgets%project_browser%isolate%setChecked(s%isolation%count()>0)
     end subroutine on_scene_isolation
 
@@ -845,10 +858,11 @@ contains
         call row%addWidget(button)
     end subroutine viewer_menu
 
-    subroutine viewer_menu_heading(menu,title,separator)
+    subroutine viewer_menu_heading(menu,title,separator,item)
         type(QMenu),intent(in) :: menu
         character(*),intent(in) :: title
         logical,optional,intent(in) :: separator
+        type(QAction),optional,intent(out) :: item
         type(QAction) :: heading
 
         if(present(separator))then
@@ -857,6 +871,7 @@ contains
         heading=QAction(title,menu)
         call heading%setEnabled(.false.)
         call menu%addAction(heading)
+        if(present(item))item=heading
     end subroutine viewer_menu_heading
 
     subroutine build_viewport_snap_menu(row,parent,s)
@@ -864,23 +879,32 @@ contains
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target :: s
         type(QMenu)::menu
+        type(QActionGroup) :: targets,constraints
         integer :: i
 
-        call viewer_menu(row,parent,s%widgets%viewport_snap,menu,'studioViewportSnap','Snap',39,viewport=.true.,split=.true.)
-        call make_command(parent,'Snap','',s,snap_command,39,s%widgets%viewport_snap_action)
+        call viewer_menu(row,parent,s%widgets%viewport_snap,menu,'studioViewportSnap','Snap',icon_snap,viewport=.true.,split=.true.)
+        call make_command(parent,'Snap','',s,snap_command,icon_snap,s%widgets%viewport_snap_action)
         call s%widgets%viewport_snap_action%setCheckable(.true.)
         call s%widgets%viewport_snap%setDefaultAction(s%widgets%viewport_snap_action)
         call viewer_menu_heading(menu,'Snap target')
-        call menu_action(menu,'Snap off','',s,snap_off_command,0)
-        call menu_action(menu,'Snap to vertices','',s,snap_vertex_command,icon_bounding_vertex)
-        call menu_action(menu,'Snap to closest point','',s,snap_closest_command,93)
-        call menu_action(menu,'Working grid','',s,snap_grid_command,0)
-        call menu_action(menu,'Grid spacing…','',s,grid_spacing_command,0,s%widgets%grid_step_action)
-        call viewer_menu_heading(menu,'Control drag constraint',separator=.true.)
+        call menu_action(menu,'Off','',s,snap_off_command,snap_icons(1))
+        call menu_action(menu,'Vertices','',s,snap_vertex_command,snap_icons(vertex_snap))
+        call menu_action(menu,'Closest point','',s,snap_closest_command,snap_icons(closest_snap))
+        call menu_action(menu,'Working grid','',s,snap_grid_command,snap_icons(grid_snap))
+        targets=QActionGroup(menu)
+        call targets%setExclusive(.true.)
+        do i=1,size(s%widgets%snap_mode_actions)
+            call targets%addAction(s%widgets%snap_mode_actions(i))
+        end do
+        call menu_action(menu,'Grid spacing…','',s,grid_spacing_command,icon_grid_spacing,s%widgets%grid_step_action)
+        call viewer_menu_heading(menu,'Control drag',separator=.true.,item=s%widgets%viewport_control_heading)
+        constraints=QActionGroup(menu)
+        call constraints%setExclusive(.true.)
         do i=0,4
-            call menu_action(menu,trim(control_drag_names(i)),'',s,control_drag_base+i,0,s%widgets%control_drag_actions(i))
+            call menu_action(menu,trim(control_drag_names(i)),'',s,control_drag_base+i,control_drag_icons(i),s%widgets%control_drag_actions(i))
             call s%widgets%control_drag_actions(i)%setCheckable(.true.)
             call s%widgets%control_drag_actions(i)%setObjectName('studioControlDragConstraint'//integer_text(i))
+            call constraints%addAction(s%widgets%control_drag_actions(i))
         end do
     end subroutine build_viewport_snap_menu
 
@@ -890,26 +914,24 @@ contains
         type(studio_t),intent(inout),target::s
         type(QMenu)::menu
 
-        call viewer_menu(row,parent,s%widgets%viewport_pick,menu,'studioViewportPick','Selection filter',18,viewport=.true.)
+        call viewer_menu(row,parent,s%widgets%viewport_pick,menu,'studioViewportPick','Selection',icon_select,viewport=.true.)
         call viewer_menu_heading(menu,'Method')
-        call menu_action(menu,'Click','',s,select_tool_command,18,s%widgets%viewport_click_action)
-        call s%widgets%viewport_click_action%setCheckable(.true.)
+        call menu%addAction(s%widgets%ribbon%select_action)
         call menu%addAction(s%widgets%area_selection_actions(1))
         call menu%addAction(s%widgets%area_selection_actions(2))
-        call viewer_menu_heading(menu,'Pick',separator=.true.)
-        call menu_action(menu,'Auto','',s,pick_mode_base,18)
-        call menu_action(menu,'Faces','',s,pick_mode_base+1,icon_bounding_face)
-        call menu_action(menu,'Edges','',s,pick_mode_base+2,icon_bounding_edge)
-        call menu_action(menu,'Vertices','',s,pick_mode_base+3,icon_bounding_vertex)
+        call viewer_menu_heading(menu,'Targets',separator=.true.)
+        call menu_action(menu,'Auto','',s,pick_mode_base,pick_icons(0))
+        call menu_action(menu,'Faces','',s,pick_mode_base+1,pick_icons(1))
+        call menu_action(menu,'Edges','',s,pick_mode_base+2,pick_icons(2))
+        call menu_action(menu,'Vertices','',s,pick_mode_base+3,pick_icons(3))
         call menu%addAction(s%widgets%pick_actions(pick_multipatch+1))
         call menu%addAction(s%widgets%pick_actions(pick_control_points+1))
         call menu%addAction(s%widgets%ribbon%mesh_pick_action)
         call menu%addSeparator()
-        call menu_action(menu,'Clear selection','',s,clear_selection_command,icon_close)
+        call menu%addAction(s%widgets%ribbon%clear_selection_action)
     end subroutine build_selection_filter
 
     module procedure sync_selection_filter
-        integer,parameter :: pick_icons(0:5)=[18,icon_bounding_face,icon_bounding_edge,icon_bounding_vertex,22,icon_pick_multipatch]
         integer :: i,glyph
         character(:),allocatable :: target,method,hint
         type(QIcon) :: icon
@@ -918,7 +940,6 @@ contains
         if(s%widgets%viewport_pick%isNull())return
         clicking=s%surface_tool==1.and.s%area_selection_tool==area_click.and.s%transform_mode==0
         call s%widgets%ribbon%select_action%setChecked(clicking)
-        call s%widgets%viewport_click_action%setChecked(clicking)
         call s%widgets%ribbon%orbit_action%setChecked(s%surface_tool==2)
         do i=1,size(s%widgets%area_selection_actions)
             call s%widgets%area_selection_actions(i)%setChecked(s%area_selection_tool==i)
@@ -944,7 +965,7 @@ contains
         if(s%mesh_pick.and.s%area_selection_tool==area_click)glyph=icon_mesh_pick
         if(s%area_selection_tool==area_box)glyph=icon_box_selection
         if(s%area_selection_tool==area_lasso)glyph=icon_lasso_selection
-        if(s%surface_tool==2)glyph=18
+        if(s%surface_tool==2)glyph=icon_orbit
         if(s%widgets%viewport_pick%intProperty('studioSelectionGlyph')/=glyph)then
             icon=line_icon(glyph)
             call s%widgets%viewport_pick%setIcon(icon)
@@ -973,13 +994,15 @@ contains
             call menu%addAction(s%widgets%viewport_style_actions(i))
         end do
         call menu%addAction(s%widgets%geometry_edges_action)
+        call menu%addAction(s%viewport_layers(2))
+        call menu%addAction(s%viewport_layers(1))
         call sync_viewport_style(s)
         call viewer_menu_heading(menu,'Presets',separator=.true.)
         do i=1,size(s%viewport_presets)
             call menu%addAction(s%viewport_presets(i))
         end do
         call viewer_menu_heading(menu,'Guides',separator=.true.)
-        do i=1,size(s%viewport_layers)
+        do i=3,size(s%viewport_layers)
             call menu%addAction(s%viewport_layers(i))
         end do
         call menu%addAction(s%widgets%ribbon%physical_knot_action)
@@ -1315,7 +1338,7 @@ contains
         call build_viewport_visibility_menu(tools_row,frame,s)
         s%widgets%leave_canvas_button=QPushButton('',frame)
         call s%widgets%leave_canvas_button%setObjectName('studioExitCanvasOnly')
-        call s%widgets%leave_canvas_button%setIcon(line_icon(icon_restore))
+        call s%widgets%leave_canvas_button%setIcon(line_icon(icon_exit_canvas))
         call s%widgets%leave_canvas_button%setIconSize(15,15)
         call s%widgets%leave_canvas_button%setFixedSize(viewport_button_width,viewer_button_height)
         call s%widgets%leave_canvas_button%setAccessibleName('Exit Canvas Only')
@@ -1334,15 +1357,15 @@ contains
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target::s
         type(QMenu)::menu
-        type(QAction)::fit
 
         call viewer_menu(row,parent,s%widgets%viewport_fit,menu,'studioViewportFit','Fit all',19,viewport=.true.,split=.true.)
-        call menu_action(menu,'Fit scene','',s,fit_scene_command,19,fit)
-        call set_status_hint(fit,'Fit all · F')
-        call s%widgets%viewport_fit%setDefaultAction(fit)
-        call set_status_hint(s%widgets%viewport_fit,'Fit all · F')
-        call menu%addAction(s%widgets%ribbon%view_fit_action)
-        call menu_action(menu,'Fit around panels','',s,fit_around_panels_command,icon_fit_panels)
+        associate(actions=>s%widgets%ribbon)
+            call s%widgets%viewport_fit%setDefaultAction(actions%fit_all_action)
+            call set_status_hint(s%widgets%viewport_fit,'Fit all · F · Open the menu for Fit selection or Fit area')
+            call menu%addAction(actions%fit_all_action)
+            call menu%addAction(actions%view_fit_action)
+            call menu%addAction(actions%fit_area_action)
+        end associate
     end subroutine build_viewport_fit_menu
 
     subroutine build_viewport_orientation_menu(row,parent,s)
@@ -1358,12 +1381,13 @@ contains
         views=QActionGroup(menu)
         call views%setExclusive(.true.)
         s%widgets%free_orbit_action=QAction('Free orbit',menu)
+        call s%widgets%free_orbit_action%setIcon(line_icon(icon_orbit))
         call s%widgets%free_orbit_action%setObjectName('studioViewportFreeOrbit')
         call s%widgets%free_orbit_action%setCheckable(.true.)
         call s%widgets%free_orbit_action%setEnabled(.false.)
         call views%addAction(s%widgets%free_orbit_action)
         call menu%addAction(s%widgets%free_orbit_action)
-        call menu%addSeparator()
+        call viewer_menu_heading(menu,'World views',separator=.true.,item=s%widgets%viewport_orientation_heading)
         do i=1,size(s%widgets%camera_view_actions)
             call views%addAction(s%widgets%camera_view_actions(i))
             call menu%addAction(s%widgets%camera_view_actions(i))
@@ -1376,21 +1400,19 @@ contains
         type(QWidget),intent(in)::parent
         type(studio_t),intent(inout),target::s
         type(QMenu)::menu
-        type(QAction)::show_all
 
         call viewer_menu(row,parent,s%widgets%viewport_visibility,menu,'studioViewportVisibility', &
             'Visibility',31,viewport=.true.,split=.true.)
         call s%widgets%viewport_visibility%setCheckable(.true.)
         call s%widgets%viewport_visibility%clicked%connect(on_viewport_visibility,s%callback)
-        call menu_action(menu,'Exit isolation','',s,scene_exit_isolation_command,icon_restore,s%widgets%viewport_exit_isolation_action)
+        call menu_action(menu,'Exit isolation','',s,scene_exit_isolation_command,icon_exit_isolation,s%widgets%viewport_exit_isolation_action)
         call s%widgets%viewport_exit_isolation_action%setObjectName('studioViewportExitIsolation')
         call s%widgets%viewport_exit_isolation_action%setProperty('visible',.false.)
         call menu_action(menu,'Hide selected','',s,project_hide_selection_command,32,s%widgets%viewport_hide_action)
         call s%widgets%viewport_hide_action%setObjectName('studioViewportHideSelected')
-        call menu_action(menu,'Isolate selection','',s,project_isolate_command,13,s%widgets%viewport_isolate_action)
+        call menu_action(menu,'Isolate selection','',s,project_isolate_command,icon_isolate,s%widgets%viewport_isolate_action)
         call s%widgets%viewport_isolate_action%setObjectName('studioViewportIsolateSelection')
-        call menu_action(menu,'Show all','',s,project_show_all_command,31,show_all)
-        call show_all%setObjectName('studioViewportShowAll')
+        call menu%addAction(s%widgets%viewport_show_all_action)
         call menu%addSeparator()
         call menu%addAction(s%widgets%ribbon%mesh_only_action)
     end subroutine build_viewport_visibility_menu
@@ -1402,7 +1424,7 @@ contains
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(s%isolation%count()>0)then
-            call invoke_command(s,scene_exit_isolation_command)
+            call s%widgets%viewport_exit_isolation_action%trigger()
         else
             call s%widgets%viewport_visibility%setChecked(s%mesh_only)
             call s%widgets%viewport_visibility%showMenu()
@@ -2115,7 +2137,8 @@ contains
         integer,intent(in)::command,icon_kind
         type(QAction),intent(out),optional::menu_item
         type(QAction)::action
-        call make_command(menu,text,shortcut,s,command,icon_kind,action)
+        ! Keep status tips in the workspace when a popup is navigated with the keyboard.
+        call make_command(s%surface,text,shortcut,s,command,icon_kind,action)
         call menu%addAction(action)
         if(present(menu_item))menu_item=action
     end subroutine menu_action

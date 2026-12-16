@@ -522,7 +522,7 @@ contains
             s%mesh_pick=.false.
             s%mesh_cell=0
             if(command==select_tool_command)then
-                call s%status%showMessage('Select · Pick geometry or drag a control point',3500)
+                call s%status%showMessage('Click to select · Drag to move a control point',3500)
             else
                 call s%status%showMessage('Orbit · Drag to rotate the scene',3500)
             end if
@@ -531,11 +531,7 @@ contains
             if(s%transform_mode>0)call on_transform_exit(s)
             s%surface_tool=1
             s%area_selection_tool=merge(area_box,area_lasso,command==box_selection_command)
-            if(command==box_selection_command)then
-                call s%status%showMessage('Box · Left to right encloses · Right to left crosses',4500)
-            else
-                call s%status%showMessage('Lasso · Draw around or across projected objects',4500)
-            end if
+            call s%status%clearMessage()
         case(shaded_layer_command,wireframe_layer_command)
             s%layers(command-shaded_layer_command+1)=.not.s%layers(command-shaded_layer_command+1)
         case(reset_probe_command)

@@ -21,46 +21,53 @@ module studio_selection_status
 
 contains
 
-    function selection_status_text(s,compact) result(text)
+    subroutine selection_status_text(s,text,compact)
         type(studio_t),intent(in) :: s
-        logical,optional,intent(in) :: compact
+        character(:),allocatable,intent(out) :: text,compact
         type(selection_target_t) :: target
-        character(:),allocatable :: text,summary
-        integer :: count,hidden,i
-        logical :: brief
+        character(:),allocatable :: summary
+        integer :: n,hidden,i
+        logical :: controls,cells
 
         text=''
+        compact=''
         if(s%home_active)return
-        brief=.false.
-        if(present(compact))brief=compact
-        count=1
-        if(allocated(s%selection%items))then
-            count=s%selection%count()
-            if(count==0)return
-            target=s%selection%items(count)
-        else
-            target=primary_workspace_target(s)
-        end if
-
-        if(count==1)then
-            text=selected_item_text(s,target,brief)
-            if(len(text)>0.and.target_hidden(s,target))text=text//separator//'Hidden'
+        target=primary_workspace_target(s)
+        if(target%id<1)return
+        n=s%selection%count()
+        summary=selected_item_text(s,target,compact)
+        if(n<=1)then
+            text=summary
+            if(len(text)==0)return
+            if(target_hidden(s,target))then
+                text=text//separator//'Hidden'
+                compact=compact//separator//'Hidden'
+            end if
             return
         end if
-        text=integer_text(count)//' selected'
-        if(.not.brief)then
-            if(all(s%selection%items%category==selection_control))text=integer_text(count)//' control points selected'
-            if(all(s%selection%items%category==selection_mesh.and.s%selection%items%item>0))text=integer_text(count)//' mesh cells selected'
-        end if
+
+        ! Both captions share one pass over the selection, including visibility checks.
+        controls=.true.
+        cells=.true.
         hidden=0
-        do i=1,count
-            if(target_hidden(s,s%selection%items(i)))hidden=hidden+1
+        do i=1,n
+            associate(item=>s%selection%items(i))
+                controls=controls.and.item%category==selection_control
+                cells=cells.and.item%category==selection_mesh.and.item%item>0
+                if(target_hidden(s,item))hidden=hidden+1
+            end associate
         end do
-        if(hidden>0)text=text//separator//integer_text(hidden)//' hidden'
-        if(brief)return
-        summary=selected_item_text(s,target,brief)
+        compact=integer_text(n)//' selected'
+        if(controls)compact=integer_text(n)//' control points'
+        if(cells)compact=integer_text(n)//' mesh cells'
+        text=compact
+        if(controls.or.cells)text=text//' selected'
+        if(hidden>0)then
+            text=text//separator//integer_text(hidden)//' hidden'
+            compact=integer_text(n)//' selected'//separator//integer_text(hidden)//' hidden'
+        end if
         if(len(summary)>0)text=text//separator//'Active: '//summary
-    end function selection_status_text
+    end subroutine selection_status_text
 
     logical function target_hidden(s,target) result(hidden)
         type(studio_t),intent(in) :: s
@@ -92,47 +99,49 @@ contains
         end select
     end function target_hidden
 
-    function selected_item_text(s,target,brief) result(text)
+    function selected_item_text(s,target,compact) result(text)
         type(studio_t),intent(in) :: s
         type(selection_target_t),intent(in) :: target
-        logical,intent(in) :: brief
+        character(:),allocatable,intent(out) :: compact
         character(:),allocatable :: text,name
 
         text=''
+        compact=''
         if(target%id<1)return
         select case(target%category)
         case(selection_patch,selection_control)
             if(.not.document_has_patch(s%document,target%rank,target%id))return
             name=single_patch_name(target%rank,target%id,catalog=s%document%patches)
             if(target%category==selection_control)then
-                text=control_status(s,target,name,brief)
+                text=control_status(s,target,name,compact)
             else
-                text=patch_status(s,target,name,brief)
+                text=patch_status(s,target,name,compact)
             end if
         case(selection_assembly)
             if(target%id>count_multipatches(s%document%multipatches))return
-            text=multipatch_status(s,target%id,brief)
+            text=multipatch_status(s,target%id,compact)
         case(selection_mesh)
             if(target%id>studio_mesh_count(s))return
-            text=mesh_status(s,target,brief)
+            text=mesh_status(s,target,compact)
         case default
             continue
         end select
     end function selected_item_text
 
-    function control_status(s,target,name,brief) result(text)
+    function control_status(s,target,name,compact) result(text)
         type(studio_t),intent(in) :: s
         type(selection_target_t),intent(in) :: target
         character(*),intent(in) :: name
-        logical,intent(in) :: brief
+        character(:),allocatable,intent(out) :: compact
         character(:),allocatable :: text
         type(patch_inspection) :: control
         real(dp) :: point(3)
 
         text=''
+        compact=''
         if(target%item<1)return
         text='Control point '//integer_text(target%item)
-        if(brief)return
+        compact=text
         call read_patch_inspection(target%rank,target%id,s%document%patches,control,0,0,target%item-1,1)
         if(.not.control%valid.or.target%item>control%control_count)then
             text=text//separator//'Control data unavailable'
@@ -144,11 +153,11 @@ contains
         text=text//separator//position_text(s,point)//separator//'Weight '//number_text(real(control%weights(1),dp))//separator//name
     end function control_status
 
-    function patch_status(s,target,name,brief) result(text)
+    function patch_status(s,target,name,compact) result(text)
         type(studio_t),intent(in) :: s
         type(selection_target_t),intent(in) :: target
         character(*),intent(in) :: name
-        logical,intent(in) :: brief
+        character(:),allocatable,intent(out) :: compact
         character(:),allocatable :: text,kind,feature,orientation,degrees
         integer :: element,item,i,node,orientation_start
         logical :: active
@@ -175,12 +184,9 @@ contains
             if(len(feature)>0)feature=feature//' '//integer_text(item)
         end if
 
-        text=name
-        if(brief)then
-            if(len(feature)>0)text=feature//separator//name
-            return
-        end if
+        compact=name
         if(len(feature)>0)then
+            compact=feature//separator//name
             text=feature
             if(all(s%viewport_feature==[target%rank,target%id,element,item]))then
                 orientation=viewport_feature_text(s)
@@ -206,23 +212,20 @@ contains
         end if
     end function patch_status
 
-    function multipatch_status(s,id,brief) result(text)
+    function multipatch_status(s,id,compact) result(text)
         type(studio_t),intent(in) :: s
         integer,intent(in) :: id
-        logical,intent(in) :: brief
+        character(:),allocatable,intent(out) :: compact
         character(:),allocatable :: text
         integer :: members,interfaces,point,hover,selected
 
         associate(group=>s%document%multipatches%groups(id),definition=>s%document%multipatches%groups(id)%definition)
             text='Multipatch'
+            compact=text//' '//integer_text(id)
             if(allocated(definition%name))then
-                if(brief)then
-                    text=definition%name
-                else
-                    text=text//separator//definition%name
-                end if
+                compact=definition%name
+                text=text//separator//definition%name
             end if
-            if(brief)return
             point=s%selected_control
             hover=s%canvas_gesture%viewport_shared_hover
             if(hover>0.and..not.s%control_dragging)point=hover
@@ -230,10 +233,14 @@ contains
                 if(point<=size(s%shared_controls%weights))then
                     text='Control '//integer_text(point)
                     if(s%shared_controls%copies(point)>1)text='Shared control '//integer_text(point)
+                    compact=text
                     text=text//separator//shared_control_owners(s,point)
                     selected=0
                     if(allocated(s%selected_shared_controls))selected=size(s%selected_shared_controls)
-                    if(selected>1)text=integer_text(selected)//' controls selected'//separator//text
+                    if(selected>1)then
+                        compact=integer_text(selected)//' controls selected'
+                        text=compact//separator//text
+                    end if
                     text=text//separator//position_text(s,s%shared_controls%points(:,point))// &
                         separator//'Weight '//number_text(s%shared_controls%weights(point))
                     return
@@ -274,10 +281,10 @@ contains
         if(owners>2)text=integer_text(owners)//' linked patches'
     end function shared_control_owners
 
-    function mesh_status(s,target,brief) result(text)
+    function mesh_status(s,target,compact) result(text)
         type(studio_t),intent(in) :: s
         type(selection_target_t),intent(in) :: target
-        logical,intent(in) :: brief
+        character(:),allocatable,intent(out) :: compact
         character(:),allocatable :: text,cell,name
 
         cell=studio_mesh_cell_label(s,target)
@@ -290,14 +297,17 @@ contains
                 else if(mesh%kind==3.and.s%section%mode>0)then
                     cell=cell//separator//'Cut face'
                 end if
+                compact=cell
                 text=cell//separator//name
             else
-                text=name
-                if(.not.brief)text='Mesh'//separator//name
+                compact=integer_text(mesh%elements)//' cells'//separator//integer_text(mesh%nodes)//' nodes'
+                text='Mesh'//separator//name
             end if
-            if(brief)return
             text=text//separator//mesh_counts_text(mesh)
-            if(.not.studio_mesh_valid(s,target%id))text=text//separator//'Needs update'
+            if(.not.studio_mesh_valid(s,target%id))then
+                text=text//separator//'Needs update'
+                compact='Mesh needs update'
+            end if
         end associate
     end function mesh_status
 

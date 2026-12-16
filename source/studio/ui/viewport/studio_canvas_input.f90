@@ -449,6 +449,7 @@ contains
         real(dp) :: position(3),linear(3,3),pivot(3)
         logical :: changed,camera_drag
         type(selection_target_t) :: item
+        character(:),allocatable :: selection,compact
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(s%tool%command/=0.and.event%button()==Qt_LeftButton)then
@@ -516,7 +517,8 @@ contains
                     call pick_live_viewport(s,event%x(),event%y())
                 end if
                 s%viewport_feature=feature
-                call s%status%setSelection(selection_status_text(s),compact=selection_status_text(s,compact=.true.))
+                call selection_status_text(s,selection,compact)
+                call s%status%setSelection(selection,compact)
             end if
             call s%surface%update()
             return

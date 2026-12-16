@@ -13,11 +13,11 @@ Use a working frame to build on an inclined face or enter dimensions along a par
 
 ### Move control points in the working frame
 
-Show the control points and select the points to move. Open the arrow beside **Snap** above the viewport. Under **Control drag constraint**, choose **Free** for a screen-plane drag, **X**, **Y** or **Z** for an axis, or **XY plane** to keep the grabbed control's local Z. The colored axis guides appear at the selected point. Orbit the view if the chosen axis points toward you or the XY plane appears edge-on.
+Show the control points and select the points to move. Open the arrow beside **Snap** above the viewport. Under **Control drag**, choose **Free** for a screen-plane drag, **X**, **Y** or **Z** for an axis, or **XY plane** to keep the grabbed control's local Z. The colored axis guides appear at the selected point. Orbit the view if the chosen axis points toward you or the XY plane appears edge-on.
 
 For example, select a shared control on a tilted flange, choose **Z**, and drag along the blue axis until the status bar reports **5 mm**. The frame and starting point stay fixed for the gesture. Releasing the mouse moves the selected controls together in one Undo step. Amber points preview dependent controls at smooth joins.
 
-The **Snap** menu also offers **Working grid**, **Snap to vertices** and **Snap to closest point**. Set **Grid spacing** in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free drag snaps along both axes of the selected grid and keeps the proposed perpendicular coordinate. An **XY plane** constraint keeps the starting local Z, regardless of the visible grid. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold **Shift** to use the chosen snap target temporarily.
+The **Snap** menu also offers **Working grid**, **Vertices** and **Closest point**. Set **Grid spacing** in the project display units. Zooming can hide intermediate grid lines while the snap spacing stays fixed. A free drag snaps along both axes of the selected grid and keeps the proposed perpendicular coordinate. An **XY plane** constraint keeps the starting local Z, regardless of the visible grid. An axis drag rounds only that axis. Vertex and closest-point snapping use exact patch geometry and accept a target only if it lies on the selected axis or plane within model precision. Hold **Shift** to use the chosen snap target temporarily.
 
 ### Orient the grid and camera
 

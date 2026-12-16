@@ -12,7 +12,7 @@ In [**Model → Measure**](../how-to/measure-geometry.html#find-a-closest-point)
 | --- | --- |
 | **Inspector → Selection → Probe** · surface position and tangents | [Evaluate `cmp_Xg` at a parameter pair](../fortran/evaluate-a-surface.html). The optional derivative orders select the U or V tangent. |
 | **Patch → Domain plots** · basis plot | [Evaluate a curve’s rational basis](../fortran/evaluate-rational-basis.html) with `basis`. |
-| **Snap → Snap to closest point** · while dragging a control point | [Project a physical point onto a surface](../fortran/project-a-point.html) with `nearest_point2`. For a solid, Studio snaps to an exterior face. A [Fortran volume query](../fortran/locate-a-point-in-a-volume.html) also searches its interior. |
+| **Snap → Closest point** · while dragging a control point | [Project a physical point onto a surface](../fortran/project-a-point.html) with `nearest_point2`. For a solid, Studio snaps to an exterior face. A [Fortran volume query](../fortran/locate-a-point-in-a-volume.html) also searches its interior. |
 
 ## Construct geometry
 

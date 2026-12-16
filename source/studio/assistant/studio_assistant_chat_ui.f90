@@ -46,8 +46,6 @@ contains
         if (.not.associated(state%workspace)) return
         if (state%conversation%dirty) then
             call state%workspace%status%setAssistantActivity(chat='Chat unsaved')
-        else if (len(state%conversation%id)>0) then
-            call state%workspace%status%setAssistantActivity(chat='Chat saved')
         else
             call state%workspace%status%setAssistantActivity(chat='')
         end if

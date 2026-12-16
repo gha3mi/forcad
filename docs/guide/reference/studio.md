@@ -25,7 +25,7 @@ On narrow windows, some ribbon commands show only their icons. Hover over an ico
 
 [Select objects and features](../how-to/select-objects.html) shows where to switch between clicking, box selection and lasso selection, and how to pick faces or whole assemblies.
 
-In the viewport's **Snap** menu, **Snap to closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
+Click **Snap** to switch snapping off and back on with the same target. Use its arrow to change the target or [constrain a control drag](../how-to/working-frame.html). **Closest point** projects a dragged control point onto a nearby visible patch. [Project a point in Fortran](../fortran/project-a-point.html) shows how to read its surface parameters and physical position.
 
 ## Edit in the viewport
 
@@ -125,7 +125,7 @@ For an unjoined pair, choose **Multipatch → Edit…** to review the boundaries
 | Toggle fullscreen | F11 |
 | Previous or next project tab | Ctrl+Shift+Tab or Ctrl+Tab |
 
-The status bar shows selection details, command guidance and feedback after edits. When opening a large project, it tracks geometry loading, mesh loading and fitting the view. Editing resumes when the project is ready.
+The status bar shows progress, warnings and command guidance. Click the selection to open **Inspector**, the unit symbol to change project units, or **Review** to see a pending Assistant request. **Messages** opens at the latest entry for the current project. Scroll up to read older entries without losing your place as new ones arrive.
 
 Choose **About ForCAD Studio** at the right end of the ribbon’s top row to check the running version, see the author and license, or open the GitHub repository and handbook.
 

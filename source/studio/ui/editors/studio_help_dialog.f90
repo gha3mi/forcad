@@ -88,12 +88,12 @@ contains
         call tabs%setObjectName('studioInteractionGuideTabs')
         call tabs%setAccessibleName('Interaction guide topics')
         call add_guide_topic(tabs,'Camera', &
-            [character(16)::'Orbit','Pan','Zoom','Fit scene','Fit selection','Isometric'], &
+            [character(16)::'Orbit','Pan','Zoom','Fit all','Fit selection','Isometric'], &
             [character(90)::'Shift+middle-drag or right-drag in the 3D viewer.','Middle-drag in the 3D viewer.', &
                 'Scroll to zoom the viewer under the pointer.','Press F to frame all visible objects.', &
                 'Press Shift+F to frame your selection.','Press R to restore the isometric view.'])
         call add_guide_topic(tabs,'Selection', &
-            [character(16)::'Pick','Box or Lasso','Combine','Delete','Visibility','Recall'], &
+            [character(16)::'Click','Box or Lasso','Combine','Delete','Visibility','Recall'], &
             [character(100)::'Click in the viewer or Scene. Double-click an object to inspect it.','Use Model → Box or Lasso, then drag in the viewer.', &
                 'Shift adds, Ctrl toggles, and Esc cancels an area selection.', &
                 'Press Del with the viewer or Scene focused to delete the selected objects.', &
@@ -122,7 +122,7 @@ contains
                 'Double the count on each patch in each direction, or halve the target cell size.', &
                 'Halve counts, rounding up to a whole cell, or double the target cell size.', &
                 'Adjusting a live mesh replaces it after a short pause. Ctrl+Z restores the previous mesh.', &
-                'Choose Pick mesh cells and click a cell to inspect it.'])
+                'Choose Selection → Mesh cells in the viewport toolbar, then click a cell to inspect it.'])
         call add_guide_topic(tabs,'Workspace', &
             [character(16)::'Find','Fullscreen','Panels','Assistant','Project tabs','Save As','Screenshot'], &
             [character(108)::'Ctrl+K opens Find command. Ctrl+F searches Scene.', &

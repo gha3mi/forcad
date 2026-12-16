@@ -666,8 +666,115 @@ contains
         call pattern_copies()
         call profile_corners()
         call project_loading()
+        call viewport_actions()
+        call compact_status()
         call w%window%delete()
     contains
+        subroutine viewport_actions()
+            use qt,only: QAction
+            use studio_status_hints,only: status_hint_text
+            use studio_commands,only: select_tool_command,clear_selection_command,fit_scene_command,fit_around_panels_command, &
+                project_show_all_command,grid_snap
+            integer,parameter :: shared(*)=[select_tool_command,clear_selection_command,fit_scene_command, &
+                fit_around_panels_command,project_show_all_command]
+            integer :: i
+            type(QAction) :: fit,other
+            type(QToolButton) :: ribbon_fit
+            logical :: ok
+
+            ok=.true.
+            do i=1,size(shared)
+                if(count(w%action_bindings(:w%action_count)%command==shared(i))/=1)ok=.false.
+            end do
+            call check('Viewport, ribbon and Scene register each shared action once',ok)
+            call w%command_ribbon%findChild('studioViewFitSceneButton',ribbon_fit)
+            fit=w%widgets%viewport_fit%defaultAction()
+            other=ribbon_fit%defaultAction()
+            call check('Both Fit all buttons use the same shortcut and action',fit%serial==other%serial.and. &
+                fit%shortcut()=='F'.and.w%widgets%ribbon%view_fit_action%shortcut()=='Shift+F')
+            call w%widgets%area_selection_actions(1)%trigger()
+            ok=w%area_selection_tool==area_box.and..not.w%widgets%ribbon%select_action%isChecked()
+            ok=ok.and.index(status_hint_text(w%widgets%viewport_pick),'Box')>0
+            call w%widgets%ribbon%select_action%trigger()
+            call check('Selection mode and viewport hint follow the ribbon',ok.and.w%widgets%ribbon%select_action%isChecked().and. &
+                .not.w%widgets%area_selection_actions(1)%isChecked().and.index(status_hint_text(w%widgets%viewport_pick),'Click')>0)
+            call w%widgets%snap_mode_actions(grid_snap)%trigger()
+            call w%widgets%control_drag_actions(3)%trigger()
+            ok=w%widgets%viewport_snap%isChecked().and.w%widgets%snap_mode_actions(grid_snap)%isChecked().and. &
+                w%widgets%control_drag_actions(3)%isChecked().and..not.w%widgets%control_drag_actions(0)%isChecked()
+            call w%widgets%viewport_snap%click()
+            ok=ok.and..not.w%snap_enabled.and.w%widgets%snap_mode_actions(1)%isChecked()
+            call w%widgets%viewport_snap%click()
+            call check('The snap button restores the target without changing the drag constraint',ok.and.w%snap_enabled.and. &
+                w%snap_target==grid_snap.and.w%control_constraint==3.and.w%widgets%snap_mode_actions(grid_snap)%isChecked())
+        end subroutine
+
+        subroutine compact_status()
+            use qt,only: QPlainTextEdit
+            use studio_status_bar,only: studio_status_log
+            use studio_presentation_text,only: integer_text
+            type(QLabel) :: guidance,summary
+            type(QPlainTextEdit) :: history
+            type(QScrollBar) :: scroll
+            type(studio_status_log) :: saved
+            integer :: i,anchor
+            logical :: ok
+            character(*),parameter :: warning='Choose two matching faces before creating a join.'
+
+            call w%window%resize(640,620)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            call w%window%findChild('studioStatusGuidance',guidance)
+            call w%window%findChild('studioStatusScene',summary)
+            call w%window%findChild('studioMessagesList',history)
+            associate(s=>w%status)
+                call s%takeLog(saved)
+                call s%setHint('')
+                call s%setContext('','mm','Ready')
+                call s%setSceneSummary('3 patches visible')
+                call check('Scene counts are read-only when nothing is selected',summary%isVisible().and..not.s%context%isVisible())
+                call s%setSelection('Control point 12 · XYZ (0, 1, 2) · Weight 0.75 · Upper housing','Control point 12')
+                call s%setAssistantActivity('Assistant · Editing the project','1:32',.false.)
+                call check('Compact activity and selection both keep useful captions',s%context%isVisible().and. &
+                    index(s%context%text(),'12')>0.and.s%assistant%isVisible().and.index(s%assistant%text(),'1:32')>0)
+                call s%setAssistantActivity('Assistant · Waiting for approval','1:32',.true.)
+                call s%showMessage(warning,warning=.true.)
+                call QApplication_processEvents()
+                anchor=s%performance%x()
+                ok=index(guidance%text(),'Choose two matching')==1.and.guidance%accessibleDescription()==warning
+                ok=ok.and.guidance%textWidth(guidance%text())<=guidance%width()
+                ok=ok.and.s%assistant%isVisible().and.index(s%assistant%text(),'Review')>0
+                if(s%context%isVisible())ok=ok.and.len_trim(s%context%text())>0.and.s%context%text()/='…'
+                call check('Warnings take priority without a blank selection button',ok.and.s%messages%x()+s%messages%width()<=s%widget%width())
+                call s%setProgress('Reading project geometry and connected meshes',42)
+                call QApplication_processEvents()
+                call check('A compact progress update preserves the percentage and performance position', &
+                    index(guidance%text(),'42%')>0.and.guidance%textWidth(guidance%text())<=guidance%width().and.s%performance%x()==anchor)
+                call s%setProgress('')
+                call s%setAssistantActivity('','',.false.)
+                do i=1,36
+                    call s%showMessage('Completed step '//integer_text(i))
+                end do
+                call s%messages%click()
+                call QApplication_processEvents()
+                scroll=history%verticalScrollBar()
+                call check('Messages opens on the latest entry and marks warnings read',history%isVisible().and. &
+                    scroll%maximum()>0.and.scroll%value()==scroll%maximum().and.index(history%toPlainText(),'Completed step 36')>0.and. &
+                    index(s%messages%text(),'1')==0)
+                call scroll%setValue(2)
+                call s%showMessage('Another entry')
+                call QApplication_processEvents()
+                ok=scroll%value()==2
+                call s%close_drawer%click()
+                call s%messages%click()
+                call QApplication_processEvents()
+                call check('Reading position survives updates and reopening returns to the latest message', &
+                    ok.and.scroll%value()==scroll%maximum().and.index(history%toPlainText(),'Another entry')>0)
+                call s%close_drawer%click()
+                call s%restoreLog(saved)
+            end associate
+        end subroutine
+
         subroutine project_loading()
             use studio_commands,only: home_command,resume_project_command
             use studio_forcad,only: stage_studio_primitive
@@ -1393,6 +1500,9 @@ contains
             ok=ok.and.w%window%width()==640.and.w%viewport_aperture%width()>=230
             ok=ok.and.w%panels(8)%isVisible().and..not.w%panels(1)%isVisible()
             call check('Half-screen workspace makes room for the Inspector',ok.and.w%widgets%ribbon_tabs%tabText(model_ribbon_tab)=='')
+            call check('The six viewport controls fit on one row beside the Inspector', &
+                w%viewport_controls%width()<=w%viewport_aperture%width().and.w%widgets%viewport_pick%y()==w%widgets%viewport_visibility%y().and. &
+                w%widgets%viewport_visibility%isVisible().and.w%viewport_controls%height()<=36)
             call w%window%findChild('studioViewportPerformance',performance)
             call w%status%setPerformance(65,15.4_c_double,123.5_c_double)
             call check('The narrowest window keeps all three viewport metrics',performance%isVisible().and. &

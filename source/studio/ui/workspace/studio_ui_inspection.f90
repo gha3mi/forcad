@@ -377,6 +377,10 @@ contains
         has_shape=context%has_shape
         can_edit=context%can_edit
         can_remove=context%can_remove_knot
+        call s%widgets%ribbon%clear_selection_action%setEnabled(context%has_selection)
+        call s%widgets%ribbon%fit_all_action%setEnabled(command_enabled(fit_scene_command,context))
+        call s%widgets%ribbon%fit_area_action%setEnabled(command_enabled(fit_around_panels_command,context))
+        call s%widgets%viewport_show_all_action%setEnabled(command_enabled(project_show_all_command,context))
         call s%widgets%edit_controls_action%setEnabled(command_enabled(edit_controls_command,context))
         call s%widgets%undo_patch_action%setEnabled(context%can_undo)
         call s%widgets%ribbon%redo_action%setEnabled(context%can_redo)

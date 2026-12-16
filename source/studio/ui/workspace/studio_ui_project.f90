@@ -6,9 +6,10 @@ submodule(studio_ui) studio_ui_project
     use studio_single_patch, only: add_single_patch
     use studio_fortran_export, only: export_project_fortran
     use studio_status_hints, only: register_status_menu
-    use qt, only: QFileDialog_ExistingFiles,QInputDialog_getItem, QHeaderView, QScrollBar, QFontMetrics, Qt_ControlModifier, Qt_Key_A, Qt_ElideRight
+    use qt, only: QFileDialog_ExistingFiles,QInputDialog_getItem, QHeaderView, QScrollBar, Qt_ControlModifier, Qt_Key_A
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
-    use studio_icons, only: icon_measure,icon_parameter_panels
+    use studio_icons, only: icon_measure,icon_parameter_panels,icon_exit_isolation,icon_isolate
+    use studio_workspace_widgets, only: set_menu_heading
     use studio_units, only: unit_labels
     use studio_commands, only: model_ribbon_tab, create_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
     use studio_command_registry, only: command_visual
@@ -682,11 +683,15 @@ contains
             if(s%widgets%viewport_visibility%boolProperty('exitsIsolation').neqv.isolated)then
                 call s%widgets%viewport_visibility%setProperty('exitsIsolation',isolated)
                 if(isolated)then
-                    visibility_icon=line_icon(icon_restore)
+                    visibility_icon=line_icon(icon_exit_isolation)
                     call s%widgets%viewport_visibility%setIcon(visibility_icon)
+                    call s%widgets%project_browser%isolate%setIcon(visibility_icon)
                     call visibility_icon%delete()
                 else
                     call s%widgets%viewport_visibility%setIcon(s%widgets%project_browser%visible_icon)
+                    visibility_icon=line_icon(icon_isolate)
+                    call s%widgets%project_browser%isolate%setIcon(visibility_icon)
+                    call visibility_icon%delete()
                 end if
             end if
             if(isolated)then
@@ -909,7 +914,6 @@ contains
         type(QMenu)::menu,submenu
         type(QAction)::choice,heading
         type(QAction),allocatable::items(:)
-        type(QFontMetrics)::metrics
         type(selection_set_t)::targets,menu_selection
         integer,allocatable::commands(:)
         integer::i,command,kind,id,group,branch,row_kind,row_id,row_group,profiles,curves
@@ -977,7 +981,7 @@ contains
                 title=integer_text(menu_selection%count())//' selected'
                 if(any([(scene_target_drawn(s,targets%items(i)),i=1,targets%count())]))then
                     call append('Fit selection',fit_selection_command,icon_fit_selection)
-                    call append('Isolate selection',project_isolate_command,13)
+                    call append('Isolate selection',project_isolate_command,icon_isolate)
                 end if
                 if(targets%count()>0)call append_visibility('selected objects')
                 if(len(document_deletion_error(s%document,menu_selection%items))==0)then
@@ -1051,7 +1055,7 @@ contains
                     call append('Object color…',color_command,37)
                     targets=scene_visibility_targets(s,target)
                     call append_visibility('object')
-                    if(.not.show)call append('Isolate object',project_isolate_command,13,scoped=.true.)
+                    if(.not.show)call append('Isolate object',project_isolate_command,icon_isolate,scoped=.true.)
                     if(can_delete_document_patch(s%document,kind,id))then
                         call menu%addSeparator()
                         call append('Delete patch',project_remove_command,icon_delete)
@@ -1082,7 +1086,7 @@ contains
                     if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
                     if(studio_mesh_valid(s,id))then
                         call append('Inspector',show_inspector_command,40)
-                        if(drawn.and..not.s%mesh_pick)call append('Pick mesh cells',mesh_pick_command,icon_mesh_pick)
+                        if(drawn.and..not.s%mesh_pick)call append('Pick mesh cells',mesh_pick_command,icon_mesh_pick,scoped=.true.)
                     end if
                     source_available=mesh_source_available_in_scene(s,id)
                     if(source_available)call append('Select mesh source',scene_select_mesh_source_command,33)
@@ -1093,7 +1097,7 @@ contains
                         call menu%addSeparator()
                         targets=scene_visibility_targets(s,target)
                         call append_visibility('mesh')
-                        if(.not.show)call append('Isolate mesh',project_isolate_command,13,scoped=.true.)
+                        if(.not.show)call append('Isolate mesh',project_isolate_command,icon_isolate,scoped=.true.)
                         call append('Export mesh (VTK)…',export_mesh_command,icon_export)
                     end if
                     if(can_remesh)then
@@ -1125,7 +1129,7 @@ contains
                     if(targets%count()>0)then
                         call append_visibility('members')
                         if(any([(scene_target_visible(s,targets%items(i)),i=1,targets%count())]))then
-                            call append('Isolate members',project_isolate_command,13,scoped=.true.)
+                            call append('Isolate members',project_isolate_command,icon_isolate,scoped=.true.)
                         end if
                     end if
                     call menu%addSeparator()
@@ -1175,16 +1179,14 @@ contains
         end if
         if(s%isolation%count()>0)then
             if(size(items)>0)call menu%addSeparator()
-            call append('Exit isolation',scene_exit_isolation_command,icon_restore)
+            call append('Exit isolation',scene_exit_isolation_command,icon_exit_isolation)
         end if
         if(size(items)==0)then
             call menu%delete()
             return
         end if
         call menu%setAccessibleName(title)
-        metrics=QFontMetrics(menu%font())
-        call heading%setText(menu_title(metrics%elidedText(title,Qt_ElideRight,260)))
-        call metrics%delete()
+        call set_menu_heading(heading,menu,title)
         choice=menu%exec(at)
         command=0
         do i=1,size(items)
@@ -1333,18 +1335,6 @@ contains
 
         counted=count([(document_patch(s,kind,id),id=1,single_patch_count(kind,catalog=s%document%patches))])
     end function context_patch_count
-
-    function menu_title(title) result(label)
-        character(*), intent(in) :: title
-        character(:), allocatable :: label
-        integer :: i
-
-        label=''
-        do i=1,len(title)
-            if(title(i:i)=='&')label=label//'&'
-            label=label//title(i:i)
-        end do
-    end function menu_title
 
     subroutine sync_project_delete_controls(s)
         type(studio_t),intent(in)::s

@@ -411,7 +411,8 @@ contains
             do i=size(site%floating),1,-1
                 if(site%floating(i)%isNull())cycle
                 if(.not.site%floating(i)%isVisible())cycle
-                if(under_cursor(site%floating(i),global))then
+                ! Keyboard navigation changes the active menu item without moving the pointer.
+                if(site%floating(i)%inherits('QMenu').or.under_cursor(site%floating(i),global))then
                     host=site%floating(i)
                     exit
                 end if

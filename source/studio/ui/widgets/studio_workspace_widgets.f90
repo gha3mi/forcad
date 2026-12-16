@@ -2,10 +2,12 @@ module studio_workspace_widgets
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
     use qt, only: QWidget, QToolButton, QRegularExpressionValidator, QLineEdit, QPushButton, QAction, QLabel, &
-        QCheckBox, QComboBox, QTimer, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon
+        QCheckBox, QComboBox, QTimer, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon, &
+        QFontMetrics, Qt_ElideRight
     use studio_commands, only: viewport_style_count
     implicit none(type, external)
     private
+    public :: set_menu_heading
 
     type, public :: ribbon_item
         type(QToolButton) :: button
@@ -19,7 +21,7 @@ module studio_workspace_widgets
 
     type, public :: studio_ribbon_controls
         type(ribbon_layout) :: pages(0:6)
-        type(QAction) :: select_action,orbit_action,redo_action,offset_copy
+        type(QAction) :: select_action,clear_selection_action,orbit_action,redo_action,offset_copy
         type(QComboBox) :: grid_plane,camera_reference,mesh_updates
         type(QPushButton) :: update_meshes
         type(QAction) :: align_frames
@@ -35,7 +37,8 @@ module studio_workspace_widgets
         type(QAction) :: patch_tool_actions(5)
         type(QAction) :: refinement_action
         type(QAction) :: parameters_ribbon
-        type(QAction) :: profile_actions(4),measure_action,view_fit_action,view_visibility_action
+        type(QAction) :: profile_actions(4),measure_action,view_visibility_action
+        type(QAction) :: fit_all_action,view_fit_action,fit_area_action
         type(QSlider) :: quality_slider
         type(QLabel) :: quality_preset
         type(QCheckBox) :: adaptive
@@ -124,8 +127,9 @@ module studio_workspace_widgets
         type(QLabel) :: frame_title
         type(QComboBox) :: viewport_frame
         type(QToolButton) :: viewport_snap,viewport_pick,viewport_fit,viewport_orientation,viewport_visibility
-        type(QAction) :: viewport_snap_action,viewport_click_action,camera_view_actions(7),free_orbit_action
-        type(QAction) :: viewport_hide_action,viewport_isolate_action,viewport_exit_isolation_action
+        type(QAction) :: viewport_snap_action,camera_view_actions(7),free_orbit_action
+        type(QAction) :: viewport_control_heading,viewport_orientation_heading
+        type(QAction) :: viewport_hide_action,viewport_isolate_action,viewport_exit_isolation_action,viewport_show_all_action
         type(QAction) :: viewport_style_actions(viewport_style_count),geometry_edges_action
         logical :: displayed_working_views=.false.
         integer :: displayed_viewport_style=0,displayed_viewport_orientation=-1
@@ -152,4 +156,28 @@ module studio_workspace_widgets
         real(c_double) :: before_panel_view(5)=0.0_c_double
         logical :: updating_assistant_layout=.false.
     end type workspace_widgets_t
+
+contains
+
+    subroutine set_menu_heading(heading,widget,title)
+        type(QAction),intent(in) :: heading
+        class(QWidget),intent(in) :: widget
+        character(*),intent(in) :: title
+        type(QFontMetrics) :: metrics
+        character(:),allocatable :: text,label
+        integer :: i
+
+        if(heading%stringProperty('studioHeading')==title)return
+        call heading%setProperty('studioHeading',title)
+        metrics=QFontMetrics(widget%font())
+        text=metrics%elidedText(title,Qt_ElideRight,260)
+        call metrics%delete()
+        ! Object and frame names can include literal menu mnemonic characters.
+        label=''
+        do i=1,len(text)
+            if(text(i:i)=='&')label=label//'&'
+            label=label//text(i:i)
+        end do
+        call heading%setText(label)
+    end subroutine set_menu_heading
 end module studio_workspace_widgets
