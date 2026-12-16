@@ -30,6 +30,18 @@ The screenshots show the box. Start with **Create → Box** to try the same coun
     <figcaption>The top surface has 12 quadrilateral faces. Two layers fill the volume.</figcaption>
 </figure>
 
+## Update meshes after geometry edits
+
+When a source changes, **Scene → Meshes** marks its mesh **Needs update**. Studio hides the old cells and excludes them from picking. Choose a policy under **Mesh → Updates**.
+
+| Mode | When the mesh rebuilds |
+| --- | --- |
+| **Manual** (default) | Choose **Update stale** to rebuild all outdated meshes in one Undo step. |
+| **Automatic** | After a geometry edit ends and the mouse is released. |
+| **Deferred** | After half a second without another edit. Useful when changing several dimensions. |
+
+Automatic and deferred updates share the geometry edit’s Undo step. Rebuilding keeps fixed cell counts or recalculates them from the saved target size. If a mesh still needs an update, check its source and choose **Remesh** to adjust the sizing.
+
 [Export these nodes and cells as VTK](export-mesh-vtk.html). To export a fresh sampling of the geometry instead, use [Export sampled geometry as VTK](export-geometry-vtk.html).
 
 **Fortran equivalent.** [Sample a volume into hexahedra](../fortran/sample-volume-mesh.html) uses \(5\times4\times3\) sample points for the same cell counts.

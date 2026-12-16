@@ -254,6 +254,7 @@ contains
             'QWidget#studioRibbonFrame { background:'//studio_ribbon_fill//'; border:0; border-bottom:1px solid '//studio_frame_edge//'; }'// &
             'QWidget#ribbonGroup { background:transparent; border:0; border-left:1px solid '//studio_divider//'; }'// &
             'QWidget#ribbonGroup[firstRibbonGroup="true"] { border-left:0; }'// &
+            'QComboBox#studioMeshUpdates,QPushButton#studioUpdateMeshes { min-height:20px; padding-top:1px; padding-bottom:1px; }'// &
             'QWidget#studioRibbonQuickDivider { background:'//studio_divider//'; }'// &
             'QToolButton[ribbonQuickAction="true"] { padding:3px 7px; font-size:13px;'// &
             ' color:#dce9f1; background:transparent; border:1px solid transparent; }'// &

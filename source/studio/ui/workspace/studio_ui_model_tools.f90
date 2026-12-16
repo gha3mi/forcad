@@ -4,6 +4,11 @@ submodule(studio_ui) studio_ui_model_tools
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_mesh_section, only: section_grid,section_fixed
     use studio_document, only: document_mesh_valid
+    use studio_edit_history, only: mesh_update_stamp
+    use studio_viewport_camera, only: viewport_zoom_active
+    use qt, only: Qt_NoButton
+    use studio_mesh_updates, only: mesh_update_batch,mesh_manual,mesh_automatic,mesh_deferred,mesh_update_revisions, &
+        stale_mesh_ids,prepare_mesh_updates,run_mesh_updates,publish_mesh_updates
     use studio_commands, only: mesh_ribbon_tab
     use studio_state, only: sync_tool_row,scene_mesh_drawn,scene_patch_drawn,scene_drawn_patch_count
     use qt, only: QThread_create,QTimer,QCheckBox,QShortcut,Qt_WidgetWithChildrenShortcut,QButtonGroup
@@ -156,6 +161,7 @@ contains
         character(:),allocatable :: detail,build_caption,pick_hint,visibility_hint,only_hint
         logical :: available,current,shown,can_pick,one_selected
 
+        call sync_mesh_updates(s)
         source=mesh_source_selection(s)
         id=source%mesh_id
         one_selected=.true.
@@ -1444,6 +1450,168 @@ contains
         call open_mesh_sizing(s,source,settings,can_join,start_with_target)
     end procedure begin_mesh_sizing
 
+    ! Check validity only when the document changes. Camera motion, hovering
+    ! and selection changes must not rescan the mesh parts or reset the delay.
+    subroutine sync_mesh_updates(s)
+        type(studio_t),intent(inout) :: s
+        integer(int64) :: revisions(3)
+        integer :: mode
+        integer,allocatable :: stale(:)
+
+        associate(q=>s%mesh_updates,r=>s%widgets%ribbon)
+            if(q%idle%isNull())return
+            revisions=mesh_update_revisions(s%document)
+            if(all(q%observed==revisions))return
+            q%observed=revisions
+            call q%idle%stop()
+            q%requested=.false.
+            if(associated(q%job))q%cancelled=.true.
+            stale=stale_mesh_ids(s%document)
+            call r%update_meshes%setEnabled(size(stale)>0.and..not.associated(q%job))
+            if(size(stale)==0)return
+            mode=r%mesh_updates%currentIndex()
+            if(mode==mesh_manual.or.mesh_update_stamp(s%document)==0)return
+            call q%idle%start(merge(500,0,mode==mesh_deferred))
+        end associate
+    end subroutine
+
+    subroutine change_mesh_updates(index,data)
+        integer,intent(in) :: index
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(index<mesh_manual.or.index>mesh_deferred)return
+            s%mesh_updates%observed=-1
+            call sync_mesh_updates(s)
+            select case(index)
+            case(mesh_automatic)
+                call s%status%showMessage('Meshes update after each geometry edit',3500)
+            case(mesh_deferred)
+                call s%status%showMessage('Meshes update after a pause in editing',3500)
+            case default
+                call s%status%showMessage('Use Update stale to rebuild meshes after editing',3500)
+            end select
+        end select
+    end subroutine
+
+    subroutine request_mesh_updates(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            if(associated(s%mesh_updates%job))return
+            if(s%mesh_tool%active)call close_mesh_sizing(s)
+            s%mesh_updates%requested=.true.
+            call s%mesh_updates%idle%start(0)
+        end select
+    end subroutine
+
+    logical function mesh_updates_paused(s) result(paused)
+        type(studio_t),intent(in) :: s
+        paused=s%updating.or.s%opening_project.or.s%dragging.or.s%control_dragging.or.s%deformation%drag.or. &
+            s%canvas_gesture%pointer_button/=Qt_NoButton.or.viewport_zoom_active(s)
+    end function
+
+    subroutine start_mesh_updates(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            associate(q=>s%mesh_updates,r=>s%widgets%ribbon)
+                if(s%home_active.or.s%mesh_tool%active)return
+                if(any(q%observed/=mesh_update_revisions(s%document)))then
+                    call sync_mesh_updates(s)
+                    return
+                end if
+                if(.not.q%requested.and.r%mesh_updates%currentIndex()==mesh_manual)return
+                if(mesh_updates_paused(s).or.associated(s%mesh_tool%job).or.associated(q%job))then
+                    call q%idle%start(80)
+                    return
+                end if
+                allocate(q%job)
+                call prepare_mesh_updates(s%document,.not.q%requested,q%job)
+                q%requested=.false.
+                q%cancelled=.false.
+                if(size(q%job%ids)==0)then
+                    deallocate(q%job)
+                    return
+                end if
+                q%worker=QThread_create(rebuild_meshes_offscreen,q%job)
+                if(q%worker%isNull())then
+                    deallocate(q%job)
+                    call show_mesh_diagnostic(s,'The mesh worker could not start.')
+                    return
+                end if
+                call r%update_meshes%setEnabled(.false.)
+                call q%worker%start()
+                call q%collect%start(40)
+                call s%status%showMessage('Updating meshes…',3000)
+            end associate
+        end select
+    end subroutine
+
+    subroutine rebuild_meshes_offscreen(data)
+        class(*),optional,intent(inout) :: data
+        select type(job=>data)
+        type is(mesh_update_batch)
+            call run_mesh_updates(job)
+        end select
+    end subroutine
+
+    subroutine collect_mesh_updates(data)
+        class(*),optional,intent(inout) :: data
+        type(mesh_publication_t) :: published
+        integer,allocatable :: updated(:)
+        character(:),allocatable :: error
+        integer :: i
+        logical :: discard
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(q=>s%mesh_updates,r=>s%widgets%ribbon)
+                if(.not.associated(q%job))return
+                if(q%worker%isRunning())return
+                if(mesh_updates_paused(s))return
+                call q%worker%wait()
+                call q%worker%delete()
+                call q%collect%stop()
+                discard=q%cancelled.or.s%home_active.or.s%mesh_tool%active.or. &
+                    any(q%job%revisions/=mesh_update_revisions(s%document))
+                if(.not.discard)call publish_mesh_updates(s%document,q%job,s%selected_mesh,s%mesh_only,updated,error)
+                deallocate(q%job)
+                if(discard)then
+                    call r%update_meshes%setEnabled(size(stale_mesh_ids(s%document))>0)
+                    call sync_mesh_updates(s)
+                    return
+                end if
+                if(size(updated)>0)then
+                    ! A cell index is local to the old discretization.
+                    if(any(updated==s%selected_mesh))s%mesh_cell=0
+                    allocate(published%removed_ids(0))
+                    do i=1,size(updated)
+                        published%id=updated(i)
+                        call reconcile_remeshed_selection(s,updated(i),published)
+                    end do
+                    call clamp_mesh_layer(s)
+                    call record_studio_diagnostic(s,'')
+                    call refresh_studio_diagnostics(s)
+                    if(s%selected_mesh>0)then
+                        call refresh_inspector(s)
+                    else
+                        call sync_project_meshes(s)
+                        call sync_patch_visibility_button(s)
+                        call refresh_edit_actions(s)
+                        call sync_project_title(s)
+                    end if
+                    call refresh_workspace_status(s)
+                    call repaint_all(s)
+                    call s%status%showMessage('Meshes updated · '//integer_text(size(updated)),3500)
+                else
+                    call r%update_meshes%setEnabled(.true.)
+                end if
+                if(len(error)>0)call show_mesh_diagnostic(s,error)
+            end associate
+        end select
+    end subroutine
+
     module procedure build_mesh_sizing_strip
         type(QHBoxLayout) :: row,members
         type(QPushButton) :: dismiss
@@ -1454,6 +1622,15 @@ contains
         character(6),parameter :: keys(2)=[character(6)::'Return','Enter']
         associate(t=>s%mesh_tool)
             t%bar=QWidget(parent)
+            associate(q=>s%mesh_updates,r=>s%widgets%ribbon)
+                q%idle=QTimer(t%bar)
+                call q%idle%setSingleShot(.true.)
+                call q%idle%timeout%connect(start_mesh_updates,s)
+                q%collect=QTimer(t%bar)
+                call q%collect%timeout%connect(collect_mesh_updates,s)
+                call r%mesh_updates%currentIndexChanged%connect(change_mesh_updates,s)
+                call r%update_meshes%clicked%connect(request_mesh_updates,s)
+            end associate
             call t%bar%setProperty('liveTool',.true.)
             call t%bar%setObjectName('studioMeshSizingStrip')
             row=QHBoxLayout(t%bar)
@@ -1569,6 +1746,8 @@ contains
         logical,intent(in) :: can_join,physical
         integer :: j
         call close_mesh_sizing(s)
+        call s%mesh_updates%idle%stop()
+        s%mesh_updates%cancelled=.true.
         associate(t=>s%mesh_tool)
             t%sync=.true.
             t%active=.true.
@@ -1885,6 +2064,17 @@ contains
                 if(.not.present(shutdown))call sync_tool_row(s)
             end if
             if(present(shutdown))then
+                if(shutdown)then
+                    associate(q=>s%mesh_updates)
+                        if(.not.q%idle%isNull())call q%idle%stop()
+                        if(associated(q%job))then
+                            call q%collect%stop()
+                            call q%worker%wait()
+                            call q%worker%delete()
+                            deallocate(q%job)
+                        end if
+                    end associate
+                end if
                 if(shutdown.and.associated(t%job))then
                     call t%collect%stop()
                     call t%worker%wait()

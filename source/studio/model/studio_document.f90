@@ -125,6 +125,7 @@ module studio_document
     public :: append_document_mesh, record_document_mesh_edit, remove_document_mesh, document_mesh_valid
     public :: document_mesh_undo_stamp,undo_document_mesh_edit,redo_document_mesh_edit,remove_construction_mesh
     public :: capture_document_mesh_edit,stage_document_mesh_edit,apply_document_mesh_edit
+    public :: record_mesh_updates,stage_linked_mesh_history,apply_linked_mesh_history
     public :: swap_document_mesh_edit,release_document_mesh_edit,clear_document_mesh_history
     public :: remember_document_redo,take_document_redo,release_document_redo,clear_document_history
     public :: discard_stale_redo,can_restore_document_redo
@@ -933,6 +934,67 @@ contains
         call clear_document_redo(document)
     end subroutine record_document_mesh_edit
 
+    ! A rebuild replaces the same slots. Automatic updates share the parent
+    ! geometry stamp. An explicit Update is one independent mesh edit.
+    subroutine record_mesh_updates(document,ids,parent,selection,mesh_only,saved)
+        type(studio_document_t),intent(inout) :: document
+        integer,intent(in) :: ids(:),selection
+        integer(int64),intent(in) :: parent
+        logical,intent(in) :: mesh_only
+        logical,intent(out) :: saved
+        type(studio_mesh_edit) :: edit
+
+        call capture_document_mesh_edit(document,ids,ids,edit,saved)
+        if(.not.saved)return
+        edit%stamp=parent
+        if(parent==0)edit%stamp=next_patch_revision()
+        edit%selection=selection
+        edit%mesh_only=mesh_only
+        call push_mesh_edit(document,edit)
+        call clear_document_redo(document)
+    end subroutine
+
+    ! Stage both directions before touching geometry. If the geometry edit
+    ! fails, neither stack nor any displayed mesh has changed.
+    subroutine stage_linked_mesh_history(document,replay,forward,staged,inverse,ok)
+        type(studio_document_t),intent(in) :: document
+        type(studio_mesh_edit),intent(in) :: replay
+        logical,intent(in) :: forward
+        type(studio_mesh_restore),intent(out) :: staged
+        type(studio_mesh_edit),intent(out) :: inverse
+        logical,intent(out) :: ok
+
+        if(forward)then
+            call prepare(replay)
+        else
+            call prepare(document%mesh_history(document%mesh_undo_count))
+        end if
+    contains
+        subroutine prepare(edit)
+            type(studio_mesh_edit),intent(in) :: edit
+            call stage_document_mesh_edit(document,edit,staged,ok)
+            if(.not.ok)return
+            call capture_document_mesh_edit(document,edit%published_ids,edit%prior_ids,inverse,ok)
+            inverse%stamp=edit%stamp
+        end subroutine
+    end subroutine
+
+    subroutine apply_linked_mesh_history(document,replay,forward,staged,inverse)
+        type(studio_document_t),intent(inout) :: document
+        type(studio_mesh_edit),intent(inout) :: replay,inverse
+        logical,intent(in) :: forward
+        type(studio_mesh_restore),intent(inout) :: staged
+
+        call apply_document_mesh_edit(document,staged)
+        if(forward)then
+            call push_mesh_edit(document,inverse)
+        else
+            call release_document_mesh_edit(document%mesh_history(document%mesh_undo_count))
+            document%mesh_undo_count=document%mesh_undo_count-1
+            replay=inverse
+        end if
+    end subroutine
+
     subroutine push_mesh_edit(document,edit)
         type(studio_document_t), intent(inout) :: document
         type(studio_mesh_edit), intent(inout) :: edit
@@ -1111,6 +1173,15 @@ contains
         group=0
         if(id<1.or.id>document_mesh_count(document))return
         if(.not.allocated(document%meshes(id)%source_group))return
+        ! A deletion can shift group indices. Validate the cached slot before
+        ! falling back to the stable source name.
+        i=document%meshes(id)%group
+        if(i>0.and.i<=count_multipatches(document%multipatches))then
+            if(document%multipatches%groups(i)%definition%name==document%meshes(id)%source_group)then
+                group=i
+                return
+            end if
+        end if
         do i=1,count_multipatches(document%multipatches)
             if(document%multipatches%groups(i)%definition%name/=document%meshes(id)%source_group)cycle
             group=i

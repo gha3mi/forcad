@@ -232,7 +232,7 @@ contains
                 if(stale)then
                     if(.not.validity_changed)cycle
                     call item%setText(0,mesh%name//' · Needs update')
-                    call set_status_hint(view%tree,item,0,mesh%name//' · Source geometry changed or is unavailable. Regenerate from Mesh.')
+                    call set_status_hint(view%tree,item,0,mesh%name//' · Check the source geometry, then choose Mesh → Update stale.')
                     call item%setData(scene_visibility_column,-1)
                     call item%setIcon(scene_visibility_column,view%stale_mesh_icon)
                     call set_status_hint(view%tree,item,scene_visibility_column,'Needs update')

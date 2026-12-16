@@ -281,7 +281,7 @@ contains
                     guidance='Ready to mesh'
                     mesh_id=mesh_context_record(s)
                     if(mesh_id>0)then
-                        guidance='Mesh needs update · Remesh to rebuild'
+                        guidance='Mesh needs update · Mesh → Update stale'
                         if(studio_mesh_valid(s,mesh_id))then
                             guidance='Remesh replaces the existing mesh'
                             if(s%selected_mesh==0)guidance='Mesh · '//mesh_counts_text(s%document%meshes(mesh_id))

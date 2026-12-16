@@ -4,7 +4,7 @@ program check_studio
     use forcad_test_studio_selection, only: run_studio_selection_tests
     use forcad_test_studio_measurements, only: run_studio_measurements_tests
     use forcad_test_studio_sampling, only: run_studio_sampling_tests
-    use forcad_test_studio_mesh, only: run_studio_mesh_tests
+    use forcad_test_studio_mesh, only: run_studio_mesh_tests,run_mesh_update_tests
     use forcad_test_studio_mesh_section, only: run_studio_mesh_section_tests
     use forcad_test_studio_model_plan, only: run_studio_model_plan_tests
     use forcad_test_studio_interfaces, only: run_studio_interface_tests
@@ -27,7 +27,7 @@ program check_studio
 
     implicit none
 
-    integer, parameter :: ntests = 988
+    integer, parameter :: ntests = 1010
 
     type(QTemporaryDir) :: directory
     type(QApplication) :: app
@@ -72,6 +72,7 @@ program check_studio
     app = QApplication()
     call run_assistant_panel_tests(ut, ti)
     call run_studio_composer_tests(ut, ti, export_directory)
+    call run_mesh_update_tests(ut,ti,export_directory)
     call run_assembly_tests(ut, ti, export_directory)
     call run_studio_widgets_tests(ut, ti, export_directory)
     call run_registered_operations_tests(ut, ti, export_directory)

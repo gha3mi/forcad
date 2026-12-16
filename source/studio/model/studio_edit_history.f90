@@ -1,6 +1,6 @@
 module studio_edit_history
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_multipatch_collection, only: multipatch_undo_stamp,multipatch_construction_stamp,undo_multipatch,redo_multipatch
+    use studio_multipatch_collection, only: refresh_mesh_links,multipatch_undo_stamp,multipatch_construction_stamp,undo_multipatch,redo_multipatch
     use studio_scene, only: studio_material_undo_stamp,undo_studio_material,redo_studio_material, &
         snapshot_scene_properties,restore_scene_properties
     use studio_single_patch, only: single_patch_undo_stamp,undo_single_patch,redo_single_patch,get_patch_undo_targets
@@ -11,6 +11,7 @@ module studio_edit_history
         document_deletion_undo_stamp,undo_document_deletion,redo_document_deletion, &
         document_properties_undo_stamp,undo_document_properties,redo_document_properties, &
         remember_document_redo,take_document_redo,release_document_redo,discard_stale_redo,can_restore_document_redo
+    use studio_document, only: studio_mesh_edit,stage_linked_mesh_history,apply_linked_mesh_history,release_document_mesh_edit
     use studio_property_stream, only: studio_property_values,save_property_history,load_property_history
     implicit none(type, external)
     private
@@ -24,6 +25,7 @@ module studio_edit_history
         character(:), allocatable :: operation,message
     end type document_undo_result_t
 
+    public :: mesh_update_stamp
     public :: document_undo_stamp,undo_document_edit,document_can_redo,redo_document_edit,prune_document_redo
 
 contains
@@ -46,6 +48,28 @@ contains
 
         stamp=maxval(document_history_stamps(document))
     end function document_undo_stamp
+
+    ! Only a committed geometry edit can own a background remesh. Opening
+    ! a project, travelling through history or editing visibility must not.
+    integer(int64) function mesh_update_stamp(document) result(stamp)
+        type(studio_document_t),intent(in) :: document
+        integer(int64) :: stamps(undo_deletion)
+
+        stamp=0
+        stamps=document_history_stamps(document)
+        if(maxval(stamps)==0.or.can_restore_document_redo(document,maxval(stamps)))return
+        select case(maxloc(stamps,dim=1))
+        case(undo_patch)
+            stamp=stamps(undo_patch)
+        case(undo_assembly)
+            stamp=stamps(undo_assembly)
+            if(allocated(document%meshes))then
+                if(any(document%meshes%construction_stamp==stamp))stamp=0
+            end if
+        case default
+            return
+        end select
+    end function
 
     logical function document_can_redo(document) result(available)
         type(studio_document_t), intent(in) :: document
@@ -89,12 +113,19 @@ contains
         character(:), allocatable, intent(out) :: message
         type(studio_property_values) :: appearance
         type(studio_mesh_restore) :: meshes
-        logical :: saved
+        type(studio_mesh_edit) :: inverse
+        logical :: saved,linked
 
         changed=.false.
         message='Could not read appearance history.'
         if(replay%appearance%recorded())then
             if(.not.load_property_history(replay%appearance,appearance))return
+        end if
+        linked=(replay%source==undo_patch.or.replay%source==undo_assembly).and.replay%meshes%stamp>0
+        if(linked)then
+            message='Could not restore the linked mesh history.'
+            call stage_linked_mesh_history(document,replay%meshes,.true.,meshes,inverse,saved)
+            if(.not.saved)return
         end if
         message=''
         select case(replay%source)
@@ -107,7 +138,7 @@ contains
             call redo_single_patch(replay%patches,message,document%patches,document%frames)
             changed=len(message)==0
         case(undo_assembly)
-            if(allocated(replay%meshes%prior_ids))then
+            if(.not.linked.and.allocated(replay%meshes%prior_ids))then
                 call stage_document_mesh_edit(document,replay%meshes,meshes,saved)
                 if(.not.saved)then
                     message='Could not read the assembly mesh history.'
@@ -115,7 +146,7 @@ contains
                 end if
             end if
             call redo_multipatch(document%multipatches,replay%assembly,changed,message,document%patches,meshes=document%meshes)
-            if(changed.and.allocated(replay%meshes%prior_ids))call apply_document_mesh_edit(document,meshes)
+            if(changed.and..not.linked.and.allocated(replay%meshes%prior_ids))call apply_document_mesh_edit(document,meshes)
         case(undo_project_merge)
             call redo_document_merge(document,replay%merge,changed,message)
         case(undo_deletion)
@@ -125,6 +156,13 @@ contains
         case default
             message='The Redo entry has an unknown action.'
         end select
+        if(linked)then
+            if(changed)then
+                call apply_linked_mesh_history(document,replay%meshes,.true.,meshes,inverse)
+            else
+                call release_document_mesh_edit(inverse)
+            end if
+        end if
         if(changed.and.allocated(appearance%patches))call restore_scene_properties(document%scene,appearance%patches,document%patches)
     end subroutine replay_document_edit
 
@@ -134,7 +172,8 @@ contains
         integer(int64) :: stamps(undo_deletion),stamp,construction_stamp
         type(studio_redo_entry_t), allocatable :: replay
         type(studio_mesh_restore) :: meshes
-        logical :: saved
+        type(studio_mesh_edit) :: inverse
+        logical :: saved,linked
 
         undone%operation=''
         undone%message=''
@@ -144,7 +183,8 @@ contains
         if(stamp==0_int64)return
 
         allocate(replay)
-        undone%source=maxloc(stamps,dim=1)
+        undone%source=maxloc(stamps,dim=1,back=.true.)
+        linked=stamps(undo_mesh)==stamp.and.undone%source/=undo_mesh
         replay%source=undone%source
         construction_stamp=0
         if(undone%source==undo_assembly)construction_stamp=multipatch_construction_stamp(document%multipatches,document%patches)
@@ -155,6 +195,14 @@ contains
             end if
         end if
 
+        if(linked)then
+            call stage_linked_mesh_history(document,replay%meshes,.false.,meshes,inverse,saved)
+            if(.not.saved)then
+                undone%message='Could not restore the linked mesh history.'
+                call release_document_redo(replay)
+                return
+            end if
+        end if
         select case(undone%source)
         case(undo_mesh)
             call undo_document_mesh_edit(document,undone%changed,undone%mesh_id,undone%mesh_only,undone%message,replay%meshes)
@@ -191,6 +239,17 @@ contains
         end select
         stamps=document_history_stamps(document)
         undone%changed=stamps(undone%source)/=stamp
+        if(linked)then
+            if(undone%changed)then
+                call apply_linked_mesh_history(document,replay%meshes,.false.,meshes,inverse)
+                if(undone%source==undo_assembly.and.undone%assembly_id>0.and..not.undone%undid_construction)then
+                    call refresh_mesh_links(document%multipatches%groups(undone%assembly_id)%definition,document%meshes)
+                end if
+                stamps(undo_mesh)=document_mesh_undo_stamp(document)
+            else
+                call release_document_mesh_edit(inverse)
+            end if
+        end if
         if(undone%changed)then
             call remember_document_redo(document,replay,maxval(stamps))
         else

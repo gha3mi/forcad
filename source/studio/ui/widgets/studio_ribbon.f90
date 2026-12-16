@@ -1,6 +1,6 @@
 module studio_ribbon
     use studio_status_hints, only: set_status_hint, set_tab_status_hint, watch_status_hint, register_status_menu
-    use qt, only: QAction,QComboBox,QWidget,QToolButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget,QTabBar, &
+    use qt, only: QAction,QComboBox,QWidget,QToolButton,QPushButton,QMenu,QLabel,QHBoxLayout,QVBoxLayout,QGridLayout,QTabWidget,QTabBar, &
         QSizePolicy_Fixed,QSizePolicy_Ignored,QScrollArea,Qt_ScrollBarAsNeeded,Qt_ScrollBarAlwaysOff, &
         QToolButton_InstantPopup,Qt_AlignCenter,Qt_AlignTop,Qt_AlignRight,Qt_AlignVCenter, &
         Qt_ToolButtonIconOnly,Qt_ToolButtonTextBesideIcon, &
@@ -452,6 +452,23 @@ contains
             call ribbon_group(groups,'Build',group,row)
             call ribbon_command(row,group,'Generate mesh','',open_mesh_dialog_command,icon_generate_mesh, &
                 'Generate…','studioGenerateMeshButton',controls%mesh_generate_action,primary=.true.)
+
+            call ribbon_group(groups,'Updates',group,row)
+            call ribbon_column(row,column)
+            controls%mesh_updates=QComboBox(group)
+            call controls%mesh_updates%setObjectName('studioMeshUpdates')
+            call controls%mesh_updates%setAccessibleName('Mesh updates after geometry edits')
+            call controls%mesh_updates%addItem('Manual')
+            call controls%mesh_updates%addItem('Automatic')
+            call controls%mesh_updates%addItem('Deferred')
+            call set_status_hint(controls%mesh_updates,'Update after each edit, after a pause (Deferred), or on request (Manual).')
+            call column%addWidget(controls%mesh_updates)
+            controls%update_meshes=QPushButton('Update stale',group)
+            call controls%update_meshes%setIcon(line_icon(icon_refresh))
+            call controls%update_meshes%setObjectName('studioUpdateMeshes')
+            call set_status_hint(controls%update_meshes,'Rebuild outdated meshes using their saved sizes and interface settings.')
+            call controls%update_meshes%setEnabled(.false.)
+            call column%addWidget(controls%update_meshes)
 
             call ribbon_group(groups,'Inspect',group,row)
             call ribbon_command(row,group,'Pick mesh cells','',mesh_pick_command,icon_mesh_pick, &

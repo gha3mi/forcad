@@ -615,7 +615,7 @@ contains
             associate(mesh=>s%document%meshes(s%selected_mesh))
                 call s%inspector%context_identity%setText(mesh%name)
                 text=entity_name(mesh%kind)//' mesh · '//integer_text(mesh%nodes)//' nodes · '//integer_text(mesh%elements)//' cells'
-                if(.not.studio_mesh_valid(s,s%selected_mesh))text=text//new_line('a')//'Needs update · Regenerate from Mesh'
+                if(.not.studio_mesh_valid(s,s%selected_mesh))text=text//new_line('a')//'Needs update · Mesh → Update stale'
                 call s%inspector%context_dimensions%setText(text)
             end associate
             call set_inspector_context_icon(s,5,icon_mesh)

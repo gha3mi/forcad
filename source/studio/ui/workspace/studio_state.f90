@@ -23,6 +23,7 @@ module studio_state
     use studio_interface_display, only: interface_display,interface_path
     use qt, only: QThread
     use studio_mesh_operations,only: mesh_source_t,document_mesh_job
+    use studio_mesh_updates,only: mesh_update_batch
     use studio_mesh, only: studio_mesh_t
     use studio_multipatch_controls, only: multipatch_controls_t, multipatch_control_preview_t
     use studio_measurements, only: measurement_annotation
@@ -175,6 +176,14 @@ module studio_state
         logical :: sync=.false.,editing=.false.
     end type
 
+    type :: mesh_update_queue
+        type(QTimer) :: idle,collect
+        type(QThread) :: worker
+        type(mesh_update_batch),pointer :: job=>null()
+        integer(int64) :: observed(3)=-1
+        logical :: requested=.false.,cancelled=.false.
+    end type
+
     type :: canvas_mesh_sizing
         procedure(qt_slot),pointer,nopass :: leave=>null()
         type(QWidget) :: bar
@@ -271,6 +280,7 @@ module studio_state
         integer(int64) :: construction_serial=0
         type(viewport_deformation_editor) :: deformation
         type(canvas_mesh_sizing) :: mesh_tool
+        type(mesh_update_queue) :: mesh_updates
         type(measurement_annotation) :: annotation
         type(ruler_extraction) :: extraction
         type(canvas_construction) :: tool

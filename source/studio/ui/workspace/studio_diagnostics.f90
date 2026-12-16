@@ -34,7 +34,7 @@ contains
         group=selected_group(s)
         if(mesh>0)then
             if(.not.studio_mesh_valid(s,mesh)) then
-                text='The mesh no longer matches its source. Check the source and remesh it.'
+                text='Check the mesh source, then choose Mesh → Update stale.'
             end if
         else if(group>0)then
             associate(validation=>s%document%multipatches%groups(group)%validation)

@@ -42,7 +42,7 @@ module studio_multipatch_collection
 
     public :: append_staged_groups
     public :: extend_assembly_face,publish_assembly_extension,attach_multipatch_revision,split_assembly_member
-    public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch
+    public :: count_multipatches, save_multipatch, remove_multipatch, refresh_multipatch, refresh_mesh_links
     public :: multipatch_undo_stamp, undo_multipatch, multipatch_contains
     public :: publish_multipatch_volume
     interface publish_multipatch_volume

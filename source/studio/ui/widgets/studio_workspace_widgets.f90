@@ -8,7 +8,8 @@ module studio_workspace_widgets
     private
 
     type, public :: studio_ribbon_controls
-        type(QComboBox) :: grid_plane,camera_reference
+        type(QComboBox) :: grid_plane,camera_reference,mesh_updates
+        type(QPushButton) :: update_meshes
         type(QAction) :: working_frame,align_frames
         type(QAction) :: assistant_toggle_action,alternate_redo_action
         type(QAction) :: assembly_connect_action,assembly_fit_action,assembly_visibility_action,interface_guides_action

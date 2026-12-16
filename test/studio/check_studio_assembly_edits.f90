@@ -313,6 +313,7 @@ contains
         end subroutine
 
         subroutine check_mesh_split()
+            use studio_mesh_updates, only: mesh_update_batch, prepare_mesh_updates, run_mesh_updates, publish_mesh_updates
             use studio_document,only: document_mesh_count
             use studio_geometry_operations,only: commit_patch_range
             use, intrinsic :: iso_fortran_env,only: int64
@@ -323,7 +324,9 @@ contains
             logical :: redone
             integer(int64) :: before
             integer :: geometry_kind,a,b,group_id,child,mesh_id
-            integer,allocatable :: split_members(:,:)
+            integer,allocatable :: split_members(:,:),updated(:)
+            type(mesh_update_batch) :: batch
+            integer(int64) :: edited
 
             call reset_project_document(project,.false.)
             call set_document_project_directory(project,output_dir)
@@ -366,6 +369,25 @@ contains
                 mesh%id==mesh_id .and. document_mesh_count(project)==1 .and. mesh%cells==32 .and. &
                 document_mesh_valid(project,mesh_id))
             call check('Split remesh preserves conforming connectivity', allocated(project%meshes(mesh_id)%connected_cells))
+            call undo_document_edit(project,undone)
+            call undo_document_edit(project,undone)
+            call commit_patch_range(project,3,a,2,0.5_rk,0.5_rk,.true.,child,error,split_members)
+            call check_error()
+            edited=document_undo_stamp(project)
+            call prepare_mesh_updates(project,.true.,batch)
+            call run_mesh_updates(batch)
+            call publish_mesh_updates(project,batch,0,.false.,updated,error)
+            call check_error()
+            call check('A split rebuilds the four-member welded mesh in the original history step', &
+                size(updated)==1.and.document_mesh_valid(project,mesh_id).and.document_undo_stamp(project)==edited.and. &
+                project%meshes(mesh_id)%elements==32.and.allocated(project%meshes(mesh_id)%connected_cells))
+            call undo_document_edit(project,undone)
+            call check('One Undo restores the original two joined volumes and their conforming mesh', &
+                undone%changed.and.document_undo_stamp(project)==before.and.document_mesh_valid(project,mesh_id).and. &
+                project%meshes(mesh_id)%elements==16)
+            redone=redo_document_edit(project)
+            call check('One Redo restores the four-volume conforming mesh',redone.and.document_mesh_valid(project,mesh_id).and. &
+                project%meshes(mesh_id)%elements==32.and.document_undo_stamp(project)==edited)
         end subroutine check_mesh_split
 
         subroutine check_connected_extension()

@@ -40,6 +40,8 @@ In the bundled **Chess** project, filter Scene for **White Rook** and select the
 
 Remeshing updates the same Scene entry and keeps its name and visibility. A selected assembly or mesh stays selected. If you started from a picked cell, the updated mesh becomes the selection. Pick a cell again to inspect its new index. **Undo** restores the previous mesh in one step.
 
+After editing geometry, the [mesh update mode](mesh-a-volume.html#update-meshes-after-geometry-edits) also applies to assemblies. Studio reuses the saved interface settings. If a new member has no individual cell counts, open **Remesh** and assign them.
+
 [Inspect an interior layer](inspect-mesh-interior.html) or [export the finished mesh as VTK](export-mesh-vtk.html).
 
 **Fortran equivalent.** [Size grids on connected volumes](../fortran/sample-a-multipatch.html) shows per-patch counts and target-size sampling. [How multipatch meshes share nodes](../explanation/multipatch.html) explains interface orientation and the distinction between synchronized grids and shared node IDs.
