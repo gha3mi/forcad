@@ -23,6 +23,7 @@ module studio_mcp_geometry_edits
         axis_number, read_geometry_identity
     use studio_mcp_inspection, only: describe_selection, patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind
     use studio_presentation_text, only: integer_text
+    use studio_mcp_design, only: change_dimension
     implicit none(type, external)
     private
 
@@ -48,6 +49,10 @@ contains
         logical :: changed,reducing
 
         op=args%stringValue('op')
+        if(op=='dimension')then
+            call change_dimension(s,args,result,error)
+            return
+        end if
         if(op=='control')then
             call edit_mcp_controls(s,args,result,error,kind,id,changed)
             if(len(error)>0)return

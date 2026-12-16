@@ -19,6 +19,7 @@ submodule(studio_ui) studio_ui_commands
     use studio_boundary_operations, only: boundary_input_rank
     use studio_commands, only: mirror_command,circular_pattern_command,fill_volume_command
     use studio_commands, only: about_command, studio_samples
+    use studio_commands, only: inspect_design_command,edit_dimension_command
     use studio_commands, only: deform_command
     use studio_help_dialog, only: show_interaction_guide, show_about_dialog
     implicit none(type, external)
@@ -386,6 +387,16 @@ contains
              inspect_patch_command,toggle_patch_inspection_command,toggle_parameter_panels_command, &
              close_panel_command_base+1:close_panel_command_base+8,toggle_panel_command_base+1:toggle_panel_command_base+7)
             call change_panel_layout(s,command)
+            return
+        case(inspect_design_command,edit_dimension_command)
+            call change_panel_layout(s,show_inspector_command)
+            if(s%inspector%parameter%isVisible())then
+                if(command==edit_dimension_command)then
+                    call s%inspector%formula%setFocus()
+                else
+                    call s%inspector%parameter%setFocus()
+                end if
+            end if
             return
         case(clear_selection_command)
             call clear_workspace_selection(s)

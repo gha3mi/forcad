@@ -15,6 +15,7 @@ module studio_mcp_bridge
     use studio_mcp_effects, only: studio_tool_effect,studio_tool_result_effect,review_studio_change
     use studio_mcp_paths, only: checked_export_path
     use studio_mcp_mesh, only: mesh_approval_summary,mesh_finding_revision
+    use studio_mcp_dimension_inputs, only: read_dimension_change
     use studio_mcp_controls, only: control_approval_summary
     use studio_mcp_mailbox, only: max_mcp_request_bytes
     use studio_edit_history, only: document_undo_stamp
@@ -391,7 +392,7 @@ contains
         character(*),intent(in) :: payload
         character(:),allocatable,intent(out) :: rejection
         type(QJsonObject) :: args
-        character(:),allocatable :: name,summary
+        character(:),allocatable :: name,summary,formula
         integer(c_int) :: marker,status
         integer :: id
         type(multipatch_draft) :: draft
@@ -409,6 +410,8 @@ contains
         if(name=='edit_patch')then
             if(args%stringValue('op')=='control')then
                 call control_approval_summary(workspace,args,summary,rejection)
+            else if(args%stringValue('op')=='dimension')then
+                call read_dimension_change(workspace,args,id,formula,rejection,summary)
             else
                 call refinement_approval_summary(workspace,args,summary,rejection)
             end if
@@ -473,7 +476,7 @@ contains
         case('execute')
             dependent=args%stringValue('command')/='display.show-all'
         case('edit_patch','mesh')
-            dependent=.not.args%contains('target')
+            dependent=.not.args%contains('target').and.args%stringValue('op')/='dimension'
         case('export_file')
             suffix=studio_exchange_suffix(args%stringValue('path'))
             dependent=suffix=='.iges'.or.suffix=='.igs'.or.suffix=='.vtk'

@@ -14,6 +14,7 @@ module studio_assistant_guidance
     character(*),parameter :: live_fallback= &
         'Use ForCAD Studio tools for live CAD edits. Start with the requested operation. Consult studio_skill by ID when you need a specific convention or explanation. '// &
         'Use inspect for object IDs and units, inspect_view for viewport state, and list_commands with an optional query to find available actions. '// &
+        'Use inspect_design for linked dimensions. Preserve expressions and edit the driver using edit_patch with op dimension. Use the current design_revision for linked edits and construction. '// &
         'For a named action use list_commands with include_schema=true. Pass its name as command to execute and its inputSchema fields in arguments. Set enabled explicitly for switches. '// &
         'Use inspect with scope assemblies to find an assembly ID. For a new assembly set assembly and outputs in preview_model. Apply its revision with build_model and use the returned assembly ID directly for meshing. '// &
         'For preview_model send ordered steps with op, name and the fields for each operation. On an argument error use the field path and expected form to correct and retry the complete plan. Preserve the requested dimensions, units and outputs. '// &

@@ -3,6 +3,7 @@ module studio_mcp_construction
     use forcad_utils, only: valid_knot_vector
     use qt, only: QJsonValue_Double,QJsonValue_Bool, QJsonArray, QJsonObject, QJsonValue_Array, QJsonValue_Object
     use studio_construction_draft, only: construction_draft,prepare_draft,prepare_single_draft,section_preview,section_preview_spec
+    use studio_mcp_design, only: linked_primitive,linked_profile
     use studio_mcp_schema, only: construction_step_hint
     use studio_mcp_interfaces, only: read_expected,interface_item
     use studio_boundary_operations, only: boundary_action,boundary_input_count,boundary_input_rank,publish_boundary_feature,annotate_boundary_draft
@@ -42,6 +43,7 @@ contains
         type(QJsonObject),intent(inout) :: result
         character(:),allocatable,intent(out) :: error
         type(construction_draft),allocatable :: draft
+        logical :: handled
 
         if(args%contains('preview_revision'))then
             call apply_construction(s,args,result,error)
@@ -51,6 +53,8 @@ contains
         if(allocated(s%construction))return
         error='Supply steps and optionally outputs, assembly and expected joins.'
         if(.not.only_fields(args,'|steps|outputs|assembly|expected|'))return
+        call linked_primitive(s,args,result,handled,error)
+        if(handled)return
         if(args%contains('assembly').or.args%contains('expected'))then
             call prepare_model_draft(s,args,draft,error)
             if(len(error)>0)return
@@ -572,8 +576,8 @@ contains
         real(dp) :: vector(3),center(3),angle,length
         real(dp),allocatable :: attachment(:),reference(:),tolerance,parameters(:)
         integer,allocatable :: loft_degree,orientations(:,:)
-        logical :: matched
-        character(:),allocatable :: name
+        logical :: matched,linked
+        character(:),allocatable :: name,field
 
         operation=findloc(boundary_action,args%stringValue('op'),dim=1)
         if(operation>0)then
@@ -618,11 +622,22 @@ contains
         end if
         select case(operation)
         case(1,2)
+            field='distance'
+            if(operation==2)field='angle_degrees'
+            linked=args%valueType(field)==QJsonValue_Object
+            if(linked.or.args%contains('design_revision'))then
+                error='Link one whole profile with a typed '//field//' and design_revision. Omit preview, assembly and profile_frame.'
+                if(.not.linked.or.size(profiles)/=1.or.args%boolValue('preview'))return
+                if(profiles(1)%feature/=0.or.profiles(1)%rank>2.or.args%contains('assembly').or.allocated(profile_frame))return
+                length=1
+            end if
             if(operation==1)then
-                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|frame|profile_frame|'))return
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_targets|distance|assembly|frame|profile_frame|design_revision|'))return
             else
-                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|frame|profile_frame|'))return
-                if(.not.number_arg(args,'angle_degrees',angle))return
+                if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|vector|axis_point|axis_targets|angle_degrees|frame|profile_frame|design_revision|'))return
+                if(.not.linked)then
+                    if(.not.number_arg(args,'angle_degrees',angle))return
+                end if
             end if
             if(args%contains('axis_targets'))then
                 error='Choose one straight edge or two vertices for the axis.'
@@ -632,12 +647,16 @@ contains
                 if(len(error)>0)return
                 if(operation==1)then
                     error='Enter a finite signed extrusion distance.'
-                    if(.not.number_arg(args,'distance',length))return
+                    if(.not.linked)then
+                        if(.not.number_arg(args,'distance',length))return
+                    end if
                     vector=vector*length
                 end if
             else if(operation==1.and.args%contains('distance'))then
                 if(size(profiles)/=1.or.args%contains('vector'))return
-                if(.not.number_arg(args,'distance',length))return
+                if(.not.linked)then
+                    if(.not.number_arg(args,'distance',length))return
+                end if
                 call construction_normal(profiles(1),vector,error,s%document%patches)
                 if(len(error)>0)return
                 if(allocated(profile_frame))vector=profile_frame%vector_to_world(vector)
@@ -649,6 +668,10 @@ contains
                     if(.not.vector_arg(args,'axis_point',center))return
                     center=placement%point_to_world(center)
                 end if
+            end if
+            if(linked)then
+                call linked_profile(s,args,operation,profiles(1)%rank,profiles(1)%id,vector,center,field,result,error)
+                return
             end if
         case(3)
             if(.not.only_fields(args,'|preview|op|kind|profiles|targets|name|spine|path|attachment|follow_tolerance|reference|frame|profile_frame|'))return

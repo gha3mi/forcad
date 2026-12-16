@@ -1,4 +1,5 @@
 module studio_command_registry
+    use studio_commands, only: inspect_design_command,edit_dimension_command
     use studio_commands, only: about_command, add_patch_command, affine_geometry_command, back_view_command, &
         basis_derivative_command, basis_du_command, basis_dv_command, basis_dw_command, &
         basis_functions_command, basis_legend_command, basis_probe_command, basis_support_command, &
@@ -146,6 +147,8 @@ module studio_command_registry
         command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups'), &
         command_entry(transform_command, 'model.transform', 'Exact transform', 'transform_selection', 'numeric move translate rotation scale matrix affine', shortcut='Ctrl+T', caption='Exact transform…', glyph=38), &
         command_entry(affine_geometry_command, 'model.affine', 'Affine matrix', 'transform_selection', 'linear matrix offset pivot', op='affine', caption='Affine matrix…', glyph=62), &
+        command_entry(inspect_design_command, 'design.inspect', 'Inspect linked dimensions', 'inspect_design', 'parameters features dependencies'), &
+        command_entry(edit_dimension_command, 'design.edit', 'Edit a dimension', 'edit_patch', 'parameter expression formula', op='dimension'), &
         command_entry(deform_command, 'model.deform', 'Free-form deformation', edit_action, 'ffd free form control lattice bend warp weight', glyph=icon_free_form_deformation), &
         command_entry(primitive_command, 'model.create', 'Create geometry', 'build_model', 'primitive shape'), &
         command_entry(extrude_command, 'model.extrude', 'Extrude', 'construct', 'construction profile direction displacement surface volume', op='extrude'), &
@@ -393,7 +396,7 @@ contains
 
         required=.true.
         select case(route)
-        case(view_action,'preview_model','inspect','closest_point','inspect_patch','inspect_assembly','inspect_view', &
+        case(view_action,'preview_model','inspect','inspect_design','closest_point','inspect_patch','inspect_assembly','inspect_view', &
              'preview_interfaces','preview_refinement','preview_controls','preview_mesh','inspect_mesh_quality', &
              'measure','list_commands','list_project_tabs','studio_skill','inspect_lattice','select','set_selection', &
              'select_region','set_probe','set_camera','set_parameter_view','set_workspace','set_mesh_view','pick_mesh_cell')

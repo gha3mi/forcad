@@ -63,7 +63,9 @@ contains
             return
         end if
         effect%undoable=committed.and.effect%stamp>0.and.operation_records_edit(name)
-        if(result%valueType('created')==QJsonValue_Array)then
+        if(result%valueType('updated')==QJsonValue_Array)then
+            call list_targets(s,result,'updated',effect)
+        else if(result%valueType('created')==QJsonValue_Array)then
             call list_targets(s,result,'created',effect)
         else if(result%contains('created_objects'))then
             call list_targets(s,result,'created_objects',effect)
@@ -119,6 +121,7 @@ contains
         case('execute')
             effect%summary=result%stringValue('description')
         case('edit_patch','transform_selection','transform_scene','set_visibility','deform_selection')
+            if(name=='edit_patch'.and.args%stringValue('op')=='dimension')return
             if(result%contains('updates'))then
                 effect%summary=control_result(result,target)
             else if(result%contains('created'))then
@@ -175,6 +178,7 @@ contains
             select case(name)
             case('edit_patch','preview_controls','preview_refinement','preview_mesh','mesh','set_material','deform_selection', &
                  'inspect_lattice','transform_selection','pattern_selection','measure','delete','set_selection','select_region')
+                if(name=='edit_patch'.and.args%stringValue('op')=='dimension')return
                 if(s%selection%count()>1)then
                     call assign_targets(s,s%selection%items,effect)
                 else
@@ -551,7 +555,7 @@ contains
                 text=text//' '//value_text(item,'value')//suffix
             end if
             text=text//field(item,'handle','ID')//field(item,'offset')//field(item,'position')//field(item,'weight')// &
-                field(item,'to')//field(item,'row')//field(item,'frame')
+                field(item,'to')//field(item,'row')//field(item,'frame')//field(item,'dimensions')
             select case(op)
             case('Box','Rectangle')
                 text=text//field(item,'values','Size')//field(item,'origin')
@@ -595,14 +599,37 @@ contains
         text=sep//text//' '//value_text(args,key)
     end function
 
+    function dimension_text(input) result(text)
+        type(QJsonObject),intent(in) :: input
+        character(:),allocatable :: text
+        if(input%contains('value'))then
+            text=number_text(input%doubleValue('value'))
+        else if(input%contains('expression'))then
+            text=input%stringValue('expression')
+        else if(input%valueType('parameter')==QJsonValue_String)then
+            text=input%stringValue('parameter')
+        else
+            text='Parameter #'//integer_text(input%intValue('parameter'))
+        end if
+        if(input%contains('name'))text=input%stringValue('name')//' = '//text
+    end function
+
     function value_text(args,key) result(text)
         type(QJsonObject),intent(in) :: args
         character(*),intent(in) :: key
         character(:),allocatable :: text
         type(QJsonArray) :: values
+        type(QJsonObject) :: input
         integer :: i
 
         select case(args%valueType(key))
+        case(QJsonValue_Object)
+            text='Custom'
+            if(key=='distance'.or.key=='angle_degrees')then
+                input=args%objectValue(key)
+                text=dimension_text(input)
+                call input%delete()
+            end if
         case(QJsonValue_String)
             text=args%stringValue(key)
         case(QJsonValue_Double)
@@ -614,7 +641,15 @@ contains
             text=integer_text(values%size())
             if(key=='matrix')text='(custom)'
             if(key=='values'.and.values%size()>6)text=text//' entries'
-            if(values%size()>0.and.values%size()<=6)then
+            if(key=='dimensions')then
+                text=''
+                do i=0,values%size()-1
+                    if(i>0)text=text//', '
+                    input=values%objectAt(i)
+                    text=text//dimension_text(input)
+                    call input%delete()
+                end do
+            else if(values%size()>0.and.values%size()<=6)then
                 if(all([(values%typeAt(i)==QJsonValue_Double,i=0,values%size()-1)]))then
                     text=''
                     do i=0,values%size()-1

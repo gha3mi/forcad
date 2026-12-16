@@ -8,6 +8,7 @@ submodule(studio_operations) studio_operation_handlers
     use studio_mcp_interfaces, only: preview_interfaces
     use studio_mcp_refinement, only: preview_refinement
     use studio_mcp_controls, only: preview_mcp_controls
+    use studio_mcp_design, only: inspect_design
     use studio_mcp_inspection, only: describe_probe,inspect_scene, query_closest_point, inspect_patch, inspect_assembly, measure_geometry, describe_selection, active_rank, &
         default_scene_page, max_scene_page
     use studio_mcp_construction, only: preview_model,build_model, construct_existing, build_curved_volume
@@ -190,6 +191,8 @@ contains
                     error='Choose all, objects, assemblies, meshes, frames or probe for scope.'
                 end select
             end if
+        case('inspect_design')
+            call inspect_design(s,arguments,result,error)
         case('closest_point')
             call query_closest_point(s,arguments,result,error)
         case('inspect_patch')

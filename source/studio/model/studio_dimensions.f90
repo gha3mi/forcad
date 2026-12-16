@@ -38,7 +38,7 @@ module studio_dimensions
         integer,allocatable :: handles(:,:)
         integer,allocatable :: saved_ids(:)
     contains
-        procedure :: persistent_id
+        procedure :: persistent_id,local_handle
     end type
 
     ! Creation stores the field definitions and placement. A formula change
@@ -70,6 +70,28 @@ contains
         else
             id=design%saved_ids(n)+(handle-n)
         end if
+    end function
+
+    ! A reopened branch can have gaps in its stored definition IDs.
+    integer function local_handle(design,id) result(handle)
+        class(studio_design_t),intent(in) :: design
+        integer,intent(in) :: id
+        integer :: lo,hi,mid,key
+        handle=0
+        lo=1
+        hi=design%model%definition_count()
+        do while(lo<=hi)
+            mid=lo+(hi-lo)/2
+            key=design%persistent_id(mid)
+            if(key==id)then
+                handle=mid
+                return
+            else if(key<id)then
+                lo=mid+1
+            else
+                hi=mid-1
+            end if
+        end do
     end function
 
     function feature_name(kind,variant) result(name)

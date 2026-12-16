@@ -14,7 +14,7 @@ module studio_canvas_construction
     use studio_construction, only: construction_names,construction_normal,publish_selected_construction,profile_dimension,selected_coordinate_frame
     use studio_single_patch, only: publish_native_patches
     use studio_dimensions, only: dimension_edit,resolve_fields
-    use studio_parametric, only: create_design_patch
+    use studio_parametric, only: create_design_patch,profile_dimension_input,primitive_fields
     use studio_commands, only: primitive_command,construction_command,mirror_command,fillet_command,grid_snap
     use studio_selection, only: selection_target_t,selection_patch,pick_edge
     use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
@@ -626,41 +626,7 @@ contains
         character(10) :: names(3),origin
         real(dp) :: defaults(3)
         integer :: i
-        names=''
-        origin='Origin'
-        defaults=1
-        select case(op)
-        case(point_shape)
-            origin='Position'
-        case(line_shape)
-            origin='Start'
-            defaults(2:)=0
-            if(s%tool%line_mode%currentIndex()==1)then
-                names=[character(10)::'End X','End Y','End Z']
-            else
-                names(:2)=[character(10)::'Length','Angle °']
-            end if
-        case(circle_shape)
-            origin='Center'
-            names(1)='Radius'
-        case(arc_shape)
-            origin='Center'
-            names=[character(10)::'Radius','Start °','Sweep °']
-            defaults=[1.0_dp,0.0_dp,90.0_dp]
-        case(rectangle_shape)
-            names(:2)=[character(10)::'Width','Height']
-        case(box_shape)
-            names=[character(10)::'Width','Depth','Height']
-        case(cylinder_shape)
-            origin='Base'
-            names(:2)=[character(10)::'Radius','Height']
-        case(tube_shape)
-            origin='Base'
-            names=[character(10)::'Inner R','Outer R','Height']
-            defaults(1)=0.5_dp
-        case default
-            return
-        end select
+        call primitive_fields(op,s%tool%line_mode%currentIndex()==1,names,origin,defaults)
         associate(t=>s%tool)
             call t%origin_label%setText(length_caption(trim(origin),t%unit))
             t%dimension_count=count(names/='')
@@ -873,9 +839,6 @@ contains
         type(dimension_edit),intent(out) :: edit
         real(dp),intent(out) :: value
         character(:),allocatable,intent(out) :: error
-        type(coordinate_frame) :: frame
-        character(12) :: label
-        real(rk) :: values(1)
         integer :: op
 
         value=0
@@ -886,26 +849,9 @@ contains
             if(.not.design_units_match(s))return
             if(t%place_xy%isChecked().and.t%place_xy%isEnabled())return
             if(op==extrude_operation.and.t%assembly%currentIndex()>0)return
-            associate(profile=>t%sources(1))
-                if(profile%feature/=0)return
-                edit%source=d%patches%linked_feature(profile%rank,profile%id)
-                if(edit%source==0)return
-                edit%kind=profile%rank+1
-            end associate
-            edit%shape=-op
-            edit%variant=d%patches%patch_count(edit%kind)+1
-            label='Distance'
-            if(op==revolve_operation)label='Angle °'
-            call resolve_fields(d%patches%design,d%model_unit,edit%kind,edit%variant,[label],[t%value%text()], &
-                t%unit,edit%fields,values,error)
-            if(len(error)>0)return
-            value=display_length(values(1),d%model_unit,t%unit)
-            if(op==revolve_operation)value=values(1)*180/acos(-1.0_dp)
-            associate(model=>d%patches%design%model)
-                call model%get_frame(model%name(edit%source),frame)
-            end associate
-            edit%axis=frame%vector_to_local(t%direction)
-            edit%origin=frame%point_to_local(t%reference_origin)
+            if(t%sources(1)%feature/=0)return
+            call profile_dimension_input(d,op,t%sources(1)%rank,t%sources(1)%id,t%value%text(),t%unit, &
+                t%direction,t%reference_origin,edit,value,error)
         end associate
     end subroutine
 

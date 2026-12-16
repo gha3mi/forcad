@@ -16,6 +16,7 @@ contains
 
     subroutine run_registered_operations_tests(ut,ti,directory)
         use, intrinsic :: iso_fortran_env, only: int64
+        use forcad,only: rk
         use qt, only: QJsonDocument,QJsonDocument_fromJson,QApplication_processEvents,QThread_msleep
         use studio_assistant, only: append_studio_assistant_mcp_event
         use studio_mcp_bridge, only: bind_studio_mcp,start_studio_mcp,finish_studio_mcp, &
@@ -161,6 +162,7 @@ contains
         call receive()
         call check('Automatically approved edits undo as one step',result%boolValue('ok').and.document_undo_stamp(w%document)==before)
         call result%delete()
+        call linked_operations()
         call finish_studio_mcp()
         call w%window%delete()
 
@@ -173,6 +175,230 @@ contains
             call ut%test(ti)%check(name=label,group='studio_operations',res=passed,expected=.true.)
             ti=ti+1
         end subroutine check
+
+
+        subroutine linked_operations()
+            use qt, only: QJsonArray
+            use forcad, only: coordinate_frame,make_coordinate_frame,parametric_model,nurbs_volume
+            use studio_units, only: unit_mm
+            use studio_presentation_text, only: integer_text
+            type(QJsonObject) :: item
+            type(coordinate_frame) :: frame
+            type(parametric_model) :: design
+            type(nurbs_volume) :: reference
+            logical :: valid
+            real(rk) :: corner(3),volume
+            integer :: line_id,i
+            type(QJsonArray) :: nodes
+            character(:),allocatable :: revision,profile_stamp,driver,profile,solid,edit,first
+            integer(int64) :: original,extruded,updated
+            real(rk),parameter :: tol=1.0e-8_rk
+
+            w%document%model_unit=unit_mm
+            w%document%display_unit=unit_mm
+            original=document_undo_stamp(w%document)
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
+            call submit('{"command":"design.inspect"}')
+            call receive()
+            revision=result%stringValue('design_revision')
+            call check('An empty design can be queried without approval',result%boolValue('ok').and.len(revision)>0.and. &
+                result%intValue('total',-1)==0.and.document_undo_stamp(w%document)==original)
+            call result%delete()
+            call submit('{"command":"model.rectangle","arguments":{"name":"Profile","origin":[0,0,0],"design_revision":"'//revision// &
+                '","frame":{"origin":[10,20,30],"x_direction":[1,0,0],"z_direction":[0,-1,1]},'// &
+                '"dimensions":[{"name":"Width","value":20},{"name":"Length","expression":"2*Width"}]}}')
+            call wait_for_review()
+            call check('Review shows the named driver and the formula before creation',index(review,'Width = 20')>0.and. &
+                index(review,'Length = 2*Width')>0.and.document_undo_stamp(w%document)==original)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            if(.not.result%boolValue('ok'))error stop 'Linked rectangle: '//result%stringValue('error')
+            item=result%objectValue('feature')
+            call check('A linked rectangle returns its feature and a new revision',item%stringValue('op')=='rectangle'.and. &
+                item%intValue('inputs_count')==2.and.result%stringValue('design_revision')/=revision)
+            call item%delete()
+            profile=integer_text(active_patch_id(2,w%document%patches))
+            profile_stamp=result%stringValue('design_revision')
+            call result%delete()
+            call issue('{"command":"model.extrude","arguments":{"name":"Pad","kind":"surface","profiles":['//profile// &
+                '],"distance":{"name":"Depth","value":5},"design_revision":"'//profile_stamp//'"}}')
+            if(.not.result%boolValue('ok'))error stop 'Linked extrude: '//result%stringValue('error')
+            revision=result%stringValue('design_revision')
+            solid=integer_text(active_patch_id(3,w%document%patches))
+            extruded=document_undo_stamp(w%document)
+            call check('Assistant builds the tilted Inspector profile and 5 mm extrusion',abs(solid_volume()-4000)<tol.and. &
+                size(w%inspector%dimension_ids)==3)
+            call result%delete()
+            call issue('{"command":"design.inspect","arguments":{"target":{"kind":"volume","id":'//solid//'},"scope":"parameters","limit":1}}')
+            call check('Feature parameters include inherited inputs and support paging',result%intValue('total')==3.and.result%intValue('next_offset')==1)
+            call result%delete()
+            call issue('{"command":"design.inspect","arguments":{"node":"Width"}}')
+            nodes=result%arrayValue('definitions')
+            item=nodes%objectAt(0)
+            driver=integer_text(item%intValue('id'))
+            call check('Width is a driving parameter shared by the length and profile',item%boolValue('driving').and. &
+                item%intValue('users_count')==2.and.item%stringValue('unit')=='mm')
+            call item%delete()
+            call nodes%delete()
+            call result%delete()
+            call issue('{"command":"design.inspect","arguments":{"node":'//driver//',"scope":"users","offset":1}}')
+            nodes=result%arrayValue('definitions')
+            call check('A numeric design id resolves its direct users',nodes%size()==1.and.result%intValue('total')==2)
+            call nodes%delete()
+            call result%delete()
+            edit='{"command":"design.edit","arguments":{"parameter":'//driver//',"design_revision":"'
+            first=edit//revision//'","input":{"value":30}}}'
+            call issue(edit//profile_stamp//'","input":{"value":30}}}')
+            call check('A stale dimension edit is rejected',.not.result%boolValue('ok').and.index(result%stringValue('error'),'stale')>0)
+            call result%delete()
+            call issue(edit//revision//'","input":{"expression":"Length"}}}')
+            call check('A cycle is rejected before any feature is changed',.not.result%boolValue('ok').and.abs(solid_volume()-4000)<tol)
+            call result%delete()
+            call issue(edit//revision//'","input":{"expression":"10 deg"}}}')
+            call check('An angle cannot replace a length',.not.result%boolValue('ok'))
+            call result%delete()
+            call issue(edit//revision//'","input":{"value":20,"parameter":"Length"}}}')
+            call check('An ambiguous typed input is rejected',.not.result%boolValue('ok'))
+            call result%delete()
+            call issue('{"command":"design.edit","arguments":{"parameter":"Length","design_revision":"'//revision//'","input":{"value":41}}}')
+            call check('Linked formulas cannot be overwritten implicitly',.not.result%boolValue('ok').and. &
+                index(result%stringValue('error'),'replace_expression')>0.and.document_undo_stamp(w%document)==extruded)
+            call result%delete()
+            call submit(first)
+            call wait_for_review()
+            call check('The approval names the dimension and holds the original model',index(review,'Width')>0.and.abs(solid_volume()-4000)<tol)
+            call decide_studio_mcp_approval(.true.)
+            call receive()
+            updated=document_undo_stamp(w%document)
+            call check('Approved driver edit reports both changed features',result%boolValue('ok').and.result%boolValue('changed').and. &
+                result%intValue('updated_count')==2.and.updated/=extruded.and.abs(solid_volume()-9000)<tol)
+            call check('The change summary identifies the driver and units',index(result%stringValue('summary'),'Width = 30 mm')>0)
+            call make_coordinate_frame([10,20,30]*1.0_rk,[1,0,0]*1.0_rk,[0,-1,1]*1.0_rk,frame,valid)
+            call design%set_length_unit('mm')
+            call design%set_parameter('Width','20 mm')
+            call design%set_parameter('Length','2*Width')
+            call design%rectangle('Face','Width','Length',frame)
+            call design%extrude('Solid','Face',5)
+            call design%set_parameter('Width','30 mm')
+            call design%get_volume('Solid',reference)
+            volume=solid_volume(corner)
+            call check('Fortran and Assistant edits give the same corner on the tilted working plane',valid.and.design%err%ok.and. &
+                norm2(corner-reference%cmp_Xg([1,1,1]*1.0_rk))<tol.and.norm2(frame%point_to_local(corner)-[30,60,5])<tol)
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            call issue(edit//revision//'","input":{"value":30}}}')
+            call check('An identical dimension edit leaves history alone',result%boolValue('ok').and..not.result%boolValue('changed',.true.).and. &
+                document_undo_stamp(w%document)==updated)
+            call result%delete()
+            call issue('{"command":"model.undo"}')
+            call check('One Undo restores the profile and extrusion',document_undo_stamp(w%document)==extruded.and.abs(solid_volume()-4000)<tol)
+            call result%delete()
+            call issue('{"command":"model.redo"}')
+            call check('Redo replays the driver change',abs(solid_volume()-9000)<tol)
+            call result%delete()
+            call issue('{"command":"design.inspect","arguments":{"node":"Length"}}')
+            revision=result%stringValue('design_revision')
+            nodes=result%arrayValue('definitions')
+            item=nodes%objectAt(0)
+            call check('A dependent formula survives the edit and Redo',item%stringValue('expression')=='2*Width'.and.item%intValue('value')==60)
+            call item%delete()
+            call nodes%delete()
+            call result%delete()
+            call issue('{"command":"design.edit","arguments":{"parameter":"Length","design_revision":"'//revision// &
+                '","replace_expression":true,"input":{"parameter":'//driver//'}}}')
+            call check('Explicit replacement can link to another parameter by id',result%boolValue('ok').and.abs(solid_volume()-4500)<tol)
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            call issue('{"command":"model.circle","arguments":{"name":"Disk","origin":[0,0,0],"design_revision":"'//revision// &
+                '","dimensions":[{"parameter":"Width"}]}}')
+            call check('A new linked primitive can reference an existing driver',result%boolValue('ok').and.active_patch_id(1,w%document%patches)>0)
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            call issue('{"command":"model.line","arguments":{"name":"Axis profile","origin":[10,0,0],"design_revision":"'//revision// &
+                '","dimensions":[{"value":10},{"value":0},{"parameter":"Depth"}]}}')
+            if(.not.result%boolValue('ok'))error stop 'Linked line: '//result%stringValue('error')
+            line_id=active_patch_id(1,w%document%patches)
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            call issue('{"command":"model.revolve","arguments":{"name":"Wall","kind":"curve","profiles":['//integer_text(line_id)// &
+                '],"axis_point":[0,0,0],"vector":[0,0,1],"angle_degrees":{"name":"Turn","value":90},"design_revision":"'//revision//'"}}')
+            if(.not.result%boolValue('ok'))error stop 'Linked revolution: '//result%stringValue('error')
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            call issue('{"command":"design.inspect","arguments":{"node":"Turn"}}')
+            nodes=result%arrayValue('definitions')
+            item=nodes%objectAt(0)
+            call check('Revolution reports its driving angle in degrees',item%stringValue('unit')=='deg'.and. &
+                abs(item%doubleValue('value')-90)<tol)
+            call item%delete()
+            call nodes%delete()
+            call result%delete()
+            call issue('{"command":"design.edit","arguments":{"parameter":"Turn","target":{"kind":"volume","id":'//solid// &
+                '},"input":{"value":180},"design_revision":"'//revision//'"}}')
+            call check('Dimension edit rejects a target on another branch',.not.result%boolValue('ok'))
+            call result%delete()
+            session=start_studio_mcp(for_assistant=.true.,require_approval=.false.)
+            call submit('{"command":"design.edit","arguments":{"parameter":"Turn","input":{"value":180},"design_revision":"'//revision//'"}}')
+            call receive()
+            call check('Automatic approval updates only the driven revolution',result%boolValue('ok').and.result%intValue('updated_count')==1.and. &
+                abs(solid_volume()-4500)<tol)
+            call result%delete()
+            call issue('{"command":"design.inspect","arguments":{"scope":"features","offset":2147483647}}')
+            nodes=result%arrayValue('definitions')
+            call check('Paging past the last linked feature returns an empty page',result%intValue('total')==5.and.nodes%size()==0)
+            call nodes%delete()
+            call result%delete()
+
+            call issue('{"command":"design.inspect","arguments":{"node":"Width"}}')
+            revision=result%stringValue('design_revision')
+            call result%delete()
+            do i=1,9
+                args=object('{"steps":[{"op":"circle","name":"Rim '//integer_text(i)//'","origin":[0,0,'//integer_text(i)// &
+                    '],"dimensions":[{"parameter":"Width"}],"design_revision":"'//revision//'"}]}')
+                call execute_operation(w,'build_model',args,result)
+                call args%delete()
+                if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+                revision=result%stringValue('design_revision')
+                call result%delete()
+            end do
+            call issue('{"command":"design.inspect","arguments":{"node":"Width"}}')
+            nodes=result%arrayValue('definitions')
+            item=nodes%objectAt(0)
+            call nodes%delete()
+            nodes=item%arrayValue('users')
+            call check('A widely shared dimension returns a bounded dependency summary',nodes%size()==8.and.item%intValue('users_count')==12)
+            call nodes%delete()
+            call item%delete()
+            call result%delete()
+            call issue('{"command":"design.inspect","arguments":{"node":"Width","scope":"users","offset":8}}')
+            nodes=result%arrayValue('definitions')
+            call check('The remaining dependencies are available without geometry',nodes%size()==4.and..not.result%boolValue('has_more'))
+            call nodes%delete()
+            call result%delete()
+            call issue(edit//revision//'","input":{"value":25}}}')
+            nodes=result%arrayValue('updated')
+            call check('A shared edit counts every changed feature but limits the returned list',result%intValue('updated_count')==12.and. &
+                result%boolValue('updated_truncated').and.nodes%size()==8.and.abs(solid_volume()-3125)<tol)
+            call nodes%delete()
+            call result%delete()
+            call issue('{"command":"model.undo"}')
+            call check('One Undo restores all branches of a widely shared dimension',result%boolValue('ok').and.abs(solid_volume()-4500)<tol)
+            call result%delete()
+        end subroutine
+
+        real(rk) function solid_volume(corner) result(value)
+            use studio_single_patch,only: copy_single_patch_geometry
+            use forcad,only: nurbs_volume
+            real(rk),optional,intent(out) :: corner(3)
+            class(*),allocatable :: geometry
+            call copy_single_patch_geometry(3,active_patch_id(3,w%document%patches),geometry,w%document%patches)
+            value=-1
+            select type(geometry)
+            type is(nurbs_volume)
+                call geometry%cmp_volume(value)
+                if(present(corner))corner=geometry%cmp_Xg([1,1,1]*1.0_rk)
+            end select
+        end function
 
         logical function exported_quads(path) result(valid)
             character(*),intent(in) :: path

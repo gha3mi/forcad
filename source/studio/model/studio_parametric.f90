@@ -1,6 +1,9 @@
 ! Publish only changed Core outputs into a document's native patch catalog.
 module studio_parametric
-    use forcad, only: rk
+    use forcad, only: rk,coordinate_frame
+    use studio_forcad, only: point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape, &
+        tube_shape,revolve_operation
+    use studio_dimensions, only: resolve_fields
     use studio_document, only: studio_document_t,publish_changes
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,field_expression,store_design_change
     use studio_single_patch, only: studio_patch_catalog,studio_native_patch,publish_native_patches, &
@@ -11,9 +14,85 @@ module studio_parametric
     implicit none(type,external)
     private
 
+    public :: primitive_fields,profile_dimension_input
     public :: create_design_patch,edit_dimension,dimension_ids,describe_dimension
 
 contains
+
+    subroutine primitive_fields(op,endpoint,names,origin,defaults)
+        integer,intent(in) :: op
+        logical,intent(in) :: endpoint
+        character(10),intent(out) :: names(3),origin
+        real(rk),intent(out) :: defaults(3)
+        names=''
+        origin='Origin'
+        defaults=1
+        select case(op)
+        case(point_shape)
+            origin='Position'
+        case(line_shape)
+            origin='Start'
+            defaults(2:)=0
+            if(endpoint)then
+                names=[character(10)::'End X','End Y','End Z']
+            else
+                names(:2)=[character(10)::'Length','Angle °']
+            end if
+        case(circle_shape)
+            origin='Center'
+            names(1)='Radius'
+        case(arc_shape)
+            origin='Center'
+            names=[character(10)::'Radius','Start °','Sweep °']
+            defaults=[1.0_rk,0.0_rk,90.0_rk]
+        case(rectangle_shape)
+            names(:2)=[character(10)::'Width','Height']
+        case(box_shape)
+            names=[character(10)::'Width','Depth','Height']
+        case(cylinder_shape)
+            origin='Base'
+            names(:2)=[character(10)::'Radius','Height']
+        case(tube_shape)
+            origin='Base'
+            names=[character(10)::'Inner R','Outer R','Height']
+            defaults(1)=0.5_rk
+        case default
+            return
+        end select
+    end subroutine
+
+    subroutine profile_dimension_input(d,op,kind,id,text,unit,direction,origin,edit,value,error)
+        type(studio_document_t),intent(inout) :: d
+        integer,intent(in) :: op,kind,id,unit
+        character(*),intent(in) :: text
+        real(rk),intent(in) :: direction(3),origin(3)
+        type(dimension_edit),intent(out) :: edit
+        real(rk),intent(out) :: value
+        character(:),allocatable,intent(out) :: error
+        type(coordinate_frame) :: frame
+        character(12) :: label
+        real(rk) :: values(1)
+
+        value=0
+        error=''
+        edit%source=d%patches%linked_feature(kind,id)
+        if(edit%source==0)return
+        edit%kind=kind+1
+        edit%shape=-op
+        edit%variant=d%patches%patch_count(edit%kind)+1
+        label='Distance'
+        if(op==revolve_operation)label='Angle °'
+        call resolve_fields(d%patches%design,d%model_unit,edit%kind,edit%variant,[label],[text], &
+            unit,edit%fields,values,error)
+        if(len(error)>0)return
+        value=display_length(values(1),d%model_unit,unit)
+        if(op==revolve_operation)value=values(1)*180/acos(-1.0_rk)
+        associate(model=>d%patches%design%model)
+            call model%get_frame(model%name(edit%source),frame)
+        end associate
+        edit%axis=frame%vector_to_local(direction)
+        edit%origin=frame%point_to_local(origin)
+    end subroutine
 
     subroutine create_design_patch(catalog,edit,name,error)
         type(studio_patch_catalog),intent(inout) :: catalog
@@ -129,18 +208,20 @@ contains
         end function
     end subroutine
 
-    subroutine edit_dimension(document,id,expression,display,changed,error)
+    subroutine edit_dimension(document,id,expression,display,changed,error,outputs)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: id,display
         character(*),intent(in) :: expression
         logical,intent(out) :: changed
         character(:),allocatable,intent(out) :: error
+        integer,allocatable,optional,intent(out) :: outputs(:)
         type(dimension_edit) :: edit
         integer,allocatable :: nodes(:)
         real(rk) :: original,current
         logical :: was_literal,literal
         character(:),allocatable :: detail
 
+        if(present(outputs))allocate(outputs(0))
         changed=.false.
         error='Choose an active dimension.'
         if(.not.allocated(document%patches%design))return
@@ -168,6 +249,7 @@ contains
             call apply_design_change(document%patches%design,edit,.false.,detail)
             return
         end if
+        if(present(outputs))call move_alloc(edit%outputs,outputs)
         changed=.true.
     end subroutine
 

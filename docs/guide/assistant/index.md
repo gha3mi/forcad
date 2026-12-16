@@ -1,6 +1,7 @@
 title: AI Assistant
 ordered_subpage: connect-agent.md
 ordered_subpage: first-edit.md
+ordered_subpage: linked-dimensions.md
 ordered_subpage: attach-context.md
 ordered_subpage: review-edits.md
 ordered_subpage: review-assembly-joins.md
@@ -26,6 +27,7 @@ Use the Assistant to generate geometry from dimensions or a drawing, inspect a s
 | --- | --- |
 | Check which commands work on the selection and what inputs they need | [Look up a command](review-edits.html#check-an-available-command) |
 | Find an edit in the viewport, inspect its mesh or undo the latest change | [Work with a result](review-edits.html#work-with-a-result) |
+| Change a driving dimension while preserving formulas | [Edit linked dimensions](linked-dimensions.html) |
 | Specify local axes for dimensions, moves and probes | [Working frames](../how-to/working-frame.html) · [Review a tool request](review-edits.html) |
 | Check which patch boundaries will join and which will stay open | [Review assembly joins](review-assembly-joins.html) |
 | Estimate the cell count and resolve sizing conflicts before generating a mesh | [Preview mesh sizing](preview-mesh-sizing.html) |

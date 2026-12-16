@@ -21,13 +21,23 @@ module studio_mcp_inspection
 
     public :: inspect_scene, inspect_patch, inspect_assembly, measure_geometry, describe_selection, describe_probe, query_closest_point
     public :: append_selection_target,insert_numbers,unit_name
-    public :: patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
+    public :: design_revision,patch_identity, assembly_identity, mesh_identity, active_rank, patch_kind, revision_text
 
     integer, parameter, public :: default_scene_page=64, max_scene_page=128
     integer, parameter :: inline_member_count=16
     character(8), parameter :: rank_names(3)=[character(8)::'curve','surface','volume']
 
 contains
+
+    function design_revision(s) result(text)
+        type(studio_t),intent(in) :: s
+        character(:),allocatable :: text
+        integer(int64) :: state
+        state=0
+        if(allocated(s%document%patches%design))state=s%document%patches%design%state
+        text=revision_text(s%document%document_revision)//'/'//revision_text(document_undo_stamp(s%document))//'/'// &
+            revision_text(state)//'/'//unit_name(s%document%model_unit)
+    end function
 
     subroutine inspect_scene(s,result,offset,limit,scope)
         type(studio_t),intent(in) :: s
@@ -61,6 +71,7 @@ contains
             call frames%delete()
         end if
         call result%insert('document_revision',revision_text(s%document%document_revision))
+        call result%insert('design_revision',design_revision(s))
         if(scope=='all'.or.scope=='objects')then
             objects=QJsonArray()
             count=0

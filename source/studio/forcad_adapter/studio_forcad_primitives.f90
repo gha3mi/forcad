@@ -5,7 +5,7 @@ module studio_forcad_primitives
     implicit none(type, external)
     private
 
-    public :: stage_studio_primitive, primitive_names, primitive_actions
+    public :: primitive_placement, stage_studio_primitive, primitive_names, primitive_actions
     public :: point_shape, line_shape, circle_shape, arc_shape
     public :: rectangle_shape, box_shape, cylinder_shape, tube_shape
 
@@ -20,24 +20,15 @@ module studio_forcad_primitives
 
 contains
 
-    subroutine stage_studio_primitive(primitive,origin,values,object,error,normal,frame)
-        integer, intent(in) :: primitive
-        real(rk), intent(in) :: origin(3),values(3)
-        real(rk), intent(in), optional :: normal(3)
-        type(coordinate_frame), intent(in), optional :: frame
-        type(studio_native_patch), intent(out) :: object
-        character(:), allocatable, intent(out) :: error
-        type(nurbs_curve) :: curve
-        type(nurbs_surface) :: surface
-        type(nurbs_volume) :: volume
-        type(coordinate_frame) :: placement
+    subroutine primitive_placement(primitive,origin,placement,error,normal,frame)
+        integer,intent(in) :: primitive
+        real(rk),intent(in) :: origin(3)
+        type(coordinate_frame),intent(out) :: placement
+        character(:),allocatable,intent(out) :: error
+        real(rk),optional,intent(in) :: normal(3)
+        type(coordinate_frame),optional,intent(in) :: frame
         real(rk) :: matrix(3,3),unit(3),axis(3)
         logical :: valid
-
-        error='Choose a supported primitive type.'
-        if(primitive<1.or.primitive>size(primitive_names))return
-        error='Enter finite coordinates and dimensions.'
-        if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(values)))return
 
         if(present(frame))then
             error='Choose a valid right-handed coordinate frame.'
@@ -61,6 +52,30 @@ contains
             placement%origin=origin
             if(present(frame))placement%origin=frame%point_to_world(origin)
         end if
+
+        error=''
+    end subroutine
+
+    subroutine stage_studio_primitive(primitive,origin,values,object,error,normal,frame)
+        integer, intent(in) :: primitive
+        real(rk), intent(in) :: origin(3),values(3)
+        real(rk), intent(in), optional :: normal(3)
+        type(coordinate_frame), intent(in), optional :: frame
+        type(studio_native_patch), intent(out) :: object
+        character(:), allocatable, intent(out) :: error
+        type(nurbs_curve) :: curve
+        type(nurbs_surface) :: surface
+        type(nurbs_volume) :: volume
+        type(coordinate_frame) :: placement
+        logical :: valid
+
+        error='Choose a supported primitive type.'
+        if(primitive<1.or.primitive>size(primitive_names))return
+        error='Enter finite coordinates and dimensions.'
+        if(.not.all(ieee_is_finite(origin)).or..not.all(ieee_is_finite(values)))return
+
+        call primitive_placement(primitive,origin,placement,error,normal,frame)
+        if(len(error)>0)return
 
         select case(primitive)
         case(point_shape)

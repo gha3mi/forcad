@@ -144,6 +144,7 @@ contains
             label=deformation_action_label(name,args%stringValue('mode'))
         case('edit_patch','construct','transform_selection','pattern_selection')
             label=args%stringValue('op',name)
+            if(name=='edit_patch'.and.label=='dimension')label='Edit dimension'
             if(name=='edit_patch'.and.label=='control')then
                 label='Edit control point'
                 if(.not.args%contains('position').and.args%contains('weight'))label='Edit weight'
@@ -177,6 +178,9 @@ contains
         integer :: axis
 
         select case(name)
+        case('inspect_design')
+            call read_member(args,'target',target)
+            target%activity='Linked dimensions'
         case('inspect_patch','select','measure','set_visibility','rename_patch')
             if(name=='measure'.and.args%isEmpty())then
                 call active_target(s,target)
@@ -223,6 +227,12 @@ contains
             if(target%mesh>0)target=cursor_target()
             target%activity='Entire scene'
         case('edit_patch')
+            if(args%stringValue('op')=='dimension')then
+                call read_member(args,'target',target)
+                if(present(result).and..not.has_identity(target))call read_selected_target(result,'updated',target)
+                target%activity='Linked dimensions'
+                return
+            end if
             if(present(result))then
                 if(result%valueType('created')==QJsonValue_Object)then
                     call read_member(result,'created',target)
@@ -299,6 +309,7 @@ contains
         case('construct','build_model','preview_model')
             if(present(result))then
                 call read_selected_target(result,'created_objects',target)
+                if(.not.has_identity(target))call read_selected_target(result,'created',target)
                 if(.not.has_identity(target))call read_member(result,'created',target)
                 if(.not.has_identity(target))call read_member(result,'selection',target)
             else if(name=='construct')then

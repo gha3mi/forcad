@@ -267,6 +267,10 @@ contains
                 res=c%design%persistent_id(depth)==doc%patches%design%model%id('Depth').and. &
                     c%design%persistent_id(c%linked_feature(3,solid))==doc%patches%linked_feature(3,solid),expected=.true.)
             ti=ti+1
+            call ut%test(ti)%check(name='Reopened design resolves stable ids and rejects discarded inputs',group=group, &
+                res=c%design%local_handle(doc%patches%design%model%id('Depth'))==depth.and. &
+                    c%design%local_handle(doc%patches%design%model%id('Width'))==0,expected=.true.)
+            ti=ti+1
             call edit_dimension(loaded,depth,'8',unit_mm,changed,error)
             call read_single_patch_controls(3,after,solid,c)
             call ut%test(ti)%check(name='The fixed profile still supports a linked extrusion after reopening',group=group, &

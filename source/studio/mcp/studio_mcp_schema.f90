@@ -215,13 +215,32 @@ module studio_mcp_schema
         'Include definition to create and activate a new frame. Frame origins use world model units. One Undo per change.",'// &
         '"inputSchema":{"type":"object","properties":{"name":{"type":"string","minLength":1},"definition":'//frame_schema// &
         '},"required":["name"],"additionalProperties":false},"annotations":{"openWorldHint":false}}'
-    character(*), parameter :: construction_rules = &
+    character(*),parameter :: design_node = &
+        '{"oneOf":[{"type":"string","minLength":1},{"type":"integer","minimum":1,"maximum":2147483647}],"description":"Parameter or feature name or numeric design id from inspect_design."}'
+    character(*),parameter :: design_stamp = '"design_revision":{"type":"string","minLength":1,"description":"Copy from the latest inspect_design."}'
+    character(*),parameter :: input_fields = &
+        '"value":{"type":"number","description":"Model units or degrees."},"expression":{"type":"string","minLength":1},'// &
+        '"parameter":'//design_node//'},"oneOf":[{"required":["value"]},{"required":["expression"]},{"required":["parameter"]}],"additionalProperties":false}'
+    character(*),parameter :: new_dimension = &
+        '{"type":"object","properties":{"name":{"type":"string","minLength":1},'//input_fields
+    character(*),parameter :: tool_inspect_design = &
+        '{"name":"inspect_design","description":"Read linked parameters, features and dependencies without geometry. '// &
+        'Use target plus scope parameters for all drivers of a patch. Use node with inputs or users for direct dependencies beyond the first eight. '// &
+        'Copy design_revision before writing. Follow next_offset for more definitions.",'// &
+        '"inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["all","parameters","features","inputs","users"]},'// &
+        '"node":'//design_node//',"target":{"type":"object","properties":{"kind":{"type":"string","enum":["curve","surface","volume"]},'// &
+        '"id":{"type":"integer","minimum":1}},"required":["kind","id"],"additionalProperties":false},'// &
+        '"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},'// &
+        '"not":{"required":["node","target"]},"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
+
+    character(*), parameter :: primitive_rules = &
         '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values","frame"]},'// &
         '"description":"Use origin [x,y,z] in model units."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["line"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","frame"]},'// &
         '"description":"Use origin [x,y,z] and three numbers in values. '//primitive_dimensions//'"}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin","values"],"propertyNames":{"enum":["op","name","origin","values","normal","frame"]},'// &
-        '"description":"Optional normal sets the local positive Z direction. '//primitive_dimensions//'"}},'// &
+        '"description":"Optional normal sets the local positive Z direction. '//primitive_dimensions//'"}},'
+    character(*),parameter :: construction_tail = &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["existing"]}}},"then":{"required":["target"],"propertyNames":{"enum":["op","name","target"]},'// &
         '"description":"Use target with a live kind and id from inspect. For a picked feature provide feature and its one-based index."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["nurbs"]}}},"then":{"required":["degrees","knots","points"],"propertyNames":{"enum":["op","name","degrees","knots","points","weights","wrap","frame"]},'// &
@@ -244,6 +263,15 @@ module studio_mcp_schema
         corner_choice//',"description":"'//corner_hint//'"}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["chamfer"]}}},"then":{"required":["source","size"],"propertyNames":{"enum":["op","name","source","corner","corners","size","second_distance"]},'// &
         corner_choice//',"description":"'//corner_hint//' Use second_distance for unequal setbacks."}}]'
+    character(*),parameter :: construction_rules=primitive_rules//construction_tail
+    character(*),parameter :: linked_choice='"oneOf":[{"required":["values"]},{"required":["dimensions","design_revision"]}],'// &
+        '"dependentRequired":{"design_revision":["dimensions"]},'
+    character(*),parameter :: linked_rules= &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["point"]}}},"then":{"required":["origin"],"propertyNames":{"enum":["op","name","origin","values","frame"]}}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["line","circle","arc","rectangle","box","cylinder","tube"]}}},"then":{"required":["origin"],'// &
+        linked_choice//'"propertyNames":{"enum":["op","name","origin","values","normal","frame","dimensions","design_revision"]},'// &
+        '"description":"Use numeric values or dimension objects in the same order, omitting unused entries. A linked line takes endpoint XYZ or length and angle. '//primitive_dimensions//'"}},'//construction_tail
+    character(*),parameter :: linked_fields=design_stamp//',"dimensions":{"type":"array","minItems":1,"maxItems":3,"items":'//new_dimension//'},'
     character(*), parameter :: construction_steps_prefix = &
         '"steps":{"type":"array","description":"Each step needs op and a distinct name. References (source, spine, sections) are one-based indices of earlier steps. Primitives take origin [x,y,z] and values [a,b,c] in model units (point needs only origin). '// &
         primitive_dimensions//' '// &
@@ -258,7 +286,8 @@ module studio_mcp_schema
         '"knots":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"points":{"type":"array",'// &
         '"items":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"number"}}},'// &
         '"weights":{"type":"array","items":{"type":"number","exclusiveMinimum":0}},"wrap":{"type":"array","items":{"type":"boolean"}},'// &
-        '"side":{"type":"integer","minimum":1,"maximum":6},"origin":'//construct_xyz//',"values":'//construct_xyz//','// &
+        '"side":{"type":"integer","minimum":1,"maximum":6},"origin":'//construct_xyz//',"values":'//construct_xyz//','
+    character(*),parameter :: step_references = &
         '"source":{"type":"integer","minimum":1,"description":"Use a one-based earlier step number. For the first step write the JSON number 1, without quotes or its name."},'// &
         '"spine":{"type":"integer","minimum":1,"description":"Use the one-based number of the earlier path curve. For the second step write the JSON number 2."},"angle":{"type":"number","minimum":-360,'// &
         '"maximum":360},"degree":{"type":"integer","minimum":0},"sections":{"type":"array","description":"Use an array of earlier step numbers, for example [1,2].",'// &
@@ -288,7 +317,7 @@ module studio_mcp_schema
         '"additionalProperties":false},"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: tool_build_model_prefix = &
-        '{"name":"build_model","description":"Build ordered steps directly. Optionally select outputs and create a connected assembly with expected joins. '// &
+        '{"name":"build_model","description":"Build ordered steps directly. For one linked primitive use dimensions and design_revision in the step instead of values. Omit outputs and assembly for linked creation. Optionally select outputs and create a connected assembly with expected joins. '// &
         'Native construction references are one-based indices of earlier steps. One Undo restores the previous model.",'// &
         '"inputSchema":{"type":"object","properties":{'
     character(*), parameter :: tool_build_model_suffix = &
@@ -348,7 +377,10 @@ module studio_mcp_schema
         '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: patch_edit_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","offset","snap","weight","controls","frame","working_frame","unit","constraint"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["dimension"]}}},"then":{"required":["parameter","input","design_revision"],'// &
+        '"propertyNames":{"enum":["op","target","parameter","input","design_revision","replace_expression"]},'// &
+        '"description":"Edit a driver from inspect_design. Replacing a linked formula requires explicit replace_expression."}},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","offset","snap","weight","controls","frame","working_frame","unit","constraint"]},'// &
         control_forms//',"not":{"required":["position","offset"]},'// &
         '"description":"Use point with position, offset, snap or weight. For several points send controls rows."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["insert_knot"]}}},"then":{"required":["axis","value"],"propertyNames":{"enum":["op","target","axis","value","count","member"]},'// &
@@ -391,12 +423,15 @@ module studio_mcp_schema
         'On an assembly, insert_knot or elevate_degree take the starting member patch ID in member, its axis and optional count. '// &
         'Use preview_refinement to inspect propagation across the assembly when needed. '// &
         'Split returns split_members with the retained lower and new upper patch IDs for every affected member. '// &
+        'Use dimension to edit a named parameter with input and design_revision from inspect_design. '// &
         'Parameter edits use U, V or W. Move a knot group with value and to, or use set_knot_values with the full values array. Extract '// &
         'an exact section from a surface or volume using extract_section, axis and value. Extract a volume '// &
         'boundary using extract_face and face 1–6 in U min, U max, V min, V max, W min, W max order.",'// &
-        '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["control","insert_knot",'// &
+        '"inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["dimension","control","insert_knot",'// &
         '"remove_knot","move_knot","set_knot_values","elevate_degree","reduce_degree","refine","set_interval",'// &
         '"reverse","split","extract","extract_section","extract_face"]},'//control_target_schema//','// &
+        design_stamp//',"parameter":'//design_node//',"input":{"type":"object","properties":{'//input_fields//','// &
+        '"replace_expression":{"type":"boolean","description":"Set true only when explicitly replacing a linked formula."},'// &
         '"member":{"type":"integer","minimum":1,"maximum":2147483647},"axis":{"type":"string","enum":["U","V","W","all"]},'// &
         coordinate_fields//','//control_constraint//','//control_fields//',"offset":'//construct_xyz//','//controls_array_schema//',"value":{"type":"number"},"to":{"type":"number"},'// &
         '"values":{"type":"array","minItems":1,"items":{"type":"number"}},"count":{"type":"integer","minimum":1,'// &
@@ -590,12 +625,12 @@ module studio_mcp_schema
         '"annotations":{"openWorldHint":false}}'
 
     character(*), parameter :: existing_construction_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","frame","profile_frame"]},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["extrude"]}}},"then":{"required":[],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","vector","distance","axis_targets","assembly","frame","profile_frame","design_revision"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["distance"]}],'// &
         '"dependentRequired":{"axis_targets":["distance"],"assembly":["targets"]},'// &
         '"description":"Extrude one profile with an XYZ vector or a signed normal distance. With a picked axis supply distance."}},'// &
-        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets","frame","profile_frame"]},'// &
+        '{"if":{"required":["op"],"properties":{"op":{"enum":["revolve"]}}},"then":{"required":["angle_degrees"],"propertyNames":{"enum":["op","name","kind","profiles","targets","preview","angle_degrees","axis_point","vector","axis_targets","frame","profile_frame","design_revision"]},'// &
         '"properties":{"profiles":{"minItems":1,"maxItems":1},"targets":{"minItems":1,"maxItems":1}},'// &
         '"oneOf":[{"required":["vector"]},{"required":["axis_targets"]}],'// &
         '"dependentRequired":{"vector":["axis_point"],"axis_point":["vector"]},'// &
@@ -621,7 +656,8 @@ module studio_mcp_schema
     character(*), parameter :: tool_construct_prefix = &
         '{"name":"construct","description":"Construct from whole profiles (kind and profiles) or ordered targets from picking (kind, id, feature, index). '// &
         'Preview any construct operation with preview:true, then apply its preview_revision with build_model. Extrude by vector, by signed distance along a planar normal, or along axis_targets (straight edge/two vertices). assembly extends a member face. Revolve '// &
-        'uses axis_point and vector or axis_targets. Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
+        'uses axis_point and vector or axis_targets. On one linked profile, pass a dimension object for distance or angle_degrees plus design_revision to keep the result linked. '// &
+        'Sweep accepts spine ID or a path target, optional attachment in model coordinates and follow_tolerance '// &
         'for minimum twist or add reference for fixed-reference following. profile_frame places XY profiles on its working plane. Loft accepts optional increasing parameters, degree and match_sections. Fill takes 4 curves/edges or 6 surfaces/faces and matches their orientation. Fillet/chamfer edits one or more corners between straight spans. One Undo removes the edit.",'// &
         '"inputSchema":{"type":"object","properties":{"preview":{"type":"boolean"},"op":{"type":"string","enum":["extrude","revolve","sweep","loft","fill_surface","fill_volume","fillet","chamfer"]},'// &
         '"name":{"type":"string","minLength":1},"kind":{"type":"string","enum":["curve","surface"]},'// &
@@ -629,7 +665,8 @@ module studio_mcp_schema
         '"frame":'//frame_schema//',"axis_targets":{"type":"array","items":'//construction_target//',"minItems":1,"maxItems":2},"vector":'//construct_xyz//',"axis_point":'//construct_xyz//','// &
         '"attachment":'//construct_xyz//',"reference":'//construct_xyz//',"path":'//construction_target//',"assembly":{"type":"integer","minimum":1},'// &
         boundary_options//','// &
-        '"angle_degrees":{"type":"number","minimum":-360,"maximum":360},"distance":{"type":"number"},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
+        design_stamp//',"angle_degrees":{"oneOf":[{"type":"number","minimum":-360,"maximum":360},'//new_dimension//']},'// &
+        '"distance":{"oneOf":[{"type":"number"},'//new_dimension//']},"follow_tolerance":{"type":"number","exclusiveMinimum":0},'// &
         '"spine":{"type":"integer","minimum":1},"degree":{"type":"integer","minimum":0},"match_sections":{"type":"boolean"},'//profile_options//','//loft_axes_schema//'},'// &
         '"required":["op","name"],"allOf":'
     character(*), parameter :: tool_construct_suffix = &
@@ -784,6 +821,7 @@ contains
 
         catalog=QJsonArray()
         call add_tool(tool_inspect)
+        call add_tool(tool_inspect_design)
         call add_tool(tool_list_commands)
         call add_tool(tool_studio_skill)
         call add_tool(tool_execute)
@@ -841,7 +879,11 @@ contains
         subroutine add_construction_tool(prefix,suffix)
             character(*), intent(in) :: prefix,suffix
 
-            call add_tool_with_rules(prefix//construction_steps_prefix,construction_rules,construction_steps_suffix//suffix)
+            if(prefix==tool_build_model_prefix)then
+                call add_tool_with_rules(prefix//construction_steps_prefix//linked_fields//step_references,linked_rules,construction_steps_suffix//suffix)
+            else
+                call add_tool_with_rules(prefix//construction_steps_prefix//step_references,construction_rules,construction_steps_suffix//suffix)
+            end if
         end subroutine add_construction_tool
 
         subroutine add_tool_with_rules(prefix,rules,suffix)
