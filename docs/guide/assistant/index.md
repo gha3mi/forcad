@@ -13,7 +13,7 @@ ordered_subpage: reopen-chat.md
 ordered_subpage: delete-chat.md
 ordered_subpage: project-data.md
 
-Use the Assistant to generate geometry from dimensions or a drawing, inspect a selection, or edit and mesh an open project. To change the model, enable **Tools: Live** and choose a model that supports tool calls.
+Use the Assistant to generate geometry from dimensions or a drawing, inspect a selection, or edit and mesh an open project. To change the model, enable **Studio tools** and choose a model that supports tool calls.
 
 ## Start a modeling session
 

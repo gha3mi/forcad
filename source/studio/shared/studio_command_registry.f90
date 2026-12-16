@@ -52,7 +52,7 @@ module studio_command_registry
     use studio_icons, only: &
         icon_free_form_deformation, icon_bounding_vertex, icon_box_selection, icon_close, icon_copy, icon_degree_elevate, &
         icon_degree_reduce, icon_export, icon_extract_face, icon_extract_section, icon_face_grid, &
-        icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, &
+        icon_fit_panels, icon_fullscreen, icon_generate_mesh, icon_isolate, icon_lasso_selection, icon_chevron, icon_chevron_right, &
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
         icon_bounding_edge, icon_restore, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
     use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
@@ -138,8 +138,8 @@ module studio_command_registry
         command_entry(reset_controls_command, 'workspace.reset', 'Reset workspace controls', view_action, 'restore camera defaults', shortcut='Ctrl+R', caption='Reset view and tools', glyph=icon_refresh), &
         command_entry(scene_exit_isolation_command, 'scene.exit-isolation', 'Exit isolation', view_action, 'restore previous scene visibility unisolate', glyph=icon_restore), &
         command_entry(scene_reveal_command, 'scene.reveal', 'Reveal in Scene', view_action, 'locate browser tree selection', glyph=2), &
-        command_entry(project_expand_command, 'scene.expand', 'Expand all Scene tree branches', view_action), &
-        command_entry(project_collapse_command, 'scene.collapse', 'Collapse all Scene tree branches', view_action), &
+        command_entry(project_expand_command, 'scene.expand', 'Expand all Scene tree branches', view_action, caption='Expand all', glyph=icon_chevron), &
+        command_entry(project_collapse_command, 'scene.collapse', 'Collapse all Scene tree branches', view_action, caption='Collapse all', glyph=icon_chevron_right), &
         command_entry(clear_selection_command, 'selection.clear', 'Clear selection', view_action, 'deselect none', glyph=icon_clear_selection), &
         command_entry(pick_mode_base, 'pick.automatic', 'Automatic picking', view_action, 'select body face edge vertex'), &
         command_entry(pick_mode_base+1, 'pick.faces', 'Pick faces', view_action, 'select face boundary'), &
@@ -207,7 +207,7 @@ module studio_command_registry
         command_entry(domain_remove_command, 'knots.remove-tool', 'Activate the Remove Knot tool', view_action, min_dimension=1), &
         command_entry(elevate_degree_command, 'degree.elevate', 'Elevate degree', 'edit_patch', 'increase degree refine order', min_dimension=1, op='elevate_degree', glyph=icon_degree_elevate), &
         command_entry(reduce_degree_command, 'degree.reduce', 'Reduce degree', 'edit_patch', 'lower degree tolerance order', min_dimension=1, op='reduce_degree', glyph=icon_degree_reduce), &
-        command_entry(inspect_patch_command, 'patch.inspect', 'Show Parameter Space and Basis Plot', view_action, min_dimension=1, caption='Inspect parameters', glyph=33), &
+        command_entry(inspect_patch_command, 'patch.inspect', 'Show domain plots', view_action, 'parameter space basis plot', min_dimension=1, caption='Domain plots', glyph=icon_parameter_panels), &
         command_entry(new_multipatch_command, 'multipatch.create', 'New multipatch', 'assemble', 'create group assembly connect multi-patch interfaces', shortcut='Ctrl+Shift+M', caption='New multipatch…', glyph=icon_new_multipatch), &
         command_entry(edit_multipatch_command, 'multipatch.edit', 'Edit assembly', 'assemble', 'manage assembly group membership connection interface', caption='Edit multipatch…', glyph=88, field='id'), &
         command_entry(insert_assembly_knot_command, 'multipatch.insert-knot', 'Insert multipatch knot', 'edit_patch', 'refine assembly connected knot split span', op='insert_knot'), &
@@ -280,7 +280,7 @@ module studio_command_registry
         command_entry(shaded_layer_command, 'display.shaded', 'Toggle shaded geometry', view_action, alternate_id=viewport_layer_base, caption='Fill selected faces', glyph=8, switch=.true.), &
         command_entry(control_net_layer_command, 'display.control-net', 'Control net', view_action, alternate_id=viewport_layer_base+2, glyph=22, switch=.true.), &
         command_entry(viewport_layer_base+3, 'display.control-points', 'Control points', view_action, glyph=icon_bounding_vertex, switch=.true.), &
-        command_entry(toggle_patch_inspection_command, 'layout.toggle-focus', 'Parameter panels', view_action, 'show hide domain basis plot inspection', shortcut='Shift+F11', min_dimension=1, glyph=icon_parameter_panels), &
+        command_entry(toggle_patch_inspection_command, 'layout.toggle-focus', 'Domain plots', view_action, 'show hide parameter panels basis plot inspection', shortcut='Shift+F11', min_dimension=1, glyph=icon_parameter_panels), &
         command_entry(restore_layout_command, 'layout.restore', 'Restore all panels', view_action, 'window layout workspace', caption='Restore panels', glyph=icon_refresh), &
         command_entry(toggle_assistant_command, 'layout.assistant', 'Toggle Assistant', view_action, 'open close show hide agent chat OpenCode Codex Claude Ollama', shortcut='Ctrl+Shift+A', caption='Assistant', glyph=29, switch=.true.), &
         command_entry(canvas_command, 'layout.canvas', 'Toggle canvas only', view_action, 'full viewport ribbon hide panels', shortcut='Ctrl+Shift+F', caption='Canvas Only', glyph=icon_maximize, switch=.true.), &
@@ -294,7 +294,7 @@ module studio_command_registry
         command_entry(close_panel_command_base+5, 'layout.close-domain', 'Close Parameter Space', view_action), &
         command_entry(close_panel_command_base+6, 'layout.close-basis', 'Close Basis Plot', view_action), &
         command_entry(close_panel_command_base+8, 'layout.close-inspector', 'Close Inspector', view_action), &
-        command_entry(inspector_section_command_base+1, 'inspector.probe', 'Selection and probe', 'set_workspace', 'inspector selection_probe', field='selection_probe', switch=.true.), &
+        command_entry(inspector_section_command_base+1, 'inspector.probe', 'Probe', 'set_workspace', 'inspector selection_probe', field='selection_probe', switch=.true.), &
         command_entry(inspector_section_command_base+2, 'inspector.diagnostics', 'Diagnostics', 'set_workspace', 'inspector', field='diagnostics', switch=.true.), &
         command_entry(show_inspector_command, 'inspector.show', 'Geometry Inspector', view_action, 'selection probe panel', caption='Inspector', glyph=40), &
         command_entry(parameter_grid_command, 'domain.grid', 'Toggle parameter grid', view_action, 'domain overlay', min_dimension=1, switch=.true.), &
@@ -370,7 +370,7 @@ contains
         case(diagnose_with_ai_command)
             visual=command_presentation_t('Ask Assistant…',29)
         case(toggle_parameter_panels_command)
-            visual=command_presentation_t('Parameter panels',icon_parameter_panels)
+            visual=command_presentation_t('Domain plots',icon_parameter_panels)
         case default
             i=command_index(command)
             if(i==0)return

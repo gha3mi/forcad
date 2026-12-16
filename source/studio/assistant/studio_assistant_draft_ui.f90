@@ -5,7 +5,7 @@ submodule(studio_assistant) studio_assistant_draft_ui
     use studio_state, only: dp
     use qt, only: QFontMetrics, QImage, QPixmap, QPixmap_fromImage, QPainter, QPainter_SmoothPixmapTransform, QColor, &
         QDropEvent, QMimeData, qt_string, Qt_CopyAction, Qt_Key_V, Qt_Key_Insert, Qt_ShiftModifier, Qt_NoFocus, &
-        Qt_Key_Up, Qt_Key_Down, Qt_Key_Escape, Qt_Key_Tab, Qt_ScrollBarAlwaysOff, QSizePolicy_Ignored, QSizePolicy_Fixed
+        Qt_Key_Up, Qt_Key_Down, Qt_Key_Escape, Qt_Key_Tab, Qt_ScrollBarAlwaysOff, QSizePolicy_Ignored, QSizePolicy_Preferred
     implicit none(type, external)
 contains
 
@@ -17,7 +17,7 @@ contains
             call panel%suggestions%setAccessibleName('Assistant commands and scene references')
             call panel%suggestions%setFocusPolicy(Qt_NoFocus)
             call panel%suggestions%setHorizontalScrollBarPolicy(Qt_ScrollBarAlwaysOff)
-            call panel%suggestions%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call panel%suggestions%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
             call panel%suggestions%setUniformItemSizes(.true.)
             call panel%suggestions%setStyleSheet('QListWidget{background:#1b2b38;color:#deebf4;border:1px solid #456170;}'// &
                 'QListWidget::item{padding:4px 6px;}QListWidget::item:hover{background:#254151;}'// &
@@ -161,8 +161,8 @@ contains
                 end if
                 call panel%suggestions%setCurrentRow(0)
                 metrics=QFontMetrics(panel%suggestions%font())
-                rows=min(rows,max(1,min(4,panel%dock%height()/150)))
-                call panel%suggestions%setFixedHeight(rows*(metrics%height()+8)+2)
+                call panel%suggestions%setMinimumHeight(metrics%height()+10)
+                call panel%suggestions%setMaximumHeight(min(rows,4)*(metrics%height()+8)+2)
                 call metrics%delete()
                 call panel%suggestions%show()
             end associate
@@ -324,7 +324,7 @@ contains
                 if(.not.allocated(state%attachments(row+1)%image))return
                 source=QImage(state%attachments(row+1)%path)
                 if(.not.source%isNull())then
-                    scale=min(54.0_dp/source%width(),36.0_dp/source%height())
+                    scale=min(44.0_dp/source%width(),24.0_dp/source%height())
                     width=max(1,nint(source%width()*scale))
                     height=max(1,nint(source%height()*scale))
                     thumbnail=QImage(width,height)
@@ -381,7 +381,6 @@ contains
     end procedure clear_draft_selection
 
     module procedure sync_draft_attachment
-        type(QFontMetrics) :: metrics
         character(:),allocatable :: mode
         integer :: i,vision,row,count
 
@@ -411,9 +410,6 @@ contains
             end associate
         end do
         if(row/=max(0,min(row,count-1)))call state%panel%attachment_list%setCurrentRow(max(0,min(row,count-1)))
-        metrics=QFontMetrics(state%panel%attachment_list%font())
-        call state%panel%attachment_list%setFixedHeight(min(2,count)*(metrics%height()+6)+4)
-        call metrics%delete()
         call state%panel%attachment_bar%show()
     end procedure sync_draft_attachment
 

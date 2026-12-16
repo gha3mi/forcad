@@ -209,11 +209,6 @@ module studio_ui
             type(studio_t), intent(inout) :: s
         end subroutine refresh_workspace_status
 
-        module logical function assistant_shares_inspector_space(s) result(shares_space)
-            implicit none(type, external)
-            type(studio_t), intent(in) :: s
-        end function assistant_shares_inspector_space
-
         recursive module subroutine sync_assistant_layout(s)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
@@ -259,10 +254,10 @@ module studio_ui
             logical, intent(in) :: visible
         end subroutine set_panel_visibility
 
-        module subroutine sync_project_column(s)
+        module subroutine hide_patch_plots(s)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
-        end subroutine sync_project_column
+        end subroutine hide_patch_plots
     end interface
 
     interface

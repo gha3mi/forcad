@@ -368,7 +368,7 @@ module studio_state
         integer :: snap_target=vertex_snap,control_constraint=0
         real(dp) :: grid_spacing=1.0_dp
         type(control_drag_t) :: control_drag
-        logical :: canvas_only=.false., before_canvas_focus=.true., before_canvas_project=.true., before_canvas_ai=.true.
+        logical :: canvas_only=.false., before_canvas_basis=.false., before_canvas_floating_chat=.false.
         real(dp) :: last_x = 0.0_dp, last_y = 0.0_dp
         logical :: dragging = .false., updating = .false., focused_surface = .false.
         integer :: selected_control = 0
@@ -692,6 +692,7 @@ contains
         call s%mesh_tool%bar%setVisible(active==exit_mesh)
         call s%widgets%transform_strip%setVisible(active==exit_transform)
         call s%control_fields%bar%setVisible(active==exit_control)
+        if(.not.s%inspector%selected_control_detail%isNull())call s%inspector%selected_control_detail%setVisible(active/=exit_control)
         call s%join_bar%row%setVisible(active==exit_join)
         call s%frame_row%setVisible(active==0)
         call s%widgets%canvas_mesh%panel%setVisible(tab==mesh_ribbon_tab)

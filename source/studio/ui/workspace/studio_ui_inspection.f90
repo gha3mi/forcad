@@ -5,18 +5,6 @@ submodule(studio_ui) studio_ui_inspection
     use studio_selection_status, only: probe_status_text,knot_status_text
     implicit none(type, external)
 contains
-    function fixed(value,places) result(text)
-        real(dp),intent(in)::value
-        integer,intent(in),optional::places
-        character(len=:),allocatable::text
-        character(len=32)::buffer,fmt
-        integer::n
-        n=4; if(present(places))n=places
-        write(fmt,'("(F20.",I0,")")')n
-        write(buffer,fmt)value
-        text=trim(adjustl(buffer))
-    end function fixed
-
     function probe_row(key,values) result(text)
         character(*),intent(in) :: key
         real(dp),intent(in) :: values(3)
@@ -140,23 +128,16 @@ contains
     end procedure
 
     module procedure refresh_inspector
-        character(len=:),allocatable::parameter_summary
         integer::i,variant
-        integer,parameter::icons(3)=[23,24,8]
         call refresh_parameters(s)
         select case(s%entity_kind)
         case(1)
-            parameter_summary='Patch axis · U'
             call s%domain%setAccessibleName('Curve parameter domain U')
         case(3)
-            parameter_summary='Patch axes · U / V / W'
             call s%domain%setAccessibleName('Three-dimensional volume parameter domain U, V and W')
         case default
-            parameter_summary='Patch axes · U / V'
             call s%domain%setAccessibleName('Surface parameter domain U and V')
         end select
-        call s%inspector%context_dimensions%setText(parameter_summary)
-        if(s%selected_mesh==0.and.s%selected_multipatch==0)call set_inspector_context_icon(s,s%entity_kind,icons(s%entity_kind))
         call s%probe_v%setEnabled(s%entity_kind>=2)
         call s%probe_w%setEnabled(s%entity_kind==3)
         call s%inspector%probe_v_label%setEnabled(s%entity_kind>=2)
@@ -169,7 +150,7 @@ contains
         end do
         call refresh_live_data(s)
         call refresh_inline_interval(s)
-        call refresh_inspector_context(s,parameter_summary)
+        call refresh_inspector_context(s)
         call refresh_dimensions(s)
         call refresh_multipatch_card(s)
         call refresh_shared_controls(s)
@@ -330,14 +311,13 @@ contains
 
     subroutine update_control_inspector(s)
         use studio_canvas_controls, only: display_control_fields,hide_control_fields
+        use studio_single_patch, only: read_patch_inspection,patch_inspection
         use forcad, only: coordinate_frame
         type(studio_t), intent(inout) :: s
-        type(coordinate_frame) :: frame
-        type(single_patch_controls)::controls
+        type(patch_inspection) :: control
         integer::point
         character(:),allocatable::name
 
-        frame=s%document%frames%current()
         point=s%selected_control
         if(.not.s%updating.and..not.s%applying_selection)call refresh_workspace_status(s)
         if(s%selected_multipatch>0)then
@@ -349,38 +329,37 @@ contains
                         if(size(s%selected_shared_controls)>1)name=integer_text(size(s%selected_shared_controls))// &
                             ' selected · Active '//integer_text(point)
                     end if
-                    name=name//' · '//s%document%frames%name_at(s%document%frames%active)
-                    if(active_length_unit(s)/=unitless)name=length_caption(name,active_length_unit(s))
-                    call s%inspector%selected_control_label%setText(name//new_line('a')// &
-                        coordinates_text(display_length(frame%point_to_local(s%shared_controls%points(:,point)),s%document%model_unit, &
-                            active_length_unit(s)),.false.)//' · Weight '//compact_scalar(s%shared_controls%weights(point)))
-                    call display_control_fields(s,point,s%shared_controls%points(:,point),s%shared_controls%weights(point),active_length_unit(s))
-                    call s%inspector%selected_control_row%show()
+                    call show_control(s%shared_controls%points(:,point),s%shared_controls%weights(point))
                     return
                 end if
             end if
-            call hide_control_fields(s)
-            call s%inspector%selected_control_row%hide()
-            return
-        end if
-        if(point>0.and.s%live_scene%valid)then
-            call read_single_patch_controls(s%entity_kind,controls,variant=s%live_scene%variant,catalog=s%document%patches)
-            if(controls%valid)then
-                if(point<=size(controls%weights))then
-                    name='Control point ('//control_index_text(point,controls%counts,s%entity_kind)//')'
-                    name=name//' · '//s%document%frames%name_at(s%document%frames%active)
-                    if(active_length_unit(s)/=unitless)name=length_caption(name,active_length_unit(s))
-                    call s%inspector%selected_control_label%setText(name//new_line('a')// &
-                        coordinates_text(display_length(frame%point_to_local(controls%points(:,point)),s%document%model_unit,active_length_unit(s)),.false.)// &
-                        ' · Weight '//compact_scalar(controls%weights(point)))
-                    call display_control_fields(s,point,controls%points(:,point),controls%weights(point),active_length_unit(s))
-                    call s%inspector%selected_control_row%show()
-                    return
-                end if
+        else if(point>0.and.s%live_scene%valid)then
+            call read_patch_inspection(s%entity_kind,s%live_scene%variant,s%document%patches,control,0,0,point-1,1)
+            if(control%valid.and.point<=control%control_count)then
+                name='Control ('//control_index_text(point,control%control_counts,s%entity_kind)//')'
+                call show_control(real(control%points(:,1),dp),real(control%weights(1),dp))
+                return
             end if
         end if
         call hide_control_fields(s)
         call s%inspector%selected_control_row%hide()
+    contains
+        subroutine show_control(position,weight)
+            real(dp),intent(in) :: position(3),weight
+            type(coordinate_frame) :: frame
+            character(:),allocatable :: caption
+            integer :: unit
+            unit=active_length_unit(s)
+            call display_control_fields(s,point,position,weight,unit)
+            ! Closing the live fields reveals the readout without another geometry query.
+            frame=s%document%frames%current()
+            caption=s%document%frames%name_at(s%document%frames%active)
+            if(unit/=unitless)caption=length_caption(caption,unit)
+            call s%inspector%selected_control_label%setText(name)
+            call s%inspector%selected_control_detail%setText(caption//' · '//coordinates_text( &
+                display_length(frame%point_to_local(position),s%document%model_unit,unit),.false.)//' · Weight '//compact_scalar(weight))
+            call s%inspector%selected_control_row%show()
+        end subroutine
     end subroutine update_control_inspector
 
     module procedure refresh_edit_actions
@@ -495,15 +474,15 @@ contains
         character(:),allocatable :: issue
 
         issue=studio_diagnostic_summary(s)
+        call s%inspector%sections(2)%setVisible(len(issue)>0)
         call s%inspector%repair_diagnostic%setVisible(len(issue)>0)
-        if(len(issue)==0)issue='No issues reported for this selection.'
         call s%diagnostic_label%setText(issue)
     end procedure refresh_studio_diagnostics
 
-    subroutine refresh_inspector_context(s,parameter_summary)
+    subroutine refresh_inspector_context(s)
         type(studio_t),intent(inout)::s
-        character(len=*),intent(in)::parameter_summary
         character(len=:),allocatable::text,degrees,controls
+        integer,parameter::icons(3)=[23,24,8]
         integer::i
 
         call s%inspector%sections(1)%setVisible(s%selected_mesh==0.and.s%selected_multipatch==0.and.s%live_scene%valid)
@@ -519,10 +498,12 @@ contains
             return
         end if
         if(.not.s%live_scene%valid)then
-            call s%inspector%context_identity%setText('No patch selected')
-            call s%inspector%context_dimensions%setText('Create or select geometry to inspect it.')
+            call set_inspector_context_icon(s,0,18)
+            call s%inspector%context_identity%setText('No selection')
+            call s%inspector%context_dimensions%setText('Select an item in Scene or the viewport.')
             return
         end if
+        call set_inspector_context_icon(s,s%entity_kind,icons(s%entity_kind))
         call s%inspector%context_identity%setText(single_patch_name(s%entity_kind,active_patch_id(s%entity_kind,catalog=s%document%patches),catalog=s%document%patches))
 
         associate(scene=>s%live_scene)
@@ -536,7 +517,9 @@ contains
             degrees=degrees//integer_text(scene%degree(i))
             controls=controls//integer_text(scene%control_counts(i))
         end do
-        call s%inspector%context_dimensions%setText(parameter_summary//new_line('a')//'Degree '//degrees// &
+        text=entity_name(scene%dimension)
+        if(scene%dimension==1.and.scene%control_counts(1)==1)text='Point'
+        call s%inspector%context_dimensions%setText(text//' · Degree '//degrees// &
             new_line('a')//'Control points '//controls)
         end associate
     end subroutine refresh_inspector_context
@@ -559,17 +542,21 @@ contains
         character(:), allocatable :: text,parameters,note,caption
         real(dp) :: point(3),derivatives(3,3)
         character(len=3), parameter :: axes='UVW',derivative_axes='uvw'
+        character(*),parameter :: table_header='<table cellspacing="0" cellpadding="1" width="100%">'// &
+            '<tr style="color:#a7c0d0;"><td width="16%"></td><td align="right" width="28%">X</td>'// &
+            '<td align="right" width="28%">Y</td><td align="right" width="28%">Z</td></tr>'
         integer :: i
 
         call s%inspector%probe_frame%setVisible(s%selected_multipatch==0.and.s%selected_mesh==0.and.s%live_scene%valid.and.s%live_probe%valid)
-        if(s%selected_multipatch>0)return
-        if(s%selected_mesh>0.or..not.s%live_scene%valid)then
+        if(s%selected_multipatch>0.or.s%selected_mesh>0.or..not.s%live_scene%valid)then
             call set_probe_readout(s%probe_label,'')
             call set_status_hint(s%probe_label,'')
             return
         end if
 
         associate(info=>s%live_probe)
+        call s%inspector%derivative_toggle%setVisible(info%valid)
+        call s%inspector%derivative_label%setVisible(info%valid.and.s%inspector%derivative_toggle%isChecked())
         if(.not.info%valid)then
             note='Probe data unavailable.'
             if(allocated(info%message))then
@@ -583,23 +570,25 @@ contains
         call s%inspector%probe_frame%setText(caption)
         call probe_in_frame(info,s%document%frames%current(),s%document%model_unit,active_length_unit(s),point,derivatives)
         parameters=''
+        note=caption//' · Point '//coordinates_text(point,.true.)
         do i=1,info%dimension
-            if(i>1)parameters=parameters//' · '
-            parameters=parameters//axes(i:i)//' '//fixed(info%parameters(i))
+            if(all(info%bounds(:,i)==[0.0_dp,1.0_dp]))cycle
+            parameters=parameters//' · '//axes(i:i)//'&nbsp;'//compact_scalar(info%parameters(i))
+            note=note//' · '//axes(i:i)//' '//number_text(info%parameters(i))
         end do
-        text='<p style="margin:3px 0;color:#bdd2de;font-size:12px"><b>Patch parameters</b> · '//parameters//'</p>'// &
-            '<table cellspacing="0" cellpadding="3" width="100%">'// &
-            '<tr style="color:#a7c0d0;"><td></td><td align="right">X</td><td align="right">Y</td><td align="right">Z</td></tr>'// &
-            probe_row('Point',point)
-        note=caption//' · Point '// &
-            coordinates_text(point,.true.)
+        text=table_header//probe_row('Point',point)//'</table>'
+        if(len(parameters)>0)text=text//'<p style="margin:3px 0;color:#bdd2de;font-size:12px"><b>Patch</b>'//parameters//'</p>'
+        call set_probe_readout(s%probe_label,text)
+        call set_status_hint(s%probe_label,note)
+        text=table_header
+        note=caption
         do i=1,info%dimension
             text=text//probe_row('∂P/∂'//derivative_axes(i:i),derivatives(:,i))
             note=note//new_line('a')//'∂P/∂'//derivative_axes(i:i)//': '// &
                 coordinates_text(derivatives(:,i),.true.)
         end do
-        call set_probe_readout(s%probe_label,text//'</table>')
-        call set_status_hint(s%probe_label,note)
+        call set_probe_readout(s%inspector%derivative_label,text//'</table>')
+        call set_status_hint(s%inspector%derivative_label,note)
         end associate
     end procedure refresh_probe_coordinates
 

@@ -11,4 +11,6 @@ category: Selection and inspection
   <figcaption>The upper group chooses the gesture. The lower group chooses what it picks. Mesh-cell picking becomes available when a mesh is visible.</figcaption>
 </figure>
 
-To work on a dense model, find a named item with **Ctrl+F** in Scene or click the eye beside a row to hide it. For mesh-cell selection, [inspect an interior cell](inspect-mesh-interior.html). For a control point, [edit its coordinates](change-control-point.html).
+Press **Ctrl+F** to search Scene. Matching multipatches stay collapsed. A match inside a multipatch opens the path to the member. Use the filter beside the search field to narrow the results. Click the active filter to remove it without clearing the search.
+
+Click the eye beside a row to change visibility. Right-click a patch for **Domain plots** and other patch commands. For mesh-cell selection, [inspect an interior cell](inspect-mesh-interior.html). For a control point, [edit its coordinates](change-control-point.html).

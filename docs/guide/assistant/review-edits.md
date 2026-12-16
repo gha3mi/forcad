@@ -1,6 +1,6 @@
 title: Review a tool request
 
-1. Before sending the request, select **Tools: Live** and **Ask for approval** in the Assistant.
+1. Before sending the request, select **Studio tools** and **Ask for approval** in the Assistant.
 2. When **ForCAD Studio approval** appears, read the operation, target, and any values shown. Use **Locate** when available to frame the target without changing the selection. **Details** shows the exact tool arguments.
 3. Choose **Allow once** to run that request or **Deny** to decline it. Watch the activity stream for the result before deciding on the next request.
 

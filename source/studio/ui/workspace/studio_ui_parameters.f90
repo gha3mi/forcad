@@ -1,9 +1,12 @@
 ! The project table shares the Inspector column and the document's design.
 ! No retained copies of geometry and no evaluation on search or selection.
 submodule(studio_ui) studio_ui_parameters
-    use qt, only: Qt_NoFocus,QHeaderView,QHeaderView_Stretch,QHeaderView_ResizeToContents,QCompleter,Qt_CaseInsensitive
+    use qt, only: Qt_NoFocus,QHeaderView,QHeaderView_Stretch,QHeaderView_ResizeToContents,QCompleter,Qt_CaseInsensitive, &
+        QFontMetrics,Qt_ElideMiddle
     use forcad_parameters, only: functions
     use studio_command_registry, only: lowercase
+    use studio_inspector, only: inspector_action
+    use studio_icons, only: icon_design_parameters,icon_duplicate,icon_check
     use studio_parametric, only: describe_dimension,manage_parameter,dimension_ids
     implicit none(type,external)
 
@@ -18,8 +21,9 @@ contains
 
         associate(v=>s%parameters)
             row=QHBoxLayout()
-            v%inspect=QPushButton('Selection')
-            v%parameters=QPushButton('Parameters')
+            call row%setSpacing(0)
+            v%inspect=inspector_action('Selection',18,'Inspect the current selection.')
+            v%parameters=inspector_action('Parameters',icon_design_parameters,'View and edit project parameters.')
             call v%inspect%setCheckable(.true.)
             call v%parameters%setCheckable(.true.)
             call v%inspect%setChecked(.true.)
@@ -33,27 +37,31 @@ contains
             v%page=QWidget()
             call v%page%setObjectName('studioProjectParameters')
             box=QVBoxLayout(v%page)
-            call box%setContentsMargins(6,4,6,6)
-            call box%setSpacing(6)
+            call box%setContentsMargins(6,6,6,6)
+            call box%setSpacing(5)
             call layout%addWidget(v%page,1)
             call v%page%hide()
 
-            v%show_all=QPushButton('Show all parameters')
-            call set_status_hint(v%show_all,'Clear the feature filter and show the whole project.')
+            v%show_all=inspector_action('',icon_close,'Clear the feature filter.')
+            call v%show_all%setProperty('panelScope',.true.)
             call box%addWidget(v%show_all)
             call v%show_all%hide()
             row=QHBoxLayout()
+            call row%setSpacing(4)
             v%search=QLineEdit()
-            call v%search%setPlaceholderText('Search')
+            call v%search%setPlaceholderText('Find parameters')
             call v%search%setAccessibleName('Find parameter names or expressions')
-            call v%search%setClearButtonEnabled(.true.)
+            call set_status_hint(v%search,'Find parameter names or expressions.')
             call row%addWidget(v%search,1)
             v%scope=QComboBox()
             call v%scope%addItems([character(7)::'All','Driving','Derived'])
+            call v%scope%setAccessibleName('Filter by parameter role')
+            call set_status_hint(v%scope,'Show all parameters, independent inputs or calculated results.')
             call row%addWidget(v%scope)
             v%fx=QComboBox()
             call v%fx%addItem('ƒx')
             call v%fx%addItems(functions)
+            call v%fx%setFixedWidth(v%fx%textWidth('sqrt')+44)
             call v%fx%setAccessibleName('Insert function')
             call set_status_hint(v%fx,'Insert a function at the cursor. Press Enter in the expression to save.')
             call v%fx%setFocusPolicy(Qt_NoFocus)
@@ -68,14 +76,16 @@ contains
             header=v%table%verticalHeader()
             call header%hide()
             header=v%table%horizontalHeader()
+            call header%setMinimumSectionSize(64)
             call header%setSectionResizeMode(0,QHeaderView_Stretch)
             call header%setSectionResizeMode(1,QHeaderView_Stretch)
             call header%setSectionResizeMode(2,QHeaderView_ResizeToContents)
             call box%addWidget(v%table,1)
             row=QHBoxLayout()
-            v%add=QPushButton('New')
-            v%copy=QPushButton('Duplicate')
-            v%remove=QPushButton('Delete')
+            call row%setSpacing(4)
+            v%add=inspector_action('New',81,'Add a parameter to the project.')
+            v%copy=inspector_action('Duplicate',icon_duplicate,'Copy the selected parameter and its expression.')
+            v%remove=inspector_action('Delete',icon_delete,'Delete the selected parameter.')
             call row%addWidget(v%add,1)
             call row%addWidget(v%copy,1)
             call row%addWidget(v%remove,1)
@@ -83,7 +93,7 @@ contains
             call v%quantity%setAccessibleName('Parameter type')
             call v%quantity%addItems([character(6)::'Length','Angle','Number'])
             call row%addWidget(v%quantity,1)
-            v%save=QPushButton('Create')
+            v%save=inspector_action('Create',icon_check,'Create a parameter from the new row.')
             call row%addWidget(v%save,1)
             call box%addLayout(row)
 
@@ -100,11 +110,11 @@ contains
             call v%detail%setTextFormat(Qt_PlainText)
             call v%detail%setWordWrap(.true.)
             call box%addWidget(v%detail)
-            v%highlight=QPushButton('Select dependent geometry')
+            v%highlight=inspector_action('Select dependent geometry',18,'Select all geometry driven by this parameter.')
             call box%addWidget(v%highlight)
             call v%inspect%clicked%connect(select_inspector,s)
             call v%parameters%clicked%connect(select_parameters,s)
-            call v%show_all%clicked%connect(select_parameters,s)
+            call v%show_all%clicked%connect(clear_feature_filter,s)
             events=QtfEventFilter(v%table)
             call events%focusOutEvent%connect(begin_expression,s)
             call v%search%textChanged%connect(search_parameters,s)
@@ -136,6 +146,16 @@ contains
         end select
     end subroutine
 
+    subroutine clear_feature_filter(data)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            s%parameters%feature=0
+            call filter_feature(s)
+            call s%parameters%search%setFocus()
+        end select
+    end subroutine
+
     module procedure show_parameters
         associate(v=>s%parameters)
             v%active=visible
@@ -144,11 +164,9 @@ contains
             call v%inspector%setVisible(.not.visible)
             call v%page%setVisible(visible)
             if(.not.visible)return
-            if(present(feature))then
-                call refresh_parameters(s,feature)
-            else
-                call refresh_parameters(s,0)
-            end if
+            ! Changing tabs preserves the search, role, feature and active row.
+            ! Only an explicit project or feature command requests a fresh scope.
+            call refresh_parameters(s,feature)
             if(v%creating)then
                 call v%table%setFocus()
             else
@@ -202,6 +220,7 @@ contains
         type(studio_t),intent(inout) :: s
         integer,allocatable :: ids(:)
         integer :: kind,variant
+        type(QFontMetrics) :: metrics
         character(:),allocatable :: name
         associate(v=>s%parameters,c=>s%document%patches)
             if(.not.allocated(v%ids))return
@@ -220,8 +239,11 @@ contains
                 allocate(v%inputs(c%design%model%definition_count()),source=.false.)
                 v%inputs(ids)=.true.
                 name=c%patch_name(kind,variant)
-                if(len(name)>24)name=name(:21)//'…'
-                call v%show_all%setText(name//'  ·  Show all')
+                metrics=QFontMetrics(v%show_all%font())
+                call v%show_all%setText('Feature · '//metrics%elidedText(name,Qt_ElideMiddle,200))
+                call metrics%delete()
+                call v%show_all%setAccessibleName('Clear feature filter for '//name)
+                call set_status_hint(v%show_all,'Clear the filter for '//name//' and keep the search and role filters.')
             end if
             call v%show_all%setVisible(v%feature>0)
             call filter_rows(s,v%search%text())
@@ -375,13 +397,14 @@ contains
                 call update_cell(v%table,size(v%ids),1,'')
                 call update_cell(v%table,size(v%ids),2,'—')
                 call v%table%setCurrentCell(size(v%ids),0)
-                call v%caption%setText('Enter a name and expression in the new row.')
+                call v%caption%setText('Enter a name and expression.')
             else
                 if(v%table%rowCount()>size(v%ids))call v%table%setRowCount(size(v%ids))
             end if
             v%binding=.false.
             if(row<0)then
                 v%selected=0
+                call set_status_hint(v%caption,'')
                 if(.not.v%creating)then
                     call v%table%setCurrentCell(-1,-1)
                     call v%caption%setText('No matching parameters')
@@ -389,7 +412,8 @@ contains
             else
                 v%selected=v%ids(row+1)
                 call describe_dimension(c,v%selected,v%unit,name,formula,value,driving,detail,used)
-                call v%caption%setText(name//'  ·  '//trim(merge('Driving','Derived',driving))//'  ·  '//value)
+                call v%caption%setText(merge('Driving','Derived',driving)//' parameter')
+                call set_status_hint(v%caption,name//' · '//value)
                 call v%detail%setText(detail)
                 call v%detail%setVisible(len(detail)>0)
                 call v%highlight%setVisible(used)

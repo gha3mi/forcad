@@ -11,7 +11,7 @@ module studio_ribbon
     use studio_theme, only: studio_tooltip,studio_ribbon_fill,build_opaque_panel
     use studio_workspace_widgets, only: studio_ribbon_controls,ribbon_item
     use studio_quality_controls, only: build_quality_controls
-    use studio_icons, only: icon_align_frames,icon_interfaces,icon_patch_colors,icon_interface_issues
+    use studio_icons, only: icon_align_frames,icon_interfaces,icon_patch_colors,icon_interface_issues,icon_parameter_panels
     use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
         icon_measure,icon_design_parameters,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
@@ -129,7 +129,7 @@ contains
         call make_command(s%surface,'Control points','',s,pick_controls_command,icon_bounding_vertex,pick_points_action)
         call make_command(s%surface,'Control points and weights…','Ctrl+E',s,edit_controls_command,22,edit_controls_action)
         call make_command(s%surface,'Quit','Ctrl+Q',s,close_window_command,0,action)
-        call make_command(s%surface,'Parameter panels','Shift+F11',s,toggle_patch_inspection_command,33,controls%parameters_ribbon)
+        call make_command(s%surface,'Domain plots','Shift+F11',s,toggle_patch_inspection_command,icon_parameter_panels,controls%parameters_ribbon)
         call controls%parameters_ribbon%setCheckable(.true.)
 
         call build_project_ribbon(tabs)

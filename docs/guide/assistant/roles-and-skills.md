@@ -4,7 +4,7 @@ The **Agent** selector chooses the provider that answers your request. A **role*
 
 ## Who does what?
 
-With **Tools: Live**, the Assistant receives the shared [Studio instructions](https://github.com/gha3mi/forcad/blob/v1.1.0/assistant/AGENTS.md). They direct it to check the active tab, units, selection, and object IDs, preview edits where available, follow the chosen approval policy, and inspect the result.
+With **Studio tools** enabled, the Assistant receives the shared [Studio instructions](https://github.com/gha3mi/forcad/blob/v1.1.0/assistant/AGENTS.md). They direct it to check the active tab, units, selection, and object IDs, preview edits where available, follow the chosen approval policy, and inspect the result.
 
 | Role brief | Responsibility |
 | --- | --- |

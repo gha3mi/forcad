@@ -49,7 +49,7 @@ module studio_workspace_widgets
 
     type, public :: project_tree_row
         type(QTreeWidgetItem) :: item
-        character(:), allocatable :: key
+        character(:), allocatable :: key,search_key
         integer :: category=0, rank=0, id=0, branch=0, assembly=0
         integer :: mesh_cells=-1
         logical :: stale=.false.
@@ -72,12 +72,12 @@ module studio_workspace_widgets
         logical :: changing_filter=.false., visibility_dirty=.true.
         type(QLineEdit) :: search
         type(QAction) :: filters(9)
-        type(QToolButton) :: filter_button, isolate
+        type(QToolButton) :: filter_button, filter_clear, isolate
         type(QWidget) :: empty_state
         type(QLabel) :: empty_title
         type(QPushButton) :: empty_clear
         type(QIcon) :: visible_icon, hidden_icon, mixed_icon, stale_mesh_icon, reference_icon, assembly_icon, folder_icon
-        type(QIcon) :: mesh_row_icon, geometry_icons(3)
+        type(QIcon) :: mesh_row_icon, feature_icon, geometry_icons(3)
     end type project_tree_view
 
     type, public :: mesh_sizing_t
@@ -143,13 +143,10 @@ module studio_workspace_widgets
         integer :: interval_context(3)=0
         integer(int64) :: interval_revision=-1_int64
         type(QWidget) :: domain_knot_tools,domain_groups
-        type(QAction) :: scene_selection_visibility_action
-        type(QAction) :: project_inspect_action,project_fit_action
         type(QAction) :: project_duplicate_action,project_rename_action,project_remove_action
         type(QPushButton) :: insert_knot_button,remove_knot_button
-        logical :: inspector_covered_by_chat=.false.
-        logical :: scene_requested=.true., inspector_requested=.true.
-        logical :: restore_chat_after_domain=.false.,restore_inspector_after_domain=.false.
+        logical :: scene_requested=.true., inspector_requested=.true.,domain_requested=.true.
+        logical :: prefer_scene=.false.,prefer_inspector=.false.,prefer_domain=.false.,chat_covered=.false.
         type(QTimer) :: panel_layout_timer
         real(c_double) :: before_panel_bounds(4)=0.0_c_double
         real(c_double) :: before_panel_view(5)=0.0_c_double

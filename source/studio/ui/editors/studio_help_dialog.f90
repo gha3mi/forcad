@@ -127,7 +127,7 @@ contains
             [character(16)::'Find','Fullscreen','Panels','Assistant','Project tabs','Save As','Screenshot'], &
             [character(108)::'Ctrl+K opens Find command. Ctrl+F searches Scene.', &
                 'Press F11 to enter or exit fullscreen. Ctrl+Shift+F toggles Canvas Only.', &
-                'Press Shift+F11 to toggle the parameter panels. Drag a panel divider to resize it.', &
+                'Press Shift+F11 to toggle Domain plots. Drag a panel divider to resize it.', &
                 'Press Ctrl+Shift+A to show or hide the Assistant.', &
                 'Ctrl+Tab switches to the next project. Ctrl+Shift+Tab switches to the previous one.', &
                 'Ctrl+Shift+S saves the current project under a new name.', &

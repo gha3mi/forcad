@@ -3,7 +3,7 @@ title: Approve your first edit
 Rotate a model in your open project by 15 degrees, then restore its original orientation with Undo. You will need a [connected agent](connect-agent.html) with tool calling available.
 
 1. Open a project with geometry whose orientation you can identify. Use **Project → Save as** to save a practice copy in your own project folder.
-2. Open **Assistant** in the title bar. Enable **Tools: Live** and choose **Ask for approval**.
+2. Open **Assistant** in the title bar. Enable **Studio tools** and choose **Ask for approval**.
 3. Send the following message.
 
    > Rotate the whole model 15 degrees about the world Z axis. Keep the camera in place.

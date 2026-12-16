@@ -41,6 +41,7 @@ module studio_icons
     integer, parameter, public :: icon_duplicate=175, icon_offset_copy=176, icon_knot_values=177
     integer, parameter, public :: icon_align_frames=178, icon_frame_normal=179, icon_flip_section=180
     integer, parameter, public :: icon_domain_panel=181, icon_basis_panel=182
+    integer, parameter, public :: icon_detach=183
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
@@ -464,6 +465,15 @@ contains
                 call p%drawEllipse(12,12,8,8)
             end if
             if(kind==32)call p%drawLine(5,27,27,5)
+        case(icon_detach)
+            call p%translate(16,16)
+            call p%rotate(-39.0_dp)
+            call ink(p,blue)
+            call p%drawRoundedRect(-15,-4,11,8,4,4)
+            call p%drawRoundedRect(4,-4,11,8,4,4)
+            call ink(p,amber)
+            call p%drawLine(0,-5,0,-10)
+            call p%drawLine(0,5,0,10)
         case(icon_scene_reference)
             call p%translate(16,16)
             call p%rotate(-39.0_dp)

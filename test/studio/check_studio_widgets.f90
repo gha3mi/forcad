@@ -293,6 +293,7 @@ contains
             if(len(error)>0)error stop error
             call refresh_studio_scene(s%document%scene,s%document%patches)
             call rebuild_project_tree(s)
+            if(k==3)call check_scene_search()
             call select_multipatch_group(s,g,reveal=.false.)
             call frame_workspace_scene(s)
             before=document_undo_stamp(s%document)
@@ -358,6 +359,7 @@ contains
         call invoke_command(s,undo_patch_command)
         call check('One Undo restores the original join',s%document%multipatches%groups(g)%definition%joins(1)%continuity==0.and. &
             document_undo_stamp(s%document)==before)
+        call check_panel_switches()
         call construct_studio_primitive(box_shape,'Overlapping neighbor',[2,0,0]*1.0_rk,[2,3,2]*1.0_rk,kind,id,error,s%document%patches)
         if(len(error)>0)error stop error
         group%members=[group%members,id]
@@ -367,6 +369,83 @@ contains
         call check('Coincident neighbors make a shared face ambiguous',issues%totals(ambiguous_join)>=2)
         call s%window%delete()
     contains
+        subroutine check_panel_switches()
+            use studio_commands,only: show_inspector_command,toggle_panel_command_base,toggle_inspector_command,canvas_command
+            use studio_ui,only: generate_workspace_mesh,select_project_mesh
+            integer :: mesh
+            integer(int64) :: stamp
+
+            call invoke_command(s,show_inspector_command)
+            call select_multipatch_group(s,g,reveal=.false.)
+            call check('Selecting a multipatch keeps Inspector and closes only the patch plots', &
+                s%panels(8)%isVisible().and..not.s%panels(5)%isVisible().and..not.s%panels(6)%isVisible())
+            call generate_workspace_mesh(s,[2,2,2],mesh,error,conforming=.true.)
+            if(len(error)>0)error stop error
+            stamp=document_undo_stamp(s%document)
+            call select_multipatch_group(s,g,reveal=.false.)
+            call invoke_command(s,show_inspector_command)
+            call select_project_mesh(s,mesh)
+            call QApplication_processEvents()
+            call check('Switching to a mesh leaves Inspector visible and checked', &
+                s%selected_mesh==mesh.and.s%panels(8)%isVisible().and.s%panel_actions(8)%isChecked())
+            call s%parameters%parameters%click()
+            call s%parameters%search%setText('Len')
+            call s%window%resize(800,600)
+            call QApplication_processEvents()
+            call invoke_command(s,toggle_panel_command_base+1)
+            call check('A compact Scene temporarily covers Inspector',s%panels(1)%isVisible().and. &
+                .not.s%panels(8)%isVisible().and.s%widgets%inspector_requested)
+            call invoke_command(s,canvas_command)
+            call invoke_command(s,canvas_command)
+            call check('Canvas mode preserves the preferred narrow panel',s%panels(1)%isVisible().and. &
+                .not.s%panels(8)%isVisible().and.s%widgets%inspector_requested)
+            call s%window%resize(1180,740)
+            call QApplication_processEvents()
+            call check('Widening restores the requested panels and parameter search',s%panels(1)%isVisible().and. &
+                s%panels(8)%isVisible().and.s%parameters%page%isVisible().and.s%parameters%search%text()=='Len')
+            call invoke_command(s,canvas_command)
+            call invoke_command(s,toggle_inspector_command)
+            call check('Inspector shortcut leaves canvas mode and reopens the current page',.not.s%canvas_only.and. &
+                s%panels(8)%isVisible().and.s%parameters%page%isVisible().and.s%parameters%search%text()=='Len')
+            call invoke_command(s,toggle_inspector_command)
+            call select_multipatch_group(s,g,reveal=.false.)
+            call invoke_command(s,canvas_command)
+            call invoke_command(s,canvas_command)
+            call check('An explicitly closed Inspector stays closed after canvas mode', &
+                .not.s%panels(8)%isVisible().and.document_undo_stamp(s%document)==stamp)
+        end subroutine check_panel_switches
+
+        subroutine check_scene_search()
+            use qt,only: QTreeWidgetItem
+            use studio_project_tree,only: scene_filter_multipatches,scene_filter_all
+            type(QTreeWidgetItem) :: assembly,member
+            integer(int64) :: stamp,undo
+
+            associate(tree=>s%widgets%project_browser)
+                stamp=tree%stamp
+                undo=document_undo_stamp(s%document)
+                assembly=tree%multipatch_branch%child(0)
+                member=assembly%child(1)
+                call assembly%setExpanded(.false.)
+                call tree%search%setText('Curve pair')
+                call check('Scene counts the matching groups and retains the full membership', &
+                    tree%multipatch_branch%text(1)=='1'.and.assembly%text(1)=='2')
+                call tree%search%setText('PAIR')
+                call check('A matching multipatch stays compact with its members available', &
+                    .not.assembly%isHidden().and..not.assembly%isExpanded().and..not.member%isHidden())
+                call tree%filters(1+scene_filter_multipatches)%trigger()
+                call check('The active Scene filter is identified by name',tree%filter_clear%text()=='Multipatches')
+                call tree%filter_clear%click()
+                call check('Clearing a Scene filter preserves the search',tree%filter_mode==scene_filter_all.and.tree%search%text()=='PAIR')
+                call tree%search%setText(member%text(0))
+                call check('Searching for a member opens its multipatch',assembly%isExpanded().and..not.member%isHidden())
+                call tree%search%clear()
+                call check('Clearing search restores expansion without rebuilding the tree or editing the project', &
+                    .not.assembly%isExpanded().and.tree%multipatch_branch%text(1)=='3'.and. &
+                    tree%stamp==stamp.and.document_undo_stamp(s%document)==undo)
+            end associate
+        end subroutine
+
         subroutine click(p)
             real(rk),intent(in) :: p(2)
             call mouse(QEvent_MouseButtonPress,p,Qt_LeftButton,Qt_LeftButton)
@@ -825,11 +904,25 @@ contains
                 row=findloc(v%ids,length,dim=1)-1
                 call v%table%setCurrentCell(row,1)
                 cell=v%table%item(row,1)
+                ok=cell%text()=='2*Width'
+                cell=v%table%item(row,2)
                 call check('The shared editor distinguishes references and shows their drivers', &
-                    cell%text()=='2*Width'.and.index(v%caption%text(),'Derived')>0.and.index(v%caption%text(),'40 mm')>0.and. &
+                    ok.and.index(v%caption%text(),'Derived')>0.and.cell%text()=='40 mm'.and. &
                     index(v%detail%text(),'Uses Width')>0)
+                call v%search%setText('Len')
+                call v%scope%setCurrentIndex(2)
+                call v%parameters%click()
+                call v%inspect%click()
+                call v%parameters%click()
+                call check('Inspector tabs preserve the search, role, linked feature and selection', &
+                    v%search%text()=='Len'.and.v%scope%currentIndex()==2.and.v%feature==c%linked_feature(2,profile).and. &
+                    v%selected==length.and.v%parameters%isChecked().and.rows%isSectionHidden(1))
                 call v%show_all%click()
-                call check('Show all restores project parameters without changing the model',v%feature==0.and..not.rows%isSectionHidden(0))
+                call check('Clearing the feature filter keeps the other parameter filters',v%feature==0.and. &
+                    v%search%text()=='Len'.and.v%scope%currentIndex()==2.and.rows%isSectionHidden(0).and..not.rows%isSectionHidden(row))
+                call v%search%clear()
+                call v%scope%setCurrentIndex(0)
+                call check('The project table includes unrelated parameters after clearing the filters',.not.rows%isSectionHidden(0))
                 call v%inspect%click()
                 call select_patch(profile,2)
                 call invoke_command(w,construction_command+extrude_operation-1)
@@ -838,9 +931,11 @@ contains
                 solid=w%live_scene%variant
                 created=document_undo_stamp(w%document)
                 if(c%linked_feature(3,solid)==0)error stop 'Expected a linked extrusion'
+                call select_patch(solid,3)
                 associate(tree=>w%widgets%project_browser)
                     do i=1,size(tree%rows)
                         if(tree%rows(i)%branch/=scene_feature_row.or.tree%rows(i)%rank/=3.or.tree%rows(i)%id/=solid)cycle
+                        call check('Selecting geometry leaves the linked feature unhighlighted',.not.tree%rows(i)%item%isSelected())
                         call tree%tree%scrollToItem(tree%rows(i)%item)
                         call QApplication_processEvents()
                         rect=tree%tree%visualItemRect(tree%rows(i)%item)
@@ -848,6 +943,7 @@ contains
                         pos=real([center%x,center%y],rk)
                         call mouse(QEvent_MouseButtonPress,pos,Qt_LeftButton,Qt_LeftButton,tree%viewport)
                         call mouse(QEvent_MouseButtonRelease,pos,Qt_LeftButton,Qt_NoButton,tree%viewport)
+                        call check('Picking a feature keeps the highlight on its Scene row',tree%rows(i)%item%isSelected())
                         call mouse(QEvent_MouseButtonDblClick,pos,Qt_LeftButton,Qt_LeftButton,tree%viewport)
                         call mouse(QEvent_MouseButtonRelease,pos,Qt_LeftButton,Qt_NoButton,tree%viewport)
                         exit
@@ -1168,6 +1264,7 @@ contains
 
         subroutine compact_workspace()
             use qt,only: QObject
+            use studio_commands,only: apply_interval_command
             use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
             use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
             type(QPoint) :: origin
@@ -1221,6 +1318,18 @@ contains
             call w%probe_u%setValue(0.625_rk)
             call check('Moving the probe updates the overlay without invalidating the shaded frame', &
                 abs(w%u-0.625_rk)<tol.and..not.w%surface%boolProperty('studioSceneNeedsPaint'))
+            ok=.not.w%inspector%derivative_label%isVisible().and.index(w%probe_label%text(),'Patch')==0
+            call w%inspector%derivative_toggle%click()
+            call check('Probe shows the point once and expands to all volume derivatives on demand',ok.and. &
+                w%inspector%derivative_label%isVisible().and.index(w%inspector%derivative_label%text(),'∂P/∂w')>0)
+            call w%inspector%derivative_toggle%click()
+            call w%widgets%interval_lower%setText('2')
+            call w%widgets%interval_upper%setText('6')
+            call invoke_command(w,apply_interval_command)
+            ok=index(w%probe_label%text(),'Patch')>0.and.w%live_probe%parameters(w%knot_axis)>=2
+            call invoke_command(w,undo_patch_command)
+            call check('A nonunit patch shows its mapped probe parameter until Undo restores the unit interval', &
+                ok.and.index(w%probe_label%text(),'Patch')==0.and..not.w%inspector%derivative_label%isVisible())
             call invoke_command(w,open_mesh_dialog_command)
             call QApplication_processEvents()
             if(.not.w%mesh_tool%bar%isVisible())error stop 'No live mesh toolbar'

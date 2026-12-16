@@ -172,7 +172,8 @@ contains
         end if
         if(s%canvas_only)then
             select case(command)
-            case(restore_layout_command,show_knots_command,show_basis_command,show_inspector_command,inspect_design_command,edit_dimension_command, &
+            case(restore_layout_command,show_knots_command,show_basis_command,show_inspector_command, &
+                 inspect_design_command,edit_dimension_command, &
                  toggle_parameter_panels_command,toggle_patch_inspection_command,show_assistant_command,inspect_patch_command, &
                  domain_details_command,domain_probe_command)
                 call toggle_canvas(s)
@@ -185,7 +186,7 @@ contains
             select case(command)
             case(22,25,27,30:42,50:51,show_knots_command,show_basis_command, &
                  toggle_panel_command_base+5:toggle_panel_command_base+6, &
-                 toggle_parameter_panels_command,toggle_patch_inspection_command, &
+                 toggle_patch_inspection_command, &
                  domain_details_command,domain_probe_command,domain_reset_command,basis_functions_command,basis_derivative_command, &
                  elevate_degree_command,reduce_degree_command,edit_knot_values_command,edit_interval_command, &
                  refine_command,apply_interval_command,domain_zoom_out_command,domain_zoom_in_command, &
@@ -389,11 +390,11 @@ contains
             call change_panel_layout(s,command)
             return
         case(inspect_design_command,edit_dimension_command)
-            call change_panel_layout(s,show_inspector_command)
+            call change_panel_layout(s,toggle_inspector_command)
             if(command==edit_dimension_command.and.s%live_scene%valid.and.s%selected_mesh==0.and.s%selected_multipatch==0)then
                 call show_parameters(s,.true.,s%document%patches%linked_feature(s%entity_kind,s%live_scene%variant))
             else
-                call show_parameters(s,.true.)
+                call show_parameters(s,.true.,0)
             end if
             return
         case(clear_selection_command)
@@ -772,7 +773,8 @@ contains
             return
         case(toggle_inspector_command)
             if(s%canvas_only.or..not.s%panels(8)%isVisible())then
-                call invoke_command(s,show_inspector_command)
+                if(s%canvas_only)call toggle_canvas(s)
+                call change_panel_layout(s,toggle_inspector_command)
             else
                 call invoke_command(s,close_panel_command_base+8)
             end if
@@ -861,8 +863,10 @@ contains
             end if
             return
         case(show_assistant_command,diagnose_with_ai_command)
-            s%widgets%restore_chat_after_domain=.false.
-            s%widgets%restore_inspector_after_domain=.false.
+            s%widgets%prefer_scene=.false.
+            s%widgets%prefer_inspector=.false.
+            s%widgets%prefer_domain=.false.
+            if(s%widgets%chat_covered)call sync_assistant_layout(s)
             call show_studio_assistant(s,sync_assistant_layout,assistant_result_action)
             if(command==diagnose_with_ai_command)call ask_studio_diagnostic(s)
             call sync_assistant_layout(s)
@@ -909,11 +913,7 @@ contains
         logical,intent(in) :: visible
         real(dp) :: view(5)
 
-        if(panel==1.and.visible.and.s%window%width()<single_side_panel_width)then
-            if(studio_assistant_is_docked(s))call hide_studio_assistant(s)
-            if(s%panels(8)%isVisible())call set_panel_visibility(s,8,.false.)
-            if(s%panels(5)%isVisible())call set_panel_visibility(s,5,.false.)
-        end if
+        if(panel==1.and.visible)s%widgets%prefer_scene=.true.
         if(panel/=5.and.panel/=6)then
             call set_panel_visibility(s,panel,visible)
             return
@@ -925,19 +925,11 @@ contains
                 w%before_panel_bounds=clear_fit_bounds(s)
                 w%before_panel_view=view
             end if
-            if(panel==5.and.visible.and.s%viewport_aperture%width()<760)then
-                w%restore_chat_after_domain=studio_assistant_is_docked(s)
-                w%restore_inspector_after_domain=s%panels(8)%isVisible()
-                if(w%restore_chat_after_domain)call hide_studio_assistant(s)
-                if(s%panels(8)%isVisible())call set_panel_visibility(s,8,.false.)
+            if(panel==5.and.visible)then
+                w%prefer_scene=.false.
+                w%prefer_domain=s%viewport_aperture%width()<760
             end if
             call set_panel_visibility(s,panel,visible)
-            if(panel==5.and..not.visible)then
-                if(w%restore_chat_after_domain)call show_studio_assistant(s,sync_assistant_layout,assistant_result_action)
-                if(w%restore_inspector_after_domain)call set_panel_visibility(s,8,.true.)
-                w%restore_chat_after_domain=.false.
-                w%restore_inspector_after_domain=.false.
-            end if
             if(w%before_panel_bounds(3)>0)call w%panel_layout_timer%start(0)
         end associate
     end subroutine change_analysis_panel
@@ -957,14 +949,16 @@ contains
         case(show_basis_command)
             call change_analysis_panel(s,6,.true.)
             call s%basis_buttons(merge(2,1,s%basis_derivative))%setFocus()
-        case(show_inspector_command)
-            call show_parameters(s,.false.)
-            s%widgets%restore_chat_after_domain=.false.
-            s%widgets%restore_inspector_after_domain=.false.
-            if(s%selected_multipatch==0)s%focused_surface=.false.
-            if(assistant_shares_inspector_space(s))call hide_studio_assistant(s)
+        case(show_inspector_command,toggle_inspector_command)
+            if(command==show_inspector_command)call show_parameters(s,.false.)
+            s%widgets%prefer_inspector=.true.
+            s%focused_surface=.false.
             call set_panel_visibility(s,8,.true.)
-            call s%inspector%headers(1)%setFocus()
+            if(s%parameters%active)then
+                call s%parameters%search%setFocus()
+            else
+                call s%parameters%inspect%setFocus()
+            end if
         case(inspect_patch_command,toggle_patch_inspection_command)
             if(.not.s%live_scene%valid.or.s%selected_mesh>0.or.s%selection%count()>1)return
             visible=command==inspect_patch_command.or..not.(s%panels(5)%isVisible().and.s%panels(6)%isVisible())
@@ -991,6 +985,7 @@ contains
                     s%saved_panels(i)=s%panels(i)%isVisible()
                 end do
                 s%saved_panels(1)=s%widgets%scene_requested
+                s%saved_panels(5)=s%widgets%domain_requested
                 s%saved_panels(8)=s%widgets%inspector_requested
                 call set_panel_visibility(s,5,.false.)
                 call set_panel_visibility(s,6,.false.)

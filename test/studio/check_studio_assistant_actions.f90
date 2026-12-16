@@ -664,16 +664,20 @@ contains
     end subroutine run_registered_operations_tests
 
     subroutine run_assistant_panel_tests(ut, ti)
-        use qt, only: QApplication_processEvents, QWidget, QMainWindow, QToolButton, QRect, Qt_RightDockWidgetArea
+        use qt, only: QApplication_processEvents, QWidget, QMainWindow, QToolButton, QRect, QPoint, Qt_RightDockWidgetArea
         use studio_assistant_panel, only: assistant_panel_t, build_assistant_panel
+        use studio_theme, only: studio_style_sheet
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
         type(assistant_panel_t), target :: panel
         type(QWidget) :: parent, overlay, content
         type(QMainWindow) :: host
         type(QToolButton) :: files, selection, view
+        type(QPoint) :: footer, approval
+        character(*), parameter :: draft = repeat('Adjust the width and height. ', 8)
 
         parent = QWidget()
+        call parent%setStyleSheet(studio_style_sheet())
         call parent%resize(318, 530)
         call build_assistant_panel(parent, overlay, panel, host, content)
         call overlay%setGeometry(QRect(0, 0, 318, 530))
@@ -710,6 +714,45 @@ contains
         call ut%test(ti)%check(name="Switching to idle preserves the draft and hides unsupported effort", group="studio_assistant_panel", &
             res=panel%ask%isVisible() .and. .not.panel%effort_row%isVisible() .and. &
             panel%prompt%toPlainText()=='Next request', expected=.true.)
+        ti = ti + 1
+        call panel%model%addItem('Test agent')
+        call panel%agent_model%addItem('Test model')
+        call panel%team_mode%setChecked(.true.)
+        call panel%team_settings%show()
+        call panel%attachment_list%addItem('drawing.igs')
+        call panel%attachment_list%addItem('reference.png')
+        call panel%attachment_bar%show()
+        call panel%context_bar%show()
+        call panel%prompt%setPlainText(draft)
+        call panel%sync(.true., .true.)
+        call panel%show_request('ForCAD Studio approval', 'Move 5 mm', 'Tool arguments', .true.)
+        call panel%permission_details%click()
+        call overlay%resize(318, 357)
+        call QApplication_processEvents()
+        footer = panel%stop%mapTo(overlay, QPoint(0, panel%stop%height()))
+        approval = panel%allow_once%mapTo(overlay, QPoint(panel%allow_once%width(), panel%allow_once%height()))
+        call ut%test(ti)%check(name="Short Assistant keeps approvals and Stop within reach", group="studio_assistant_panel", &
+            res=panel%stop%isVisible() .and. panel%allow_once%isVisible() .and. panel%active_model%isVisible() .and. &
+            approval%x<=overlay%width() .and. approval%y<footer%y .and. footer%y<=357 .and. panel%transcript%height()>0, expected=.true.)
+        ti = ti + 1
+        call panel%permission_box%hide()
+        call panel%sync(.false., .true.)
+        call panel%continue_scene%show()
+        call panel%jump_to_latest%show()
+        call QApplication_processEvents()
+        footer = panel%ask%mapTo(overlay, QPoint(panel%ask%width(), panel%ask%height()))
+        call ut%test(ti)%check(name="Idle Assistant restores controls above the draft and Send", group="studio_assistant_panel", &
+            res=panel%ask%isVisible() .and. panel%team_settings%isVisible() .and. panel%agent_model%isVisible() .and. &
+            footer%y<=357 .and. footer%x<=overlay%width() .and. panel%prompt%toPlainText()==draft .and. &
+            panel%attachment_list%count()==2, expected=.true.)
+        ti = ti + 1
+        call panel%continue_scene%hide()
+        call panel%sync(.true., .true.)
+        call overlay%resize(318, 530)
+        call QApplication_processEvents()
+        call ut%test(ti)%check(name="Growing Assistant restores model options without losing context", group="studio_assistant_panel", &
+            res=panel%agent_model%isVisible() .and. .not.panel%active_model%isVisible() .and. panel%context_bar%isVisible() .and. &
+            panel%prompt%toPlainText()==draft .and. panel%team_mode%isChecked(), expected=.true.)
         ti = ti + 1
         call parent%delete()
     end subroutine run_assistant_panel_tests

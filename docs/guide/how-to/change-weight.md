@@ -5,7 +5,7 @@ A positive weight changes a control point’s influence on the patch while keepi
 
 1. Select a patch under **Scene → Geometry**. Choose **Patch → Points + weights** (**Ctrl+E**).
 2. Find the control’s index, double-click its **Weight** cell and enter a positive value. On the [three-control quadratic curve](../tutorials/first-curve.html), set the weight at U index **3** to **2**.
-3. Choose **Apply**. Reopen the table to check the stored value. To check the shape, open **Inspector → Selection and probe**. At \(u=0.5\), the example curve now passes through \((1.2,0.8)\) in the XY plane.
+3. Choose **Apply**. Reopen the table to check the stored value. To check the shape, open **Inspector → Selection → Probe**. At \(u=0.5\), the example curve now passes through \((1.2,0.8)\) in the XY plane.
 
 <figure class="doc-figure">
   <a href="../../media/curve-control-weights.webp">

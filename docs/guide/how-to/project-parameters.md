@@ -1,7 +1,7 @@
 title: Drive geometry with project parameters
 category: Modeling
 
-**Model → Design → Parameters** opens the project table in the Inspector. To see the inputs for one feature, double-click it under **Scene → Features** or select its geometry and choose **Inspector → Edit parameters**. The same table shows its own and inherited inputs. Choose **Show all** to return to the project.
+**Model → Design → Parameters** opens the project table in the Inspector. To see the inputs for one feature, double-click it under **Scene → Features** or select its geometry and choose **Inspector → Selection → Edit parameters**. The same table shows its own and inherited inputs. Click **×** beside the feature name to remove that filter while keeping the search and role filters.
 
 1. In a new project, [set the model unit](choose-units.html) to millimetres.
 2. In the blank row, enter `Width` under **Name**. Leave the type set to **Length**, enter `20` under **Expression** and press **Enter**.

@@ -1,7 +1,7 @@
 module studio_theme
-    use qt, only: QColor,QPalette,QPalette_Window,QPushButton,QVBoxLayout,QWidget
-    use studio_icons, only: stylesheet_icon, icon_chevron, icon_chevron_up, icon_chevron_right, icon_check, &
-        icon_scene_branch_closed, icon_scene_branch_open
+    use qt, only: QAbstractButton,QColor,QHBoxLayout,QIcon,QLabel,QPalette,QPalette_Window,QPushButton,QVBoxLayout,QWidget
+    use studio_icons, only: line_icon, stylesheet_icon, icon_chevron, icon_chevron_up, icon_chevron_right, icon_check, &
+        icon_scene_branch_closed, icon_scene_branch_open, icon_close
     use studio_commands, only: canvas_command, restore_layout_command, toggle_patch_inspection_command, find_command, &
         home_command, new_project_command, open_project_command, save_project_command, save_as_command, project_folder_command, &
         import_project_command, import_iges_command, export_iges_command, export_vtk_command, export_fortran_command, export_mesh_command, &
@@ -27,6 +27,7 @@ module studio_theme
     private
 
     public :: studio_style_sheet, studio_tooltip, studio_command_tooltip, studio_style_primary, build_opaque_panel
+    public :: build_panel_header, style_panel_action
 
     character(*), parameter, public :: studio_frame_edge='#34495a', studio_divider='#2a3c4c'
     character(*), parameter :: studio_primary_text='#edf5fc', studio_muted_text='#9fb7cb'
@@ -60,6 +61,41 @@ contains
         call layout%addWidget(frame)
     end subroutine build_opaque_panel
 
+    subroutine build_panel_header(header,row,title,icon_kind,label)
+        type(QWidget), intent(out) :: header
+        type(QHBoxLayout), intent(out) :: row
+        character(*), intent(in) :: title
+        integer, intent(in) :: icon_kind
+        type(QLabel), intent(out), optional :: label
+        type(QLabel) :: glyph,caption
+        type(QIcon) :: icon
+
+        header=QWidget()
+        call header%setObjectName('panelHeader')
+        call header%setFixedHeight(32)
+        row=QHBoxLayout(header)
+        call row%setContentsMargins(10,0,5,0)
+        call row%setSpacing(2)
+        glyph=QLabel('')
+        call glyph%setFixedSize(19,19)
+        call glyph%setScaledContents(.true.)
+        icon=line_icon(icon_kind,glyph)
+        call icon%delete()
+        call row%addWidget(glyph)
+        call row%addSpacing(4)
+        caption=QLabel(title)
+        call caption%setObjectName('panelTitle')
+        call row%addWidget(caption,1)
+        if(present(label))label=caption
+    end subroutine build_panel_header
+
+    subroutine style_panel_action(button)
+        class(QAbstractButton), intent(in) :: button
+
+        call button%setFixedSize(26,26)
+        call button%setIconSize(16,16)
+    end subroutine style_panel_action
+
     subroutine studio_style_primary(button)
         class(QPushButton), intent(in) :: button
 
@@ -69,7 +105,7 @@ contains
 
     function studio_style_sheet() result(css)
         character(:), allocatable :: css,down_arrow,up_arrow,closed_branch,open_branch,check_mark
-        character(:), allocatable :: closed_scene_branch,open_scene_branch
+        character(:), allocatable :: closed_scene_branch,open_scene_branch,clear_button
 
         down_arrow=stylesheet_icon(icon_chevron,8,5,'image')
         up_arrow=stylesheet_icon(icon_chevron_up,8,5,'image')
@@ -78,6 +114,7 @@ contains
         closed_scene_branch=stylesheet_icon(icon_scene_branch_closed,9,9,'image')
         open_scene_branch=stylesheet_icon(icon_scene_branch_open,9,9,'image')
         check_mark=stylesheet_icon(icon_check,14,14,'image')
+        clear_button=stylesheet_icon(icon_close,16,16,'lineedit-clear-button-icon')
         css = &
             'QWidget { color:'//studio_primary_text//'; font-family:"Inter","Segoe UI","Noto Sans","Adwaita Sans","Helvetica Neue","Sans Serif"; font-size:14px; }'// &
             'QMainWindow,QWidget#workspace,QWidget#root { background:#10161c; }'// &
@@ -224,6 +261,10 @@ contains
             'QToolButton#studioSceneFilterButton:hover { background:'//studio_hover//'; border-color:#5f7f90; }'// &
             'QToolButton#studioSceneFilterButton:checked { background:'//studio_selected_fill//'; border-color:#62b6ba; }'// &
             'QToolButton#studioSceneFilterButton:focus { border-color:'//studio_focus//'; }'// &
+            'QAbstractButton[panelScope="true"] { background:'//studio_selected_fill//'; color:'//studio_primary_text//';'// &
+            'border:1px solid #47737c; padding:2px 6px; font-size:13px; }'// &
+            'QAbstractButton[panelScope="true"]:hover { background:#29565e; border-color:'//studio_active_edge//'; }'// &
+            'QAbstractButton[panelScope="true"]:focus { border-color:'//studio_focus//'; }'// &
             'QToolButton#studioSceneExitIsolation { color:#f7d8a4; background:#352e25;'// &
             'border-color:#6c5943; margin:0 8px 4px; }'// &
             'QToolButton#studioSceneExitIsolation:hover { background:#493b2b; border-color:#ac895b; }'// &
@@ -296,11 +337,14 @@ contains
             'QPushButton#axisTab:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
             'QPushButton#axisTab:focus { border-color:'//studio_focus//'; }'// &
             'QPushButton#entity:checked { border-bottom:3px solid '//studio_active_edge//'; padding-bottom:0; font-weight:600; }'// &
-            'QPushButton#titleControl,QPushButton#panelClose { padding:0; border:1px solid transparent;'// &
+            'QPushButton#titleControl,QWidget#panelHeader QAbstractButton { padding:0; border:1px solid transparent;'// &
             'background:transparent; }'// &
-            'QPushButton#titleControl:hover,QPushButton#panelClose:hover { background:#2c4050; }'// &
+            'QPushButton#titleControl:hover,QWidget#panelHeader QAbstractButton:hover { background:'//studio_hover//'; }'// &
+            'QWidget#panelHeader QAbstractButton:checked { background:'//studio_selected_fill//'; border-color:'//studio_active_edge//'; }'// &
+            'QWidget#panelHeader QPushButton#panelClose:hover,QWidget#panelHeader QPushButton#studioAssistantClose:hover {'// &
+            'background:#593844; border-color:#805160; }'// &
             'QPushButton#titleControl[windowClose="true"]:hover { background:#703744; }'// &
-            'QPushButton#titleControl:focus,QPushButton#panelClose:focus { border-color:'//studio_focus//'; }'// &
+            'QPushButton#titleControl:focus,QWidget#panelHeader QAbstractButton:focus { border-color:'//studio_focus//'; }'// &
             'QPushButton#viewportTool,QPushButton[viewerTool="true"] {'// &
             'min-height:22px; padding:0; background:transparent; border:1px solid transparent; }'// &
             'QPushButton#viewportTool:hover,QPushButton[viewerTool="true"]:hover { background:'//studio_hover//'; }'// &
@@ -312,9 +356,7 @@ contains
             'min-height:20px; padding:2px 7px; selection-background-color:#256176; }'// &
             'QDoubleSpinBox:hover,QSpinBox:hover,QLineEdit:hover { border-color:#6a8799; }'// &
             'QDoubleSpinBox:focus,QSpinBox:focus,QLineEdit:focus,QTextEdit:focus,QPlainTextEdit:focus { border-color:'//studio_focus//'; }'// &
-            'QLineEdit#studioSceneSearch { background:'//studio_field//'; border-color:'//studio_field_edge//'; padding:2px 8px; }'// &
-            'QLineEdit#studioSceneSearch:hover { border-color:#607f93; }'// &
-            'QLineEdit#studioSceneSearch:focus { border-color:'//studio_focus//'; }')
+            'QLineEdit { '//clear_button//' }')
 
         css = css//( &
             'QComboBox { background:'//studio_field//'; border:1px solid '//studio_field_edge//'; '// &

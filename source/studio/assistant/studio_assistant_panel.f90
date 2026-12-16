@@ -1,6 +1,6 @@
 module studio_assistant_panel
     use qt, only: QWidget, QMainWindow, QDockWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, &
-        QtfPlainTextEdit, QtfEventFilter, QResizeEvent, QPushButton, QToolButton, QStackedWidget, &
+        QtfPlainTextEdit, QtfEventFilter, QResizeEvent, QPushButton, QToolButton, QCheckBox, QStackedWidget, &
         QAction, QMenu, QScrollArea, QScrollBar, QDialog, QListWidget, QDialogButtonBox, QDateTime, QDateTime_fromString, &
         QIcon, QDockWidget_DockWidgetClosable, QDockWidget_DockWidgetMovable, QDockWidget_DockWidgetFloatable, &
         QRectF, QSize, QFontMetrics, Qt_LeftDockWidgetArea, Qt_RightDockWidgetArea, Qt_PlainText, &
@@ -11,34 +11,38 @@ module studio_assistant_panel
         QMessageBox_Save, QMessageBox_Yes, QMessageBox_warning
     use studio_icons, only: line_icon, icon_check, icon_close, icon_dock, icon_attachment, icon_float, icon_more, icon_refresh, &
         icon_new_chat, icon_history, icon_send, icon_stop, icon_fit_selection, icon_chevron, icon_export, icon_box_selection, &
-        icon_delete, icon_copy, icon_screenshot, icon_settings, icon_assistant_team
+        icon_delete, icon_copy, icon_screenshot, icon_settings, icon_assistant_team, icon_chevron_right, icon_scene
 
     use studio_chat_history, only: chat_summary_t, delete_chat
-    use studio_theme, only: assistant_fill=>studio_panel_fill,studio_frame_edge, studio_divider, studio_heading, studio_style_primary, &
-        studio_secondary_text, studio_selected_fill, studio_active_edge, studio_tooltip, build_opaque_panel
+    use studio_theme, only: assistant_fill=>studio_panel_fill,studio_frame_edge, studio_heading, studio_style_primary, &
+        studio_secondary_text, studio_selected_fill, studio_active_edge, studio_tooltip, build_opaque_panel, &
+        build_panel_header, style_panel_action
     use studio_status_hints, only: set_status_hint
     implicit none(type, external)
     private
 
-    public :: assistant_panel_t, build_assistant_panel, choose_saved_chat, confirm_chat_replacement
+    public :: assistant_panel_t, build_assistant_panel, choose_saved_chat, confirm_chat_replacement, set_details_disclosure
 
-    integer, parameter :: composer_min_height=48, composer_max_height=116, send_button_height=32
+    integer, parameter :: composer_min_height=44, composer_max_height=104, send_button_height=28
+    integer, parameter :: option_height=28, compact_body_height=450
     character(*), parameter :: saved_chats_label='Saved chats', save_chat_label='Save chat'
 
     type :: assistant_panel_t
         type(QDockWidget) :: dock
-        type(QLabel) :: provider_label
+        type(QLabel) :: provider_label, active_model
         type(QListWidget) :: attachment_list, suggestions
         type(QLabel) :: attachment_thumbnail
         type(QComboBox) :: model, agent_model, agent_effort, approval_mode
-        type(QWidget) :: effort_row
+        type(QWidget) :: effort_row, options
+        integer :: body_height=0
         type(QtfPlainTextEdit) :: prompt, permission_summary
         type(QScrollArea) :: transcript
         type(QPushButton) :: jump_to_latest
         type(QScrollBar) :: transcript_scrollbar
         type(QStackedWidget) :: send_or_stop
         type(QPushButton) :: ask, stop, new_chat, refresh_models, detach, history_button, float_button
-        type(QPushButton) :: studio_tools, clear_context, continue_scene, team_mode, team_settings
+        type(QCheckBox) :: studio_tools
+        type(QPushButton) :: clear_context, continue_scene, team_mode, team_settings
         type(QAction) :: save_button, copy_chat, export_chat, attach, attach_selection, attach_view
         type(QWidget) :: permission_box, attachment_bar, context_bar
         type(QLabel) :: permission_title, attached_context
@@ -68,27 +72,33 @@ contains
         type(QWidget), intent(out) :: overlay,content
         type(assistant_panel_t), target, intent(out) :: panel
         type(QMainWindow), intent(out) :: dock_host
-        type(QVBoxLayout) :: layout, conversation_layout
-        type(QWidget) :: conversation
+        type(QVBoxLayout) :: layout, options
+        type(QtfEventFilter) :: resize_events
 
         call create_assistant_dock(parent,overlay,dock_host,panel%dock)
         content=QWidget()
         call content%setObjectName('studioAssistantBody')
         call content%setMinimumWidth(310)
         layout=QVBoxLayout(content)
-        call layout%setContentsMargins(10,8,10,8)
-        call layout%setSpacing(5)
+        call layout%setContentsMargins(8,6,8,6)
+        call layout%setSpacing(4)
         call build_chat_title(panel)
-        call build_assistant_header(layout,panel)
-        conversation=QWidget(content)
-        call conversation%setObjectName('studioAssistantConversation')
-        conversation_layout=QVBoxLayout(conversation)
-        call conversation_layout%setContentsMargins(0,0,0,0)
-        call conversation_layout%setSpacing(5)
-        call build_transcript_area(conversation_layout,panel)
-        call build_message_composer(conversation_layout,conversation,panel)
-        call layout%addWidget(conversation,1)
-        call build_continue_scene(layout,panel)
+        panel%options=QWidget(content)
+        options=QVBoxLayout(panel%options)
+        call options%setContentsMargins(0,0,0,0)
+        call options%setSpacing(4)
+        call build_assistant_header(options,panel)
+        call layout%addWidget(panel%options)
+        panel%active_model=QLabel('',content)
+        call panel%active_model%setTextFormat(Qt_PlainText)
+        call panel%active_model%setProperty('assistantOptionLabel',.true.)
+        call panel%active_model%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+        call panel%active_model%hide()
+        call layout%addWidget(panel%active_model)
+        call build_transcript_area(layout,panel)
+        call build_message_composer(layout,content,panel)
+        resize_events=QtfEventFilter(content)
+        call resize_events%resizeEvent%connect(on_body_resize,panel)
     end subroutine build_assistant_panel
 
     subroutine create_assistant_dock(parent,overlay,dock_host,dock)
@@ -121,22 +131,15 @@ contains
         call dock%setAllowedAreas(areas)
         call dock%setStyleSheet( &
             'QDockWidget#studioAssistantDock { background:'//assistant_fill//'; }'// &
-            'QWidget#studioAssistantTitle { background:'//studio_heading//'; border-bottom:1px solid '//studio_divider//'; }'// &
-            'QWidget#studioAssistantTitle QLabel { font-size:14px; font-weight:600; color:#edf3f7; }'// &
-            'QWidget#studioAssistantTitle QAbstractButton { padding:0; border:1px solid transparent; background:transparent; }'// &
-            'QWidget#studioAssistantTitle QAbstractButton:hover { background:#30414e; border-color:#536b79; }'// &
-            'QWidget#studioAssistantTitle QAbstractButton:focus { border-color:'//studio_active_edge//'; }'// &
-            'QWidget#studioAssistantTitle QPushButton#studioAssistantClose:hover { background:#593844; border-color:#805160; }'// &
-            'QWidget#studioAssistantBody QComboBox { padding:3px 4px 3px 5px; font-size:13px; }'// &
+            'QWidget#studioAssistantBody QComboBox { padding:2px 4px 2px 5px; font-size:13px; }'// &
             'QWidget#studioAssistantBody { background:'//assistant_fill//'; }'// &
             'QLabel[assistantOptionLabel="true"] { color:'//studio_secondary_text//'; font-size:12px; font-weight:600; }'// &
-            'QWidget#studioAssistantConversation { background:'//assistant_fill//'; border:0; }'// &
             'QScrollArea#studioAssistantTranscript { background:'//assistant_fill//'; color:#edf3f7; border:0; }'// &
             'QPushButton#studioAssistantJumpToLatest { background:'//studio_heading//'; border:1px solid '//studio_frame_edge//';'// &
             'padding:0; }'// &
             'QPushButton#studioAssistantJumpToLatest:hover { background:#30414e; }'// &
             'QWidget#studioAssistantComposer { background:#1b2833; border:1px solid '//studio_frame_edge//'; }'// &
-            'QPlainTextEdit#studioAssistantPrompt { background:transparent; color:#edf3f7; padding:3px 4px; font-size:14px;'// &
+            'QPlainTextEdit#studioAssistantPrompt { background:transparent; color:#edf3f7; min-height:28px; padding:3px 4px; font-size:14px;'// &
             'border:1px solid transparent; placeholder-text-color:'//studio_secondary_text//'; }'// &
             'QPlainTextEdit#studioAssistantPrompt:focus { background:'//assistant_fill//'; border-color:'//studio_active_edge//'; }'// &
             'QWidget[assistantAttachment="true"] { background:#223440; border:1px solid '//studio_frame_edge//'; }'// &
@@ -154,11 +157,12 @@ contains
             'QPushButton[assistantAction="true"] { font-size:12px; padding:2px 6px; }'// &
             'QToolButton[assistantMenu="true"]::menu-indicator { width:0; image:none; }'// &
             'QPushButton#studioAssistantJumpToLatest:focus { border-color:'//studio_active_edge//'; }'// &
-            'QPushButton#studioAssistantStudioTools:checked { background:'//studio_selected_fill//'; color:#d2f4f1; border-color:#557e85; }'// &
-            'QPushButton#studioAssistantStudioTools:checked:hover { background:#30535e; }'// &
-            'QPushButton#studioAssistantStudioTools:disabled { color:#9eb1be; border-color:#344653; }'// &
+            'QCheckBox#studioAssistantStudioTools { font-size:12px; spacing:4px; }'// &
+            'QCheckBox#studioAssistantStudioTools:disabled { color:#9eb1be; }'// &
+            'QPushButton#studioAssistantTeamMode,QPushButton#studioAssistantTeamSettings { padding:0; }'// &
+            'QPushButton#studioAssistantContinueScene { padding:0 2px; }'// &
             'QPushButton#studioAssistantAsk,QPushButton#studioAssistantStop {'// &
-            'padding:3px 7px; font-size:13px; font-weight:600; }'// &
+            'padding:2px 7px; font-size:13px; font-weight:600; }'// &
             'QPushButton#studioAssistantAsk:enabled { background:'//studio_selected_fill//'; border:1px solid '//studio_active_edge//'; color:#edf3f7; }'// &
             'QPushButton#studioAssistantAsk:enabled:hover { background:#305966; }'// &
             'QPushButton#studioAssistantAsk:disabled { background:'//studio_heading//'; border:1px solid #344653; color:#90a6b6; }'// &
@@ -177,26 +181,21 @@ contains
         call button%setObjectName('studioAssistant'//name)
         call button%setAccessibleName(hint)
         call set_status_hint(button,hint)
-        call button%setFixedSize(26,26)
+        call style_panel_action(button)
         call set_assistant_button_icon(button,icon_kind,16)
     end function title_button
 
     subroutine build_chat_title(panel)
         type(assistant_panel_t),intent(inout),target :: panel
         type(QWidget) :: bar
-        type(QLabel) :: title
         type(QPushButton) :: close_button
         type(QHBoxLayout) :: row
         type(QToolButton) :: more
         type(QMenu) :: chats
 
-        bar=QWidget()
-        call bar%setObjectName('studioAssistantTitle')
-        row=QHBoxLayout(bar)
-        call row%setContentsMargins(11,4,4,4)
-        call row%setSpacing(2)
-        title=QLabel('Assistant')
-        call row%addWidget(title,1)
+        call build_panel_header(bar,row,'Assistant',29)
+        ! QDockWidget measures its custom title from the layout size hint.
+        call row%setContentsMargins(10,3,5,3)
         panel%new_chat=title_button('NewChat','New chat',icon_new_chat)
         panel%history_button=title_button('History',saved_chats_label,icon_history)
         panel%refresh_models=title_button('RefreshModels','Refresh available agents and models',icon_refresh)
@@ -254,7 +253,7 @@ contains
         call panel%model%setPlaceholderText('Select agent')
         call panel%model%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
         call panel%model%setMinimumWidth(80)
-        call panel%model%setFixedHeight(30)
+        call panel%model%setFixedHeight(option_height)
         call row%addWidget(panel%provider_label)
         call row%addWidget(panel%model,1)
 
@@ -270,7 +269,7 @@ contains
         call panel%agent_effort%setObjectName('studioAssistantAgentEffort')
         call panel%agent_effort%setAccessibleName('Model reasoning effort')
         call panel%agent_effort%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-        call panel%agent_effort%setFixedHeight(30)
+        call panel%agent_effort%setFixedHeight(option_height)
         call panel%agent_effort%setMinimumWidth(92)
         call panel%agent_effort%addItem('Default')
         call options%addWidget(panel%agent_effort,1)
@@ -290,7 +289,7 @@ contains
         type(QLabel) :: model_label
 
         row=QHBoxLayout()
-        call row%setSpacing(6)
+        call row%setSpacing(5)
         model_label=QLabel('Model')
         call model_label%setProperty('assistantOptionLabel',.true.)
         call model_label%setMinimumWidth(38)
@@ -300,30 +299,11 @@ contains
         call panel%agent_model%setObjectName('studioAssistantAgentModel')
         call panel%agent_model%setAccessibleName('Assistant model')
         call panel%agent_model%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-        call panel%agent_model%setFixedHeight(30)
+        call panel%agent_model%setFixedHeight(option_height)
         call panel%agent_model%setMinimumWidth(80)
         call panel%agent_model%setPlaceholderText('Choose a model')
         call row%addWidget(panel%agent_model,1)
-        panel%team_mode=QPushButton('Team')
-        call panel%team_mode%setObjectName('studioAssistantTeamMode')
-        call panel%team_mode%setAccessibleName('Parallel agent team')
-        call set_status_hint(panel%team_mode,'Run agents in parallel while the lead applies approved ForCAD Studio edits in order.')
-        call panel%team_mode%setProperty('assistantAction',.true.)
-        call panel%team_mode%setCheckable(.true.)
-        call set_assistant_button_icon(panel%team_mode,icon_assistant_team,17)
-        call panel%team_mode%setFixedSize(74,30)
-        call row%addWidget(panel%team_mode)
-        panel%team_settings=QPushButton('')
-        call panel%team_settings%setObjectName('studioAssistantTeamSettings')
-        call panel%team_settings%setAccessibleName('Team settings')
-        call set_status_hint(panel%team_settings,studio_tooltip('Team settings','Choose an agent, model and effort for each team role.'))
-        call panel%team_settings%setProperty('assistantAction',.true.)
-        call panel%team_settings%setFixedSize(30,30)
-        call set_assistant_button_icon(panel%team_settings,icon_settings,16)
-        call panel%team_settings%hide()
-        call row%addWidget(panel%team_settings)
         call layout%addLayout(row)
-
     end subroutine build_model_options_row
 
     subroutine build_studio_access_row(layout,panel)
@@ -332,39 +312,84 @@ contains
         type(QHBoxLayout) :: row
 
         row=QHBoxLayout()
-        call row%setSpacing(6)
-        panel%studio_tools=QPushButton('Tools: Off')
+        call row%setSpacing(4)
+        panel%studio_tools=QCheckBox('Studio tools')
         call panel%studio_tools%setObjectName('studioAssistantStudioTools')
         call panel%studio_tools%setAccessibleName('ForCAD Studio tool access')
-        call panel%studio_tools%setProperty('assistantAction',.true.)
-        call panel%studio_tools%setCheckable(.true.)
-        call panel%studio_tools%setFixedHeight(30)
-        call set_assistant_button_icon(panel%studio_tools,8,15)
         call row%addWidget(panel%studio_tools)
-
         panel%approval_mode=QComboBox()
         call panel%approval_mode%setObjectName('studioAssistantApprovalMode')
         call panel%approval_mode%setAccessibleName('ForCAD Studio tool approval mode')
         call set_status_hint(panel%approval_mode,'Choose whether the Assistant asks before changing the project or writing an export.')
-        call panel%approval_mode%setFixedHeight(30)
+        call panel%approval_mode%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+        call panel%approval_mode%setFixedHeight(option_height)
         call panel%approval_mode%addItem('Ask for approval')
         call panel%approval_mode%addItem('Approve for me')
         call row%addWidget(panel%approval_mode,1)
+        panel%team_mode=QPushButton('')
+        call panel%team_mode%setObjectName('studioAssistantTeamMode')
+        call panel%team_mode%setAccessibleName('Parallel agent team')
+        call set_status_hint(panel%team_mode,studio_tooltip('Team','Run agents in parallel while the lead applies approved edits in order.'))
+        call panel%team_mode%setCheckable(.true.)
+        call set_assistant_button_icon(panel%team_mode,icon_assistant_team,18)
+        call panel%team_mode%setFixedSize(option_height,option_height)
+        call row%addWidget(panel%team_mode)
+        panel%team_settings=QPushButton('')
+        call panel%team_settings%setObjectName('studioAssistantTeamSettings')
+        call panel%team_settings%setAccessibleName('Team settings')
+        call set_status_hint(panel%team_settings,studio_tooltip('Team settings','Choose an agent, model and effort for each team role.'))
+        call panel%team_settings%setFixedSize(option_height,option_height)
+        call set_assistant_button_icon(panel%team_settings,icon_settings,16)
+        call panel%team_settings%hide()
+        call row%addWidget(panel%team_settings)
         call layout%addLayout(row)
     end subroutine build_studio_access_row
 
     subroutine sync_assistant_panel(panel,active,show_effort)
         class(assistant_panel_t), intent(inout) :: panel
         logical, intent(in) :: active,show_effort
+        character(:),allocatable :: model
 
         call panel%send_or_stop%setCurrentIndex(merge(1,0,active))
         if(active)then
             call panel%prompt%setPlaceholderText('Draft a follow-up…')
+            model=panel%model%currentText()//' · '//panel%agent_model%currentText()
+            call panel%active_model%setText(model)
+            call set_status_hint(panel%active_model,model)
         else
             call panel%prompt%setPlaceholderText('Message · @ objects · / commands')
         end if
         call panel%effort_row%setVisible(show_effort)
+        call fit_panel_controls(panel)
     end subroutine sync_assistant_panel
+
+    subroutine on_body_resize(event,data)
+        type(QResizeEvent),intent(in) :: event
+        class(*),intent(inout),optional :: data
+        type(QSize) :: current
+
+        select type(panel=>data)
+        type is(assistant_panel_t)
+            current=event%size()
+            if(panel%body_height==current%height)return
+            panel%body_height=current%height
+            call fit_panel_controls(panel)
+        end select
+    end subroutine on_body_resize
+
+    subroutine fit_panel_controls(panel)
+        class(assistant_panel_t),intent(inout) :: panel
+        logical :: compact
+        integer :: rows
+
+        ! During a request the settings are locked. Give their space to approvals and the draft on short docks.
+        compact=panel%body_height<compact_body_height
+        rows=min(panel%attachment_list%count(),merge(1,2,compact))
+        if(rows>0)call panel%attachment_list%setFixedHeight(rows*(panel%attachment_list%lineHeight()+6)+4)
+        compact=compact.and.panel%send_or_stop%currentIndex()==1
+        call panel%options%setVisible(.not.compact)
+        call panel%active_model%setVisible(compact)
+    end subroutine fit_panel_controls
 
     subroutine build_transcript_area(layout,panel)
         type(QVBoxLayout), intent(inout) :: layout
@@ -375,6 +400,7 @@ contains
         call panel%transcript%setAccessibleName('Assistant chat')
         call panel%transcript%setWidgetResizable(.true.)
         call panel%transcript%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Ignored)
+        call panel%transcript%setMinimumHeight(32)
         panel%transcript_scrollbar=panel%transcript%verticalScrollBar()
         call layout%addWidget(panel%transcript,1)
     end subroutine build_transcript_area
@@ -395,8 +421,8 @@ contains
         composer=QWidget(content)
         call composer%setObjectName('studioAssistantComposer')
         input=QVBoxLayout(composer)
-        call input%setContentsMargins(8,8,8,8)
-        call input%setSpacing(5)
+        call input%setContentsMargins(5,4,5,4)
+        call input%setSpacing(3)
         call build_attachment_list(input,panel)
         call build_attachment_chip(input,panel%context_bar,panel%attached_context,panel%clear_context, &
             'studioAssistantContextBar','studioAssistantAttachedContext','studioAssistantClearContext','Remove selection attachment')
@@ -407,14 +433,15 @@ contains
         call panel%prompt%setPlaceholderText('Message · @ objects · / commands')
         call set_status_hint(panel%prompt,'Enter to send · Shift+Enter for a new line')
         call panel%prompt%setLineWrapMode(QPlainTextEdit_WidgetWidth)
-        call panel%prompt%setFixedHeight(composer_min_height)
+        call panel%prompt%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+        call panel%prompt%setMaximumHeight(composer_min_height)
         call panel%prompt%textChanged%connect(resize_composer,panel)
         resize_events=QtfEventFilter(panel%prompt)
         call resize_events%resizeEvent%connect(on_composer_resize,panel)
         call input%addWidget(panel%prompt)
 
         footer=QHBoxLayout()
-        call footer%setSpacing(5)
+        call footer%setSpacing(3)
         call add_attachment_action(footer,composer,panel%attach,'studioAssistantAttach','Attach files…', &
             'Choose one or more files to attach.',icon_attachment)
         call add_attachment_action(footer,composer,panel%attach_selection,'studioAssistantAttachSelection','Attach selection', &
@@ -429,6 +456,7 @@ contains
         call panel%jump_to_latest%setFixedSize(send_button_height,send_button_height)
         call set_assistant_button_icon(panel%jump_to_latest,icon_chevron,16)
         call footer%addStretch()
+        call build_continue_scene(footer,panel)
         call footer%addWidget(panel%jump_to_latest)
         call panel%jump_to_latest%hide()
         call build_send_controls(footer,panel)
@@ -462,30 +490,31 @@ contains
         call button%setProperty('assistantAttachmentAction',.true.)
         call button%setIconSize(18,18)
         call button%setSizePolicy(QSizePolicy_Fixed,QSizePolicy_Fixed)
-        call button%setFixedSize(36,send_button_height)
+        call button%setFixedSize(send_button_height,send_button_height)
         call footer%addWidget(button)
     end subroutine add_attachment_action
 
     subroutine build_send_controls(footer,panel)
         type(QHBoxLayout), intent(inout) :: footer
         type(assistant_panel_t), intent(inout) :: panel
+        integer,parameter :: send_width=72
 
         panel%ask=QPushButton('Send')
         call panel%ask%setObjectName('studioAssistantAsk')
         call panel%ask%setAccessibleName('Send message')
         call set_status_hint(panel%ask,'Send message · Enter')
-        call panel%ask%setFixedSize(76,send_button_height)
+        call panel%ask%setFixedSize(send_width,send_button_height)
         call panel%ask%setProperty('assistantAction',.true.)
         call set_assistant_button_icon(panel%ask,icon_send,15)
         panel%stop=QPushButton('Stop')
         call panel%stop%setObjectName('studioAssistantStop')
         call panel%stop%setAccessibleName('Stop the current assistant request')
         call set_status_hint(panel%stop,'Stop the current request')
-        call panel%stop%setFixedSize(76,send_button_height)
+        call panel%stop%setFixedSize(send_width,send_button_height)
         call panel%stop%setProperty('assistantAction',.true.)
         call set_assistant_button_icon(panel%stop,icon_stop,15)
         panel%send_or_stop=QStackedWidget()
-        call panel%send_or_stop%setFixedSize(76,send_button_height)
+        call panel%send_or_stop%setFixedSize(send_width,send_button_height)
         call panel%send_or_stop%addWidget(panel%ask)
         call panel%send_or_stop%addWidget(panel%stop)
         call panel%send_or_stop%setCurrentIndex(0)
@@ -493,15 +522,17 @@ contains
     end subroutine build_send_controls
 
     subroutine build_continue_scene(layout,panel)
-        type(QVBoxLayout), intent(inout) :: layout
+        type(QHBoxLayout), intent(inout) :: layout
         type(assistant_panel_t), intent(inout) :: panel
 
-        panel%continue_scene=QPushButton('Continue from current scene')
+        panel%continue_scene=QPushButton('Continue')
         call panel%continue_scene%setObjectName('studioAssistantContinueScene')
-        call set_status_hint(panel%continue_scene,'Draft a follow-up using the geometry already committed')
+        call set_status_hint(panel%continue_scene,'Draft a follow-up using the current scene.')
+        call panel%continue_scene%setAccessibleName('Continue from current scene')
+        call panel%continue_scene%setFixedSize(80,send_button_height)
         call panel%continue_scene%setProperty('assistantAction',.true.)
-        call set_assistant_button_icon(panel%continue_scene,icon_fit_selection,15)
-        call layout%addWidget(panel%continue_scene,alignment=Qt_AlignHCenter)
+        call set_assistant_button_icon(panel%continue_scene,icon_scene,15)
+        call layout%addWidget(panel%continue_scene)
         call panel%continue_scene%hide()
     end subroutine build_continue_scene
 
@@ -533,15 +564,15 @@ contains
         call panel%permission_box%setStyleSheet( &
             'QWidget#studioAssistantPermission { background:#272b2c; border:1px solid #675740; border-left:2px solid #e8ba72; }'// &
             'QLabel#studioAssistantPermissionTitle { color:#f1c997; font-size:13px; font-weight:600; }'// &
-            'QPlainTextEdit { background:transparent; color:#e7edf3; font-size:13px; padding:0; border:0; }'// &
-            'QPushButton { font-size:13px; padding:3px 7px; }'// &
-            'QPushButton#studioAssistantDetails { background:transparent; color:#c1d9e8; border:0; padding:1px 3px; }'// &
+            'QPlainTextEdit { background:transparent; color:#e7edf3; font-size:13px; min-height:46px; padding:0; border:0; }'// &
+            'QPushButton { font-size:13px; padding:1px 5px; }'// &
+            'QPushButton#studioAssistantDetails { background:transparent; color:#c1d9e8; border:0; padding:0 3px; }'// &
             'QPushButton#studioAssistantDetails:hover,QPushButton#studioAssistantDetails:focus { background:#344755; }'// &
             'QPushButton#studioAssistantPermissionAllow { background:#18545c; border:1px solid #5ecac5; color:white; }'// &
             'QPushButton#studioAssistantPermissionAllow:hover { background:#24686d; }')
         body=QVBoxLayout(panel%permission_box)
-        call body%setContentsMargins(8,6,8,7)
-        call body%setSpacing(4)
+        call body%setContentsMargins(6,4,6,4)
+        call body%setSpacing(3)
         heading=QHBoxLayout()
         panel%permission_title=QLabel('Tool approval')
         call panel%permission_title%setObjectName('studioAssistantPermissionTitle')
@@ -558,7 +589,6 @@ contains
         call panel%permission_summary%setReadOnly(.true.)
         call panel%permission_summary%setLineWrapMode(QPlainTextEdit_WidgetWidth)
         call panel%permission_summary%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
-        call panel%permission_summary%setMinimumHeight(44)
         call panel%permission_summary%setMaximumHeight(86)
         call body%addWidget(panel%permission_summary)
         buttons=QHBoxLayout()
@@ -571,10 +601,13 @@ contains
         call buttons%addStretch()
         panel%deny_request=QPushButton('Deny')
         call panel%deny_request%setObjectName('studioAssistantPermissionDeny')
+        call set_assistant_button_icon(panel%deny_request,icon_close,15)
+        call set_status_hint(panel%deny_request,'Decline this request.')
         call buttons%addWidget(panel%deny_request)
         panel%allow_once=QPushButton('Allow once')
         call panel%allow_once%setObjectName('studioAssistantPermissionAllow')
         call set_assistant_button_icon(panel%allow_once,icon_check,15)
+        call set_status_hint(panel%allow_once,'Approve only this request.')
         call buttons%addWidget(panel%allow_once)
         call body%addLayout(buttons)
         call layout%addWidget(panel%permission_box)
@@ -591,7 +624,7 @@ contains
         call panel%permission_title%setText(title)
         call panel%permission_details%setVisible(len(details)>0)
         call panel%permission_details%setChecked(.false.)
-        call panel%permission_details%setText('Details')
+        call set_details_disclosure(panel%permission_details,.false.,'request')
         call set_approval_text(panel,summary)
         call panel%locate_request%setVisible(locate)
         call panel%permission_box%show()
@@ -605,23 +638,37 @@ contains
 
         call panel%permission_summary%setPlainText(text)
         metrics=QFontMetrics(panel%permission_summary%font())
-        lines=min(5,max(3,panel%permission_summary%blockCount()+1))
-        call panel%permission_summary%setFixedHeight(min(86,lines*metrics%lineSpacing()+8))
+        lines=min(5,max(2,panel%permission_summary%blockCount()+1))
+        call panel%permission_summary%setMaximumHeight(min(86,max(46,lines*metrics%lineSpacing()+12)))
+        call panel%permission_summary%setCursorPosition(0)
         call metrics%delete()
     end subroutine set_approval_text
+
+    subroutine set_details_disclosure(button,expanded,subject)
+        type(QPushButton),intent(inout) :: button
+        logical,intent(in) :: expanded
+        character(*),intent(in) :: subject
+        character(:),allocatable :: hint
+
+        hint=merge('Hide ','Show ',expanded)//subject//' details'
+        call button%setText('Details')
+        call button%setAccessibleName(hint)
+        call set_status_hint(button,hint)
+        call set_assistant_button_icon(button,merge(icon_chevron,icon_chevron_right,expanded),13)
+    end subroutine set_details_disclosure
 
     subroutine toggle_request_details(data)
         class(*),intent(inout),optional :: data
         select type(panel=>data)
         type is(assistant_panel_t)
             if(panel%permission_details%isChecked())then
-                call panel%permission_summary%setFixedHeight(86)
+                call panel%permission_summary%setMaximumHeight(86)
                 call panel%permission_summary%setPlainText(panel%approval_details)
-                call panel%permission_details%setText('Summary')
+                call panel%permission_summary%setCursorPosition(0)
             else
                 call set_approval_text(panel,panel%approval_text)
-                call panel%permission_details%setText('Details')
             end if
+            call set_details_disclosure(panel%permission_details,panel%permission_details%isChecked(),'request')
         end select
     end subroutine toggle_request_details
 
@@ -645,6 +692,8 @@ contains
         call panel%attachment_list%setAccessibleName('Files attached to this message')
         call set_status_hint(panel%attachment_list,'Select an attachment to remove it.')
         call panel%attachment_list%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+        ! Avoid a full list's default height while Qt lays out the first attachment.
+        call panel%attachment_list%setFixedHeight(24)
         call panel%attachment_list%setHorizontalScrollBarPolicy(Qt_ScrollBarAlwaysOff)
         call row%addWidget(panel%attachment_list,1)
 
@@ -707,7 +756,7 @@ contains
                 if(height>=composer_max_height)exit
             end do
             height=max(composer_min_height,min(height,composer_max_height))
-            if(panel%prompt%height()/=height)call panel%prompt%setFixedHeight(height)
+            call panel%prompt%setMaximumHeight(height)
         end select
     end subroutine resize_composer
 
@@ -731,7 +780,7 @@ contains
         call button%setObjectName(name)
         call button%setAccessibleName(tooltip)
         call set_status_hint(button,tooltip)
-        call button%setFixedSize(26,26)
+        call style_panel_action(button)
         call button%setPopupMode(QToolButton_InstantPopup)
         call button%setProperty('assistantMenu',.true.)
         call set_assistant_button_icon(button,icon_kind,16)

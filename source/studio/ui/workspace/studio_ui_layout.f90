@@ -22,12 +22,12 @@ submodule(studio_ui) studio_ui_layout
     use studio_viewport_transform,only: update_numeric_transform
     use studio_viewport_camera, only: sync_viewport_orientation,viewport_camera,prepare_camera,clear_fit_bounds
     use studio_commands, only: patch_ribbon_tab,multipatch_ribbon_tab,mesh_ribbon_tab
-    use studio_icons, only: icon_mesh_exterior,icon_mesh_lattice,icon_mesh_layer,icon_probe,icon_parameter_panels,icon_scene
+    use studio_icons, only: icon_mesh_exterior,icon_mesh_lattice,icon_mesh_layer,icon_probe,icon_domain_panel,icon_basis_panel,icon_scene
     use studio_icons, only: icon_isolate,icon_scene_filter,viewport_style_icons,icon_box_selection,icon_lasso_selection,icon_fullscreen
     use studio_viewport_scene, only: pick_selected_control,pick_shared_control,viewport_patch_target
     use studio_selection_status, only: selection_status_text,mesh_counts_text
     use studio_status_hints, only: register_status_hints,register_status_menu
-    use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel
+    use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel,build_panel_header,style_panel_action
     use studio_command_registry, only: command_visual
     implicit none(type, external)
     integer, parameter :: workspace_side_inset=12, workspace_bottom_inset=10, workspace_gap=8
@@ -224,6 +224,9 @@ contains
         call build_project_home(s,connect_button)
         call root_layout%addWidget(s%pages,1)
         call s%window%setCentralWidget(root)
+        ! Qt takes the clear icon from the inherited style when enabling the button.
+        call s%widgets%project_browser%search%setClearButtonEnabled(.true.)
+        call s%parameters%search%setClearButtonEnabled(.true.)
         call s%status%build(s%window,root)
         call install_window_frame(s%frame,s%window,brand,s%project_tabs%bar,s%widgets%maximize_button)
         call s%status%context%clicked%connect(on_status_selection,s%callback)
@@ -476,10 +479,6 @@ contains
         end select
     end subroutine sync_parameter_panels
 
-    module procedure assistant_shares_inspector_space
-        shares_space=studio_assistant_is_docked(s).and.s%window%width()<wide_workspace_with_chat
-    end procedure assistant_shares_inspector_space
-
     subroutine connect_panel_resize(s,splitter,child_names)
         type(studio_t),intent(inout),target :: s
         type(QSplitter),intent(in) :: splitter
@@ -608,20 +607,36 @@ contains
     end subroutine position_assistant_overlay
 
     module procedure sync_assistant_layout
-        logical :: docked
+        logical :: docked,scene,inspector,domain,cover_chat,single_side,shared_right
 
         if(s%widgets%updating_assistant_layout.or.s%assistant_space%isNull())return
         s%widgets%updating_assistant_layout=.true.
-        docked=studio_assistant_is_docked(s)
+        ! A narrow window temporarily covers panels. Keep the requested layout
+        ! and the native dock alive, including the draft and current chat.
+        single_side=s%window%width()<single_side_panel_width
+        shared_right=s%window%width()<wide_workspace_with_chat
+        associate(w=>s%widgets)
+            scene=w%scene_requested.and..not.s%canvas_only
+            inspector=w%inspector_requested.and..not.s%canvas_only
+            domain=w%domain_requested.and..not.s%canvas_only
+            docked=studio_assistant_is_docked(s).or.w%chat_covered
+            if(single_side.and.scene.and.w%prefer_scene)inspector=.false.
+            if(shared_right.and.w%prefer_domain)inspector=.false.
+            cover_chat=docked.and.(s%canvas_only.or.(single_side.and.scene.and.w%prefer_scene).or. &
+                (shared_right.and.(w%prefer_domain.or.(inspector.and.w%prefer_inspector))))
+            if(cover_chat.neqv.w%chat_covered)then
+                w%chat_covered=cover_chat
+                call s%assistant_overlay%setVisible(.not.cover_chat)
+            end if
+            docked=docked.and..not.cover_chat
+            if(shared_right.and.docked)inspector=.false.
+            if(single_side.and.(docked.or.inspector.or.(scene.and.w%prefer_scene)))domain=.false.
+            if(single_side.and.(docked.or.inspector.or.domain))scene=.false.
+        end associate
         if(.not.docked)call s%assistant_space%hide()
-        if(assistant_shares_inspector_space(s))then
-            s%widgets%inspector_covered_by_chat=.true.
-            call s%panels(8)%hide()
-        else if(s%widgets%inspector_covered_by_chat)then
-            s%widgets%inspector_covered_by_chat=.false.
-            call s%panels(8)%setVisible(s%widgets%inspector_requested.and..not.s%focused_surface)
-        end if
-        call sync_project_column(s)
+        call s%panels(5)%setVisible(domain)
+        call s%panels(8)%setVisible(inspector)
+        call s%left_column%setVisible(scene)
         if(.not.s%assistant_overlay%isNull())then
             if(docked)then
                 if(.not.s%assistant_space%isVisible())then
@@ -678,9 +693,7 @@ contains
         integer,intent(in)::index
         type(QWidget)::frame,header
         type(QHBoxLayout)::header_layout
-        type(QLabel)::label,symbol
-        type(QIcon)::icon
-        integer,parameter :: panel_icons(*)=[icon_scene,0,0,0,icon_parameter_panels,23,0,40]
+        integer,parameter :: panel_icons(*)=[icon_scene,0,0,0,icon_domain_panel,icon_basis_panel,0,40]
 
         call build_opaque_panel(panel,frame,studio_panel_fill,'panel')
         s%panels(index)=panel
@@ -691,20 +704,8 @@ contains
         end if
         layout=QVBoxLayout(frame)
         call layout%setContentsMargins(1,1,1,1); call layout%setSpacing(0)
-        header=QWidget(); call header%setObjectName('panelHeader'); call header%setFixedHeight(32)
-        header_layout=QHBoxLayout(header)
-        call header_layout%setContentsMargins(panel_inset,0,6,0); call header_layout%setSpacing(4)
-        symbol=QLabel('')
-        call symbol%setFixedSize(19,19)
-        call symbol%setScaledContents(.true.)
-        icon=line_icon(panel_icons(index),symbol)
-        call icon%delete()
-        call header_layout%addWidget(symbol)
-        call header_layout%addSpacing(2)
-        label=QLabel(title); call label%setObjectName('panelTitle')
-        s%panel_titles(index)=label
-        if(index==6)s%basis_title=label
-        call header_layout%addWidget(label,1)
+        call build_panel_header(header,header_layout,title,panel_icons(index),s%panel_titles(index))
+        if(index==6)s%basis_title=s%panel_titles(index)
         if(index==1)then
             call panel%setAccessibleName('Scene browser')
             call build_project_actions(header_layout,header,s)
@@ -716,9 +717,8 @@ contains
         end if
         s%close_buttons(index)=QPushButton('',header)
         call s%close_buttons(index)%setObjectName('panelClose')
-        call s%close_buttons(index)%setFixedSize(27,27)
+        call style_panel_action(s%close_buttons(index))
         call s%close_buttons(index)%setIcon(line_icon(icon_close))
-        call s%close_buttons(index)%setIconSize(15,15)
         if(index==5.or.index==6)then
             call set_status_hint(s%close_buttons(index),'Hide '//title)
         else
@@ -754,14 +754,13 @@ contains
         type(studio_t),intent(inout),target::s
         type(QToolButton)::button
         type(QMenu)::menu
-        type(QAction)::find,reveal
+        type(QShortcut)::find
 
         associate(isolate=>s%widgets%project_browser%isolate)
             isolate=QToolButton(parent)
             call isolate%setObjectName('studioSceneIsolation')
             call isolate%setIcon(line_icon(icon_isolate))
-            call isolate%setIconSize(18,18)
-            call isolate%setFixedSize(25,25)
+            call style_panel_action(isolate)
             call isolate%setCheckable(.true.)
             call isolate%setAccessibleName('Isolate selection')
             call set_status_hint(isolate,'Isolate selection · Click again to restore the scene')
@@ -771,38 +770,18 @@ contains
         button=QToolButton(parent)
         call button%setObjectName('studioProjectActionsButton')
         call button%setIcon(line_icon(icon_more))
-        call button%setIconSize(17,17)
-        call button%setFixedSize(25,25)
-        call set_status_hint(button,studio_tooltip('Scene commands','Find, isolate, rename, or organize objects in the scene.'))
+        call style_panel_action(button)
+        call set_status_hint(button,'Show all objects or expand and collapse the Scene tree')
         call button%setAccessibleName('Scene commands')
         menu=QMenu('Scene',button)
         call register_status_menu(menu)
         call menu%setObjectName('studioProjectSelectionMenu')
-        find=QAction('Find in Scene',menu)
-        call find%setShortcut('Ctrl+F')
-        call find%setIcon(line_icon(27))
-        call s%surface%addAction(find)
-        call menu%addAction(find)
-        call find%triggered%connect(focus_scene_search,s%callback)
-        call menu_action(menu,'Reveal in Scene','',s,scene_reveal_command,2,reveal)
-        call reveal%setObjectName('studioSceneRevealAction')
-        call menu%addSeparator()
-        call menu_action(menu,'Fit selection','',s,fit_selection_command,icon_fit_selection,s%widgets%project_fit_action)
-        call menu_action(menu,'Show or hide selection','',s,toggle_patch_visibility_command,31,s%widgets%scene_selection_visibility_action)
-        call s%widgets%scene_selection_visibility_action%setObjectName('studioSceneSelectionVisibilityAction')
-        call menu_action(menu,'Show all objects','',s,project_show_all_command,13)
-        call menu%addSeparator()
-        call menu_action(menu,'Inspect parameters','',s,inspect_patch_command,33,s%widgets%project_inspect_action)
-        call s%widgets%project_fit_action%setObjectName('studioProjectFitAction')
-        call s%widgets%project_inspect_action%setObjectName('studioProjectInspectAction')
-        call menu%addAction(s%widgets%transform_action)
-        call menu%addAction(s%widgets%project_duplicate_action)
-        call menu%addAction(s%widgets%project_rename_action)
+        find=QShortcut('Ctrl+F',s%surface)
+        call find%activated%connect(focus_scene_search,s%callback)
+        call menu_action(menu,'Show all','',s,project_show_all_command,31)
         call menu%addSeparator()
         call menu_action(menu,'Expand all','',s,project_expand_command,30)
         call menu_action(menu,'Collapse all','',s,project_collapse_command,36)
-        call menu%addSeparator()
-        call menu%addAction(s%widgets%project_remove_action)
         call button%setMenu(menu)
         call button%setPopupMode(QToolButton_InstantPopup)
         call row%addWidget(button)
@@ -1807,6 +1786,7 @@ contains
         type(studio_t),intent(inout),target::s
         type(QWidget)::bar
         type(QHBoxLayout)::row
+        type(QVBoxLayout)::fields
         type(QMenu)::menu
         type(QActionGroup)::choices
         integer::i
@@ -1816,8 +1796,11 @@ contains
 
         bar=QWidget(s%panels(1))
         call bar%setObjectName('studioSceneSearchBar')
-        row=QHBoxLayout(bar)
-        call row%setContentsMargins(panel_inset,6,panel_inset,4)
+        fields=QVBoxLayout(bar)
+        call fields%setContentsMargins(panel_inset,6,panel_inset,4)
+        call fields%setSpacing(4)
+        row=QHBoxLayout()
+        call fields%addLayout(row)
         call row%setSpacing(5)
         associate(view=>s%widgets%project_browser)
             view%search=QLineEdit(parent=bar)
@@ -1825,7 +1808,6 @@ contains
             call view%search%setPlaceholderText('Find in scene')
             call view%search%setAccessibleName('Find in scene')
             call set_status_hint(view%search,'Find objects by name · Ctrl+F')
-            call view%search%setClearButtonEnabled(.true.)
             call view%search%setFixedHeight(29)
             call view%search%textChanged%connect(on_scene_search,s)
             call row%addWidget(view%search,1)
@@ -1856,6 +1838,16 @@ contains
             call view%filter_button%setMenu(menu)
             call view%filter_button%setPopupMode(QToolButton_InstantPopup)
             call row%addWidget(view%filter_button)
+            view%filter_clear=QToolButton(bar)
+            call view%filter_clear%setObjectName('studioSceneFilterClear')
+            call view%filter_clear%setProperty('panelScope',.true.)
+            call view%filter_clear%setToolButtonStyle(Qt_ToolButtonTextBesideIcon)
+            call view%filter_clear%setIcon(line_icon(icon_close))
+            call view%filter_clear%setIconSize(14,14)
+            call view%filter_clear%setFixedHeight(25)
+            call view%filter_clear%clicked%connect(clear_scene_scope,s)
+            call view%filter_clear%hide()
+            call fields%addWidget(view%filter_clear)
             call layout%addWidget(bar)
         end associate
     end subroutine build_scene_search
@@ -1910,6 +1902,16 @@ contains
             call sync_scene_filter_ui(s)
         end select
     end subroutine on_scene_filter
+
+    subroutine clear_scene_scope(data)
+        class(*),intent(inout),optional::data
+
+        select type(s=>data)
+        type is(studio_t)
+            call s%widgets%project_browser%filters(1)%trigger()
+            call s%widgets%project_browser%search%setFocus()
+        end select
+    end subroutine clear_scene_scope
 
     subroutine clear_scene_filters(data)
         class(*),intent(inout),optional::data
@@ -2254,7 +2256,6 @@ contains
         end do
         call s%widgets%domain_knot_tools%setVisible(s%domain_edit_knots)
         call s%widgets%domain_groups%setVisible(s%domain_edit_knots.and.s%domain_knot_details)
-        call s%widgets%project_inspect_action%setEnabled(s%selected_multipatch==0.and.s%live_scene%valid)
         call s%widgets%canvas_action%setChecked(s%canvas_only)
         call sync_snap_controls(s)
         call sync_selection_filter(s)
@@ -2322,12 +2323,15 @@ contains
         integer::i,panel
         logical :: visible
 
-        s%focused_surface=s%selected_multipatch>0
+        s%focused_surface=.false.
+        s%widgets%prefer_scene=.false.
+        s%widgets%prefer_inspector=.false.
+        s%widgets%prefer_domain=.false.
         s%saved_panels=.false.
         s%saved_panels(workspace_panels)=.true.
         do i=1,size(workspace_panels)
             panel=workspace_panels(i)
-            visible=panel<5.or..not.s%focused_surface
+            visible=(panel/=5.and.panel/=6).or.(s%selected_multipatch==0.and.s%selected_mesh==0)
             call set_panel_visibility(s,panel,visible)
         end do
         call s%columns%setSizes([264,1041,342]); call s%center_rows%setSizes([488,293])
@@ -2335,7 +2339,7 @@ contains
         s%assistant_width=default_assistant_width
         call size_assistant_column(s)
         call position_assistant_overlay(s)
-        call sync_project_column(s)
+        call sync_assistant_layout(s)
     end procedure restore_workspace_layout
 
     module procedure leave_viewport_focus
@@ -2343,59 +2347,74 @@ contains
         s%focused_surface=.false.
         do i=1,size(workspace_panels)
             panel=workspace_panels(i)
+            if((panel==5.or.panel==6).and.(s%selected_multipatch>0.or.s%selected_mesh>0))cycle
             call set_panel_visibility(s,panel,s%saved_panels(panel))
         end do
         call s%columns%setSizes(s%normal_columns); call s%center_rows%setSizes(s%normal_center)
-        call sync_project_column(s)
+        call sync_assistant_layout(s)
     end procedure leave_viewport_focus
 
     module procedure toggle_canvas
-
+        ! Canvas mode covers the docked panels without changing their requested
+        ! state or which panel has priority on a compact window.
         if(.not.s%canvas_only)then
-            s%before_canvas_focus=s%focused_surface
-            s%before_canvas_project=s%widgets%scene_requested
-            s%before_canvas_ai=studio_assistant_is_visible(s)
-            if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
+            if(.not.s%focused_surface)then
+                s%normal_columns=s%columns%sizes()
+                s%normal_center=s%center_rows%sizes()
+            end if
+            s%before_canvas_basis=s%panels(6)%isVisible()
+            s%before_canvas_floating_chat=studio_assistant_is_visible(s).and..not.studio_assistant_is_docked(s)
             s%canvas_only=.true.
             call s%command_ribbon%hide()
             call s%tool_strip%hide()
             call s%widgets%leave_canvas_button%show()
-            call set_panel_visibility(s,1,.false.)
-            call hide_studio_assistant(s)
+            if(s%widgets%domain_requested)call cancel_ruler_extract(s)
+            if(s%before_canvas_basis)call set_panel_visibility(s,6,.false.)
+            if(s%before_canvas_floating_chat)call hide_studio_assistant(s)
         else
             s%canvas_only=.false.
             call s%command_ribbon%show()
             call s%tool_strip%show()
             call s%widgets%leave_canvas_button%hide()
-            if(.not.s%before_canvas_focus.and.s%selected_multipatch==0)call invoke_command(s,toggle_parameter_panels_command)
-            call set_panel_visibility(s,1,s%before_canvas_project)
-            if(s%before_canvas_ai)call invoke_command(s,show_assistant_command)
+            if(s%before_canvas_basis)call set_panel_visibility(s,6,.true.)
+            if(s%before_canvas_floating_chat)call invoke_command(s,show_assistant_command)
         end if
-        call sync_project_column(s)
+        call sync_assistant_layout(s)
+        if(.not.s%canvas_only.and..not.s%focused_surface)then
+            call s%columns%setSizes(s%normal_columns)
+            call s%center_rows%setSizes(s%normal_center)
+        end if
         call s%surface%setFocus()
     end procedure toggle_canvas
 
     module procedure set_panel_visibility
-        logical :: in_left_column
-
-        if(index==5.and..not.visible)call cancel_ruler_extract(s)
-        in_left_column=index==1
-        if(in_left_column)s%widgets%scene_requested=visible
+        if(index==5)then
+            s%widgets%domain_requested=visible
+            if(.not.visible)then
+                call cancel_ruler_extract(s)
+                s%widgets%prefer_domain=.false.
+            end if
+        end if
+        if(index==1)s%widgets%scene_requested=visible
         if(visible.and.(index==5.or.index==6).and..not.s%canvas_only)s%focused_surface=.false.
-        call s%panels(index)%setVisible(visible)
+        if(index/=5.and.index/=8)call s%panels(index)%setVisible(visible)
         if(index==6)call s%lower_row%setVisible(visible)
         if(index==4)call s%panel_actions(index)%setChecked(visible)
-        if(index==8)s%widgets%inspector_requested=visible
-        if(in_left_column.or.index==5.or.index==8)call sync_project_column(s)
+        if(index==8)then
+            s%widgets%inspector_requested=visible
+            if(visible)then
+                s%widgets%prefer_domain=.false.
+                s%widgets%prefer_scene=.false.
+            end if
+        end if
+        if(index==1.or.index==5.or.index==8)call sync_assistant_layout(s)
     end procedure set_panel_visibility
 
-    module procedure sync_project_column
-        logical :: visible
-
-        visible=s%widgets%scene_requested.and..not.s%canvas_only
-        if(visible.and.s%window%width()<single_side_panel_width)then
-            visible=.not.(studio_assistant_is_docked(s).or.s%panels(8)%isVisible().or.s%panels(5)%isVisible())
-        end if
-        call s%left_column%setVisible(visible)
-    end procedure sync_project_column
+    module procedure hide_patch_plots
+        ! Meshes and assemblies have no single knot domain. Leave the user's
+        ! Scene, Inspector, Assistant and camera settings untouched.
+        s%before_canvas_basis=.false.
+        if(s%widgets%domain_requested)call set_panel_visibility(s,5,.false.)
+        if(s%panels(6)%isVisible())call set_panel_visibility(s,6,.false.)
+    end procedure hide_patch_plots
 end submodule studio_ui_layout

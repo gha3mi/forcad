@@ -7,7 +7,7 @@ module studio_selection_status
     use studio_scene, only: studio_scene_is_visible
     use studio_selection, only: selection_target_t,selection_patch,selection_control,selection_assembly,selection_mesh, &
         pick_face,pick_edge,pick_vertex
-    use studio_single_patch, only: single_patch_controls,read_single_patch_controls,single_patch_name
+    use studio_single_patch, only: patch_inspection,read_patch_inspection,single_patch_name
     use studio_state, only: studio_t,dp,studio_mesh_count,studio_mesh_valid,studio_mesh_cell_label
     use studio_units, only: display_length,unit_symbol,unitless
     use studio_viewport_scene, only: viewport_feature_text,corner_sample
@@ -126,22 +126,22 @@ contains
         character(*),intent(in) :: name
         logical,intent(in) :: brief
         character(:),allocatable :: text
-        type(single_patch_controls) :: controls
+        type(patch_inspection) :: control
         real(dp) :: point(3)
 
         text=''
         if(target%item<1)return
         text='Control point '//integer_text(target%item)
         if(brief)return
-        call read_single_patch_controls(target%rank,controls,variant=target%id,catalog=s%document%patches)
-        if(.not.controls%valid.or.target%item>size(controls%weights))then
+        call read_patch_inspection(target%rank,target%id,s%document%patches,control,0,0,target%item-1,1)
+        if(.not.control%valid.or.target%item>control%control_count)then
             text=text//separator//'Control data unavailable'
             return
         end if
-        point=controls%points(:,target%item)
+        point=real(control%points(:,1),dp)
         if(s%control_dragging.and.s%selected_control==target%item.and. &
             s%entity_kind==target%rank.and.s%live_scene%variant==target%id)point=s%control_preview
-        text=text//separator//position_text(s,point)//separator//'Weight '//number_text(controls%weights(target%item))//separator//name
+        text=text//separator//position_text(s,point)//separator//'Weight '//number_text(real(control%weights(1),dp))//separator//name
     end function control_status
 
     function patch_status(s,target,name,brief) result(text)

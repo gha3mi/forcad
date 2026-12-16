@@ -1,6 +1,6 @@
 title: Preview mesh sizing on a volume assembly
 
-Select a volume assembly in **Scene** and enable **Tools: Live**. Choose a target cell size in project units, one set of U/V/W counts for all patches, or individual counts per patch.
+Select a volume assembly in **Scene** and enable **Studio tools**. Choose a target cell size in project units, one set of U/V/W counts for all patches, or individual counts per patch.
 
 > Preview a conforming hex mesh for the selected assembly. Aim for 2 model units per cell. Show the total cells and which patch directions need different counts at a join. Wait before generating it.
 

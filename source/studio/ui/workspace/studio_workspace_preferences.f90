@@ -53,6 +53,7 @@ contains
             visible=values%visible_panels(i).or.panel==4
             call workspace%panels(panel)%setVisible(visible)
             if(panel==1)left_visible=visible
+            if(panel==5)workspace%widgets%domain_requested=visible
             if(panel==6)basis_visible=visible
             if(panel==4)call workspace%panel_actions(panel)%setChecked(visible)
             if(panel==8)workspace%widgets%inspector_requested=visible
@@ -83,10 +84,12 @@ contains
             panel=workspace_panels(i)
             values%visible_panels(i)=workspace%panel_actions(panel)%isChecked()
             if(panel==8)values%visible_panels(i)=workspace%widgets%inspector_requested
+            if(panel==5)values%visible_panels(i)=workspace%widgets%domain_requested
+            if(panel==6.and.workspace%canvas_only)values%visible_panels(i)=workspace%before_canvas_basis
             if(workspace%focused_surface)values%visible_panels(i)=workspace%saved_panels(panel)
             if(panel==1)values%visible_panels(i)=workspace%widgets%scene_requested
         end do
-        if(workspace%focused_surface)then
+        if(workspace%focused_surface.or.workspace%canvas_only)then
             values%columns=workspace%normal_columns
             values%center_rows=workspace%normal_center
         else

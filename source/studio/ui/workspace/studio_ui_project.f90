@@ -8,13 +8,14 @@ submodule(studio_ui) studio_ui_project
     use studio_status_hints, only: register_status_menu
     use qt, only: QFileDialog_ExistingFiles,QInputDialog_getItem, QHeaderView, QScrollBar, QFontMetrics, Qt_ControlModifier, Qt_Key_A, Qt_ElideRight
     use studio_viewport_scene, only: pick_face, pick_edge, pick_vertex
-    use studio_icons, only: icon_measure
+    use studio_icons, only: icon_measure,icon_parameter_panels
     use studio_units, only: unit_labels
     use studio_commands, only: model_ribbon_tab, create_ribbon_tab, sweep_command, loft_command, rotate_geometry_command, scale_geometry_command
     use studio_command_registry, only: command_visual
     use studio_selection, only: selection_set_t, change_selection_batch
     use studio_state, only: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count, studio_mesh_source_group
-    use studio_project_tree, only: project_row_visibility, scene_visibility_column, scene_feature_row, reveal_project_row, project_target_row
+    use studio_project_tree, only: project_row_visibility, scene_visibility_column, scene_feature_row, scene_features_branch, &
+        reveal_project_row, project_target_row
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
 contains
@@ -91,8 +92,6 @@ contains
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
 
         s%widgets%before_panel_bounds=0.0_dp
-        s%widgets%restore_chat_after_domain=.false.
-        s%widgets%restore_inspector_after_domain=.false.
         call cancel_transform_drag(s)
         call cancel_area_drag(s)
         call s%selection%clear()
@@ -535,7 +534,7 @@ contains
 
         if(id<1.or.id>studio_mesh_count(s))return
         call forget_workspace_selection(s)
-        if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
+        call hide_patch_plots(s)
         if(id/=s%selected_mesh)s%mesh_cell=0
         s%selected_mesh=id
         s%selected_multipatch=0
@@ -577,7 +576,7 @@ contains
         call forget_workspace_selection(s)
         show_members=.true.
         if(present(reveal))show_members=reveal
-        if(.not.s%focused_surface)call invoke_command(s,toggle_parameter_panels_command)
+        call hide_patch_plots(s)
         call clear_mesh_selection(s)
         if(id/=s%selected_multipatch)then
             s%selected_control=0
@@ -644,7 +643,6 @@ contains
             mesh_ids=selection_mesh_records(s)
             can_fit=any([(scene_mesh_drawn(s,mesh_ids(i)),i=1,size(mesh_ids))])
         end if
-        call s%widgets%project_fit_action%setEnabled(can_fit)
         call s%widgets%ribbon%view_fit_action%setEnabled(can_fit)
         label='Show selection'
         if(total>0.and.visible_count==total)then
@@ -656,13 +654,9 @@ contains
         if(s%selection%count()>1)then
             label=label(:4)//' '//integer_text(s%selection%count())//' selected items'
         end if
-        call s%widgets%scene_selection_visibility_action%setEnabled(total>0)
-        call s%widgets%scene_selection_visibility_action%setText(label)
-        call set_status_hint(s%widgets%scene_selection_visibility_action,label)
         call s%widgets%ribbon%view_visibility_action%setEnabled(total>0)
         call s%widgets%ribbon%view_visibility_action%setText(label)
         call s%widgets%ribbon%view_visibility_action%setIconText(label(:4))
-        call s%widgets%scene_selection_visibility_action%setIcon(visibility_icon)
         call s%widgets%ribbon%view_visibility_action%setIcon(visibility_icon)
         call set_status_hint(s%widgets%ribbon%view_visibility_action,studio_tooltip(label,shortcut='Ctrl+Shift+H'))
         isolated=s%isolation%count()>0
@@ -1024,7 +1018,7 @@ contains
                     title=entity_name(kind)//' · '//object_name
                     if(drawn)call append('Fit object',fit_selection_command,icon_fit_selection)
                     if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
-                    call append('Inspect parameters',inspect_patch_command,33)
+                    call append('Domain plots',inspect_patch_command,icon_parameter_panels)
                     call append('Measure…',measure_geometry_command,icon_measure)
                     call menu%addSeparator()
                     submenu=context_submenu('Transform',9)
@@ -1085,6 +1079,7 @@ contains
                 else
                     title='Mesh · '//object_name
                     if(drawn)call append('Fit mesh',fit_selection_command,icon_fit_selection)
+                    if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
                     if(studio_mesh_valid(s,id))then
                         call append('Inspector',show_inspector_command,40)
                         if(drawn.and..not.s%mesh_pick)call append('Pick mesh cells',mesh_pick_command,icon_mesh_pick)
@@ -1125,6 +1120,7 @@ contains
                     if(any([(scene_target_drawn(s,targets%items(i)),i=1,targets%count())]))then
                         call append('Fit members',fit_selection_command,icon_fit_selection)
                     end if
+                    if(.not.from_tree)call append('Reveal in Scene',scene_reveal_command,2)
                     call append('Inspector',show_inspector_command,40)
                     if(targets%count()>0)then
                         call append_visibility('members')
@@ -1155,8 +1151,9 @@ contains
                     case(-1)
                         title='Multipatches'
                         call append('Create multipatch…',new_multipatch_command,87)
-                    case(-4,-2,1:3)
+                    case(-4,scene_features_branch,1:3)
                         title='Geometry folder'
+                        if(branch==scene_features_branch)title='Features'
                         if(branch>0)title=entity_name(branch)//' folder'
                         call append('Show this folder',project_show_branch,31)
                         call append('Hide this folder',project_hide_branch,32)
@@ -1822,9 +1819,21 @@ contains
         logical, intent(in), optional :: include_meshes
         type(selection_set_t) :: targets
         type(selection_target_t), allocatable :: branches(:)
+        integer,allocatable :: features(:)
         integer :: i,kind,n,patches(3),groups,mesh_count
         logical :: meshes
 
+        if(branch==scene_features_branch)then
+            call s%document%patches%live_outputs(features)
+            allocate(branches(size(features)))
+            do i=1,size(features)
+                associate(link=>s%document%patches%design%links(features(i)))
+                    branches(i)=selection_target_t(selection_patch,link%variant,link%kind)
+                end associate
+            end do
+            targets=expand_visibility_targets(s,branches,unique=.true.)
+            return
+        end if
         patches=0
         do kind=1,3
             if(branch==-4.or.branch==kind)patches(kind)=single_patch_count(kind,catalog=s%document%patches)
