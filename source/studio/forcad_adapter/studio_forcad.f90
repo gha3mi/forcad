@@ -1,5 +1,6 @@
 module studio_forcad
     use forcad, only: rk
+    use forcad_multipatch, only: structured_mesh_fits
     use studio_forcad_samples, only: make_sample_patch
     use studio_forcad_transforms, only: affine_transform_t, studio_native_patch, native_patch_kind, rotation_matrix, &
         transform_patch, transform_assembly
@@ -45,6 +46,7 @@ module studio_forcad
     public :: reparameterize_patch, reverse_patch, translate_patch
     public :: multipatch_join, multipatch_side_label, initialize_assembly, append_assembly_patch, append_assembly_join, inspect_native_assembly
     public :: native_assembly_control_map, native_assembly_control_correction, multipatch_join_directions
+    public :: structured_mesh_fits
     public :: forcad_mesh_samples, sample_forcad_patch, sample_forcad_assembly, volume_assembly_size, check_forcad_mesh_joins, join_forcad_volume_mesh, joined_cells_match, estimate_forcad_mesh_samples, &
         resolve_mesh_interfaces, mesh_axis_conflict
     public :: write_iges_worker_output, read_iges_worker_output, write_native_iges, write_iges_units

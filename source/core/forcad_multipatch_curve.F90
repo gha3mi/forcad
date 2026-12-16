@@ -90,6 +90,7 @@ module forcad_multipatch_curve
         procedure :: connect => connect_curve !!> Validate connection metadata and record an oriented endpoint interface.
         procedure, private :: create_common => create_curve
         procedure, private :: create_patches => create_curve_patches
+        procedure :: target_samples !!> Directional sample requests before interface synchronization.
         procedure, private :: create_automatic => create_curve_automatic
         generic :: create => create_common, create_patches, create_automatic
             !!> Sample patches with common, patch-specific, or physically scaled resolutions.
@@ -806,13 +807,35 @@ contains
         integer, intent(in), optional :: max_res
             !! Maximum samples per patch; default is the integer range limit.
         integer, allocatable :: res(:)
+        type(debug) :: status
+
+        if (.not.this%err%ok) return
+        call this%target_samples(target_size,res,status,min_res,max_res)
+        if (.not.status%ok) then
+            this%err=status
+            return
+        end if
+        call create_curve_patches(this, res)
+    end subroutine
+
+    !> Estimate physical sizing without sampling or mutating the assembly.
+    pure subroutine target_samples(this,target_size,res,err,min_res,max_res)
+        class(nurbs_multipatch_curve), intent(in) :: this
+        real(rk), intent(in) :: target_size
+            !! Positive finite target physical segment size.
+        integer, intent(in), optional :: min_res
+            !! Minimum samples per patch; default is two.
+        integer, intent(in), optional :: max_res
+            !! Maximum samples per patch; default is the integer range limit.
+        type(debug), intent(inout) :: err
+        integer, allocatable, intent(out) :: res(:)
         real(rk) :: delta, length, segment
         integer :: c, i, j, maximum, minimum, nc, ncoord
 
-        call require_patches(1,this%npatch,this%err)
-        if (.not.this%err%ok) return
+        call require_patches(1,this%npatch,err)
+        if (.not.err%ok) return
         if (.not. ieee_is_finite(target_size) .or. target_size <= 0.0_rk) then
-            call this%err%set(&
+            call err%set(&
                 code       = 206,&
                 severity   = 1,&
                 category   = "forcad_multipatch_curve",&
@@ -827,7 +850,7 @@ contains
         if (present(min_res)) minimum = min_res
         if (present(max_res)) maximum = max_res
         if (minimum < 1 .or. maximum < minimum) then
-            call this%err%set(&
+            call err%set(&
                 code       = 206,&
                 severity   = 1,&
                 category   = "forcad_multipatch_curve",&
@@ -852,8 +875,6 @@ contains
             end do
             res(i) = sample_count(length,target_size,minimum,maximum)
         end do
-
-        call create_curve_patches(this, res)
     end subroutine
     !===============================================================================
 

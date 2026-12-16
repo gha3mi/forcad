@@ -79,6 +79,7 @@ module forcad_multipatch_surface
         procedure, private :: create_common => create_surface
         procedure, private :: create_uniform => create_surface_uniform
         procedure, private :: create_patches => create_surface_patches
+        procedure :: target_samples !!> Directional sample requests before interface synchronization.
         procedure, private :: create_automatic => create_surface_automatic
         generic :: create => create_common, create_uniform, create_patches, create_automatic
             !!> Sample patches with common, patch-specific, or physically scaled resolutions.
@@ -839,11 +840,33 @@ contains
         logical, intent(in), optional :: synchronize
             !! Synchronize connected tangential counts; default is true.
         integer, allocatable :: res(:,:)
+        type(debug) :: status
+
+        if (.not.this%err%ok) return
+        call this%target_samples(target_size,res,status,min_res,max_res)
+        if (.not.status%ok) then
+            this%err=status
+            return
+        end if
+        call create_surface_patches(this, res, synchronize)
+    end subroutine
+
+    !> Estimate physical sizing without sampling or mutating the assembly.
+    pure subroutine target_samples(this,target_size,res,err,min_res,max_res)
+        class(nurbs_multipatch_surface), intent(in) :: this
+        real(rk), intent(in) :: target_size
+            !! Positive finite target physical edge size.
+        integer, intent(in), contiguous, optional :: min_res(:)
+            !! Two minimum directional counts; defaults to `[2,2]`.
+        integer, intent(in), contiguous, optional :: max_res(:)
+            !! Two maximum directional counts; defaults to the integer range limit.
+        type(debug), intent(inout) :: err
+        integer, allocatable, intent(out) :: res(:,:)
         real(rk) :: delta, length(2), line_length, segment
         integer :: c, i, j, k, maximum(2), minimum(2), nc(2), ncoord
 
-        call sampling_bounds(this%npatch,target_size,min_res,max_res,minimum,maximum,this%err)
-        if (.not.this%err%ok) return
+        call sampling_bounds(this%npatch,target_size,min_res,max_res,minimum,maximum,err)
+        if (.not.err%ok) return
         allocate(res(2,this%get_npatch()))
         do k = 1, this%get_npatch()
             nc = this%patches(k)%get_nc()
@@ -877,8 +900,6 @@ contains
             end do
             res(:,k) = sample_count(length,target_size,minimum,maximum)
         end do
-
-        call create_surface_patches(this, res, synchronize)
     end subroutine
     !===============================================================================
 

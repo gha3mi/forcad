@@ -1,6 +1,6 @@
 module studio_mesh_operations
     use, intrinsic :: iso_fortran_env, only: int64
-    use studio_system_memory, only: mesh_memory_budget,max_xyz_points
+    use studio_system_memory, only: mesh_memory_budget
     use, intrinsic :: iso_c_binding, only: c_double
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use studio_document, only: studio_document_t, document_has_patch, document_mesh_count, document_mesh_source_group, &
@@ -123,14 +123,14 @@ contains
             if(.not.document_has_patch(document,kind,source%members(1)))return
             call copy_single_patch_geometry(kind,source%members(1),patch,catalog=document%patches)
             if(.not.allocated(patch))return
-            call estimate_mesh_resolution(patch,kind,1,target_size,synchronize,samples,error)
+            call estimate_mesh_resolution(patch,kind,target_size,synchronize,samples,error)
         else
             if(group>count_multipatches(document%multipatches))return
             associate(assembly=>document%multipatches%groups(group))
                 if(.not.allocated(assembly%native))return
                 if(size(assembly%definition%members)/=size(source%members))return
                 if(any(assembly%definition%members/=source%members))return
-                call estimate_mesh_resolution(assembly%native,kind,size(source%members),target_size,synchronize,samples,error)
+                call estimate_mesh_resolution(assembly%native,kind,target_size,synchronize,samples,error)
             end associate
         end if
         if(len(error)>0)return
@@ -138,25 +138,15 @@ contains
         error=''
     end subroutine estimate_document_mesh_samples
 
-    subroutine estimate_mesh_resolution(geometry,kind,members,target_size,synchronize,samples,error)
+    subroutine estimate_mesh_resolution(geometry,kind,target_size,synchronize,samples,error)
         class(*),intent(in) :: geometry
-        integer,intent(in) :: kind,members
+        integer,intent(in) :: kind
         real(c_double),intent(in) :: target_size
         logical,intent(in) :: synchronize
         integer,allocatable,intent(out) :: samples(:,:)
         character(:),allocatable,intent(out) :: error
-        integer :: maximum
-        integer(int64) :: budget,probes,cross_section
-        integer(int64), parameter :: preview_work_bytes=64_int64*1024*1024
 
-        budget=mesh_memory_budget()/mesh_sample_bytes(kind)
-        probes=min(budget,preview_work_bytes/mesh_sample_bytes(kind))
-        cross_section=int(members,int64)*2_int64**(kind-1)
-        maximum=int(min(probes,int(max_xyz_points,int64))/cross_section)
-        error='The target-size preview exceeds the available mesh work budget.'
-        if(maximum<3)return
-
-        call estimate_forcad_mesh_samples(geometry,kind,real(target_size,rk),synchronize,maximum,samples,error)
+        call estimate_forcad_mesh_samples(geometry,kind,real(target_size,rk),synchronize,samples,error)
         if(len(error)>0)return
         error='The estimated mesh exceeds the supported node or cell index range. Increase the target size.'
         if(.not.mesh_samples_fit(kind,samples))return
@@ -322,7 +312,7 @@ contains
             associate(mesh=>job%sample%mesh)
                 kind=mesh%kind
                 members=mesh%parts%variant
-                call estimate_mesh_resolution(job%sample%geometry,kind,size(members),real(mesh%target_size,c_double), &
+                call estimate_mesh_resolution(job%sample%geometry,kind,real(mesh%target_size,c_double), &
                     mesh%synchronize,samples,job%error)
                 if(len(job%error)>0)return
                 if(allocated(job%joins))then

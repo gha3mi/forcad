@@ -56,6 +56,7 @@ module forcad_multipatch_volume
 
     private
     public :: nurbs_multipatch_volume
+    public :: join_structured_mesh
     public :: structured_mesh_part, check_volume_mesh_joins, join_volume_mesh, volume_mesh_matches
     public :: build_block_volume
     public :: radial_volume_station, build_radial_volume, radial_core_count, radial_sector_count
@@ -131,6 +132,7 @@ module forcad_multipatch_volume
         procedure, private :: create_common => create_volume
         procedure, private :: create_uniform => create_volume_uniform
         procedure, private :: create_patches => create_volume_patches
+        procedure :: target_samples !!> Directional sample requests before interface synchronization.
         procedure, private :: create_automatic => create_volume_automatic
         generic :: create => create_common, create_uniform, create_patches, create_automatic
             !!> Sample patches with common, patch-specific, or physically scaled resolutions.
@@ -1502,11 +1504,33 @@ contains
         logical, intent(in), optional :: synchronize
             !! Synchronize connected tangential counts; default is true.
         integer, allocatable :: res(:,:)
+        type(debug) :: status
+
+        if (.not.this%err%ok) return
+        call this%target_samples(target_size,res,status,min_res,max_res)
+        if (.not.status%ok) then
+            this%err=status
+            return
+        end if
+        call create_volume_patches(this, res, synchronize)
+    end subroutine
+
+    !> Estimate physical sizing without sampling or mutating the assembly.
+    pure subroutine target_samples(this,target_size,res,err,min_res,max_res)
+        class(nurbs_multipatch_volume), intent(in) :: this
+        real(rk), intent(in) :: target_size
+            !! Positive finite target physical edge size.
+        integer, intent(in), contiguous, optional :: min_res(:)
+            !! Three minimum directional counts; defaults to `[2,2,2]`.
+        integer, intent(in), contiguous, optional :: max_res(:)
+            !! Three maximum directional counts; defaults to the integer range limit.
+        type(debug), intent(inout) :: err
+        integer, allocatable, intent(out) :: res(:,:)
         real(rk) :: delta, length(3), line_length, segment
         integer :: c, i, j, k, maximum(3), minimum(3), nc(3), ncoord, p
 
-        call sampling_bounds(this%npatch,target_size,min_res,max_res,minimum,maximum,this%err)
-        if (.not.this%err%ok) return
+        call sampling_bounds(this%npatch,target_size,min_res,max_res,minimum,maximum,err)
+        if (.not.err%ok) return
         allocate(res(3,this%get_npatch()))
         do p = 1, this%get_npatch()
             nc = this%patches(p)%get_nc()
@@ -1559,8 +1583,6 @@ contains
             end do
             res(:,p) = sample_count(length,target_size,minimum,maximum)
         end do
-
-        call create_volume_patches(this, res, synchronize)
     end subroutine
     !===============================================================================
 
@@ -1810,21 +1832,30 @@ contains
         integer,intent(in) :: samples(:,:)
         type(multipatch_connection),intent(in) :: joins(:)
         character(:),allocatable,intent(out) :: error
+
+        call check_mesh_joins(3,samples,joins,error)
+    end subroutine check_volume_mesh_joins
+
+    subroutine check_mesh_joins(ndim,samples,joins,error)
+        integer,intent(in) :: ndim,samples(:,:)
+        type(multipatch_connection),intent(in) :: joins(:)
+        character(:),allocatable,intent(out) :: error
         integer :: join,a,b,axes_a(3),axes_b(3)
         character(16) :: number
 
-        error='The mesh needs a sampled volume assembly with validated joins.'
-        if(size(samples,2)<1.or.size(samples,1)/=3.or.any(samples<2))return
+        error='The mesh needs a sampled assembly with validated joins.'
+        if(size(samples,2)<1.or.size(samples,1)/=3.or.any(samples(:ndim,:)<2).or.any(samples(ndim+1:,:)/=1))return
         do join=1,size(joins)
             associate(seam=>joins(join))
                 a=seam%get_patch_a()
                 b=seam%get_patch_b()
-                error='A mesh join does not identify two valid volume faces.'
+                error='A mesh join does not identify two valid boundaries.'
                 if(min(a,b)<1.or.max(a,b)>size(samples,2))return
-                if(min(seam%get_side_a(),seam%get_side_b())<1.or.max(seam%get_side_a(),seam%get_side_b())>6)return
+                if(min(seam%get_side_a(),seam%get_side_b())<1.or.max(seam%get_side_a(),seam%get_side_b())>2*ndim)return
                 if(a==b.and.seam%get_side_a()==seam%get_side_b())return
+                if(ndim<3.and.(seam%is_swapped().or.any(seam%is_flipped([1,2]))))return
                 call volume_interface_axes(seam,axes_a,axes_b)
-                if(any(samples(axes_a(:2),a)/=samples(axes_b(:2),b)))then
+                if(any(samples(axes_a(:ndim-1),a)/=samples(axes_b(:ndim-1),b)))then
                     write(number,'(i0)')join
                     error='Interface '//trim(number)//' needs matching cell counts along corresponding face directions.'
                     return
@@ -1832,7 +1863,7 @@ contains
             end associate
         end do
         error=''
-    end subroutine check_volume_mesh_joins
+    end subroutine check_mesh_joins
 
     !> Stitch sampled native hex patches along recorded faces, retaining source patch and cell order.
     subroutine join_volume_mesh(parts,joins,connected_points,connected_cells,error)
@@ -1841,14 +1872,28 @@ contains
         character(:),allocatable,intent(out) :: error
         integer,allocatable,intent(out) :: connected_cells(:,:)
         real(rk),allocatable,intent(out) :: connected_points(:,:)
+        call join_structured_mesh(3,parts,joins,connected_points,connected_cells,error)
+    end subroutine join_volume_mesh
+
+    !> Join line, quad or hex parts with the same oriented node numbering.
+    subroutine join_structured_mesh(ndim,parts,joins,connected_points,connected_cells,error)
+        integer,intent(in) :: ndim
+        class(structured_mesh_part),intent(in) :: parts(:)
+        type(multipatch_connection),intent(in) :: joins(:)
+        character(:),allocatable,intent(out) :: error
+        integer,allocatable,intent(out) :: connected_cells(:,:)
+        real(rk),allocatable,intent(out) :: connected_points(:,:)
         integer,allocatable :: node_map(:),cells(:,:)
         integer :: node_offsets(0:size(parts)),cell_offsets(0:size(parts))
         real(rk),allocatable :: points(:,:)
-        integer :: part,i,j,offset_node,offset_cell,local,used(8),filled,global
+        integer :: part,i,j,offset_node,offset_cell,local,used(8),filled,global,width
 
-        call volume_mesh_node_map(parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.true.)
+        error='Choose structured line, quad or hex elements.'
+        if(ndim<1.or.ndim>3)return
+        width=2**ndim
+        call mesh_node_map(ndim,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.true.)
         if(len(error)>0)return
-        allocate(points(maxval(node_map),3),cells(cell_offsets(size(parts)),8))
+        allocate(points(maxval(node_map),3),cells(cell_offsets(size(parts)),width))
         filled=0
         do part=1,size(parts)
             offset_node=node_offsets(part-1)
@@ -1860,20 +1905,20 @@ contains
                     points(global,:)=item%points(local,:)
                     filled=global
                 end do
-                error='A joined hexahedron has repeated node indices.'
+                error='A joined cell has repeated node indices.'
                 do i=1,size(item%cells,1)
-                    used=node_map(offset_node+item%cells(i,:))
-                    do j=2,8
+                    used(:width)=node_map(offset_node+item%cells(i,:))
+                    do j=2,width
                         if(any(used(:j-1)==used(j)))return
                     end do
-                    cells(offset_cell+i,:)=used
+                    cells(offset_cell+i,:)=used(:width)
                 end do
             end associate
         end do
         call move_alloc(points,connected_points)
         call move_alloc(cells,connected_cells)
         error=''
-    end subroutine join_volume_mesh
+    end subroutine join_structured_mesh
 
     !> Compare saved hex connectivity with the numbering induced by the current patch interfaces.
     logical function volume_mesh_matches(parts,joins,cells) result(matches)
@@ -1885,7 +1930,7 @@ contains
         character(:),allocatable :: error
 
         matches=.false.
-        call volume_mesh_node_map(parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.false.)
+        call mesh_node_map(3,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions=.false.)
         if(len(error)>0)return
         if(any(shape(cells)/=[cell_offsets(size(parts)),8]))return
         do part=1,size(parts)
@@ -1897,7 +1942,8 @@ contains
         matches=.true.
     end function volume_mesh_matches
 
-    subroutine volume_mesh_node_map(parts,joins,node_offsets,cell_offsets,node_map,error,check_positions)
+    subroutine mesh_node_map(ndim,parts,joins,node_offsets,cell_offsets,node_map,error,check_positions)
+        integer,intent(in) :: ndim
         logical,intent(in) :: check_positions
         class(structured_mesh_part),intent(in) :: parts(:)
         type(multipatch_connection),intent(in) :: joins(:)
@@ -1908,7 +1954,7 @@ contains
         integer :: sample_nodes,part_cells,part,i,join,a,b
         real(rk) :: scales(size(parts)),scale,delta
 
-        call check_volume_mesh_joins(reshape([(parts(part)%samples,part=1,size(parts))],[3,size(parts)]),joins,error)
+        call check_mesh_joins(ndim,reshape([(parts(part)%samples,part=1,size(parts))],[3,size(parts)]),joins,error)
         if(len(error)>0)return
         error='The mesh does not contain the expected native sample data.'
         node_offsets(0)=0
@@ -1918,9 +1964,9 @@ contains
                 if(.not.allocated(item%points).or..not.allocated(item%cells))return
                 sample_nodes=size(item%points,1)
                 part_cells=size(item%cells,1)
-                if(size(item%points,2)/=3.or.size(item%cells,2)/=8)return
+                if(size(item%points,2)/=3.or.size(item%cells,2)/=2**ndim)return
                 if(int(item%samples(1),int64)*item%samples(2)>sample_nodes)return
-                if(product(int(item%samples,int64))/=sample_nodes.or.product(int(item%samples-1,int64))/=part_cells)return
+                if(product(int(item%samples,int64))/=sample_nodes.or.product(int(item%samples(:ndim)-1,int64))/=part_cells)return
                 if(check_positions)then
                     if(.not.all(ieee_is_finite(item%points)))return
                     scales(part)=max(maxval(abs(item%points)),tiny(1.0_rk))
@@ -1937,9 +1983,18 @@ contains
             associate(seam=>joins(join))
                 a=seam%get_patch_a()
                 b=seam%get_patch_b()
-                call boundary_index(parts(a)%samples,seam%get_side_a(),.false.,.false.,[.false.,.false.],face_a)
-                call boundary_index(parts(b)%samples,seam%get_side_b(),seam%is_reversed(),seam%is_swapped(), &
-                    seam%is_flipped([1,2]),face_b)
+                select case(ndim)
+                case(1)
+                    call boundary_index(parts(a)%samples(1),seam%get_side_a(),.false.,face_a)
+                    call boundary_index(parts(b)%samples(1),seam%get_side_b(),.false.,face_b)
+                case(2)
+                    call boundary_index(parts(a)%samples(:2),seam%get_side_a(),.false.,face_a)
+                    call boundary_index(parts(b)%samples(:2),seam%get_side_b(),seam%is_reversed(),face_b)
+                case default
+                    call boundary_index(parts(a)%samples,seam%get_side_a(),.false.,.false.,[.false.,.false.],face_a)
+                    call boundary_index(parts(b)%samples,seam%get_side_b(),seam%is_reversed(),seam%is_swapped(), &
+                        seam%is_flipped([1,2]),face_b)
+                end select
                 if(check_positions)then
                     error='ForCAD mesh samples do not coincide across a planned join.'
                     scale=max(scales(a),scales(b))
@@ -1953,6 +2008,6 @@ contains
         end do
         call disjoint_set_map(parent,node_map)
         error=''
-    end subroutine volume_mesh_node_map
+    end subroutine mesh_node_map
 
 end module forcad_multipatch_volume

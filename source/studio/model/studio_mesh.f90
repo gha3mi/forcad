@@ -1,9 +1,8 @@
 ! Keep the sampled mesh returned by ForCAD separate from editable patch geometry.
 module studio_mesh
-    use studio_system_memory, only: max_xyz_points
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_forcad, only: rk, studio_mesh_part=>forcad_mesh_samples,sample_forcad_patch,sample_forcad_assembly, &
-        volume_assembly_size,join_forcad_volume_mesh,studio_native_problem
+        volume_assembly_size,join_forcad_volume_mesh,studio_native_problem,structured_mesh_fits
     use studio_single_patch, only: studio_patch_catalog,copy_single_patch_geometry,single_patch_available,single_patch_mesh_revision
     use studio_multipatch, only: multipatch_join
     implicit none(type, external)
@@ -44,26 +43,8 @@ contains
 
     pure logical function mesh_samples_fit(kind,samples) result(fits)
         integer, intent(in) :: kind,samples(:,:)
-        integer(int64) :: node_budget,cell_budget,nodes,cells
-        integer :: part,axis
-
-        fits=.false.
-        if(kind<1.or.kind>3.or.size(samples,1)/=3.or.size(samples,2)==0)return
-        if(any(samples(:kind,:)<2))return
-        node_budget=max_xyz_points
-        cell_budget=int(huge(1),int64)/(2**kind)
-        do part=1,size(samples,2)
-            nodes=1
-            cells=1
-            do axis=1,kind
-                if(samples(axis,part)>node_budget/nodes.or.samples(axis,part)-1>cell_budget/cells)return
-                nodes=nodes*samples(axis,part)
-                cells=cells*(samples(axis,part)-1)
-            end do
-            node_budget=node_budget-nodes
-            cell_budget=cell_budget-cells
-        end do
-        fits=.true.
+        fits=kind>=1.and.kind<=3.and.size(samples,1)==3
+        if(fits)fits=structured_mesh_fits(samples(:kind,:))
     end function mesh_samples_fit
 
     subroutine move_studio_mesh(source,destination)

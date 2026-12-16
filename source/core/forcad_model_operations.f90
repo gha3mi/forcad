@@ -3,6 +3,7 @@
 module forcad_model_operations
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
+    use forcad_model_assemblies, only: connected_group, connected_mesh
     use forcad_utils, only: coordinate_frame, frame_from_points, axis_rotation
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -22,6 +23,7 @@ module forcad_model_operations
     integer, parameter, public :: translation=23, rotation=24, scaling=25, reflection=26, affine=27
     integer, parameter, public :: refinement=28, insertion=29, subdivision=30, extraction=31, section=32
     integer, parameter, public :: control=33, weight=34, deformation=35
+    integer, parameter, public :: assembly=36, member_patch=37, meshing=38
     real(rk), parameter :: degrees=180.0_rk/acos(-1.0_rk)
     real(rk), parameter :: zero(3)=0.0_rk
 
@@ -33,6 +35,8 @@ module forcad_model_operations
         type(nurbs_curve), allocatable :: curve
         type(nurbs_surface), allocatable :: surface
         type(nurbs_volume), allocatable :: volume
+        type(connected_group), allocatable :: group
+        type(connected_mesh), allocatable :: mesh
     end type
 
 contains
@@ -42,7 +46,8 @@ contains
         integer, intent(in) :: op,n,others,selector
         ok=.false.
         if (others<0.or.n<0) return
-        if (others>0.and..not.any(op==[sweeping,lofting,filling])) return
+        if (others>0.and..not.any(op==[sweeping,lofting,filling,assembly,member_patch,control,weight])) return
+        if (any(op==[control,weight]).and.others>1) return
         select case(op)
         case(scalar,circle,extrusion,weight,fillet)
             ok=n==1
@@ -72,6 +77,12 @@ contains
             ok=n==15
         case(subdivision,section)
             ok=n==1
+        case(assembly)
+            ok=n==0.and.others>=1
+        case(member_patch)
+            ok=n==0.and.others==1
+        case(meshing)
+            ok=(selector==0.and.n>=1.and.n<=3).or.(selector==1.and.n==1)
         case(deformation)
             ok=(n==7.or.n==8)
         case default
@@ -85,8 +96,8 @@ contains
 
     ! Bare numbers use model lengths, radians or dimensionless values as
     ! appropriate. Explicit quantities must have the expected dimension.
-    subroutine check_input(op,i,value,powers,error)
-        integer, intent(in) :: op,i,powers(2)
+    subroutine check_input(op,i,value,powers,error,selector)
+        integer, intent(in) :: op,i,powers(2),selector
         real(rk), intent(in) :: value
         character(:), allocatable, intent(inout) :: error
         integer, parameter :: distance=1,positive=2,angle=3,number=4,count=5,nonnegative=6,ratio=7
@@ -109,6 +120,8 @@ contains
         case(pattern)
             if (i==1) kind=count
             if (i==5) kind=angle
+        case(meshing)
+            kind=merge(positive,count,selector==1)
         case(lofting)
             kind=count
         case(refinement)

@@ -95,91 +95,68 @@ contains
         valid=.true.
     end function sample_forcad_assembly
 
-    subroutine estimate_forcad_mesh_samples(geometry,kind,target_size,synchronize,probe_limit,samples,error)
+    subroutine estimate_forcad_mesh_samples(geometry,kind,target_size,synchronize,samples,error)
         class(*), intent(in) :: geometry
-        integer, intent(in) :: kind,probe_limit
+        integer, intent(in) :: kind
         real(rk), intent(in) :: target_size
         logical, intent(in) :: synchronize
         integer, allocatable, intent(out) :: samples(:,:)
         character(:), allocatable, intent(out) :: error
-        class(*), allocatable :: group
-        integer, allocatable :: requested(:,:),resolved(:,:)
-        integer :: i,axis,id,counts(3)
+        class(*), allocatable :: single
+        integer, allocatable :: resolved(:,:)
+        integer :: id
+        type(debug) :: status
 
         error='The source is unavailable for target-size mesh sampling.'
-        if(kind<1.or.kind>3.or.probe_limit<3)return
+        if(kind<1.or.kind>3)return
         select type(geometry)
-        type is(nurbs_multipatch_curve)
-            if(kind/=1)return
-            allocate(group,source=geometry)
-        type is(nurbs_multipatch_surface)
-            if(kind/=2)return
-            allocate(group,source=geometry)
-        type is(nurbs_multipatch_volume)
-            if(kind/=3)return
-            allocate(group,source=geometry)
+        type is(nurbs_curve)
+            call single_patch()
+        type is(nurbs_surface)
+            call single_patch()
+        type is(nurbs_volume)
+            call single_patch()
         class default
-            call initialize_assembly(kind,group)
-            if(.not.allocated(group))return
-            call append_assembly_patch(group,geometry,id)
-            if(id/=1)return
+            call estimate(geometry)
         end select
-        error='ForCAD could not sample the selected geometry at the requested target size.'
-        select type(group)
-        type is(nurbs_multipatch_curve)
-            call group%create(target_size=target_size,max_res=probe_limit)
-            if(.not.group%err%ok)return
-            allocate(requested(1,group%get_npatch()))
-            do i=1,size(requested,2)
-                associate(patch=>group%get_patch(i))
-                    requested(1,i)=patch%get_ng()
-                end associate
-            end do
-            resolved=requested
-        type is(nurbs_multipatch_surface)
-            allocate(requested(2,group%get_npatch()))
-            do axis=1,2
-                counts=2
-                counts(axis)=probe_limit
-                call group%create(target_size=target_size,max_res=counts(:2),synchronize=.false.)
-                if(.not.group%err%ok)return
-                do i=1,size(requested,2)
-                    associate(patch=>group%get_patch(i))
-                        counts(:2)=patch%get_ng()
-                    end associate
-                    requested(axis,i)=counts(axis)
-                end do
-            end do
-            call interface_sampling(2,size(requested,2),[(group%get_connection(i),i=1,group%get_nconnection())], &
-                group%get_nconnection(),requested,synchronize,resolved,group%err)
-            if(.not.group%err%ok)return
-        type is(nurbs_multipatch_volume)
-            allocate(requested(3,group%get_npatch()))
-            do axis=1,3
-                counts=2
-                counts(axis)=probe_limit
-                call group%create(target_size=target_size,max_res=counts,synchronize=.false.)
-                if(.not.group%err%ok)return
-                do i=1,size(requested,2)
-                    associate(patch=>group%get_patch(i))
-                        counts=patch%get_ng()
-                    end associate
-                    requested(axis,i)=counts(axis)
-                end do
-            end do
-            call interface_sampling(3,size(requested,2),[(group%get_connection(i),i=1,group%get_nconnection())], &
-                group%get_nconnection(),requested,synchronize,resolved,group%err)
-            if(.not.group%err%ok)return
-        class default
-            return
-        end select
-        if(any(resolved>=probe_limit))then
-            error='The target size exceeds the preview work budget. Increase the size or enter counts directly.'
-            return
-        end if
+        if(.not.status%ok.or..not.allocated(resolved))return
         allocate(samples(3,size(resolved,2)),source=1)
         samples(:kind,:)=resolved
         error=''
+    contains
+        subroutine single_patch()
+            call initialize_assembly(kind,single)
+            if(.not.allocated(single))return
+            call append_assembly_patch(single,geometry,id)
+            if(id==1)call estimate(single)
+        end subroutine
+
+        ! Query the Core sizing policy once, without building temporary grids.
+        subroutine estimate(group)
+            class(*), intent(in) :: group
+            integer, allocatable :: segments(:),requested(:,:)
+            integer :: i
+
+            error='Could not estimate cell counts for the requested target size.'
+            select type(group)
+            type is(nurbs_multipatch_curve)
+                if(kind/=1.or..not.group%err%ok)return
+                call group%target_samples(target_size,segments,status)
+                if(status%ok)resolved=reshape(segments,[1,size(segments)])
+            type is(nurbs_multipatch_surface)
+                if(kind/=2.or..not.group%err%ok)return
+                call group%target_samples(target_size,requested,status)
+                if(.not.status%ok)return
+                call interface_sampling(2,size(requested,2),[(group%get_connection(i),i=1,group%get_nconnection())], &
+                    group%get_nconnection(),requested,synchronize,resolved,status)
+            type is(nurbs_multipatch_volume)
+                if(kind/=3.or..not.group%err%ok)return
+                call group%target_samples(target_size,requested,status)
+                if(.not.status%ok)return
+                call interface_sampling(3,size(requested,2),[(group%get_connection(i),i=1,group%get_nconnection())], &
+                    group%get_nconnection(),requested,synchronize,resolved,status)
+            end select
+        end subroutine
     end subroutine estimate_forcad_mesh_samples
 
     subroutine resolve_mesh_interfaces(geometry,requested,resolved,conflicts,error)

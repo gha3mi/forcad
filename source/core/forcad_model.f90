@@ -55,6 +55,20 @@
 !! call design%split('Half','Refined',axis=2,at=0.5_rk,side='left')
 !! ```
 !!
+!! To join two blocks, number their sides U-, U+, V-, V+, W-, W+.
+!! Declare type(multipatch_connection) :: join(1) from forcad.
+!!
+!! ```fortran
+!! call design%extrude('Upper','Top','5 mm')
+!! call join(1)%set(1,6,2,5,continuity=0)
+!! call design%assembly('Stack',['Solid','Upper'],join)
+!! call design%mesh('Grid','Stack',counts=[4,8,2])
+!! call design%move_control('Raised','Stack',5,[0,0,1],member='Solid')
+!! call design%mesh('Sized','Raised',target_size='2 mm')
+!! ```
+!!
+!! Use get_mesh for shared points, cell indices and resolved counts.
+!! A failed join or mesh leaves every prior result at its last revision.
 !! Reissue a selector with the same name to change the attachment. Detach
 !! holds the last exact result, with downstream links still live.
 !! write_design and read_design use native unformatted streams with the
@@ -76,8 +90,12 @@ module forcad_model
         scalar, rectangle, circle, box, extrusion, end_face, work_frame, boundary, point, pattern, instance, &
         location, polyline, arc, cylinder, tube, revolution, sweeping, lofting, filling, fillet, chamfer, &
         translation, rotation, scaling, reflection, affine, refinement, insertion, subdivision, extraction, &
-        section, control, weight, deformation
-    use forcad_multipatch, only: connection_side
+        section, control, weight, deformation, assembly, member_patch, meshing
+    use forcad_model_assemblies, only: same_joins, write_joins, read_joins, fits_stream
+    use forcad_multipatch, only: connection_side, multipatch_connection
+    use forcad_multipatch_curve, only: nurbs_multipatch_curve
+    use forcad_multipatch_surface, only: nurbs_multipatch_surface
+    use forcad_multipatch_volume, only: nurbs_multipatch_volume
     implicit none
     private
     public :: parametric_model
@@ -106,6 +124,7 @@ module forcad_model
         type(geometry_pattern), allocatable :: placement
         ! Only an independently placed primitive or datum owns a fixed frame.
         type(coordinate_frame), allocatable :: frame
+        type(multipatch_connection), allocatable :: joins(:)
         type(expression), allocatable :: args(:)
         integer, allocatable :: parents(:)
     end type
@@ -194,6 +213,11 @@ module forcad_model
         procedure :: box => define_box
         procedure :: extrude => define_extrusion
         procedure :: end_face => define_end_face
+        procedure :: assembly => define_assembly
+        procedure :: member => define_member
+        procedure :: mesh => define_mesh
+        procedure :: get_assembly
+        procedure :: get_mesh
         procedure :: get_curve
         procedure :: get_surface
         procedure :: get_volume
@@ -337,10 +361,10 @@ contains
         associate(rule=>self%nodes(id)%rule)
             if (rule%detached) return
             select case(rule%op)
-            case(end_face,boundary,point,instance,work_frame)
+            case(end_face,boundary,point,instance,work_frame,member_patch)
                 if (rule%source==0) return
             case default
-                call fail(self,'Detach a face, boundary, point, instance or linked frame.')
+                call fail(self,'Detach a face, boundary, point, instance, member or linked frame.')
                 return
             end select
             change%id=id
@@ -1027,25 +1051,138 @@ contains
         call define_feature(self,name,section,a,source=source,selector=axis)
     end subroutine
 
-    subroutine define_move_control(self,name,source,index,offset,frame_name)
+    !> Joins use one-based member numbers, with side IDs 1:6 for U-, U+,
+    !! V-, V+, W-, W+. Each member is a named feature of the same rank.
+    subroutine define_assembly(self,name,members,joins)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,members(:)
+        type(multipatch_connection), intent(in) :: joins(:)
+        if (.not.self%err%ok) return
+        if (size(members)<2.or.size(joins)==0) then
+            call fail(self,'Supply at least two members and their oriented joins.')
+            return
+        end if
+        call define_feature(self,name,assembly,[argument ::],source=members(1),others=members(2:),joins=joins)
+    end subroutine
+
+    !> Select the current member by its source identity, even after reordering.
+    subroutine define_member(self,name,source,member)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source,member
+        call define_feature(self,name,member_patch,[argument ::],source=source,others=[member])
+    end subroutine
+
+    !> Choose directional cell counts or a physical edge length. Each
+    !! interface propagates the larger count along corresponding axes.
+    subroutine define_mesh(self,name,source,counts,target_size)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        class(*), optional, intent(in) :: counts(:),target_size
+        type(argument) :: a(3)
+        integer :: n
+        if (.not.self%err%ok) return
+        if (present(counts).eqv.present(target_size)) then
+            call fail(self,'Choose either cell counts or a target size.')
+            return
+        end if
+        if (present(counts)) then
+            n=size(counts)
+            if (n<1.or.n>3) then
+                call fail(self,'Supply one cell count per parameter direction.')
+                return
+            end if
+            call bind_input(a(:n),counts)
+            call define_feature(self,name,meshing,a(:n),source=source)
+        else
+            call bind_input(a(1),target_size)
+            call define_feature(self,name,meshing,a(:1),source=source,selector=1)
+        end if
+    end subroutine
+
+    !> Return a native multipatch, independent of subsequent model edits.
+    subroutine get_assembly(self,name,group)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(out) :: group
+        integer :: id
+        id=self%id(name)
+        if (id>0) then
+            if (allocated(self%nodes(id)%output)) then
+                if (allocated(self%nodes(id)%output%group)) then
+                    associate(g=>self%nodes(id)%output%group)
+                        select type(group)
+                        type is(nurbs_multipatch_curve)
+                            if (allocated(g%curves)) then
+                                group=g%curves
+                                return
+                            end if
+                        type is(nurbs_multipatch_surface)
+                            if (allocated(g%surfaces)) then
+                                group=g%surfaces
+                                return
+                            end if
+                        type is(nurbs_multipatch_volume)
+                            if (allocated(g%volumes)) then
+                                group=g%volumes
+                                return
+                            end if
+                        end select
+                    end associate
+                end if
+            end if
+        end if
+        call fail(self,'Expected a multipatch of the requested dimension named '//trim(name))
+    end subroutine
+
+    !> Request only the arrays needed. Counts have shape (direction,member).
+    subroutine get_mesh(self,name,points,cells,counts)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        real(rk), optional, allocatable, intent(out) :: points(:,:)
+        integer, optional, allocatable, intent(out) :: cells(:,:),counts(:,:)
+        integer :: id
+        id=self%id(name)
+        if (id>0) then
+            if (self%nodes(id)%rule%op==meshing) then
+                associate(mesh=>self%nodes(id)%output%mesh)
+                    if (present(points)) points=mesh%points
+                    if (present(cells)) cells=mesh%cells
+                    if (present(counts)) counts=mesh%counts
+                end associate
+                return
+            end if
+        end if
+        call fail(self,'Expected a conforming mesh named '//trim(name))
+    end subroutine
+
+    subroutine define_move_control(self,name,source,index,offset,frame_name,member)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,source
         integer, intent(in) :: index
         class(*), intent(in) :: offset(:)
-        character(*), optional, intent(in) :: frame_name
+        character(*), optional, intent(in) :: frame_name,member
         type(argument) :: a(3)
         call bind_vector(self,a,offset)
-        call define_feature(self,name,control,a,source=source,selector=index,frame_name=frame_name)
+        if (present(member)) then
+            call define_feature(self,name,control,a,source=source,selector=index,frame_name=frame_name,others=[member])
+        else
+            call define_feature(self,name,control,a,source=source,selector=index,frame_name=frame_name)
+        end if
     end subroutine
 
-    subroutine define_weight(self,name,source,index,value)
+    subroutine define_weight(self,name,source,index,value,member)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,source
         integer, intent(in) :: index
         class(*), intent(in) :: value
+        character(*), optional, intent(in) :: member
         type(argument) :: a(1)
         call bind_input(a(1),value)
-        call define_feature(self,name,weight,a,source=source,selector=index)
+        if (present(member)) then
+            call define_feature(self,name,weight,a,source=source,selector=index,others=[member])
+        else
+            call define_feature(self,name,weight,a,source=source,selector=index)
+        end if
     end subroutine
 
     !> Fit the Core control lattice to the current source, then displace a
@@ -1130,7 +1267,7 @@ contains
         call define_feature(self,name,end_face,[argument ::],source=source)
     end subroutine
 
-    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement,others,frame_name)
+    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement,others,frame_name,joins)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name
         type(argument), intent(in) :: formulas(:)
@@ -1141,6 +1278,7 @@ contains
         real(rk), optional, intent(in) :: parameters(:)
         type(geometry_pattern), optional, intent(in) :: placement
         character(*), optional, intent(in) :: others(:),frame_name
+        type(multipatch_connection), optional, intent(in) :: joins(:)
         type(edit) :: change(1)
         character(:), allocatable :: error
         integer :: old_count,id,parent,i,n
@@ -1172,6 +1310,7 @@ contains
                 rule%parameters(:size(parameters))=parameters
             end if
             if (present(placement)) rule%placement=placement
+            if (present(joins)) rule%joins=joins
             if (present(frame).and.present(source)) then
                 call fail(self,'Choose either a fixed or a linked frame.')
                 return
@@ -1257,6 +1396,9 @@ contains
             if (any(a%others/=b%others)) return
         end if
         if (a%selector/=b%selector.or.any(a%parameters/=b%parameters)) return
+        if (allocated(a%joins)) then
+            if (.not.same_joins(a%joins,b%joins)) return
+        end if
         if (allocated(a%placement)) then
             associate(x=>a%placement,y=>b%placement)
                 if (x%mode/=y%mode.or.x%copies/=y%copies.or.x%spacing/=y%spacing.or.x%angle/=y%angle) return
@@ -1454,7 +1596,7 @@ contains
                     end if
                     call move_alloc(item%output,saved(i)%output)
                     call move_alloc(output,item%output)
-                    if (dimension(item%output)>0) self%rebuilt=self%rebuilt+1
+                    if (dimension(item%output)>0.or.allocated(item%output%group)) self%rebuilt=self%rebuilt+1
                 end if
                 item%revision=self%generation+1
             end associate
@@ -1569,7 +1711,7 @@ contains
             do i=1,size(rule%args)
                 call evaluate_expression(rule%args(i),self%numbers,q,error)
                 if (len(error)/=0) return
-                call check_input(rule%op,i,q%value,q%powers,error)
+                call check_input(rule%op,i,q%value,q%powers,error,rule%selector)
                 if (rule%op==pattern.and.i>=2.and.i<=4) then
                     if (rule%placement%mode/=linear_pattern.and.any(q%powers/=0)) error='Use a dimensionless direction.'
                 end if
@@ -1606,13 +1748,34 @@ contains
                     error='Use a named working frame for placement.'
                     return
                 end if
+                if (allocated(self%nodes(parent)%output%mesh)) then
+                    error='Select the source geometry of the mesh.'
+                    return
+                end if
+                if (allocated(self%nodes(parent)%output%group)) then
+                    if (.not.any(rule%op==[member_patch,meshing]).and. &
+                        .not.(any(rule%op==[control,weight]).and.allocated(rule%others))) then
+                        error='Choose a specific assembly member first.'
+                        return
+                    end if
+                end if
                 output%frame=self%nodes(parent)%output%frame
             else
                 output%frame=rule%frame
             end if
             if (rule%op/=pattern) frame=output%frame
             if (rule%frame_id>0) frame=self%nodes(rule%frame_id)%output%frame
+            if (any(rule%op==[control,weight]).and.allocated(rule%others)) then
+                call build_group_result(self,rule,x,output,error)
+                return
+            end if
             select case(rule%op)
+            case(assembly)
+                call build_group(self,id,output,error)
+                return
+            case(member_patch,meshing)
+                call build_group_result(self,rule,x,output,error)
+                return
             case(work_frame)
                 return
             case(point)
@@ -1691,6 +1854,92 @@ contains
         if (.not.valid) error='Construction returned invalid NURBS geometry.'
     end subroutine
 
+
+    subroutine build_group(self,id,output,error)
+        class(parametric_model), intent(in) :: self
+        integer, intent(in) :: id
+        type(geometry), intent(inout) :: output
+        character(:), allocatable, intent(out) :: error
+        integer :: i,d,n
+        allocate(output%group)
+        associate(rule=>self%nodes(id)%rule,g=>output%group)
+            n=1+size(rule%others)
+            error='An assembly needs distinct, named members.'
+            if (size(rule%parents)/=n) return
+            g%definition_id=id
+            g%members=[rule%source,rule%others]
+            d=dimension(self%nodes(rule%source)%output)
+            error='Assembly members must be all curves, all surfaces or all volumes.'
+            if (d==0) return
+            select case(d)
+            case(1)
+                allocate(g%curves)
+            case(2)
+                allocate(g%surfaces)
+            case default
+                allocate(g%volumes)
+            end select
+            do i=1,n
+                associate(body=>self%nodes(g%members(i))%output)
+                    if (dimension(body)/=d) return
+                    select case(d)
+                    case(1)
+                        call g%curves%add_patch(body%curve)
+                        if (.not.g%curves%err%ok) return
+                    case(2)
+                        call g%surfaces%add_patch(body%surface)
+                        if (.not.g%surfaces%err%ok) return
+                    case default
+                        call g%volumes%add_patch(body%volume)
+                        if (.not.g%volumes%err%ok) return
+                    end select
+                end associate
+            end do
+            call g%connect(rule%joins,error)
+        end associate
+    end subroutine
+
+    subroutine build_group_result(self,rule,x,output,error)
+        class(parametric_model), intent(in) :: self
+        type(definition), intent(in) :: rule
+        real(rk), intent(in) :: x(:)
+        type(geometry), intent(inout) :: output
+        character(:), allocatable, intent(out) :: error
+        integer :: member,part
+        type(coordinate_frame) :: frame
+        real(rk) :: values(size(x))
+
+        error='Choose a connected assembly as the source.'
+        if (.not.allocated(self%nodes(rule%source)%output%group)) return
+        associate(g=>self%nodes(rule%source)%output%group)
+            if (rule%op==meshing) then
+                allocate(output%mesh)
+                call g%sample(self%nodes(g%definition_id)%rule%joins,rule%selector==1,x,output%mesh,error)
+                return
+            end if
+            member=rule%others(1)
+            part=findloc(g%members,member,dim=1)
+            if (part==0) then
+                error='Missing assembly member '//self%name(member)//'. Reattach it before editing.'
+                return
+            end if
+            frame=self%nodes(member)%output%frame
+            if (rule%op==member_patch) then
+                output%frame=frame
+                if (allocated(g%curves)) output%curve=g%curves%get_patch(part)
+                if (allocated(g%surfaces)) output%surface=g%surfaces%get_patch(part)
+                if (allocated(g%volumes)) output%volume=g%volumes%get_patch(part)
+                error=''
+                return
+            end if
+            if (rule%frame_id>0) frame=self%nodes(rule%frame_id)%output%frame
+            values=x
+            if (rule%op==control) values=frame%vector_to_world(x)
+            allocate(output%group)
+            call g%edit_control(part,rule%selector,values,self%nodes(g%definition_id)%rule%joins,output%group,error)
+            output%group%definition_id=g%definition_id
+        end associate
+    end subroutine
 
     subroutine build_sections(self,rule,x,output,error)
         class(parametric_model), intent(in) :: self
@@ -1846,6 +2095,8 @@ contains
                     write(unit,iostat=status) rule%frame%origin,rule%frame%axes
                 else if (rule%op==point) then
                     write(unit,iostat=status) rule%parameters
+                else if (rule%op==assembly) then
+                    call write_joins(unit,rule%joins,status)
                 else if (rule%op==pattern) then
                     write(unit,iostat=status) rule%placement
                 end if
@@ -1949,16 +2200,6 @@ contains
     end subroutine
 
     ! Validate string sizes against the remaining stream before allocation.
-    logical function fits_stream(unit,n)
-        integer, intent(in) :: unit
-        integer(int64), intent(in) :: n
-        integer(int64) :: bytes,pos
-        integer :: status
-        inquire(unit=unit,size=bytes,pos=pos,iostat=status)
-        fits_stream=.false.
-        if (status==0) fits_stream=n>=0.and.bytes-pos+1>=n
-    end function
-
     subroutine read_text(unit,text,status,number)
         integer, intent(in) :: unit
         character(:), allocatable, intent(out) :: text
@@ -2002,14 +2243,14 @@ contains
             if (index(label,' ')==1.or.model%id(label)/=0) return
             read(unit,iostat=status) op,source,selector,frozen,frame_id,others,arity(i)
             if (status/=0) return
-            if (op<scalar.or.op>deformation.or.source<0.or.source>n.or.frozen<0.or.frozen>1) return
+            if (op<scalar.or.op>meshing.or.source<0.or.source>n.or.frozen<0.or.frozen>1) return
             if (op==scalar.and.(source/=0.or..not.valid_parameter_name(label))) return
             if (frame_id<0.or.frame_id>n) return
             if (frame_id/=0.and..not.any(op==[pattern,revolution,sweeping,translation,rotation,scaling,reflection, &
                 affine,control,deformation])) return
             if (frozen==1) then
                 if (others/=0.or.arity(i)/=0.or.frame_id/=0) return
-                if (source/=0.or..not.any(op==[end_face,boundary,point,work_frame,instance])) return
+                if (source/=0.or..not.any(op==[end_face,boundary,point,work_frame,instance,member_patch])) return
             else
                 if (source==0.and.(op>=revolution.or.any(op==[extrusion,end_face,boundary,point,pattern,instance]))) return
                 if (.not.valid_layout(op,arity(i),others,selector)) return
@@ -2065,6 +2306,10 @@ contains
             end if
             if (rule%op==point) then
                 read(unit,iostat=status) rule%parameters
+                if (status/=0) return
+            end if
+            if (rule%op==assembly) then
+                call read_joins(unit,rule%joins,status)
                 if (status/=0) return
             end if
             if (rule%op==pattern) then
@@ -2157,7 +2402,7 @@ contains
         if (status/=0) return
         status=1
         if (.not.body%frame%valid().or.n<0.or.n>3) return
-        if (op==end_face.and.n/=2.or.op==boundary.and.n>2.or.op==instance.and.n==0) return
+        if (op==end_face.and.n/=2.or.op==boundary.and.n>2.or.any(op==[instance,member_patch]).and.n==0) return
         if (any(op==[point,work_frame]).and.n/=0) return
         if (n==0) then
             status=0

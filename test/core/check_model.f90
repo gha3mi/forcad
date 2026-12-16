@@ -1,7 +1,7 @@
 module forcad_test_model
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk, parametric_model, geometry_pattern, linear_pattern, coordinate_frame, make_coordinate_frame, &
-        nurbs_curve, nurbs_surface, nurbs_volume, nurbs_multipatch_volume
+        nurbs_curve, nurbs_surface, nurbs_volume, nurbs_multipatch_volume, multipatch_connection
     use forunittest, only: unit_tests
     implicit none
     private
@@ -21,6 +21,9 @@ contains
         call check_value_edits(ut,ti)
         call check_construction(ut,ti)
         call check_dependencies(ut,ti)
+        call check_assemblies(ut,ti)
+        call check_mesh_rules(ut,ti)
+        call check_oriented_mesh(ut,ti)
         call check_profiles(ut,ti)
         call check_sections(ut,ti)
         call check_placements(ut,ti)
@@ -985,6 +988,282 @@ contains
         ok=restored%err%ok
         if (ok) ok=maxval(abs(solid%get_Xc()-original-0.4_rk*(moved-original)))<100*tol
         call ut%test(ti)%check(name='Deformation regenerates from the undeformed original',group=group,res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_assemblies(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,restored
+        type(nurbs_multipatch_volume) :: pair
+        type(nurbs_volume) :: lower,upper
+        type(coordinate_frame) :: frame
+        type(multipatch_connection) :: join(1),link
+        integer, allocatable :: cells(:,:),counts(:,:),map(:)
+        real(rk), allocatable :: points(:,:)
+        integer :: i,unit,evaluated,rebuilt
+        integer(int64) :: before,solid,grid
+        logical :: ok
+
+        call make_coordinate_frame([1.0_rk,-3.0_rk,4.0_rk],[1.0_rk,1.0_rk,0.0_rk], &
+            [1.0_rk,-1.0_rk,2.0_rk],frame,ok)
+        call design%set_parameter('Width','20 mm')
+        call design%set_parameter('CountU','1')
+        call design%rectangle('Base','Width',40,frame)
+        call design%extrude('Lower','Base',5)
+        call design%end_face('Top','Lower')
+        call design%extrude('Block','Top',5)
+        call design%rotate('Upper','Block',[0,0,1],'180 deg',pivot=[character(9) :: 'Width / 2','20','0'])
+        call join(1)%set(1,6,2,5,1,reverse=.true.,geometric=.true.,reparameterization=[1.0_rk])
+        call design%assembly('Stack',['Lower','Upper'],join)
+        call design%mesh('Grid','Stack',[character(6) :: 'CountU','1','1'])
+        call design%get_mesh('Grid',points,cells)
+        ok=design%err%ok
+        if (ok) ok=all(shape(points)==[12,3]).and.all(shape(cells)==[2,8])
+        if (ok) ok=count([(any(cells(1,:)==cells(2,i)),i=1,8)])==4
+        call ut%test(ti)%check(name='Reversed tilted join shares one face of hex nodes',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        before=design%revision()
+        call design%assembly('Stack',['Lower','Upper'],join)
+        call design%statistics(evaluated,rebuilt)
+        call ut%test(ti)%check(name='Identical oriented rules do no work',group=group, &
+            res=design%revision()==before.and.evaluated==0,expected=.true.)
+        ti=ti+1
+        call design%set_value('Width',30.0_rk)
+        call design%get_assembly('Stack',pair)
+        call design%get_mesh('Grid',points,cells)
+        ok=design%err%ok.and.pair%is_valid().and.design%revision('Grid')==before+1
+        if (ok) then
+            map=pair%cmp_dof_map()
+            ok=all(map(5:8)==map(12:9:-1)).and.abs(maxval(matmul(points,frame%axes(:,1)))- &
+                dot_product(frame%origin,frame%axes(:,1))-30)<tol
+        end if
+        call ut%test(ti)%check(name='Width rebuilds oriented G1 controls and the dependent grid',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        solid=design%revision('Stack')
+        call design%set_value('CountU',3.0_rk)
+        call design%statistics(evaluated,rebuilt)
+        call design%get_mesh('Grid',points,cells,counts)
+        ok=design%err%ok.and.solid==design%revision('Stack').and.evaluated==2.and.rebuilt==0
+        if (ok) ok=size(points,1)==24.and.size(cells,1)==6.and.all(counts(1,:)==3)
+        call ut%test(ti)%check(name='Changing cell counts resamples only the mesh',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        before=design%revision()
+        grid=design%revision('Grid')
+        call design%set_value('CountU',1.25_rk)
+        call ut%test(ti)%check(name='Fractional cell counts roll back the transaction',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before.and.index(design%message(),'Grid')>0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call join(1)%set(1,6,2,5,0)
+        call design%assembly('Stack',['Lower','Upper'],join)
+        call ut%test(ti)%check(name='Wrong orientation cannot replace the last valid assembly',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%extrude('Block','Top',6)
+        call ut%test(ti)%check(name='Unequal normal derivatives violate a fixed G1 transition',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'Stack')>0.and.design%revision('Grid')==grid,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_parameter('Lift','0.5 mm')
+        call design%move_control('Raised','Stack',5,[character(4) :: '0','0','Lift'],member='Lower')
+        call design%get_assembly('Raised',pair)
+        lower=pair%get_patch(1)
+        upper=pair%get_patch(2)
+        ok=design%err%ok.and.pair%is_valid()
+        if (ok) ok=norm2(lower%get_Xc(5)-upper%get_Xc(4))<tol.and. &
+            norm2(frame%point_to_local(lower%get_Xc(5))-[0.0_rk,0.0_rk,5.5_rk])<tol
+        call ut%test(ti)%check(name='One local edit moves both copies and preserves G1',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%weight('Weighted','Raised',4,1.2_rk,member='Upper')
+        call design%member('Result','Weighted','Lower')
+        call design%get_volume('Result',lower)
+        call design%get_assembly('Weighted',pair)
+        upper=pair%get_patch(2)
+        ok=design%err%ok.and.pair%is_valid().and.abs(lower%get_Wc(5)-1.2_rk)<tol.and.abs(upper%get_Wc(4)-1.2_rk)<tol
+        call ut%test(ti)%check(name='Shared weight and dependent controls update together',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%mesh('Edited','Weighted',target_size='10 mm')
+        call design%rename('Lower','First')
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        call restored%box('First',1,2,3)
+        call restored%read_design(unit,prefix='Copy')
+        close(unit)
+        call restored%set_value('CopyLift',0.75_rk)
+        call restored%get_assembly('CopyWeighted',pair)
+        call restored%get_mesh('CopyEdited',points,cells)
+        call restored%get_volume('CopyResult',lower)
+        link=pair%get_connection(1)
+        ok=design%err%ok.and.restored%err%ok.and.pair%is_valid().and.link%is_geometric().and.link%is_reversed()
+        if (ok) ok=norm2(frame%point_to_local(lower%get_Xc(5))-[0.0_rk,0.0_rk,5.75_rk])<tol.and.size(cells,1)>0
+        call ut%test(ti)%check(name='Import rebinds named members, controls, G1 and target sizing',group=group,res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_mesh_rules(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,before,after,invalid
+        type(coordinate_frame) :: placement
+        type(multipatch_connection) :: join(1)
+        type(nurbs_surface) :: face
+        real(rk), allocatable :: points(:,:),saved(:,:)
+        integer, allocatable :: cells(:,:),counts(:,:),old(:,:)
+        integer(int64) :: rev
+        integer :: first,last
+        logical :: ok
+
+        call design%line('A',[0,0,0],[4,0,0])
+        call design%line('B',[4,0,0],[4,6,0])
+        call join(1)%set(1,2,2,1)
+        call design%assembly('Wire',['A','B'],join)
+        call design%set_parameter('Spacing','2 mm')
+        call design%mesh('Segments','Wire',target_size='Spacing')
+        call design%get_mesh('Segments',points,cells,counts)
+        ok=design%err%ok
+        if (ok) ok=all(shape(cells)==[5,2]).and.size(points,1)==6.and.all(counts(1,:)==[2,3])
+        if (ok) ok=cells(2,2)==cells(3,1)
+        call ut%test(ti)%check(name='Physical sizing joins two line segments at one node',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%set_value('Spacing',1.0_rk)
+        call design%get_mesh('Segments',cells=cells)
+        call ut%test(ti)%check(name='Physical spacing updates the linked mesh',group=group, &
+            res=design%err%ok.and.size(cells,1)==10,expected=.true.)
+        ti=ti+1
+        call make_coordinate_frame([2.0_rk,4.0_rk,0.0_rk],[0.0_rk,-1.0_rk,0.0_rk],[0.0_rk,0.0_rk,1.0_rk],placement,ok)
+        call design%rectangle('C',2,4)
+        call design%rectangle('D',4,2,placement)
+        call join(1)%set(1,2,2,3,reverse=.true.)
+        call design%assembly('Sheet',['C','D'],join)
+        call design%mesh('Quads','Sheet',[2,4])
+        call design%get_mesh('Quads',points,cells,counts)
+        ok=design%err%ok
+        if (ok) ok=all(shape(cells)==[24,4]).and.size(points,1)==35.and.all(counts(:,2)==[4,4])
+        call ut%test(ti)%check(name='Reversed U to V edges synchronize directional quad counts',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%move_control('Bent','Sheet',2,[0,0,1],member='C')
+        call design%member('Right','Bent','D')
+        call design%get_surface('Right',face)
+        ok=design%err%ok
+        if (ok) ok=norm2(face%get_Xc(2)-[2.0_rk,0.0_rk,1.0_rk])<tol
+        call ut%test(ti)%check(name='Edge control moves its reversed neighbor',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call join(1)%set(2,2,1,3,reverse=.true.)
+        call design%assembly('Sheet',['D','C'],join)
+        call design%get_surface('Right',face)
+        ok=design%err%ok
+        if (ok) ok=norm2(face%get_Xc(2)-[2.0_rk,0.0_rk,1.0_rk])<tol
+        call ut%test(ti)%check(name='Reordering members preserves named control edits',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        rev=design%revision()
+        call design%mesh('Wrong','Sheet',[1,2,3])
+        call ut%test(ti)%check(name='Reject incompatible mesh direction count',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev.and.design%id('Wrong')==0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%mesh('Wrong','Sheet',[character(4) :: '1 mm','1'])
+        call ut%test(ti)%check(name='Reject dimensioned cell counts',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%mesh('Wrong','Sheet',target_size='30 deg')
+        call ut%test(ti)%check(name='Reject nonlength target sizes',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%mesh('Quads','Sheet',[100000,100000])
+        call ut%test(ti)%check(name='Reject unrepresentable sample totals before allocating grids',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%assembly('Bad',['D','C','C'],join)
+        call ut%test(ti)%check(name='Reject duplicate assembly members',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%assembly('Bad',['A','C'],join)
+        call ut%test(ti)%check(name='Reject mixed assembly ranks',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%get_mesh('Quads',saved,old)
+        open(newunit=first,status='scratch',access='stream',form='unformatted')
+        call design%write_design(first)
+        call design%mesh('Quads','Sheet',target_size='Spacing')
+        open(newunit=last,status='scratch',access='stream',form='unformatted')
+        call design%write_design(last)
+        rewind(first)
+        rewind(last)
+        call before%read_design(first)
+        call after%read_design(last)
+        call before%get_mesh('Quads',points,cells)
+        ok=before%err%ok.and.after%err%ok
+        if (ok) ok=all(shape(cells)==shape(old)).and.all(shape(points)==shape(saved))
+        if (ok) ok=all(cells==old).and.maxval(abs(points-saved))<tol
+        call after%get_mesh('Quads',points,cells)
+        if (ok) ok=size(cells,1)==16.and.size(points,1)==25
+        call ut%test(ti)%check(name='Before and after checkpoints regenerate the original mesh policies',group=group, &
+            res=ok,expected=.true.)
+        ti=ti+1
+        rewind(last)
+        call invalid%read_design(last)
+        call invalid%detach('Right')
+        call invalid%move_control('Bent','Sheet',2,[0,0,2],member='C')
+        call invalid%get_surface('Right',face)
+        ok=invalid%err%ok
+        if (ok) ok=abs(face%get_Xc(2,3)-1)<tol
+        call ut%test(ti)%check(name='Detached member preserves its exact control net',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        close(first)
+        close(last)
+    end subroutine
+
+    subroutine check_oriented_mesh(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(nurbs_multipatch_volume) :: solid
+        type(multipatch_connection) :: join(1)
+        type(coordinate_frame) :: placement
+        real(rk), allocatable :: points(:,:),reference(:,:)
+        integer, allocatable :: cells(:,:),native(:,:),counts(:,:)
+        character(:), allocatable :: error
+        logical :: ok
+        integer(int64) :: before
+
+        call make_coordinate_frame([2.0_rk,0.0_rk,1.0_rk],[0.0_rk,1.0_rk,0.0_rk],[0.0_rk,0.0_rk,1.0_rk],placement,ok)
+        call design%box('A',2,3,1)
+        call design%box('B',3,2,1,placement)
+        call join(1)%set(1,6,2,5,swap=.true.,flip=[.false.,.true.])
+        call design%assembly('Solid',['A','B'],join)
+        call design%mesh('Hex','Solid',[2,3,1])
+        call design%get_mesh('Hex',points,cells,counts)
+        ok=design%err%ok
+        if (ok) ok=all(counts(:,1)==[3,3,1]).and.all(counts(:,2)==[3,3,1])
+        if (ok) ok=size(cells,1)==18.and.size(points,1)==48
+        call ut%test(ti)%check(name='Swap and flip propagate face counts onto the other axes',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%get_assembly('Solid',solid)
+        call solid%create(res=[3,4,2])
+        call solid%get_conforming_mesh(reference,native,error)
+        ok=ok.and.len(error)==0
+        if (ok) ok=all(cells==native).and.maxval(abs(points-reference))<tol
+        call ut%test(ti)%check(name='Hex node order and coordinates agree with direct Core mesh',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        before=design%revision()
+        call design%box('A',2,3,2)
+        call design%get_mesh('Hex',points,cells)
+        ok=.not.design%err%ok.and.design%revision()==before.and.design%revision('Hex')==before
+        if (ok) ok=all(cells==native).and.maxval(abs(points-reference))<tol
+        call ut%test(ti)%check(name='Separated faces restore prior geometry and exact mesh',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%mesh('Hex','Solid',target_size='1e-20 mm')
+        call ut%test(ti)%check(name='Reject oversized physical sampling before creating points',group=group, &
+            res=.not.design%err%ok.and.design%revision()==before,expected=.true.)
         ti=ti+1
     end subroutine
 end module forcad_test_model

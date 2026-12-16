@@ -130,14 +130,14 @@ module forcad_multipatch
     implicit none
 
     private
-    public :: continuity_control_correction, apply_control_correction
+    public :: continuity_control_correction, apply_control_correction, solve_control_correction
     character(*), parameter :: incompatible='The requested controls conflict with the existing continuity constraints.'
     character(*), parameter :: insufficient_memory='There is not enough available memory to solve the affected continuity constraints.'
 
     public plan_member_split, rebuild_split_interfaces
     public multipatch_connection, opposite_side, connection_side
     public check_constraint_residuals, store_constraint_points, finish_constraint_block, finish_constraint_matrix
-    public valid_multipatch, record_connection, resolve_patch_interface, interface_sampling
+    public valid_multipatch, record_connection, resolve_patch_interface, interface_sampling, structured_mesh_fits
     public check_new_patch, check_patch_transform, require_patches, sampling_bounds, sample_count
     public requested, constraint_rows, storage_weights, interface_quadrature
     public multipatch_compatible_trace_space, multipatch_projective_weight_scale, &
@@ -775,6 +775,33 @@ contains
         end if
         n=max(minimum,ceiling(length/h)+1)
     end function
+
+    !> Check the full coordinate and connectivity array sizes before sampling.
+    !! Divide the remaining budget before multiplying to avoid index overflow.
+    pure logical function structured_mesh_fits(samples) result(fits)
+        integer, intent(in) :: samples(:,:)
+        integer(int64) :: node_budget,cell_budget,nodes,cells
+        integer :: part,axis,kind
+
+        fits=.false.
+        kind=size(samples,1)
+        if(kind<1.or.kind>3.or.size(samples,2)==0)return
+        if(any(samples<2))return
+        node_budget=(huge(1)-mod(huge(1),3))/3
+        cell_budget=int(huge(1),int64)/(2**kind)
+        do part=1,size(samples,2)
+            nodes=1
+            cells=1
+            do axis=1,kind
+                if(samples(axis,part)>node_budget/nodes.or.samples(axis,part)-1>cell_budget/cells)return
+                nodes=nodes*samples(axis,part)
+                cells=cells*(samples(axis,part)-1)
+            end do
+            node_budget=node_budget-nodes
+            cell_budget=cell_budget-cells
+        end do
+        fits=.true.
+    end function structured_mesh_fits
 
     !> Connected tangential axes share the largest requested sampling count.
     pure subroutine interface_sampling(ndim,npatch,connections,nconnection,res,synchronize,resolution,err)
@@ -1929,8 +1956,8 @@ contains
         integer, intent(out) :: stride
         real(rk), intent(out) :: length
         real(rk), allocatable, intent(out) :: ders(:,:)
-        integer :: dir, degree, n, first, layer
-        real(rk) :: lo, hi
+        integer :: dir, degree, n, first, layer, i, j
+        real(rk) :: lo, hi, value
         logical :: lower
 
         dir = (side+1)/2
@@ -1952,7 +1979,14 @@ contains
         layer = first-1
         if (.not. lower) then
             layer = n-(first+degree)
-            ders = ders(:,degree:0:-1)
+            ! Reverse columns in place without an overlapping array assignment.
+            do j=0,(degree+1)/2-1
+                do i=0,order
+                    value=ders(i,j)
+                    ders(i,j)=ders(i,degree-j)
+                    ders(i,degree-j)=value
+                end do
+            end do
             stride = -stride
         end if
         if (size(nc) == 2) then
@@ -3678,15 +3712,36 @@ contains
             work(i,d+1)=relative-1.0_rk
             work(i,:d)=new_points(:,i)-points(:,i)+work(i,d+1)*(new_points(:,i)-origin)
         end do
+        call solve_control_correction(rowptr,columns,values,map,pinned,work,delta,error,max_work_bytes)
+    end subroutine continuity_control_correction
+
+    !> Complete prescribed homogeneous increments in shared control space.
+    !! Single-handle callers can seed the sparse edit without copying both
+    !! complete control nets. The final column is the relative weight change.
+    subroutine solve_control_correction(rowptr,columns,values,map,pinned,work,delta,error,max_work_bytes)
+        integer, intent(in) :: rowptr(:),columns(:),map(:)
+        real(rk), intent(in) :: values(:)
+        logical, intent(in) :: pinned(:)
+        real(rk), allocatable, intent(inout) :: work(:,:)
+        real(rk), allocatable, intent(out) :: delta(:,:)
+        character(:), allocatable, intent(out) :: error
+        integer(int64), optional, intent(in) :: max_work_bytes
+        integer :: last
+
+        error='The control arrays or constraint column map have incompatible dimensions.'
+        if (.not.allocated(work)) return
+        last=size(work,2)
+        if (last<2.or.size(work,1)/=size(pinned).or.any(columns<1).or.any(columns>size(map))) return
+        error='The requested control edit exceeds the representable coordinate or weight range.'
         if (.not.all(ieee_is_finite(work))) return
         call complete_constraint_edit(rowptr,map(columns),values,pinned,work,error,max_work_bytes)
         if (len(error)>0) return
-        if (any(1.0_rk+work(:,d+1)<=0.0_rk.and..not.pinned)) then
+        if (any(1.0_rk+work(:,last)<=0.0_rk)) then
             error='Keeping the joins continuous would produce a nonpositive dependent weight.'
             return
         end if
         call move_alloc(work,delta)
-    end subroutine continuity_control_correction
+    end subroutine solve_control_correction
 
     !> Apply one homogeneous correction to a dependent control and its weight.
     pure subroutine apply_control_correction(point,weight,delta,origin)
