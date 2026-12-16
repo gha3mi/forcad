@@ -217,6 +217,9 @@ module forcad_model
         character(:), allocatable :: diagnostic
     contains
         procedure :: id => model_id
+        procedure :: definition_count
+        procedure :: discard_appended
+        procedure :: evaluate_inputs
         procedure :: name => model_name
         procedure :: dependencies
         procedure :: rename => rename_definition
@@ -480,17 +483,97 @@ contains
         call move_alloc(numbers,self%numbers)
     end subroutine
 
-    subroutine set_parameter(self,name,formula)
+    !> Number of definitions, including scalar parameters, in handle order.
+    integer function definition_count(self)
+        class(parametric_model), intent(in) :: self
+        definition_count=self%count
+    end function
+
+    !> Remove an entire suffix of newly constructed definitions. Fail before
+    !! removing anything if a retained definition now uses the suffix.
+    subroutine discard_appended(self,keep)
+        class(parametric_model), intent(inout) :: self
+        integer, intent(in) :: keep
+        type(edit) :: change
+        integer :: i
+
+        if (.not.self%err%ok.or.keep==self%count) return
+        if (keep<0.or.keep>self%count) then
+            call fail(self,'Invalid design boundary.')
+            return
+        end if
+        do i=keep+1,self%count
+            associate(users=>self%nodes(i)%users)
+                if (users%count==0) cycle
+                if (any(users%ids(:users%count)<=keep)) then
+                    call fail(self,'A retained definition uses '//self%name(i))
+                    return
+                end if
+            end associate
+        end do
+        do i=self%count,keep+1,-1
+            change%id=i
+            call exchange_rule(self,change)
+            deallocate(change%rule)
+        end do
+        do i=keep+1,self%count
+            self%nodes(i)=node()
+            self%numbers(i)=quantity()
+        end do
+        call self%names%truncate(keep)
+        self%count=keep
+        self%generation=self%generation+1
+        self%evaluated=0
+        self%rebuilt=0
+    end subroutine
+
+    !> Evaluate new, mutually dependent fields against the current model.
+    !! Reuse the normal expression binder without copying the graph or
+    !! committing names, revisions or edit counters on each keystroke.
+    subroutine evaluate_inputs(self,names,formulas,values,powers)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: names(:),formulas(:)
+        real(rk), intent(out) :: values(size(names))
+        integer, intent(out) :: powers(2,size(names))
+        integer :: n,i,visited,rebuilt
+        integer(int64) :: rev
+
+        if (.not.self%err%ok) return
+        do i=1,size(names)
+            if (self%id(names(i))==0) cycle
+            call fail(self,'Name already in use. Enter '//trim(names(i))//' to reference it.')
+            return
+        end do
+        n=self%count
+        rev=self%generation
+        visited=self%evaluated
+        rebuilt=self%rebuilt
+        call self%set_parameters(names,formulas)
+        if (self%err%ok) then
+            do i=1,size(names)
+                values(i)=self%numbers(n+i)%value
+                powers(:,i)=self%numbers(n+i)%powers
+            end do
+            call self%discard_appended(n)
+        end if
+        self%generation=rev
+        self%evaluated=visited
+        self%rebuilt=rebuilt
+    end subroutine
+
+    subroutine set_parameter(self,name,formula,changed)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,formula
-        call self%set_parameters([name],[formula])
+        integer, allocatable, optional, intent(out) :: changed(:)
+        call self%set_parameters([name],[formula],changed)
     end subroutine
 
     !> Commit a batch atomically. References can point to any member of
     !! the batch, regardless of the order in which the caller supplies it.
-    subroutine set_parameters(self,names,formulas)
+    subroutine set_parameters(self,names,formulas,changed)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: names(:),formulas(:)
+        integer, allocatable, optional, intent(out) :: changed(:)
         type(edit), allocatable :: edits(:)
         type(argument) :: input(1)
         integer :: i,id,old_count
@@ -546,7 +629,7 @@ contains
         do i=1,size(edits)
             if (edits(i)%id/=0) self%nodes(edits(i)%id)%editing=.false.
         end do
-        call finish_edit(self,edits,old_count,error)
+        call finish_edit(self,edits,old_count,error,changed)
     end subroutine
 
     subroutine compile_inputs(self,rule,formulas,error)
@@ -670,18 +753,21 @@ contains
 
     !> Retrieve a value in model units and optionally its expression and
     !! dimensional exponents (length, angle). Angles use radians.
-    subroutine get_parameter(self,name,value,formula,powers)
+    subroutine get_parameter(self,name,value,formula,powers,editable)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name
         real(rk), intent(out) :: value
         character(:), allocatable, optional, intent(out) :: formula
         integer, optional, intent(out) :: powers(2)
+        logical, optional, intent(out) :: editable
         character(80) :: text
         integer :: id
+        if (present(editable)) editable=.false.
         id=self%names%find(name)
         if (id>0) then
             if (self%nodes(id)%rule%op==scalar) then
                 value=self%numbers(id)%value
+                if (present(editable)) editable=self%nodes(id)%rule%args(1)%editable
                 if (present(formula)) then
                     if (allocated(self%nodes(id)%rule%args(1)%text)) then
                         formula=self%nodes(id)%rule%args(1)%text
@@ -1390,14 +1476,16 @@ contains
         call define_feature(self,name,box,formulas,frame,frame_name)
     end subroutine
 
-    !> The signed distance follows the source frame's local Z axis.
-    subroutine define_extrusion(self,name,source,distance)
+    !> Signed distance along a direction in source coordinates, default local Z.
+    subroutine define_extrusion(self,name,source,distance,direction)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name,source
         class(*), intent(in) :: distance
-        type(argument) :: formulas(1)
+        class(*), optional, intent(in) :: direction(:)
+        type(argument) :: formulas(4)
         call bind_input(formulas(1),distance)
-        call define_feature(self,name,extrusion,formulas,source=source)
+        if (present(direction)) call bind_vector(self,formulas(2:),direction)
+        call define_feature(self,name,extrusion,formulas(:merge(4,1,present(direction))),source=source)
     end subroutine
 
     !> Retain a reference to the final W face of a solid extrusion.
@@ -1594,13 +1682,15 @@ contains
         end if
     end subroutine
 
-    subroutine finish_edit(self,edits,old_count,error)
+    subroutine finish_edit(self,edits,old_count,error,changed)
         class(parametric_model), intent(inout) :: self
         type(edit), intent(inout) :: edits(:)
         integer, value, intent(in) :: old_count
         character(:), allocatable, intent(inout) :: error
+        integer, allocatable, optional, intent(out) :: changed(:)
         type(id_list) :: affected
         integer :: i,id
+        if (present(changed)) allocate(changed(0))
         if (len(error)==0) then
             do i=1,size(edits)
                 if (.not.allocated(edits(i)%rule)) cycle
@@ -1618,6 +1708,11 @@ contains
             end do
             if (len(error)==0) then
                 self%generation=self%generation+1
+                if (present(changed)) then
+                    associate(ids=>affected%ids(:affected%count))
+                        changed=pack(ids,self%nodes(ids)%revision==self%generation)
+                    end associate
+                end if
                 return
             end if
             do i=size(edits),1,-1
@@ -2244,6 +2339,18 @@ contains
 
     !> Reuse Core's exact constructors. An unchanged derived dimension
     !! (for example a clamped radius) can keep its existing geometry.
+    function extrusion_vector(body) result(vector)
+        type(geometry), intent(in) :: body
+        real(rk) :: vector(3),axis(3)
+        vector=body%frame%axes(:,3)
+        if (allocated(body%extra_values)) then
+            axis=[body%lengths(2:),body%extra_values(1)]
+            axis=axis/maxval(abs(axis))
+            vector=body%frame%vector_to_world(axis/norm2(axis))
+        end if
+        vector=body%lengths(1)*vector
+    end function
+
     subroutine build_output(self,id,output,error)
         class(parametric_model), intent(in) :: self
         integer, intent(in) :: id
@@ -2372,7 +2479,13 @@ contains
             case(refinement,insertion,subdivision,extraction,section,control,weight,deformation)
                 call edit_shape(rule%op,rule%selector,x,self%nodes(parent)%output,frame,output,error)
             case(extrusion)
-                vector=lengths(1)*output%frame%axes(:,3)
+                if (size(x)==4) then
+                    if (all(x(2:)==0)) then
+                        error='Choose a nonzero extrusion direction.'
+                        return
+                    end if
+                end if
+                vector=extrusion_vector(output)
                 associate(profile=>self%nodes(parent)%output)
                     if (allocated(profile%curve)) then
                         output%surface=extrude(profile%curve,vector)
@@ -2398,7 +2511,7 @@ contains
                     end if
                     ! Extrusion uses [0,1] along W, including signed distances.
                     output%surface=body%volume%slice(3,1.0_rk)
-                    output%frame%origin=body%frame%origin+body%lengths(1)*body%frame%axes(:,3)
+                    output%frame%origin=body%frame%origin+extrusion_vector(body)
                 end associate
             case default
                 error='Unsupported construction operation.'

@@ -164,7 +164,14 @@ contains
                     selection(edit%kind)=edit%targets(2,1)
                 end if
 
+                if(allocated(edit%dimensions))then
+                    call apply_design_change(owner%design,edit%dimensions,.false.,error)
+                    if(len(error)>0)return
+                end if
                 call apply_history_state(owner,undo_counts(edit,counts),selection,entries,names_only)
+                if(allocated(edit%dimensions))then
+                    if(allocated(edit%dimensions%parameter))call sync_dimension_stamps(owner,edit%dimensions)
+                end if
                 kind=edit%kind
                 if(present(operation))operation=edit%operation
                 if(present(axis))axis=edit%axis
@@ -199,7 +206,12 @@ contains
             error='Could not read geometry Redo data.'
             call read_history_state(replay%after,replay%targets,names_only,entries,status)
             if(status/=0)return
+            if(allocated(replay%edit%dimensions))then
+                call apply_design_change(owner%design,replay%edit%dimensions,.true.,error)
+                if(len(error)>0)return
+            end if
             call apply_history_state(owner,replay%counts,replay%selection,entries,names_only)
+            if(allocated(replay%edit%dimensions))call sync_dimension_stamps(owner,replay%edit%dimensions)
             call append_patch_undo(owner,replay%edit)
             call release_patch_replay(replay)
             error=''

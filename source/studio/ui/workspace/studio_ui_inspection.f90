@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_inspection
+    use studio_parametric, only: edit_dimension, describe_dimension, dimension_ids
     use qt, only: QHeaderView, Qt_NoButton
     use studio_knot_interaction, only: edit_exact_knot,cancel_knot_edit
     use studio_viewport_scene, only: show_volume_slice
@@ -96,6 +97,127 @@ contains
         call repaint_all(s)
     end procedure select_patch
 
+    module procedure connect_dimension_inputs
+        call s%inspector%parameter%currentIndexChanged%connect(pick_dimension,s)
+        call s%inspector%formula%returnPressed%connect(commit_dimension,s)
+        call s%inspector%edit_formula%clicked%connect(unlock_dimension,s)
+    end procedure
+
+    subroutine refresh_dimensions(s)
+        type(studio_t),intent(inout) :: s
+        integer :: i,id,selected,unit
+        integer(int64) :: stamp
+
+        associate(v=>s%inspector,c=>s%document%patches)
+            id=0
+            if(s%live_scene%valid.and.s%selected_mesh==0.and.s%selected_multipatch==0)then
+                id=c%linked_feature(s%entity_kind,s%live_scene%variant)
+                if(id>0)then
+                    if(c%design%unit/=s%document%model_unit)id=0
+                end if
+            end if
+            if(id==0)then
+                if(allocated(v%dimension_ids))deallocate(v%dimension_ids)
+                call v%dimension_card%setVisible(.false.)
+                return
+            end if
+            stamp=c%patch_revision(s%entity_kind,s%live_scene%variant)
+            unit=active_length_unit(s)
+            if(allocated(v%dimension_ids).and.stamp==v%dimension_stamp.and.unit==v%dimension_unit.and. &
+                v%design_revision==c%design%model%revision())return
+            selected=0
+            if(allocated(v%dimension_ids))then
+                i=v%parameter%currentIndex()+1
+                if(i>0.and.i<=size(v%dimension_ids))selected=v%dimension_ids(i)
+            end if
+            v%binding=.true.
+            call dimension_ids(c,s%entity_kind,s%live_scene%variant,v%dimension_ids)
+            call v%parameter%clear()
+            do i=1,size(v%dimension_ids)
+                call v%parameter%addItem(c%design%model%name(v%dimension_ids(i)))
+            end do
+            i=max(1,findloc(v%dimension_ids,selected,dim=1))
+            call v%parameter%setCurrentIndex(i-1)
+            v%dimension_stamp=stamp
+            v%design_revision=c%design%model%revision()
+            v%dimension_unit=unit
+            v%binding=.false.
+            call pick_dimension(i-1,s)
+            call v%dimension_card%setVisible(size(v%dimension_ids)>0)
+        end associate
+    end subroutine
+
+    subroutine pick_dimension(index,data)
+        integer,intent(in) :: index
+        class(*),intent(inout),optional :: data
+        character(:),allocatable :: name,formula,value,links
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(v=>s%inspector)
+                if(v%binding.or..not.allocated(v%dimension_ids))return
+                if(index<0.or.index>=size(v%dimension_ids))return
+                call describe_dimension(s%document%patches,v%dimension_ids(index+1),v%dimension_unit, &
+                    name,formula,value,v%editable,links)
+                call v%dimension_value%setText(trim(merge('Driving  ','Reference',v%editable))//' · '//value)
+                call v%formula%setText(formula)
+                call v%formula%setReadOnly(.not.v%editable)
+                call v%edit_formula%setVisible(.not.v%editable)
+                call v%dimension_links%setText(links//new_line('a')//'Formulas last for this session.')
+            end associate
+        end select
+    end subroutine
+
+    subroutine unlock_dimension(data)
+        class(*),intent(inout),optional :: data
+        select type(s=>data)
+        type is(studio_t)
+            associate(v=>s%inspector)
+                v%editable=.true.
+                call v%formula%setReadOnly(.false.)
+                call v%edit_formula%setVisible(.false.)
+                call v%formula%setFocus()
+            end associate
+        end select
+    end subroutine
+
+    subroutine commit_dimension(data)
+        class(*),intent(inout),optional :: data
+        integer :: i
+        character(:),allocatable :: error
+        logical :: changed
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(v=>s%inspector,c=>s%document%patches)
+                if(v%binding.or..not.v%editable.or..not.allocated(v%dimension_ids))return
+                if(.not.allocated(c%design))return
+                if(c%patch_revision(s%entity_kind,s%live_scene%variant)/=v%dimension_stamp.or. &
+                    c%design%model%revision()/=v%design_revision)then
+                    call refresh_dimensions(s)
+                    return
+                end if
+                i=v%parameter%currentIndex()+1
+                if(i<1.or.i>size(v%dimension_ids))return
+                call edit_dimension(s%document,v%dimension_ids(i),v%formula%text(),v%dimension_unit,changed,error)
+                if(.not.changed)v%design_revision=c%design%model%revision()
+                if(len(error)>0)then
+                    call s%status%showMessage(error,5000,warning=.true.)
+                    return
+                end if
+                if(.not.changed)then
+                    call pick_dimension(i-1,s)
+                    return
+                end if
+            end associate
+            s%live_scene%valid=.false.
+            call refresh_inspector(s)
+            call refresh_knot_table(s)
+            call sync_controls(s)
+            call repaint_all(s)
+        end select
+    end subroutine
+
     module procedure refresh_inspector
         character(len=:),allocatable::parameter_summary
         integer::i,variant
@@ -126,6 +248,7 @@ contains
         call refresh_live_data(s)
         call refresh_inline_interval(s)
         call refresh_inspector_context(s,parameter_summary)
+        call refresh_dimensions(s)
         call refresh_multipatch_card(s)
         call refresh_shared_controls(s)
         call update_control_inspector(s)

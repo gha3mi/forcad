@@ -3,7 +3,8 @@ module studio_inspector
     use studio_command_registry, only: command_visual
     use studio_commands, only: diagnose_with_ai_command
     use, intrinsic :: iso_c_binding, only: dp=>c_double
-    use qt, only: QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget, &
+    use, intrinsic :: iso_fortran_env, only: int64
+    use qt, only: QComboBox, QLineEdit, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget, &
         QFrame_NoFrame, Qt_AlignHCenter, Qt_AlignLeft, Qt_AlignTop, Qt_PlainText, Qt_ScrollBarAlwaysOff, Qt_StrongFocus
     use studio_icons, only: line_icon, icon_chevron, icon_chevron_right, icon_refresh
     implicit none(type, external)
@@ -18,6 +19,15 @@ module studio_inspector
         type(QWidget) :: sections(2), bodies(2), selected_control_row
         type(QLabel) :: context_icon, context_identity, context_dimensions
         type(QLabel) :: probe_v_label, probe_w_label, selected_control_label, probe_frame
+        type(QWidget) :: dimension_card
+        type(QComboBox) :: parameter
+        type(QLineEdit) :: formula
+        type(QPushButton) :: edit_formula
+        type(QLabel) :: dimension_value,dimension_links
+        integer,allocatable :: dimension_ids(:)
+        integer(int64) :: dimension_stamp=0,design_revision=0
+        integer :: dimension_unit=-1
+        logical :: binding=.false.,editable=.false.
         integer :: context_kind=0
     end type studio_inspector_t
 
@@ -52,6 +62,43 @@ contains
         call outer%addWidget(card); call parent%addWidget(wrapper)
     end subroutine build_context_card
 
+    subroutine build_dimension_card(parent,view)
+        type(QVBoxLayout),intent(inout) :: parent
+        type(studio_inspector_t),intent(inout) :: view
+        type(QVBoxLayout) :: column
+        type(QHBoxLayout) :: row
+        view%dimension_card=QWidget()
+        call view%dimension_card%setObjectName('entityContext')
+        column=QVBoxLayout(view%dimension_card)
+        call column%setContentsMargins(10,6,10,8)
+        call column%setSpacing(4)
+        view%dimension_value=QLabel('')
+        call view%dimension_value%setObjectName('contextIdentity')
+        call view%dimension_value%setTextFormat(Qt_PlainText)
+        call column%addWidget(view%dimension_value)
+        view%parameter=QComboBox()
+        call view%parameter%setAccessibleName('Design parameter')
+        call column%addWidget(view%parameter)
+        row=QHBoxLayout()
+        call row%setSpacing(4)
+        view%formula=QLineEdit()
+        call view%formula%setAccessibleName('Dimension expression')
+        call set_status_hint(view%formula,'Enter to update linked geometry · Formulas last for this session')
+        call row%addWidget(view%formula,1)
+        view%edit_formula=QPushButton('Edit')
+        call view%edit_formula%setAccessibleName('Edit reference expression')
+        call set_status_hint(view%edit_formula,'Edit the expression or replace it with a driving value')
+        call row%addWidget(view%edit_formula)
+        call column%addLayout(row)
+        view%dimension_links=QLabel('')
+        call view%dimension_links%setObjectName('contextDimensions')
+        call view%dimension_links%setWordWrap(.true.)
+        call view%dimension_links%setTextFormat(Qt_PlainText)
+        call column%addWidget(view%dimension_links)
+        call view%dimension_card%setVisible(.false.)
+        call parent%addWidget(view%dimension_card)
+    end subroutine
+
     subroutine build_inspector_widgets(layout,position,view,probe_u,probe_v,probe_w,probe_label,diagnostic_label)
         type(QVBoxLayout),intent(inout)::layout
         real(dp),intent(in)::position(3)
@@ -67,6 +114,7 @@ contains
         call build_context_card(layout,view)
         page=QWidget(); content=QVBoxLayout(page)
         call content%setContentsMargins(8,4,8,8); call content%setSpacing(6)
+        call build_dimension_card(content,view)
         call add_section(content,section,view,1,.true.)
         probe_heading=QHBoxLayout()
         call probe_heading%setContentsMargins(10,4,10,0)

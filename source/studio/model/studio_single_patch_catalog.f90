@@ -30,6 +30,7 @@ contains
         do kind=1,size(source%catalogs)
             call move_alloc(source%catalogs(kind)%entries,destination%catalogs(kind)%entries)
         end do
+        call move_alloc(source%design,destination%design)
         call move_alloc(source%undo_history,destination%undo_history)
         call move_alloc(source%history_project,destination%history_project)
         destination%selection=source%selection
@@ -81,6 +82,7 @@ contains
             type(studio_patch_catalog), intent(inout) :: owner
 
             ! A pending edit must not match a template in a different document.
+            call move_alloc(staged%design,owner%design)
             owner%template_revision=next_patch_revision()
             do kind=1,3
                 call move_alloc(staged%catalogs(kind)%entries,owner%catalogs(kind)%entries)

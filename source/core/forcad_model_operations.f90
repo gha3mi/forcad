@@ -53,7 +53,9 @@ contains
         if (others>0.and..not.any(op==[sweeping,lofting,filling,assembly,member_patch,control,weight])) return
         if (any(op==[control,weight]).and.others>1) return
         select case(op)
-        case(scalar,circle,extrusion,weight,fillet)
+        case(extrusion)
+            ok=n==1.or.n==4
+        case(scalar,circle,weight,fillet)
             ok=n==1
         case(rectangle,cylinder,refinement,insertion,extraction)
             ok=n==2
@@ -117,6 +119,8 @@ contains
             kind=positive
         case(sketch)
             if (angular) kind=angle
+        case(extrusion)
+            if (i>1) kind=number
         case(arc)
             kind=merge(positive,angle,i==1)
         case(rotation,revolution)
@@ -167,7 +171,7 @@ contains
                 error='Expected an integer in the supported range.'
             end if
         end if
-        if (op==extrusion.and.value==0) error='Use a nonzero signed extrusion distance.'
+        if (op==extrusion.and.i==1.and.value==0) error='Use a nonzero signed extrusion distance.'
     end subroutine
 
     integer function dimension(body) result(n)

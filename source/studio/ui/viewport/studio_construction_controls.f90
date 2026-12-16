@@ -467,11 +467,15 @@ contains
         type(QLineEdit),intent(in) :: field
         real(dp),intent(out) :: value
         character(:),allocatable :: text
-        integer :: status,comma
+        integer :: status,comma,i
 
         valid=.false.
         text=trim(adjustl(field%text()))
         if(len(text)==0.or.verify(text,'0123456789-+.,eEdD')/=0)return
+        ! A list-directed read accepts 1+2 as 1E+2. Leave arithmetic to Core.
+        do i=2,len(text)
+            if(index('+-',text(i:i))>0.and.index('eEdD',text(i-1:i-1))==0)return
+        end do
         comma=index(text,',')
         if(comma>0)then
             text(comma:comma)='.'

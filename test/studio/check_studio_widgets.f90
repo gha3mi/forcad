@@ -571,6 +571,7 @@ contains
         call look_normal_to_frame(w)
         w%snap_enabled=.false.
         call quality_controls()
+        call linked_dimensions()
         call inline_rectangle()
         call inline_sections()
         call exact_box()
@@ -727,6 +728,114 @@ contains
                     w%frame_row%isVisible().and..not.c%quality_bar%isVisible().and.document_undo_stamp(w%document)==before)
             end associate
         end subroutine
+
+        subroutine linked_dimensions()
+            use studio_commands,only: construction_command
+            use studio_forcad,only: extrude_operation
+            type(single_patch_controls) :: controls
+            integer(int64) :: before,created,edited,unrelated
+            integer :: i
+            real(rk) :: xyz(3)
+            integer :: profile,solid,width,length,circle
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call invoke_command(w,primitive_command+circle_shape)
+            call w%tool%dimension_input(1)%setText('Radius = 1 mm + 2 mm')
+            call finish_canvas_construction(w)
+            circle=w%live_scene%variant
+            unrelated=w%document%patches%patch_revision(1,circle)
+            call invoke_command(w,primitive_command+rectangle_shape)
+            associate(t=>w%tool)
+                call t%dimension_input(1)%setText('Radius = 20 mm')
+                call check('A duplicate parameter does not overwrite the first feature',.not.t%ready.and.unrelated>0)
+                call t%dimension_input(1)%setText('Width = 20 mm')
+                call t%dimension_input(2)%setText('Length = 2*Width')
+                ok=t%ready
+                call key(t%dimension_input(2),Qt_Key_Return)
+            end associate
+            profile=w%live_scene%variant
+            associate(c=>w%document%patches,v=>w%inspector)
+                if(c%linked_feature(2,profile)==0)error stop 'Expected a linked rectangle'
+                width=c%design%model%id('Width')
+                length=c%design%model%id('Length')
+                call check('Live expressions create a tilted rectangle in display units', &
+                    ok.and.width>0.and.length>0.and.size(v%dimension_ids)==2)
+                call v%parameter%setCurrentIndex(findloc(v%dimension_ids,length,dim=1)-1)
+                call check('The Inspector distinguishes references and shows their drivers', &
+                    .not.v%editable.and.v%formula%text()=='2*Width'.and.index(v%dimension_value%text(),'40 mm')>0.and. &
+                    index(v%dimension_links%text(),'Uses Width')>0)
+                call select_patch(profile,2)
+                call invoke_command(w,construction_command+extrude_operation-1)
+                call w%tool%value%setText('Depth = 5')
+                call finish_canvas_construction(w)
+                solid=w%live_scene%variant
+                created=document_undo_stamp(w%document)
+                if(c%linked_feature(3,solid)==0)error stop 'Expected a linked extrusion'
+                call check('Extrusion exposes inherited dimensions in the Inspector', &
+                    size(v%dimension_ids)==3.and.abs(volume_of(solid)-4)<tol)
+                call v%parameter%setCurrentIndex(findloc(v%dimension_ids,width,dim=1)-1)
+                ok=v%editable.and.index(v%dimension_links%text(),'Length')>0
+                call v%formula%setText('30')
+                call key(v%formula,Qt_Key_Return)
+                edited=document_undo_stamp(w%document)
+                call check('Editing a driver rebuilds the linked profile and volume together', &
+                    ok.and.edited/=created.and.abs(volume_of(solid)-9)<tol)
+                call read_single_patch_controls(3,controls,solid,c)
+                lo=huge(1.0_rk)
+                hi=-lo
+                do i=1,size(controls%points,2)
+                    xyz=f%point_to_local(controls%points(:,i))
+                    lo=min(lo,xyz)
+                    hi=max(hi,xyz)
+                end do
+                call check('The edited solid spans 30 by 60 by 5 mm on the original tilted axes', &
+                    norm2(hi-lo-[3.0_rk,6.0_rk,0.5_rk])<tol)
+                call check('An unrelated circle keeps its native revision',c%patch_revision(1,circle)==unrelated)
+                call v%formula%setText('10 deg')
+                call key(v%formula,Qt_Key_Return)
+                call check('An angle cannot replace a length',document_undo_stamp(w%document)==edited.and.abs(volume_of(solid)-9)<tol)
+                call v%formula%setText('Length')
+                call key(v%formula,Qt_Key_Return)
+                call check('A cycle preserves geometry and history', &
+                    document_undo_stamp(w%document)==edited.and.abs(volume_of(solid)-9)<tol)
+                call v%formula%setText('30 mm')
+                call key(v%formula,Qt_Key_Return)
+                call check('An unchanged driver creates no history',document_undo_stamp(w%document)==edited)
+                call invoke_command(w,undo_patch_command)
+                call check('One Undo restores both linked patches and their dimensions', &
+                    document_undo_stamp(w%document)==created.and.abs(volume_of(solid)-4)<tol.and.c%linked_feature(3,solid)>0)
+                call invoke_command(w,redo_patch_command)
+                call check('Redo replays the dimension and both native results', &
+                    abs(volume_of(solid)-9)<tol.and.c%linked_feature(3,solid)>0)
+                call select_patch(solid,3)
+                call v%parameter%setCurrentIndex(findloc(v%dimension_ids,length,dim=1)-1)
+                call v%edit_formula%click()
+                call v%formula%setText('3*Width')
+                call key(v%formula,Qt_Key_Return)
+                call check('Explicitly editing a reference changes its relation',abs(volume_of(solid)-13.5_rk)<tol)
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores the linked expression',abs(volume_of(solid)-9)<tol)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call invoke_command(w,undo_patch_command)
+                call check('Undoing creation releases the parameter names', &
+                    document_undo_stamp(w%document)==before.and.c%design%model%definition_count()==0)
+            end associate
+        end subroutine
+
+        real(rk) function volume_of(id)
+            use forcad,only: nurbs_volume
+            integer,intent(in) :: id
+            class(*),allocatable :: geometry
+            call copy_single_patch_geometry(3,id,geometry,w%document%patches)
+            volume_of=-1
+            select type(geometry)
+            type is(nurbs_volume)
+                call geometry%cmp_volume(volume_of)
+            end select
+        end function
 
         subroutine inline_rectangle()
             use studio_commands,only: fit_scene_command

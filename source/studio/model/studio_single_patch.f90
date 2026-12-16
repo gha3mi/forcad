@@ -3,6 +3,7 @@ module studio_single_patch
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_forcad, only: rk, affine_transform_t, studio_native_patch, native_patch_kind, native_knot_axis, studio_native_problem
     use studio_units, only: unitless
+    use studio_dimensions, only: studio_design_t,dimension_edit,apply_design_change
     use studio_history_storage, only: empty_history_blob,history_blob
     implicit none(type, external)
     private
@@ -107,6 +108,7 @@ module studio_single_patch
         type(patch_entry), allocatable :: entries(:)
     end type patch_catalog
     type :: patch_edit
+        type(dimension_edit),allocatable :: dimensions
         integer :: kind=0, axis=0, created_patch_id=0, previous_selection=0
         integer :: multipatch_id=0
         integer(int64) :: stamp=0_int64
@@ -127,6 +129,7 @@ module studio_single_patch
 
     type :: studio_patch_catalog
         private
+        class(studio_design_t),allocatable,public :: design
         type(patch_catalog) :: catalogs(3)
         integer :: selection(3)=builtin_samples
         type(patch_edit), allocatable :: undo_history(:)
@@ -139,6 +142,8 @@ module studio_single_patch
         procedure :: patch_revision => catalog_patch_revision
         procedure :: patch_name => catalog_patch_name
         procedure :: set_history_project
+        procedure :: bind_dimensions
+        procedure :: linked_feature
     end type studio_patch_catalog
 
     type(studio_patch_catalog) :: default_catalog
@@ -744,6 +749,54 @@ contains
         revision_clock=revision_clock+1_int64
         revision=revision_clock
     end function next_patch_revision
+
+    ! Refuse to overwrite a patch that has since been directly edited,
+    ! deleted or replaced. Renames and display changes preserve the link.
+    integer function linked_feature(catalog,kind,variant) result(id)
+        use studio_dimensions, only: feature_name
+        class(studio_patch_catalog),intent(in) :: catalog
+        integer,intent(in) :: kind,variant
+        integer :: parent
+
+        id=0
+        if(.not.allocated(catalog%design))return
+        if(.not.catalog%patch_available(kind,variant))return
+        associate(design=>catalog%design)
+            id=design%model%id(feature_name(kind,variant))
+            parent=id
+            do while(parent>0)
+                associate(link=>design%links(parent))
+                    if(link%kind==0)then
+                        id=0
+                        return
+                    end if
+                    if(link%stamp/=catalog%patch_revision(link%kind,link%variant,mesh=.true.))then
+                        id=0
+                        return
+                    end if
+                    parent=link%source
+                end associate
+            end do
+        end associate
+    end function
+
+    subroutine bind_dimensions(catalog,edit)
+        class(studio_patch_catalog),intent(inout) :: catalog
+        type(dimension_edit),intent(in) :: edit
+        catalog%undo_history(catalog%undo_count)%dimensions=edit
+        call sync_dimension_stamps(catalog,edit)
+    end subroutine
+
+    subroutine sync_dimension_stamps(catalog,edit)
+        class(studio_patch_catalog),intent(inout) :: catalog
+        type(dimension_edit),intent(in) :: edit
+        integer :: i
+        do i=1,size(edit%outputs)
+            associate(link=>catalog%design%links(edit%outputs(i)))
+                link%stamp=catalog%patch_revision(link%kind,link%variant,mesh=.true.)
+            end associate
+        end do
+    end subroutine
 
     subroutine set_history_project(catalog,project)
         class(studio_patch_catalog), intent(inout) :: catalog

@@ -13,6 +13,8 @@ module studio_canvas_construction
         sweep_operation,loft_operation
     use studio_construction, only: construction_names,construction_normal,publish_selected_construction,profile_dimension,selected_coordinate_frame
     use studio_single_patch, only: publish_native_patches
+    use studio_dimensions, only: dimension_edit,resolve_fields
+    use studio_parametric, only: create_design_patch
     use studio_commands, only: primitive_command,construction_command,mirror_command,fillet_command,grid_snap
     use studio_selection, only: selection_target_t,selection_patch,pick_edge
     use studio_viewport_camera, only: viewport_camera,prepare_camera,project_vertex
@@ -88,8 +90,8 @@ contains
             call t%prompt%setObjectName('studioToolCaption')
             t%value=QLineEdit(parent=t%bar)
             call t%value%setObjectName('studioConstructionValue')
-            call t%value%setFixedWidth(86)
-            call set_status_hint(t%value,'Enter an exact value · Enter to finish · Esc to exit')
+            call t%value%setFixedWidth(128)
+            call set_status_hint(t%value,'Value or formula for a linked profile · Enter to finish · Esc to exit')
             dismiss=QPushButton('',t%bar)
             call dismiss%setIcon(line_icon(icon_close))
             call dismiss%setFixedSize(26,26)
@@ -196,9 +198,9 @@ contains
                 call events%mouseReleaseEvent%connect(end_dimension_drag,s%callback)
                 t%dimension_input(i)=QLineEdit(parent=t%dimensions)
                 call t%dimension_input(i)%setMinimumWidth(55)
-                call t%dimension_input(i)%setMaximumWidth(116)
+                call t%dimension_input(i)%setMaximumWidth(156)
                 call t%dimension_input(i)%setObjectName('studioPrimitiveValue'//integer_text(i))
-                call set_status_hint(t%dimension_input(i),'Enter an exact value · Enter to finish · Esc to exit')
+                call set_status_hint(t%dimension_input(i),'Value, Width = 20 or 2 * Width · Enter to create · Esc to exit')
                 call fields%addWidget(t%dimension_label(i))
                 call fields%addWidget(t%dimension_input(i),1)
                 call connect_notification(t%dimension_input(i)%textChanged,edit_dimensions,s)
@@ -694,7 +696,10 @@ contains
                     point=t%dimension_label(i)%mapFromGlobal(QPoint(nint(cursor%x),nint(cursor%y)))
                     bounds=t%dimension_label(i)%rect()
                     if(.not.bounds%contains(point))cycle
-                    if(.not.input_value(t%dimension_input(i),t%dimension_start))t%dimension_start=0
+                    if(.not.input_value(t%dimension_input(i),t%dimension_start))then
+                        call focus_exact_input(t%dimension_input(i))
+                        return
+                    end if
                     if(index(t%dimension_label(i)%text(),'°')>0)then
                         t%dimension_step=0.5_dp
                     else
@@ -769,9 +774,140 @@ contains
         end select
     end subroutine
 
+    ! Changing the model unit reinterprets existing coordinates. Keep the
+    ! original rules intact and allow independent numeric construction.
+    logical function design_units_match(s) result(ok)
+        type(studio_t),intent(in) :: s
+        ok=.true.
+        if(.not.allocated(s%document%patches%design))return
+        associate(d=>s%document%patches%design)
+            if(d%model%definition_count()>0)ok=d%unit==s%document%model_unit
+        end associate
+    end function
+
+    ! Parse named inputs as one group so
+    ! Width = 20 and Length = 2*Width work in either field order.
+    subroutine primitive_inputs(s,op,edit,v,error)
+        type(studio_t),intent(inout) :: s
+        integer,intent(in) :: op
+        type(dimension_edit),intent(out) :: edit
+        real(dp),intent(out) :: v(3)
+        character(:),allocatable,intent(out) :: error
+        character(16) :: labels(3)
+        character(:),allocatable :: text(:)
+        type(coordinate_frame) :: base
+        integer :: i,n,m
+        real(dp) :: x,origin(3)
+        logical :: positive
+
+        error=''
+        v=0
+        associate(t=>s%tool,d=>s%document)
+            n=t%dimension_count
+            if(n==0)return
+            if(.not.design_units_match(s))then
+                do i=1,n
+                    if(input_value(t%dimension_input(i),v(i)))cycle
+                    error='Restore the original model units to use formulas, or enter numbers for independent geometry.'
+                    return
+                end do
+                return
+            end if
+            edit%shape=op
+            select case(op)
+            case(line_shape,arc_shape,circle_shape)
+                edit%kind=1
+            case(rectangle_shape,cylinder_shape)
+                edit%kind=2
+            case(box_shape,tube_shape)
+                edit%kind=3
+            case default
+                return
+            end select
+            edit%variant=d%patches%patch_count(edit%kind)+1
+            m=40
+            do i=1,n
+                m=max(m,len(t%dimension_input(i)%text()))
+            end do
+            allocate(character(m)::text(n))
+            do i=1,n
+                labels(i)=t%dimension_label(i)%text()
+                text(i)=t%dimension_input(i)%text()
+                positive=op==rectangle_shape.or.op==box_shape.or. &
+                    ((op==tube_shape.or.op==cylinder_shape).and.i==n)
+                if(positive.and.input_value(t%dimension_input(i),x))then
+                    if(x<0)text(i)=number_text(abs(x))
+                end if
+            end do
+            call resolve_fields(d%patches%design,d%model_unit,edit%kind,edit%variant,labels(:n),text,t%unit,edit%fields,v(:n),error)
+            if(len(error)>0)return
+            do i=1,n
+                if(edit%fields(i)%angle)then
+                    v(i)=v(i)*180/acos(-1.0_dp)
+                else
+                    v(i)=display_length(v(i),d%model_unit,t%unit)
+                end if
+                if(input_value(t%dimension_input(i),x))v(i)=x
+            end do
+            edit%placement=t%frame
+            origin=t%anchor
+            if(op==rectangle_shape.or.op==box_shape)origin(:2)=origin(:2)+model_length(min(0.0_dp,v(:2)),d%model_unit,t%unit)
+            if(any(op==[box_shape,cylinder_shape,tube_shape]))origin(3)=origin(3)+model_length(min(0.0_dp,v(n)),d%model_unit,t%unit)
+            edit%placement%origin=t%frame%point_to_world(origin)
+            if(op==line_shape.and.n==3)then
+                base=d%frames%current()
+                edit%origin=base%point_to_local(edit%placement%origin)
+                edit%placement=base
+            end if
+        end associate
+    end subroutine
+
+    subroutine profile_input(s,edit,value,error)
+        type(studio_t),intent(inout) :: s
+        type(dimension_edit),intent(out) :: edit
+        real(dp),intent(out) :: value
+        character(:),allocatable,intent(out) :: error
+        type(coordinate_frame) :: frame
+        character(12) :: label
+        real(rk) :: values(1)
+        integer :: op
+
+        value=0
+        error=''
+        associate(t=>s%tool,d=>s%document)
+            op=t%command-construction_command+1
+            if(.not.any(op==[extrude_operation,revolve_operation]).or.size(t%sources)/=1)return
+            if(.not.design_units_match(s))return
+            if(t%place_xy%isChecked().and.t%place_xy%isEnabled())return
+            if(op==extrude_operation.and.t%assembly%currentIndex()>0)return
+            associate(profile=>t%sources(1))
+                if(profile%feature/=0)return
+                edit%source=d%patches%linked_feature(profile%rank,profile%id)
+                if(edit%source==0)return
+                edit%kind=profile%rank+1
+            end associate
+            edit%shape=-op
+            edit%variant=d%patches%patch_count(edit%kind)+1
+            label='Distance'
+            if(op==revolve_operation)label='Angle °'
+            call resolve_fields(d%patches%design,d%model_unit,edit%kind,edit%variant,[label],[t%value%text()], &
+                t%unit,edit%fields,values,error)
+            if(len(error)>0)return
+            value=display_length(values(1),d%model_unit,t%unit)
+            if(op==revolve_operation)value=values(1)*180/acos(-1.0_dp)
+            associate(model=>d%patches%design%model)
+                call model%get_frame(model%name(edit%source),frame)
+            end associate
+            edit%axis=frame%vector_to_local(t%direction)
+            edit%origin=frame%point_to_local(t%reference_origin)
+        end associate
+    end subroutine
+
     subroutine edit_dimensions(data)
         class(*),optional,intent(inout) :: data
         real(dp) :: v(3),length,angle,origin(3)
+        type(dimension_edit) :: edit
+        character(:),allocatable :: error
         type(coordinate_frame) :: base
         integer :: i,op
         select type(s=>data)
@@ -786,11 +922,18 @@ contains
                 base=s%document%frames%current()
                 origin=model_length(origin,s%document%model_unit,t%unit)
                 t%anchor=t%frame%point_to_local(base%point_to_world(origin))
+                op=t%command-primitive_command
+                ! Numeric drags do not need to bind a graph on every move.
                 v=0
                 do i=1,t%dimension_count
-                    if(.not.input_value(t%dimension_input(i),v(i)))return
+                    if(input_value(t%dimension_input(i),v(i)))cycle
+                    call primitive_inputs(s,op,edit,v,error)
+                    if(len(error)>0)then
+                        call s%status%showMessage(error,3000,record=.false.)
+                        return
+                    end if
+                    exit
                 end do
-                op=t%command-primitive_command
                 length=model_length(v(1),s%document%model_unit,t%unit)
                 select case(op)
                 case(point_shape)
@@ -908,6 +1051,8 @@ contains
     subroutine typed_value(data)
         class(*),optional,intent(inout) :: data
         real(dp) :: value
+        type(dimension_edit) :: edit
+        character(:),allocatable :: error
         select type(s=>data)
         type is(studio_t)
             if(s%tool%command==0)return
@@ -915,14 +1060,19 @@ contains
                 call s%tool%value%setProperty('invalidInput',.false.)
                 return
             end if
-            if(input_value(s%tool%value,value))then
-                call s%tool%value%setProperty('invalidInput',.false.)
-                s%tool%amount=value
-                call update_candidate(s)
-                return
+            if(.not.input_value(s%tool%value,value))then
+                call profile_input(s,edit,value,error)
+                if(len(error)>0.or..not.allocated(edit%fields))then
+                    if(len(error)==0)error='Use a value or select a linked profile for an expression.'
+                    call s%status%showMessage(error,3000,record=.false.)
+                    call s%tool%value%setProperty('invalidInput',.true.)
+                    call clear_candidate(s)
+                    return
+                end if
             end if
-            call s%tool%value%setProperty('invalidInput',.true.)
-            call clear_candidate(s)
+            call s%tool%value%setProperty('invalidInput',.false.)
+            s%tool%amount=value
+            call update_candidate(s)
         end select
     end subroutine
 
@@ -1107,6 +1257,9 @@ contains
                         target%item=item
                     end if
                     call add_profile(s,target)
+                else if(.not.input_value(t%value,radius))then
+                    ! Do not silently replace a typed formula with a drag distance.
+                    if(t%ready)call finish_canvas_construction(s)
                 else
                     t%drag=.true.
                     t%press=[x,y]
@@ -1266,6 +1419,8 @@ contains
         type(studio_t),intent(inout),target :: s
         type(construction_draft),allocatable :: feature
         type(studio_native_patch) :: patches(1)
+        type(dimension_edit) :: edit
+        real(dp) :: v(3)
         integer :: kind,id
         character(:),allocatable :: error,name
         associate(t=>s%tool)
@@ -1289,7 +1444,24 @@ contains
             if(.not.allocated(t%candidate%geometry))return
             name=trim(adjustl(t%object_name%text()))
             if(len(name)==0)return
-            if(t%command==construction_command+extrude_operation-1.and.t%assembly%currentIndex()>0)then
+            error=''
+            if(t%command<construction_command)then
+                call track_dimensions(s)
+                call primitive_inputs(s,t%command-primitive_command,edit,v,error)
+            else
+                call profile_input(s,edit,v(1),error)
+                if(.not.allocated(edit%fields).and.any(t%command==[construction_command,construction_command+1]))then
+                    if(.not.input_value(t%value,v(1)))error='Choose a linked profile before using a formula.'
+                end if
+            end if
+            if(len(error)>0)then
+                call s%status%showMessage(error,5000,warning=.true.)
+                return
+            end if
+            if(allocated(edit%fields))then
+                call create_design_patch(s%document%patches,edit,name,error)
+                kind=edit%kind
+            else if(t%command==construction_command+extrude_operation-1.and.t%assembly%currentIndex()>0)then
                 associate(d=>s%document,p=>t%sources(1))
                     call extend_assembly_face(d%multipatches,t%assembly_ids(t%assembly%currentIndex()+1),p%id,p%item, &
                         t%direction*model_length(t%amount,d%model_unit,t%unit),name,id,error,d%patches,d%meshes)

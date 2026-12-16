@@ -2021,6 +2021,7 @@ contains
 
         call build_inspector_widgets(layout,[s%u,s%v,s%w],s%inspector,s%probe_u,s%probe_v,s%probe_w, &
             s%probe_label,s%diagnostic_label)
+        call connect_dimension_inputs(s)
         call connect_button(s%inspector%headers(1),s,inspector_section_command_base+1)
         call connect_notification(s%probe_u%valueChanged,on_probe,s)
         call connect_notification(s%probe_v%valueChanged,on_probe,s)

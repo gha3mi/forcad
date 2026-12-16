@@ -17,6 +17,7 @@ contains
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
 
+        call check_dimension_inputs(ut,ti)
         call check_parameters(ut,ti)
         call check_transactions(ut,ti)
         call check_value_edits(ut,ti)
@@ -47,6 +48,52 @@ contains
         call check_instances(ut,ti)
         call check_storage(ut,ti)
         call check_snapshots(ut,ti)
+    end subroutine
+
+    subroutine check_dimension_inputs(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(parametric_model) :: design
+        type(coordinate_frame) :: frame
+        integer :: dims(2,2),n
+        integer,allocatable :: changed(:)
+        integer(int64) :: rev
+        real(rk) :: values(2),x
+        logical :: driving
+
+        call design%set_parameter('Width','20 mm')
+        rev=design%revision()
+        n=design%definition_count()
+        call design%evaluate_inputs(['Span','Half'],[character(12)::'Half*4','Width/2'],values,dims)
+        call ut%test(ti)%check(name='Live dimensions allow forward references without saving temporary names',group=group, &
+            res=design%err%ok.and.all(values==[40,10]).and.all(dims(1,:)==1).and.design%revision()==rev.and. &
+            design%id('Half')==0.and.design%definition_count()==n,expected=.true.)
+        ti=ti+1
+        call design%evaluate_inputs(['Width','Other'],['2','3'],values,dims)
+        call ut%test(ti)%check(name='Live inputs cannot overwrite a parameter',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_parameter('Height','2*Width')
+        call design%get_parameter('Height',x,editable=driving)
+        call design%rectangle('Face','Width','Height')
+        call design%extrude('Plate','Face',5,direction=[3,0,4])
+        call design%end_face('Top','Plate')
+        call design%get_frame('Top',frame)
+        call ut%test(ti)%check(name='Oblique extrusion carries its end frame with it',group=group, &
+            res=design%err%ok.and..not.driving.and.norm2(frame%origin-[3,0,4])<tol,expected=.true.)
+        ti=ti+1
+        call design%set_parameter('Width','30 mm',changed)
+        call ut%test(ti)%check(name='Edit reports updated identifiers including dependent geometry',group=group, &
+            res=design%err%ok.and.size(changed)==5.and.any(changed==design%id('Plate')),expected=.true.)
+        ti=ti+1
+        call design%discard_appended(n)
+        call design%set_parameter('Height','5 mm')
+        call design%set_parameter('Width','4*Height')
+        call design%discard_appended(n)
+        call ut%test(ti)%check(name='Removing a suffix cannot break retained dependencies',group=group, &
+            res=.not.design%err%ok.and.design%definition_count()==2,expected=.true.)
+        ti=ti+1
     end subroutine
 
     subroutine check_sketch_profile(ut,ti)

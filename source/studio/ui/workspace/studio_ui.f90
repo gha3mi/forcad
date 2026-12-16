@@ -803,6 +803,11 @@ module studio_ui
             logical, intent(in) :: reveal
         end subroutine select_patch
 
+        module subroutine connect_dimension_inputs(s)
+            implicit none(type, external)
+            type(studio_t), intent(inout), target :: s
+        end subroutine
+
         module subroutine refresh_inspector(s)
             implicit none(type, external)
             type(studio_t), intent(inout) :: s
