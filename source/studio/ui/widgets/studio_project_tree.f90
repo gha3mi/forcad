@@ -25,7 +25,7 @@ module studio_project_tree
     public :: update_project_summary, project_item_identity, project_target_row
     public :: apply_project_filter, reveal_project_row, project_row_visibility
 
-    integer, parameter, public :: scene_visibility_column=1
+    integer, parameter, public :: scene_visibility_column=1,scene_feature_row=-5
     integer, parameter :: visibility_column_width=27
     integer, parameter, public :: scene_filter_all=0, scene_filter_geometry=1, scene_filter_multipatches=2
     integer, parameter, public :: scene_filter_meshes=3, scene_filter_hidden=4, scene_filter_stale=5
@@ -184,7 +184,8 @@ contains
                 end if
                 if(len(inputs)>0)label=label//' ← '//inputs
                 item=QTreeWidgetItem(branch,[label])
-                call register_project_row(view,item,'feature:'//integer_text(id),category=selection_patch,rank=kind,id=variant)
+                call register_project_row(view,item,'feature:'//integer_text(id),category=selection_patch,rank=kind,id=variant, &
+                    branch=scene_feature_row)
                 call sync_patch_tree_item(view,item,s,kind,variant)
                 call set_status_hint(view%tree,item,0,label)
             end do

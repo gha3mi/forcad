@@ -730,11 +730,19 @@ contains
         end subroutine
 
         subroutine linked_dimensions()
-            use studio_commands,only: construction_command
+            use studio_commands,only: construction_command,inspect_design_command
+            use qt,only: QHeaderView
+            use studio_project_tree,only: scene_feature_row
             use studio_forcad,only: extrude_operation
             type(single_patch_controls) :: controls
             integer(int64) :: before,created,edited,unrelated
-            integer :: i
+            type(QHeaderView) :: rows
+            type(QTableWidgetItem) :: cell
+            type(QLineEdit) :: field
+            type(QRect) :: rect
+            type(QPoint) :: center
+            real(rk) :: pos(2)
+            integer :: i,row
             real(rk) :: xyz(3)
             integer :: profile,solid,width,length,circle
             logical :: ok
@@ -755,16 +763,26 @@ contains
                 call key(t%dimension_input(2),Qt_Key_Return)
             end associate
             profile=w%live_scene%variant
-            associate(c=>w%document%patches,v=>w%inspector)
+            associate(c=>w%document%patches,v=>w%parameters)
                 if(c%linked_feature(2,profile)==0)error stop 'Expected a linked rectangle'
                 width=c%design%model%id('Width')
                 length=c%design%model%id('Length')
+                call w%inspector%edit_parameters%click()
+                call QApplication_processEvents()
+                rows=v%table%verticalHeader()
                 call check('Live expressions create a tilted rectangle in display units', &
-                    ok.and.width>0.and.length>0.and.size(v%dimension_ids)==2)
-                call v%parameter%setCurrentIndex(findloc(v%dimension_ids,length,dim=1)-1)
-                call check('The Inspector distinguishes references and shows their drivers', &
-                    .not.v%editable.and.v%formula%text()=='2*Width'.and.index(v%dimension_value%text(),'40 mm')>0.and. &
-                    index(v%dimension_links%text(),'Uses Width')>0)
+                    ok.and.width>0.and.length>0.and.v%feature==c%linked_feature(2,profile))
+                call check('Edit parameters filters unrelated drivers and keeps the table editable', &
+                    v%page%isVisible().and.rows%isSectionHidden(0).and..not.rows%isSectionHidden(1).and..not.v%quantity%isVisible())
+                row=findloc(v%ids,length,dim=1)-1
+                call v%table%setCurrentCell(row,1)
+                cell=v%table%item(row,1)
+                call check('The shared editor distinguishes references and shows their drivers', &
+                    cell%text()=='2*Width'.and.index(v%caption%text(),'Derived')>0.and.index(v%caption%text(),'40 mm')>0.and. &
+                    index(v%detail%text(),'Uses Width')>0)
+                call v%show_all%click()
+                call check('Show all restores project parameters without changing the model',v%feature==0.and..not.rows%isSectionHidden(0))
+                call v%inspect%click()
                 call select_patch(profile,2)
                 call invoke_command(w,construction_command+extrude_operation-1)
                 call w%tool%value%setText('Depth = 5')
@@ -772,12 +790,46 @@ contains
                 solid=w%live_scene%variant
                 created=document_undo_stamp(w%document)
                 if(c%linked_feature(3,solid)==0)error stop 'Expected a linked extrusion'
-                call check('Extrusion exposes inherited dimensions in the Inspector', &
-                    size(v%dimension_ids)==3.and.abs(volume_of(solid)-4)<tol)
-                call v%parameter%setCurrentIndex(findloc(v%dimension_ids,width,dim=1)-1)
-                ok=v%editable.and.index(v%dimension_links%text(),'Length')>0
-                call v%formula%setText('30')
-                call key(v%formula,Qt_Key_Return)
+                associate(tree=>w%widgets%project_browser)
+                    do i=1,size(tree%rows)
+                        if(tree%rows(i)%branch/=scene_feature_row.or.tree%rows(i)%rank/=3.or.tree%rows(i)%id/=solid)cycle
+                        call tree%tree%scrollToItem(tree%rows(i)%item)
+                        call QApplication_processEvents()
+                        rect=tree%tree%visualItemRect(tree%rows(i)%item)
+                        center=rect%center()
+                        pos=real([center%x,center%y],rk)
+                        call mouse(QEvent_MouseButtonPress,pos,Qt_LeftButton,Qt_LeftButton,tree%viewport)
+                        call mouse(QEvent_MouseButtonRelease,pos,Qt_LeftButton,Qt_NoButton,tree%viewport)
+                        call mouse(QEvent_MouseButtonDblClick,pos,Qt_LeftButton,Qt_LeftButton,tree%viewport)
+                        call mouse(QEvent_MouseButtonRelease,pos,Qt_LeftButton,Qt_NoButton,tree%viewport)
+                        exit
+                    end do
+                end associate
+                call check('Opening the extrusion in Scene shows inherited dimensions in the same editor', &
+                    v%feature==c%linked_feature(3,solid).and.v%page%isVisible().and.abs(volume_of(solid)-4)<tol)
+                call invoke_command(w,inspect_design_command)
+                call check('Model Parameters clears the feature filter',v%feature==0.and..not.rows%isSectionHidden(0))
+                call v%inspect%click()
+                call w%inspector%edit_parameters%click()
+                call check('An extrusion inherits both rectangle dimensions and its own depth', &
+                    rows%isSectionHidden(0).and.all(v%inputs([width,length,c%design%model%id('Depth')])))
+                row=findloc(v%ids,width,dim=1)-1
+                call v%table%setCurrentCell(row,1)
+                ok=index(v%detail%text(),'Length')>0
+                call v%table%setFocus()
+                call QApplication_processEvents()
+                call v%table%edit(row,1)
+                call QApplication_processEvents()
+                call v%table%findChild('studioExpression',field)
+                if(field%isNull())error stop 'Expected an inline expression editor'
+                call field%setText('2*')
+                call v%fx%setCurrentIndex(1)
+                call check('Functions go into the active table cell without committing it',field%text()=='2*sin()'.and. &
+                    field%intProperty('cursorPosition')==6.and.document_undo_stamp(w%document)==created)
+                call field%setText('30')
+                call key(field,Qt_Key_Return)
+                call QApplication_processEvents()
+                cell=v%table%item(row,1)
                 edited=document_undo_stamp(w%document)
                 call check('Editing a driver rebuilds the linked profile and volume together', &
                     ok.and.edited/=created.and.abs(volume_of(solid)-9)<tol)
@@ -792,15 +844,12 @@ contains
                 call check('The edited solid spans 30 by 60 by 5 mm on the original tilted axes', &
                     norm2(hi-lo-[3.0_rk,6.0_rk,0.5_rk])<tol)
                 call check('An unrelated circle keeps its native revision',c%patch_revision(1,circle)==unrelated)
-                call v%formula%setText('10 deg')
-                call key(v%formula,Qt_Key_Return)
+                call cell%setText('10 deg')
                 call check('An angle cannot replace a length',document_undo_stamp(w%document)==edited.and.abs(volume_of(solid)-9)<tol)
-                call v%formula%setText('Length')
-                call key(v%formula,Qt_Key_Return)
+                call cell%setText('Length')
                 call check('A cycle preserves geometry and history', &
                     document_undo_stamp(w%document)==edited.and.abs(volume_of(solid)-9)<tol)
-                call v%formula%setText('30 mm')
-                call key(v%formula,Qt_Key_Return)
+                call cell%setText('30 mm')
                 call check('An unchanged driver creates no history',document_undo_stamp(w%document)==edited)
                 call invoke_command(w,undo_patch_command)
                 call check('One Undo restores both linked patches and their dimensions', &
@@ -809,20 +858,19 @@ contains
                 call check('Redo replays the dimension and both native results', &
                     abs(volume_of(solid)-9)<tol.and.c%linked_feature(3,solid)>0)
                 call select_patch(solid,3)
-                call v%parameter%setCurrentIndex(findloc(v%dimension_ids,length,dim=1)-1)
-                call v%edit_formula%click()
-                call v%formula%setText('3*Width')
-                call key(v%formula,Qt_Key_Return)
+                cell=v%table%item(findloc(v%ids,length,dim=1)-1,1)
+                call cell%setText('3*Width')
                 call check('Explicitly editing a reference changes its relation',abs(volume_of(solid)-13.5_rk)<tol)
                 call invoke_command(w,undo_patch_command)
                 call check('Undo restores the linked expression',abs(volume_of(solid)-9)<tol)
                 call select_patch(solid,3)
-                call v%detach_feature%click()
+                call v%inspect%click()
+                call w%inspector%detach_feature%click()
                 call check('Inspector detaches a solid without changing its volume', &
-                    c%linked_feature(3,solid)==0.and..not.v%dimension_card%isVisible().and.abs(volume_of(solid)-9)<tol)
+                    c%linked_feature(3,solid)==0.and..not.w%inspector%dimension_card%isVisible().and.abs(volume_of(solid)-9)<tol)
                 call invoke_command(w,undo_patch_command)
                 call check('Undo restores the selected solid and its Inspector drivers', &
-                    c%linked_feature(3,solid)>0.and.allocated(v%dimension_ids))
+                    c%linked_feature(3,solid)>0.and.w%inspector%dimension_card%isVisible())
                 call invoke_command(w,undo_patch_command)
                 call invoke_command(w,undo_patch_command)
                 call invoke_command(w,undo_patch_command)

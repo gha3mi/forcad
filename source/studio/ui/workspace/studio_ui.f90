@@ -171,6 +171,7 @@ module studio_ui
     public :: selected_mesh_section_frame
     public :: set_workspace_material,select_workspace_mesh_cell,set_workspace_mesh_view,set_workspace_mesh_section,has_visible_meshes
     public :: set_patch_visibility,set_mesh_visibility,rename_project_patch,set_parameter_probe
+    public :: apply_parameter_edit
     public :: import_document_geometry,export_geometry_selection
     public :: apply_patch_range, apply_patch_section, delete_project_patch, delete_project_assembly, delete_project_mesh
     public :: delete_project_selection
@@ -810,20 +811,33 @@ module studio_ui
             type(QVBoxLayout),intent(out) :: body
         end subroutine
 
-        module subroutine show_parameters(s,visible)
+        module subroutine apply_parameter_edit(s,action,id,name,expression,quantity,unit,changed,error,outputs)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            character(*),intent(in) :: action,name,expression,quantity
+            integer,intent(inout) :: id
+            integer,intent(in) :: unit
+            logical,intent(out) :: changed
+            character(:),allocatable,intent(out) :: error
+            integer,allocatable,optional,intent(out) :: outputs(:)
+        end subroutine
+
+        module subroutine show_parameters(s,visible,feature)
             implicit none(type,external)
             type(studio_t),intent(inout) :: s
             logical,intent(in) :: visible
+            integer,optional,intent(in) :: feature
         end subroutine
 
-        module subroutine refresh_parameters(s)
+        module subroutine refresh_parameters(s,feature)
             implicit none(type,external)
             type(studio_t),intent(inout) :: s
+            integer,optional,intent(in) :: feature
         end subroutine
 
-        module subroutine connect_dimension_inputs(s)
+        module subroutine detach_feature(data)
             implicit none(type, external)
-            type(studio_t), intent(inout), target :: s
+            class(*),intent(inout),optional :: data
         end subroutine
 
         module subroutine refresh_inspector(s)

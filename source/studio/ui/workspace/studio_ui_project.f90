@@ -12,7 +12,7 @@ submodule(studio_ui) studio_ui_project
     use studio_command_registry, only: command_visual
     use studio_selection, only: selection_set_t, change_selection_batch
     use studio_state, only: scene_patch_drawn, scene_mesh_drawn, scene_drawn_patch_count, studio_mesh_source_group
-    use studio_project_tree, only: project_row_visibility, scene_visibility_column, reveal_project_row, project_target_row
+    use studio_project_tree, only: project_row_visibility, scene_visibility_column, scene_feature_row, reveal_project_row, project_target_row
     use studio_workspace_selection, only: selection_mesh_records
     implicit none(type, external)
 contains
@@ -2182,6 +2182,7 @@ contains
             call invoke_command(s,edit_multipatch_command)
         else if(kind>0.and.variant>0)then
             call invoke_command(s,show_inspector_command)
+            if(branch_kind==scene_feature_row)call show_parameters(s,.true.,s%document%patches%linked_feature(kind,variant))
         end if
     end procedure on_tree_open
 

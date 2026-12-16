@@ -272,16 +272,17 @@ module studio_state
 
     type :: parameter_panel
         type(QWidget) :: inspector,page
-        type(QPushButton) :: inspect,parameters,add,copy,remove,highlight,save
+        type(QPushButton) :: inspect,parameters,add,copy,remove,highlight,save,show_all
         type(QTableWidget) :: table
-        type(QLineEdit) :: search,name,expression
+        type(QLineEdit) :: search
         type(QLabel) :: detail,caption
         type(QComboBox) :: scope,quantity,fx
         type(QCompleter) :: completion
         integer,allocatable :: ids(:)
         character(:),allocatable :: prefix,words(:)
         integer(int64) :: revision=-1,document=-1,state=-1
-        integer :: selected=0,unit=-1
+        integer :: selected=0,unit=-1,feature=0
+        logical,allocatable :: inputs(:)
         logical :: active=.false.,binding=.false.,creating=.false.
     end type
 

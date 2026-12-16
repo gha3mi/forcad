@@ -2,17 +2,17 @@ module studio_mcp_design
     use qt, only: QJsonArray,QJsonObject,QJsonValue_String,QJsonValue_Object,QJsonValue_Array
     use forcad, only: rk,coordinate_frame,design_definition
     use studio_dimensions, only: feature_action
-    use studio_state, only: studio_t,repaint_all
+    use studio_state, only: studio_t
     use studio_presentation_text, only: integer_text,number_text
     use studio_mcp_dimension_inputs, only: node_handle,check_revision,input_text,read_dimension_change
     use studio_dimensions, only: dimension_edit,resolve_fields,retired
-    use studio_parametric, only: primitive_fields,profile_dimension_input,create_design_patch,edit_dimension,dimension_ids,manage_parameter
+    use studio_parametric, only: primitive_fields,profile_dimension_input,create_design_patch,dimension_ids
     use studio_forcad, only: primitive_actions,line_shape,rectangle_shape,cylinder_shape
     use studio_forcad_primitives, only: primitive_placement
     use studio_mcp_arguments, only: only_fields,bounded_integer,vector_arg,real_array_arg, &
         read_geometry_identity,frame_argument,unit_name
     use studio_mcp_inspection, only: design_revision,patch_kind,patch_identity,describe_selection,default_scene_page,max_scene_page
-    use studio_ui, only: rebuild_project_tree,on_assistant_model_created,refresh_inspector,refresh_knot_table,sync_controls
+    use studio_ui, only: on_assistant_model_created,apply_parameter_edit
     implicit none(type,external)
     private
     public :: inspect_design,change_dimension,linked_primitive,linked_profile
@@ -199,17 +199,11 @@ contains
         call read_dimension_change(s,args,id,text,error)
         if(len(error)>0)return
         action=args%stringValue('action')
-        if(len(action)==0.or.action=='set')then
-            call edit_dimension(s%document,id,text,s%document%model_unit,changed,error,outputs)
-        else
-            call manage_parameter(s%document,action,id,args%stringValue('name'),text,args%stringValue('quantity'), &
-                s%document%model_unit,changed,error)
-            if(len(error)>0)return
-            if(changed)then
-                if(action=='rename')call rebuild_project_tree(s)
-                call refresh_inspector(s)
-                call sync_controls(s)
-            end if
+        if(len(action)==0)action='set'
+        call apply_parameter_edit(s,action,id,args%stringValue('name'),text,args%stringValue('quantity'), &
+            s%document%model_unit,changed,error,outputs)
+        if(len(error)>0)return
+        if(action/='set')then
             call result%insert('changed',changed)
             call result%insert('design_revision',design_revision(s))
             call result%insert('updated_count',0)
@@ -222,14 +216,6 @@ contains
                 call result%insert('summary','Deleted unused parameter')
             end if
             return
-        end if
-        if(len(error)>0)return
-        if(changed)then
-            s%live_scene%valid=.false.
-            call refresh_inspector(s)
-            call refresh_knot_table(s)
-            call sync_controls(s)
-            call repaint_all(s)
         end if
         call result%insert('changed',changed)
         call result%insert('design_revision',design_revision(s))

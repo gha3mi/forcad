@@ -1,4 +1,5 @@
 submodule(studio_ui) studio_ui_layout
+    use studio_commands, only: edit_dimension_command
     use studio_canvas_controls, only: build_control_fields
     use studio_join_controls, only: build_join_bar,select_join,edit_join
     use studio_ribbon, only: sync_ribbon_density
@@ -2049,7 +2050,8 @@ contains
         call build_parameter_panel(s,layout,body)
         call build_inspector_widgets(body,[s%u,s%v,s%w],s%inspector,s%probe_u,s%probe_v,s%probe_w, &
             s%probe_label,s%diagnostic_label)
-        call connect_dimension_inputs(s)
+        call connect_button(s%inspector%edit_parameters,s,edit_dimension_command)
+        call s%inspector%detach_feature%clicked%connect(detach_feature,s)
         call connect_button(s%inspector%headers(1),s,inspector_section_command_base+1)
         call connect_notification(s%probe_u%valueChanged,on_probe,s)
         call connect_notification(s%probe_v%valueChanged,on_probe,s)

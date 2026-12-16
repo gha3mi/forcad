@@ -148,7 +148,7 @@ module studio_command_registry
         command_entry(transform_command, 'model.transform', 'Exact transform', 'transform_selection', 'numeric move translate rotation scale matrix affine', shortcut='Ctrl+T', caption='Exact transform…', glyph=38), &
         command_entry(affine_geometry_command, 'model.affine', 'Affine matrix', 'transform_selection', 'linear matrix offset pivot', op='affine', caption='Affine matrix…', glyph=62), &
         command_entry(inspect_design_command, 'design.inspect', 'Project parameters', 'inspect_design', 'expressions dimensions features dependencies'), &
-        command_entry(edit_dimension_command, 'design.edit', 'Edit a dimension', 'edit_patch', 'parameter expression formula', op='dimension'), &
+        command_entry(edit_dimension_command, 'design.edit', 'Edit parameters', 'edit_patch', 'dimension expression formula', op='dimension'), &
         command_entry(deform_command, 'model.deform', 'Free-form deformation', edit_action, 'ffd free form control lattice bend warp weight', glyph=icon_free_form_deformation), &
         command_entry(primitive_command, 'model.create', 'Create geometry', 'build_model', 'primitive shape'), &
         command_entry(extrude_command, 'model.extrude', 'Extrude', 'construct', 'construction profile direction displacement surface volume', op='extrude'), &

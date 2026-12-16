@@ -1,10 +1,10 @@
 ! The project table shares the Inspector column and the document's design.
 ! No retained copies of geometry and no evaluation on search or selection.
 submodule(studio_ui) studio_ui_parameters
-    use qt, only: QHeaderView,QHeaderView_Stretch,QHeaderView_ResizeToContents,QCompleter,Qt_CaseInsensitive
+    use qt, only: Qt_NoFocus,QHeaderView,QHeaderView_Stretch,QHeaderView_ResizeToContents,QCompleter,Qt_CaseInsensitive
     use forcad_parameters, only: functions
     use studio_command_registry, only: lowercase
-    use studio_parametric, only: describe_dimension,manage_parameter
+    use studio_parametric, only: describe_dimension,manage_parameter,dimension_ids
     implicit none(type,external)
 
     character(6),parameter :: quantities(*)=[character(6)::'length','angle','number']
@@ -14,6 +14,7 @@ contains
         type(QVBoxLayout) :: box
         type(QHBoxLayout) :: row
         type(QHeaderView) :: header
+        type(QtfEventFilter) :: events
 
         associate(v=>s%parameters)
             row=QHBoxLayout()
@@ -37,14 +38,26 @@ contains
             call layout%addWidget(v%page,1)
             call v%page%hide()
 
+            v%show_all=QPushButton('Show all parameters')
+            call set_status_hint(v%show_all,'Clear the feature filter and show the whole project.')
+            call box%addWidget(v%show_all)
+            call v%show_all%hide()
             row=QHBoxLayout()
             v%search=QLineEdit()
-            call v%search%setPlaceholderText('Find name or expression')
+            call v%search%setPlaceholderText('Search')
+            call v%search%setAccessibleName('Find parameter names or expressions')
             call v%search%setClearButtonEnabled(.true.)
             call row%addWidget(v%search,1)
             v%scope=QComboBox()
             call v%scope%addItems([character(7)::'All','Driving','Derived'])
             call row%addWidget(v%scope)
+            v%fx=QComboBox()
+            call v%fx%addItem('ƒx')
+            call v%fx%addItems(functions)
+            call v%fx%setAccessibleName('Insert function')
+            call set_status_hint(v%fx,'Insert a function at the cursor. Press Enter in the expression to save.')
+            call v%fx%setFocusPolicy(Qt_NoFocus)
+            call row%addWidget(v%fx)
             call box%addLayout(row)
             v%table=QTableWidget(0,3,v%page)
             call v%table%setObjectName('studioParameterTable')
@@ -66,6 +79,12 @@ contains
             call row%addWidget(v%add,1)
             call row%addWidget(v%copy,1)
             call row%addWidget(v%remove,1)
+            v%quantity=QComboBox()
+            call v%quantity%setAccessibleName('Parameter type')
+            call v%quantity%addItems([character(6)::'Length','Angle','Number'])
+            call row%addWidget(v%quantity,1)
+            v%save=QPushButton('Create')
+            call row%addWidget(v%save,1)
             call box%addLayout(row)
 
             v%caption=QLabel('')
@@ -73,32 +92,9 @@ contains
             call v%caption%setTextFormat(Qt_PlainText)
             call v%caption%setWordWrap(.true.)
             call box%addWidget(v%caption)
-            row=QHBoxLayout()
-            v%name=QLineEdit()
-            call v%name%setPlaceholderText('Parameter name')
-            call row%addWidget(v%name,1)
-            v%quantity=QComboBox()
-            call v%quantity%addItems([character(6)::'Length','Angle','Number'])
-            call row%addWidget(v%quantity)
-            call box%addLayout(row)
-            v%expression=QLineEdit()
-            call v%expression%setPlaceholderText('Value or expression')
-            call set_status_hint(v%expression,'Edit the expression and press Enter to save.')
-            v%completion=QCompleter(functions,v%expression)
+            v%completion=QCompleter(functions,v%page)
             call v%completion%setCaseSensitivity(Qt_CaseInsensitive)
             call v%completion%setMaxVisibleItems(7)
-            call v%expression%setCompleter(v%completion)
-            row=QHBoxLayout()
-            call row%addWidget(v%expression,1)
-            v%fx=QComboBox()
-            call v%fx%addItem('ƒx')
-            call v%fx%addItems(functions)
-            call v%fx%setAccessibleName('Insert function')
-            call set_status_hint(v%fx,'Insert a function at the cursor. Press Enter in the expression to save.')
-            call row%addWidget(v%fx)
-            call box%addLayout(row)
-            v%save=QPushButton('Create parameter')
-            call box%addWidget(v%save)
             v%detail=QLabel('')
             call v%detail%setObjectName('contextDimensions')
             call v%detail%setTextFormat(Qt_PlainText)
@@ -108,6 +104,9 @@ contains
             call box%addWidget(v%highlight)
             call v%inspect%clicked%connect(select_inspector,s)
             call v%parameters%clicked%connect(select_parameters,s)
+            call v%show_all%clicked%connect(select_parameters,s)
+            events=QtfEventFilter(v%table)
+            call events%focusOutEvent%connect(begin_expression,s)
             call v%search%textChanged%connect(search_parameters,s)
             call v%scope%currentIndexChanged%connect(filter_parameters,s)
             call v%table%currentCellChanged%connect(select_parameter,s)
@@ -115,10 +114,7 @@ contains
             call v%add%clicked%connect(new_parameter,s)
             call v%remove%clicked%connect(remove_parameter,s)
             call v%copy%clicked%connect(copy_parameter,s)
-            call v%name%returnPressed%connect(focus_formula,s)
             call v%fx%currentIndexChanged%connect(insert_function,s)
-            call v%expression%textEdited%connect(complete_expression,s)
-            call v%expression%returnPressed%connect(save_parameter,s)
             call v%save%clicked%connect(save_parameter,s)
             call v%highlight%clicked%connect(highlight_users,s)
         end associate
@@ -148,9 +144,13 @@ contains
             call v%inspector%setVisible(.not.visible)
             call v%page%setVisible(visible)
             if(.not.visible)return
-            call refresh_parameters(s)
+            if(present(feature))then
+                call refresh_parameters(s,feature)
+            else
+                call refresh_parameters(s,0)
+            end if
             if(v%creating)then
-                call v%name%setFocus()
+                call v%table%setFocus()
             else
                 call v%search%setFocus()
             end if
@@ -170,11 +170,13 @@ contains
                 state=c%design%state
             end if
             unit=active_length_unit(s)
+            if(present(feature).or.v%document/=s%document%document_revision)call reset_filter(s)
+            if(present(feature))v%feature=feature
             if(v%document/=s%document%document_revision)then
                 v%document=s%document%document_revision
                 v%selected=0
-                call reset_filter(s)
             else if(v%revision==revision.and.v%state==state.and.v%unit==unit)then
+                if(present(feature))call filter_feature(s)
                 return
             end if
             v%unit=unit
@@ -188,9 +190,41 @@ contains
         type(studio_t),intent(inout) :: s
         associate(v=>s%parameters)
             v%binding=.true.
+            v%feature=0
             call v%search%clear()
             call v%scope%setCurrentIndex(0)
             v%binding=.false.
+        end associate
+    end subroutine
+
+    ! Resolve transitive inputs once per feature or design change, never while typing.
+    subroutine filter_feature(s)
+        type(studio_t),intent(inout) :: s
+        integer,allocatable :: ids(:)
+        integer :: kind,variant
+        character(:),allocatable :: name
+        associate(v=>s%parameters,c=>s%document%patches)
+            if(.not.allocated(v%ids))return
+            if(allocated(v%inputs))deallocate(v%inputs)
+            if(.not.allocated(c%design))v%feature=0
+            if(v%feature>0)then
+                if(v%feature>c%design%model%definition_count())v%feature=0
+            end if
+            if(v%feature>0)then
+                kind=c%design%links(v%feature)%kind
+                variant=c%design%links(v%feature)%variant
+                if(c%linked_feature(kind,variant)/=v%feature)v%feature=0
+            end if
+            if(v%feature>0)then
+                call dimension_ids(c,kind,variant,ids)
+                allocate(v%inputs(c%design%model%definition_count()),source=.false.)
+                v%inputs(ids)=.true.
+                name=c%patch_name(kind,variant)
+                if(len(name)>24)name=name(:21)//'…'
+                call v%show_all%setText(name//'  ·  Show all')
+            end if
+            call v%show_all%setVisible(v%feature>0)
+            call filter_rows(s,v%search%text())
         end associate
     end subroutine
 
@@ -228,9 +262,10 @@ contains
             search=lowercase(trim(adjustl(text)))
             rows=v%table%verticalHeader()
             focus=-1
-            do row=0,v%table%rowCount()-1
+            do row=0,size(v%ids)-1
                 hide=.false.
-                if(scope>0)then
+                if(v%feature>0)hide=.not.v%inputs(v%ids(row+1))
+                if(.not.hide.and.scope>0)then
                     item=v%table%item(row,2)
                     hide=item%data()/=scope
                 end if
@@ -286,7 +321,7 @@ contains
                 row=row+1
             end do
             if(allocated(v%prefix))deallocate(v%prefix)
-            call filter_rows(s,v%search%text())
+            call filter_feature(s)
         end associate
     end subroutine
 
@@ -311,69 +346,135 @@ contains
         select type(s=>data)
         type is(studio_t)
             if(s%parameters%binding.or.row<0.or.column<0)return
-            if(row/=previous_row.or.column/=previous_column)call edit_row(s,row)
+            if(row>=size(s%parameters%ids))return
+            if(row/=previous_row.or.previous_column<0)call edit_row(s,row)
         end select
     end subroutine
 
     subroutine edit_row(s,row)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: row
-        logical :: driving
+        logical :: driving,used
         character(:),allocatable :: name,formula,value,detail
-        integer,allocatable :: users(:)
         associate(v=>s%parameters,c=>s%document%patches)
-            v%creating=row<0
+            v%creating=row==-2.or.size(v%ids)==0
+            call v%add%setVisible(.not.v%creating)
+            call v%copy%setVisible(.not.v%creating)
+            call v%remove%setVisible(.not.v%creating)
             call v%copy%setEnabled(row>=0)
             call v%remove%setEnabled(row>=0)
-            call v%name%setVisible(row<0)
-            call v%quantity%setVisible(row<0)
-            call v%save%setVisible(row<0)
+            call v%quantity%setVisible(v%creating)
+            call v%save%setVisible(v%creating)
+            call v%fx%setEnabled(row>=0.or.v%creating)
             call v%detail%hide()
             call v%highlight%hide()
+            v%binding=.true.
+            if(v%creating)then
+                call v%table%setRowCount(size(v%ids)+1)
+                call update_cell(v%table,size(v%ids),0,'')
+                call update_cell(v%table,size(v%ids),1,'')
+                call update_cell(v%table,size(v%ids),2,'—')
+                call v%table%setCurrentCell(size(v%ids),0)
+                call v%caption%setText('Enter a name and expression in the new row.')
+            else
+                if(v%table%rowCount()>size(v%ids))call v%table%setRowCount(size(v%ids))
+            end if
+            v%binding=.false.
             if(row<0)then
                 v%selected=0
-                call v%table%setCurrentCell(-1,-1)
-                call v%name%clear()
-                call v%expression%clear()
-                call v%caption%setText('New parameter')
-                if(size(v%ids)>0.and.row==-1)call v%caption%setText('No matches · New parameter')
+                if(.not.v%creating)then
+                    call v%table%setCurrentCell(-1,-1)
+                    call v%caption%setText('No matching parameters')
+                end if
             else
                 v%selected=v%ids(row+1)
-                call describe_dimension(s%document%patches,v%selected,v%unit,name,formula,value,driving,detail)
+                call describe_dimension(c,v%selected,v%unit,name,formula,value,driving,detail,used)
                 call v%caption%setText(name//'  ·  '//trim(merge('Driving','Derived',driving))//'  ·  '//value)
-                call v%expression%setText(formula)
                 call v%detail%setText(detail)
                 call v%detail%setVisible(len(detail)>0)
-                call c%design%model%dependencies(name,users=users)
-                call v%highlight%setVisible(size(users)>0)
-                call v%remove%setEnabled(size(users)==0)
-                if(size(users)>0)then
+                call v%highlight%setVisible(used)
+                call v%remove%setEnabled(.not.used)
+                if(used)then
                     call set_status_hint(v%remove,'Unlink dependent expressions before deleting this parameter.')
                 else
                     call set_status_hint(v%remove,'Delete the selected parameter.')
                 end if
             end if
+        end associate
+    end subroutine
+
+    ! Qt creates the native cell editor on demand for mouse and keyboard edits.
+    ! One completer serves both existing parameters and the unsaved new row.
+    subroutine begin_expression(reason,data)
+        integer,intent(in) :: reason
+        class(*),intent(inout),optional :: data
+        type(QLineEdit) :: field
+        type(QWidget) :: viewport
+        select type(s=>data)
+        type is(studio_t)
+            if(reason<0.or.s%parameters%binding)return
+            if(s%parameters%table%currentColumn()==1)then
+                call expression_editor(s,field)
+            else if(s%parameters%table%currentColumn()==0)then
+                ! A Tab can open the next editor before Qt deletes the name editor.
+                viewport=s%parameters%table%viewport()
+                call viewport%findChild('',field)
+                if(field%isNull())return
+                if(field%inherits('QLineEdit'))call field%setObjectName('studioParameterName')
+            end if
+        end select
+    end subroutine
+
+    subroutine expression_editor(s,field)
+        type(studio_t),intent(inout),target :: s
+        type(QLineEdit),intent(out) :: field
+        type(QWidget) :: viewport
+        associate(v=>s%parameters)
+            viewport=v%table%viewport()
+            call viewport%findChild('studioExpression',field)
+            if(.not.field%isNull())then
+                if(field%isVisible())return
+                call field%setObjectName('closedExpression')
+            end if
+            call viewport%findChild('',field)
+            if(field%isNull())return
+            if(.not.field%inherits('QLineEdit'))return
+            call field%setObjectName('studioExpression')
+            call field%setCompleter(v%completion)
             call update_completions(s,'')
+            call field%textEdited%connect(complete_expression,s)
+            if(v%creating)call field%returnPressed%connect(save_parameter,s)
         end associate
     end subroutine
 
     subroutine insert_function(index,data)
         integer,intent(in) :: index
         class(*),intent(inout),optional :: data
+        type(QLineEdit) :: field
         character(:),allocatable :: text,token
-        integer :: pos
+        integer :: pos,row
         if(index<1.or.index>size(functions))return
         select type(s=>data)
         type is(studio_t)
             associate(v=>s%parameters)
-                text=v%expression%text()
-                pos=v%expression%intProperty('cursorPosition')
+                call v%fx%setCurrentIndex(0)
+                row=v%table%currentRow()
+                if(row<0)return
+                call v%table%setCurrentCell(row,1)
+                call expression_editor(s,field)
+                if(field%isNull())then
+                    call v%table%edit(row,1)
+                    call expression_editor(s,field)
+                end if
+                if(field%isNull())return
+                if(.not.field%inherits('QLineEdit'))return
+                text=field%text()
+                pos=field%intProperty('cursorPosition')
                 if(pos<0.or.pos>len(text))return
                 token=trim(functions(lbound(functions,1)+index-1))//'('
-                call v%expression%setText(text(:pos)//token//')'//text(pos+1:))
-                call v%fx%setCurrentIndex(0)
-                call v%expression%setFocus()
-                call v%expression%setProperty('cursorPosition',pos+len(token))
+                call field%setText(text(:pos)//token//')'//text(pos+1:))
+                call field%setFocus()
+                call field%setProperty('cursorPosition',pos+len(token))
             end associate
         end select
     end subroutine
@@ -414,15 +515,8 @@ contains
         select type(s=>data)
         type is(studio_t)
             call edit_row(s,-2)
-            call s%parameters%name%setFocus()
-        end select
-    end subroutine
-
-    subroutine focus_formula(data)
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            call s%parameters%expression%setFocus()
+            call s%parameters%table%setFocus()
+            call s%parameters%table%edit(size(s%parameters%ids),0)
         end select
     end subroutine
 
@@ -456,14 +550,22 @@ contains
 
     subroutine save_parameter(data)
         class(*),intent(inout),optional :: data
+        type(QTableWidgetItem) :: name,expression
+        type(QLineEdit) :: field
+        character(:),allocatable :: formula
         select type(s=>data)
         type is(studio_t)
             associate(v=>s%parameters)
-                if(v%creating)then
-                    call commit_parameter(s,'create',0,v%name%text(),v%expression%text())
-                else
-                    call commit_parameter(s,'set',v%selected,'',v%expression%text())
+                if(.not.v%creating.or.v%binding)return
+                name=v%table%item(size(v%ids),0)
+                expression=v%table%item(size(v%ids),1)
+                formula=expression%text()
+                ! Return is delivered before Qt transfers the text to the table.
+                call v%table%findChild('studioExpression',field)
+                if(.not.field%isNull())then
+                    if(field%isVisible())formula=field%text()
                 end if
+                call commit_parameter(s,'create',0,name%text(),formula)
             end associate
         end select
     end subroutine
@@ -476,6 +578,7 @@ contains
         type is(studio_t)
             associate(v=>s%parameters)
                 if(v%binding.or.row<0.or.column<0.or.column>1)return
+                if(row>=size(v%ids))return
                 cell=v%table%item(row,column)
                 call commit_parameter(s,merge('rename','set   ',column==0),v%ids(row+1),cell%text(),cell%text(),.true.)
             end associate
@@ -493,7 +596,7 @@ contains
         associate(v=>s%parameters)
             if(v%binding)return
             id=selected
-            call manage_parameter(s%document,action,id,name,formula,quantities(v%quantity%currentIndex()+1),v%unit,changed,error)
+            call apply_parameter_edit(s,action,id,name,formula,quantities(v%quantity%currentIndex()+1),v%unit,changed,error)
             if(len(error)>0)then
                 if(present(cell))call populate_table(s)
                 call s%status%showMessage(error,5500,warning=.true.)
@@ -503,19 +606,26 @@ contains
                 call populate_table(s)
                 return
             end if
-            v%selected=id
-            if(action=='create'.or.action=='duplicate')call reset_filter(s)
-            call refresh_parameters(s)
-            if(action=='set')s%live_scene%valid=.false.
-            if(action=='rename')call rebuild_project_tree(s)
-            call refresh_inspector(s)
-            call sync_controls(s)
-            if(action=='set')then
-                call refresh_knot_table(s)
-                call repaint_all(s)
-            end if
         end associate
     end subroutine
+
+    ! The Assistant and native table use the same transaction and refresh path.
+    module procedure apply_parameter_edit
+        call manage_parameter(s%document,action,id,name,expression,quantity,unit,changed,error,outputs)
+        if(.not.changed)return
+        if(s%parameters%active)then
+            s%parameters%selected=id
+            if(action=='create'.or.action=='duplicate')call reset_filter(s)
+        end if
+        if(action=='set')s%live_scene%valid=.false.
+        if(action=='rename')call rebuild_project_tree(s)
+        call refresh_inspector(s)
+        call sync_controls(s)
+        if(action=='set')then
+            call refresh_knot_table(s)
+            call repaint_all(s)
+        end if
+    end procedure
 
     ! Follow the reverse graph once on demand, even if several paths converge.
     subroutine highlight_users(data)

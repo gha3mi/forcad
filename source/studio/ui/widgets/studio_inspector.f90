@@ -4,7 +4,7 @@ module studio_inspector
     use studio_commands, only: diagnose_with_ai_command
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use, intrinsic :: iso_fortran_env, only: int64
-    use qt, only: QComboBox, QLineEdit, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget, &
+    use qt, only: QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget, &
         QFrame_NoFrame, Qt_AlignHCenter, Qt_AlignLeft, Qt_AlignTop, Qt_PlainText, Qt_ScrollBarAlwaysOff, Qt_StrongFocus
     use studio_icons, only: line_icon, icon_chevron, icon_chevron_right, icon_refresh
     implicit none(type, external)
@@ -20,14 +20,8 @@ module studio_inspector
         type(QLabel) :: context_icon, context_identity, context_dimensions
         type(QLabel) :: probe_v_label, probe_w_label, selected_control_label, probe_frame
         type(QWidget) :: dimension_card
-        type(QComboBox) :: parameter
-        type(QLineEdit) :: formula
-        type(QPushButton) :: edit_formula,detach_feature
-        type(QLabel) :: dimension_value,dimension_links
-        integer,allocatable :: dimension_ids(:)
+        type(QPushButton) :: edit_parameters,detach_feature
         integer(int64) :: dimension_stamp=0,design_revision=0
-        integer :: dimension_unit=-1
-        logical :: binding=.false.,editable=.false.
         integer :: context_kind=0
     end type studio_inspector_t
 
@@ -65,43 +59,18 @@ contains
     subroutine build_dimension_card(parent,view)
         type(QVBoxLayout),intent(inout) :: parent
         type(studio_inspector_t),intent(inout) :: view
-        type(QVBoxLayout) :: column
         type(QHBoxLayout) :: row
         view%dimension_card=QWidget()
-        call view%dimension_card%setObjectName('entityContext')
-        column=QVBoxLayout(view%dimension_card)
-        call column%setContentsMargins(10,6,10,8)
-        call column%setSpacing(4)
-        view%dimension_value=QLabel('')
-        call view%dimension_value%setObjectName('contextIdentity')
-        call view%dimension_value%setTextFormat(Qt_PlainText)
-        call column%addWidget(view%dimension_value)
-        view%parameter=QComboBox()
-        call view%parameter%setAccessibleName('Design parameter')
-        row=QHBoxLayout()
+        row=QHBoxLayout(view%dimension_card)
+        call row%setContentsMargins(0,0,0,0)
         call row%setSpacing(4)
-        call row%addWidget(view%parameter,1)
+        view%edit_parameters=QPushButton('Edit parameters')
+        call set_status_hint(view%edit_parameters,'Show this feature and its inherited inputs in Parameters.')
+        call row%addWidget(view%edit_parameters,1)
         view%detach_feature=QPushButton('Detach')
         call view%detach_feature%setAccessibleName('Detach feature')
         call set_status_hint(view%detach_feature,'Keep this shape and stop following its inputs. Undo restores the links.')
         call row%addWidget(view%detach_feature)
-        call column%addLayout(row)
-        row=QHBoxLayout()
-        call row%setSpacing(4)
-        view%formula=QLineEdit()
-        call view%formula%setAccessibleName('Dimension expression')
-        call set_status_hint(view%formula,'Enter to update linked geometry')
-        call row%addWidget(view%formula,1)
-        view%edit_formula=QPushButton('Edit')
-        call view%edit_formula%setAccessibleName('Edit reference expression')
-        call set_status_hint(view%edit_formula,'Edit the expression or replace it with a driving value')
-        call row%addWidget(view%edit_formula)
-        call column%addLayout(row)
-        view%dimension_links=QLabel('')
-        call view%dimension_links%setObjectName('contextDimensions')
-        call view%dimension_links%setWordWrap(.true.)
-        call view%dimension_links%setTextFormat(Qt_PlainText)
-        call column%addWidget(view%dimension_links)
         call view%dimension_card%setVisible(.false.)
         call parent%addWidget(view%dimension_card)
     end subroutine

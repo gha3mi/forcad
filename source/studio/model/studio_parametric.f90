@@ -162,12 +162,13 @@ contains
         end associate
     end subroutine
 
-    subroutine describe_dimension(catalog,id,display,name,formula,value,driving,detail)
+    subroutine describe_dimension(catalog,id,display,name,formula,value,driving,detail,used)
         type(studio_patch_catalog),intent(inout) :: catalog
         integer,intent(in) :: id,display
         character(:),allocatable,intent(out) :: name,formula,value
         character(:),allocatable,optional,intent(out) :: detail
         logical,intent(out) :: driving
+        logical,optional,intent(out) :: used
         real(rk) :: x
         integer,allocatable :: inputs(:),users(:)
         integer :: powers(2)
@@ -182,8 +183,10 @@ contains
             else
                 value=trim(compact_scalar(display_length(x,d%unit,display))//' '//unit_symbol(display))
             end if
-            if(.not.present(detail))return
+            if(.not.present(detail).and..not.present(used))return
             call d%model%dependencies(name,inputs,users)
+            if(present(used))used=size(users)>0
+            if(.not.present(detail))return
             detail=''
             if(size(inputs)>0)detail='Uses '//describe(inputs)
             if(size(inputs)>0.and.size(users)>0)detail=detail//new_line('a')
@@ -214,13 +217,14 @@ contains
 
     ! Project-wide parameter operations share the same history as patch edits.
     ! IDs are local to the active design. Copies retain their formula and unit.
-    subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error)
+    subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error,outputs)
         type(studio_document_t),intent(inout) :: document
         character(*),intent(in) :: action,name,expression,quantity
         integer,intent(inout) :: id
         integer,intent(in) :: display
         logical,intent(out) :: changed
         character(:),allocatable,intent(out) :: error
+        integer,allocatable,optional,intent(out) :: outputs(:)
         type(dimension_edit) :: edit
         character(:),allocatable :: detail
         integer :: powers(2)
@@ -228,7 +232,7 @@ contains
 
         changed=.false.
         if(action=='set')then
-            call edit_dimension(document,id,expression,display,changed,error)
+            call edit_dimension(document,id,expression,display,changed,error,outputs)
             return
         end if
         if(.not.allocated(document%patches%design))allocate(document%patches%design)

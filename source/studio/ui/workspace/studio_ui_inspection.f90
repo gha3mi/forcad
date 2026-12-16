@@ -1,5 +1,4 @@
 submodule(studio_ui) studio_ui_inspection
-    use studio_parametric, only: edit_dimension, describe_dimension, dimension_ids
     use qt, only: QHeaderView, Qt_NoButton
     use studio_knot_interaction, only: edit_exact_knot,cancel_knot_edit
     use studio_viewport_scene, only: show_volume_slice
@@ -97,17 +96,9 @@ contains
         call repaint_all(s)
     end procedure select_patch
 
-    module procedure connect_dimension_inputs
-        call s%inspector%parameter%currentIndexChanged%connect(pick_dimension,s)
-        call s%inspector%formula%returnPressed%connect(commit_dimension,s)
-        call s%inspector%edit_formula%clicked%connect(unlock_dimension,s)
-        call s%inspector%detach_feature%clicked%connect(detach_dimension,s)
-    end procedure
-
     subroutine refresh_dimensions(s)
         type(studio_t),intent(inout) :: s
-        integer :: i,id,selected,unit
-        integer(int64) :: stamp
+        integer :: id
 
         associate(v=>s%inspector,c=>s%document%patches)
             id=0
@@ -117,66 +108,19 @@ contains
                     if(c%design%unit/=s%document%model_unit)id=0
                 end if
             end if
-            if(id==0)then
-                if(allocated(v%dimension_ids))deallocate(v%dimension_ids)
-                call v%dimension_card%setVisible(.false.)
-                return
-            end if
-            stamp=c%patch_revision(s%entity_kind,s%live_scene%variant)
-            unit=active_length_unit(s)
-            if(allocated(v%dimension_ids).and.stamp==v%dimension_stamp.and.unit==v%dimension_unit.and. &
-                v%design_revision==c%design%model%revision())return
-            selected=0
-            if(allocated(v%dimension_ids))then
-                i=v%parameter%currentIndex()+1
-                if(i>0.and.i<=size(v%dimension_ids))selected=v%dimension_ids(i)
-            end if
-            v%binding=.true.
-            call dimension_ids(c,s%entity_kind,s%live_scene%variant,v%dimension_ids)
-            call v%parameter%clear()
-            do i=1,size(v%dimension_ids)
-                call v%parameter%addItem(c%design%model%name(v%dimension_ids(i)))
-            end do
-            i=max(1,findloc(v%dimension_ids,selected,dim=1))
-            call v%parameter%setCurrentIndex(i-1)
-            v%dimension_stamp=stamp
+            call v%dimension_card%setVisible(id>0)
+            if(id==0)return
+            v%dimension_stamp=c%patch_revision(s%entity_kind,s%live_scene%variant)
             v%design_revision=c%design%model%revision()
-            v%dimension_unit=unit
-            v%binding=.false.
-            call pick_dimension(i-1,s)
-            call v%dimension_card%setVisible(size(v%dimension_ids)>0)
         end associate
     end subroutine
 
-    subroutine pick_dimension(index,data)
-        integer,intent(in) :: index
-        class(*),intent(inout),optional :: data
-        character(:),allocatable :: name,formula,value,links
-
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%inspector)
-                if(v%binding.or..not.allocated(v%dimension_ids))return
-                if(index<0.or.index>=size(v%dimension_ids))return
-                call describe_dimension(s%document%patches,v%dimension_ids(index+1),v%dimension_unit, &
-                    name,formula,value,v%editable,links)
-                call v%dimension_value%setText(trim(merge('Driving','Derived',v%editable))//' · '//value)
-                call v%formula%setText(formula)
-                call v%formula%setReadOnly(.not.v%editable)
-                call v%edit_formula%setVisible(.not.v%editable)
-                call v%dimension_links%setText(links)
-                call v%dimension_links%setVisible(len(links)>0)
-            end associate
-        end select
-    end subroutine
-
-    subroutine detach_dimension(data)
-        class(*),intent(inout),optional :: data
+    module procedure detach_feature
         character(:),allocatable :: error
         select type(s=>data)
         type is(studio_t)
             associate(v=>s%inspector,c=>s%document%patches)
-                if(v%binding.or..not.s%live_scene%valid.or..not.allocated(c%design))return
+                if(.not.s%live_scene%valid.or..not.allocated(c%design))return
                 if(c%patch_revision(s%entity_kind,s%live_scene%variant)/=v%dimension_stamp.or. &
                     c%design%model%revision()/=v%design_revision)then
                     call refresh_dimensions(s)
@@ -193,57 +137,7 @@ contains
             call sync_controls(s)
             call s%status%showMessage('Feature detached. Undo restores its dimensions.',4000)
         end select
-    end subroutine
-
-    subroutine unlock_dimension(data)
-        class(*),intent(inout),optional :: data
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%inspector)
-                v%editable=.true.
-                call v%formula%setReadOnly(.false.)
-                call v%edit_formula%setVisible(.false.)
-                call v%formula%setFocus()
-            end associate
-        end select
-    end subroutine
-
-    subroutine commit_dimension(data)
-        class(*),intent(inout),optional :: data
-        integer :: i
-        character(:),allocatable :: error
-        logical :: changed
-
-        select type(s=>data)
-        type is(studio_t)
-            associate(v=>s%inspector,c=>s%document%patches)
-                if(v%binding.or..not.v%editable.or..not.allocated(v%dimension_ids))return
-                if(.not.allocated(c%design))return
-                if(c%patch_revision(s%entity_kind,s%live_scene%variant)/=v%dimension_stamp.or. &
-                    c%design%model%revision()/=v%design_revision)then
-                    call refresh_dimensions(s)
-                    return
-                end if
-                i=v%parameter%currentIndex()+1
-                if(i<1.or.i>size(v%dimension_ids))return
-                call edit_dimension(s%document,v%dimension_ids(i),v%formula%text(),v%dimension_unit,changed,error)
-                if(.not.changed)v%design_revision=c%design%model%revision()
-                if(len(error)>0)then
-                    call s%status%showMessage(error,5000,warning=.true.)
-                    return
-                end if
-                if(.not.changed)then
-                    call pick_dimension(i-1,s)
-                    return
-                end if
-            end associate
-            s%live_scene%valid=.false.
-            call refresh_inspector(s)
-            call refresh_knot_table(s)
-            call sync_controls(s)
-            call repaint_all(s)
-        end select
-    end subroutine
+    end procedure
 
     module procedure refresh_inspector
         character(len=:),allocatable::parameter_summary
@@ -252,13 +146,13 @@ contains
         call refresh_parameters(s)
         select case(s%entity_kind)
         case(1)
-            parameter_summary='1 parameter · U'
+            parameter_summary='Patch axis · U'
             call s%domain%setAccessibleName('Curve parameter domain U')
         case(3)
-            parameter_summary='3 parameters · U / V / W'
+            parameter_summary='Patch axes · U / V / W'
             call s%domain%setAccessibleName('Three-dimensional volume parameter domain U, V and W')
         case default
-            parameter_summary='2 parameters · U / V'
+            parameter_summary='Patch axes · U / V'
             call s%domain%setAccessibleName('Surface parameter domain U and V')
         end select
         call s%inspector%context_dimensions%setText(parameter_summary)

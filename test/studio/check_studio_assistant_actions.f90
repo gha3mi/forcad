@@ -181,7 +181,10 @@ contains
         subroutine parameter_operations()
             use studio_document, only: studio_document_t
             use studio_project_file, only: save_project_document,open_project_document
-            use qt, only: QTableWidgetItem,QHeaderView
+            use qt, only: QTableWidgetItem,QHeaderView,QLineEdit,QKeyEvent,QEvent_KeyPress,Qt_Key_Return,Qt_Key_Tab,QCoreApplication_sendEvent
+            type(QLineEdit) :: field
+            type(QKeyEvent) :: event
+            logical :: delivered
             type(QHeaderView) :: header
             type(studio_document_t) :: loaded
             type(QTableWidgetItem) :: cell
@@ -197,13 +200,47 @@ contains
             initial_stamp=stamp
             associate(v=>w%parameters,c=>w%document%patches)
                 call check('Model parameters are available before geometry',v%page%isVisible().and.v%creating)
+                cell=v%table%item(0,0)
+                call cell%setText('Pitch')
                 call v%fx%setCurrentIndex(1)
-                call check('Function picker inserts a call at the cursor',v%expression%text()=='sin()'.and. &
-                    v%expression%intProperty('cursorPosition')==4)
-                call v%name%setText('Pitch')
-                call v%expression%setText('12')
+                call QApplication_processEvents()
+                call v%table%findChild('studioExpression',field)
+                if(field%isNull())error stop 'Expected a new expression cell'
+                call check('Function picker inserts a call at the cursor',field%text()=='sin()'.and. &
+                    field%intProperty('cursorPosition')==4)
+                call field%setText('12')
+                event=QKeyEvent(QEvent_KeyPress,Qt_Key_Return)
+                delivered=QCoreApplication_sendEvent(field,event)
+                call event%delete()
+                call QApplication_processEvents()
+                call check('New driving length is a single document edit',delivered.and..not.v%creating.and. &
+                    v%table%rowCount()==1.and.document_undo_stamp(w%document)/=stamp)
+                stamp=document_undo_stamp(w%document)
+                call v%add%click()
+                call QApplication_processEvents()
+                call v%table%findChild('studioParameterName',field)
+                if(field%isNull())error stop 'Expected an inline name editor'
+                call field%setText('Pitch')
+                event=QKeyEvent(QEvent_KeyPress,Qt_Key_Tab)
+                delivered=QCoreApplication_sendEvent(field,event)
+                call event%delete()
+                call QApplication_processEvents()
+                call v%table%findChild('studioExpression',field)
+                if(field%isNull())error stop 'Tab must open an expression cell'
+                call field%setText('2*')
+                event=QKeyEvent(QEvent_KeyPress,ichar('P'),text='P')
+                delivered=QCoreApplication_sendEvent(field,event)
+                call event%delete()
+                call check('Tab opens the same editor with completion after an operator',delivered.and.v%completion%currentCompletion()=='2*Pitch')
+                call field%setText('6')
+                call v%save%setFocus()
+                call QApplication_processEvents()
                 call v%save%click()
-                call check('New driving length is a single document edit',v%table%rowCount()==1.and.document_undo_stamp(w%document)/=stamp)
+                call check('A duplicate name keeps the draft intact without changing history', &
+                    v%creating.and.v%table%rowCount()==2.and.document_undo_stamp(w%document)==stamp)
+                call v%table%setCurrentCell(0,0)
+                call check('Selecting the original row discards the draft without an edit', &
+                    .not.v%creating.and.v%table%rowCount()==1.and.document_undo_stamp(w%document)==stamp)
                 call issue('{"command":"design.inspect"}')
                 revision=result%stringValue('design_revision')
                 call result%delete()
@@ -230,7 +267,8 @@ contains
                 call check('Cycle and incompatible unit edits leave history untouched',document_undo_stamp(w%document)==stamp)
                 call v%table%setCurrentCell(1,0)
                 call v%copy%click()
-                call check('Duplicate preserves the original expression',v%table%rowCount()==3.and.v%expression%text()=='Spacing/2')
+                cell=v%table%item(2,1)
+                call check('Duplicate preserves the original expression',v%table%rowCount()==3.and.cell%text()=='Spacing/2')
                 call issue('{"command":"design.inspect"}')
                 revision=result%stringValue('design_revision')
                 call result%delete()
@@ -289,7 +327,7 @@ contains
                     if(.not.result%boolValue('ok'))error stop result%stringValue('error')
                     call result%delete()
                 end do
-                call check('Undo of create and rename leaves a clean project',v%table%rowCount()==0)
+                call check('Undo of create and rename leaves a clean project',v%creating.and.size(v%ids)==0)
                 call v%inspect%click()
             end associate
         end subroutine
@@ -345,8 +383,10 @@ contains
             revision=result%stringValue('design_revision')
             solid=integer_text(active_patch_id(3,w%document%patches))
             extruded=document_undo_stamp(w%document)
-            call check('Assistant builds the tilted Inspector profile and 5 mm extrusion',abs(solid_volume()-4000)<tol.and. &
-                size(w%inspector%dimension_ids)==3)
+            call w%inspector%edit_parameters%click()
+            call check('The shared editor shows all three inputs of the Assistant extrusion', &
+                abs(solid_volume()-4000)<tol.and.w%parameters%feature>0.and.count(w%parameters%inputs)==3)
+            call w%parameters%inspect%click()
             call result%delete()
             call issue('{"command":"design.inspect","arguments":{"target":{"kind":"volume","id":'//solid//'},"scope":"parameters","limit":1}}')
             call check('Feature parameters include inherited inputs and support paging',result%intValue('total')==3.and.result%intValue('next_offset')==1)

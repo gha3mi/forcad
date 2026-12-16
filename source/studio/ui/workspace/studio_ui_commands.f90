@@ -390,10 +390,10 @@ contains
             return
         case(inspect_design_command,edit_dimension_command)
             call change_panel_layout(s,show_inspector_command)
-            if(command==inspect_design_command)then
+            if(command==edit_dimension_command.and.s%live_scene%valid.and.s%selected_mesh==0.and.s%selected_multipatch==0)then
+                call show_parameters(s,.true.,s%document%patches%linked_feature(s%entity_kind,s%live_scene%variant))
+            else
                 call show_parameters(s,.true.)
-            else if(s%inspector%parameter%isVisible())then
-                call s%inspector%formula%setFocus()
             end if
             return
         case(clear_selection_command)
