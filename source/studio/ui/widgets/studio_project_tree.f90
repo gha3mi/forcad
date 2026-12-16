@@ -5,6 +5,8 @@ module studio_project_tree
     use qt, only: QAbstractItemView_ExtendedSelection, QAbstractItemView_SelectRows, QHeaderView, &
         QHeaderView_Fixed, QHeaderView_Stretch, QIcon, QScrollBar, QTreeWidget, QTreeWidgetItem, &
         QVBoxLayout, Qt_ItemIsEnabled, Qt_ItemIsSelectable, Qt_ScrollBarAlwaysOff
+    use forcad, only: design_definition
+    use studio_dimensions, only: feature_action
     use studio_document, only: document_has_patch
     use studio_icons, only: line_icon, icon_mesh, icon_refresh, icon_visibility_mixed, icon_scene_reference
     use studio_multipatch_collection, only: count_multipatches
@@ -125,6 +127,7 @@ contains
         end do
         call view%geometry_branch%setExpanded(.true.)
 
+        call build_feature_rows(view,s)
         call build_multipatch_rows(view,s)
         view%mesh_branch=QTreeWidgetItem(view%tree,['Meshes'])
         call view%mesh_branch%setFlags(Qt_ItemIsEnabled)
@@ -140,6 +143,54 @@ contains
         call scrollbar%setValue(scroll)
         if(present(restored_current))restored_current=current_restored
     end subroutine build_project_rows
+
+    ! The same patch can appear in Geometry, Features and an assembly.
+    ! Use its ordinary selection target so the three views stay synchronized.
+    subroutine build_feature_rows(view,s)
+        type(project_tree_view),intent(inout) :: view
+        type(studio_t),intent(in) :: s
+        type(QTreeWidgetItem) :: branch,item
+        type(design_definition) :: info
+        integer,allocatable :: roots(:)
+        character(:),allocatable :: label,inputs
+        integer :: i,j,id,kind,variant
+
+        call s%document%patches%live_outputs(roots)
+        if(size(roots)==0)return
+        branch=QTreeWidgetItem(view%tree,['Features  ·  '//integer_text(size(roots))])
+        call branch%setFlags(Qt_ItemIsEnabled)
+        call branch%setIcon(0,view%folder_icon)
+        call register_project_row(view,branch,'features')
+        associate(d=>s%document%patches%design)
+            do i=1,size(roots)
+                id=roots(i)
+                kind=d%links(id)%kind
+                variant=d%links(id)%variant
+                call d%model%get_definition(id,info)
+                label=project_patch_name(s,kind,variant)//' · '//feature_action(info%op)
+                inputs=''
+                if(info%source>0)then
+                    associate(b=>d%links(info%source))
+                        inputs=d%model%name(info%source)
+                        if(b%variant>0)inputs=project_patch_name(s,b%kind,b%variant)
+                    end associate
+                end if
+                if(allocated(info%inputs))then
+                    do j=1,size(info%inputs)
+                        if(.not.allocated(info%inputs(j)%text))cycle
+                        if(len(inputs)>0)inputs=inputs//', '
+                        inputs=inputs//info%inputs(j)%text
+                    end do
+                end if
+                if(len(inputs)>0)label=label//' ← '//inputs
+                item=QTreeWidgetItem(branch,[label])
+                call register_project_row(view,item,'feature:'//integer_text(id),category=selection_patch,rank=kind,id=variant)
+                call sync_patch_tree_item(view,item,s,kind,variant)
+                call set_status_hint(view%tree,item,0,label)
+            end do
+        end associate
+        call branch%setExpanded(size(roots)<=12)
+    end subroutine
 
     subroutine build_multipatch_rows(view,s)
         type(project_tree_view), intent(inout) :: view

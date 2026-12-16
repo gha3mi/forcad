@@ -3,6 +3,7 @@
 module studio_dimensions
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: parametric_model, coordinate_frame, nurbs_curve, nurbs_surface, nurbs_volume, rk
+    use forcad_model_operations, only: rectangle,circle,box,polyline,arc,cylinder,tube,extrusion,revolution,translation
     use studio_forcad, only: studio_native_patch, rectangle_shape, box_shape, circle_shape, arc_shape, &
         line_shape, cylinder_shape, tube_shape, extrude_operation, revolve_operation
     use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
@@ -13,7 +14,7 @@ module studio_dimensions
     private
 
     public :: store_design_change,replay_design_change,store_design_branch,frame_key
-    public :: studio_design_t, dimension_edit, dimension_field, feature_name, field_expression, &
+    public :: feature_action, studio_design_t, dimension_edit, dimension_field, feature_name, field_expression, &
         resolve_fields, apply_design_change, read_design_geometry, take_design_error
 
     type :: dimension_field
@@ -23,9 +24,12 @@ module studio_dimensions
 
     integer,parameter :: creation=1,formula_change=2,frame_change=3,detach=4,transfer=5
 
+    integer,parameter,public :: add_parameter=6,rename_parameter=7,delete_parameter=8
+    integer,parameter,public :: retired=-2
+
     type :: design_binding
         integer :: kind=0, variant=0, source=0
-        logical :: frozen=.false.
+        logical :: frozen=.false.,independent=.false.,number=.false.
         integer(int64) :: stamp=0
         logical :: angle=.false.
     end type
@@ -33,7 +37,7 @@ module studio_dimensions
     type :: studio_design_t
         type(parametric_model) :: model
         type(design_binding),allocatable :: links(:)
-        integer :: unit=unitless
+        integer :: unit=unitless,removed=0
         integer(int64) :: state=0
         integer,allocatable :: handles(:,:)
         integer,allocatable :: saved_ids(:)
@@ -45,7 +49,8 @@ module studio_dimensions
     ! stores only the two expressions and handles of replaced patches.
     type :: dimension_edit
         integer :: shape=0,kind=0,variant=0,source=0,keep=0
-        integer :: frame_index=0
+        integer :: frame_index=0,management=0
+        logical :: angle=.false.,number=.false.
         type(coordinate_frame) :: placement,base,old_frame
         logical :: move_frame=.false.,freeze=.false.
         real(rk) :: axis(3)=0,origin(3)=0
@@ -84,7 +89,7 @@ contains
             mid=lo+(hi-lo)/2
             key=design%persistent_id(mid)
             if(key==id)then
-                handle=mid
+                if(design%links(mid)%kind/=retired)handle=mid
                 return
             else if(key<id)then
                 lo=mid+1
@@ -92,6 +97,35 @@ contains
                 hi=mid-1
             end if
         end do
+    end function
+
+    function feature_action(operation) result(op)
+        integer,intent(in) :: operation
+        character(:),allocatable :: op
+        select case(operation)
+        case(polyline)
+            op='line'
+        case(rectangle)
+            op='rectangle'
+        case(box)
+            op='box'
+        case(circle)
+            op='circle'
+        case(arc)
+            op='arc'
+        case(cylinder)
+            op='cylinder'
+        case(tube)
+            op='tube'
+        case(extrusion)
+            op='extrude'
+        case(revolution)
+            op='revolve'
+        case(translation)
+            op='move'
+        case default
+            op='fixed'
+        end select
     end function
 
     function feature_name(kind,variant) result(name)
@@ -260,6 +294,44 @@ contains
         character(:),allocatable :: key,reference
         integer :: i,id,frame
         associate(model=>design%model,f=>edit%fields)
+            select case(edit%management)
+            case(add_parameter)
+                if(forward)then
+                    error='This parameter name is already in use.'
+                    if(model%id(edit%parameter)/=0)return
+                    call model%set_parameter(edit%parameter,edit%after)
+                    call take_design_error(design,error)
+                    if(len(error)>0)return
+                    id=model%id(edit%parameter)
+                    call reserve_links(design,id)
+                    design%links(id)=design_binding(independent=.true.,angle=edit%angle,number=edit%number)
+                else
+                    call model%discard_appended(edit%keep)
+                    call take_design_error(design,error)
+                end if
+                return
+            case(rename_parameter)
+                if(forward)then
+                    call model%rename(edit%parameter,edit%after)
+                else
+                    call model%rename(edit%after,edit%parameter)
+                end if
+                call take_design_error(design,error)
+                return
+            case(delete_parameter)
+                if(forward)then
+                    call model%remove_parameter(edit%parameter)
+                else
+                    call model%restore_parameter(edit%source,edit%parameter,edit%before)
+                end if
+                call take_design_error(design,error)
+                if(len(error)>0)return
+                design%links(edit%source)%kind=merge(retired,0,forward)
+                design%removed=design%removed+merge(1,-1,forward)
+                return
+            case default
+                ! Ordinary feature and dimension edits follow below.
+            end select
             if(edit%freeze)then
                 call model%freeze_features(edit%outputs,forward)
                 call take_design_error(design,error)
@@ -407,6 +479,7 @@ contains
         if(allocated(edit%parameter))action=formula_change
         if(edit%move_frame)action=frame_change
         if(edit%freeze)action=detach
+        if(edit%management/=0)action=edit%management
         write(unit,iostat=status)action,edit%keep,size(edit%outputs),edit%outputs
         if(status==0)then
             select case(action)
@@ -421,10 +494,13 @@ contains
                         if(status==0)write(unit,iostat=status)f%angle
                     end associate
                 end do
-            case(formula_change)
-                call write_text(unit,edit%parameter,status)
-                if(status==0)call write_text(unit,edit%before,status)
-                if(status==0)call write_text(unit,edit%after,status)
+            case(formula_change,add_parameter,rename_parameter,delete_parameter)
+                if(action/=formula_change)then
+                    write(unit,iostat=status)edit%source,edit%angle,edit%number
+                end if
+                if(status==0)call write_text(unit,edit%parameter,status)
+                if(status==0.and.(action==formula_change.or.action==delete_parameter))call write_text(unit,edit%before,status)
+                if(status==0.and.(action==formula_change.or.action==add_parameter.or.action==rename_parameter))call write_text(unit,edit%after,status)
             case(frame_change)
                 write(unit,iostat=status)edit%frame_index,edit%old_frame,edit%base
             case default
@@ -488,10 +564,14 @@ contains
                         end associate
                     end do
                 end if
-            case(formula_change)
-                call read_text(unit,edit%parameter,status)
-                if(status==0)call read_text(unit,edit%before,status)
-                if(status==0)call read_text(unit,edit%after,status)
+            case(formula_change,add_parameter,rename_parameter,delete_parameter)
+                if(action/=formula_change)then
+                    edit%management=action
+                    read(unit,iostat=status)edit%source,edit%angle,edit%number
+                end if
+                if(status==0)call read_text(unit,edit%parameter,status)
+                if(status==0.and.(action==formula_change.or.action==delete_parameter))call read_text(unit,edit%before,status)
+                if(status==0.and.(action==formula_change.or.action==add_parameter.or.action==rename_parameter))call read_text(unit,edit%after,status)
             case(frame_change)
                 edit%move_frame=.true.
                 read(unit,iostat=status)edit%frame_index,edit%old_frame,edit%base

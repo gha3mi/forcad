@@ -6,7 +6,7 @@ Change a parameter once and let ForCAD rebuild the features that depend on it. S
 
     > Create a rectangle with Width = 20 mm and Length = 2 * Width. Extrude it 5 mm along its normal. Name the extrusion distance Depth and keep all three dimensions editable.
 
-2. Select the volume. In **Inspector**, check that **Width** and **Depth** are driving dimensions and **Length** shows the expression `2 * Width`.
+2. Open **Model → Parameters** to see [all project parameters](../how-to/project-parameters.html). Switch back to **Selection** and select the volume. In **Inspector**, check that **Width** and **Depth** are driving dimensions and **Length** shows the expression `2 * Width`.
 3. Ask the Assistant to change the driver.
 
     > Set Width to 30 mm. Keep the formula for Length and leave Depth unchanged.

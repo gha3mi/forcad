@@ -160,7 +160,7 @@ contains
                 if(index<0.or.index>=size(v%dimension_ids))return
                 call describe_dimension(s%document%patches,v%dimension_ids(index+1),v%dimension_unit, &
                     name,formula,value,v%editable,links)
-                call v%dimension_value%setText(trim(merge('Driving  ','Reference',v%editable))//' · '//value)
+                call v%dimension_value%setText(trim(merge('Driving','Derived',v%editable))//' · '//value)
                 call v%formula%setText(formula)
                 call v%formula%setReadOnly(.not.v%editable)
                 call v%edit_formula%setVisible(.not.v%editable)
@@ -188,6 +188,7 @@ contains
                     return
                 end if
             end associate
+            call rebuild_project_tree(s)
             call refresh_inspector(s)
             call sync_controls(s)
             call s%status%showMessage('Feature detached. Undo restores its dimensions.',4000)
@@ -248,6 +249,7 @@ contains
         character(len=:),allocatable::parameter_summary
         integer::i,variant
         integer,parameter::icons(3)=[23,24,8]
+        call refresh_parameters(s)
         select case(s%entity_kind)
         case(1)
             parameter_summary='1 parameter · U'

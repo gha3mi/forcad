@@ -1,18 +1,18 @@
 module studio_mcp_design
     use qt, only: QJsonArray,QJsonObject,QJsonValue_String,QJsonValue_Object,QJsonValue_Array
     use forcad, only: rk,coordinate_frame,design_definition
-    use forcad_model_operations, only: rectangle,circle,box,polyline,arc,cylinder,tube,extrusion,revolution,translation
+    use studio_dimensions, only: feature_action
     use studio_state, only: studio_t,repaint_all
     use studio_presentation_text, only: integer_text,number_text
     use studio_mcp_dimension_inputs, only: node_handle,check_revision,input_text,read_dimension_change
-    use studio_dimensions, only: dimension_edit,resolve_fields
-    use studio_parametric, only: primitive_fields,profile_dimension_input,create_design_patch,edit_dimension,dimension_ids
+    use studio_dimensions, only: dimension_edit,resolve_fields,retired
+    use studio_parametric, only: primitive_fields,profile_dimension_input,create_design_patch,edit_dimension,dimension_ids,manage_parameter
     use studio_forcad, only: primitive_actions,line_shape,rectangle_shape,cylinder_shape
     use studio_forcad_primitives, only: primitive_placement
     use studio_mcp_arguments, only: only_fields,bounded_integer,vector_arg,real_array_arg, &
         read_geometry_identity,frame_argument,unit_name
     use studio_mcp_inspection, only: design_revision,patch_kind,patch_identity,describe_selection,default_scene_page,max_scene_page
-    use studio_ui, only: on_assistant_model_created,refresh_inspector,refresh_knot_table,sync_controls
+    use studio_ui, only: rebuild_project_tree,on_assistant_model_created,refresh_inspector,refresh_knot_table,sync_controls
     implicit none(type,external)
     private
     public :: inspect_design,change_dimension,linked_primitive,linked_profile
@@ -41,7 +41,10 @@ contains
                 if(kind==0)then
                     call item%insert('type','parameter')
                     call d%model%get_parameter(name,x,formula,editable=driving)
-                    if(d%links(id)%angle)then
+                    call item%insert('project_parameter',d%links(id)%independent)
+                    if(d%links(id)%number)then
+                        call item%insert('unit','unitless')
+                    else if(d%links(id)%angle)then
                         x=x*180/acos(-1.0_rk)
                         call item%insert('unit','deg')
                     else
@@ -55,30 +58,7 @@ contains
                 else
                     call item%insert('type','feature')
                     call d%model%get_definition(id,info)
-                    select case(info%op)
-                    case(polyline)
-                        op='line'
-                    case(rectangle)
-                        op='rectangle'
-                    case(box)
-                        op='box'
-                    case(circle)
-                        op='circle'
-                    case(arc)
-                        op='arc'
-                    case(cylinder)
-                        op='cylinder'
-                    case(tube)
-                        op='tube'
-                    case(extrusion)
-                        op='extrude'
-                    case(revolution)
-                        op='revolve'
-                    case(translation)
-                        op='move'
-                    case default
-                        op='fixed'
-                    end select
+                    op=feature_action(info%op)
                     call item%insert('op',op)
                     call item%insert('frozen',d%links(id)%frozen.or.info%detached)
                     variant=d%links(id)%variant
@@ -168,6 +148,7 @@ contains
             entries=QJsonArray()
             ! Filter by the cheap binding metadata. Only expand nodes on this page.
             filtered=scope=='parameters'.or.scope=='features'
+            if(allocated(catalog%design))filtered=filtered.or.catalog%design%removed>0
             if(filtered)then
                 first=1
                 last=n
@@ -182,6 +163,7 @@ contains
                 if(allocated(ids))id=ids(i)
                 if(filtered)then
                     kind=catalog%design%links(id)%kind
+                    if(kind==retired)cycle
                     if(scope=='parameters'.and.kind/=0)cycle
                     if(scope=='features'.and.kind<=0)cycle
                     total=total+1
@@ -209,14 +191,38 @@ contains
         character(:),allocatable,intent(out) :: error
         integer :: id,i
         integer,allocatable :: outputs(:)
-        character(:),allocatable :: text
+        character(:),allocatable :: text,action
         logical :: changed
         type(QJsonObject) :: item
         type(QJsonArray) :: patches
 
         call read_dimension_change(s,args,id,text,error)
         if(len(error)>0)return
-        call edit_dimension(s%document,id,text,s%document%model_unit,changed,error,outputs)
+        action=args%stringValue('action')
+        if(len(action)==0.or.action=='set')then
+            call edit_dimension(s%document,id,text,s%document%model_unit,changed,error,outputs)
+        else
+            call manage_parameter(s%document,action,id,args%stringValue('name'),text,args%stringValue('quantity'), &
+                s%document%model_unit,changed,error)
+            if(len(error)>0)return
+            if(changed)then
+                if(action=='rename')call rebuild_project_tree(s)
+                call refresh_inspector(s)
+                call sync_controls(s)
+            end if
+            call result%insert('changed',changed)
+            call result%insert('design_revision',design_revision(s))
+            call result%insert('updated_count',0)
+            if(id>0)then
+                call describe_node(s,id,item)
+                call result%insert('parameter',item)
+                call result%insert('summary',item%stringValue('name')//' = '//item%stringValue('expression'))
+                call item%delete()
+            else
+                call result%insert('summary','Deleted unused parameter')
+            end if
+            return
+        end if
         if(len(error)>0)return
         if(changed)then
             s%live_scene%valid=.false.

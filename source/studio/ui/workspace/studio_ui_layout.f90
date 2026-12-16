@@ -453,6 +453,7 @@ contains
         type is(studio_t)
             visible=s%panels(8)%isVisible()
             call s%panel_actions(8)%setChecked(visible)
+            if(visible)call refresh_parameters(s)
         end select
     end subroutine on_inspector_visibility
 
@@ -2043,7 +2044,10 @@ contains
         type(QVBoxLayout),intent(inout)::layout
         type(studio_t),intent(inout),target::s
 
-        call build_inspector_widgets(layout,[s%u,s%v,s%w],s%inspector,s%probe_u,s%probe_v,s%probe_w, &
+        type(QVBoxLayout) :: body
+
+        call build_parameter_panel(s,layout,body)
+        call build_inspector_widgets(body,[s%u,s%v,s%w],s%inspector,s%probe_u,s%probe_v,s%probe_w, &
             s%probe_label,s%diagnostic_label)
         call connect_dimension_inputs(s)
         call connect_button(s%inspector%headers(1),s,inspector_section_command_base+1)
@@ -2165,6 +2169,7 @@ contains
         integer::i,preset
         type(QFontMetrics) :: metrics
         character(:),allocatable :: frame_name
+        call refresh_parameters(s)
         call sync_ruler_extract(s)
         was_updating=s%updating; s%updating=.true.
         call sync_frame_selector(s)

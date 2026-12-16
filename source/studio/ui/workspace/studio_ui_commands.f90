@@ -172,7 +172,7 @@ contains
         end if
         if(s%canvas_only)then
             select case(command)
-            case(restore_layout_command,show_knots_command,show_basis_command,show_inspector_command, &
+            case(restore_layout_command,show_knots_command,show_basis_command,show_inspector_command,inspect_design_command,edit_dimension_command, &
                  toggle_parameter_panels_command,toggle_patch_inspection_command,show_assistant_command,inspect_patch_command, &
                  domain_details_command,domain_probe_command)
                 call toggle_canvas(s)
@@ -390,12 +390,10 @@ contains
             return
         case(inspect_design_command,edit_dimension_command)
             call change_panel_layout(s,show_inspector_command)
-            if(s%inspector%parameter%isVisible())then
-                if(command==edit_dimension_command)then
-                    call s%inspector%formula%setFocus()
-                else
-                    call s%inspector%parameter%setFocus()
-                end if
+            if(command==inspect_design_command)then
+                call show_parameters(s,.true.)
+            else if(s%inspector%parameter%isVisible())then
+                call s%inspector%formula%setFocus()
             end if
             return
         case(clear_selection_command)
@@ -972,6 +970,7 @@ contains
             call change_analysis_panel(s,6,.true.)
             call s%basis_buttons(merge(2,1,s%basis_derivative))%setFocus()
         case(show_inspector_command)
+            call show_parameters(s,.false.)
             s%widgets%restore_chat_after_domain=.false.
             s%widgets%restore_inspector_after_domain=.false.
             if(s%selected_multipatch==0)s%focused_surface=.false.

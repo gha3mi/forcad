@@ -14,13 +14,13 @@ module studio_ribbon
     use studio_icons, only: icon_frame,icon_add_frame,icon_interfaces,icon_patch_colors,icon_interface_issues
     use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
-        icon_measure,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
+        icon_measure,icon_settings,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
         icon_free_form_deformation,icon_bounding_vertex,icon_bounding_edge,viewport_style_icons, &
         icon_degree_elevate,icon_degree_reduce,icon_extract_section,icon_extract_face,icon_generate_mesh, &
         icon_camera_front,icon_camera_top,icon_refresh,icon_maximize
     use studio_viewport_camera, only: camera_names,camera_icons,set_grid_plane,set_camera_reference,grid_plane_names
     use studio_forcad, only: primitive_names,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,cylinder_shape,box_shape,tube_shape
-    use studio_commands, only: measure_geometry_command, toggle_panel_command_base, new_project_command,undo_patch_command,redo_patch_command,edit_controls_command,translate_geometry_command, &
+    use studio_commands, only: inspect_design_command, measure_geometry_command, toggle_panel_command_base, new_project_command,undo_patch_command,redo_patch_command,edit_controls_command,translate_geometry_command, &
         transform_command,toggle_assistant_command,home_command,open_project_command,save_project_command,save_as_command, &
         project_folder_command,export_iges_command,export_vtk_command,export_fortran_command,units_command, &
         import_project_command,copy_geometry_command,paste_geometry_command,close_project_tab_command, &
@@ -307,8 +307,11 @@ contains
                 'studioModelDeleteButton',s%widgets%project_remove_action)
             call s%widgets%project_remove_action%setObjectName('studioProjectDeleteAction')
             call ribbon_group(groups,'Analysis',group,row)
+            call ribbon_column(row,column)
+            call ribbon_command(row,group,'Project parameters','',inspect_design_command,icon_settings,'Parameters', &
+                'studioDesignParametersButton',column=column)
             call ribbon_command(row,group,'Measure geometry…','',measure_geometry_command,icon_measure,'Measure', &
-                'studioMeasureButton',controls%measure_action)
+                'studioMeasureButton',controls%measure_action,column=column)
             call groups%addStretch()
         end subroutine build_model_ribbon
 
@@ -326,6 +329,7 @@ contains
 
             call make_command(s%surface,text,shortcut,s,command,icon_kind,action)
             call ribbon_action(row,group,action,object_name,display_text,tile,column)
+            if(command==inspect_design_command)call tile%setMinimumWidth(108)
             if(present(primary))call tile%setProperty('ribbonPrimary',primary)
             if(present(action_out))action_out=action
         end subroutine ribbon_command

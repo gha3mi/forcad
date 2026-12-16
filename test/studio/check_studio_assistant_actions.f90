@@ -23,7 +23,8 @@ contains
             pending_studio_mcp_approval,decide_studio_mcp_approval
         use studio_mcp_mailbox, only: submit_mcp_request,close_mcp_mailbox,mcp_response_valid
         use studio_state, only: studio_t,initialize_state
-        use studio_ui, only: build_ui
+        use studio_ui, only: build_ui,invoke_command
+        use studio_commands, only: inspect_design_command
         use studio_operations, only: activate_command,execute_operation,prepare_operation,requires_approval
         use studio_document, only: set_document_project_directory
         use studio_edit_history, only: document_undo_stamp
@@ -177,8 +178,124 @@ contains
         end subroutine check
 
 
+        subroutine parameter_operations()
+            use studio_document, only: studio_document_t
+            use studio_project_file, only: save_project_document,open_project_document
+            use qt, only: QTableWidgetItem,QHeaderView
+            type(QHeaderView) :: header
+            type(studio_document_t) :: loaded
+            type(QTableWidgetItem) :: cell
+            character(:),allocatable :: revision,path,formula
+            character(*),parameter :: start='{"command":"design.edit","arguments":{"design_revision":"'
+            real(rk) :: x
+            integer(int64) :: stamp,initial_stamp
+            integer :: i
+
+            call invoke_command(w,inspect_design_command)
+            call QApplication_processEvents()
+            stamp=document_undo_stamp(w%document)
+            initial_stamp=stamp
+            associate(v=>w%parameters,c=>w%document%patches)
+                call check('Model parameters are available before geometry',v%page%isVisible().and.v%creating)
+                call v%fx%setCurrentIndex(1)
+                call check('Function picker inserts a call at the cursor',v%expression%text()=='sin()'.and. &
+                    v%expression%intProperty('cursorPosition')==4)
+                call v%name%setText('Pitch')
+                call v%expression%setText('12')
+                call v%save%click()
+                call check('New driving length is a single document edit',v%table%rowCount()==1.and.document_undo_stamp(w%document)/=stamp)
+                call issue('{"command":"design.inspect"}')
+                revision=result%stringValue('design_revision')
+                call result%delete()
+                call issue(start//revision//'","action":"create","name":"Half","quantity":"length","input":{"expression":"Pitch/2"}}}')
+                call check('Assistant and Parameters use the same project graph',result%boolValue('ok').and.v%table%rowCount()==2)
+                call result%delete()
+                header=v%table%verticalHeader()
+                call v%scope%setCurrentIndex(2)
+                call check('Derived filter shows just the linked expression',v%selected==2.and.header%isSectionHidden(0).and..not.header%isSectionHidden(1))
+                call v%scope%setCurrentIndex(0)
+                call v%search%setText('hAlF')
+                call check('Search ignores case',v%selected==2.and.header%isSectionHidden(0).and..not.header%isSectionHidden(1))
+                call v%search%clear()
+                if(v%table%rowCount()/=2)error stop 'Expected two project parameters.'
+                cell=v%table%item(0,0)
+                call cell%setText('Spacing')
+                call c%design%model%get_parameter('Half',x,formula)
+                call check('Rename rewrites references without changing values',formula=='Spacing/2'.and.x==6)
+                stamp=document_undo_stamp(w%document)
+                cell=v%table%item(0,1)
+                call cell%setText('Half')
+                cell=v%table%item(1,1)
+                call cell%setText('3 deg')
+                call check('Cycle and incompatible unit edits leave history untouched',document_undo_stamp(w%document)==stamp)
+                call v%table%setCurrentCell(1,0)
+                call v%copy%click()
+                call check('Duplicate preserves the original expression',v%table%rowCount()==3.and.v%expression%text()=='Spacing/2')
+                call issue('{"command":"design.inspect"}')
+                revision=result%stringValue('design_revision')
+                call result%delete()
+                call issue(start//revision//'","action":"delete","parameter":"Spacing"}}')
+                call check('A used driver cannot be deleted',.not.result%boolValue('ok').and.c%design%model%id('Spacing')==1)
+                call result%delete()
+                call issue(start//revision//'","action":"delete","parameter":"Half"}}')
+                call check('Removing an unused middle parameter preserves later IDs',result%boolValue('ok').and. &
+                    c%design%local_handle(2)==0.and.c%design%model%id('Half_copy')==3)
+                call result%delete()
+                call issue('{"command":"design.inspect"}')
+                call check('Retired parameters are excluded from inspection',result%intValue('total')==2)
+                call result%delete()
+                call issue('{"command":"design.inspect"}')
+                revision=result%stringValue('design_revision')
+                call result%delete()
+                call issue(start//revision//'","action":"create","name":"Slope","quantity":"angle","input":{"value":30}}}')
+                if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+                revision=result%stringValue('design_revision')
+                call result%delete()
+                call issue(start//revision//'","action":"create","name":"Ratio","quantity":"number","input":{"expression":"sin(Slope)"}}}')
+                call check('A unitless parameter can follow an angle in degrees',result%boolValue('ok').and.v%table%rowCount()==4)
+                revision=result%stringValue('design_revision')
+                call result%delete()
+                call issue(start//revision//'","action":"duplicate","parameter":"Ratio","name":"Factor"}}')
+                call check('Assistant duplicates expressions as project parameters',result%boolValue('ok').and.v%table%rowCount()==5)
+                revision=result%stringValue('design_revision')
+                call result%delete()
+                call issue(start//revision//'","action":"rename","parameter":"Slope","name":"Inclination"}}')
+                call check('Assistant renames a driver and updates both formulas',result%boolValue('ok').and.v%table%rowCount()==5)
+                call result%delete()
+                path=directory//'parameters.fcad'
+                call save_project_document(w%document,path,error,remember_path=.false.)
+                if(len(error)>0)error stop error
+                call open_project_document(loaded,path,error)
+                if(len(error)>0)error stop error
+                call loaded%patches%design%model%get_parameter('Half_copy',x,formula)
+                call check('An empty geometry project keeps named inputs and sparse IDs',x==6.and.formula=='Spacing/2'.and. &
+                    loaded%patches%design%local_handle(3)==2)
+                call loaded%patches%design%model%get_parameter('Factor',x,formula)
+                call check('Project file preserves units and renamed dependencies',abs(x-0.5_rk)<100*epsilon(x).and. &
+                    formula=='sin(Inclination)'.and.loaded%patches%design%links(3)%angle.and.loaded%patches%design%links(5)%number)
+                do i=1,4
+                    call issue('{"command":"model.undo"}')
+                    if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+                    call result%delete()
+                end do
+                call issue('{"command":"model.undo"}')
+                call check('Undo restores a removed parameter to its original handle',c%design%model%id('Half')==2.and.v%table%rowCount()==3)
+                call result%delete()
+                call issue('{"command":"model.redo"}')
+                call check('Redo removes exactly the restored parameter',c%design%model%id('Half')==0.and.v%table%rowCount()==2)
+                call result%delete()
+                do while(document_undo_stamp(w%document)/=initial_stamp)
+                    call issue('{"command":"model.undo"}')
+                    if(.not.result%boolValue('ok'))error stop result%stringValue('error')
+                    call result%delete()
+                end do
+                call check('Undo of create and rename leaves a clean project',v%table%rowCount()==0)
+                call v%inspect%click()
+            end associate
+        end subroutine
+
         subroutine linked_operations()
-            use qt, only: QJsonArray
+            use qt, only: QJsonArray,QTableWidgetItem
             use forcad, only: coordinate_frame,make_coordinate_frame,parametric_model,nurbs_volume
             use studio_units, only: unit_mm
             use studio_presentation_text, only: integer_text
@@ -186,6 +303,7 @@ contains
             type(coordinate_frame) :: frame
             type(parametric_model) :: design
             type(nurbs_volume) :: reference
+            type(QTableWidgetItem) :: cell
             logical :: valid
             real(rk) :: corner(3),volume
             integer :: line_id,i
@@ -196,6 +314,7 @@ contains
 
             w%document%model_unit=unit_mm
             w%document%display_unit=unit_mm
+            call parameter_operations()
             original=document_undo_stamp(w%document)
             session=start_studio_mcp(for_assistant=.true.,require_approval=.true.)
             call submit('{"command":"design.inspect"}')
@@ -384,6 +503,26 @@ contains
             call issue('{"command":"model.undo"}')
             call check('One Undo restores all branches of a widely shared dimension',result%boolValue('ok').and.abs(solid_volume()-4500)<tol)
             call result%delete()
+            call invoke_command(w,inspect_design_command)
+            associate(tree=>w%widgets%project_browser)
+                valid=.false.
+                do i=1,tree%row_count
+                    if(tree%rows(i)%key/='features')cycle
+                    valid=tree%rows(i)%item%childCount()==14
+                end do
+                call check('Scene lists all linked features in the design',valid)
+            end associate
+            cell=w%parameters%table%item(0,1)
+            call cell%setText('25')
+            call check('Table edit rebuilds dependent volume from the same driver',abs(solid_volume()-3125)<tol)
+            call issue('{"command":"model.undo"}')
+            call check('One Undo restores geometry changed in the parameter table',abs(solid_volume()-4500)<tol)
+            call result%delete()
+            call w%parameters%table%setCurrentCell(0,0)
+            call w%parameters%highlight%click()
+            call check('Select dependents follows all branches once',w%selection%count()==12)
+            call w%parameters%inspect%click()
+
         end subroutine
 
         real(rk) function solid_volume(corner) result(value)

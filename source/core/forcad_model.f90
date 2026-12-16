@@ -235,7 +235,7 @@ module forcad_model
     contains
         procedure :: id => model_id
         procedure :: definition_count
-        procedure :: discard_appended
+        procedure :: discard_appended, remove_parameter, restore_parameter
         procedure :: evaluate_inputs
         procedure :: name => model_name
         procedure :: dependencies
@@ -375,6 +375,7 @@ contains
         integer :: i
 
         if (id<1.or.id>self%count) return
+        if (.not.self%names%active(id)) return
         associate(rule=>self%nodes(id)%rule)
             info%op=rule%op
             info%source=rule%source
@@ -513,6 +514,51 @@ contains
             end do
         end if
         self%generation=self%generation+1
+    end subroutine
+
+    !> Retire an unused scalar without renumbering later feature handles.
+    !! An empty label marks the reserved slot until Undo or serialization.
+    subroutine remove_parameter(self,name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        integer :: id
+        if (.not.self%err%ok) return
+        id=self%id(name)
+        if (id>0) then
+            if (self%nodes(id)%rule%op==scalar) then
+                if (self%nodes(id)%users%count>0) then
+                    call fail(self,'Parameter '//trim(name)//' is still in use.')
+                    return
+                end if
+                ! Disconnect any inputs through the usual graph transaction.
+                call self%set_parameter(name,'0')
+                if (self%err%ok) then
+                    call self%names%rename(id,'')
+                    self%generation=self%generation+1
+                end if
+                return
+            end if
+        end if
+        call fail(self,'Unknown parameter '//trim(name))
+    end subroutine
+
+    !> Restore a retired parameter to its original handle and rebind its inputs.
+    subroutine restore_parameter(self,id,name,formula)
+        class(parametric_model), intent(inout) :: self
+        integer, intent(in) :: id
+        character(*), intent(in) :: name,formula
+        if (.not.self%err%ok) return
+        if (id<1.or.id>self%count.or..not.valid_parameter_name(name).or.self%id(name)/=0) then
+            call fail(self,'Invalid parameter handle or name.')
+            return
+        end if
+        if (self%names%active(id)) then
+            call fail(self,'Parameter handle is still active.')
+            return
+        end if
+        call self%names%rename(id,name)
+        call self%set_parameter(name,formula)
+        if (.not.self%err%ok) call self%names%rename(id,'')
     end subroutine
 
     !> Freeze a named selection at its exact current value. Reusing the
@@ -662,7 +708,7 @@ contains
         call move_alloc(numbers,self%numbers)
     end subroutine
 
-    !> Number of definitions, including scalar parameters, in handle order.
+    !> Upper bound on handles, including retired slots with empty names.
     integer function definition_count(self)
         class(parametric_model), intent(in) :: self
         definition_count=self%count
@@ -2947,11 +2993,18 @@ contains
     subroutine write_design(self,unit)
         class(parametric_model), intent(inout) :: self
         integer, intent(in) :: unit
-        integer :: status,i
-        integer,allocatable :: map(:)
+        integer :: status,i,n
+        integer,allocatable :: ids(:),map(:)
         if (.not.self%err%ok) return
-        map=[(i,i=0,self%count)]
-        call write_rules(self,unit,map(2:),map,status)
+        allocate(ids(self%count),map(0:self%count),source=0)
+        n=0
+        do i=1,self%count
+            if (.not.self%names%active(i)) cycle
+            n=n+1
+            ids(n)=i
+            map(i)=n
+        end do
+        call write_rules(self,unit,ids(:n),map,status)
         if (status/=0) call fail(self,'Could not write the design stream.')
     end subroutine
 
@@ -2987,6 +3040,7 @@ contains
         allocate(queue(self%count))
         n=0
         do i=1,size(roots)
+            if (.not.self%names%active(roots(i))) return
             call enqueue(roots(i))
         end do
         k=1

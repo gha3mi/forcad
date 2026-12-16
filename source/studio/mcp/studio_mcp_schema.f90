@@ -377,9 +377,10 @@ module studio_mcp_schema
         '"additionalProperties":false},"annotations":{"openWorldHint":false,"readOnlyHint":true}}'
 
     character(*), parameter :: patch_edit_rules = &
-        '[{"if":{"required":["op"],"properties":{"op":{"enum":["dimension"]}}},"then":{"required":["parameter","input","design_revision"],'// &
-        '"propertyNames":{"enum":["op","target","parameter","input","design_revision","replace_expression"]},'// &
-        '"description":"Edit a driver from inspect_design. Replacing a linked formula requires explicit replace_expression."}},'// &
+        '[{"if":{"required":["op"],"properties":{"op":{"enum":["dimension"]}}},"then":{"required":["design_revision"],'// &
+        '"propertyNames":{"enum":["op","target","parameter","input","design_revision","replace_expression","action","name","quantity"]},'// &
+        '"description":"Default set requires parameter and input. For create supply name, quantity and input. '// &
+        'For rename or duplicate supply parameter and name. For delete supply an unused parameter."}},'// &
         '{"if":{"required":["op"],"properties":{"op":{"enum":["control"]}}},"then":{"required":[],"propertyNames":{"enum":["op","target","point","position","offset","snap","weight","controls","frame","working_frame","unit","constraint"]},'// &
         control_forms//',"not":{"required":["position","offset"]},'// &
         '"description":"Use point with position, offset, snap or weight. For several points send controls rows."}},'// &
@@ -431,6 +432,8 @@ module studio_mcp_schema
         '"remove_knot","move_knot","set_knot_values","elevate_degree","reduce_degree","refine","set_interval",'// &
         '"reverse","split","extract","extract_section","extract_face"]},'//control_target_schema//','// &
         design_stamp//',"parameter":'//design_node//',"input":{"type":"object","properties":{'//input_fields//','// &
+        '"action":{"type":"string","enum":["set","create","rename","duplicate","delete"]},'// &
+        '"name":{"type":"string","minLength":1},"quantity":{"type":"string","enum":["length","angle","number"]},'// &
         '"replace_expression":{"type":"boolean","description":"Set true only when explicitly replacing a linked formula."},'// &
         '"member":{"type":"integer","minimum":1,"maximum":2147483647},"axis":{"type":"string","enum":["U","V","W","all"]},'// &
         coordinate_fields//','//control_constraint//','//control_fields//',"offset":'//construct_xyz//','//controls_array_schema//',"value":{"type":"number"},"to":{"type":"number"},'// &

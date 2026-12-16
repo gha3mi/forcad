@@ -6,7 +6,7 @@ module studio_state
     use studio_window_frame, only: window_frame
     use studio_deformation_edit, only: deformation_edit
     use qt_core, only: qt_slot
-    use qt, only: QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
+    use qt, only: QCompleter,QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
     use studio_document_tabs, only: studio_document_tabs_t
     use studio_display_sampling_policy, only: quality_settings_t
     use studio_display_cache, only: viewport_display_cache
@@ -270,7 +270,23 @@ module studio_state
         real(dp) :: anchor(3)=0,point(3)=0,direction(3)=0,press(2)=0,amount=0,start_amount=0,radius=0,outer=0,start_angle=0
     end type
 
+    type :: parameter_panel
+        type(QWidget) :: inspector,page
+        type(QPushButton) :: inspect,parameters,add,copy,remove,highlight,save
+        type(QTableWidget) :: table
+        type(QLineEdit) :: search,name,expression
+        type(QLabel) :: detail,caption
+        type(QComboBox) :: scope,quantity,fx
+        type(QCompleter) :: completion
+        integer,allocatable :: ids(:)
+        character(:),allocatable :: prefix,words(:)
+        integer(int64) :: revision=-1,document=-1,state=-1
+        integer :: selected=0,unit=-1
+        logical :: active=.false.,binding=.false.,creating=.false.
+    end type
+
     type :: studio_t
+        type(parameter_panel) :: parameters
         type(studio_callback_t) :: callback
         type(construction_draft),allocatable :: construction
         type(QWidget) :: tool_strip,frame_row

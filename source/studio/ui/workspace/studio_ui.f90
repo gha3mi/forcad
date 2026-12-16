@@ -803,6 +803,24 @@ module studio_ui
             logical, intent(in) :: reveal
         end subroutine select_patch
 
+        module subroutine build_parameter_panel(s,layout,body)
+            implicit none(type,external)
+            type(studio_t),intent(inout),target :: s
+            type(QVBoxLayout),intent(inout) :: layout
+            type(QVBoxLayout),intent(out) :: body
+        end subroutine
+
+        module subroutine show_parameters(s,visible)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+            logical,intent(in) :: visible
+        end subroutine
+
+        module subroutine refresh_parameters(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine
+
         module subroutine connect_dimension_inputs(s)
             implicit none(type, external)
             type(studio_t), intent(inout), target :: s

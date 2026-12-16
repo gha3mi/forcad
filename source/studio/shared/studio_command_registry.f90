@@ -61,7 +61,7 @@ module studio_command_registry
     use studio_commands, only: viewport_style_names,viewport_shaded,viewport_wireframe,toggle_parameter_panels_command
     implicit none(type, external)
     private
-    public :: direct_command, command_available, registered_command
+    public :: lowercase,direct_command, command_available, registered_command
     public :: command_entry, command_context, commands, command_index, command_enabled, command_requires_approval
     public :: operation_needs_approval, command_records_edit, operation_records_edit, command_visual, search_commands, deformation_action_label, local_only
 
@@ -147,7 +147,7 @@ module studio_command_registry
         command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups'), &
         command_entry(transform_command, 'model.transform', 'Exact transform', 'transform_selection', 'numeric move translate rotation scale matrix affine', shortcut='Ctrl+T', caption='Exact transform…', glyph=38), &
         command_entry(affine_geometry_command, 'model.affine', 'Affine matrix', 'transform_selection', 'linear matrix offset pivot', op='affine', caption='Affine matrix…', glyph=62), &
-        command_entry(inspect_design_command, 'design.inspect', 'Inspect linked dimensions', 'inspect_design', 'parameters features dependencies'), &
+        command_entry(inspect_design_command, 'design.inspect', 'Project parameters', 'inspect_design', 'expressions dimensions features dependencies'), &
         command_entry(edit_dimension_command, 'design.edit', 'Edit a dimension', 'edit_patch', 'parameter expression formula', op='dimension'), &
         command_entry(deform_command, 'model.deform', 'Free-form deformation', edit_action, 'ffd free form control lattice bend warp weight', glyph=icon_free_form_deformation), &
         command_entry(primitive_command, 'model.create', 'Create geometry', 'build_model', 'primitive shape'), &

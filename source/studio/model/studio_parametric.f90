@@ -3,19 +3,19 @@ module studio_parametric
     use forcad, only: rk,coordinate_frame
     use studio_forcad, only: point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,box_shape,cylinder_shape, &
         tube_shape,revolve_operation
-    use studio_dimensions, only: resolve_fields
+    use studio_dimensions, only: resolve_fields,add_parameter,rename_parameter,delete_parameter,take_design_error
     use studio_document, only: studio_document_t,publish_changes
     use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,field_expression,store_design_change
     use studio_single_patch, only: studio_patch_catalog,studio_native_patch,publish_native_patches, &
         patch_history_project
     use studio_history_storage, only: history_blob,release_history_blob
-    use studio_units, only: display_length,unit_symbol
+    use studio_units, only: display_length,unit_symbol,unitless,model_units
     use studio_presentation_text, only: compact_scalar,integer_text
     implicit none(type,external)
     private
 
     public :: primitive_fields,profile_dimension_input
-    public :: create_design_patch,edit_dimension,dimension_ids,describe_dimension
+    public :: manage_parameter,create_design_patch,edit_dimension,dimension_ids,describe_dimension
 
 contains
 
@@ -165,7 +165,8 @@ contains
     subroutine describe_dimension(catalog,id,display,name,formula,value,driving,detail)
         type(studio_patch_catalog),intent(inout) :: catalog
         integer,intent(in) :: id,display
-        character(:),allocatable,intent(out) :: name,formula,value,detail
+        character(:),allocatable,intent(out) :: name,formula,value
+        character(:),allocatable,optional,intent(out) :: detail
         logical,intent(out) :: driving
         real(rk) :: x
         integer,allocatable :: inputs(:),users(:)
@@ -174,11 +175,14 @@ contains
         associate(d=>catalog%design)
             name=d%model%name(id)
             call d%model%get_parameter(name,x,formula,powers,driving)
-            if(d%links(id)%angle)then
+            if(d%links(id)%number)then
+                value=compact_scalar(x)
+            else if(d%links(id)%angle)then
                 value=compact_scalar(x*180/acos(-1.0_rk))//'°'
             else
                 value=trim(compact_scalar(display_length(x,d%unit,display))//' '//unit_symbol(display))
             end if
+            if(.not.present(detail))return
             call d%model%dependencies(name,inputs,users)
             detail=''
             if(size(inputs)>0)detail='Uses '//describe(inputs)
@@ -208,6 +212,105 @@ contains
         end function
     end subroutine
 
+    ! Project-wide parameter operations share the same history as patch edits.
+    ! IDs are local to the active design. Copies retain their formula and unit.
+    subroutine manage_parameter(document,action,id,name,expression,quantity,display,changed,error)
+        type(studio_document_t),intent(inout) :: document
+        character(*),intent(in) :: action,name,expression,quantity
+        integer,intent(inout) :: id
+        integer,intent(in) :: display
+        logical,intent(out) :: changed
+        character(:),allocatable,intent(out) :: error
+        type(dimension_edit) :: edit
+        character(:),allocatable :: detail
+        integer :: powers(2)
+        real(rk) :: value
+
+        changed=.false.
+        if(action=='set')then
+            call edit_dimension(document,id,expression,display,changed,error)
+            return
+        end if
+        if(.not.allocated(document%patches%design))allocate(document%patches%design)
+        associate(d=>document%patches%design)
+            edit%keep=d%model%definition_count()
+            if(edit%keep==0)then
+                d%unit=document%model_unit
+                call d%model%set_length_unit(trim(model_units(d%unit)))
+                call take_design_error(d,error)
+                if(len(error)>0)return
+            end if
+            error='Restore the original model units before editing parameters.'
+            if(d%unit/=document%model_unit)return
+            allocate(edit%outputs(0))
+            edit%before=''
+            edit%after=''
+            if(action/='create')then
+                error='Select an existing parameter.'
+                if(id<1.or.id>edit%keep)return
+                if(d%links(id)%kind/=0)return
+                edit%parameter=d%model%name(id)
+                edit%source=id
+                edit%angle=d%links(id)%angle
+                edit%number=d%links(id)%number
+                call d%model%get_parameter(edit%parameter,value,edit%before)
+            end if
+            select case(action)
+            case('create','duplicate')
+                edit%management=add_parameter
+                edit%parameter=trim(adjustl(name))
+                if(action=='create')then
+                    error='Choose length, angle or number.'
+                    if(quantity/='length'.and.quantity/='angle'.and.quantity/='number')return
+                    edit%angle=quantity=='angle'
+                    edit%number=quantity=='number'
+                    edit%after=field_expression(expression,merge(unitless,display,edit%number),edit%angle)
+                else
+                    edit%after=edit%before
+                end if
+            case('rename')
+                edit%management=rename_parameter
+                edit%after=trim(adjustl(name))
+                error=''
+                if(edit%after==edit%parameter)return
+            case('delete')
+                edit%management=delete_parameter
+            case default
+                error='Choose create, set, rename, duplicate or delete.'
+                return
+            end select
+            call apply_design_change(d,edit,.true.,error)
+            if(len(error)>0)return
+            if(edit%management==add_parameter)then
+                call d%model%get_parameter(edit%parameter,value,powers=powers)
+                error=unit_error(powers,edit%angle,edit%number)
+            end if
+        end associate
+        if(len(error)==0)call publish_changes(document,edit,error)
+        if(len(error)>0)then
+            call apply_design_change(document%patches%design,edit,.false.,detail)
+            return
+        end if
+        if(edit%management==add_parameter)id=edit%keep+1
+        if(edit%management==delete_parameter)id=0
+        changed=.true.
+    end subroutine
+
+    function unit_error(powers,angle,number) result(error)
+        integer,intent(in) :: powers(2)
+        logical,intent(in) :: angle,number
+        character(:),allocatable :: error
+        error=''
+        if(all(powers==0))return
+        if(number)then
+            error='Expected a unitless number.'
+        else if(angle)then
+            if(any(powers/=[0,1]))error='Expected an angle.'
+        else
+            if(any(powers/=[1,0]))error='Expected a length.'
+        end if
+    end function
+
     subroutine edit_dimension(document,id,expression,display,changed,error,outputs)
         type(studio_document_t),intent(inout) :: document
         integer,intent(in) :: id,display
@@ -218,6 +321,7 @@ contains
         type(dimension_edit) :: edit
         integer,allocatable :: nodes(:)
         real(rk) :: original,current
+        integer :: powers(2)
         logical :: was_literal,literal
         character(:),allocatable :: detail
 
@@ -232,13 +336,18 @@ contains
             if(d%unit/=document%model_unit)return
             edit%parameter=d%model%name(id)
             call d%model%get_parameter(edit%parameter,original,edit%before,editable=was_literal)
-            edit%after=field_expression(expression,display,d%links(id)%angle)
+            edit%after=field_expression(expression,merge(unitless,display,d%links(id)%number),d%links(id)%angle)
             error=''
             if(edit%before==edit%after)return
             call apply_design_change(d,edit,.true.,error,nodes)
             if(len(error)>0)return
             edit%outputs=pack(nodes,d%links(nodes)%kind>0.and.d%links(nodes)%variant>0)
-            call d%model%get_parameter(edit%parameter,current,editable=literal)
+            call d%model%get_parameter(edit%parameter,current,powers=powers,editable=literal)
+            error=unit_error(powers,d%links(id)%angle,d%links(id)%number)
+            if(len(error)>0)then
+                call apply_design_change(d,edit,.false.,detail)
+                return
+            end if
             if(size(edit%outputs)==0.and.literal.and.was_literal.and.original==current)then
                 call apply_design_change(d,edit,.false.,error)
                 return

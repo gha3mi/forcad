@@ -4,7 +4,7 @@ module studio_project_design
     use forcad, only: design_definition
     use forcad_model_operations, only: scalar,work_frame,rectangle,circle,box,polyline,arc,cylinder,tube, &
         extrusion,revolution,translation,instance
-    use studio_dimensions, only: frame_key
+    use studio_dimensions, only: frame_key,studio_design_t
     use studio_single_patch, only: studio_patch_catalog
     use studio_coordinate_frames, only: frame_collection
     use studio_units, only: valid_unit_id,model_units
@@ -13,6 +13,18 @@ module studio_project_design
     public :: write_project_design,read_project_design,valid_design_frames
 
 contains
+
+    ! Project parameters outlive their users, including an empty project.
+    subroutine include_parameters(design,roots)
+        type(studio_design_t),intent(in) :: design
+        integer,allocatable,intent(inout) :: roots(:)
+        integer :: i,n
+        n=design%model%definition_count()
+        if(n==0)return
+        associate(links=>design%links(:n))
+            roots=[roots,pack([(i,i=1,n)],links%independent.and.links%kind==0)]
+        end associate
+    end subroutine
 
     subroutine write_project_design(unit,catalog,bindings,status)
         integer,intent(in) :: unit
@@ -25,6 +37,7 @@ contains
         model_unit=-1
         if(present(catalog))then
             call catalog%live_outputs(roots)
+            if(allocated(catalog%design))call include_parameters(catalog%design,roots)
             if(size(roots)>0)model_unit=catalog%design%unit
         end if
         write(unit,iostat=status)model_unit
@@ -32,13 +45,15 @@ contains
         associate(d=>catalog%design)
             call d%model%write_branch(unit,roots,ids,status)
             if(status/=0)return
-            write(unit,iostat=status)(d%persistent_id(ids(i)),i=1,size(ids)),merge(1,0,d%links(ids)%angle)
+            write(unit,iostat=status)(d%persistent_id(ids(i)),i=1,size(ids)),&
+                merge(1,0,d%links(ids)%angle)+merge(2,0,d%links(ids)%independent)+merge(4,0,d%links(ids)%number)
             if(status/=0)return
             allocate(map(d%model%definition_count()),source=0)
             map(ids)=[(i,i=1,size(ids))]
             allocate(bindings(3,maxval(d%links(roots)%variant)),source=0)
             do i=1,size(roots)
                 associate(link=>d%links(roots(i)))
+                    if(link%kind==0)cycle
                     bindings(link%kind,link%variant)=map(roots(i))
                 end associate
             end do
@@ -97,7 +112,7 @@ contains
             read(unit,iostat=status)d%saved_ids,angle
             if(status/=0)return
             status=1
-            if(any(angle<0.or.angle>1))return
+            if(any(angle<0.or.angle>7))return
             if(d%saved_ids(1)<1.or.d%saved_ids(n)>shiftr(huge(n),1))return
             if(any(d%saved_ids(2:)<=d%saved_ids(:n-1)))return
             allocate(d%links(n))
@@ -106,7 +121,10 @@ contains
                 call d%model%get_definition(i,info)
                 associate(link=>d%links(i))
                     if(info%op/=scalar.and.angle(i)/=0)return
-                    link%angle=angle(i)==1
+                    link%angle=btest(angle(i),0)
+                    link%independent=btest(angle(i),1)
+                    link%number=btest(angle(i),2)
+                    if(link%number.and.link%angle)return
                     link%kind=merge(-1,info%rank,info%op==work_frame)
                     link%source=info%source
                     link%frozen=info%detached
@@ -131,6 +149,7 @@ contains
         ok=.false.
         associate(d=>catalog%design)
             roots=pack(d%handles,d%handles>0)
+            call include_parameters(d,roots)
             if(size(roots)==0)return
             call d%model%branch_ids(roots,ids,status)
             if(status/=0)return

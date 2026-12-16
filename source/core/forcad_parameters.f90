@@ -7,7 +7,7 @@ module forcad_parameters
     implicit none
     private
     public :: name_index, quantity, expression, compile_expression, evaluate_expression
-    public :: valid_parameter_name, length_scale, replace_literal, remap_expression
+    public :: functions, valid_parameter_name, length_scale, replace_literal, remap_expression
 
     integer, parameter :: literal=1, reference=2, negate=3, plus=4, minus=5, product=6, quotient=7
     integer, parameter :: sine=8, cosine=9, tangent=10, absolute=11, root=12, minimum=13, maximum=14
@@ -31,7 +31,7 @@ module forcad_parameters
         procedure :: find
         procedure :: insert
         procedure :: truncate
-        procedure :: label
+        procedure :: label, active
         procedure :: rename => rename_definition
     end type
 
@@ -89,13 +89,19 @@ contains
         character(*), intent(in) :: name
         character(len_trim(name)) :: key
         id=0
-        if (self%count==0) return
+        if (self%count==0.or.len_trim(name)==0) return
         key=lower(trim(name))
         id=self%head(bucket(key,size(self%head)))
         do while(id>0)
             if (lower(self%entries(id)%name)==key) return
             id=self%entries(id)%next
         end do
+    end function
+
+    pure logical function active(self,id)
+        class(name_index), intent(in) :: self
+        integer, intent(in) :: id
+        active=len(self%entries(id)%name)>0
     end function
 
     function label(self,id) result(name)
@@ -123,6 +129,7 @@ contains
             do i=1,self%count
                 grown(i)%name=self%entries(i)%name
                 deallocate(self%entries(i)%name)
+                if (len(grown(i)%name)==0) cycle
                 b=bucket(lower(grown(i)%name),size(self%head))
                 grown(i)%next=self%head(b)
                 self%head(b)=i
@@ -143,8 +150,22 @@ contains
         class(name_index), intent(inout) :: self
         integer, intent(in) :: id
         character(*), intent(in) :: name
-        integer :: b,i
+        integer :: b
 
+        call unlink_name(self,id)
+        self%entries(id)%name=trim(name)
+        if (.not.self%active(id)) return
+        b=bucket(lower(name),size(self%head))
+        self%entries(id)%next=self%head(b)
+        self%head(b)=id
+    end subroutine
+
+    ! Renaming or restoring a retained name can change the order in a bucket.
+    subroutine unlink_name(self,id)
+        class(name_index), intent(inout) :: self
+        integer, intent(in) :: id
+        integer :: b,i
+        if (.not.self%active(id)) return
         b=bucket(lower(self%entries(id)%name),size(self%head))
         i=self%head(b)
         if (i==id) then
@@ -155,10 +176,7 @@ contains
             end do
             self%entries(i)%next=self%entries(id)%next
         end if
-        self%entries(id)%name=trim(name)
-        b=bucket(lower(name),size(self%head))
-        self%entries(id)%next=self%head(b)
-        self%head(b)=id
+        self%entries(id)%next=0
     end subroutine
 
     ! Operand tokens remain in lexical order in the postfix program. Update
@@ -216,10 +234,9 @@ contains
     subroutine truncate(self,count)
         class(name_index), intent(inout) :: self
         integer, intent(in) :: count
-        integer :: i,b
+        integer :: i
         do i=self%count,count+1,-1
-            b=bucket(lower(self%entries(i)%name),size(self%head))
-            self%head(b)=self%entries(i)%next
+            call unlink_name(self,i)
             deallocate(self%entries(i)%name)
         end do
         self%count=count

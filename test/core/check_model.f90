@@ -20,6 +20,7 @@ contains
         call check_dimension_inputs(ut,ti)
         call check_feature_lifecycle(ut,ti)
         call check_parameters(ut,ti)
+        call check_parameter_removal(ut,ti)
         call check_transactions(ut,ti)
         call check_value_edits(ut,ti)
         call check_construction(ut,ti)
@@ -961,6 +962,51 @@ contains
         call design%sensitivity('Offset','Gap',slope)
         call ut%test(ti)%check(name='One-sided disagreement detects a cusp at zero',group=group, &
             res=.not.design%err%ok.and.index(design%message(),'One-sided')>0,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_parameter_removal(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(parametric_model) :: design,reopened
+        type(design_definition) :: info
+        integer :: unit
+        integer,allocatable :: ids(:)
+        real(rk) :: x
+
+        call design%set_parameter('Pitch','12 mm')
+        call design%set_parameter('Half','Pitch / 2')
+        call design%set_parameter('Full','2 * Pitch')
+        call design%remove_parameter('Pitch')
+        call ut%test(ti)%check(name='Reject removal of a referenced driver',group=group, &
+            res=.not.design%err%ok.and.design%id('Pitch')==1,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%remove_parameter('Half')
+        call design%get_definition(2,info)
+        call design%dependencies('Pitch',users=ids)
+        call ut%test(ti)%check(name='Removal unlinks inputs and leaves other handles stable',group=group, &
+            res=design%id('Half')==0.and.info%op==0.and.size(ids)==1.and.all(ids==3),expected=.true.)
+        ti=ti+1
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        call reopened%read_design(unit)
+        close(unit)
+        call reopened%get_parameter('Full',x)
+        call ut%test(ti)%check(name='Serialized designs omit retired slots',group=group, &
+            res=reopened%err%ok.and.reopened%definition_count()==2.and.abs(x-24)<tol,expected=.true.)
+        ti=ti+1
+        call design%restore_parameter(2,'Half','Unknown')
+        call ut%test(ti)%check(name='Invalid restoration leaves the name available',group=group, &
+            res=.not.design%err%ok.and.design%id('Half')==0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%restore_parameter(2,'Half','Pitch / 2')
+        call design%set_parameter('Pitch','20 mm')
+        call design%get_parameter('Half',x)
+        call ut%test(ti)%check(name='Restored expression follows its original driver',group=group, &
+            res=design%err%ok.and.design%id('Half')==2.and.abs(x-10)<tol,expected=.true.)
         ti=ti+1
     end subroutine
 
