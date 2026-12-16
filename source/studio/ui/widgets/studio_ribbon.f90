@@ -199,10 +199,10 @@ contains
             call primitive_tile(row,group,box_shape,'Box','studioCreateBoxButton')
             call primitive_tile(row,group,tube_shape,'Tube','studioCreateTubeButton')
             call ribbon_group(groups,'From profiles',group,row,priority=3)
-            call ribbon_command(row,group,'Extrude…','',extrude_command,77,'Extrude','studioExtrudeButton',controls%profile_actions(1))
-            call ribbon_command(row,group,'Revolve…','',revolve_command,78,'Revolve','studioRevolveButton',controls%profile_actions(2))
-            call ribbon_command(row,group,'Sweep…','',sweep_command,79,'Sweep','studioSweepButton',controls%profile_actions(3))
-            call ribbon_command(row,group,'Loft…','',loft_command,80,'Loft','studioLoftButton',controls%profile_actions(4))
+            call ribbon_command(row,group,'Extrude…','',extrude_command,0,'Extrude','studioExtrudeButton',controls%profile_actions(1))
+            call ribbon_command(row,group,'Revolve…','',revolve_command,0,'Revolve','studioRevolveButton',controls%profile_actions(2))
+            call ribbon_command(row,group,'Sweep…','',sweep_command,0,'Sweep','studioSweepButton',controls%profile_actions(3))
+            call ribbon_command(row,group,'Loft…','',loft_command,0,'Loft','studioLoftButton',controls%profile_actions(4))
             call ribbon_group(groups,'Boundary fill',group,row,priority=2)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Fill from four curves or selected edges…','',fill_surface_command,24,'Surface','studioFillSurface',column=column)
@@ -221,7 +221,7 @@ contains
             integer,intent(in)::shape
             character(*),intent(in)::caption,name
 
-            call ribbon_command(row,group,trim(primitive_names(shape))//'…','',primitive_command+shape,68+shape,caption,name,column=column)
+            call ribbon_command(row,group,trim(primitive_names(shape))//'…','',primitive_command+shape,0,caption,name,column=column)
         end subroutine primitive_tile
 
         subroutine build_model_ribbon(tabs)

@@ -34,9 +34,9 @@ contains
         combo=QComboBox()
         call combo%setObjectName(name)
         call combo%setAccessibleName('Transform pivot')
-        call combo%addItem('Pivot · Selection center')
-        call combo%addItem('Pivot · Frame origin')
-        call combo%addItem('Pivot · Custom point')
+        call combo%addItem('Pivot · Center')
+        call combo%addItem('Pivot · Origin')
+        call combo%addItem('Pivot · Custom')
     end function
 
     logical function edit_studio_transform(parent,name,transform,operation,center,model_unit,display_unit,mode,custom) result(accepted)

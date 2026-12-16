@@ -57,7 +57,7 @@ In [**Model → Measure**](../how-to/measure-geometry.html#find-a-closest-point)
 | **Multipatch → Check** | The assembly's `is_valid` checks the registered connections. |
 | [**Multipatch → Insert knot** or **Elevate degree**](../how-to/refine-a-multipatch.html) | Studio follows the mapped interface directions and applies [`insert_knots`](../fortran/insert-a-knot.html) or [`elevate_degree`](../fortran/elevate-degree.html) to the affected members. |
 | **Mesh → Generate mesh** · [one patch](../how-to/mesh-a-volume.html) | `create` samples the patch. `get_Xg` returns nodes and `get_elem_Xg_vis` returns cell connectivity. [Generate 24 hex cells in Fortran](../fortran/sample-volume-mesh.html). |
-| **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | [Sample the assembly with `create`](../fortran/sample-a-multipatch.html) using per-patch counts or a target size. Use `synchronize=.true.` to match face grids, then call `get_conforming_mesh` for shared node IDs. [Export the complete reconstruction](../how-to/export-fortran.html). |
+| **Mesh → Generate mesh** · [conforming volume assembly](../how-to/mesh-a-multipatch.html) | [Sample the assembly with `create`](../fortran/sample-a-multipatch.html) using per-patch counts or a target size. For **Match counts**, use `synchronize=.true.` to align face grids. For **Share nodes**, call `get_conforming_mesh` to assign common node IDs. [Export the complete reconstruction](../how-to/export-fortran.html). |
 | [**Mesh → Cut X, Cut Y or Cut Z**](../how-to/inspect-mesh-interior.html#cut-the-mesh-with-a-plane) | [`hex_plane_section`](../../proc/hex_plane_section.html) computes the section polygon of one linear hex. |
 
 ## Exchange and project operations

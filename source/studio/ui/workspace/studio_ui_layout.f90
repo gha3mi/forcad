@@ -8,12 +8,13 @@ submodule(studio_ui) studio_ui_layout
     use studio_ruler_extract,only: build_ruler_extract,sync_ruler_extract,cancel_ruler_extract
     use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
     use studio_state,only: sync_tool_row
+    use studio_tool_style, only: tool_number,tool_row,exit_transform
     use studio_icons,only: icon_add_frame,icon_frame_normal,icon_knot_values,icon_pick_multipatch
     use studio_commands,only: frame_create_command,frame_normal_command
     use qt,only: QScrollArea,Qt_ScrollBarAsNeeded,QSizePolicy_Fixed
     use studio_signals, only: connect_notification
     use studio_window_frame, only: install_window_frame,layout_window_grips
-    use studio_viewport_deformation, only: build_deformation_controls
+    use studio_viewport_deformation, only: build_deformation_controls,resize_lattice_fields
     use qt, only: QAbstractButton, QActionGroup, QButtonGroup, QHeaderView, QHeaderView_Fixed, QHeaderView_Stretch, &
         QPointF, QSlider, QShortcut, QTimer, Qt_FramelessWindowHint, Qt_WidgetShortcut, Qt_WidgetWithChildrenShortcut, &
         Qt_ToolButtonTextUnderIcon, QToolButton_MenuButtonPopup
@@ -351,6 +352,7 @@ contains
         type is(studio_t)
             call sync_ribbon_density(s,s%window%width()-2*workspace_side_inset)
             call sync_tool_row(s)
+            call resize_tool_labels(s)
             call refresh_workspace_status(s)
         end select
     end subroutine on_ribbon_tab_changed
@@ -366,6 +368,7 @@ contains
     end subroutine on_status_hint
 
     module procedure sync_window_controls
+        use studio_construction_controls, only: resize_construction
         type(QToolButton) :: quick_inspector,quick_assistant
         integer :: button_style
         logical :: fullscreen, restore_icon
@@ -373,7 +376,9 @@ contains
         call layout_window_grips(s%frame)
         call sync_ribbon_density(s,s%window%width()-2*workspace_side_inset)
         call sync_home_density(s)
-        if(.not.s%widgets%frame_title%isNull())call s%widgets%frame_title%setVisible(s%window%width()>=920)
+        call resize_construction(s)
+        call resize_lattice_fields(s)
+        call resize_tool_labels(s)
         call s%widgets%find_command_button%setToolButtonStyle(merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=760))
         button_style=merge(Qt_ToolButtonTextBesideIcon,Qt_ToolButtonIconOnly,s%window%width()>=quick_action_label_width)
         call s%command_ribbon%findChild('studioQuickInspectorButton',quick_inspector)
@@ -1163,10 +1168,52 @@ contains
                 end do
             end if
             call combo%setCurrentIndex(frames%active)
+            call set_status_hint(combo,'Working frame · '//frames%name_at(frames%active)//' · Choose axes for coordinates and transforms')
+            call resize_tool_labels(s)
             call combo%setEnabled(n>0)
             call s%widgets%edit_frame%setEnabled(frames%active>0)
         end associate
     end subroutine sync_frame_selector
+
+    module procedure resize_tool_labels
+        use qt,only: QFontMetrics,Qt_ElideRight
+        type(QFontMetrics) :: metrics
+        integer :: width,available,i
+        logical :: mesh
+
+        if(s%widgets%frame_title%isNull())return
+        width=s%window%width()
+        mesh=s%widgets%ribbon_tabs%currentIndex()==mesh_ribbon_tab
+        call s%widgets%frame_title%setVisible(.not.mesh.or.width>=1140)
+        associate(hud=>s%widgets%canvas_mesh)
+            ! The layer spin box still supports keyboard, wheel and exact entry.
+            call hud%layer_index%setVisible(width>=900)
+            call hud%section_flip%setText(trim(merge('Flip','    ',width>=900)))
+        end associate
+        if(.not.s%join_bar%jet_label%isNull())then
+            call s%join_bar%jet_label%setText(trim(merge('Jet        ','Derivatives',width<900)))
+        end if
+        associate(t=>s%mesh_tool)
+            if(.not.t%bar%isNull())then
+                call t%match_joins%setText(trim(merge('Sync        ','Match counts',width<900)))
+                call t%counts_label%setVisible(width>=900.or.t%source%assembly_id==0.or.t%physical%isChecked())
+            end if
+        end associate
+        associate(combo=>s%widgets%viewport_frame,caption=>s%widgets%transform_caption)
+            available=merge(max(84,width-840),320,mesh)
+            call combo%setMinimumWidth(min(available,320,max(84,combo%textWidth(combo%currentText())+52)))
+            if(.not.s%transform_visible)return
+            do i=1,3
+                call s%widgets%transform_inputs(i)%setMinimumWidth(merge(66,54,width>=900))
+                call s%widgets%transform_pivot_inputs(i)%setMinimumWidth(merge(66,54,width>=900))
+            end do
+            available=min(360,width/3)
+            if(s%transform_mode>1.and.s%transform_pivot_mode==2)available=min(available,max(98,width-766))
+            metrics=QFontMetrics(caption%font())
+            call caption%setText(metrics%elidedText(caption%accessibleName(),Qt_ElideRight,available))
+            call metrics%delete()
+        end associate
+    end procedure resize_tool_labels
 
     subroutine build_tool_strip(s,workspace)
         type(studio_t),intent(inout),target :: s
@@ -1177,10 +1224,22 @@ contains
         type(QHBoxLayout) :: row
         type(QPushButton) :: button
 
-        strip=QScrollArea(s%surface)
-        call strip%setObjectName('studioToolStrip')
-        call strip%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
-        call strip%setFixedHeight(40)
+        s%tool_strip=QWidget(s%surface)
+        call s%tool_strip%setObjectName('studioToolStrip')
+        call s%tool_strip%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+        call s%tool_strip%setFixedHeight(40)
+        s%strip%layout=QHBoxLayout(s%tool_strip)
+        call s%strip%layout%setContentsMargins(8,1,6,1)
+        call s%strip%layout%setSpacing(4)
+        s%strip%symbol=QLabel('',s%tool_strip)
+        call s%strip%symbol%setFixedSize(20,20)
+        call s%strip%symbol%setScaledContents(.true.)
+        call s%strip%layout%addWidget(s%strip%symbol)
+        strip=QScrollArea(s%tool_strip)
+        call strip%setObjectName('studioToolScroll')
+        call strip%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
+        call s%strip%layout%addWidget(strip,1)
+        s%strip%scroll=strip%horizontalScrollBar()
         call strip%setHorizontalScrollBarPolicy(Qt_ScrollBarAsNeeded)
         call strip%setVerticalScrollBarPolicy(Qt_ScrollBarAlwaysOff)
         call strip%setWidgetResizable(.true.)
@@ -1191,9 +1250,9 @@ contains
         s%frame_row=QWidget(page)
         call s%frame_row%setObjectName('studioFrameRow')
         row=QHBoxLayout(s%frame_row)
-        call row%setContentsMargins(10,2,10,2)
-        call row%setSpacing(6)
+        call tool_row(row)
         s%widgets%frame_title=QLabel('Working frame',s%frame_row)
+        call s%widgets%frame_title%setObjectName('studioToolCaption')
         call row%addWidget(s%widgets%frame_title)
         associate(combo=>s%widgets%viewport_frame)
             combo=QComboBox(s%frame_row)
@@ -1201,7 +1260,7 @@ contains
             call combo%setAccessibleName('Working coordinate frame')
             call set_status_hint(combo,'Choose the working axes for coordinates and transforms')
             call combo%setMinimumWidth(84)
-            call combo%setMaximumWidth(148)
+            call combo%setMaximumWidth(320)
             call combo%currentIndexChanged%connect(on_working_frame,s%callback)
             call row%addWidget(combo)
         end associate
@@ -1220,8 +1279,7 @@ contains
         call build_control_fields(s,stack,page,apply_control_values)
         call build_construction_bar(s,stack,page,show_created_patch,finish_gui_construction)
         call strip%setWidget(page)
-        call workspace%addWidget(strip)
-        s%tool_strip=strip%QWidget
+        call workspace%addWidget(s%tool_strip)
         call sync_tool_row(s)
     end subroutine build_tool_strip
 
@@ -1428,6 +1486,7 @@ contains
 
     subroutine build_mesh_section_controls(stack,parent,s)
         use studio_icons, only: icon_flip_section
+        use studio_tool_style, only: tool_field
         type(QWidget), intent(in) :: parent
         type(QHBoxLayout), intent(inout) :: stack
         type(studio_t), intent(inout), target :: s
@@ -1440,7 +1499,7 @@ contains
             call hud%panel%setObjectName('studioMeshSectionControls')
             row=QHBoxLayout(hud%panel)
             call row%setContentsMargins(4,0,0,0)
-            call row%setSpacing(6)
+            call row%setSpacing(5)
             hud%layer_controls=QWidget(hud%panel)
             layer=QHBoxLayout(hud%layer_controls)
             call layer%setContentsMargins(0,0,0,0)
@@ -1450,7 +1509,7 @@ contains
             call hud%layer_axis%setObjectName('studioVolumeMeshLayerAxis')
             call hud%layer_axis%setAccessibleName('Volume mesh layer direction')
             call set_status_hint(hud%layer_axis,'Direction normal to the visible cell layer')
-            call hud%layer_axis%setFixedSize(52,26)
+            call hud%layer_axis%setFixedSize(46,26)
             do i=1,3
                 call hud%layer_axis%addItem(parameter_directions(i:i))
             end do
@@ -1463,9 +1522,12 @@ contains
             call hud%layer_number%setObjectName('studioVolumeMeshLayer')
             call hud%layer_number%setAccessibleName('Volume mesh cell layer number')
             call set_status_hint(hud%layer_number,'Cell layer number')
-            call hud%layer_number%setFixedSize(76,26)
+            call hud%layer_number%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call hud%layer_number%setMinimumWidth(56)
+            call hud%layer_number%setMaximumWidth(86)
+            call hud%layer_number%setFixedHeight(26)
             call hud%layer_number%setRange(1,1)
-            call layer%addWidget(hud%layer_number)
+            call layer%addWidget(hud%layer_number,1)
             hud%layer_count=QLabel('',hud%layer_controls)
             call configure_mesh_value(hud%layer_count)
             call layer%addWidget(hud%layer_count)
@@ -1475,7 +1537,7 @@ contains
             call hud%section_axis%setObjectName('studioCanvasMeshSectionAxis')
             call hud%section_axis%setAccessibleName('Mesh section plane')
             call set_status_hint(hud%section_axis,'Cut on a working axis, the viewport grid, or a selected planar face')
-            call hud%section_axis%setFixedSize(116,26)
+            call hud%section_axis%setFixedSize(110,26)
             call hud%section_axis%addItem('No cut')
             do i=1,3
                 call hud%section_axis%addItem('Cut '//axes(i:i))
@@ -1492,13 +1554,19 @@ contains
             call section%addWidget(hud%section_offset,1)
             hud%section_value=QLabel('',hud%section_position)
             call configure_mesh_value(hud%section_value)
+            call hud%section_value%setMinimumWidth(42)
             call section%addWidget(hud%section_value)
             hud%section_distance=QLineEdit(parent=hud%section_position)
             call hud%section_distance%setObjectName('studioMeshCutDistance')
             call hud%section_distance%setAccessibleName('Exact cut offset from the plane origin')
-            call hud%section_distance%setFixedWidth(124)
+            call tool_field(hud%section_distance)
+            call hud%section_distance%setMinimumWidth(64)
+            call hud%section_distance%setPlaceholderText('Offset')
             call set_status_hint(hud%section_distance,'Signed distance from the plane origin · Enter to set the cut')
-            call section%addWidget(hud%section_distance)
+            call section%addWidget(hud%section_distance,1)
+            hud%section_unit=QLabel('',hud%section_position)
+            call hud%section_unit%setObjectName('studioMeshCutUnit')
+            call section%addWidget(hud%section_unit)
             hud%section_flip=QPushButton('Flip',hud%section_position)
             call hud%section_flip%setIcon(line_icon(icon_flip_section))
             call hud%section_flip%setCheckable(.true.)
@@ -1526,7 +1594,7 @@ contains
         call slider%setProperty('viewportSlider',.true.)
         call slider%setAccessibleName(label)
         call set_status_hint(slider,label//' · Drag or use the arrow keys')
-        call slider%setMinimumSize(68,24)
+        call slider%setMinimumSize(54,24)
         call slider%setMaximumWidth(144)
         call slider%setRange(lower,upper)
     end subroutine configure_mesh_scrubber
@@ -1546,6 +1614,7 @@ contains
         type is(studio_t)
             if(s%updating_transform_pivot)return
             s%transform_pivot_mode=index
+            call resize_tool_labels(s)
             call s%widgets%transform_pivot_row%setVisible(s%transform_mode>1.and.index==2)
             call cancel_transform_drag(s)
             call update_numeric_transform(s)
@@ -1594,63 +1663,39 @@ contains
         call s%widgets%transform_strip%setObjectName('transformStrip')
         call s%widgets%transform_strip%setProperty('liveTool',.true.)
         layout=QHBoxLayout(s%widgets%transform_strip)
-        call layout%setContentsMargins(8,2,6,2)
-        call layout%setSpacing(6)
+        call tool_row(layout)
         s%widgets%transform_caption=QLabel('Move')
         call s%widgets%transform_caption%setObjectName('studioToolCaption')
-        call s%widgets%transform_caption%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
-        call s%widgets%transform_caption%setMinimumWidth(90)
-        call layout%addWidget(s%widgets%transform_caption,1)
+        call s%widgets%transform_caption%setTextFormat(Qt_PlainText)
+        call layout%addWidget(s%widgets%transform_caption)
         do i=1,3
             axis_label=QLabel(axes(i:i))
             call layout%addWidget(axis_label)
-            s%widgets%transform_inputs(i)=QDoubleSpinBox(s%widgets%transform_strip)
             associate(field=>s%widgets%transform_inputs(i))
-                call field%setObjectName('studioGizmoValue'//axes(i:i))
+                field=tool_number(s%widgets%transform_strip,'studioGizmoValue'//axes(i:i),'Exact transform value along '//axes(i:i))
                 call connect_notification(field%valueChanged,on_transform_input,s)
-                call field%setAccessibleName('Exact transform value along '//axes(i:i))
-                call field%setDecimals(9)
-                call field%setMinimumWidth(84)
-                call field%setMaximumWidth(134)
-                call field%setFixedHeight(28)
                 call layout%addWidget(field)
             end associate
         end do
         s%widgets%transform_pivot=transform_pivot_selector('studioGizmoPivotMode')
+        call set_status_hint(s%widgets%transform_pivot,'Pivot · Selection center, working frame origin or a custom point')
         call layout%addWidget(s%widgets%transform_pivot)
         s%widgets%transform_pivot_row=QWidget()
         call layout%addWidget(s%widgets%transform_pivot_row)
-        s%widgets%transform_snap_button=QPushButton('')
-        call s%widgets%transform_snap_button%setAccessibleName('Snap')
-        call s%widgets%transform_snap_button%setFixedWidth(30)
-        call s%widgets%transform_snap_button%setObjectName('studioGizmoSnap')
-        call s%widgets%transform_snap_button%setCheckable(.true.)
-        call s%widgets%transform_snap_button%setIcon(line_icon(39))
-        call set_status_hint(s%widgets%transform_snap_button,'Snap drag increments · Hold Shift to snap temporarily')
-        call connect_button(s%widgets%transform_snap_button,s,snap_command)
-        call layout%addWidget(s%widgets%transform_snap_button)
+        call layout%addStretch()
         button=QPushButton('')
-        call button%setObjectName('panelClose')
-        call button%setFixedSize(26,26)
-        call button%setIcon(line_icon(icon_close))
-        call button%setIconSize(15,15)
+        call button%setObjectName('studioTransformClose')
         call set_status_hint(button,'Exit transform · Esc')
         call button%setAccessibleName('Exit transform')
         call connect_button(button,s,transform_done_command)
-        call layout%addWidget(button)
+        call s%strip%add_exit(button,exit_transform)
         row=QHBoxLayout(s%widgets%transform_pivot_row)
         call row%setContentsMargins(0,0,0,0)
-        call row%setSpacing(8)
+        call row%setSpacing(5)
         do i=1,3
-            s%widgets%transform_pivot_inputs(i)=QDoubleSpinBox()
             associate(field=>s%widgets%transform_pivot_inputs(i))
-                call field%setObjectName('studioGizmoPivot'//axes(i:i))
-                call field%setAccessibleName('Pivot '//axes(i:i)//' in display units')
-                call field%setMinimumWidth(84)
-                call field%setMaximumWidth(134)
-                call field%setFixedHeight(28)
+                field=tool_number(s%widgets%transform_pivot_row,'studioGizmoPivot'//axes(i:i),'Pivot '//axes(i:i)//' in display units')
                 call row%addWidget(QLabel(axes(i:i)))
-                call field%setDecimals(9)
                 call field%setRange(-huge(1.0_dp),huge(1.0_dp))
                 call row%addWidget(field)
                 call register_action(s,i)

@@ -153,10 +153,10 @@ module studio_command_registry
         command_entry(edit_dimension_command, 'design.edit', 'Edit parameters', 'edit_patch', 'dimension expression formula', op='dimension', glyph=icon_design_parameters), &
         command_entry(deform_command, 'model.deform', 'Free-form deformation', edit_action, 'ffd free form control lattice bend warp weight', glyph=icon_free_form_deformation), &
         command_entry(primitive_command, 'model.create', 'Create geometry', 'build_model', 'primitive shape'), &
-        command_entry(extrude_command, 'model.extrude', 'Extrude', 'construct', 'construction profile direction displacement surface volume', op='extrude'), &
-        command_entry(revolve_command, 'model.revolve', 'Revolve', 'construct', 'construction profile axis angle surface volume', op='revolve'), &
-        command_entry(sweep_command, 'model.sweep', 'Sweep', 'construct', 'construction profile path spine translation', op='sweep'), &
-        command_entry(loft_command, 'model.loft', 'Loft', 'construct', 'construction interpolate ordered sections surface volume', op='loft'), &
+        command_entry(extrude_command, 'model.extrude', 'Extrude', 'construct', 'construction profile direction displacement surface volume', op='extrude', glyph=77), &
+        command_entry(revolve_command, 'model.revolve', 'Revolve', 'construct', 'construction profile axis angle surface volume', op='revolve', glyph=78), &
+        command_entry(sweep_command, 'model.sweep', 'Sweep', 'construct', 'construction profile path spine translation', op='sweep', glyph=79), &
+        command_entry(loft_command, 'model.loft', 'Loft', 'construct', 'construction interpolate ordered sections surface volume', op='loft', glyph=80), &
         command_entry(mirror_command, 'model.mirror', 'Mirror across a plane', 'pattern_selection', 'reflect copy symmetry', op='mirror', caption='Mirror', glyph=icon_mirror), &
         command_entry(linear_pattern_command, 'model.linear-pattern', 'Linear pattern', 'pattern_selection', 'array translate copy repeat', op='linear', glyph=icon_linear_pattern), &
         command_entry(circular_pattern_command, 'model.circular-pattern', 'Circular pattern', 'pattern_selection', 'radial rotate polar array copy', op='circular', glyph=icon_circular_pattern), &
@@ -180,14 +180,14 @@ module studio_command_registry
         command_entry(transform_exact_base+1, 'model.move', 'Exact move', 'transform_selection', 'numeric transform', op='move'), &
         command_entry(transform_exact_base+2, 'model.rotate', 'Exact rotation', 'transform_selection', 'numeric transform', op='rotate'), &
         command_entry(transform_exact_base+3, 'model.scale', 'Exact scale', 'transform_selection', 'numeric transform', op='scale'), &
-        command_entry(primitive_command+1, 'model.point', 'Point', 'build_model', 'create primitive', op='point'), &
-        command_entry(primitive_command+2, 'model.line', 'Line', 'build_model', 'create primitive', op='line'), &
-        command_entry(primitive_command+3, 'model.circle', 'Circle', 'build_model', 'create primitive', op='circle'), &
-        command_entry(primitive_command+4, 'model.arc', 'Arc', 'build_model', 'create primitive', op='arc'), &
-        command_entry(primitive_command+5, 'model.rectangle', 'Rectangle', 'build_model', 'create primitive', op='rectangle'), &
-        command_entry(primitive_command+6, 'model.box', 'Box', 'build_model', 'create primitive', op='box'), &
-        command_entry(primitive_command+7, 'model.cylinder', 'Cylinder surface', 'build_model', 'create primitive', op='cylinder'), &
-        command_entry(primitive_command+8, 'model.tube', 'Tube volume', 'build_model', 'create primitive', op='tube'), &
+        command_entry(primitive_command+1, 'model.point', 'Point', 'build_model', 'create primitive', op='point', glyph=69), &
+        command_entry(primitive_command+2, 'model.line', 'Line', 'build_model', 'create primitive', op='line', glyph=70), &
+        command_entry(primitive_command+3, 'model.circle', 'Circle', 'build_model', 'create primitive', op='circle', glyph=71), &
+        command_entry(primitive_command+4, 'model.arc', 'Arc', 'build_model', 'create primitive', op='arc', glyph=72), &
+        command_entry(primitive_command+5, 'model.rectangle', 'Rectangle', 'build_model', 'create primitive', op='rectangle', glyph=73), &
+        command_entry(primitive_command+6, 'model.box', 'Box', 'build_model', 'create primitive', op='box', glyph=74), &
+        command_entry(primitive_command+7, 'model.cylinder', 'Cylinder surface', 'build_model', 'create primitive', op='cylinder', glyph=75), &
+        command_entry(primitive_command+8, 'model.tube', 'Tube volume', 'build_model', 'create primitive', op='tube', glyph=76), &
         command_entry(frame_create_command, 'frame.create', 'New working frame', 'set_working_frame', 'coordinate system local plane axes', glyph=icon_add_frame, field='definition'), &
         command_entry(frame_choice_command, 'frame.choose', 'Choose working frame', 'set_working_frame', 'coordinate system world local', glyph=icon_frame), &
         command_entry(frame_align_command, 'frame.align', 'Align frames', 'transform_selection', 'transform coordinates source target', op='align', glyph=icon_align_frames), &

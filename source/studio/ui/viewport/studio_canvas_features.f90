@@ -1,5 +1,5 @@
 module studio_canvas_features
-    use qt,only: QPainter,QColor,QPen
+    use qt,only: QPainter,QColor,QPen,QIcon
     use studio_state,only: studio_t,dp
     use forcad,only: pattern_full,pattern_extent
     use studio_construction_controls,only: read_axis,input_value
@@ -16,7 +16,9 @@ module studio_canvas_features
     use studio_viewport_camera,only: viewport_camera,prepare_camera,project_vertex
     use studio_viewport_primitives,only: draw_dot
     use studio_units,only: display_length,model_length,length_caption
-    use studio_presentation_text,only: number_text
+    use studio_presentation_text,only: number_text,integer_text
+    use studio_status_hints,only: set_status_hint
+    use studio_icons,only: line_icon,icon_box_selection,icon_clear_selection
     implicit none(type,external)
     private
     public :: canvas_feature,start_feature,update_feature,press_feature,move_feature,paint_feature_handles,pick_reference
@@ -59,6 +61,7 @@ contains
                 end if
                 t%sync=.true.
                 call t%object_name%setText(next_primitive_name(t%name,s%document%patches))
+                call t%object_name%setProperty('cursorPosition',0)
                 t%sync=.false.
                 do i=1,s%selection%count()
                     associate(p=>s%selection%items(i))
@@ -70,12 +73,6 @@ contains
                     end associate
                 end do
             end if
-            call t%all_corners%setText('All corners')
-            if(size(t%sources)==0)then
-                call t%prompt%setText(t%name//' · Pick source')
-            else
-                call show_feature_input(s)
-            end if
             t%sync=.true.
             call t%value%setText(number_text(t%amount))
             t%sync=.false.
@@ -85,19 +82,51 @@ contains
 
     subroutine show_feature_input(s)
         type(studio_t),intent(inout) :: s
-        character(:),allocatable :: label
+        character(:),allocatable :: label,caption
+        character(:),allocatable :: action
+        logical :: total,all_selected
+        type(QIcon) :: icon
         associate(t=>s%tool)
+            if(t%command>=fillet_command)then
+                all_selected=.false.
+                if(allocated(t%chosen))all_selected=size(t%chosen)==size(t%corner_ids)
+                action=trim(merge('Clear corners     ','Select all corners',all_selected))
+                if(t%all_corners%accessibleName()/=action)then
+                    icon=line_icon(merge(icon_clear_selection,icon_box_selection,all_selected))
+                    call t%all_corners%setIcon(icon)
+                    call icon%delete()
+                    call t%all_corners%setAccessibleName(action)
+                    call set_status_hint(t%all_corners,action)
+                end if
+            end if
+            if(size(t%sources)==0)then
+                call t%prompt%setText('Pick source')
+                return
+            end if
+            total=t%spacing%currentIndex()==1
             select case(t%command)
-            case(mirror_command); label='Plane offset'
-            case(linear_pattern_command); label='Spacing'
-            case(circular_pattern_command); label='Angle (°)'
-            case(fillet_command); label='Pick corners · Radius'
-            case default; label='Pick corners · Setback'
+            case(mirror_command)
+                label=length_caption('Plane offset',t%unit)
+                caption='Mirror · '//length_caption('Offset',t%unit)
+            case(linear_pattern_command)
+                label=length_caption(merge('Total distance','Step distance ',total),t%unit)
+                caption='Linear'
+            case(circular_pattern_command)
+                label=trim(merge('Total angle','Step angle ',total))//' °'
+                caption='Circular'
+            case default
+                label=length_caption('Radius',t%unit)
+                if(t%command==chamfer_command)then
+                    label=length_caption('Setback',t%unit)
+                    if(t%asymmetric%isChecked())label=length_caption('Incoming',t%unit)
+                end if
+                caption='Pick corners · '//label
+                if(size(t%chosen)>0)caption=integer_text(size(t%chosen))//' selected · '//label
             end select
-            if(t%command/=circular_pattern_command)label=length_caption(label,t%unit)
             call t%value%setAccessibleName(label)
-            call t%value%show()
-            call t%prompt%setText(t%name//' · '//label)
+            call set_status_hint(t%value,label//' · Enter to finish · Esc to exit')
+            call t%value%setVisible(t%value%isEnabled())
+            call t%prompt%setText(caption)
         end associate
     end subroutine
 
@@ -152,6 +181,7 @@ contains
             t%ready=.false.
             call s%surface%QtfWidget%update()
             call read_axis(s)
+            call show_feature_input(s)
             if(.not.t%axis_valid)return
             if(t%value%isEnabled().and.t%value%boolProperty('invalidInput'))return
             if(size(t%sources)==0)return
@@ -177,15 +207,12 @@ contains
                 case default
                     if(pattern%spacing==pattern_full)then
                         pattern%angle=merge(-360.0_rk,360.0_rk,t%reverse%isChecked())
-                        call t%prompt%setText('Circular pattern · Full circle')
                     else
                         pattern%angle=t%amount
-                        if(.not.t%picking_reference)call show_feature_input(s)
                     end if
                 end select
                 call prepare_pattern_draft(s%document,t%sources,pattern,t%feature_draft,error)
             else
-                call t%all_corners%setText(merge('Clear corners','All corners  ',size(t%chosen)==size(t%corner_ids)))
                 if(size(t%chosen)==0)return
                 name=trim(adjustl(t%object_name%text()))
                 if(len(name)==0)return
@@ -250,7 +277,6 @@ contains
                 else
                     t%sources=[viewport_patch_target(s,kind,id)]
                 end if
-                if(size(t%sources)>0)call show_feature_input(s)
             else
                 call handle_positions(s,c,base,handle,direction)
                 if(norm2(handle-[x,y])<=12.and.t%ready.and.t%value%isEnabled())then
@@ -327,12 +353,13 @@ contains
             axis=t%frame%vector_to_local(axis)
             do number=1,3
                 call t%axis_origin(number)%setText(number_text(origin(number)))
+                call t%axis_origin(number)%setProperty('cursorPosition',0)
                 call t%axis_vector(number)%setText(number_text(axis(number)))
+                call t%axis_vector(number)%setProperty('cursorPosition',0)
             end do
             t%sync=.false.
             t%picking_reference=.false.
             t%points_needed=0
-            if(canvas_feature(t%command))call show_feature_input(s)
         end associate
     end subroutine
 
@@ -357,6 +384,7 @@ contains
             t%amount=amount
             t%sync=.true.
             call t%value%setText(number_text(amount))
+            call t%value%setProperty('cursorPosition',0)
             t%sync=.false.
             call update_feature(s)
         end associate

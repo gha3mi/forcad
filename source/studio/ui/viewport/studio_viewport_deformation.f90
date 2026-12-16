@@ -2,12 +2,13 @@ module studio_viewport_deformation
     use studio_signals, only: connect_notification
     use qt, only: QWidget,QVBoxLayout,QHBoxLayout,QRegularExpressionValidator,QSpinBox,QLineEdit,QComboBox, &
         QLabel,QPushButton,QCheckBox,QTimer_singleShot,QShortcut,Qt_WidgetWithChildrenShortcut, &
-        QPainter,QColor,QPen
+        QPainter,QColor,QPen,QFontMetrics,Qt_ElideMiddle
     use forcad, only: rk,coordinate_frame
     use studio_deformation_edit, only: preview_deformation_edit,edit_lattice_structure,pin_geometry_control
     use studio_state, only: studio_t,viewport_deformation_editor,sync_tool_row
+    use studio_tool_style, only: tool_row,tool_field,exit_deformation
     use qt_core, only: qt_slot
-    use studio_icons,only: line_icon,icon_degree_reduce,icon_degree_elevate,icon_close
+    use studio_icons,only: line_icon,icon_degree_reduce,icon_degree_elevate,icon_knot_values,icon_domain_panel
     use studio_status_hints,only: set_status_hint
     use studio_parameter_editor, only: parameter_number_pattern,parse_parameter_number
     use studio_units, only: display_length,model_length,length_caption
@@ -19,7 +20,7 @@ module studio_viewport_deformation
     private
     public :: build_deformation_controls,open_deformation_controls,close_deformation_controls,paint_lattice,press_lattice,drag_lattice
 
-    public :: finish_lattice_drag,sync_lattice_preview,cancel_lattice_drag
+    public :: finish_lattice_drag,sync_lattice_preview,cancel_lattice_drag,resize_lattice_fields
 
 contains
     subroutine build_deformation_controls(s,layout,parent,commit)
@@ -40,47 +41,49 @@ contains
             call e%panel%setObjectName('studioDeformationControls')
             call e%panel%setProperty('liveTool',.true.)
             body=QHBoxLayout(e%panel)
-            call body%setContentsMargins(8,2,6,2)
-            call body%setSpacing(6)
-            call body%addWidget(QLabel('Lattice'))
+            call tool_row(body)
             e%page=QComboBox()
             call e%page%setObjectName('studioDeformationPage')
             call e%page%setAccessibleName('Control lattice properties')
             call e%page%addItem('Handles')
-            call e%page%addItem('Knots and degree')
-            call e%page%addItem('Parameter domain')
+            call e%page%addItem('Knots')
+            call e%page%addItem('Domain')
+            call set_status_hint(e%page,'Edit lattice handles, knots and degree, or the parameter domain')
             call body%addWidget(e%page)
             e%decimal=QRegularExpressionValidator(parameter_number_pattern,e%panel)
             e%axis=QComboBox()
             call e%axis%setAccessibleName('Lattice parameter direction')
+            call set_status_hint(e%axis,'Choose the lattice direction to edit')
             call e%axis%setObjectName('studioLatticeAxis')
             do i=1,3
                 call e%axis%addItem(uvw(i:i))
             end do
             call body%addWidget(e%axis)
             call add_page(1)
-            e%coordinates=QComboBox()
-            call e%coordinates%setObjectName('studioLatticeCoordinates')
-            call e%coordinates%setAccessibleName('Handle coordinates')
-            call e%coordinates%setMaximumWidth(110)
-            call row%addWidget(e%coordinates)
             e%index=QSpinBox()
             call e%index%setObjectName('studioLatticeHandle')
-            call e%index%setPrefix('# ')
+            call e%index%setPrefix('#')
             call e%index%setAccessibleName('Lattice handle')
+            call set_status_hint(e%index,'Select a lattice handle by number or click it in the viewport')
             call row%addWidget(e%index)
             e%mode=QComboBox()
             call e%mode%setAccessibleName('Handles to move')
+            call set_status_hint(e%mode,'Move one handle or its entire row in the chosen lattice direction')
             call e%mode%addItem('Single')
             do i=1,3
                 call e%mode%addItem(uvw(i:i)//' row')
             end do
             call row%addWidget(e%mode)
+            e%coordinates=QComboBox()
+            call e%coordinates%setObjectName('studioLatticeCoordinates')
+            call e%coordinates%setAccessibleName('Handle coordinates')
+            call row%addWidget(e%coordinates)
             do i=1,4
                 if(i<=3)then
                     call numeric_field(e%field(i),xyz(i:i),row)
                 else
                     call numeric_field(e%field(i),'Weight',row)
+                    call set_status_hint(e%field(i),'Positive weight of the selected handle · Enter to finish')
                 end if
                 call e%field(i)%setObjectName('studioLatticeField'//integer_text(i))
                 call connect_notification(e%field(i)%textChanged,edit_number,s)
@@ -89,7 +92,8 @@ contains
             e%drag_constraint=QComboBox()
             call e%drag_constraint%setObjectName('studioLatticeDragConstraint')
             call e%drag_constraint%setAccessibleName('Drag along a coordinate axis')
-            call e%drag_constraint%addItem('Free drag')
+            call set_status_hint(e%drag_constraint,'Drag freely or constrain movement to one coordinate axis')
+            call e%drag_constraint%addItem('Free')
             do i=1,3
                 call e%drag_constraint%addItem('Lock '//xyz(i:i))
             end do
@@ -107,30 +111,30 @@ contains
             call action('Elevate degree',icon_degree_elevate,elevate)
             e%knots=QComboBox()
             call e%knots%setAccessibleName('Stored knots and multiplicities')
-            call e%knots%setMaximumWidth(170)
+            call set_status_hint(e%knots,'Select a stored knot · The count after × is its multiplicity')
+            call e%knots%setMinimumWidth(118)
+            call e%knots%setMaximumWidth(160)
             call row%addWidget(e%knots)
             call numeric_field(e%knot,'Knot',row)
+            call set_status_hint(e%knot,'Enter the value to insert or remove, or a new value for the selected knot')
             call action('Remove knot',66,remove_knot)
             call action('Insert knot',65,insert_knot)
-            button=QPushButton('Move knot')
-            call button%clicked%connect(move_knot,s)
-            call row%addWidget(button)
+            call action('Move knot',icon_knot_values,move_knot)
             call numeric_field(e%tolerance,'Tol.',row)
+            call e%tolerance%setMinimumWidth(80)
 
             call add_page(3)
             call numeric_field(e%bounds(1),'From',row)
             call numeric_field(e%bounds(2),'To',row)
-            button=QPushButton('Set domain')
-            call button%clicked%connect(set_domain,s)
-            call row%addWidget(button)
+            call set_status_hint(e%bounds(1),'Lower bound of the lattice parameter domain')
+            call set_status_hint(e%bounds(2),'Upper bound of the lattice parameter domain')
+            call action('Set domain',icon_domain_panel,set_domain)
             call body%addStretch()
             button=QPushButton('')
-            call button%setIcon(line_icon(icon_close))
             call button%setAccessibleName('Exit deformation')
-            call button%setFixedSize(26,26)
             call set_status_hint(button,'Exit deformation · Esc')
             call button%clicked%connect(exit_lattice,s)
-            call body%addWidget(button)
+            call s%strip%add_exit(button,exit_deformation)
             escape=QShortcut('Esc',e%panel)
             call escape%setContext(Qt_WidgetWithChildrenShortcut)
             call escape%activated%connect(exit_lattice,s)
@@ -150,7 +154,7 @@ contains
             page=QWidget()
             row=QHBoxLayout(page)
             call row%setContentsMargins(0,0,0,0)
-            call row%setSpacing(5)
+            call row%setSpacing(4)
             s%deformation%sections(index)=page
             call body%addWidget(page)
         end subroutine
@@ -176,9 +180,41 @@ contains
         call row%addWidget(QLabel(label))
         field=QLineEdit()
         call field%setAccessibleName(label)
-        call field%setMinimumWidth(65)
-        call field%setMaximumWidth(94)
+        call tool_field(field)
         call row%addWidget(field,1)
+    end subroutine
+
+    subroutine resize_lattice_fields(s)
+        type(studio_t),intent(inout) :: s
+        type(QFontMetrics) :: metrics
+        character(:),allocatable :: text
+        integer :: width,choice,i
+        logical :: changing
+
+        associate(e=>s%deformation)
+            if(.not.allocated(e%draft).or.e%coordinates%isNull())return
+            width=s%window%width()
+            metrics=QFontMetrics(e%coordinates%font())
+            text=metrics%elidedText(e%draft%frame_name,Qt_ElideMiddle,min(280,max(58,width-854)))
+            call metrics%delete()
+            if(width<940.and.e%draft%frame_name/='World')text='Local'
+            call e%index%setMaximumWidth(merge(56,96,width<900))
+            do i=1,4
+                call e%field(i)%setMinimumWidth(merge(44,54,width<900))
+            end do
+            if(e%coordinates%itemText(0)/=text)then
+                choice=max(0,e%coordinates%currentIndex())
+                changing=e%sync
+                e%sync=.true.
+                call e%coordinates%clear()
+                call e%coordinates%addItem(text)
+                if(e%draft%frame_name/='World')call e%coordinates%addItem('World')
+                call e%coordinates%setCurrentIndex(choice)
+                e%sync=changing
+            end if
+            call e%coordinates%setFixedWidth(max(e%coordinates%textWidth('World'),e%coordinates%textWidth(text))+36)
+            call e%coordinates%setVisible(width>=900.or.e%coordinates%count()>1)
+        end associate
     end subroutine
 
     subroutine open_deformation_controls(s,name,unit)
@@ -202,15 +238,15 @@ contains
             call e%axis%setCurrentIndex(0)
             call e%axis%hide()
             call e%mode%setCurrentIndex(0)
-            call set_status_hint(e%coordinates,length_caption('Handle coordinates',unit))
             call e%coordinates%clear()
-            call e%coordinates%addItem(e%draft%frame_name)
-            if(e%draft%frame_name/='World')call e%coordinates%addItem('World')
-            call e%coordinates%setCurrentIndex(0)
+            call resize_lattice_fields(s)
+            call coordinate_hints(e)
             call e%drag_constraint%setCurrentIndex(0)
             call e%pin%setChecked(.false.)
             call e%tolerance%setText(number_text(display_length(1.0e-10_rk,s%document%model_unit,unit)))
+            call e%tolerance%setProperty('cursorPosition',0)
             call e%tolerance%setAccessibleName(length_caption('Removal and reduction tolerance',unit))
+            call set_status_hint(e%tolerance,length_caption('Tolerance for knot removal and degree reduction',unit))
             e%ready=.true.
             call load_handles(s)
             call sync_structure(s,.true.)
@@ -220,6 +256,19 @@ contains
             call s%surface%QtfWidget%update()
             call s%status%showMessage('Deform · '//name//' · Drag a gold handle or choose a property.',4500)
         end associate
+    end subroutine
+
+    subroutine coordinate_hints(e)
+        type(viewport_deformation_editor),intent(inout) :: e
+        character(*),parameter :: xyz='XYZ'
+        character(:),allocatable :: frame_name
+        integer :: i
+        frame_name=e%draft%frame_name
+        if(e%coordinates%currentIndex()/=0)frame_name='World'
+        call set_status_hint(e%coordinates,length_caption('Handle coordinates · '//frame_name,e%unit))
+        do i=1,3
+            call set_status_hint(e%field(i),length_caption(frame_name//' · '//xyz(i:i),e%unit)//' · Enter to finish')
+        end do
     end subroutine
 
     subroutine frame_lattice(data)
@@ -293,6 +342,7 @@ contains
             associate(e=>s%deformation)
                 if(e%sync.or.i<0.or..not.allocated(e%draft))return
                 e%drag=.false.
+                call coordinate_hints(e)
                 call sync_fields(s)
                 call s%surface%QtfWidget%update()
             end associate
@@ -321,13 +371,16 @@ contains
             axis=1+e%axis%currentIndex()
             knots=e%draft%lattice%volume%get_knot(axis)
             degree=e%draft%lattice%volume%get_degree(axis)
-            call e%degree%setText('Degree '//integer_text(degree)//'  ·  '// &
-                integer_text(e%draft%lattice%volume%get_nc(axis))//' handles')
+            call e%degree%setText('Degree '//integer_text(degree))
+            call set_status_hint(e%degree,integer_text(e%draft%lattice%volume%get_nc(axis))//' handles along the selected direction')
             call e%bounds(1)%setText(number_text(knots(1)))
             call e%bounds(2)%setText(number_text(knots(size(knots))))
+            call e%bounds(1)%setProperty('cursorPosition',0)
+            call e%bounds(2)%setProperty('cursorPosition',0)
             if(.not.parse_parameter_number(e%decimal,e%knot%text(),current).or.reset_value)then
                 current=knots(1)*0.5_rk+knots(size(knots))*0.5_rk
                 call e%knot%setText(number_text(current))
+                call e%knot%setProperty('cursorPosition',0)
             end if
             call e%knots%clear()
             call e%knots%addItem('Stored knots')
@@ -362,6 +415,7 @@ contains
             call s%deformation%sections(2)%setVisible(i==1)
             call s%deformation%sections(3)%setVisible(i==2)
             call s%deformation%axis%setVisible(i/=0)
+            call s%strip%scroll%setValue(0)
         end select
     end subroutine
 
@@ -382,6 +436,7 @@ contains
         type is(studio_t)
             if(s%deformation%sync.or.i<1.or..not.allocated(s%deformation%draft))return
             call s%deformation%knot%setText(number_text(s%deformation%knot_values(i)))
+            call s%deformation%knot%setProperty('cursorPosition',0)
         end select
     end subroutine
 

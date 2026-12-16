@@ -37,6 +37,7 @@ module studio_workspace_widgets
         type(QAction) :: parameters_ribbon
         type(QAction) :: profile_actions(4),measure_action,view_fit_action,view_visibility_action
         type(QSlider) :: quality_slider
+        type(QLabel) :: quality_preset
         type(QCheckBox) :: adaptive
         type(QToolButton) :: quality_button,navigation_detail
         type(QWidget) :: quality_bar
@@ -93,7 +94,7 @@ module studio_workspace_widgets
         type(QComboBox) :: layer_axis,section_axis
         type(QSpinBox) :: layer_number
         type(QSlider) :: layer_index, section_offset
-        type(QLabel) :: layer_count, section_value
+        type(QLabel) :: layer_count, section_value, section_unit
         type(QPushButton) :: section_flip
         type(QLineEdit) :: section_distance
     end type canvas_mesh_controls
@@ -118,7 +119,6 @@ module studio_workspace_widgets
         type(QDoubleSpinBox) :: transform_inputs(3),transform_pivot_inputs(3)
         type(QComboBox) :: transform_pivot
         type(QWidget) :: transform_pivot_row
-        type(QPushButton) :: transform_snap_button
         type(QAction) :: export_iges_action, export_vtk_action, canvas_action, pick_actions(6), snap_mode_actions(4),control_drag_actions(0:4),grid_step_action
         type(QPushButton) :: edit_frame
         type(QLabel) :: frame_title

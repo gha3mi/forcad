@@ -133,13 +133,19 @@ contains
             'QWidget#panelHeader { font-weight:600; font-size:14px;'// &
             'border:0; border-bottom:1px solid '//studio_divider//'; background:'//studio_heading//'; }'// &
             'QLabel#panelTitle { color:'//studio_primary_text//'; font-size:14px; font-weight:600; border:0; background:transparent; }'// &
-            'QWidget[liveTool="true"] { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge// &
+            'QWidget#studioToolStrip { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge// &
             '; border-left:3px solid '//studio_active_edge//'; }'// &
-            'QWidget#studioFrameRow { background:'//studio_viewport_controls_fill//'; border:1px solid '//studio_frame_edge//'; }'// &
-            'QScrollArea#studioToolStrip QComboBox { padding:2px 6px; min-height:20px; }'// &
-            'QScrollArea#studioToolStrip QComboBox::drop-down { width:18px; }'// &
-            'QScrollArea#studioToolStrip QScrollBar:horizontal { height:6px; }'// &
-            'QLabel#studioToolCaption { font-weight:600; color:#daedf9; padding-right:6px; }'// &
+            'QWidget[liveTool="true"],QWidget#studioFrameRow { background:transparent; border:0; }'// &
+            'QScrollArea#studioToolScroll QComboBox { padding:2px 4px; min-height:20px; }'// &
+            'QScrollArea#studioToolScroll QComboBox::drop-down { width:16px; }'// &
+            'QScrollArea#studioToolScroll QScrollBar:horizontal { height:6px; }'// &
+            'QScrollArea#studioToolScroll QLineEdit,QScrollArea#studioToolScroll QSpinBox,'// &
+            'QScrollArea#studioToolScroll QDoubleSpinBox { padding:2px 4px; min-height:20px; }'// &
+            'QScrollArea#studioToolScroll QPushButton { padding:2px 5px; min-height:20px; }'// &
+            'QPushButton[toolExit="true"] { padding:0; background:transparent; border:1px solid transparent; }'// &
+            'QPushButton[toolExit="true"]:hover { background:'//studio_hover//'; }'// &
+            'QPushButton[toolExit="true"]:focus { border-color:'//studio_focus//'; }'// &
+            'QLabel#studioToolCaption { font-weight:600; color:#daedf9; padding-right:2px; }'// &
             'QLabel#sectionHeader { font-size:14px; font-weight:600; padding:8px 12px;'// &
             'background:'//studio_heading//'; border:0; }'// &
             'QWidget#inspectorSection { background:'//studio_panel_fill//'; border:0; }'// &

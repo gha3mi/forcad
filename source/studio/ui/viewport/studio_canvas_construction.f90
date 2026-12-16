@@ -2,7 +2,8 @@ module studio_canvas_construction
     use qt, only: QWidget,QPoint,QVBoxLayout,QComboBox,QHBoxLayout,QLabel,QLineEdit,QPushButton,QSpinBox,QShortcut,Qt_WidgetWithChildrenShortcut
     use qt, only: QSizePolicy_Maximum,QSizePolicy_Preferred
     use qt, only: QtfEventFilter,QMouseEvent,QPointF,QRect,Qt_SizeHorCursor,Qt_LeftButton,Qt_ShiftModifier
-    use studio_icons, only: line_icon,icon_close,icon_bounding_edge,icon_bounding_face
+    use studio_icons, only: line_icon,icon_bounding_edge,icon_bounding_face
+    use studio_tool_style, only: tool_row,tool_field,exit_construction
     use studio_status_hints, only: set_status_hint
     use studio_parameter_editor, only: focus_exact_input
     use studio_primitive_dialog,only: next_primitive_name
@@ -22,7 +23,7 @@ module studio_canvas_construction
     use studio_construction_draft,only: construction_draft
     use studio_multipatch_collection,only: extend_assembly_face
     use studio_construction_controls,only: build_parameters,setup_parameters,profile_added,read_profile_settings, &
-        input_value,profile_settings
+        input_value,profile_settings,resize_construction,set_frame_label
     use studio_canvas_controls,only: hide_control_fields
     use studio_viewport_scene, only: pick_scene_patch
     use studio_edit_history, only: document_undo_stamp
@@ -84,27 +85,22 @@ contains
             end do
             call t%bar%setProperty('liveTool',.true.)
             row=QHBoxLayout(t%bar)
-            call row%setContentsMargins(8,2,6,2)
-            call row%setSpacing(6)
+            call tool_row(row)
             t%prompt=QLabel('')
             call t%prompt%setObjectName('studioToolCaption')
             t%value=QLineEdit(parent=t%bar)
             call t%value%setObjectName('studioConstructionValue')
-            call t%value%setFixedWidth(128)
-            call set_status_hint(t%value,'Value or formula for a linked profile · Enter to finish · Esc to exit')
+            call tool_field(t%value)
             dismiss=QPushButton('',t%bar)
-            call dismiss%setIcon(line_icon(icon_close))
-            call dismiss%setFixedSize(26,26)
             call dismiss%setAccessibleName('Exit tool')
             call set_status_hint(dismiss,'Exit tool · Esc')
             t%identity=QWidget(t%bar)
             call t%identity%setSizePolicy(QSizePolicy_Maximum,QSizePolicy_Preferred)
             identity=QHBoxLayout(t%identity)
             call identity%setContentsMargins(0,0,0,0)
-            call identity%setSpacing(6)
+            call identity%setSpacing(4)
             t%shape=QComboBox(t%identity)
             call t%shape%setAccessibleName('Shape')
-            call t%shape%setFixedWidth(122)
             do i=1,size(primitive_names)
                 select case(i)
                 case(cylinder_shape)
@@ -121,57 +117,60 @@ contains
             call t%object_name%setObjectName('studioPrimitiveName')
             call t%object_name%setAccessibleName('Object name')
             call set_status_hint(t%object_name,'Object name · Enter to finish')
-            call t%object_name%setMaximumWidth(134)
-            call t%object_name%setMinimumWidth(110)
+            call t%object_name%setMaximumWidth(132)
             call t%object_name%returnPressed%connect(finish_click,s%callback)
             call connect_notification(t%object_name%textChanged,name_changed,s)
             call identity%addWidget(t%object_name)
             t%frame_label=QLabel('',t%identity)
-            call t%frame_label%setMaximumWidth(90)
+            call t%frame_label%setProperty('textFormat',0)
+            call t%frame_label%setProperty('dialogRole','detail')
             call identity%addWidget(t%frame_label)
             t%plane=QComboBox(t%identity)
             call t%plane%setAccessibleName('Placement plane')
-            call set_status_hint(t%plane,'Choose the placement plane in the active working frame')
             call t%plane%setObjectName('studioPrimitivePlacement')
             call t%plane%currentIndexChanged%connect(change_plane,s)
             call identity%addWidget(t%plane)
             t%line_mode=QComboBox(t%identity)
-            call t%line_mode%setMinimumWidth(134)
             call t%line_mode%setAccessibleName('Line definition')
-            call t%line_mode%addItem('Length + angle')
-            call t%line_mode%addItem('End point')
+            call set_status_hint(t%line_mode,'Define the line by length and angle or by the XYZ coordinates of its end point')
+            call t%line_mode%addItem('Polar')
+            call t%line_mode%addItem('XYZ')
             call t%line_mode%currentIndexChanged%connect(change_line_mode,s)
             call identity%addWidget(t%line_mode)
             call row%addWidget(t%identity)
             call row%addWidget(t%prompt)
+            t%spacing=QComboBox(t%bar)
+            call t%spacing%setAccessibleName('Pattern spacing')
+            call t%spacing%setMinimumWidth(102)
+            call row%addWidget(t%spacing)
+            call connect_notification(t%spacing%currentIndexChanged,parameters_changed,s)
             call row%addWidget(t%value)
             t%profile_pick=QComboBox(t%bar)
-            call t%profile_pick%setFixedWidth(150)
+            call t%profile_pick%setMinimumWidth(104)
+            call t%profile_pick%setMaximumWidth(140)
             call t%profile_pick%setAccessibleName('Choose a profile by name')
+            call set_status_hint(t%profile_pick,'Choose by name or pick in the viewport')
             call row%addWidget(t%profile_pick)
             call t%profile_pick%currentIndexChanged%connect(pick_named_profile,s)
             t%copies_label=QLabel('Copies')
             t%copies=QSpinBox(t%bar)
             call t%copies%setRange(1,huge(1)-1)
-            call t%copies%setFixedWidth(74)
+            call t%copies%setFixedWidth(60)
             call t%copies%setAccessibleName('Additional copies')
-            t%reference=QPushButton('Pick edge')
-            t%pick_points=QPushButton('Two points')
+            call set_status_hint(t%copies,'Number of copies in addition to the source')
             call row%addWidget(t%copies_label)
             call row%addWidget(t%copies)
-            call row%addWidget(t%reference)
-            call row%addWidget(t%pick_points)
+            call build_parameters(s,row,parameters_changed,finish_click)
             call t%pick_points%clicked%connect(pick_points_click,s)
             call t%reference%clicked%connect(reference_click,s)
             call t%copies%valueChanged%connect(copies_changed,s)
-            call build_parameters(s,row,parameters_changed,finish_click)
             call t%value%returnPressed%connect(finish_click,s%callback)
             call connect_notification(t%value%textChanged,typed_value,s)
             call dismiss%clicked%connect(cancel_click,s)
             t%dimensions=QWidget(t%bar)
             fields=QHBoxLayout(t%dimensions)
             call fields%setContentsMargins(0,0,0,0)
-            call fields%setSpacing(6)
+            call fields%setSpacing(3)
             t%origin_label=QLabel('',t%dimensions)
             call fields%addWidget(t%origin_label)
             do i=1,3
@@ -182,8 +181,7 @@ contains
                 call t%coordinates(i)%setObjectName('studioPrimitiveOrigin'//xyz(i:i))
                 call t%coordinates(i)%setAccessibleName('Origin '//xyz(i:i))
                 call set_status_hint(t%coordinates(i),'Working frame coordinate · Enter to finish')
-                call t%coordinates(i)%setMinimumWidth(54)
-                call t%coordinates(i)%setMaximumWidth(112)
+                call tool_field(t%coordinates(i))
                 call fields%addWidget(t%coordinates(i),1)
                 call connect_notification(t%coordinates(i)%textChanged,edit_origin,s)
                 call t%coordinates(i)%returnPressed%connect(finish_click,s%callback)
@@ -197,8 +195,7 @@ contains
                 call events%mouseMoveEvent%connect(adjust_dimension,s)
                 call events%mouseReleaseEvent%connect(end_dimension_drag,s%callback)
                 t%dimension_input(i)=QLineEdit(parent=t%dimensions)
-                call t%dimension_input(i)%setMinimumWidth(55)
-                call t%dimension_input(i)%setMaximumWidth(156)
+                call tool_field(t%dimension_input(i))
                 call t%dimension_input(i)%setObjectName('studioPrimitiveValue'//integer_text(i))
                 call set_status_hint(t%dimension_input(i),'Value, Width = 20 or 2 * Width · Enter to create · Esc to exit')
                 call fields%addWidget(t%dimension_label(i))
@@ -208,7 +205,7 @@ contains
             end do
             call row%addWidget(t%dimensions)
             call row%addStretch()
-            call row%addWidget(dismiss)
+            call s%strip%add_exit(dismiss,exit_construction)
             call t%dimensions%hide()
             call layout%addWidget(t%bar)
             call t%bar%hide()
@@ -337,24 +334,31 @@ contains
             call t%value%setEnabled(.true.)
             call t%copies%hide()
             call t%copies_label%hide()
+            call t%spacing%hide()
             t%picking_reference=.false.
             t%points_needed=0
             call t%reference%hide()
             call t%pick_points%hide()
             call t%profile_pick%hide()
             call t%place_xy%hide()
-            call t%reference%setText('')
             call t%reference%setAccessibleName(merge('Pick face','Pick edge',command==mirror_command))
-            call set_status_hint(t%reference,merge('Pick face','Pick edge',command==mirror_command))
-            call t%reference%setFixedWidth(30)
-            call t%pick_points%setText(trim(merge('Three points','Two points  ',command==mirror_command)))
             call t%reference%setIcon(line_icon(merge(icon_bounding_face,icon_bounding_edge,command==mirror_command)))
-            call sync_tool_row(s)
+            if(command==mirror_command)then
+                call set_status_hint(t%reference,'Pick a planar face for the mirror plane')
+                call t%pick_points%setAccessibleName('Pick three points')
+                call set_status_hint(t%pick_points,'Pick three vertices for the mirror plane')
+            else
+                call set_status_hint(t%reference,'Pick a straight edge for the direction')
+                call t%pick_points%setAccessibleName('Pick two points')
+                call set_status_hint(t%pick_points,'Pick two vertices for the direction')
+            end if
+            if(command>=construction_command)call sync_tool_row(s)
             call t%identity%setVisible(command<mirror_command.or.command>=fillet_command)
             call t%shape%setVisible(command<construction_command)
             call t%frame_label%setVisible(command<construction_command)
             call t%prompt%setVisible(command>=construction_command)
             if(command>=construction_command)then
+                call t%object_name%setMinimumWidth(74)
                 call t%plane%hide()
                 call t%line_mode%hide()
             end if
@@ -367,8 +371,9 @@ contains
                 t%name=trim(construction_names(op))
                 t%sync=.true.
                 call t%object_name%setText(next_primitive_name(t%name,s%document%patches))
+                call t%object_name%setProperty('cursorPosition',0)
                 t%sync=.false.
-                call t%prompt%setText(t%name//' · Pick profile')
+                call set_status_hint(t%value,'Value or formula for a linked profile · Enter to finish · Esc to exit')
                 do i=1,s%selection%count()
                     call add_profile(s,s%selection%items(i))
                 end do
@@ -444,23 +449,16 @@ contains
                     call construction_normal(target,t%direction,error,s%document%patches)
                     if(len(error)>0)t%direction=t%frame%axes(:,3)
                     t%amount=1
-                    call t%prompt%setText('Extrude · '//length_caption('Distance',t%unit))
+                    call t%prompt%setText(length_caption('Distance',t%unit))
                 else
                     t%amount=90
-                    call t%prompt%setText('Revolve · Angle (°)')
+                    call t%prompt%setText('Angle °')
                 end if
                 call t%value%setAccessibleName(t%prompt%text())
                 call t%value%show()
                 call show_amount(s)
-            case(sweep_operation)
-                call t%prompt%setText('Sweep · Pick rail')
-                if(n==1)call t%prompt%setText('Sweep · Profile and rail')
-            case(loft_operation)
-                if(n==0)then
-                    call t%prompt%setText('Loft · Pick next section')
-                else
-                    call t%prompt%setText('Loft · '//integer_text(n+1)//' sections')
-                end if
+            case(sweep_operation,loft_operation)
+                continue
             case default
                 return
             end select
@@ -495,8 +493,8 @@ contains
             base=s%document%frames%current()
             t%frame=base%on_plane(s%grid_plane)
             t%direction=t%frame%axes(:,3)
-            call t%frame_label%setText(s%document%frames%name_at(s%document%frames%active))
-            call t%plane%setFixedWidth(82)
+            call set_frame_label(t%frame_label,s%document%frames%name_at(s%document%frames%active))
+            call set_status_hint(t%plane,'Placement plane in '//t%frame_label%accessibleName())
             call t%plane%clear()
             call t%plane%addItem('XY')
             call t%plane%addItem('XZ')
@@ -505,7 +503,6 @@ contains
             if(s%selection%count()>0.and.s%selection%count()<=3)then
                 call selected_coordinate_frame(s%selection%items,t%picked_plane,ready,s%document%patches)
                 if(ready)call t%plane%addItem('Selection')
-                if(ready)call t%plane%setFixedWidth(118)
             end if
             call t%plane%setCurrentIndex(s%grid_plane-1)
             call t%plane%setVisible(op/=point_shape)
@@ -515,6 +512,7 @@ contains
                 call t%coordinates(i)%setText('0')
             end do
             call configure_dimensions(s,op)
+            call sync_tool_row(s)
             t%sync=.false.
             call edit_dimensions(s)
             t%exact=.false.
@@ -580,6 +578,7 @@ contains
                     return
                 end select
                 t%direction=t%frame%axes(:,3)
+                call resize_construction(s)
                 call edit_origin(s)
             end associate
         end select
@@ -628,17 +627,20 @@ contains
         integer :: i
         call primitive_fields(op,s%tool%line_mode%currentIndex()==1,names,origin,defaults)
         associate(t=>s%tool)
-            call t%origin_label%setText(length_caption(trim(origin),t%unit))
+            call t%origin_label%setAccessibleName(length_caption(trim(origin),t%unit))
+            call set_status_hint(t%origin_label,trim(origin)//' in '//t%frame_label%accessibleName())
             t%dimension_count=count(names/='')
             do i=1,3
                 call t%dimension_input(i)%setVisible(i<=t%dimension_count)
                 call t%dimension_label(i)%setVisible(i<=t%dimension_count)
                 if(i>t%dimension_count)cycle
                 call t%dimension_label(i)%setText(trim(names(i)))
+                if(op==line_shape.and.t%line_mode%currentIndex()==1.and.i>1)call t%dimension_label(i)%setText(names(i)(5:5))
                 call t%dimension_label(i)%setAccessibleName(trim(names(i)))
                 call t%dimension_input(i)%setAccessibleName(trim(names(i)))
                 call t%dimension_input(i)%setText(number_text(defaults(i)))
             end do
+            call resize_construction(s)
             call t%dimensions%show()
         end associate
     end subroutine
@@ -797,7 +799,7 @@ contains
             end do
             allocate(character(m)::text(n))
             do i=1,n
-                labels(i)=t%dimension_label(i)%text()
+                labels(i)=t%dimension_label(i)%accessibleName()
                 text(i)=t%dimension_input(i)%text()
                 positive=op==rectangle_shape.or.op==box_shape.or. &
                     ((op==tube_shape.or.op==cylinder_shape).and.i==n)
@@ -997,6 +999,7 @@ contains
         type(studio_t),intent(inout) :: s
         s%tool%sync=.true.
         call s%tool%value%setText(number_text(s%tool%amount))
+        call s%tool%value%setProperty('cursorPosition',0)
         s%tool%sync=.false.
     end subroutine
 

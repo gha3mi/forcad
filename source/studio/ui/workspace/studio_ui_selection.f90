@@ -37,6 +37,7 @@ contains
         end if
 
         focused=s%selection%items(n)
+        s%control_fields%dismissed=0
         mesh_pick=s%mesh_pick
         s%applying_selection=.true.
         select case(focused%category)

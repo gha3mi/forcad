@@ -835,6 +835,7 @@ contains
             if(allocated(s%selected_shared_controls))already_selected=any(s%selected_shared_controls==point)
             if(start_drag.and.already_selected)then
                 s%selected_control=point
+                s%control_fields%dismissed=0
                 if(associated(notify_control_selection))call notify_control_selection(s)
             else
                 call change_shared_selection(s,[point],mode)
@@ -845,10 +846,12 @@ contains
         call pick_selected_control(s,x,y,kind,id,point)
         hit=point>0
         if(.not.hit)return
+        s%control_fields%dismissed=0
         if(start_drag.and.kind==s%entity_kind.and.id==s%live_scene%variant)then
             selected=selected_patch_controls(s,kind,id,point)
             if(size(selected)>1)then
                 s%selected_control=point
+                if(associated(notify_control_selection))call notify_control_selection(s)
                 hit=begin_live_control_drag(s,x,y,point)
                 return
             end if
@@ -898,6 +901,7 @@ contains
             end if
         end do
         s%selected_shared_controls=pack([(i,i=1,size(selected))],selected)
+        s%control_fields%dismissed=0
         s%selected_control=0
         if(size(s%selected_shared_controls)>0)then
             s%selected_control=s%selected_shared_controls(size(s%selected_shared_controls))

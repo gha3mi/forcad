@@ -322,7 +322,9 @@ contains
             call check(trim(names(k))//' hover identifies the saved join',s%join_view%hover==1)
             call click(point)
             call check(trim(names(k))//' click exposes the applicable orientation controls',s%join_view%selected==1.and. &
-                s%join_bar%row%isVisible().and.(s%join_bar%reverse%isVisible().eqv.(k>=2)).and.(s%join_bar%swap%isVisible().eqv.(k==3)))
+                s%join_bar%row%isVisible().and.(s%join_bar%reverse%isVisible().eqv.(k==2)).and. &
+                (s%join_bar%swap%isVisible().eqv.(k==3)).and.(s%join_bar%flip(1)%isVisible().eqv.(k==3)).and. &
+                (s%join_bar%flip(2)%isVisible().eqv.(k==3)))
         end do
         call s%join_bar%swap%setChecked(.true.)
         call check('Invalid axis swap preserves the saved join',.not.s%join_bar%swap%isChecked().and.document_undo_stamp(s%document)==before)
@@ -571,6 +573,7 @@ contains
         call look_normal_to_frame(w)
         w%snap_enabled=.false.
         call quality_controls()
+        call compact_tool_row()
         call linked_dimensions()
         call inline_rectangle()
         call inline_sections()
@@ -665,6 +668,49 @@ contains
                 performance%x()>w%status%unit_button%x().and.performance%x()+performance%width()<=messages%x())
         end subroutine project_loading
 
+        subroutine compact_tool_row()
+            use studio_forcad, only: line_shape
+            use studio_tool_style, only: exit_construction
+            integer :: top,edge
+            integer(int64) :: before
+            logical :: ok
+
+            before=document_undo_stamp(w%document)
+            call w%window%resize(960,740)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+            top=w%columns%y()
+            call invoke_command(w,primitive_command+line_shape)
+            associate(t=>w%tool,close_tool=>w%strip%dismiss(exit_construction),scroll=>w%strip%scroll)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                ok=close_tool%isVisible().and.scroll%maximum()==0.and.w%columns%y()==top
+                edge=close_tool%x()
+                ! Exercise overflow even when compact fields fit the platform font.
+                call t%bar%setMinimumWidth(1320)
+                call QApplication_processEvents()
+                call QApplication_processEvents()
+                call scroll%setValue(scroll%maximum())
+                ok=ok.and.scroll%value()>0.and.close_tool%x()==edge.and.edge+close_tool%width()<=w%tool_strip%width()
+                call t%shape%setCurrentIndex(box_shape-1)
+                call QApplication_processEvents()
+                ok=ok.and.scroll%value()==0.and.t%command==primitive_command+box_shape
+                call scroll%setValue(scroll%maximum())
+                call invoke_command(w,primitive_command+rectangle_shape)
+                call QApplication_processEvents()
+                ok=ok.and.scroll%value()==0.and.w%columns%y()==top
+                call t%bar%setMinimumWidth(0)
+                call close_tool%click()
+                call QApplication_processEvents()
+                ok=ok.and.w%frame_row%isVisible().and..not.close_tool%isVisible().and.w%columns%y()==top
+            end associate
+            call check('Compact tools keep the exit fixed and reset scrolling when switching shapes', &
+                ok.and.document_undo_stamp(w%document)==before)
+            call w%window%resize(1200,800)
+            call QApplication_processEvents()
+            call QApplication_processEvents()
+        end subroutine
+
         subroutine quality_controls()
             use studio_commands,only: view_ribbon_tab,project_ribbon_tab,quality_balanced
             use studio_viewport_camera,only: viewport_sample_count
@@ -685,12 +731,13 @@ contains
                 call c%quality_slider%setValue(quality_presentation)
                 call QApplication_processEvents()
                 call check('Viewport settings use the existing row without shifting panels', &
-                    c%quality_bar%isVisible().and..not.w%frame_row%isVisible().and.w%columns%y()==top.and.w%columns%height()==height)
+                    c%quality_preset%text()=='Presentation'.and.c%quality_bar%isVisible().and..not.w%frame_row%isVisible().and.w%columns%y()==top.and.w%columns%height()==height)
                 call c%spacing%setText('2.25')
                 call c%tolerance%setText('0.075')
                 call c%antialiasing%setCurrentIndex(3)
                 call check('Editing quality switches to Custom and applies numeric values', &
-                    w%viewport_quality==quality_custom.and.c%quality_slider%value()==quality_custom.and. &
+                    c%quality_preset%text()=='Custom'.and.w%viewport_quality==quality_custom.and. &
+                    c%quality_slider%value()==quality_custom.and. &
                     w%custom_quality%spacing==2.25_rk.and.w%custom_quality%tolerance==0.075_rk.and.viewport_sample_count(w)==8)
                 call c%adaptive%click()
                 call c%quality_slider%setValue(quality_balanced)
@@ -1208,7 +1255,7 @@ contains
             ok=w%panels(8)%isVisible().and.w%panel_actions(8)%isChecked().and..not.w%panels(5)%isVisible()
             ok=ok.and.norm2(initial-[w%zoom,w%pan_x,w%pan_y])<tol
             call check('Closing parameter tools restores the Inspector and camera',ok)
-            call w%mesh_tool%bar%findChild('studioMeshSizingClose',dismiss)
+            call w%tool_strip%findChild('studioMeshSizingClose',dismiss)
             call dismiss%click()
             call w%widgets%ribbon_tabs%setCurrentIndex(mesh_ribbon_tab)
             call QApplication_processEvents()
@@ -1400,6 +1447,7 @@ contains
         end subroutine
 
         subroutine circle_weight()
+            use studio_tool_style,only: exit_control
             type(single_patch_controls) :: c
             integer(int64) :: before
             real(rk),allocatable :: plot(:,:)
@@ -1435,6 +1483,14 @@ contains
             call key(w%control_fields%field(4),Qt_Key_Escape)
             ok=ok.and..not.w%control_fields%editing.and.document_undo_stamp(w%document)==before
             ok=ok.and..not.w%control_fields%ready
+            call w%control_fields%field(4)%setText('1.25')
+            call w%strip%dismiss(exit_control)%click()
+            call display_control_fields(w,point,c%points(:,point),c%weights(point),unit_mm)
+            call check('Closing the point editor keeps the selection and discards an unfinished weight', &
+                w%selected_control==point.and..not.w%control_fields%bar%isVisible().and.document_undo_stamp(w%document)==before)
+            call apply_workspace_selection(w,selection_target_t(selection_control,circle,1,item=point),selection_replace)
+            call QApplication_processEvents()
+            call check('Picking the same point reopens its fields',w%control_fields%bar%isVisible())
             call w%control_fields%field(4)%setText('1.5')
             call key(w%control_fields%field(4),Qt_Key_Return)
             call read_single_patch_controls(1,c,circle,w%document%patches)
@@ -1487,6 +1543,25 @@ contains
                 call w%tool%value%setText('15')
                 ok=w%tool%ready.and.document_undo_stamp(w%document)==before
                 if(op==circular_pattern_command)then
+                    call w%window%resize(960,740)
+                    call w%tool%axis%setCurrentIndex(3)
+                    call w%tool%axis_vector(3)%setText('1.000000001')
+                    call w%tool%coordinate_mode%setCurrentIndex(1)
+                    call w%tool%axis_origin(2)%setText('0.125')
+                    call QApplication_processEvents()
+                    call QApplication_processEvents()
+                    ok=ok.and.w%tool%origin_row%isVisible().and..not.w%tool%vector_row%isVisible()
+                    call w%tool%coordinate_mode%setCurrentIndex(0)
+                    ok=ok.and.w%tool%vector_row%isVisible().and..not.w%tool%origin_row%isVisible()
+                    call w%window%resize(1200,800)
+                    call QApplication_processEvents()
+                    call QApplication_processEvents()
+                    call check('Compact pattern inputs keep the custom direction and point when widened', &
+                        ok.and.w%tool%origin_row%isVisible().and.w%tool%vector_row%isVisible().and.w%tool%ready.and. &
+                        w%tool%axis_vector(3)%text()=='1.000000001'.and.w%tool%axis_origin(2)%text()=='0.125'.and. &
+                        document_undo_stamp(w%document)==before)
+                    call w%tool%axis_origin(2)%setText('0')
+                    call w%tool%axis%setCurrentIndex(2)
                     call w%tool%spacing%setCurrentIndex(2)
                     call w%tool%reverse%setChecked(.true.)
                     call check('Full circle works without a step angle',w%tool%ready.and..not.w%tool%value%isEnabled())
@@ -1963,7 +2038,13 @@ contains
                     call mouse(QEvent_MouseButtonRelease,finish,Qt_LeftButton,Qt_NoButton)
                 case(2)
                     values=0.0_rk
-                    if(op==1)values(3)=5.0_rk
+                    if(op==1)then
+                        call s%widgets%transform_inputs(3)%setValue(5.123456789_rk)
+                        call ut%test(ti)%check(name='Compact transform inputs retain nine decimal places',group='studio_widgets', &
+                            res=abs(s%widgets%transform_inputs(3)%value()-5.123456789_rk)<1.0e-11_rk,expected=.true.)
+                        ti=ti+1
+                        values(3)=5.0_rk
+                    end if
                     if(op==2)values(3)=90.0_rk
                     if(op==3)values=[2,1,1]
                     do i=1,3

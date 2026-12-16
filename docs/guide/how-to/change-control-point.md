@@ -1,7 +1,7 @@
 title: Move a control point
 category: Patch editing
 
-Show control points in **View**, select a point, and drag it in the viewport. The shape follows the point. Release to keep the move or press **Esc** to cancel. For an exact move, enter X, Y and Z beside the viewport and press **Enter**.
+Show control points in **View**, select a point, and drag it in the viewport. The shape follows the point. Release to keep the move or press **Esc** to cancel. For an exact move, enter X, Y and Z in the bar below the ribbon and press **Enter**. Close the bar with **×** to keep the selection. Click the point again to reopen the fields.
 
 To edit several controls in a table, follow these steps.
 

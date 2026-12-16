@@ -1,6 +1,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QWidget>
 
 extern "C" int studio_window_drag_distance()
@@ -27,4 +28,32 @@ extern "C" void *studio_image_argb32_pixels(QImage *image, int *stride)
         return nullptr;
     *stride = image->bytesPerLine() / sizeof(QRgb);
     return image->bits();
+}
+
+// Keep the spin box precision and native editing, but omit insignificant
+// trailing zeros when Qt formats the value for a compact tool field.
+class StudioToolNumber final : public QDoubleSpinBox
+{
+public:
+    using QDoubleSpinBox::QDoubleSpinBox;
+
+protected:
+    QString textFromValue(double value) const override
+    {
+        QString text = QDoubleSpinBox::textFromValue(value);
+        const auto point = locale().decimalPoint();
+        if (text.contains(point)) {
+            const auto zero = locale().zeroDigit();
+            while (text.endsWith(zero))
+                text.chop(zero.size());
+            if (text.endsWith(point))
+                text.chop(point.size());
+        }
+        return text;
+    }
+};
+
+extern "C" QDoubleSpinBox *studio_tool_number(QWidget *parent)
+{
+    return new StudioToolNumber(parent);
 }

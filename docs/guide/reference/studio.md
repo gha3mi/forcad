@@ -29,6 +29,8 @@ In the viewport's **Snap** menu, **Snap to closest point** projects a dragged co
 
 ## Edit in the viewport
 
+The bar below the ribbon shows the active tool. Close it with **×** to return to the working frame. If the controls extend beyond the window, scroll inside the bar. The tool icon and close button stay in place.
+
 | Action | Input |
 | --- | --- |
 | Adjust a dimension | Drag its label. Hold Shift for finer steps, or type the value in its field. |
@@ -72,7 +74,7 @@ To change a patch’s color, select it in Scene and choose **View → Color**. *
 
 ### Customize viewport quality
 
-On the **View** tab, click the current preset under **Quality** (for example **Balanced**). In the bar below the ribbon, drag the slider or use the arrow keys to step through presets. Changing a setting selects **Custom** and updates the viewport. Return to **Custom** to recall the last settings.
+On the **View** tab, click the current preset under **Quality** (for example **Balanced**). The bar below the ribbon shows the preset name beside the slider. Drag the slider or use the arrow keys to change presets. Editing a setting switches the label to **Custom** and updates the viewport. Return to **Custom** to recall your last values.
 
 | Setting | Effect |
 | --- | --- |
@@ -101,7 +103,12 @@ Click a legend entry to isolate that category. Click it again to restore the ful
 | Dashed red | A saved join failed validation |
 | Orange or peach | Ambiguous match or unjoined pair, respectively |
 
-Click a saved join to edit its continuity and orientation in the tool bar. **C** selects parametric continuity and **G** selects geometric continuity. Enter the order and, for geometric continuity above order zero, the transition derivatives. Each accepted change is one Undo step. Press Esc to close the controls.
+Click a saved join to edit the two boundaries named below the ribbon.
+
+- Choose **Free**, **C · Parametric** or **G · Geometric**. For C or G, enter the continuity order. For G above order zero, enter one transition derivative per order, separated by spaces, in **Derivatives** (**Jet** in compact windows).
+- For edges, **Reverse** changes the direction of the second edge. For faces, **Flip** reverses the indicated axis on the second face. **Swap** exchanges the two axes after the flips.
+
+Each accepted change takes one Undo step. Press **Esc** to close the controls.
 
 For an unjoined pair, choose **Multipatch → Edit…** to review the boundaries before adding the join. Ordinary exterior boundaries need no join. [How interface orientation works](../explanation/multipatch.html)
 

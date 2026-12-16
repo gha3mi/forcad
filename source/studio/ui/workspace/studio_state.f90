@@ -4,6 +4,8 @@ module studio_state
     use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
     use studio_forcad, only: studio_native_patch
     use studio_window_frame, only: window_frame
+    use studio_tool_style, only: tool_strip_controls,exit_construction,exit_transform,exit_deformation,exit_control, &
+        exit_mesh,exit_join,exit_quality
     use studio_deformation_edit, only: deformation_edit
     use qt_core, only: qt_slot
     use qt, only: QCompleter,QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
@@ -116,7 +118,7 @@ module studio_state
 
     type :: interface_bar
         type(QWidget) :: row
-        type(QLabel) :: sides,jet_label
+        type(QLabel) :: sides,jet_label,order_label
         type(QComboBox) :: mode
         type(QLineEdit) :: order,jet
         type(QCheckBox) :: reverse,swap,flip(2)
@@ -164,6 +166,8 @@ module studio_state
     end type
 
     type :: viewport_control_fields
+        integer :: dismissed=0
+        character(:),allocatable :: frame_name
         logical :: ready=.false.
         type(QWidget) :: bar
         type(QLabel) :: label
@@ -235,7 +239,7 @@ module studio_state
         logical :: picking_reference=.false.
         real(dp) :: reference_origin(3)=0
         type(QWidget) :: bar,dimensions,identity
-        type(QComboBox) :: shape,plane,line_mode
+        type(QComboBox) :: shape,plane,line_mode,coordinate_mode
         type(QLineEdit) :: object_name,coordinates(3)
         type(QLabel) :: origin_label,frame_label
         type(coordinate_frame) :: picked_plane
@@ -291,6 +295,7 @@ module studio_state
         type(studio_callback_t) :: callback
         type(construction_draft),allocatable :: construction
         type(QWidget) :: tool_strip,frame_row
+        type(tool_strip_controls) :: strip
         logical :: transform_visible=.false.
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
@@ -631,34 +636,65 @@ contains
     end subroutine initialize_state
 
     subroutine sync_tool_row(s)
+        use studio_icons, only: icon_frame,icon_quality,icon_interfaces,icon_generate_mesh,icon_free_form_deformation
+        use studio_commands, only: translate_geometry_command,rotate_geometry_command,scale_geometry_command,edit_controls_command
+        use studio_command_registry, only: command_visual
         type(studio_t),intent(inout) :: s
-        logical :: creating,sizing,transforming,editing,deforming,idle,joining,quality
+        integer,parameter :: transforms(*)=[translate_geometry_command,rotate_geometry_command,scale_geometry_command]
+        integer :: active,command,glyph,tab
 
         if(s%tool_strip%isNull())return
-        deforming=allocated(s%deformation%draft)
-        creating=.not.deforming.and.s%tool%command/=0
-        sizing=.not.(deforming.or.creating).and.s%mesh_tool%active
-        transforming=.not.(deforming.or.creating.or.sizing).and.s%transform_visible
-        editing=.not.(deforming.or.creating.or.sizing.or.transforming).and.s%control_fields%point>0
-        call s%deformation%panel%setVisible(deforming)
-        call s%tool%bar%setVisible(creating)
-        call s%mesh_tool%bar%setVisible(sizing)
-        call s%widgets%transform_strip%setVisible(transforming)
-        call s%control_fields%bar%setVisible(editing)
-        idle=.not.(deforming.or.creating.or.sizing.or.transforming.or.editing)
-        quality=.false.
+        active=0
+        command=0
+        glyph=icon_frame
+        tab=s%widgets%ribbon_tabs%currentIndex()
+        ! A scene replacement clears the mode before the inspector refreshes.
+        if(s%transform_mode==0)s%transform_visible=.false.
+        if(allocated(s%deformation%draft))then
+            active=exit_deformation
+            glyph=icon_free_form_deformation
+        else if(s%tool%command/=0)then
+            active=exit_construction
+            command=s%tool%command
+        else if(s%mesh_tool%active)then
+            active=exit_mesh
+            glyph=icon_generate_mesh
+        else if(s%transform_visible)then
+            active=exit_transform
+            command=transforms(s%transform_mode)
+        else if(s%control_fields%point>0)then
+            active=exit_control
+            command=edit_controls_command
+        end if
         associate(ribbon=>s%widgets%ribbon)
             if(.not.ribbon%quality_bar%isNull())then
-                call ribbon%quality_button%setEnabled(idle)
-                if(.not.idle.or.s%widgets%ribbon_tabs%currentIndex()/=view_ribbon_tab)call ribbon%quality_button%setChecked(.false.)
-                quality=ribbon%quality_button%isChecked()
-                call ribbon%quality_bar%setVisible(quality)
+                call ribbon%quality_button%setEnabled(active==0)
+                if(active/=0.or.tab/=view_ribbon_tab)call ribbon%quality_button%setChecked(.false.)
+                if(ribbon%quality_button%isChecked())then
+                    active=exit_quality
+                    glyph=icon_quality
+                end if
+                call ribbon%quality_bar%setVisible(active==exit_quality)
             end if
         end associate
-        joining=idle.and..not.quality.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only
-        if(.not.s%join_bar%row%isNull())call s%join_bar%row%setVisible(joining)
-        call s%frame_row%setVisible(idle.and..not.joining.and..not.quality)
-        call s%widgets%canvas_mesh%panel%setVisible(s%widgets%ribbon_tabs%currentIndex()==mesh_ribbon_tab)
+        if(active==0.and.s%join_view%selected>0.and.s%join_view%group==s%selected_multipatch.and..not.s%mesh_only)then
+            active=exit_join
+            glyph=icon_interfaces
+        end if
+        if(command/=0)then
+            associate(visual=>command_visual(command,'',glyph))
+                glyph=visual%glyph
+            end associate
+        end if
+        call s%strip%show_tool(active,glyph)
+        call s%deformation%panel%setVisible(active==exit_deformation)
+        call s%tool%bar%setVisible(active==exit_construction)
+        call s%mesh_tool%bar%setVisible(active==exit_mesh)
+        call s%widgets%transform_strip%setVisible(active==exit_transform)
+        call s%control_fields%bar%setVisible(active==exit_control)
+        call s%join_bar%row%setVisible(active==exit_join)
+        call s%frame_row%setVisible(active==0)
+        call s%widgets%canvas_mesh%panel%setVisible(tab==mesh_ribbon_tab)
     end subroutine sync_tool_row
 
     subroutine clear_control_dependency_preview(s)

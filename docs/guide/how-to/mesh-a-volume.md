@@ -18,7 +18,7 @@ The screenshots show the box. Start with **Create → Box** to try the same coun
 <figure class="doc-figure">
     <a href="../../media/volume-mesh-counts.webp">
       <picture>
-        <source media="(max-width: 32rem)" srcset="../../media/volume-mesh-counts-detail.webp" width="318" height="40">
+        <source media="(max-width: 32rem)" srcset="../../media/volume-mesh-counts-detail.webp" width="348" height="40">
         <img src="../../media/volume-mesh-counts.webp" width="1156" height="40" alt="The U, V and W cell counts are set to 4, 3 and 2.">
       </picture>
     </a>

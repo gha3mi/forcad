@@ -41,7 +41,7 @@ module studio_ui
         studio_mesh_cell_label, studio_mesh_valid, area_click, area_box, area_lasso, default_assistant_width
     use studio_icons, only: line_icon,icon_close,icon_minimize,icon_maximize,icon_restore,icon_more, &
         icon_fit_selection,icon_fit_panels,icon_export,icon_mesh,icon_refresh, &
-        icon_delete,icon_extract_section,icon_extract_face,icon_generate_mesh,icon_mesh_size,icon_mesh_pick, &
+        icon_delete,icon_extract_section,icon_extract_face,icon_generate_mesh,icon_mesh_pick, &
         icon_bounding_face,icon_bounding_edge,icon_bounding_vertex
     use studio_render, only: connect_canvases, domain_knot_fraction, domain_knot_point, reset_domain_view, zoom_domain_view
     use studio_canvas_input, only: cancel_area_drag
@@ -193,6 +193,11 @@ module studio_ui
             type(studio_t), intent(inout), target :: s
             logical, intent(in), optional :: empty_document
         end subroutine build_ui
+
+        module subroutine resize_tool_labels(s)
+            implicit none(type,external)
+            type(studio_t),intent(inout) :: s
+        end subroutine resize_tool_labels
 
         module subroutine sync_window_controls(s)
             implicit none(type, external)

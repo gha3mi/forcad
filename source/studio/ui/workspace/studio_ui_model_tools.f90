@@ -266,7 +266,7 @@ contains
     subroutine sync_canvas_mesh_controls(s,extent)
         type(studio_t), intent(inout) :: s
         integer, intent(in) :: extent
-        integer :: layer,offset
+        integer :: layer,offset,unit
 
         associate(hud=>s%widgets%canvas_mesh)
             if(hud%panel%isNull())return
@@ -290,12 +290,14 @@ contains
             call hud%section_flip%setChecked(s%section%positive)
             call hud%section_position%setVisible(s%section%mode>0)
             call hud%section_offset%setValue(offset)
-            call hud%section_value%setVisible(.not.s%section%exact)
-            call hud%section_value%setText(integer_text(offset)//'%')
-            call hud%section_distance%setPlaceholderText(length_caption('Offset',active_length_unit(s)))
+            unit=active_length_unit(s)
+            call hud%section_unit%setText(trim(unit_symbol(unit)))
+            call hud%section_unit%setVisible(unit_symbol(unit)/='')
             if(s%section%exact)then
-                call hud%section_distance%setText(number_text(display_length(s%section%distance,s%document%model_unit,active_length_unit(s))))
+                call hud%section_value%setText('Exact')
+                call hud%section_distance%setText(number_text(display_length(s%section%distance,s%document%model_unit,unit)))
             else
+                call hud%section_value%setText(integer_text(offset)//'%')
                 call hud%section_distance%setText('')
             end if
         end associate
@@ -583,12 +585,12 @@ contains
             if(s%transform_mode==1)caption=length_caption(caption,active_length_unit(s))
             if(s%transform_mode==2)caption=caption//' (°)'
             caption=caption//' · '//s%document%frames%name_at(s%document%frames%active)
-            call s%widgets%transform_caption%setText(caption)
+            call s%widgets%transform_caption%setAccessibleName(caption)
             call set_status_hint(s%widgets%transform_caption,caption)
         end if
         s%transform_visible=visible
         call sync_tool_row(s)
-        call s%widgets%transform_snap_button%setChecked(s%snap_enabled)
+        if(visible)call resize_tool_labels(s)
         call s%widgets%transform_pivot%setVisible(s%transform_mode>1)
         call s%widgets%transform_pivot_row%setVisible(s%transform_mode>1.and.s%transform_pivot_mode==2)
         do i=1,3
@@ -1568,6 +1570,8 @@ contains
     end subroutine
 
     module procedure build_mesh_sizing_strip
+        use qt, only: QSizePolicy_Fixed
+        use studio_tool_style, only: tool_row,tool_field,exit_mesh
         type(QHBoxLayout) :: row,members
         type(QPushButton) :: dismiss
         type(QShortcut) :: shortcut
@@ -1589,60 +1593,55 @@ contains
             call t%bar%setProperty('liveTool',.true.)
             call t%bar%setObjectName('studioMeshSizingStrip')
             row=QHBoxLayout(t%bar)
-            call row%setContentsMargins(8,2,6,2)
-            call row%setSpacing(6)
-            t%caption=QLabel('Mesh')
-            call t%caption%setObjectName('studioToolCaption')
-            call row%addWidget(t%caption)
+            call tool_row(row)
 
             method=QButtonGroup(t%bar)
             call method%setExclusive(.true.)
             t%by_cells=QPushButton('Cells',t%bar)
             call t%by_cells%setObjectName('studioMeshByCells')
-            call t%by_cells%setIcon(line_icon(icon_mesh))
             call t%by_cells%setCheckable(.true.)
-            call set_status_hint(t%by_cells,'Set counts by direction. Mixed preserves the individual patch counts.')
             call method%addButton(t%by_cells,0)
             call row%addWidget(t%by_cells)
-            t%physical=QPushButton('Target size',t%bar)
+            t%physical=QPushButton('Size',t%bar)
             call t%physical%setObjectName('studioMeshBySize')
-            call t%physical%setIcon(line_icon(icon_mesh_size))
+            call t%physical%setAccessibleName('Target cell size')
             call t%physical%setCheckable(.true.)
             call set_status_hint(t%physical,'Estimate cell counts from a physical length.')
             call method%addButton(t%physical,1)
             call row%addWidget(t%physical)
-            t%assembly_row=QWidget(t%bar)
-            members=QHBoxLayout(t%assembly_row)
-            call members%setContentsMargins(0,0,0,0)
-            call members%setSpacing(8)
-            t%member=QComboBox(t%assembly_row)
+            t%member=QComboBox(t%bar)
+            call t%member%setObjectName('studioMeshScope')
             call t%member%setAccessibleName('Mesh sizing scope')
-            call t%member%setFixedWidth(164)
-            call set_status_hint(t%member,'Choose all patches or set counts for a single member.')
-            call members%addWidget(t%member)
-            t%match_joins=QCheckBox('Sync joins',t%assembly_row)
-            call set_status_hint(t%match_joins,'Match counts along connected directions using the patch interfaces.')
-            call members%addWidget(t%match_joins)
+            call t%member%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call t%member%setMinimumWidth(108)
+            call t%member%setMaximumWidth(200)
+            call row%addWidget(t%member,2)
             call t%member%currentIndexChanged%connect(change_mesh_member,s)
-            call connect_notification(t%match_joins%toggled,mesh_input_changed,s)
-            call row%addWidget(t%assembly_row)
             t%size=QLineEdit(parent=t%bar)
             t%validator=QRegularExpressionValidator(parameter_number_pattern,t%bar)
             call t%size%setValidator(t%validator)
+            call t%size%setObjectName('studioMeshTargetSize')
             call t%size%setAccessibleName('Target cell size')
-            call t%size%setFixedWidth(112)
+            call t%size%setPlaceholderText('Length')
+            call tool_field(t%size)
             call set_status_hint(t%size,'Enter a positive cell size in the displayed units.')
-            call row%addWidget(t%size)
+            call row%addWidget(t%size,1)
+            t%caption=QLabel('',t%bar)
+            call t%caption%setObjectName('studioToolCaption')
+            call row%addWidget(t%caption)
             do i=1,3
                 t%axes(i)=QLabel(uvw(i:i))
                 call t%axes(i)%setProperty('probeAxis',uvw(i:i))
                 t%counts(i)=QSpinBox(t%bar)
                 call t%counts(i)%setAccessibleName(uvw(i:i)//' cells')
                 call t%counts(i)%setObjectName('studioLiveCells'//uvw(i:i))
-                call t%counts(i)%setFixedWidth(80)
+                call t%counts(i)%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+                call t%counts(i)%setMinimumWidth(68)
+                call t%counts(i)%setMaximumWidth(96)
+                call t%counts(i)%setFixedHeight(26)
                 call set_status_hint(t%counts(i),'Change '//uvw(i:i)//' cells for the active sizing scope.')
                 call row%addWidget(t%axes(i))
-                call row%addWidget(t%counts(i))
+                call row%addWidget(t%counts(i),1)
                 call connect_notification(t%counts(i)%valueChanged,mesh_input_changed,s)
             end do
             t%coarser=QPushButton('',t%bar)
@@ -1657,22 +1656,32 @@ contains
             call t%finer%setFixedWidth(30)
             call t%finer%clicked%connect(refine_mesh,s)
             call row%addWidget(t%finer)
+            t%assembly_row=QWidget(t%bar)
+            members=QHBoxLayout(t%assembly_row)
+            call members%setContentsMargins(0,0,0,0)
+            call members%setSpacing(5)
+            t%match_joins=QCheckBox('Match counts',t%assembly_row)
+            call t%match_joins%setObjectName('studioMeshMatchCounts')
+            call t%match_joins%setAccessibleName('Match counts')
+            call set_status_hint(t%match_joins,'Match cell counts along connected patch directions.')
+            call members%addWidget(t%match_joins)
+            t%conforming=QCheckBox('Share nodes',t%assembly_row)
+            call t%conforming%setObjectName('studioMeshShareNodes')
+            call set_status_hint(t%conforming,'Give matching nodes on joined faces a common ID for a conforming mesh.')
+            call members%addWidget(t%conforming)
+            call row%addWidget(t%assembly_row)
             t%counts_label=QLabel('')
             call t%counts_label%setObjectName('studioMeshTotal')
-            call t%counts_label%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
-            call row%addWidget(t%counts_label,1)
-            t%conforming=QCheckBox('Conforming',t%bar)
-            call set_status_hint(t%conforming,'Share nodes across matching patch faces.')
-            call row%addWidget(t%conforming)
+            call row%addWidget(t%counts_label)
+            call row%addStretch()
             dismiss=QPushButton('',t%bar)
             call dismiss%setObjectName('studioMeshSizingClose')
             call dismiss%setAccessibleName('Close mesh sizing')
-            call dismiss%setIcon(line_icon(icon_close))
-            call dismiss%setFixedWidth(30)
             call set_status_hint(dismiss,'Exit mesh sizing · Esc')
-            call row%addWidget(dismiss)
+            call s%strip%add_exit(dismiss,exit_mesh)
             call connect_notification(t%physical%toggled,mesh_input_changed,s)
             call connect_notification(t%size%textChanged,mesh_input_changed,s)
+            call connect_notification(t%match_joins%toggled,mesh_input_changed,s)
             call connect_notification(t%conforming%toggled,mesh_input_changed,s)
             t%leave=>dismiss_mesh
             call dismiss%clicked%connect(dismiss_mesh,s)
@@ -1718,7 +1727,8 @@ contains
             call t%member%clear()
             call t%assembly_row%setVisible(source%assembly_id>0)
             if(source%assembly_id>0)then
-                call t%member%addItem('All patches ('//integer_text(size(source%members))//')')
+                call t%member%addItem('All patches')
+                call set_status_hint(t%member,'Choose all '//integer_text(size(source%members))//' patches or set counts for a single member.')
                 do j=1,size(source%members)
                     call t%member%addItem(integer_text(j)//' · '//s%document%patches%patch_name(source%kind,source%members(j)))
                 end do
@@ -1726,7 +1736,7 @@ contains
             call set_mesh_counts(s,settings%cells)
             call t%conforming%setVisible(can_join)
             call t%conforming%setChecked(can_join.and.settings%conforming)
-            call t%physical%setText(length_caption('Size',t%unit))
+            call t%caption%setText(trim(unit_symbol(t%unit)))
             if(physical)then
                 call t%physical%setChecked(.true.)
             else
@@ -1734,7 +1744,6 @@ contains
             end if
             call t%size%clear()
             if(settings%target_size>0)call t%size%setText(number_text(display_length(settings%target_size,s%document%model_unit,t%unit)))
-            call t%size%setPlaceholderText(trim(unit_symbol(t%unit)))
             if(physical.and.settings%target_size>0.and.document_mesh_valid(s%document,source%mesh_id))t%target_cells=t%cells
             call sync_tool_row(s)
             call s%surface%setFocus()
@@ -1825,8 +1834,10 @@ contains
         character(:),allocatable :: error,total
         associate(t=>s%mesh_tool)
             physical=t%physical%isChecked()
+            if(t%sync.or.(t%size%isVisible().neqv.physical))call resize_tool_labels(s)
             call t%size%setVisible(physical)
-            call t%member%setVisible(.not.physical)
+            call t%caption%setVisible(physical.and.unit_symbol(t%unit)/='')
+            call t%member%setVisible(.not.physical.and.t%source%assembly_id>0)
             do i=1,3
                 call t%axes(i)%setVisible(.not.physical.and.i<=t%source%kind)
                 call t%counts(i)%setVisible(.not.physical.and.i<=t%source%kind)
@@ -1856,6 +1867,9 @@ contains
                 end if
             end if
             call t%counts_label%setText(total)
+            if(physical)total=''
+            if(len(total)>0)total=total//' · '
+            call set_status_hint(t%by_cells,total//'Set counts by direction. Mixed preserves individual patch counts.')
             call s%surface%QtfWidget%update()
             if(len(error)>0.and..not.physical)call s%status%showMessage(error,3000)
         end associate

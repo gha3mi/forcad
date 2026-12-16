@@ -21,7 +21,7 @@ For a close-up of the [interface editor](../how-to/join-volume-patches.html), fo
 ## Generate and refine the mesh
 
 1. Select **Block assembly** under **Scene → Multipatches**. Choose **Mesh → Generate mesh**.
-2. In **Cells**, choose **All patches** and enter **2** for U, V, and W. Enable **Conforming**. The mesh updates automatically.
+2. In **Cells**, choose **All patches** and enter **2** for U, V, and W. Enable **Share nodes** so the two halves use the same node IDs on the common face. The mesh updates automatically.
 3. Select the new row under **Scene → Meshes** and read the counts in the status bar. Each half has eight cells. Its 27 nodes include nine on the common face, so the complete mesh has **16 cells and 45 distinct nodes**.
 4. With the mesh selected, choose **Mesh → Remesh**. Choose **Finer** once to double all three counts to **4**. The same Scene entry now has **128 cells and 225 distinct nodes**. Both halves use the same 25 nodes on their common face.
 
