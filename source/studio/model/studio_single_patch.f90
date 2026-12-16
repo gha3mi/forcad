@@ -3,7 +3,10 @@ module studio_single_patch
     use, intrinsic :: iso_fortran_env, only: int64
     use studio_forcad, only: rk, affine_transform_t, studio_native_patch, native_patch_kind, native_knot_axis, studio_native_problem
     use studio_units, only: unitless
-    use studio_dimensions, only: studio_design_t,dimension_edit,apply_design_change
+    use studio_dimensions, only: studio_design_t,dimension_edit,apply_design_change, &
+        replay_design_change,store_design_change,store_design_branch
+    use studio_coordinate_frames, only: frame_collection
+    use studio_history_storage, only: release_history_blob
     use studio_history_storage, only: empty_history_blob,history_blob
     implicit none(type, external)
     private
@@ -108,7 +111,8 @@ module studio_single_patch
         type(patch_entry), allocatable :: entries(:)
     end type patch_catalog
     type :: patch_edit
-        type(dimension_edit),allocatable :: dimensions
+        type(history_blob) :: dimensions=empty_history_blob
+        integer(int64) :: prior_design=0
         integer :: kind=0, axis=0, created_patch_id=0, previous_selection=0
         integer :: multipatch_id=0
         integer(int64) :: stamp=0_int64
@@ -142,7 +146,7 @@ module studio_single_patch
         procedure :: patch_revision => catalog_patch_revision
         procedure :: patch_name => catalog_patch_name
         procedure :: set_history_project
-        procedure :: bind_dimensions
+        procedure :: bind_dimensions,record_dimensions,detach_feature,import_dimensions
         procedure :: linked_feature
     end type studio_patch_catalog
 
@@ -642,7 +646,7 @@ module studio_single_patch
             type(studio_patch_catalog), intent(inout), optional :: catalog
         end subroutine discard_undo_through
 
-        module subroutine undo_single_patch(kind,error,operation,axis,multipatch_id,catalog,replay)
+        module subroutine undo_single_patch(kind,error,operation,axis,multipatch_id,catalog,replay,frames)
             implicit none(type, external)
             integer, intent(out) :: kind
             character(:), allocatable, intent(out) :: error
@@ -650,13 +654,15 @@ module studio_single_patch
             integer, optional, intent(out) :: axis,multipatch_id
             type(studio_patch_catalog), intent(inout), optional :: catalog
             type(studio_patch_replay), intent(out), optional :: replay
+            type(frame_collection),optional,intent(inout) :: frames
         end subroutine undo_single_patch
 
-        module subroutine redo_single_patch(replay,error,catalog)
+        module subroutine redo_single_patch(replay,error,catalog,frames)
             implicit none(type, external)
             type(studio_patch_replay), intent(inout) :: replay
             character(:), allocatable, intent(out) :: error
             type(studio_patch_catalog), intent(inout), optional :: catalog
+            type(frame_collection),optional,intent(inout) :: frames
         end subroutine redo_single_patch
 
         module subroutine release_patch_replay(replay)
@@ -752,50 +758,196 @@ contains
 
     ! Refuse to overwrite a patch that has since been directly edited,
     ! deleted or replaced. Renames and display changes preserve the link.
+    integer function feature_handle(catalog,kind,variant) result(id)
+        class(studio_patch_catalog),intent(in) :: catalog
+        integer,intent(in) :: kind,variant
+        id=0
+        if(.not.allocated(catalog%design))return
+        associate(d=>catalog%design)
+            if(.not.allocated(d%handles))return
+            if(kind<1.or.kind>3.or.variant<1.or.variant>size(d%handles,2))return
+            id=d%handles(kind,variant)
+            if(id==0)return
+            if(id>d%model%definition_count())then
+                id=0
+                return
+            end if
+            associate(link=>d%links(id))
+                if(link%kind/=kind.or.link%variant/=variant.or.link%frozen)id=0
+            end associate
+        end associate
+    end function
+
     integer function linked_feature(catalog,kind,variant) result(id)
-        use studio_dimensions, only: feature_name
         class(studio_patch_catalog),intent(in) :: catalog
         integer,intent(in) :: kind,variant
         integer :: parent
-
-        id=0
-        if(.not.allocated(catalog%design))return
-        if(.not.catalog%patch_available(kind,variant))return
-        associate(design=>catalog%design)
-            id=design%model%id(feature_name(kind,variant))
-            parent=id
-            do while(parent>0)
-                associate(link=>design%links(parent))
-                    if(link%kind==0)then
-                        id=0
-                        return
-                    end if
+        id=feature_handle(catalog,kind,variant)
+        parent=id
+        do while(parent>0)
+            associate(link=>catalog%design%links(parent))
+                if(link%frozen)exit
+                if(link%variant>0)then
                     if(link%stamp/=catalog%patch_revision(link%kind,link%variant,mesh=.true.))then
                         id=0
                         return
                     end if
-                    parent=link%source
-                end associate
-            end do
-        end associate
+                end if
+                parent=link%source
+            end associate
+        end do
     end function
 
-    subroutine bind_dimensions(catalog,edit)
+    subroutine bind_dimensions(catalog,edit,blob)
         class(studio_patch_catalog),intent(inout) :: catalog
         type(dimension_edit),intent(in) :: edit
-        catalog%undo_history(catalog%undo_count)%dimensions=edit
+        type(history_blob),intent(in) :: blob
+        associate(top=>catalog%undo_history(catalog%undo_count))
+            top%dimensions=blob
+            top%prior_design=catalog%design%state
+            catalog%design%state=top%stamp
+        end associate
         call sync_dimension_stamps(catalog,edit)
     end subroutine
 
     subroutine sync_dimension_stamps(catalog,edit)
         class(studio_patch_catalog),intent(inout) :: catalog
         type(dimension_edit),intent(in) :: edit
-        integer :: i
-        do i=1,size(edit%outputs)
-            associate(link=>catalog%design%links(edit%outputs(i)))
-                link%stamp=catalog%patch_revision(link%kind,link%variant,mesh=.true.)
-            end associate
+        integer :: i,n,capacity
+        integer,allocatable :: handles(:,:)
+        if(edit%freeze.or.size(edit%outputs)==0)return
+        associate(d=>catalog%design)
+            n=maxval(d%links(edit%outputs)%variant)
+            capacity=0
+            if(allocated(d%handles))capacity=size(d%handles,2)
+            if(n>capacity)then
+                allocate(handles(3,max(n,2*capacity,16)),source=0)
+                if(capacity>0)handles(:,:capacity)=d%handles
+                call move_alloc(handles,d%handles)
+            end if
+            do i=1,size(edit%outputs)
+                associate(link=>d%links(edit%outputs(i)))
+                    d%handles(link%kind,link%variant)=edit%outputs(i)
+                    link%stamp=catalog%patch_revision(link%kind,link%variant,mesh=.true.)
+                end associate
+            end do
+        end associate
+    end subroutine
+
+    subroutine record_dimensions(catalog,edit,blob,error)
+        class(studio_patch_catalog),intent(inout) :: catalog
+        type(dimension_edit),intent(in) :: edit
+        type(history_blob),intent(in) :: blob
+        character(:),allocatable,intent(out) :: error
+        call record_undo(patch_edit(operation='dimension'),catalog,error)
+        if(len(error)==0)call catalog%bind_dimensions(edit,blob)
+    end subroutine
+
+    subroutine detach_feature(catalog,kind,variant,error)
+        class(studio_patch_catalog),intent(inout) :: catalog
+        integer,intent(in) :: kind,variant
+        character(:),allocatable,intent(out) :: error
+        type(dimension_edit) :: edit
+        type(history_blob) :: blob
+        integer :: id
+        error='Choose a linked feature.'
+        id=catalog%linked_feature(kind,variant)
+        if(id==0)return
+        edit%freeze=.true.
+        edit%outputs=[id]
+        call store_design_change(edit,patch_history_project(catalog),blob,error)
+        if(len(error)>0)return
+        call apply_design_change(catalog%design,edit,.true.,error)
+        if(len(error)>0)then
+            call release_history_blob(blob)
+            return
+        end if
+        call catalog%record_dimensions(edit,blob,error)
+    end subroutine
+
+    ! Validate the whole deletion set before changing either graph or catalog.
+    subroutine freeze_removed(catalog,targets,stored,error)
+        type(studio_patch_catalog),intent(inout) :: catalog
+        integer,intent(in) :: targets(:,:)
+        type(patch_edit),intent(inout) :: stored
+        character(:),allocatable,intent(out) :: error
+        type(dimension_edit) :: edit
+        integer,allocatable :: ids(:),users(:)
+        logical,allocatable :: selected(:)
+        integer :: id,i,n
+        error=''
+        if(.not.allocated(catalog%design))return
+        ids=[(feature_handle(catalog,targets(1,i),targets(2,i)),i=1,size(targets,2))]
+        if(all(ids==0))return
+        associate(d=>catalog%design)
+            allocate(selected(d%model%definition_count()),source=.false.)
+            n=0
+            do i=1,size(ids)
+                id=ids(i)
+                if(id==0)cycle
+                if(selected(id))cycle
+                selected(id)=.true.
+                n=n+1
+                ids(n)=id
+            end do
+            do i=1,n
+                call d%model%dependencies(d%model%name(ids(i)),users=users)
+                if(any(.not.selected(users)))then
+                    error='This profile drives other geometry. Detach the dependent feature or delete both together.'
+                    return
+                end if
+            end do
+            edit%freeze=.true.
+            edit%outputs=ids(:n)
+            call store_design_change(edit,patch_history_project(catalog),stored%dimensions,error)
+            if(len(error)>0)return
+            call apply_design_change(d,edit,.true.,error)
+            if(len(error)>0)return
+            stored%prior_design=d%state
+            stored%stamp=next_patch_revision()
+            d%state=stored%stamp
+        end associate
+    end subroutine
+
+    subroutine import_dimensions(catalog,source,patch_ids,units,error)
+        class(studio_patch_catalog),intent(inout) :: catalog
+        type(studio_patch_catalog),intent(in) :: source
+        integer,intent(in) :: patch_ids(:,:),units
+        character(:),allocatable,intent(out) :: error
+        type(dimension_edit) :: edit
+        type(history_blob) :: blob
+        integer,allocatable :: roots(:),variants(:)
+        integer :: i,k,n,id,keep
+        error=''
+        if(.not.allocated(source%design))return
+        if(source%design%unit/=units)return
+        keep=0
+        if(allocated(catalog%design))then
+            keep=catalog%design%model%definition_count()
+            if(keep>0.and.catalog%design%unit/=units)return
+        end if
+        allocate(roots(count(patch_ids>0)),variants(count(patch_ids>0)))
+        n=0
+        do k=1,3
+            do i=1,size(patch_ids,1)
+                if(patch_ids(i,k)==0)cycle
+                id=source%linked_feature(k,i)
+                if(id==0)cycle
+                n=n+1
+                roots(n)=id
+                variants(n)=patch_ids(i,k)
+            end do
         end do
+        if(n==0)return
+        call store_design_branch(source%design,roots(:n),variants(:n),keep,patch_history_project(catalog),blob,error)
+        if(len(error)>0)return
+        if(.not.allocated(catalog%design))allocate(studio_design_t::catalog%design)
+        call replay_design_change(catalog%design,blob,.true.,edit,error)
+        if(len(error)>0)then
+            call release_history_blob(blob)
+            return
+        end if
+        call catalog%bind_dimensions(edit,blob)
     end subroutine
 
     subroutine set_history_project(catalog,project)

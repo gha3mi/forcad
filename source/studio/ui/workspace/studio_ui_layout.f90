@@ -1091,9 +1091,30 @@ contains
         call button%setObjectName('studio'//name)
         call set_status_hint(button,caption)
         call button%setAccessibleName(caption)
-        call connect_button(button,s,command)
+        if(command/=0)call connect_button(button,s,command)
         call row%addWidget(button)
     end subroutine domain_button
+
+    subroutine edit_working_frame(data)
+        use studio_frame_dialog,only: define_frame
+        class(*),intent(inout),optional :: data
+        type(studio_t),pointer :: s
+        logical :: changed
+
+        s=>callback_workspace(data)
+        if(.not.associated(s))return
+        if(s%home_active.or.s%updating.or.s%document%frames%active==0)return
+        if(s%transform_drag%axis>0)call cancel_transform_drag(s)
+        call define_frame(s%window,s%document,s%selection,active_length_unit(s),changed,edit_active=.true.)
+        if(.not.changed)return
+        s%live_scene%valid=.false.
+        call refresh_probe_coordinates(s)
+        call refresh_inspector(s)
+        call refresh_knot_table(s)
+        call reset_transform_values(s)
+        call sync_controls(s)
+        call repaint_all(s)
+    end subroutine
 
     subroutine on_working_frame(index,data)
         use studio_operations,only: activate_command
@@ -1139,6 +1160,7 @@ contains
             end if
             call combo%setCurrentIndex(frames%active)
             call combo%setEnabled(n>0)
+            call s%widgets%edit_frame%setEnabled(frames%active>0)
         end associate
     end subroutine sync_frame_selector
 
@@ -1178,6 +1200,8 @@ contains
             call row%addWidget(combo)
         end associate
         call domain_button(row,button,s,frame_create_command,icon_add_frame,'CreateFrame','New coordinate frame')
+        call domain_button(row,s%widgets%edit_frame,s,0,68,'EditFrame','Edit working frame and linked geometry')
+        call s%widgets%edit_frame%clicked%connect(edit_working_frame,s%callback)
         call domain_button(row,button,s,frame_normal_command,icon_frame,'NormalToGrid','Look normal to the working grid')
         call build_mesh_section_controls(row,s%frame_row,s)
         call row%addStretch()

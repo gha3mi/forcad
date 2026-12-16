@@ -104,7 +104,7 @@ contains
             changed=redo_studio_material(document%scene,replay%material,document%patches)
             if(.not.changed)message='Could not restore appearance history.'
         case(undo_patch)
-            call redo_single_patch(replay%patches,message,document%patches)
+            call redo_single_patch(replay%patches,message,document%patches,document%frames)
             changed=len(message)==0
         case(undo_assembly)
             if(allocated(replay%meshes%prior_ids))then
@@ -179,7 +179,7 @@ contains
             if(undone%undid_construction.and.undone%removed_mesh_id>0)call apply_document_mesh_edit(document,meshes)
         case(undo_patch)
             call undo_single_patch(undone%patch_kind,undone%message,undone%operation,undone%patch_axis, &
-                undone%assembly_id,catalog=document%patches,replay=replay%patches)
+                undone%assembly_id,catalog=document%patches,replay=replay%patches,frames=document%frames)
         case(undo_project_merge)
             call undo_document_merge(document,undone%message,replay%merge)
         case(undo_deletion)

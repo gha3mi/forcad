@@ -259,30 +259,15 @@ contains
     end procedure rename_single_patch
 
     module procedure remove_single_patch
-        type(patch_entry) :: previous
-
+        integer :: targets(2,1)
         error='Built-in templates remain in the project.'
         if(variant<=builtin_samples)return
-        error='The patch is no longer available.'
+        targets(:,1)=[kind,variant]
         if(present(catalog))then
-            call remove(catalog)
+            call remove_single_patches(targets,error,catalog)
         else
-            call remove(default_catalog)
+            call remove_single_patches(targets,error,default_catalog)
         end if
-
-    contains
-
-        subroutine remove(owner)
-            type(studio_patch_catalog), intent(inout) :: owner
-
-            if(.not.read_catalog_patch(kind,variant,previous,owner))return
-            call record_undo(patch_edit(kind=kind,operation='patch removal'),owner,error,previous)
-            if(len(error)>0)return
-            ! Keep patch IDs stable for scene entries, multipatches and earlier edits.
-            owner%catalogs(kind)%entries(variant)=patch_entry(patch_id=variant,removed=.true.)
-            if(owner%selection(kind)==variant)owner%selection(kind)=builtin_samples
-            error=''
-        end subroutine remove
     end procedure remove_single_patch
 
     module procedure remove_single_patches
@@ -304,6 +289,11 @@ contains
         edit%batch_selection=catalog%selection
         call prepare_patch_set_undo(edit,catalog,targets,stored,error)
         if(len(error)>0)return
+        call freeze_removed(catalog,targets,stored,error)
+        if(len(error)>0)then
+            call release_patch_undo(stored)
+            return
+        end if
         call append_patch_undo(catalog,stored)
         do i=1,size(targets,2)
             rank=targets(1,i)
@@ -334,6 +324,10 @@ contains
         subroutine add(owner)
             type(studio_patch_catalog), intent(inout) :: owner
 
+            type(dimension_edit) :: edit
+            type(history_blob) :: blob
+            integer :: feature
+
             error='Choose a valid source patch.'
             if (.not.owner%patch_available(kind,source_variant)) return
             do rank=1,size(owner%catalogs)
@@ -345,6 +339,7 @@ contains
             end do
             error='ForCAD could not load the source patch.'
             if (.not.read_catalog_patch(kind,source_variant,candidate,owner)) return
+            translation=0
             if(present(offset))then
                 error='Enter finite lengths for the X, Y and Z placement offsets.'
                 if(.not.all(ieee_is_finite(offset)))return
@@ -360,6 +355,17 @@ contains
             error='ForCAD could not sample the new patch.'
             if (.not.can_sample_patch(candidate)) return
 
+            feature=owner%linked_feature(kind,source_variant)
+            if(feature>0)then
+                call store_design_branch(owner%design,[feature],[new_variant],owner%design%model%definition_count(), &
+                    patch_history_project(owner),blob,error,translation)
+                if(len(error)>0)return
+                call replay_design_change(owner%design,blob,.true.,edit,error)
+                if(len(error)>0)then
+                    call release_history_blob(blob)
+                    return
+                end if
+            end if
             call record_undo(patch_edit(kind=kind,created_patch_id=new_variant, &
                 previous_selection=owner%selection(kind),operation='patch creation'),owner,error)
             if(len(error)>0)return
@@ -368,6 +374,7 @@ contains
             call move_patch_entry(candidate,owner%catalogs(kind)%entries(new_variant))
             owner%selection(kind)=new_variant
             variant=new_variant
+            if(feature>0)call owner%bind_dimensions(edit,blob)
             error=''
         end subroutine add
     end procedure add_single_patch

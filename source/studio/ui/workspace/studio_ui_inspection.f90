@@ -101,6 +101,7 @@ contains
         call s%inspector%parameter%currentIndexChanged%connect(pick_dimension,s)
         call s%inspector%formula%returnPressed%connect(commit_dimension,s)
         call s%inspector%edit_formula%clicked%connect(unlock_dimension,s)
+        call s%inspector%detach_feature%clicked%connect(detach_dimension,s)
     end procedure
 
     subroutine refresh_dimensions(s)
@@ -165,6 +166,30 @@ contains
                 call v%edit_formula%setVisible(.not.v%editable)
                 call v%dimension_links%setText(links//new_line('a')//'Formulas last for this session.')
             end associate
+        end select
+    end subroutine
+
+    subroutine detach_dimension(data)
+        class(*),intent(inout),optional :: data
+        character(:),allocatable :: error
+        select type(s=>data)
+        type is(studio_t)
+            associate(v=>s%inspector,c=>s%document%patches)
+                if(v%binding.or..not.s%live_scene%valid.or..not.allocated(c%design))return
+                if(c%patch_revision(s%entity_kind,s%live_scene%variant)/=v%dimension_stamp.or. &
+                    c%design%model%revision()/=v%design_revision)then
+                    call refresh_dimensions(s)
+                    return
+                end if
+                call c%detach_feature(s%entity_kind,s%live_scene%variant,error)
+                if(len(error)>0)then
+                    call s%status%showMessage(error,5000,warning=.true.)
+                    return
+                end if
+            end associate
+            call refresh_inspector(s)
+            call sync_controls(s)
+            call s%status%showMessage('Feature detached. Undo restores its dimensions.',4000)
         end select
     end subroutine
 

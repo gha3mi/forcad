@@ -816,6 +816,13 @@ contains
                 call check('Explicitly editing a reference changes its relation',abs(volume_of(solid)-13.5_rk)<tol)
                 call invoke_command(w,undo_patch_command)
                 call check('Undo restores the linked expression',abs(volume_of(solid)-9)<tol)
+                call select_patch(solid,3)
+                call v%detach_feature%click()
+                call check('Inspector detaches a solid without changing its volume', &
+                    c%linked_feature(3,solid)==0.and..not.v%dimension_card%isVisible().and.abs(volume_of(solid)-9)<tol)
+                call invoke_command(w,undo_patch_command)
+                call check('Undo restores the selected solid and its Inspector drivers', &
+                    c%linked_feature(3,solid)>0.and.allocated(v%dimension_ids))
                 call invoke_command(w,undo_patch_command)
                 call invoke_command(w,undo_patch_command)
                 call invoke_command(w,undo_patch_command)

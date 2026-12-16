@@ -8,7 +8,7 @@ module studio_project_merge
     use studio_multipatch_collection, only: multipatch_collection, count_multipatches, restore_multipatch_definitions
     use studio_scene, only: refresh_studio_scene, frame_studio_scene
     use studio_selection, only: selection_target_t, selection_patch, selection_control, selection_assembly, selection_mesh
-    use studio_single_patch, only: studio_patch_catalog, studio_native_patch, single_patch_count, single_patch_available, &
+    use studio_single_patch, only: studio_patch_catalog, undo_single_patch, studio_native_patch, single_patch_count, single_patch_available, &
         single_patch_name, single_patch_mesh_revision, studio_patch_resolution, copy_single_patch_geometry, publish_native_patches
     use studio_units, only: display_length
     use studio_presentation_text, only: integer_text
@@ -30,14 +30,13 @@ contains
         type(selection_target_t),intent(in),optional :: selection(:)
         type(selection_target_t),allocatable,intent(out),optional :: added(:)
         type(merge_targets) :: targets
-        type(studio_patch_catalog) :: patches
         type(multipatch_collection) :: assemblies
         type(studio_mesh_t),allocatable :: meshes(:)
         integer,allocatable :: patch_ids(:,:),assembly_ids(:)
-        integer :: prior_assemblies,prior_meshes,i
+        integer :: prior_assemblies,prior_meshes,i,rank
         real(c_double) :: scale
         logical :: was_framed
-        character(:),allocatable :: operation
+        character(:),allocatable :: operation,detail
 
         merged=.false.
         if(present(added))allocate(added(0))
@@ -48,15 +47,23 @@ contains
         if(present(selection))operation='Paste'
         prior_assemblies=count_multipatches(destination%multipatches)
         prior_meshes=document_mesh_count(destination)
-        patches=destination%patches
-        call stage_patches(patches,source,targets%patches,scale,patch_ids,message,operation)
-        if(len(message)>0)return
-        call stage_assemblies(assemblies,source,destination%multipatches,targets%assemblies,patch_ids,patches,assembly_ids,message)
-        if(len(message)>0)return
-        call stage_meshes(meshes,source,destination,targets%meshes,patch_ids,assembly_ids,assemblies,patches,prior_assemblies,scale,message)
-        if(len(message)>0)return
-
-        destination%patches=patches
+        ! The new patches form one append-only history entry. Roll back just
+        ! that suffix on failure, without cloning the destination geometry.
+        associate(patches=>destination%patches)
+            call stage_patches(patches,source,targets%patches,scale,patch_ids,message,operation)
+            if(len(message)>0)return
+            call stage_assemblies(assemblies,source,destination%multipatches,targets%assemblies,patch_ids,patches,assembly_ids,message)
+            if(len(message)==0)call stage_meshes(meshes,source,destination,targets%meshes,patch_ids,assembly_ids, &
+                assemblies,patches,prior_assemblies,scale,message)
+            if(len(message)==0.and.source%model_unit==destination%model_unit)then
+                call patches%import_dimensions(source%patches,patch_ids,destination%model_unit,message)
+            end if
+            if(len(message)>0)then
+                call undo_single_patch(rank,detail,catalog=patches)
+                if(len(detail)>0)message=message//' '//detail
+                return
+            end if
+        end associate
         if(size(assemblies%groups)>0)then
             if(prior_assemblies==0)then
                 call move_alloc(assemblies%groups,destination%multipatches%groups)

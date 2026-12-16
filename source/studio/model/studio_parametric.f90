@@ -1,10 +1,11 @@
 ! Publish only changed Core outputs into a document's native patch catalog.
 module studio_parametric
     use forcad, only: rk
-    use studio_document, only: studio_document_t,document_patch_in_assembly
-    use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,take_design_error,field_expression
+    use studio_document, only: studio_document_t,publish_changes
+    use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,field_expression,store_design_change
     use studio_single_patch, only: studio_patch_catalog,studio_native_patch,publish_native_patches, &
-        active_patch_id,set_active_patch,studio_patch_resolution
+        patch_history_project
+    use studio_history_storage, only: history_blob,release_history_blob
     use studio_units, only: display_length,unit_symbol
     use studio_presentation_text, only: compact_scalar,integer_text
     implicit none(type,external)
@@ -20,6 +21,7 @@ contains
         character(*),intent(in) :: name
         character(:),allocatable,intent(out) :: error
         type(studio_native_patch) :: objects(1)
+        type(history_blob) :: blob
         integer :: kind,id,output
         character(:),allocatable :: detail
 
@@ -32,13 +34,15 @@ contains
             if(len(error)>0)return
             output=design%model%definition_count()
             call read_design_geometry(design,output,edit%kind,objects(1),error)
+            edit%outputs=[output]
+            if(len(error)==0)call store_design_change(edit,patch_history_project(catalog),blob,error)
             if(len(error)==0)call publish_native_patches(objects,[name],kind,id,error,operation='construction',catalog=catalog)
             if(len(error)>0)then
+                call release_history_blob(blob)
                 call apply_design_change(design,edit,.false.,detail)
                 return
             end if
-            edit%outputs=[output]
-            call catalog%bind_dimensions(edit)
+            call catalog%bind_dimensions(edit,blob)
         end associate
     end subroutine
 
@@ -115,7 +119,7 @@ contains
                     exit
                 end if
                 associate(link=>catalog%design%links(nodes(i)))
-                    if(link%kind>0)then
+                    if(link%kind>0.and.link%variant>0)then
                         text=text//catalog%patch_name(link%kind,link%variant)
                     else
                         text=text//catalog%design%model%name(nodes(i))
@@ -136,7 +140,6 @@ contains
         real(rk) :: original,current
         logical :: was_literal,literal
         character(:),allocatable :: detail
-        integer :: i
 
         changed=.false.
         error='Choose an active dimension.'
@@ -153,21 +156,11 @@ contains
             if(edit%before==edit%after)return
             call apply_design_change(d,edit,.true.,error,nodes)
             if(len(error)>0)return
-            edit%outputs=pack(nodes,d%links(nodes)%kind>0)
+            edit%outputs=pack(nodes,d%links(nodes)%kind>0.and.d%links(nodes)%variant>0)
             call d%model%get_parameter(edit%parameter,current,editable=literal)
             if(size(edit%outputs)==0.and.literal.and.was_literal.and.original==current)then
                 call apply_design_change(d,edit,.false.,error)
                 return
-            end if
-            ! A changed expression can have the same value today. Store its
-            ! owning feature with the edit so Undo can still restore the rule.
-            if(size(edit%outputs)==0)then
-                i=id
-                do while(i<d%model%definition_count())
-                    i=i+1
-                    if(d%links(i)%kind>0)exit
-                end do
-                edit%outputs=[i]
             end if
         end associate
         call publish_changes(document,edit,error)
@@ -178,42 +171,4 @@ contains
         changed=.true.
     end subroutine
 
-    subroutine publish_changes(document,edit,error)
-        type(studio_document_t),intent(inout) :: document
-        type(dimension_edit),intent(in) :: edit
-        character(:),allocatable,intent(out) :: error
-        type(studio_native_patch),allocatable :: objects(:)
-        integer :: i,j,n,kind,id,selection(3)
-        integer,allocatable :: targets(:),resolutions(:,:)
-        character(1),allocatable :: names(:)
-
-        n=size(edit%outputs)
-        allocate(objects(n),targets(n),resolutions(3,n),names(n))
-        names=''
-        associate(c=>document%patches)
-            selection=[(active_patch_id(i,c),i=1,3)]
-            do i=1,n
-                j=edit%outputs(i)
-                associate(link=>c%design%links(j))
-                    kind=link%kind
-                    id=link%variant
-                end associate
-                error='A linked patch was edited independently or removed. Undo that change first.'
-                if(c%linked_feature(kind,id)/=j)return
-                error='This dimension affects an assembly. Edit independent patches before joining them.'
-                if(document_patch_in_assembly(document,kind,id))return
-                targets(i)=id
-                resolutions(:,i)=studio_patch_resolution(kind,id,c)
-                call read_design_geometry(c%design,j,kind,objects(i),error)
-                if(len(error)>0)return
-            end do
-            call publish_native_patches(objects,names,kind,id,error,resolutions=resolutions,operation='dimension', &
-                catalog=c,replace_ids=targets)
-            if(len(error)>0)return
-            call c%bind_dimensions(edit)
-            do i=1,3
-                if(selection(i)>0)call set_active_patch(i,selection(i),c)
-            end do
-        end associate
-    end subroutine
 end module studio_parametric

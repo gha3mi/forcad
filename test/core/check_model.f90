@@ -18,6 +18,7 @@ contains
         integer, intent(inout) :: ti
 
         call check_dimension_inputs(ut,ti)
+        call check_feature_lifecycle(ut,ti)
         call check_parameters(ut,ti)
         call check_transactions(ut,ti)
         call check_value_edits(ut,ti)
@@ -93,6 +94,69 @@ contains
         call design%discard_appended(n)
         call ut%test(ti)%check(name='Removing a suffix cannot break retained dependencies',group=group, &
             res=.not.design%err%ok.and.design%definition_count()==2,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_feature_lifecycle(ut,ti)
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        type(parametric_model) :: design,copy
+        type(coordinate_frame) :: base,local,pose
+        integer,allocatable :: ids(:),changes(:)
+        integer :: face,solid,unit,status
+
+        call design%set_parameter('Width','20 mm')
+        call design%set_parameter('Unrelated','6 mm')
+        call design%set_frame('Base',base)
+        local%origin=[1,2,3]
+        call design%rectangle('Face','Width','Width*2',local,'Base')
+        call design%extrude('Plate','Face',5)
+        face=design%id('Face')
+        solid=design%id('Plate')
+        base%origin=[4,5,6]
+        base%axes=reshape([1,0,0,0,0,1,0,-1,0],[3,3])
+        call design%set_frame('Base',base,changed=changes)
+        call design%get_frame('Face',pose)
+        call ut%test(ti)%check(name='Relative placement follows a rotated and translated frame',group=group, &
+            res=design%err%ok.and.norm2(pose%origin-[5,2,8])<tol.and.any(changes==solid),expected=.true.)
+        ti=ti+1
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_branch(unit,[solid,face,solid],ids,status)
+        rewind(unit)
+        call copy%read_design(unit,'Part_')
+        close(unit)
+        call copy%set_parameter('Part_Width','25 mm',changes)
+        call ut%test(ti)%check(name='A compact branch has its own frame and only its own inputs',group=group, &
+            res=status==0.and.copy%err%ok.and.size(ids)==4.and.copy%id('Part_Unrelated')==0.and. &
+            any(changes==copy%id('Part_Plate')),expected=.true.)
+        ti=ti+1
+        call design%freeze_features([design%id('Width')],.true.)
+        call ut%test(ti)%check(name='Scalar parameters cannot be detached as geometry',group=group, &
+            res=.not.design%err%ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%freeze_features([face,face],.true.)
+        call ut%test(ti)%check(name='Duplicate detach handles are rejected atomically',group=group, &
+            res=.not.design%err%ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%freeze_features([face],.true.)
+        call design%set_parameter('Width','30 mm',changes)
+        call ut%test(ti)%check(name='A detached profile keeps its exact shape',group=group, &
+            res=design%err%ok.and.size(changes)==1,expected=.true.)
+        ti=ti+1
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_branch(unit,[solid],ids,status)
+        rewind(unit)
+        call copy%read_design(unit,'Fixed_')
+        close(unit)
+        call ut%test(ti)%check(name='Copy stops at a frozen profile and includes its NURBS snapshot',group=group, &
+            res=status==0.and.copy%err%ok.and.size(ids)==2.and.copy%id('Fixed_Plate')>0,expected=.true.)
+        ti=ti+1
+        call design%freeze_features([face],.false.)
+        call design%set_parameter('Width','40 mm',changes)
+        call ut%test(ti)%check(name='Restoring a profile reinstates its consumers',group=group, &
+            res=design%err%ok.and.any(changes==solid),expected=.true.)
         ti=ti+1
     end subroutine
 

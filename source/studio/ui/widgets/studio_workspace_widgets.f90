@@ -109,6 +109,7 @@ module studio_workspace_widgets
         type(QWidget) :: transform_pivot_row
         type(QPushButton) :: transform_snap_button
         type(QAction) :: export_iges_action, export_vtk_action, canvas_action, pick_actions(6), snap_mode_actions(4),control_drag_actions(0:4),grid_step_action
+        type(QPushButton) :: edit_frame
         type(QComboBox) :: viewport_frame
         type(QToolButton) :: viewport_snap,viewport_pick,viewport_fit,viewport_orientation,viewport_visibility
         type(QAction) :: viewport_snap_action,viewport_click_action,camera_view_actions(7),free_orbit_action

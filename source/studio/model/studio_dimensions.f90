@@ -5,11 +5,14 @@ module studio_dimensions
     use forcad, only: parametric_model, coordinate_frame, nurbs_curve, nurbs_surface, nurbs_volume, rk
     use studio_forcad, only: studio_native_patch, rectangle_shape, box_shape, circle_shape, arc_shape, &
         line_shape, cylinder_shape, tube_shape, extrude_operation, revolve_operation
+    use studio_history_storage, only: history_blob,create_history_blob,open_history_blob,release_history_blob
+    use studio_project_stream, only: write_text,read_text,remaining_file_units,integer_units
     use studio_units, only: unitless, model_units, unit_symbol
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
 
+    public :: store_design_change,replay_design_change,store_design_branch,frame_key
     public :: studio_design_t, dimension_edit, dimension_field, feature_name, field_expression, &
         resolve_fields, apply_design_change, read_design_geometry, take_design_error
 
@@ -18,8 +21,11 @@ module studio_dimensions
         logical :: angle=.false.
     end type
 
+    integer,parameter :: creation=1,formula_change=2,frame_change=3,detach=4,transfer=5
+
     type :: design_binding
         integer :: kind=0, variant=0, source=0
+        logical :: frozen=.false.
         integer(int64) :: stamp=0
         logical :: angle=.false.
     end type
@@ -28,13 +34,17 @@ module studio_dimensions
         type(parametric_model) :: model
         type(design_binding),allocatable :: links(:)
         integer :: unit=unitless
+        integer(int64) :: state=0
+        integer,allocatable :: handles(:,:)
     end type
 
     ! Creation stores the field definitions and placement. A formula change
     ! stores only the two expressions and handles of replaced patches.
     type :: dimension_edit
         integer :: shape=0,kind=0,variant=0,source=0,keep=0
-        type(coordinate_frame) :: placement
+        integer :: frame_index=0
+        type(coordinate_frame) :: placement,base,old_frame
+        logical :: move_frame=.false.,freeze=.false.
         real(rk) :: axis(3)=0,origin(3)=0
         type(dimension_field),allocatable :: fields(:)
         character(:),allocatable :: parameter,before,after
@@ -206,11 +216,25 @@ contains
         logical,intent(in) :: forward
         character(:),allocatable,intent(out) :: error
         integer,optional,allocatable,intent(out) :: changed(:)
-        type(design_binding),allocatable :: grown(:)
-        character(:),allocatable :: key,profile,endpoint(:)
-        integer :: i,id,capacity
-
+        character(:),allocatable :: key,reference
+        integer :: i,id,frame
         associate(model=>design%model,f=>edit%fields)
+            if(edit%freeze)then
+                call model%freeze_features(edit%outputs,forward)
+                call take_design_error(design,error)
+                if(len(error)==0)design%links(edit%outputs)%frozen=forward
+                return
+            end if
+            if(edit%move_frame)then
+                key=frame_key(edit%frame_index)
+                if(forward)then
+                    call model%set_frame(key,edit%base,changed=changed)
+                else
+                    call model%set_frame(key,edit%old_frame,changed=changed)
+                end if
+                call take_design_error(design,error)
+                return
+            end if
             if(allocated(edit%parameter))then
                 if(forward)then
                     call model%set_parameter(edit%parameter,edit%after,changed)
@@ -231,35 +255,89 @@ contains
             do i=1,size(f)
                 if(f(i)%name==key)return
             end do
+            frame=0
+            if(edit%frame_index>0)then
+                reference=frame_key(edit%frame_index)
+                frame=model%id(reference)
+                if(frame==0)then
+                    call model%set_frame(reference,edit%base)
+                    call take_design_error(design,error)
+                    if(len(error)>0)return
+                    frame=model%id(reference)
+                end if
+            end if
             call bind_fields(design,f,error)
-            if(len(error)>0)return
+            if(len(error)==0)call construct(design,edit,key,error,reference)
+            id=model%id(key)
+            if(len(error)>0.or.id<=edit%keep+size(f))then
+                if(len(error)==0)error='Choose a parameter name distinct from the feature.'
+                call model%discard_appended(edit%keep)
+                return
+            end if
+            call reserve_links(design,id)
+            if(frame>edit%keep)design%links(frame)=design_binding(kind=-1)
+            do i=1,size(f)
+                design%links(id-size(f)+i-1)=design_binding(angle=f(i)%angle)
+            end do
+            design%links(id)=design_binding(kind=edit%kind,variant=edit%variant,source=edit%source)
+        end associate
+    end subroutine
+
+    function frame_key(index) result(name)
+        integer,intent(in) :: index
+        character(:),allocatable :: name
+        name='Frame '//integer_text(index)
+    end function
+
+    subroutine reserve_links(design,id)
+        class(studio_design_t),intent(inout) :: design
+        integer,intent(in) :: id
+        type(design_binding),allocatable :: grown(:)
+        integer :: capacity
+        capacity=0
+        if(allocated(design%links))capacity=size(design%links)
+        if(id<=capacity)return
+        allocate(grown(max(id,16,2*capacity)))
+        if(capacity>0)grown(:capacity)=design%links
+        call move_alloc(grown,design%links)
+    end subroutine
+
+    subroutine construct(design,edit,key,error,reference)
+        class(studio_design_t),intent(inout) :: design
+        type(dimension_edit),intent(in) :: edit
+        character(*),intent(in) :: key
+        character(:),allocatable,intent(out) :: error
+        character(*),optional,intent(in) :: reference
+        character(:),allocatable :: profile,endpoint(:)
+        integer :: i
+        associate(model=>design%model,f=>edit%fields)
             if(edit%source>0)profile=model%name(edit%source)
             select case(edit%shape)
             case(rectangle_shape)
-                call model%rectangle(key,f(1)%name,f(2)%name,edit%placement)
+                call model%rectangle(key,f(1)%name,f(2)%name,edit%placement,reference)
             case(box_shape)
-                call model%box(key,f(1)%name,f(2)%name,f(3)%name,edit%placement)
+                call model%box(key,f(1)%name,f(2)%name,f(3)%name,edit%placement,reference)
             case(circle_shape)
-                call model%circle(key,f(1)%name,edit%placement)
+                call model%circle(key,f(1)%name,edit%placement,reference)
             case(arc_shape)
-                call model%arc(key,f(1)%name,f(2)%name,f(3)%name,edit%placement)
+                call model%arc(key,f(1)%name,f(2)%name,f(3)%name,edit%placement,reference)
             case(cylinder_shape)
-                call model%cylinder(key,f(1)%name,f(2)%name,edit%placement)
+                call model%cylinder(key,f(1)%name,f(2)%name,edit%placement,reference)
             case(tube_shape)
-                call model%tube(key,f(1)%name,f(2)%name,f(3)%name,edit%placement)
+                call model%tube(key,f(1)%name,f(2)%name,f(3)%name,edit%placement,reference)
             case(line_shape)
                 if(size(f)==2)then
                     allocate(character(len(f(1)%name)+len(f(2)%name)+6)::endpoint(3))
                     endpoint(1)=f(1)%name//'*cos('//f(2)%name//')'
                     endpoint(2)=f(1)%name//'*sin('//f(2)%name//')'
                     endpoint(3)='0'
-                    call model%line(key,[0,0,0],endpoint,edit%placement)
+                    call model%line(key,[0,0,0],endpoint,edit%placement,reference)
                 else
                     allocate(character(max(len(f(1)%name),len(f(2)%name),len(f(3)%name)))::endpoint(3))
                     do i=1,3
                         endpoint(i)=f(i)%name
                     end do
-                    call model%line(key,edit%origin,endpoint,edit%placement)
+                    call model%line(key,edit%origin,endpoint,edit%placement,reference)
                 end if
             case(-extrude_operation)
                 call model%extrude(key,profile,f(1)%name,direction=edit%axis)
@@ -267,27 +345,216 @@ contains
                 call model%revolve(key,profile,edit%axis,f(1)%name,edit%origin)
             case default
                 error='Unsupported linked feature.'
-                call model%discard_appended(edit%keep)
                 return
             end select
             call take_design_error(design,error)
-            id=model%id(key)
-            if(len(error)>0.or.id<=edit%keep+size(f))then
-                if(len(error)==0)error='Choose a parameter name distinct from the feature.'
-                call model%discard_appended(edit%keep)
-                return
-            end if
-            capacity=0
-            if(allocated(design%links))capacity=size(design%links)
-            if(id>capacity)then
-                allocate(grown(max(id,16,2*capacity)))
-                if(capacity>0)grown(:capacity)=design%links
-                call move_alloc(grown,design%links)
-            end if
-            do i=1,size(f)
-                design%links(edit%keep+i)=design_binding(angle=f(i)%angle)
-            end do
-            design%links(id)=design_binding(kind=edit%kind,variant=edit%variant,source=edit%source)
         end associate
+    end subroutine
+
+    ! Keep expressions and placements on disk beside the native patch snapshots.
+    ! The history stack retains only a blob handle and the previous save stamp.
+    subroutine store_design_change(edit,project,blob,error)
+        type(dimension_edit),intent(in) :: edit
+        character(*),intent(in) :: project
+        type(history_blob),intent(out) :: blob
+        character(:),allocatable,intent(out) :: error
+        integer :: unit,status,action,i
+        error='Could not save dimension history.'
+        call create_history_blob(blob,unit,status,project)
+        if(status/=0)return
+        action=creation
+        if(allocated(edit%parameter))action=formula_change
+        if(edit%move_frame)action=frame_change
+        if(edit%freeze)action=detach
+        write(unit,iostat=status)action,edit%keep,size(edit%outputs),edit%outputs
+        if(status==0)then
+            select case(action)
+            case(creation)
+                write(unit,iostat=status)edit%shape,edit%kind,edit%variant,edit%source,edit%placement,edit%axis,edit%origin, &
+                    edit%frame_index,edit%base,size(edit%fields)
+                do i=1,size(edit%fields)
+                    if(status/=0)exit
+                    associate(f=>edit%fields(i))
+                        call write_text(unit,f%name,status)
+                        if(status==0)call write_text(unit,f%formula,status)
+                        if(status==0)write(unit,iostat=status)f%angle
+                    end associate
+                end do
+            case(formula_change)
+                call write_text(unit,edit%parameter,status)
+                if(status==0)call write_text(unit,edit%before,status)
+                if(status==0)call write_text(unit,edit%after,status)
+            case(frame_change)
+                write(unit,iostat=status)edit%frame_index,edit%old_frame,edit%base
+            case default
+                ! Detach only needs the stored output IDs.
+                if(action/=detach)status=1
+            end select
+        end if
+        call finish_record(unit,status,blob,error)
+    end subroutine
+
+    subroutine finish_record(unit,status,blob,error)
+        integer,intent(in) :: unit,status
+        type(history_blob),intent(inout) :: blob
+        character(:),allocatable,intent(inout) :: error
+        integer :: closed
+        close(unit,iostat=closed)
+        if(status==0.and.closed==0)then
+            error=''
+        else
+            call release_history_blob(blob)
+        end if
+    end subroutine
+
+    subroutine replay_design_change(design,blob,forward,edit,error,frames)
+        use studio_coordinate_frames, only: frame_collection
+        class(studio_design_t),intent(inout) :: design
+        type(history_blob),intent(in) :: blob
+        logical,intent(in) :: forward
+        type(dimension_edit),intent(out) :: edit
+        character(:),allocatable,intent(out) :: error
+        type(frame_collection),optional,intent(inout) :: frames
+        integer :: unit,status,action,n,i
+
+        error='Could not read dimension history.'
+        call open_history_blob(blob,unit,status)
+        if(status/=0)return
+        read(unit,iostat=status)action,edit%keep,n
+        if(status==0)then
+            if(n<0.or.n>remaining_file_units(unit)/integer_units)status=1
+        end if
+        if(status==0)then
+            allocate(edit%outputs(n))
+            read(unit,iostat=status)edit%outputs
+        end if
+        if(status==0)then
+            select case(action)
+            case(creation)
+                read(unit,iostat=status)edit%shape,edit%kind,edit%variant,edit%source,edit%placement,edit%axis,edit%origin, &
+                    edit%frame_index,edit%base,n
+                if(status==0)then
+                    if(n<1.or.n>remaining_file_units(unit)/integer_units)status=1
+                end if
+                if(status==0)then
+                    allocate(edit%fields(n))
+                    do i=1,n
+                        associate(f=>edit%fields(i))
+                            call read_text(unit,f%name,status)
+                            if(status==0)call read_text(unit,f%formula,status)
+                            if(status==0)read(unit,iostat=status)f%angle
+                            if(status/=0)exit
+                        end associate
+                    end do
+                end if
+            case(formula_change)
+                call read_text(unit,edit%parameter,status)
+                if(status==0)call read_text(unit,edit%before,status)
+                if(status==0)call read_text(unit,edit%after,status)
+            case(frame_change)
+                edit%move_frame=.true.
+                read(unit,iostat=status)edit%frame_index,edit%old_frame,edit%base
+                if(status==0.and..not.present(frames))status=1
+                if(status==0)then
+                    if(edit%frame_index<1.or.edit%frame_index>frames%count())status=1
+                end if
+            case(detach)
+                edit%freeze=.true.
+            case(transfer)
+                if(forward)then
+                    call import_branch(design,unit,edit,error)
+                    close(unit)
+                    return
+                end if
+            case default
+                status=1
+            end select
+        end if
+        close(unit)
+        if(status/=0)return
+        call apply_design_change(design,edit,forward,error)
+        if(len(error)/=0.or..not.edit%move_frame)return
+        frames%entries(edit%frame_index)%placement=merge(edit%base,edit%old_frame,forward)
+    end subroutine
+
+    ! Remap only selected outputs. Unselected upstream profiles remain private
+    ! inputs, and copied frames never bind to a namesake in the destination.
+    subroutine store_design_branch(source,roots,variants,keep,project,blob,error,offset)
+        class(studio_design_t),intent(in) :: source
+        integer,intent(in) :: roots(:),variants(:),keep
+        character(*),intent(in) :: project
+        type(history_blob),intent(out) :: blob
+        character(:),allocatable,intent(out) :: error
+        real(rk),optional,intent(in) :: offset(3)
+        real(rk) :: shift(3)
+        type(design_binding),allocatable :: links(:)
+        integer,allocatable :: ids(:),map(:)
+        integer :: unit,status,i
+        error='Could not copy feature definitions.'
+        call create_history_blob(blob,unit,status,project)
+        if(status/=0)return
+        shift=0
+        if(present(offset))shift=offset
+        write(unit,iostat=status)transfer,keep,0,source%unit,shift
+        if(status==0)call source%model%write_branch(unit,roots,ids,status)
+        if(status==0)then
+            allocate(map(0:source%model%definition_count()),source=0)
+            map(ids)=[(keep+i,i=1,size(ids))]
+            links=source%links(ids)
+            links%variant=0
+            links%stamp=0
+            do i=1,size(links)
+                links(i)%source=map(links(i)%source)
+            end do
+            links(map(roots)-keep)%variant=variants
+            write(unit,iostat=status)links
+        end if
+        call finish_record(unit,status,blob,error)
+    end subroutine
+
+    subroutine import_branch(design,unit,edit,error)
+        class(studio_design_t),intent(inout) :: design
+        integer,intent(in) :: unit
+        type(dimension_edit),intent(inout) :: edit
+        character(:),allocatable,intent(out) :: error
+        integer,allocatable :: ids(:)
+        integer :: status,units,id,placed
+        real(rk) :: shift(3)
+        type(coordinate_frame) :: pose
+        character(:),allocatable :: prefix,key
+        error='The destination design has changed.'
+        if(design%model%definition_count()/=edit%keep)return
+        error='Could not read copied definitions.'
+        read(unit,iostat=status)units,shift
+        if(status/=0)return
+        prefix='Copy'//integer_text(edit%keep+1)//'_'
+        call design%model%read_design(unit,prefix,ids)
+        call take_design_error(design,error)
+        if(len(error)/=0)return
+        call reserve_links(design,edit%keep+size(ids))
+        read(unit,iostat=status)design%links(ids)
+        if(status/=0)then
+            call design%model%discard_appended(edit%keep)
+            error='Could not read copied bindings.'
+            return
+        end if
+        design%unit=units
+        edit%outputs=pack(ids,design%links(ids)%variant>0)
+        if(all(shift==0))return
+        ! Duplicate with an offset is a Core move of the private copy.
+        id=edit%outputs(1)
+        key=design%model%name(id)
+        call design%model%get_frame(key,pose)
+        call design%model%move(prefix//'Copy placement',key,pose%vector_to_local(shift))
+        call take_design_error(design,error)
+        if(len(error)>0)then
+            call design%model%discard_appended(edit%keep)
+            return
+        end if
+        placed=design%model%definition_count()
+        call reserve_links(design,placed)
+        design%links(placed)=design_binding(kind=design%links(id)%kind,variant=design%links(id)%variant,source=id)
+        design%links(id)%variant=0
+        edit%outputs=[placed]
     end subroutine
 end module studio_dimensions

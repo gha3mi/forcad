@@ -22,7 +22,7 @@ module studio_inspector
         type(QWidget) :: dimension_card
         type(QComboBox) :: parameter
         type(QLineEdit) :: formula
-        type(QPushButton) :: edit_formula
+        type(QPushButton) :: edit_formula,detach_feature
         type(QLabel) :: dimension_value,dimension_links
         integer,allocatable :: dimension_ids(:)
         integer(int64) :: dimension_stamp=0,design_revision=0
@@ -78,7 +78,14 @@ contains
         call column%addWidget(view%dimension_value)
         view%parameter=QComboBox()
         call view%parameter%setAccessibleName('Design parameter')
-        call column%addWidget(view%parameter)
+        row=QHBoxLayout()
+        call row%setSpacing(4)
+        call row%addWidget(view%parameter,1)
+        view%detach_feature=QPushButton('Detach')
+        call view%detach_feature%setAccessibleName('Detach feature')
+        call set_status_hint(view%detach_feature,'Keep this shape and stop following its inputs. Undo restores the links.')
+        call row%addWidget(view%detach_feature)
+        call column%addLayout(row)
         row=QHBoxLayout()
         call row%setSpacing(4)
         view%formula=QLineEdit()

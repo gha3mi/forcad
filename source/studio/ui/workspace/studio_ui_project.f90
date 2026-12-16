@@ -1678,7 +1678,11 @@ contains
         type(document_undo_result_t),intent(in) :: undone
         integer :: kind,assembly_id
 
-        if(undone%patch_kind<1)return
+        if(undone%patch_kind<1)then
+            call refresh_inspector(s)
+            call sync_controls(s)
+            return
+        end if
         s%live_scene%valid=.false.
         kind=undone%patch_kind
         assembly_id=undone%assembly_id

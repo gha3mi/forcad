@@ -859,6 +859,12 @@ contains
                 edit%origin=base%point_to_local(edit%placement%origin)
                 edit%placement=base
             end if
+            if(d%frames%active>0)then
+                edit%frame_index=d%frames%active
+                edit%base=d%frames%current()
+                edit%placement%origin=edit%base%point_to_local(edit%placement%origin)
+                edit%placement%axes=matmul(transpose(edit%base%axes),edit%placement%axes)
+            end if
         end associate
     end subroutine
 

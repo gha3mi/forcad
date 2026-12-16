@@ -68,12 +68,13 @@ contains
         call dialog%delete()
     end subroutine choose_frame
 
-    subroutine define_frame(parent,document,selection,display_unit,changed)
+    subroutine define_frame(parent,document,selection,display_unit,changed,edit_active)
         class(QWidget),intent(in) :: parent
         type(studio_document_t),intent(inout) :: document
         type(selection_set_t),intent(in) :: selection
         integer,intent(in) :: display_unit
         logical,intent(out) :: changed
+        logical,optional,intent(in) :: edit_active
         type(QDialog),target :: dialog
         type(QGridLayout) :: grid
         type(QLineEdit) :: title,inputs(3,3)
@@ -86,13 +87,16 @@ contains
         character(32) :: number
         character(*),parameter :: axes='XYZ'
         integer :: row,i,j,n
-        logical :: usable
+        logical :: usable,editing
         real(rk) :: values(3,3)
 
         changed=.false.
+        editing=.false.
+        if(present(edit_active))editing=edit_active
+        if(editing.and.document%frames%active==0)return
         initial=document%frames%current()
         usable=.false.
-        if(selection%count()>0)then
+        if(.not.editing.and.selection%count()>0)then
             call selected_coordinate_frame(selection%items,frame,usable,document%patches)
             if(usable)initial=frame
         end if
@@ -107,10 +111,16 @@ contains
             n=n+1
         end do
         call title%setText('Frame '//integer_text(n))
+        if(editing)then
+            call dialog%setWindowTitle('Edit working frame')
+            call title%setText(document%frames%name_at(document%frames%active))
+            call title%setReadOnly(.true.)
+        end if
         label=QLabel('Name',dialog)
         call grid%addWidget(label,0,0)
         call grid%addWidget(title,0,1,1,3)
         caption='Enter the origin and axis directions in World coordinates.'
+        if(editing)caption='World coordinates. Linked features move with this frame.'
         if(usable)caption='World coordinates from the selection. Adjust before creating.'
         label=QLabel(caption,dialog)
         call grid%addWidget(label,1,0,1,4)
@@ -143,7 +153,9 @@ contains
                 call grid%addWidget(inputs(i,row),2+row,i)
             end do
         end do
-        call add_buttons(dialog,buttons,'Create and use')
+        caption='Create and use'
+        if(editing)caption='Update frame'
+        call add_buttons(dialog,buttons,caption)
         call grid%addWidget(buttons,6,0,1,4)
         do while(dialog%exec()==QDialog_Accepted)
             error=''
@@ -158,14 +170,20 @@ contains
             end if
             if(len(error)==0)then
                 next=document%frames
-                if(.not.next%append(title%text(),frame))error='Enter a unique frame name. World is reserved.'
+                caption='Create frame'
+                if(editing)then
+                    caption='Edit frame'
+                    if(all(values(:,1)==display_length(initial%origin,document%model_unit,display_unit)))frame%origin=initial%origin
+                    if(all(values(:,2)==initial%axes(:,1)).and.all(values(:,3)==initial%axes(:,3)))frame%axes=initial%axes
+                    next%entries(next%active)%placement=frame
+                    if(document%frames%equivalent(next))exit
+                else if(.not.next%append(title%text(),frame))then
+                    error='Enter a unique frame name. World is reserved.'
+                end if
             end if
             if(len(error)==0)then
-                if(commit_working_frames(document,next,'Create frame'))then
-                    changed=.true.
-                    exit
-                end if
-                error='Could not save frame Undo history.'
+                changed=commit_working_frames(document,next,caption,error)
+                if(changed)exit
             end if
             call publish_window_status(dialog,error,warning=.true.,blocking=.true.)
         end do

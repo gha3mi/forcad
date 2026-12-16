@@ -183,7 +183,7 @@ module forcad_model
     end type
 
     type :: node
-        type(definition), allocatable :: rule
+        type(definition), allocatable :: rule, suspended
         type(geometry), allocatable :: output
         type(id_list) :: users
         integer(int64) :: revision=0
@@ -224,6 +224,7 @@ module forcad_model
         procedure :: dependencies
         procedure :: rename => rename_definition
         procedure :: detach
+        procedure :: freeze_features, write_branch
         procedure :: write_design
         procedure :: read_design
         procedure :: set_frame
@@ -439,6 +440,73 @@ contains
         self%generation=self%generation+1
     end subroutine
 
+    !> Cut the incoming links to native features while retaining their exact
+    !! output for consumers. Only the original rules are retained for Undo.
+    !! Restoring a group evaluates it atomically against the current inputs.
+    subroutine freeze_features(self,ids,frozen)
+        class(parametric_model), intent(inout) :: self
+        integer, intent(in) :: ids(:)
+        logical, intent(in) :: frozen
+        type(edit),allocatable :: changes(:)
+        character(:),allocatable :: error
+        integer :: i,j,id
+
+        if (.not.self%err%ok.or.size(ids)==0) return
+        do i=1,size(ids)
+            id=ids(i)
+            if (id<1.or.id>self%count) exit
+            if (self%nodes(id)%editing) exit
+            if (frozen) then
+                if (self%nodes(id)%rule%detached.or..not.allocated(self%nodes(id)%output)) exit
+                associate(shape=>self%nodes(id)%output)
+                    if (.not.(allocated(shape%curve).or.allocated(shape%surface).or.allocated(shape%volume))) exit
+                end associate
+            else
+                if (.not.allocated(self%nodes(id)%suspended)) exit
+                if (any(self%nodes(id)%suspended%parents>self%count)) exit
+            end if
+            self%nodes(id)%editing=.true.
+        end do
+        if (i>1) self%nodes(ids(:i-1))%editing=.false.
+        if (i<=size(ids)) then
+            call fail(self,'Choose distinct, active features to detach or restore.')
+            return
+        end if
+        allocate(changes(size(ids)))
+        do i=1,size(ids)
+            id=ids(i)
+            changes(i)%id=id
+            if (frozen) then
+                allocate(changes(i)%rule)
+                associate(rule=>changes(i)%rule)
+                    rule%op=self%nodes(id)%rule%op
+                    rule%detached=.true.
+                    allocate(rule%parents(0),rule%args(0))
+                end associate
+                call exchange_rule(self,changes(i))
+                call move_alloc(changes(i)%rule,self%nodes(id)%suspended)
+            else
+                changes(i)%rule=self%nodes(id)%suspended
+                ! Drivers may have been renamed while this feature had no incoming links.
+                do j=1,size(changes(i)%rule%args)
+                    call remap_expression(changes(i)%rule%args(j),self%names,0)
+                end do
+            end if
+        end do
+        if (frozen) then
+            self%generation=self%generation+1
+            self%evaluated=0
+            self%rebuilt=0
+        else
+            error=''
+            call finish_edit(self,changes,self%count,error)
+            if (.not.self%err%ok) return
+            do i=1,size(ids)
+                deallocate(self%nodes(ids(i))%suspended)
+            end do
+        end if
+    end subroutine
+
     !> Set the model length unit before construction. Changing display units
     !! later must never rescale an existing design.
     subroutine set_length_unit(self,unit)
@@ -472,6 +540,7 @@ contains
         allocate(grown(capacity),numbers(capacity))
         do i=1,self%count
             call move_alloc(self%nodes(i)%rule,grown(i)%rule)
+            call move_alloc(self%nodes(i)%suspended,grown(i)%suspended)
             call move_alloc(self%nodes(i)%output,grown(i)%output)
             call move_alloc(self%nodes(i)%users%ids,grown(i)%users%ids)
             grown(i)%users%count=self%nodes(i)%users%count
@@ -751,6 +820,21 @@ contains
         count=int(value)
     end subroutine
 
+    function parameter_formula(self,id) result(formula)
+        class(parametric_model), intent(in) :: self
+        integer, intent(in) :: id
+        character(:),allocatable :: formula
+        character(80) :: text
+        if (allocated(self%nodes(id)%rule%args(1)%text)) then
+            formula=self%nodes(id)%rule%args(1)%text
+        else
+            write(text,'(g0)') self%numbers(id)%value
+            formula=trim(text)
+            if (self%numbers(id)%powers(1)==1) formula=formula//' '//trim(self%unit)
+            if (self%numbers(id)%powers(2)==1) formula=formula//' rad'
+        end if
+    end function
+
     !> Retrieve a value in model units and optionally its expression and
     !! dimensional exponents (length, angle). Angles use radians.
     subroutine get_parameter(self,name,value,formula,powers,editable)
@@ -760,7 +844,6 @@ contains
         character(:), allocatable, optional, intent(out) :: formula
         integer, optional, intent(out) :: powers(2)
         logical, optional, intent(out) :: editable
-        character(80) :: text
         integer :: id
         if (present(editable)) editable=.false.
         id=self%names%find(name)
@@ -768,16 +851,7 @@ contains
             if (self%nodes(id)%rule%op==scalar) then
                 value=self%numbers(id)%value
                 if (present(editable)) editable=self%nodes(id)%rule%args(1)%editable
-                if (present(formula)) then
-                    if (allocated(self%nodes(id)%rule%args(1)%text)) then
-                        formula=self%nodes(id)%rule%args(1)%text
-                    else
-                        write(text,'(g0)') value
-                        formula=trim(text)
-                        if (self%numbers(id)%powers(1)==1) formula=formula//' '//trim(self%unit)
-                        if (self%numbers(id)%powers(2)==1) formula=formula//' rad'
-                    end if
-                end if
+                if (present(formula)) formula=parameter_formula(self,id)
                 if (present(powers)) powers=self%numbers(id)%powers
                 return
             end if
@@ -791,12 +865,13 @@ contains
 
     !> Register a reusable working frame, or follow the local frame at
     !! another output (for example a point anchored to a planar face).
-    subroutine set_frame(self,name,frame,source)
+    subroutine set_frame(self,name,frame,source,changed)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name
         type(coordinate_frame), optional, intent(in) :: frame
         character(*), optional, intent(in) :: source
-        call define_feature(self,name,work_frame,[argument ::],frame,source)
+        integer, allocatable, optional, intent(out) :: changed(:)
+        call define_feature(self,name,work_frame,[argument ::],frame,source,changed=changed)
     end subroutine
 
     subroutine get_frame(self,name,frame)
@@ -1438,7 +1513,7 @@ contains
         call define_feature(self,name,instance,[argument ::],source=source,selector=index)
     end subroutine
 
-    !> Supply a fixed frame or a named frame that follows its definition.
+    !> Supply a fixed or a named frame. With both, the fixed placement is local.
     !! Lengths can be literals, named parameters or complete expressions.
     subroutine define_rectangle(self,name,width,height,frame,frame_name)
         class(parametric_model), intent(inout) :: self
@@ -1495,7 +1570,7 @@ contains
         call define_feature(self,name,end_face,[argument ::],source=source)
     end subroutine
 
-    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement,others,frame_name,joins,layout)
+    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement,others,frame_name,joins,layout,changed)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name
         type(argument), intent(in) :: formulas(:)
@@ -1508,6 +1583,7 @@ contains
         character(*), optional, intent(in) :: others(:),frame_name
         type(multipatch_connection), optional, intent(in) :: joins(:)
         type(sketch_layout), optional, intent(in) :: layout
+        integer, allocatable, optional, intent(out) :: changed(:)
         type(edit) :: change(1)
         character(:), allocatable :: error
         integer :: old_count,id,parent,i,n
@@ -1515,12 +1591,17 @@ contains
         if (.not.self%err%ok) return
         self%evaluated=0
         self%rebuilt=0
+        if (present(changed)) allocate(changed(0))
         if (len_trim(name)==0.or.index(name,' ')==1) then
             call fail(self,'Choose a feature name without leading spaces.')
             return
         end if
         id=self%names%find(name)
         if (id/=0) then
+            if (allocated(self%nodes(id)%suspended)) then
+                call fail(self,'Restore the feature before redefining it.')
+                return
+            end if
             if (self%nodes(id)%rule%op/=op) then
                 call fail(self,'Name belongs to another operation '//trim(name))
                 return
@@ -1541,7 +1622,7 @@ contains
             if (present(placement)) rule%placement=placement
             if (present(joins)) rule%joins=joins
             if (present(layout)) rule%layout=layout
-            if (present(frame).and.present(source)) then
+            if (present(frame).and.present(source).and..not.relative_placement(op)) then
                 call fail(self,'Choose either a fixed or a linked frame.')
                 return
             end if
@@ -1564,7 +1645,15 @@ contains
                     call fail(self,'Expected source geometry for '//trim(name))
                     return
                 end if
-                rule%source=parent
+                if (present(frame)) then
+                    if (self%nodes(parent)%rule%op/=work_frame) then
+                        call fail(self,'A relative placement requires a named frame.')
+                        return
+                    end if
+                    rule%frame_id=parent
+                else
+                    rule%source=parent
+                end if
             end if
             if (present(frame_name)) then
                 rule%frame_id=self%id(frame_name)
@@ -1612,8 +1701,13 @@ contains
             self%count=id
         end if
         change(1)%id=id
-        call finish_edit(self,change,old_count,error)
+        call finish_edit(self,change,old_count,error,changed)
     end subroutine
+
+    pure logical function relative_placement(op) result(ok)
+        integer,intent(in) :: op
+        ok=any(op==[rectangle,circle,box,location,polyline,arc,cylinder,tube])
+    end function
 
     logical function same_inputs(a,b)
         type(definition), intent(in) :: a,b
@@ -2465,6 +2559,10 @@ contains
                 call place_copy(self%nodes(self%nodes(parent)%rule%source)%output, &
                     self%nodes(parent)%output%placement,rule%selector,output,error)
             case(rectangle,circle,box,location,polyline,arc,cylinder,tube)
+                if (rule%frame_id>0) then
+                    output%frame%origin=frame%point_to_world(rule%frame%origin)
+                    output%frame%axes=matmul(frame%axes,rule%frame%axes)
+                end if
                 call build_primitive(rule%op,x,output,error)
                 if (rule%op==location) return
             case(revolution,fillet,chamfer)
@@ -2739,24 +2837,76 @@ contains
     subroutine write_design(self,unit)
         class(parametric_model), intent(inout) :: self
         integer, intent(in) :: unit
-        integer :: i,j,status,others,flags
-        character(:), allocatable :: label,formula
-        real(rk) :: value
-
+        integer :: status,i
+        integer,allocatable :: map(:)
         if (.not.self%err%ok) return
-        write(unit,iostat=status) signature,storage_size(0.0_rk),precision(0.0_rk),self%unit,self%count
-        do i=1,self%count
+        map=[(i,i=0,self%count)]
+        call write_rules(self,unit,map(2:),map,status)
+        if (status/=0) call fail(self,'Could not write the design stream.')
+    end subroutine
+
+    !> Copy only the requested outputs and their transitive inputs, once each.
+    !! Return original handles in stream order so clients can remap bindings.
+    subroutine write_branch(self,unit,roots,ids,status)
+        class(parametric_model),intent(in) :: self
+        integer,intent(in) :: unit,roots(:)
+        integer,allocatable,intent(out) :: ids(:)
+        integer,intent(out) :: status
+        integer,allocatable :: map(:),queue(:)
+        integer :: i,j,k,n
+        status=1
+        if (.not.self%err%ok.or.any(roots<1).or.any(roots>self%count)) return
+        allocate(map(0:self%count),source=0)
+        allocate(queue(self%count))
+        n=0
+        do i=1,size(roots)
+            call enqueue(roots(i))
+        end do
+        k=1
+        do while(k<=n)
+            associate(parents=>self%nodes(queue(k))%rule%parents)
+                do j=1,size(parents)
+                    call enqueue(parents(j))
+                end do
+            end associate
+            k=k+1
+        end do
+        ids=pack([(i,i=1,self%count)],map(1:)>0)
+        map(ids)=[(i,i=1,n)]
+        call write_rules(self,unit,ids,map,status)
+    contains
+        subroutine enqueue(id)
+            integer,intent(in) :: id
+            if (map(id)/=0) return
+            map(id)=1
+            n=n+1
+            queue(n)=id
+        end subroutine
+    end subroutine
+
+    subroutine write_rules(self,unit,ids,map,status)
+        class(parametric_model),intent(in) :: self
+        integer,intent(in) :: unit,ids(:),map(0:)
+        integer,intent(out) :: status
+        integer :: i,j,k,op,others,flags
+        character(:),allocatable :: label,formula
+        write(unit,iostat=status) signature,storage_size(0.0_rk),precision(0.0_rk),self%unit,size(ids)
+        do k=1,size(ids)
+            i=ids(k)
             if (status/=0) exit
             label=self%name(i)
             associate(rule=>self%nodes(i)%rule)
+                op=rule%op
+                if (allocated(self%nodes(i)%suspended)) op=instance
                 others=0
                 if (allocated(rule%others)) others=size(rule%others)
-                write(unit,iostat=status) len(label),label,rule%op,rule%source,rule%selector,merge(1,0,rule%detached), &
-                    rule%frame_id,others,size(rule%args)
-                if (status==0.and.others>0) write(unit,iostat=status) rule%others
+                write(unit,iostat=status) len(label),label,op,map(rule%source),rule%selector,merge(1,0,rule%detached), &
+                    map(rule%frame_id),others,size(rule%args)
+                if (status==0.and.others>0) write(unit,iostat=status) map(rule%others)
             end associate
         end do
-        do i=1,self%count
+        do k=1,size(ids)
+            i=ids(k)
             if (status/=0) exit
             associate(rule=>self%nodes(i)%rule)
                 if (rule%detached) then
@@ -2784,17 +2934,17 @@ contains
                     if (allocated(rule%args(j)%text)) then
                         formula=rule%args(j)%text
                     else if (rule%op==scalar) then
-                        call self%get_parameter(self%name(i),value,formula)
+                        formula=parameter_formula(self,i)
                     else
                         write(unit,iostat=status) 0,rule%args(j)%code(1)%number%value
                         if (status/=0) exit
                         cycle
                     end if
                     write(unit,iostat=status) len(formula),formula
+                    if (status/=0) return
                 end do
             end associate
         end do
-        if (status/=0) call fail(self,'Could not write the design stream.')
     end subroutine
 
     !> Read into an empty model, or import with an optional prefix. Source
@@ -2924,8 +3074,9 @@ contains
             if (op<scalar.or.op>sketch_edge.or.source<0.or.source>n.or.frozen<0.or.frozen>1) return
             if (op==scalar.and.(source/=0.or..not.valid_parameter_name(label))) return
             if (frame_id<0.or.frame_id>n) return
-            if (frame_id/=0.and..not.any(op==[pattern,revolution,sweeping,translation,rotation,scaling,reflection, &
-                affine,control,deformation])) return
+            if (frame_id/=0.and.relative_placement(op).and.source/=0) return
+            if (frame_id/=0.and..not.relative_placement(op).and..not.any(op==[pattern,revolution,sweeping,translation, &
+                rotation,scaling,reflection,affine,control,deformation])) return
             if (frozen==1) then
                 if (others/=0.or.arity(i)/=0.or.frame_id/=0) return
                 if (source/=0.or..not.any(op==[end_face,boundary,point,work_frame,instance,member_patch,sketch_edge])) return

@@ -3,6 +3,9 @@ module studio_document
     use studio_single_patch, only: studio_patch_catalog,next_patch_revision,single_patch_mesh_revision,usable_undo_stamp, &
         single_patch_undo_stamp,undo_single_patch,redo_single_patch,studio_patch_replay,release_patch_replay,clear_patch_history, &
         remove_single_patches,move_studio_patch_catalog
+    use studio_single_patch, only: studio_native_patch,publish_native_patches,active_patch_id,set_active_patch, &
+        studio_patch_resolution,patch_history_project
+    use studio_dimensions, only: dimension_edit,apply_design_change,read_design_geometry,store_design_change,frame_key
     use studio_scene, only: studio_scene_t,project_patch_exists,project_geometry_targets,studio_scene_is_visible,get_studio_material, &
         studio_material_replay,clear_material_history,snapshot_scene_properties,restore_scene_properties,move_studio_scene
     use studio_multipatch_collection, only: multipatch_collection,multipatch_undo_stamp,count_multipatches,multipatch_contains, &
@@ -77,7 +80,7 @@ module studio_document
         type(saved_patch_state), allocatable :: patches(:)
         integer(int64), allocatable :: mesh_revisions(:)
         logical, allocatable :: mesh_visibility(:)
-        integer(int64) :: multipatch_stamp,deletion_stamp
+        integer(int64) :: multipatch_stamp,deletion_stamp,design_stamp=0
         integer :: units(2)
     end type saved_project_state
 
@@ -126,7 +129,7 @@ module studio_document
     public :: remember_document_redo,take_document_redo,release_document_redo,clear_document_history
     public :: discard_stale_redo,can_restore_document_redo
     public :: record_document_merge,document_merge_undo_stamp,undo_document_merge,redo_document_merge
-    public :: activate_working_frame,commit_working_frames
+    public :: activate_working_frame,commit_working_frames,publish_changes
     public :: record_document_properties,document_properties_undo_stamp,undo_document_properties,redo_document_properties
     public :: stage_document_mesh_removal
     public :: commit_document_deletion,document_deletion_undo_stamp,undo_document_deletion,redo_document_deletion
@@ -293,14 +296,105 @@ contains
         deallocate(document%properties_history)
     end subroutine clear_document_history
 
-    logical function commit_working_frames(document,frames,operation) result(ok)
+    subroutine publish_changes(document,edit,error)
+        type(studio_document_t),intent(inout) :: document
+        type(dimension_edit),intent(in) :: edit
+        character(:),allocatable,intent(out) :: error
+        type(history_blob) :: blob
+        type(studio_native_patch),allocatable :: objects(:)
+        integer :: i,j,n,kind,id,selection(3)
+        integer,allocatable :: targets(:),resolutions(:,:)
+        character(1),allocatable :: names(:)
+
+        n=size(edit%outputs)
+        allocate(objects(n),targets(n),resolutions(3,n),names(n))
+        names=''
+        associate(c=>document%patches)
+            selection=[(active_patch_id(i,c),i=1,3)]
+            do i=1,n
+                j=edit%outputs(i)
+                associate(link=>c%design%links(j))
+                    kind=link%kind
+                    id=link%variant
+                end associate
+                error='A linked patch was edited independently or removed. Undo that change first.'
+                if(c%linked_feature(kind,id)/=j)return
+                error='This dimension affects an assembly. Edit independent patches before joining them.'
+                if(document_patch_in_assembly(document,kind,id))return
+                targets(i)=id
+                resolutions(:,i)=studio_patch_resolution(kind,id,c)
+                call read_design_geometry(c%design,j,kind,objects(i),error)
+                if(len(error)>0)return
+            end do
+            call store_design_change(edit,patch_history_project(c),blob,error)
+            if(len(error)>0)return
+            if(n==0)then
+                call c%record_dimensions(edit,blob,error)
+                return
+            end if
+            call publish_native_patches(objects,names,kind,id,error,resolutions=resolutions,operation='dimension', &
+                catalog=c,replace_ids=targets)
+            if(len(error)>0)then
+                call release_history_blob(blob)
+                return
+            end if
+            call c%bind_dimensions(edit,blob)
+            do i=1,3
+                if(selection(i)>0)call set_active_patch(i,selection(i),c)
+            end do
+        end associate
+    end subroutine
+
+    logical function commit_working_frames(document,frames,operation,reason) result(ok)
         type(studio_document_t),intent(inout) :: document
         type(frame_collection),intent(in) :: frames
         character(*),intent(in) :: operation
+        character(:),allocatable,optional,intent(out) :: reason
+        type(dimension_edit) :: edit
+        integer,allocatable :: nodes(:)
+        character(:),allocatable :: error,detail
+        integer :: i
         ok=.true.
+        if(present(reason))reason=''
         if(document%frames%equivalent(frames))return
+        ok=.false.
+        if(present(reason))reason='Edit one working frame at a time.'
+        if(frames%count()<document%frames%count())return
+        do i=1,document%frames%count()
+            if(frames%name_at(i)/=document%frames%name_at(i))return
+            if(document%frames%matches_placement(frames,i))cycle
+            if(edit%frame_index/=0)return
+            if(frames%count()/=document%frames%count().or.frames%active/=document%frames%active)return
+            edit%frame_index=i
+        end do
+        if(allocated(document%patches%design).and.edit%frame_index>0)then
+            associate(d=>document%patches%design)
+                i=edit%frame_index
+                if(d%model%id(frame_key(i))>0)then
+                    if(present(reason))reason='Restore the original model units before moving this linked frame.'
+                    if(d%unit/=document%model_unit)return
+                    edit%move_frame=.true.
+                    edit%base=frames%placement_at(i)
+                    edit%old_frame=document%frames%placement_at(i)
+                    call apply_design_change(d,edit,.true.,error,nodes)
+                    if(len(error)==0)then
+                        edit%outputs=pack(nodes,d%links(nodes)%kind>0.and.d%links(nodes)%variant>0)
+                        call publish_changes(document,edit,error)
+                        if(len(error)>0)call apply_design_change(d,edit,.false.,detail)
+                    end if
+                    ok=len(error)==0
+                    if(ok)document%frames=frames
+                    if(present(reason))reason=error
+                    return
+                end if
+            end associate
+        end if
         ok=record_document_properties(document,operation,frames=.true.)
         if(ok)document%frames=frames
+        if(present(reason))then
+            reason=''
+            if(.not.ok)reason='Could not save frame Undo history.'
+        end if
     end function commit_working_frames
 
     logical function activate_working_frame(document,index) result(ok)
@@ -443,6 +537,7 @@ contains
         meshes=document_mesh_count(document)
         associate(saved=>document%saved_project)
             saved%frames=document%frames
+            if(allocated(document%patches%design))saved%design_stamp=document%patches%design%state
             saved%units=[document%model_unit,document%display_unit]
             saved%multipatch_stamp=multipatch_undo_stamp(document%multipatches,document%patches)
             saved%deletion_stamp=document_deletion_undo_stamp(document)
@@ -467,6 +562,11 @@ contains
         if(.not.allocated(document%saved_project))return
         changed=.true.
         associate(saved=>document%saved_project)
+            if(allocated(document%patches%design))then
+                if(saved%design_stamp/=document%patches%design%state)return
+            else if(saved%design_stamp/=0)then
+                return
+            end if
             if(.not.saved%frames%equivalent(document%frames))return
             if(any(saved%units/=[document%model_unit,document%display_unit]))return
             if(saved%multipatch_stamp/=multipatch_undo_stamp(document%multipatches,document%patches))return
