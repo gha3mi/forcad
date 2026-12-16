@@ -22,6 +22,12 @@ contains
         call check_construction(ut,ti)
         call check_dependencies(ut,ti)
         call check_assemblies(ut,ti)
+        call check_spatial_frame(ut,ti)
+        call check_spatial_angles(ut,ti)
+        call check_spatial_lines(ut,ti)
+        call check_spatial_rank(ut,ti)
+        call check_spatial_errors(ut,ti)
+
         call check_sketch_profile(ut,ti)
         call check_sketch_solver(ut,ti)
         call check_sketch_errors(ut,ti)
@@ -314,6 +320,308 @@ contains
         if (design%err%ok) ok=ok.and.free==2.and.norm2(p(2,:)-[0,5])<tol
         call ut%test(ti)%check(name='Distant vertex cannot mask a local constraint error',group=group, &
             res=ok.and.design%err%ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_spatial_frame(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,restored
+        type(coordinate_frame) :: frame
+        type(nurbs_curve) :: curve
+        type(sketch_constraint), parameter :: rules(*)=[sketch_constraint('fix',1), &
+            sketch_constraint('dx',1,2,driver=1),sketch_constraint('distance_xy',1,2,driver=2), &
+            sketch_constraint('distance',1,2,driver=3)]
+        integer, parameter :: seed(2,3)=reshape([0,3,0,4,0,10],[2,3])
+        character(6), parameter :: dimensions(*)=[character(6) :: '3 mm','5 mm','Length']
+        integer :: free,unit
+        integer(int64) :: rev
+        real(rk), allocatable :: p(:,:)
+        logical :: ok
+
+        call make_coordinate_frame([3,5,7]*1.0_rk,[1,1,0]*1.0_rk,[1,-1,2]*1.0_rk,frame,ok)
+        call design%set_frame('Datum',frame)
+        call design%set_parameter('Length','13 mm')
+        call design%sketch('Brace',seed,rules,dimensions,frame_name='Datum')
+        call design%get_sketch('Brace',p,free)
+        ok=ok.and.design%err%ok
+        if (ok) ok=free==0.and.all(shape(p)==[2,3])
+        if (ok) ok=norm2(p(2,:)-[3,4,12])<10*tol
+        call ut%test(ti)%check(name='Spatial length 13 with a 5 mm projection on tilted XY',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch_edge('Edge','Brace',1)
+        call design%get_curve('Edge',curve)
+        ok=design%err%ok
+        if (ok) ok=norm2(curve%get_Xc(2)-frame%point_to_world([3,4,12]*1.0_rk))<10*tol
+        call ut%test(ti)%check(name='Spatial sketch edge retains local Z in world coordinates',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        rev=design%revision()
+        call design%set_value('Length',4.0_rk)
+        ok=.not.design%err%ok.and.design%revision()==rev
+        call design%err%reset()
+        call design%get_curve('Edge',curve)
+        if (design%err%ok) ok=ok.and.abs(norm2(curve%get_Xc(2)-curve%get_Xc(1))-13)<10*tol
+        call ut%test(ti)%check(name='Reject length shorter than projection and preserve edge',group=group, &
+            res=ok.and.design%err%ok,expected=.true.)
+        ti=ti+1
+        frame%origin=frame%origin+frame%vector_to_world([0,0,5]*1.0_rk)
+        call design%set_frame('Datum',frame)
+        call design%get_curve('Edge',curve)
+        ok=design%err%ok
+        if (ok) ok=norm2(frame%point_to_local(curve%get_Xc(2))-[3,4,12])<10*tol
+        call ut%test(ti)%check(name='Spatial edge follows a 5 mm local Z shift',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Flat',seed(:,:2),rules(:2),[3])
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        call restored%read_design(unit,prefix='Copy')
+        close(unit)
+        call restored%set_value('CopyLength',sqrt(50.0_rk))
+        call restored%get_curve('CopyEdge',curve)
+        ok=design%err%ok.and.restored%err%ok
+        if (ok) ok=norm2(frame%point_to_local(curve%get_Xc(2))-[3,4,5])<10*tol
+        call restored%get_sketch('CopyFlat',p,free)
+        if (restored%err%ok) ok=ok.and.size(p,2)==2.and.free==1
+        call ut%test(ti)%check(name='Mixed XY and XYZ checkpoint preserves dimensions and links',group=group, &
+            res=ok.and.restored%err%ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Flat',seed,rules(:2),[3])
+        call design%get_sketch('Flat',p,free)
+        ok=design%err%ok
+        if (ok) ok=size(p,2)==3.and.free==2
+        call ut%test(ti)%check(name='Third column releases the local depth coordinate',group=group,res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_spatial_angles(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        type(sketch_constraint), parameter :: fixed=sketch_constraint('fix',1)
+        integer, parameter :: seed(2,3)=reshape([0,2,0,3,0,4],[2,3])
+        real(rk), allocatable :: p(:,:)
+        integer :: free,i
+        real(rk) :: theta
+        logical :: ok
+
+        call design%sketch('Ray',seed,[fixed,sketch_constraint('distance',1,2,driver=1), &
+            sketch_constraint('angle',1,2,driver=2),sketch_constraint('angle_yz',1,2,driver=3)], &
+            [character(8) :: '10 mm','60 deg','30 deg'])
+        call design%get_sketch('Ray',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.norm2(p(2,:)-[5.0_rk,7.5_rk,sqrt(75.0_rk)/2])<10*tol
+        call ut%test(ti)%check(name='True spatial angle and local YZ bearing',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Slope',seed,[fixed,sketch_constraint('distance_xz',1,2,driver=1), &
+            sketch_constraint('angle_xz',1,2,driver=2)],[character(8) :: '8 mm','-30 deg'])
+        call design%get_sketch('Slope',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==1.and.norm2(p(2,:)-[sqrt(48.0_rk),3.0_rk,-4.0_rk])<10*tol
+        call ut%test(ti)%check(name='Signed XZ projection leaves Y free',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Bearing',seed,[fixed,sketch_constraint('distance_yz',1,2,driver=1), &
+            sketch_constraint('angle_xy',1,2,driver=2),sketch_constraint('z',2,driver=3)], &
+            [character(8) :: '5 mm','45 deg','3 mm'])
+        call design%get_sketch('Bearing',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.norm2(p(2,:)-[4,4,3])<10*tol
+        call ut%test(ti)%check(name='Multiple projections share the same local vertex',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Axes',reshape([1,4,5,4,2,3,6,8,3,4,7,9],[4,3]),[fixed,sketch_constraint('horizontal',1,2), &
+            sketch_constraint('vertical',2,3),sketch_constraint('along_z',3,4),sketch_constraint('dz',3,4,driver=1)],[5])
+        call design%get_sketch('Axes',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==2.and.all(abs(p(2:3,3)-3)<tol).and.abs(p(4,3)-8)<tol.and.norm2(p(4,:2)-p(3,:2))<tol
+        call ut%test(ti)%check(name='Signed local Z offset and axis alignment',group=group,res=ok,expected=.true.)
+        ti=ti+1
+
+        call design%set_parameter('Turn','90 deg')
+        call design%sketch('Sweep',reshape([0,0,0,3,0,4],[2,3]),[fixed,sketch_constraint('distance',1,2,driver=1), &
+            sketch_constraint('angle',1,2,driver=2),sketch_constraint('dz',1,2,driver=3)], &
+            [character(8) :: '10 mm','Turn','0 mm'])
+        ok=design%err%ok
+        do i=0,180
+            if (.not.ok) exit
+            theta=(i/180.0_rk)*acos(-1.0_rk)
+            call design%set_value('Turn',theta)
+            call design%get_sketch('Sweep',p,free)
+            ok=design%err%ok
+            if (ok) ok=free==0.and.norm2(p(2,:)-[10*cos(theta),10*sin(theta),0.0_rk])<10*tol
+        end do
+        call ut%test(ti)%check(name='Spatial angle sweep keeps the starting side through 0 and 180 degrees',group=group, &
+            res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_spatial_lines(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        integer, parameter :: seed(4,3)=reshape([0,5,2,2,0,0,-1,2,0,0,3,3],[4,3])
+        type(sketch_constraint), parameter :: anchors(*)=[sketch_constraint('fix',1),sketch_constraint('fix',2), &
+            sketch_constraint('fix',3)]
+        type(sketch_constraint), parameter :: right_angle=sketch_constraint('perpendicular',1,2,3,4), &
+            shared_plane=sketch_constraint('coplanar',1,2,3,4),distance=sketch_constraint('line_distance',1,2,3,4,1), &
+            parallel=sketch_constraint('parallel',1,2,3,4)
+        real(rk), allocatable :: p(:,:)
+        integer, allocatable :: redundant(:)
+        integer :: free
+        logical :: ok
+        integer(int64) :: rev
+
+        call design%sketch('Skew',seed,[anchors,sketch_constraint('fix',4),right_angle,distance],[3])
+        call design%get_sketch('Skew',p,free,redundant)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.size(redundant)==2.and.norm2(p-seed)<tol
+        if (ok) ok=all(redundant==[5,6])
+        call ut%test(ti)%check(name='Orthogonal skew lines are 3 mm apart',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        rev=design%revision()
+        call design%sketch('Skew',seed,[anchors,sketch_constraint('fix',4),shared_plane])
+        ok=.not.design%err%ok.and.design%revision()==rev.and.index(design%message(),'Constraint 5')>0
+        call ut%test(ti)%check(name='Fixed skew lines cannot share a plane',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Level',seed,[anchors(:2),right_angle,shared_plane,sketch_constraint('vertical',3,4)])
+        call design%get_sketch('Level',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==3.and.maxval(abs(p(:,3)))<tol
+        call ut%test(ti)%check(name='Coplanarity removes out-of-plane offset',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Gap',seed,[anchors(:2),sketch_constraint('vertical',3,4),distance],[7])
+        call design%get_sketch('Gap',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==3.and.maxval(abs(p(3:4,3)-7))<10*tol
+        call ut%test(ti)%check(name='Change skew distance along the common normal',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Tilt',seed,[anchors,sketch_constraint('x',4,driver=2),sketch_constraint('y',4,driver=2),distance],[1,2])
+        call design%get_sketch('Tilt',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.abs(p(4,3)+1)<10*tol
+        call ut%test(ti)%check(name='Skew distance changes with direction about a fixed point',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Parallel',reshape([0,3,6,3,0,4,7,4,0,12,16,5],[4,3]),[anchors,parallel, &
+            sketch_constraint('equal',1,2,3,4),parallel])
+        call design%get_sketch('Parallel',p,free,redundant)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.size(redundant)==1.and.norm2(p(4,:)-[3,3,4])<20*tol
+        if (ok) ok=redundant(1)==6
+        call ut%test(ti)%check(name='Antiparallel constraints consume two rotations only once',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Turn',seed,[anchors,sketch_constraint('angle',1,2,3,4,1), &
+            sketch_constraint('equal',1,2,3,4),sketch_constraint('dz',3,4,driver=2)],[character(6) :: '60 deg','0 mm'])
+        call design%get_sketch('Turn',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.norm2(p(4,:)-[4.5_rk,sqrt(75.0_rk)/2-1,3.0_rk])<10*tol
+        call ut%test(ti)%check(name='Unsigned angle of two offset directions',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Opposite',seed,[anchors,sketch_constraint('angle',1,2,3,4,1), &
+            sketch_constraint('equal',1,2,3,4)],['180 deg'])
+        call design%get_sketch('Opposite',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.norm2(p(4,:)-[-3,-1,3])<10*tol
+        call ut%test(ti)%check(name='A 180 degree angle selects the opposite direction',group=group,res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_spatial_rank(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        integer, parameter :: seed(4,3)=reshape([0,3,0,0,0,0,4,0,0,0,0,12],[4,3])
+        type(sketch_constraint), parameter :: edges(*)=[sketch_constraint('distance',1,2,driver=1), &
+            sketch_constraint('distance',1,3,driver=2),sketch_constraint('distance',1,4,driver=3), &
+            sketch_constraint('distance',2,3,driver=4),sketch_constraint('distance',2,4,driver=5), &
+            sketch_constraint('distance',3,4,driver=6)]
+        real(rk), parameter :: dims(*)=sqrt([9,16,144,25,153,160]*1.0_rk)
+        real(rk), allocatable :: p(:,:)
+        integer, allocatable :: redundant(:)
+        integer :: free
+        logical :: ok
+
+        call design%sketch('Free',seed,edges,dims,closed=.true.)
+        call design%get_sketch('Free',p,free,redundant)
+        ok=design%err%ok
+        if (ok) ok=free==6.and.size(redundant)==0.and.size(p,1)==4.and.norm2(p-seed)<tol
+        call ut%test(ti)%check(name='Rigid tetrahedron retains three translations and three rotations',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Free',seed,[edges,sketch_constraint('fix',1)],dims)
+        call design%get_sketch('Free',free_dof=free)
+        call ut%test(ti)%check(name='Pinned tetrahedron retains three rotations',group=group, &
+            res=design%err%ok.and.free==3,expected=.true.)
+        ti=ti+1
+        call design%sketch('Link',seed(:2,:),edges(:1),[5])
+        call design%get_sketch('Link',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==5.and.norm2(sum(p,dim=1)-[3,0,0])<tol.and.abs(norm2(p(1,:)-p(2,:))-5)<tol
+        call ut%test(ti)%check(name='Free link preserves midpoint and five motions',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Coincident',seed,[sketch_constraint('coincident',1,4)])
+        call design%get_sketch('Coincident',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==9.and.norm2(p(1,:)-p(4,:))<tol
+        call ut%test(ti)%check(name='Spatial coincidence ties all coordinates',group=group,res=ok,expected=.true.)
+        ti=ti+1
+
+        call design%sketch('Pairs',reshape([10000,10001,0,1,0,0,0,0,1,1,1,1],[4,3]), &
+            [sketch_constraint('dz',1,2,driver=1),sketch_constraint('dz',2,3,driver=1), &
+             sketch_constraint('dz',3,4,driver=1),sketch_constraint('distance_xy',1,2,driver=2), &
+             sketch_constraint('distance_xy',3,4,driver=2)],[0.0_rk,1.1_rk])
+        ok=design%err%ok
+        if (ok) call design%get_sketch('Pairs',p,free)
+        if (ok) ok=free==7.and.abs(norm2(p(1,:)-p(2,:))-1.1_rk)<10*tol.and.abs(norm2(p(3,:)-p(4,:))-1.1_rk)<tol
+        call ut%test(ti)%check(name='Projected lengths sharing depth solve independently far from the origin',group=group, &
+            res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_spatial_errors(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        integer, parameter :: seed(4,3)=reshape([0,0,2,2,0,0,0,0,0,1,1,2],[4,3])
+        type(sketch_constraint), parameter :: fixed=sketch_constraint('fix',1)
+        integer(int64) :: rev
+        real(rk), allocatable :: p(:,:)
+        integer :: free
+        logical :: ok
+
+        call design%sketch('Path',seed,[fixed,sketch_constraint('along_z',1,2),sketch_constraint('distance',1,2,driver=1)],[2])
+        rev=design%revision()
+        call design%sketch('Path',seed,[fixed,sketch_constraint('angle_xy',1,2,driver=1)],['30 deg'])
+        ok=.not.design%err%ok.and.index(design%message(),'Constraint 2')>0.and.design%revision()==rev
+        call ut%test(ti)%check(name='Reject undefined bearing of a projected point',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Path',seed,[sketch_constraint('line_distance',1,2,3,4,1)],[2])
+        call ut%test(ti)%check(name='Reject ambiguous line normal at parallel endpoints',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'nonparallel')>0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Path',seed,[sketch_constraint('coincident',1,2),sketch_constraint('parallel',1,2,3,4)])
+        call ut%test(ti)%check(name='Reject zero-length direction in space',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'Constraint 2')>0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Path',seed(:,:2),[sketch_constraint('dz',1,2,driver=1)],[1])
+        call ut%test(ti)%check(name='Reject local Z constraint without XYZ vertices',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'XYZ')>0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Path',seed,[sketch_constraint('angle',1,2,driver=1)],['-5 deg'])
+        call ut%test(ti)%check(name='Spatial angle requires an unsigned dimension',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'180')>0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Path',seed,[sketch_constraint('angle_yz',1,2,driver=1)],['5 mm'])
+        call ut%test(ti)%check(name='Projected angle rejects a length driver',group=group,res=.not.design%err%ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%get_sketch('Path',p,free)
+        ok=design%err%ok.and.design%revision()==rev
+        if (ok) ok=free==6.and.norm2(p(2,:)-[0,0,2])<tol
+        call ut%test(ti)%check(name='Failed spatial edits leave the original path intact',group=group,res=ok,expected=.true.)
         ti=ti+1
     end subroutine
 

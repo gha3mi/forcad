@@ -55,7 +55,7 @@
 !! call design%split('Half','Refined',axis=2,at=0.5_rk,side='left')
 !! ```
 !!
-!! A sketch is an open or closed polyline on the local XY plane. Use
+!! A sketch is an open or closed polyline in local XY or XYZ. Use
 !! `sketch_constraint` from `forcad`. Here the first vertex stays fixed
 !! and the second follows a signed length along the local X direction.
 !!
@@ -63,6 +63,17 @@
 !! call design%sketch('Rail',reshape([0,5,0,1],[2,2]), &
 !!     [sketch_constraint('fix',1),sketch_constraint('horizontal',1,2), &
 !!      sketch_constraint('dx',1,2,driver=1)], ['Width'],frame_name='Seat')
+!! ```
+!!
+!! A third column enables spatial constraints. This segment is 13 mm
+!! long, with a 5 mm projection on local XY. Its height can vary freely
+!! if the true distance constraint is removed.
+!!
+!! ```fortran
+!! call design%sketch('Brace',reshape([0,3,0,4,0,10],[2,3]), &
+!!     [sketch_constraint('fix',1),sketch_constraint('dx',1,2,driver=1), &
+!!      sketch_constraint('distance_xy',1,2,driver=2),sketch_constraint('distance',1,2,driver=3)], &
+!!     [3,5,13],frame_name='Seat')
 !! ```
 !!
 !! Use get_curve for world geometry or get_sketch for local coordinates,
@@ -827,8 +838,8 @@ contains
         call define_feature(self,name,polyline,a,frame,frame_name)
     end subroutine
 
-    !> Constrain a planar polyline in a fixed or named working frame.
-    !! Each row is a starting XY point. Constraints refer to one-based point
+    !> Constrain a polyline in a fixed or named working frame.
+    !! Each row is a local XY or XYZ point. Constraints refer to one-based point
     !! numbers and to entries in dimensions. Do not repeat the first point
     !! for a closed profile. A fix constraint locks a point to its inputs.
     subroutine define_sketch(self,name,points,constraints,dimensions,closed,frame,frame_name)
@@ -843,14 +854,12 @@ contains
         type(argument), allocatable :: a(:)
         type(sketch_layout) :: layout
         character(:), allocatable :: error
-        integer :: i,n,m
+        integer :: i,n,m,ndim
 
         if (.not.self%err%ok) return
         n=size(points,1)
-        if (size(points,2)/=2) then
-            call fail(self,'Supply one local XY vertex per row.')
-            return
-        end if
+        ndim=size(points,2)
+        layout%ndim=ndim
         m=0
         if (present(dimensions)) m=size(dimensions)
         layout%rules=constraints
@@ -860,11 +869,11 @@ contains
             call fail(self,trim(name)//' - '//error)
             return
         end if
-        allocate(a(2*n+m))
+        allocate(a(ndim*n+m))
         do i=1,n
-            call bind_input(a(2*i-1:2*i),points(i,:))
+            call bind_input(a(ndim*(i-1)+1:ndim*i),points(i,:))
         end do
-        if (present(dimensions)) call bind_input(a(2*n+1:),dimensions)
+        if (present(dimensions)) call bind_input(a(ndim*n+1:),dimensions)
         call define_feature(self,name,sketch,a,frame,frame_name,selector=n,layout=layout)
     end subroutine
 
@@ -877,7 +886,7 @@ contains
         call define_feature(self,name,sketch_edge,[argument ::],source=source,selector=index)
     end subroutine
 
-    !> Return local XY vertices without the closing duplicate, the number
+    !> Return local XY or XYZ vertices without the closing duplicate, the number
     !! of remaining degrees of freedom and indices of redundant constraints.
     subroutine get_sketch(self,name,points,free_dof,redundant)
         class(parametric_model), intent(inout) :: self
@@ -885,7 +894,7 @@ contains
         real(rk), allocatable, optional, intent(out) :: points(:,:)
         integer, optional, intent(out) :: free_dof
         integer, allocatable, optional, intent(out) :: redundant(:)
-        integer :: id,i,n
+        integer :: id,i,n,ndim
         real(rk) :: xyz(3)
 
         id=self%id(name)
@@ -896,17 +905,18 @@ contains
                     if (present(redundant)) redundant=body%report%redundant
                     if (present(points)) then
                         n=self%nodes(id)%rule%selector
-                        allocate(points(n,2))
+                        ndim=self%nodes(id)%rule%layout%ndim
+                        allocate(points(n,ndim))
                         do i=1,n
                             xyz=body%frame%point_to_local(body%curve%get_Xc(i))
-                            points(i,:)=xyz(:2)
+                            points(i,:)=xyz(:ndim)
                         end do
                     end if
                 end associate
                 return
             end if
         end if
-        call fail(self,'Expected a planar sketch named '//trim(name))
+        call fail(self,'Expected a sketch named '//trim(name))
     end subroutine
 
     subroutine define_arc(self,name,radius,start,angle,frame,frame_name)
@@ -1821,7 +1831,8 @@ contains
                 if (len(error)/=0) return
                 angular=.false.
                 if (rule%op==sketch) then
-                    if (i>2*rule%selector) angular=rule%layout%angular(i-2*rule%selector)
+                    n=rule%layout%ndim*rule%selector
+                    if (i>n) angular=rule%layout%angular(i-n)
                 end if
                 call check_input(rule%op,i,q%value,q%powers,error,rule%selector,angular)
                 if (rule%op==pattern.and.i>=2.and.i<=4) then
@@ -2183,7 +2194,7 @@ contains
     subroutine write_design(self,unit)
         class(parametric_model), intent(inout) :: self
         integer, intent(in) :: unit
-        integer :: i,j,status,others
+        integer :: i,j,status,others,flags
         character(:), allocatable :: label,formula
         real(rk) :: value
 
@@ -2218,7 +2229,9 @@ contains
                 end if
                 if (status/=0) exit
                 if (rule%op==sketch) then
-                    write(unit,iostat=status) merge(1,0,rule%layout%closed),size(rule%layout%rules),rule%layout%rules
+                    ! Bit zero closes the curve. Bit one enables XYZ coordinates.
+                    flags=merge(1,0,rule%layout%closed)+2*(rule%layout%ndim-2)
+                    write(unit,iostat=status) flags,size(rule%layout%rules),rule%layout%rules
                     if (status/=0) exit
                 end if
                 do j=1,size(rule%args)
@@ -2406,7 +2419,7 @@ contains
         integer, intent(in) :: id,unit,n
         character(:), allocatable, intent(out) :: error
         type(argument), allocatable :: formulas(:)
-        integer :: i,status,closed,count
+        integer :: i,status,flags,count
         type(sketch_constraint) :: entry
         character(:), allocatable :: detail
 
@@ -2431,17 +2444,19 @@ contains
                 if (status/=0) return
             end if
             if (rule%op==sketch) then
-                read(unit,iostat=status) closed,count
+                read(unit,iostat=status) flags,count
                 if (status/=0) return
-                if (closed<0.or.closed>1.or.count<1) return
+                if (flags<0.or.flags>3.or.count<1) return
                 inquire(iolength=i) entry
                 if (.not.fits_stream(unit,int(i,int64)*count)) return
                 allocate(rule%layout)
-                rule%layout%closed=closed==1
+                rule%layout%closed=btest(flags,0)
+                rule%layout%ndim=2+flags/2
+                if (rule%selector>n/rule%layout%ndim) return
                 allocate(rule%layout%rules(count))
                 read(unit,iostat=status) rule%layout%rules
                 if (status/=0) return
-                call check_sketch(rule%layout,rule%selector,n-2*rule%selector,detail)
+                call check_sketch(rule%layout,rule%selector,n-rule%layout%ndim*rule%selector,detail)
                 if (len(detail)>0) return
             end if
             if (rule%op==assembly) then

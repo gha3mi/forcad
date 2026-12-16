@@ -242,7 +242,7 @@ contains
         character(:), allocatable, intent(out) :: error
         real(rk) :: ends(2,3)
 
-        error='Choose a segment of a planar sketch.'
+        error='Choose a segment of a sketch.'
         if (.not.allocated(source%report)) return
         if (index<1.or.index>=source%curve%get_nc()) return
         ends(1,:)=source%curve%get_Xc(index)

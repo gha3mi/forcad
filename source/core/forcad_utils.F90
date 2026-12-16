@@ -394,7 +394,7 @@ module forcad_utils
         real(rk), allocatable :: points(:,:),weights(:)
     end type
 
-    public :: frame_from_normal,plane_edge_fraction,hex_plane_section
+    public :: frame_from_normal,frame_cross,plane_edge_fraction,hex_plane_section
     public :: transfinite_controls
 
     integer, parameter, public :: plane_xy=1,plane_xz=2,plane_yz=3
