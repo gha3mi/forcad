@@ -2,7 +2,7 @@ module forcad_test_model
     use, intrinsic :: iso_fortran_env, only: int64
     use forcad, only: rk, parametric_model, sketch_constraint, geometry_pattern, linear_pattern, coordinate_frame, make_coordinate_frame, &
         nurbs_curve, nurbs_surface, nurbs_volume, nurbs_multipatch_volume, multipatch_connection
-    use forcad, only: design_response
+    use forcad, only: design_response, design_definition
     use forunittest, only: unit_tests
     implicit none
     private
@@ -100,7 +100,10 @@ contains
     subroutine check_feature_lifecycle(ut,ti)
         type(unit_tests),intent(inout) :: ut
         integer,intent(inout) :: ti
-        type(parametric_model) :: design,copy
+        type(parametric_model) :: design,copy,rebuilt
+        type(design_definition) :: info
+        type(nurbs_volume) :: original,replayed
+        class(*),allocatable :: fixed
         type(coordinate_frame) :: base,local,pose
         integer,allocatable :: ids(:),changes(:)
         integer :: face,solid,unit,status
@@ -152,6 +155,19 @@ contains
         close(unit)
         call ut%test(ti)%check(name='Copy stops at a frozen profile and includes its NURBS snapshot',group=group, &
             res=status==0.and.copy%err%ok.and.size(ids)==2.and.copy%id('Fixed_Plate')>0,expected=.true.)
+        ti=ti+1
+        call design%get_definition(face,info,fixed)
+        call rebuilt%add_snapshot('Sheet',fixed,info%placement)
+        call rebuilt%extrude('Plate','Sheet',5)
+        call rebuilt%get_volume('Plate',replayed)
+        call design%get_volume('Plate',original)
+        call ut%test(ti)%check(name='Fixed geometry and local axes reconstruct an identical extrusion',group=group, &
+            res=rebuilt%err%ok.and.info%detached.and.info%rank==2.and. &
+                maxval(abs(original%get_Xc()-replayed%get_Xc()))<tol,expected=.true.)
+        ti=ti+1
+        call rebuilt%add_snapshot('Sheet',fixed)
+        call ut%test(ti)%check(name='A duplicate fixed input cannot replace another definition',group=group, &
+            res=.not.rebuilt%err%ok.and.rebuilt%definition_count()==2,expected=.true.)
         ti=ti+1
         call design%freeze_features([face],.false.)
         call design%set_parameter('Width','40 mm',changes)

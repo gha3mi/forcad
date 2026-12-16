@@ -67,7 +67,7 @@
 module forcad
 
     use forcad_kinds, only: rk
-    use forcad_model, only: parametric_model, design_response
+    use forcad_model, only: parametric_model, design_response, design_definition
     use forcad_model_sketch, only: sketch_constraint
     use forcad_nurbs_curve, only: nurbs_curve
     use forcad_nurbs_surface, only: nurbs_surface
@@ -92,7 +92,7 @@ module forcad
     implicit none
 
     private
-    public parametric_model, design_response, sketch_constraint
+    public parametric_model, design_response, design_definition, sketch_constraint
     public rk, nurbs_curve, nurbs_surface, nurbs_volume, nurbs_control_lattice
     public geometry_pattern,mirror_copy,linear_pattern,circular_pattern,pattern_step,pattern_extent,pattern_full
     public pattern_placement,apply_pattern_placement,pattern_side,pattern_join

@@ -180,9 +180,146 @@ contains
             ti=ti+1
         end associate
         call clear_document_history(clip)
+        call check_saved_design(ut,ti,output_dir,doc,face,solid)
         call clear_document_history(doc)
     end subroutine
 
+
+    subroutine check_saved_design(ut,ti,folder,doc,face,solid)
+        use studio_document, only: clear_document_history,document_has_changes,commit_working_frames
+        use studio_project_file, only: save_project_document,open_project_document
+        use studio_fortran_export, only: export_project_fortran
+        use studio_coordinate_frames, only: frame_collection
+        use studio_parametric, only: edit_dimension,dimension_ids
+        use studio_units, only: unit_mm
+        type(unit_tests),intent(inout) :: ut
+        integer,intent(inout) :: ti
+        character(*),intent(in) :: folder
+        type(studio_document_t),intent(inout) :: doc
+        integer,intent(in) :: face,solid
+        character(*),parameter :: group='studio_project_file'
+        type(studio_document_t) :: loaded
+        type(single_patch_controls) :: initial,after
+        type(document_undo_result_t) :: undo
+        type(frame_collection) :: next
+        character(:),allocatable :: path,error,source
+        integer,allocatable :: ids(:)
+        integer :: width,depth,unit,n
+        integer(int64) :: revision
+        logical :: changed
+
+        path=folder//'linked.fcad'
+        call rename_single_patch(2,face,'Renamed profile',error,doc%patches)
+        if(len(error)/=0)error stop error
+        width=doc%patches%design%model%id('Width')
+        call save_project_document(doc,path,error)
+        if(len(error)/=0)error stop error
+        call open_project_document(loaded,path,error)
+        if(len(error)/=0)error stop error
+        associate(c=>loaded%patches)
+            call dimension_ids(c,3,solid,ids)
+            call ut%test(ti)%check(name='Reopen binds the original drivers by ID after a rename',group=group, &
+                res=size(ids)==3.and.any(ids==width).and.c%linked_feature(3,solid)==doc%patches%linked_feature(3,solid) &
+                    .and.c%patch_name(2,face)=='Renamed profile'.and..not.document_has_changes(loaded),expected=.true.)
+            ti=ti+1
+            call dimension_ids(c,3,solid+1,ids)
+            call ut%test(ti)%check(name='Private copied inputs stay independent after reopening',group=group, &
+                res=size(ids)==3.and..not.any(ids==width),expected=.true.)
+            ti=ti+1
+            call read_single_patch_controls(3,initial,solid,c)
+            revision=c%patch_revision(3,solid+1)
+            call edit_dimension(loaded,width,'30',unit_mm,changed,error)
+            call read_single_patch_controls(3,after,solid,c)
+            call ut%test(ti)%check(name='Reopened expression rebuilds the tilted solid and skips its copy',group=group, &
+                res=changed.and.maxval(after%points(3,:))-minval(after%points(3,:))==60.and. &
+                    c%patch_revision(3,solid+1)==revision,expected=.true.)
+            ti=ti+1
+            call undo_document_edit(loaded,undo)
+            call read_single_patch_controls(3,after,solid,c)
+            call ut%test(ti)%check(name='One Undo returns to the reopened saved design',group=group, &
+                res=undo%changed.and.same_controls(initial,after).and..not.document_has_changes(loaded),expected=.true.)
+            ti=ti+1
+            next=loaded%frames
+            next%entries(1)%placement%origin(1)=5
+            changed=commit_working_frames(loaded,next,'Move reopened frame',error)
+            call read_single_patch_controls(3,after,solid,c)
+            call ut%test(ti)%check(name='A document frame still drives reloaded features',group=group, &
+                res=changed.and.all(after%points(1,:)==initial%points(1,:)+5),expected=.true.)
+            ti=ti+1
+
+            call export_project_fortran(loaded,folder//'linked.f90',error)
+            if(len(error)/=0)error stop error
+            call read_source(folder//'linked.f90')
+            call ut%test(ti)%check(name='Fortran export keeps formulas, placements and profile references',group=group, &
+                res=index(source,'2*Width')>0.and.index(source,'call design%set_parameters')>0.and. &
+                    index(source,'call design%extrude')>0.and.index(source,'call design%move')>0.and. &
+                    index(source,'call build_volume_')==0.and.index(source,'use studio_')==0,expected=.true.)
+            ti=ti+1
+
+            call c%detach_feature(2,face,error)
+            if(len(error)/=0)error stop error
+            call save_project_document(loaded,path,error)
+            if(len(error)/=0)error stop error
+            call open_project_document(loaded,path,error)
+            if(len(error)/=0)error stop error
+            depth=c%design%model%id('Depth')
+            call ut%test(ti)%check(name='Pruning unused inputs preserves persistent dimension and feature IDs',group=group, &
+                res=c%design%persistent_id(depth)==doc%patches%design%model%id('Depth').and. &
+                    c%design%persistent_id(c%linked_feature(3,solid))==doc%patches%linked_feature(3,solid),expected=.true.)
+            ti=ti+1
+            call edit_dimension(loaded,depth,'8',unit_mm,changed,error)
+            call read_single_patch_controls(3,after,solid,c)
+            call ut%test(ti)%check(name='The fixed profile still supports a linked extrusion after reopening',group=group, &
+                res=changed.and.c%linked_feature(2,face)==0.and.c%design%model%id('Width')==0.and. &
+                    maxval(after%points(2,:))-minval(after%points(2,:))==8,expected=.true.)
+            ti=ti+1
+            call export_project_fortran(loaded,folder//'fixed.f90',error)
+            if(len(error)/=0)error stop error
+            call read_source(folder//'fixed.f90')
+            call ut%test(ti)%check(name='Export uses an exact fixed input and an editable depth',group=group, &
+                res=index(source,'call design%add_snapshot')>0.and.index(source,'call design%extrude')>0,expected=.true.)
+            ti=ti+1
+
+            initial=after
+            initial%points(1,1)=initial%points(1,1)+0.25_rk
+            call commit_single_patch_controls(3,initial,changed,error,c,solid)
+            if(.not.changed)error stop 'Expected an independent control edit'
+            call save_project_document(loaded,path,error)
+            if(len(error)/=0)error stop error
+            call open_project_document(loaded,path,error)
+            if(len(error)/=0)error stop error
+            call read_single_patch_controls(3,after,solid,c)
+            call ut%test(ti)%check(name='Direct edits reopen exactly and never reattach to stale definitions',group=group, &
+                res=c%linked_feature(3,solid)==0.and.same_controls(initial,after).and.c%linked_feature(3,solid+1)>0,expected=.true.)
+            ti=ti+1
+
+            open(newunit=unit,file=path,access='stream',form='unformatted',status='old',action='readwrite')
+            inquire(unit,size=n)
+            deallocate(source)
+            allocate(character(n)::source)
+            read(unit)source
+            n=index(source,'ForCAD design')
+            if(n==0)error stop 'Expected a Core checkpoint'
+            write(unit,pos=n)'!'
+            close(unit)
+            revision=c%patch_revision(3,solid)
+            call open_project_document(loaded,path,error)
+            call ut%test(ti)%check(name='Corrupt graph leaves the active document intact',group=group, &
+                res=len(error)>0.and.c%patch_revision(3,solid)==revision.and.c%linked_feature(3,solid+1)>0,expected=.true.)
+            ti=ti+1
+        end associate
+        call clear_document_history(loaded)
+    contains
+        subroutine read_source(file)
+            character(*),intent(in) :: file
+            if(allocated(source))deallocate(source)
+            open(newunit=unit,file=file,access='stream',form='unformatted',status='old',action='read')
+            inquire(unit,size=n)
+            allocate(character(n)::source)
+            read(unit)source
+            close(unit)
+        end subroutine
+    end subroutine
 
     subroutine run_studio_edit_history_tests(ut, ti, output_dir)
         type(unit_tests), intent(inout) :: ut

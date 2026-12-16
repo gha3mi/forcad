@@ -36,6 +36,9 @@ module studio_dimensions
         integer :: unit=unitless
         integer(int64) :: state=0
         integer,allocatable :: handles(:,:)
+        integer,allocatable :: saved_ids(:)
+    contains
+        procedure :: persistent_id
     end type
 
     ! Creation stores the field definitions and placement. A formula change
@@ -52,6 +55,22 @@ module studio_dimensions
     end type
 
 contains
+
+    ! Core handles are dense and local to the loaded branch. Retain the
+    ! original identities across pruning and allocate new ones above them.
+    integer function persistent_id(design,handle) result(id)
+        class(studio_design_t),intent(in) :: design
+        integer,intent(in) :: handle
+        integer :: n
+        id=handle
+        if(.not.allocated(design%saved_ids).or.handle<1)return
+        n=size(design%saved_ids)
+        if(handle<=n)then
+            id=design%saved_ids(handle)
+        else
+            id=design%saved_ids(n)+(handle-n)
+        end if
+    end function
 
     function feature_name(kind,variant) result(name)
         integer,intent(in) :: kind,variant
@@ -527,7 +546,7 @@ contains
         error='Could not read copied definitions.'
         read(unit,iostat=status)units,shift
         if(status/=0)return
-        prefix='Copy'//integer_text(edit%keep+1)//'_'
+        prefix='Copy'//integer_text(design%persistent_id(edit%keep+1))//'_'
         call design%model%read_design(unit,prefix,ids)
         call take_design_error(design,error)
         if(len(error)/=0)return

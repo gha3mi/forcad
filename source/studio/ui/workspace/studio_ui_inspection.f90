@@ -164,7 +164,8 @@ contains
                 call v%formula%setText(formula)
                 call v%formula%setReadOnly(.not.v%editable)
                 call v%edit_formula%setVisible(.not.v%editable)
-                call v%dimension_links%setText(links//new_line('a')//'Formulas last for this session.')
+                call v%dimension_links%setText(links)
+                call v%dimension_links%setVisible(len(links)>0)
             end associate
         end select
     end subroutine

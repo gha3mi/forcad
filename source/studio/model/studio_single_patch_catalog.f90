@@ -68,7 +68,7 @@ contains
     end procedure studio_patch_is_staged
 
     module procedure install_studio_patch_catalog
-        integer :: kind,variant
+        integer :: kind,variant,id
 
         if(present(catalog))then
             call install(catalog)
@@ -90,6 +90,9 @@ contains
                 do variant=1,size(owner%catalogs(kind)%entries)
                     if(owner%catalogs(kind)%entries(variant)%removed)cycle
                     call advance_patch_revision(owner%catalogs(kind)%entries(variant))
+                    if(.not.allocated(owner%design))cycle
+                    id=owner%design%handles(kind,variant)
+                    if(id>0)owner%design%links(id)%stamp=owner%patch_revision(kind,variant,mesh=.true.)
                 end do
             end do
             owner%selection=staged%selection

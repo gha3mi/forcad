@@ -5,4 +5,8 @@ category: Projects and exchange
 2. If prompted for a destination, choose the project folder and enter a name ending in `.fcad`.
 3. To create a separate copy on disk, use **Project → Save as** (**Ctrl+Shift+S**) and give it a different name.
 
-Use **Project → Open** to reopen the saved geometry, multipatches, meshes and project settings. The project keeps [named working frames](working-frame.html) and remembers which frame was active. To send someone the editable model, share the `.fcad` file. [Saved chats, reference attachments, and viewport captures](../assistant/project-data.html) live separately in the project folder.
+Reopen the file with **Project → Open**. Select a linked patch in **Scene** and open the **Inspector** to edit its dimensions. For example, changing `Width` also updates a height defined as `2 * Width` and any linked extrusion.
+
+The project keeps the geometry, assemblies, meshes, [working frames](working-frame.html), units and formulas. Undo history stays in the current session. [Chats, attachments and viewport captures](../assistant/project-data.html) are stored separately.
+
+Studio saves version 2 projects. Version 1 files open with independent patches. Use **Save as** to keep a copy for older versions of Studio.

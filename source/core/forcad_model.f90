@@ -140,7 +140,7 @@ module forcad_model
     use forcad_multipatch_volume, only: nurbs_multipatch_volume
     implicit none
     private
-    public :: parametric_model, design_response
+    public :: parametric_model, design_response, design_definition
 
     !> One scalar result of a parameter study. A name alone selects a
     !! parameter, length, area or volume. Use axis=1,2,3 for the world
@@ -156,6 +156,23 @@ module forcad_model
         character(:), allocatable :: text
         real(rk) :: number=0.0_rk
     end type
+
+    !> Construction inputs for inspection or source generation. Geometry is
+    !! copied only when explicitly requested for a detached reference.
+    type :: design_definition
+        integer :: op=0, source=0, frame_id=0, rank=0
+        logical :: detached=.false.
+        type(coordinate_frame) :: placement
+        type(argument), allocatable :: inputs(:)
+    end type
+
+    abstract interface
+        logical function accept_definition(id,op,source,frame_id,arity,detached)
+            implicit none
+            integer, intent(in) :: id,op,source,frame_id,arity
+            logical, intent(in) :: detached
+        end function
+    end interface
 
     character(*), parameter :: signature='ForCAD design 2'
 
@@ -224,7 +241,8 @@ module forcad_model
         procedure :: dependencies
         procedure :: rename => rename_definition
         procedure :: detach
-        procedure :: freeze_features, write_branch
+        procedure :: freeze_features, write_branch, branch_ids
+        procedure :: get_definition, add_snapshot
         procedure :: write_design
         procedure :: read_design
         procedure :: set_frame
@@ -346,6 +364,98 @@ contains
         name=''
         if (id>0.and.id<=self%count) name=self%names%label(id)
     end function
+
+    !> Read an evaluated definition without changing the model or its diagnostics.
+    !! A zero operation denotes an invalid handle.
+    subroutine get_definition(self,id,info,snapshot)
+        class(parametric_model), intent(in) :: self
+        integer, intent(in) :: id
+        type(design_definition), intent(out) :: info
+        class(*), allocatable, optional, intent(out) :: snapshot
+        integer :: i
+
+        if (id<1.or.id>self%count) return
+        associate(rule=>self%nodes(id)%rule)
+            info%op=rule%op
+            info%source=rule%source
+            info%frame_id=rule%frame_id
+            info%detached=rule%detached
+            if (allocated(self%nodes(id)%output)) info%rank=dimension(self%nodes(id)%output)
+            if (allocated(rule%frame)) info%placement=rule%frame
+            if (rule%detached) then
+                info%placement=self%nodes(id)%output%frame
+                if (present(snapshot)) then
+                    select case(info%rank)
+                    case(1)
+                        allocate(snapshot,source=self%nodes(id)%output%curve)
+                    case(2)
+                        allocate(snapshot,source=self%nodes(id)%output%surface)
+                    case(3)
+                        allocate(snapshot,source=self%nodes(id)%output%volume)
+                    case default
+                        return
+                    end select
+                end if
+                return
+            end if
+            allocate(info%inputs(size(rule%args)))
+            do i=1,size(rule%args)
+                if (rule%op==scalar) then
+                    info%inputs(i)%text=parameter_formula(self,id)
+                else if (allocated(rule%args(i)%text)) then
+                    info%inputs(i)%text=rule%args(i)%text
+                else
+                    info%inputs(i)%number=rule%args(i)%code(1)%number%value
+                end if
+            end do
+        end associate
+    end subroutine
+
+    !> Introduce an independent NURBS input for downstream construction.
+    !! Coordinates are already in world space. The frame defines local directions.
+    subroutine add_snapshot(self,name,patch,frame)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: patch
+        type(coordinate_frame), optional, intent(in) :: frame
+        type(geometry), allocatable :: body
+        type(edit) :: change(1)
+        integer :: id
+        character(:),allocatable :: error
+
+        if (.not.self%err%ok) return
+        if (len_trim(name)==0.or.index(name,' ')==1.or.self%id(name)/=0) then
+            call fail(self,'Choose a distinct name for the fixed input.')
+            return
+        end if
+        allocate(body)
+        if (present(frame)) body%frame=frame
+        select type(patch)
+        type is(nurbs_curve)
+            if (patch%err%ok.and.patch%is_valid()) body%curve=patch
+        type is(nurbs_surface)
+            if (patch%err%ok.and.patch%is_valid()) body%surface=patch
+        type is(nurbs_volume)
+            if (patch%err%ok.and.patch%is_valid()) body%volume=patch
+        end select
+        if (dimension(body)==0.or..not.body%frame%valid()) then
+            call fail(self,'A fixed input needs a valid native patch and frame.')
+            return
+        end if
+        call reserve(self,self%count+1)
+        call self%names%insert(name,id)
+        self%count=id
+        call move_alloc(body,self%nodes(id)%output)
+        change(1)%id=id
+        allocate(change(1)%rule)
+        associate(rule=>change(1)%rule)
+            rule%op=instance
+            rule%detached=.true.
+            allocate(rule%parents(0),rule%args(0))
+        end associate
+        error=''
+        call finish_edit(self,change,id-1,error)
+    end subroutine
 
     !> Return direct inputs and consumers without walking the rest of the model.
     subroutine dependencies(self,name,inputs,users)
@@ -586,7 +696,7 @@ contains
             deallocate(change%rule)
         end do
         do i=keep+1,self%count
-            self%nodes(i)=node()
+            self%nodes(i)=node(users=id_list())
             self%numbers(i)=quantity()
         end do
         call self%names%truncate(keep)
@@ -2852,11 +2962,28 @@ contains
         integer,intent(in) :: unit,roots(:)
         integer,allocatable,intent(out) :: ids(:)
         integer,intent(out) :: status
-        integer,allocatable :: map(:),queue(:)
+        integer,allocatable :: map(:)
+        integer :: i
+
+        call self%branch_ids(roots,ids,status)
+        if (status/=0) return
+        allocate(map(0:self%count),source=0)
+        map(ids)=[(i,i=1,size(ids))]
+        call write_rules(self,unit,ids,map,status)
+    end subroutine
+
+    !> Return all transitive inputs and outputs once, in checkpoint order.
+    subroutine branch_ids(self,roots,ids,status)
+        class(parametric_model),intent(in) :: self
+        integer,intent(in) :: roots(:)
+        integer,allocatable,intent(out) :: ids(:)
+        integer,intent(out) :: status
+        logical,allocatable :: selected(:)
+        integer,allocatable :: queue(:)
         integer :: i,j,k,n
         status=1
         if (.not.self%err%ok.or.any(roots<1).or.any(roots>self%count)) return
-        allocate(map(0:self%count),source=0)
+        allocate(selected(self%count),source=.false.)
         allocate(queue(self%count))
         n=0
         do i=1,size(roots)
@@ -2871,14 +2998,19 @@ contains
             end associate
             k=k+1
         end do
-        ids=pack([(i,i=1,self%count)],map(1:)>0)
-        map(ids)=[(i,i=1,n)]
-        call write_rules(self,unit,ids,map,status)
+        allocate(ids(n))
+        j=0
+        do i=1,self%count
+            if (.not.selected(i)) cycle
+            j=j+1
+            ids(j)=i
+        end do
+        status=0
     contains
         subroutine enqueue(id)
             integer,intent(in) :: id
-            if (map(id)/=0) return
-            map(id)=1
+            if (selected(id)) return
+            selected(id)=.true.
             n=n+1
             queue(n)=id
         end subroutine
@@ -2950,11 +3082,12 @@ contains
     !> Read into an empty model, or import with an optional prefix. Source
     !! handles are mapped to destination handles in id_map. Never bind a
     !! missing reference to a similarly named definition in the destination.
-    subroutine read_design(self,unit,prefix,id_map)
+    subroutine read_design(self,unit,prefix,id_map,accept)
         class(parametric_model), intent(inout) :: self
         integer, intent(in) :: unit
         character(*), optional, intent(in) :: prefix
         integer, allocatable, optional, intent(out) :: id_map(:)
+        procedure(accept_definition), optional :: accept
         type(parametric_model) :: incoming
         type(edit), allocatable :: changes(:)
         character(:), allocatable :: error,label,base
@@ -2963,7 +3096,7 @@ contains
         if (.not.self%err%ok) return
         self%evaluated=0
         self%rebuilt=0
-        call decode_design(incoming,unit,error)
+        call decode_design(incoming,unit,error,accept)
         if (len(error)/=0) then
             call fail(self,error)
             return
@@ -3048,7 +3181,8 @@ contains
         if (status/=0) return
     end subroutine
 
-    subroutine decode_design(model,unit,error)
+    subroutine decode_design(model,unit,error,accept)
+        procedure(accept_definition), optional :: accept
         type(parametric_model), intent(out) :: model
         integer, intent(in) :: unit
         character(:), allocatable, intent(out) :: error
@@ -3083,6 +3217,10 @@ contains
             else
                 if (source==0.and.op/=sketch.and.(op>=revolution.or.any(op==[extrusion,end_face,boundary,point,pattern,instance]))) return
                 if (.not.valid_layout(op,arity(i),others,selector)) return
+            end if
+            ! Hosts can reject unsupported constructions before regeneration.
+            if (present(accept)) then
+                if (.not.accept(i,op,source,frame_id,arity(i),frozen==1)) return
             end if
             call reserve(model,i)
             call model%names%insert(label,id)

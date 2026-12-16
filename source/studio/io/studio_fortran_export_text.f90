@@ -3,12 +3,13 @@ module studio_fortran_export_text
     use studio_presentation_text, only: integer_text
     implicit none(type,external)
     private
-    public :: source_writer, integer_list, real_literal, logical_literal
+    public :: source_writer, integer_list, real_literal, logical_literal, quoted
 
     type :: source_writer
         integer :: unit=0, status=0
     contains
         procedure :: line => write_line
+        procedure :: statement => write_statement
         procedure :: integers => write_integers
         procedure :: reals => write_reals
     end type source_writer
@@ -24,6 +25,46 @@ contains
         write(source%unit,'(a)',iostat=io)text
         if(io/=0)source%status=io
     end subroutine write_line
+
+    ! Keep model data inside literals, even when a file contains a quote,
+    ! a line break or a backslash interpreted by a compiler extension.
+    function quoted(value) result(text)
+        character(*),intent(in) :: value
+        character(:),allocatable :: text
+        integer :: i,first,code
+
+        text="'"
+        first=1
+        do i=1,len_trim(value)
+            code=iachar(value(i:i))
+            if(code>=32.and.code<=126.and.code/=39.and.code/=92)cycle
+            text=text//value(first:i-1)//"'//achar("//integer_text(code)//")//'"
+            first=i+1
+        end do
+        text=text//trim(value(first:))//"'"
+    end function
+
+    ! Free-form continuation also works inside character literals. Require
+    ! adjacent ampersands there to preserve every character of a formula.
+    subroutine write_statement(source,text)
+        class(source_writer),intent(inout) :: source
+        character(*),intent(in) :: text
+        integer :: first,last,split
+        character(:),allocatable :: indent
+
+        first=1
+        indent='        '
+        do while(len(text)-first+1>116)
+            last=first+115
+            split=scan(text(first:last),',',back=.true.)
+            if(split<50)split=scan(text(first:last),' ',back=.true.)
+            if(split>=50)last=first+split-1
+            call source%line(indent//text(first:last)//'&')
+            first=last+1
+            indent='        &'
+        end do
+        call source%line(indent//text(first:))
+    end subroutine
 
     subroutine write_integers(source,target,values)
         class(source_writer),intent(inout) :: source

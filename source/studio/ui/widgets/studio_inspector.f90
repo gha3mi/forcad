@@ -90,7 +90,7 @@ contains
         call row%setSpacing(4)
         view%formula=QLineEdit()
         call view%formula%setAccessibleName('Dimension expression')
-        call set_status_hint(view%formula,'Enter to update linked geometry · Formulas last for this session')
+        call set_status_hint(view%formula,'Enter to update linked geometry')
         call row%addWidget(view%formula,1)
         view%edit_formula=QPushButton('Edit')
         call view%edit_formula%setAccessibleName('Edit reference expression')

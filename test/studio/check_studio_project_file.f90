@@ -27,6 +27,8 @@ contains
         character(len('ForCAD Studio project')) :: signature
         integer :: rank, id, unit, status, file_version
         logical :: public_api, volume, depends_on_studio
+        integer :: metadata(14), design_unit, position, bytes
+        character(:), allocatable :: records
 
         project = output_dir//'round trip.fcad'
         call reset_project_document(doc,.false.)
@@ -54,14 +56,30 @@ contains
 
         open(newunit=unit, file=project, status='old', access='stream', form='unformatted', action='readwrite')
         read(unit) signature, file_version
-        call ut%test(ti)%check(name="FCAD writes the version 1 header", group="studio_project_file", &
-            res=signature=='ForCAD Studio project' .and. file_version==1, expected=.true.)
+        call ut%test(ti)%check(name="FCAD writes the version 2 header", group="studio_project_file", &
+            res=signature=='ForCAD Studio project' .and. file_version==2, expected=.true.)
         ti = ti + 1
+        ! A v1 document has the same independent patch, assembly and mesh
+        ! records, immediately after the common header. No design field.
+        read(unit) metadata, design_unit
+        if (design_unit /= -1) error stop 'Unlinked geometry should have no design'
+        inquire(unit, pos=position, size=bytes)
+        allocate(character(bytes-position+1) :: records)
+        read(unit) records
         write(unit,pos=1) signature, file_version + 1
         close(unit)
         call open_project_document(loaded, project, error)
         call ut%test(ti)%check(name="FCAD rejects an unknown format version", group="studio_project_file", &
             res=index(error,'version or numeric encoding is unsupported')>0, expected=.true.)
+        ti = ti + 1
+
+        open(newunit=unit, file=output_dir//'v1.fcad', status='replace', access='stream', form='unformatted')
+        write(unit) signature, 1, metadata, records
+        close(unit)
+        call open_project_document(loaded, output_dir//'v1.fcad', error)
+        call ut%test(ti)%check(name="Version 1 geometry opens without inferred design links", group="studio_project_file", &
+            res=len(error)==0 .and. .not.allocated(loaded%patches%design) .and. &
+            single_patch_name(3,id,catalog=loaded%patches)=='Saved solid', expected=.true.)
         ti = ti + 1
 
         open(newunit=unit, file=output_dir//'invalid.fcad', status='replace', action='write')

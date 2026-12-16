@@ -1,7 +1,9 @@
 module studio_project_file
     use, intrinsic :: iso_c_binding, only: c_null_char,c_double,c_int
     use, intrinsic :: iso_fortran_env, only: int64,iostat_end
-    use studio_forcad, only: rk
+    use studio_forcad, only: rk,studio_native_patch
+    use studio_project_design, only: write_project_design,read_project_design,valid_design_frames
+    use studio_dimensions, only: read_design_geometry
     use studio_patch_stream, only: write_patch,read_patch,indexable_shape
     use studio_single_patch, only: studio_patch_catalog,allocate_studio_patch_catalog,stage_studio_patch, &
         install_studio_patch_catalog,studio_patch_is_staged,studio_patch_resolution,single_patch_count, &
@@ -46,7 +48,7 @@ module studio_project_file
     end type patch_record
 
     character(*), parameter :: signature='ForCAD Studio project'
-    integer, parameter :: version=1,endian_marker=int(z'01020304')
+    integer, parameter :: version=2,endian_marker=int(z'01020304')
 
 contains
     subroutine reset_project_document(document,include_templates)
@@ -187,6 +189,7 @@ contains
         integer, intent(out) :: status
         type(studio_patch_catalog), intent(in), optional :: catalog
         integer :: counts(3),selection(3),kind,variant,index,present_flag,material(5)
+        integer,allocatable :: bindings(:,:)
         class(*), allocatable :: geometry
         character(:), allocatable :: name
 
@@ -197,21 +200,29 @@ contains
         write(unit,iostat=status)signature,version,endian_marker,storage_size(0),storage_size(0.0_rk), &
             storage_size(0.0_c_double),units_id,display_unit,templates,counts,selection,count_multipatches(collection)
         if(status/=0)return
+        call write_project_design(unit,catalog,bindings,status)
+        if(status/=0)return
         do kind=1,3
             do variant=1,counts(kind)
                 present_flag=merge(1,0,single_patch_available(kind,variant,catalog=catalog))
+                ! 0 is an empty slot, 1 stores NURBS data, higher values
+                ! identify a Core output. Never store two sources of geometry.
+                if(allocated(bindings))then
+                    if(variant<=size(bindings,2))present_flag=present_flag+bindings(kind,variant)
+                end if
                 write(unit,iostat=status)present_flag
                 if(status/=0)return
                 if(present_flag==0)cycle
-                call copy_single_patch_geometry(kind,variant,geometry,catalog=catalog)
-                status=1
-                if(.not.allocated(geometry))return
                 name=single_patch_name(kind,variant,catalog=catalog)
                 material=scene_patch_appearance(scene,kind,variant)
                 call write_text(unit,name,status)
                 if(status/=0)return
                 write(unit,iostat=status)material,studio_patch_resolution(kind,variant,catalog=catalog)
                 if(status/=0)return
+                if(present_flag>1)cycle
+                call copy_single_patch_geometry(kind,variant,geometry,catalog=catalog)
+                status=1
+                if(.not.allocated(geometry))return
                 call write_patch(unit,kind,geometry,status)
                 if(status/=0)return
             end do
@@ -263,6 +274,9 @@ contains
                 call read_frames(unit,project%frames,status)
                 if(status/=0)project%error='Invalid coordinate frame data in project.'
             end if
+        end if
+        if(len(project%error)==0)then
+            if(.not.valid_design_frames(project%patches,project%frames))project%error='Invalid design bindings or working frames.'
         end if
         if(len(project%error)==0)then
             read(unit,iostat=status)extra
@@ -335,7 +349,7 @@ contains
         if(status/=0)return
         if(header/=signature)return
         error='This ForCAD Studio project version or numeric encoding is unsupported.'
-        if(file_version/=version.or.endian/=endian_marker)return
+        if((file_version/=1.and.file_version/=version).or.endian/=endian_marker)return
         if(integer_bits/=storage_size(0).or.kernel_bits/=storage_size(0.0_rk).or.ui_bits/=storage_size(0.0_c_double))return
         error='The project file is incomplete or contains invalid document data.'
         read(unit,iostat=status)units_id,display_unit,templates,counts,selection,groups
@@ -347,6 +361,12 @@ contains
         if(sum(int(counts,int64))+5_int64*groups>remaining_file_units(unit)/integer_units)return
         call allocate_studio_patch_catalog(staged,counts,selection,status)
         if(status/=0)return
+        if(file_version==version)then
+            error='Invalid or incomplete project design.'
+            call read_project_design(unit,staged,counts,status)
+            if(status/=0)return
+            error='Invalid geometry or design reference in the project.'
+        end if
         done=0
         total=sum(int(counts,int64))
         do kind=1,3
@@ -356,7 +376,7 @@ contains
                 n=min(batch_size,counts(kind)-first+1)
                 allocate(batch(n))
                 do i=1,n
-                    call read_patch_record(unit,kind,first+i-1,scene,batch(i),status)
+                    call read_patch_record(unit,kind,first+i-1,scene,staged,batch(i),status)
                     if(status/=0)return
                 end do
                 !$omp parallel do default(none) shared(batch,staged,scene,first,kind,n) &
@@ -402,18 +422,30 @@ contains
         error=''
     end subroutine read_document
 
-    subroutine read_patch_record(unit,kind,variant,scene,record,status)
+    subroutine read_patch_record(unit,kind,variant,scene,staged,record,status)
+        type(studio_patch_catalog),intent(inout) :: staged
+        type(studio_native_patch) :: object
         integer,intent(in) :: unit,kind,variant
         type(studio_scene_t),intent(inout) :: scene
         type(patch_record),intent(out) :: record
         integer,intent(out) :: status
-        integer :: present_flag,material(5)
+        integer :: present_flag,material(5),id
 
         read(unit,iostat=status)present_flag
         if(status/=0)return
         if(present_flag==0.and.variant>2)return
         status=1
-        if(present_flag/=1)return
+        if(present_flag<1)return
+        id=present_flag-1
+        if(id>0)then
+            if(variant<=2.or..not.allocated(staged%design))return
+            if(id>size(staged%design%links))return
+            associate(link=>staged%design%links(id))
+                if(link%kind/=kind.or.link%variant/=0.or.link%frozen)return
+                link%variant=variant
+                staged%design%handles(kind,variant)=id
+            end associate
+        end if
         call read_text(unit,record%name,status)
         if(status/=0)return
         read(unit,iostat=status)material,record%resolution
@@ -423,8 +455,15 @@ contains
         if(any(material(2:4)>255).or.(any(material(2:4)<0).and..not.all(material(2:4)==-1)))return
         if(any(record%resolution<0))return
         if(.not.indexable_shape(max(17,record%resolution(:kind))))return
-        call read_patch(unit,kind,record%geometry,status)
-        if(status/=0)return
+        if(id>0)then
+            call read_design_geometry(staged%design,id,kind,object,record%error)
+            if(len(record%error)>0)return
+            call move_alloc(object%geometry,record%geometry)
+            status=0
+        else
+            call read_patch(unit,kind,record%geometry,status)
+            if(status/=0)return
+        end if
         associate(entry=>scene%catalog(kind)%entries(variant))
             entry%visible=material(1)==1
             entry%rgb=material(2:4)

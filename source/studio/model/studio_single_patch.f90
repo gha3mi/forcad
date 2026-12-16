@@ -147,7 +147,7 @@ module studio_single_patch
         procedure :: patch_name => catalog_patch_name
         procedure :: set_history_project
         procedure :: bind_dimensions,record_dimensions,detach_feature,import_dimensions
-        procedure :: linked_feature
+        procedure :: linked_feature, live_outputs
     end type studio_patch_catalog
 
     type(studio_patch_catalog) :: default_catalog
@@ -797,6 +797,39 @@ contains
             end associate
         end do
     end function
+
+    ! Identify current outputs in definition order. A profile precedes its
+    ! consumers, so a stale branch can be skipped in one pass on large projects.
+    subroutine live_outputs(catalog,roots)
+        class(studio_patch_catalog),intent(in) :: catalog
+        integer,allocatable,intent(out) :: roots(:)
+        logical,allocatable :: current(:)
+        integer :: i,n
+
+        n=0
+        if(allocated(catalog%design))n=catalog%design%model%definition_count()
+        if(n==0)then
+            allocate(roots(0))
+            return
+        end if
+        allocate(current(n),source=.false.)
+        associate(links=>catalog%design%links)
+            do i=1,n
+                associate(b=>links(i))
+                    if(b%kind<1)cycle
+                    if(b%frozen.or.b%variant==0)then
+                        current(i)=.true.
+                        if(b%frozen)cycle
+                    else
+                        if(feature_handle(catalog,b%kind,b%variant)/=i)cycle
+                        current(i)=b%stamp==catalog%patch_revision(b%kind,b%variant,mesh=.true.)
+                    end if
+                    if(b%source>0)current(i)=current(i).and.current(b%source)
+                end associate
+            end do
+            roots=pack([(i,i=1,n)],current.and.links(:n)%variant>0.and..not.links(:n)%frozen)
+        end associate
+    end subroutine
 
     subroutine bind_dimensions(catalog,edit,blob)
         class(studio_patch_catalog),intent(inout) :: catalog

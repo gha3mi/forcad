@@ -18,7 +18,7 @@ program check_core
 
     implicit none
 
-    integer, parameter :: ntests = 2064
+    integer, parameter :: ntests = 2066
     type(unit_tests) :: ut
     integer :: ti, status
     integer(int64) :: stamp
