@@ -144,7 +144,8 @@ module forcad_utils
         insert_knot_A_5_1, insert_knot_periodic_A_5_1, findspan, &
         elevate_degree_A_5_9, tetragon_Xc, remove_knots_A_5_8, &
         elemConn_Cn, unique, basis_bspline_2der, det, inv, dyad, gauss_leg, export_vtk_legacy, &
-        solve_spd_banded, solve_least_squares_qr, sparse_left_matmul, repelem, linspace, fill_uniform, eye, kron_eye, &
+        solve_spd_banded, solve_least_squares_qr, minimum_constraint_correction, &
+        sparse_left_matmul, repelem, linspace, fill_uniform, eye, kron_eye, &
         valid_knot_vector, knot_start, knot_end, active_knots, active_span_count, active_span, &
         active_knot_multiplicity, infer_knot_shape, knot_tolerance, map_parameter, valid_trace_side, periodic_topology, &
         rotate_points, transform_points, boundary_index, &
@@ -4996,6 +4997,56 @@ contains
     !===============================================================================
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
+    !> Minimum-norm least-squares correction in the row space. Optional
+    !! flags identify dependent equations in their original input order.
+    logical function minimum_constraint_correction(matrix,rhs,tolerance,correction,dependent) result(solved)
+        real(rk), intent(in), contiguous :: matrix(:,:),rhs(:,:)
+        real(rk), intent(in) :: tolerance
+        real(rk), allocatable, intent(out) :: correction(:,:)
+        logical, optional, intent(out) :: dependent(:)
+        real(rk), allocatable :: basis(:,:),row(:),reduced(:,:),solution(:,:)
+        real(rk) :: norm,threshold
+        integer :: i,j,pass,rank,nrows,ncontrols,status
+
+        solved=.false.
+        nrows=size(matrix,1)
+        ncontrols=size(matrix,2)
+        if (present(dependent)) then
+            if (size(dependent)/=nrows) return
+            dependent=.true.
+        end if
+        allocate(basis(ncontrols,min(nrows,ncontrols)),stat=status)
+        if(status/=0)return
+        allocate(row(ncontrols),stat=status)
+        if(status/=0)return
+        threshold=tolerance*maxval(abs(matrix))
+        rank=0
+        do i=1,nrows
+            row=matrix(i,:)
+            do pass=1,2
+                do j=1,rank
+                    row=row-dot_product(row,basis(:,j))*basis(:,j)
+                end do
+            end do
+            norm=norm2(row)
+            if(norm<=threshold)cycle
+            if (present(dependent)) dependent(i)=.false.
+            rank=rank+1
+            basis(:,rank)=row/norm
+            if(rank==ncontrols)exit
+        end do
+        if(rank==0.or.all(rhs==0.0_rk))then
+            allocate(correction(ncontrols,size(rhs,2)),source=0.0_rk,stat=status)
+            solved=status==0
+            return
+        end if
+        reduced=matmul(matrix,basis(:,:rank))
+        solution=solve_least_squares_qr(reduced,rhs)
+        if(size(solution,1)/=rank)return
+        correction=matmul(basis(:,:rank),solution)
+        solved=all(ieee_is_finite(correction))
+    end function minimum_constraint_correction
+
     !> Solve an overdetermined full-rank least-squares problem by pivoted QR.
     !!
     !! For \(A\in\mathbb R^{m\times n}\), \(m\ge n\), and one or more

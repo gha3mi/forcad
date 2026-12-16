@@ -3,6 +3,7 @@
 module forcad_model_operations
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
+    use forcad_model_sketch, only: sketch_layout, sketch_report, solve_sketch
     use forcad_model_assemblies, only: connected_group, connected_mesh
     use forcad_utils, only: coordinate_frame, frame_from_points, axis_rotation
     use forcad_nurbs_curve, only: nurbs_curve
@@ -16,6 +17,7 @@ module forcad_model_operations
     public :: geometry, dimension, control_layout, domain, valid_layout, check_input, build_primitive, construct_profile, &
         transform_shape, edit_shape, resolve_pattern, place_copy
 
+    public :: build_sketch, select_sketch_edge
     integer, parameter, public :: scalar=1, rectangle=2, circle=3, box=4, extrusion=5, end_face=6
     integer, parameter, public :: work_frame=7, boundary=8, point=9, pattern=10, instance=11
     integer, parameter, public :: location=12, polyline=13, arc=14, cylinder=15, tube=16
@@ -23,7 +25,7 @@ module forcad_model_operations
     integer, parameter, public :: translation=23, rotation=24, scaling=25, reflection=26, affine=27
     integer, parameter, public :: refinement=28, insertion=29, subdivision=30, extraction=31, section=32
     integer, parameter, public :: control=33, weight=34, deformation=35
-    integer, parameter, public :: assembly=36, member_patch=37, meshing=38
+    integer, parameter, public :: assembly=36, member_patch=37, meshing=38, sketch=39, sketch_edge=40
     real(rk), parameter :: degrees=180.0_rk/acos(-1.0_rk)
     real(rk), parameter :: zero(3)=0.0_rk
 
@@ -37,6 +39,7 @@ module forcad_model_operations
         type(nurbs_volume), allocatable :: volume
         type(connected_group), allocatable :: group
         type(connected_mesh), allocatable :: mesh
+        type(sketch_report), allocatable :: report
     end type
 
 contains
@@ -59,6 +62,10 @@ contains
             ok=n==0
         case(pattern)
             ok=n==0.or.n==8
+        case(sketch)
+            ok=selector>=2.and.selector<=n/2
+        case(sketch_edge)
+            ok=n==0.and.selector>0
         case(polyline)
             ok=n>=6.and.modulo(n,3)==0
         case(revolution,rotation)
@@ -96,8 +103,9 @@ contains
 
     ! Bare numbers use model lengths, radians or dimensionless values as
     ! appropriate. Explicit quantities must have the expected dimension.
-    subroutine check_input(op,i,value,powers,error,selector)
+    subroutine check_input(op,i,value,powers,error,selector,angular)
         integer, intent(in) :: op,i,powers(2),selector
+        logical, intent(in) :: angular
         real(rk), intent(in) :: value
         character(:), allocatable, intent(inout) :: error
         integer, parameter :: distance=1,positive=2,angle=3,number=4,count=5,nonnegative=6,ratio=7
@@ -106,6 +114,8 @@ contains
         select case(op)
         case(rectangle,circle,box,cylinder,tube,sweeping,fillet,chamfer)
             kind=positive
+        case(sketch)
+            if (angular) kind=angle
         case(arc)
             kind=merge(positive,angle,i==1)
         case(rotation,revolution)
@@ -212,6 +222,35 @@ contains
         end select
     end subroutine
 
+
+    subroutine build_sketch(layout,n,x,output,error)
+        type(sketch_layout), intent(in) :: layout
+        integer, intent(in) :: n
+        real(rk), intent(in) :: x(:)
+        type(geometry), intent(inout) :: output
+        character(:), allocatable, intent(out) :: error
+        real(rk), allocatable :: xyz(:)
+        allocate(output%report)
+        call solve_sketch(layout,n,x,xyz,output%report,error)
+        if (len(error)==0) call build_primitive(polyline,xyz,output,error)
+    end subroutine
+
+    subroutine select_sketch_edge(source,index,output,error)
+        type(geometry), intent(in) :: source
+        integer, intent(in) :: index
+        type(geometry), intent(inout) :: output
+        character(:), allocatable, intent(out) :: error
+        real(rk) :: ends(2,3)
+
+        error='Choose a segment of a planar sketch.'
+        if (.not.allocated(source%report)) return
+        if (index<1.or.index>=source%curve%get_nc()) return
+        ends(1,:)=source%curve%get_Xc(index)
+        ends(2,:)=source%curve%get_Xc(index+1)
+        allocate(output%curve)
+        call output%curve%set(degree=1,nc=2,Xc=ends)
+        error=''
+    end subroutine
 
     subroutine build_primitive(op,x,output,error)
         integer, intent(in) :: op

@@ -55,6 +55,21 @@
 !! call design%split('Half','Refined',axis=2,at=0.5_rk,side='left')
 !! ```
 !!
+!! A sketch is an open or closed polyline on the local XY plane. Use
+!! `sketch_constraint` from `forcad`. Here the first vertex stays fixed
+!! and the second follows a signed length along the local X direction.
+!!
+!! ```fortran
+!! call design%sketch('Rail',reshape([0,5,0,1],[2,2]), &
+!!     [sketch_constraint('fix',1),sketch_constraint('horizontal',1,2), &
+!!      sketch_constraint('dx',1,2,driver=1)], ['Width'],frame_name='Seat')
+!! ```
+!!
+!! Use get_curve for world geometry or get_sketch for local coordinates,
+!! remaining degrees of freedom and redundant constraint indices. The
+!! starting vertices select a solution branch for nonlinear constraints.
+!! Conflicting constraints or failure to converge preserve the old result.
+!!
 !! To join two blocks, number their sides U-, U+, V-, V+, W-, W+.
 !! Declare type(multipatch_connection) :: join(1) from forcad.
 !!
@@ -90,7 +105,9 @@ module forcad_model
         scalar, rectangle, circle, box, extrusion, end_face, work_frame, boundary, point, pattern, instance, &
         location, polyline, arc, cylinder, tube, revolution, sweeping, lofting, filling, fillet, chamfer, &
         translation, rotation, scaling, reflection, affine, refinement, insertion, subdivision, extraction, &
-        section, control, weight, deformation, assembly, member_patch, meshing
+        section, control, weight, deformation, assembly, member_patch, meshing, sketch, sketch_edge, &
+        build_sketch, select_sketch_edge
+    use forcad_model_sketch, only: sketch_constraint, sketch_layout, check_sketch, same_sketch
     use forcad_model_assemblies, only: same_joins, write_joins, read_joins, fits_stream
     use forcad_multipatch, only: connection_side, multipatch_connection
     use forcad_multipatch_curve, only: nurbs_multipatch_curve
@@ -125,6 +142,7 @@ module forcad_model
         ! Only an independently placed primitive or datum owns a fixed frame.
         type(coordinate_frame), allocatable :: frame
         type(multipatch_connection), allocatable :: joins(:)
+        type(sketch_layout), allocatable :: layout
         type(expression), allocatable :: args(:)
         integer, allocatable :: parents(:)
     end type
@@ -186,6 +204,9 @@ module forcad_model
         procedure :: location => define_location
         procedure :: line => define_line
         procedure :: polyline => define_polyline
+        procedure :: sketch => define_sketch
+        procedure :: sketch_edge => define_sketch_edge
+        procedure :: get_sketch
         procedure :: arc => define_arc
         procedure :: cylinder => define_cylinder
         procedure :: tube => define_tube
@@ -361,10 +382,10 @@ contains
         associate(rule=>self%nodes(id)%rule)
             if (rule%detached) return
             select case(rule%op)
-            case(end_face,boundary,point,instance,work_frame,member_patch)
+            case(end_face,boundary,point,instance,work_frame,member_patch,sketch_edge)
                 if (rule%source==0) return
             case default
-                call fail(self,'Detach a face, boundary, point, instance, member or linked frame.')
+                call fail(self,'Detach a face, boundary, point, instance, member, sketch edge or linked frame.')
                 return
             end select
             change%id=id
@@ -804,6 +825,88 @@ contains
             call bind_input(a(3*i-2:3*i),points(i,:))
         end do
         call define_feature(self,name,polyline,a,frame,frame_name)
+    end subroutine
+
+    !> Constrain a planar polyline in a fixed or named working frame.
+    !! Each row is a starting XY point. Constraints refer to one-based point
+    !! numbers and to entries in dimensions. Do not repeat the first point
+    !! for a closed profile. A fix constraint locks a point to its inputs.
+    subroutine define_sketch(self,name,points,constraints,dimensions,closed,frame,frame_name)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        class(*), intent(in) :: points(:,:)
+        type(sketch_constraint), intent(in) :: constraints(:)
+        class(*), optional, intent(in) :: dimensions(:)
+        logical, optional, intent(in) :: closed
+        type(coordinate_frame), optional, intent(in) :: frame
+        character(*), optional, intent(in) :: frame_name
+        type(argument), allocatable :: a(:)
+        type(sketch_layout) :: layout
+        character(:), allocatable :: error
+        integer :: i,n,m
+
+        if (.not.self%err%ok) return
+        n=size(points,1)
+        if (size(points,2)/=2) then
+            call fail(self,'Supply one local XY vertex per row.')
+            return
+        end if
+        m=0
+        if (present(dimensions)) m=size(dimensions)
+        layout%rules=constraints
+        if (present(closed)) layout%closed=closed
+        call check_sketch(layout,n,m,error)
+        if (len(error)/=0) then
+            call fail(self,trim(name)//' - '//error)
+            return
+        end if
+        allocate(a(2*n+m))
+        do i=1,n
+            call bind_input(a(2*i-1:2*i),points(i,:))
+        end do
+        if (present(dimensions)) call bind_input(a(2*n+1:),dimensions)
+        call define_feature(self,name,sketch,a,frame,frame_name,selector=n,layout=layout)
+    end subroutine
+
+    !> Name a segment in sketch order. On a closed profile the final
+    !! segment goes from the last vertex to the first.
+    subroutine define_sketch_edge(self,name,source,index)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name,source
+        integer, intent(in) :: index
+        call define_feature(self,name,sketch_edge,[argument ::],source=source,selector=index)
+    end subroutine
+
+    !> Return local XY vertices without the closing duplicate, the number
+    !! of remaining degrees of freedom and indices of redundant constraints.
+    subroutine get_sketch(self,name,points,free_dof,redundant)
+        class(parametric_model), intent(inout) :: self
+        character(*), intent(in) :: name
+        real(rk), allocatable, optional, intent(out) :: points(:,:)
+        integer, optional, intent(out) :: free_dof
+        integer, allocatable, optional, intent(out) :: redundant(:)
+        integer :: id,i,n
+        real(rk) :: xyz(3)
+
+        id=self%id(name)
+        if (id>0) then
+            if (self%nodes(id)%rule%op==sketch) then
+                associate(body=>self%nodes(id)%output)
+                    if (present(free_dof)) free_dof=body%report%free
+                    if (present(redundant)) redundant=body%report%redundant
+                    if (present(points)) then
+                        n=self%nodes(id)%rule%selector
+                        allocate(points(n,2))
+                        do i=1,n
+                            xyz=body%frame%point_to_local(body%curve%get_Xc(i))
+                            points(i,:)=xyz(:2)
+                        end do
+                    end if
+                end associate
+                return
+            end if
+        end if
+        call fail(self,'Expected a planar sketch named '//trim(name))
     end subroutine
 
     subroutine define_arc(self,name,radius,start,angle,frame,frame_name)
@@ -1267,7 +1370,7 @@ contains
         call define_feature(self,name,end_face,[argument ::],source=source)
     end subroutine
 
-    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement,others,frame_name,joins)
+    subroutine define_feature(self,name,op,formulas,frame,source,selector,parameters,placement,others,frame_name,joins,layout)
         class(parametric_model), intent(inout) :: self
         character(*), intent(in) :: name
         type(argument), intent(in) :: formulas(:)
@@ -1279,6 +1382,7 @@ contains
         type(geometry_pattern), optional, intent(in) :: placement
         character(*), optional, intent(in) :: others(:),frame_name
         type(multipatch_connection), optional, intent(in) :: joins(:)
+        type(sketch_layout), optional, intent(in) :: layout
         type(edit) :: change(1)
         character(:), allocatable :: error
         integer :: old_count,id,parent,i,n
@@ -1311,6 +1415,7 @@ contains
             end if
             if (present(placement)) rule%placement=placement
             if (present(joins)) rule%joins=joins
+            if (present(layout)) rule%layout=layout
             if (present(frame).and.present(source)) then
                 call fail(self,'Choose either a fixed or a linked frame.')
                 return
@@ -1396,6 +1501,9 @@ contains
             if (any(a%others/=b%others)) return
         end if
         if (a%selector/=b%selector.or.any(a%parameters/=b%parameters)) return
+        if (allocated(a%layout)) then
+            if (.not.same_sketch(a%layout,b%layout)) return
+        end if
         if (allocated(a%joins)) then
             if (.not.same_joins(a%joins,b%joins)) return
         end if
@@ -1585,7 +1693,7 @@ contains
                         end if
                         do j=1,item%users%count
                             associate(user=>self%nodes(item%users%ids(j))%rule)
-                                if (.not.any(user%op==[control,weight,fillet,chamfer])) cycle
+                                if (.not.any(user%op==[control,weight,fillet,chamfer,sketch_edge])) cycle
                                 if (any(control_layout(item%output)/=control_layout(output))) then
                                     error='Control layout changed. Reattach '//self%name(item%users%ids(j))//' first.'
                                     exit
@@ -1703,7 +1811,7 @@ contains
         real(rk) :: lengths(3),vector(3),normal(3),x(size(self%nodes(id)%rule%args))
         integer :: i,parent,n
         type(coordinate_frame) :: frame
-        logical :: changed,valid
+        logical :: changed,valid,angular
 
         error=''
         lengths=0
@@ -1711,7 +1819,11 @@ contains
             do i=1,size(rule%args)
                 call evaluate_expression(rule%args(i),self%numbers,q,error)
                 if (len(error)/=0) return
-                call check_input(rule%op,i,q%value,q%powers,error,rule%selector)
+                angular=.false.
+                if (rule%op==sketch) then
+                    if (i>2*rule%selector) angular=rule%layout%angular(i-2*rule%selector)
+                end if
+                call check_input(rule%op,i,q%value,q%powers,error,rule%selector,angular)
                 if (rule%op==pattern.and.i>=2.and.i<=4) then
                     if (rule%placement%mode/=linear_pattern.and.any(q%powers/=0)) error='Use a dimensionless direction.'
                 end if
@@ -1743,7 +1855,7 @@ contains
                     error='Ambiguous pattern reference. Select one instance by index.'
                     return
                 end if
-                if (any(rule%op==[rectangle,circle,box,location,polyline,arc,cylinder,tube]).and. &
+                if (any(rule%op==[rectangle,circle,box,location,polyline,arc,cylinder,tube,sketch]).and. &
                     self%nodes(parent)%rule%op/=work_frame) then
                     error='Use a named working frame for placement.'
                     return
@@ -1770,6 +1882,10 @@ contains
                 return
             end if
             select case(rule%op)
+            case(sketch)
+                call build_sketch(rule%layout,rule%selector,x,output,error)
+            case(sketch_edge)
+                call select_sketch_edge(self%nodes(parent)%output,rule%selector,output,error)
             case(assembly)
                 call build_group(self,id,output,error)
                 return
@@ -2101,6 +2217,10 @@ contains
                     write(unit,iostat=status) rule%placement
                 end if
                 if (status/=0) exit
+                if (rule%op==sketch) then
+                    write(unit,iostat=status) merge(1,0,rule%layout%closed),size(rule%layout%rules),rule%layout%rules
+                    if (status/=0) exit
+                end if
                 do j=1,size(rule%args)
                     if (status/=0) exit
                     if (allocated(rule%args(j)%text)) then
@@ -2243,16 +2363,16 @@ contains
             if (index(label,' ')==1.or.model%id(label)/=0) return
             read(unit,iostat=status) op,source,selector,frozen,frame_id,others,arity(i)
             if (status/=0) return
-            if (op<scalar.or.op>meshing.or.source<0.or.source>n.or.frozen<0.or.frozen>1) return
+            if (op<scalar.or.op>sketch_edge.or.source<0.or.source>n.or.frozen<0.or.frozen>1) return
             if (op==scalar.and.(source/=0.or..not.valid_parameter_name(label))) return
             if (frame_id<0.or.frame_id>n) return
             if (frame_id/=0.and..not.any(op==[pattern,revolution,sweeping,translation,rotation,scaling,reflection, &
                 affine,control,deformation])) return
             if (frozen==1) then
                 if (others/=0.or.arity(i)/=0.or.frame_id/=0) return
-                if (source/=0.or..not.any(op==[end_face,boundary,point,work_frame,instance,member_patch])) return
+                if (source/=0.or..not.any(op==[end_face,boundary,point,work_frame,instance,member_patch,sketch_edge])) return
             else
-                if (source==0.and.(op>=revolution.or.any(op==[extrusion,end_face,boundary,point,pattern,instance]))) return
+                if (source==0.and.op/=sketch.and.(op>=revolution.or.any(op==[extrusion,end_face,boundary,point,pattern,instance]))) return
                 if (.not.valid_layout(op,arity(i),others,selector)) return
             end if
             call reserve(model,i)
@@ -2286,7 +2406,9 @@ contains
         integer, intent(in) :: id,unit,n
         character(:), allocatable, intent(out) :: error
         type(argument), allocatable :: formulas(:)
-        integer :: i,status
+        integer :: i,status,closed,count
+        type(sketch_constraint) :: entry
+        character(:), allocatable :: detail
 
         error='Invalid definition of '//model%name(id)
         associate(rule=>model%nodes(id)%rule)
@@ -2307,6 +2429,20 @@ contains
             if (rule%op==point) then
                 read(unit,iostat=status) rule%parameters
                 if (status/=0) return
+            end if
+            if (rule%op==sketch) then
+                read(unit,iostat=status) closed,count
+                if (status/=0) return
+                if (closed<0.or.closed>1.or.count<1) return
+                inquire(iolength=i) entry
+                if (.not.fits_stream(unit,int(i,int64)*count)) return
+                allocate(rule%layout)
+                rule%layout%closed=closed==1
+                allocate(rule%layout%rules(count))
+                read(unit,iostat=status) rule%layout%rules
+                if (status/=0) return
+                call check_sketch(rule%layout,rule%selector,n-2*rule%selector,detail)
+                if (len(detail)>0) return
             end if
             if (rule%op==assembly) then
                 call read_joins(unit,rule%joins,status)
@@ -2404,6 +2540,7 @@ contains
         if (.not.body%frame%valid().or.n<0.or.n>3) return
         if (op==end_face.and.n/=2.or.op==boundary.and.n>2.or.any(op==[instance,member_patch]).and.n==0) return
         if (any(op==[point,work_frame]).and.n/=0) return
+        if (op==sketch_edge.and.n/=1) return
         if (n==0) then
             status=0
             return

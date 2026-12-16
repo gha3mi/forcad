@@ -114,7 +114,7 @@ module forcad_multipatch
 
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad_utils, only: solve_least_squares_qr
+    use forcad_utils, only: minimum_constraint_correction
     use fordebug, only: debug
     use forcad_utils, only: bernstein_span, equilibrate_field_row, eval_bernstein_endpoint, &
         prepare_bernstein_pair, eval_bernstein_pair
@@ -4006,48 +4006,6 @@ contains
         delta(members,:)=correction
         error=''
     end subroutine solve_component
-
-    logical function minimum_constraint_correction(matrix,rhs,tolerance,correction) result(solved)
-        real(rk), intent(in), contiguous :: matrix(:,:),rhs(:,:)
-        real(rk), intent(in) :: tolerance
-        real(rk), allocatable, intent(out) :: correction(:,:)
-        real(rk), allocatable :: basis(:,:),row(:),reduced(:,:),solution(:,:)
-        real(rk) :: norm,threshold
-        integer :: i,j,pass,rank,nrows,ncontrols,status
-
-        solved=.false.
-        nrows=size(matrix,1)
-        ncontrols=size(matrix,2)
-        allocate(basis(ncontrols,min(nrows,ncontrols)),stat=status)
-        if(status/=0)return
-        allocate(row(ncontrols),stat=status)
-        if(status/=0)return
-        threshold=tolerance*maxval(abs(matrix))
-        rank=0
-        do i=1,nrows
-            row=matrix(i,:)
-            do pass=1,2
-                do j=1,rank
-                    row=row-dot_product(row,basis(:,j))*basis(:,j)
-                end do
-            end do
-            norm=norm2(row)
-            if(norm<=threshold)cycle
-            rank=rank+1
-            basis(:,rank)=row/norm
-            if(rank==ncontrols)exit
-        end do
-        if(rank==0)then
-            allocate(correction(ncontrols,size(rhs,2)),source=0.0_rk,stat=status)
-            solved=status==0
-            return
-        end if
-        reduced=matmul(matrix,basis(:,:rank))
-        solution=solve_least_squares_qr(reduced,rhs)
-        if(size(solution,1)/=rank)return
-        correction=matmul(basis(:,:rank),solution)
-        solved=all(ieee_is_finite(correction))
-    end function minimum_constraint_correction
 
     pure integer function chain_length(first,next) result(count)
         integer, intent(in) :: first,next(:)

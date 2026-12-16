@@ -1,6 +1,6 @@
 module forcad_test_model
     use, intrinsic :: iso_fortran_env, only: int64
-    use forcad, only: rk, parametric_model, geometry_pattern, linear_pattern, coordinate_frame, make_coordinate_frame, &
+    use forcad, only: rk, parametric_model, sketch_constraint, geometry_pattern, linear_pattern, coordinate_frame, make_coordinate_frame, &
         nurbs_curve, nurbs_surface, nurbs_volume, nurbs_multipatch_volume, multipatch_connection
     use forunittest, only: unit_tests
     implicit none
@@ -22,6 +22,10 @@ contains
         call check_construction(ut,ti)
         call check_dependencies(ut,ti)
         call check_assemblies(ut,ti)
+        call check_sketch_profile(ut,ti)
+        call check_sketch_solver(ut,ti)
+        call check_sketch_errors(ut,ti)
+
         call check_mesh_rules(ut,ti)
         call check_oriented_mesh(ut,ti)
         call check_profiles(ut,ti)
@@ -33,6 +37,284 @@ contains
         call check_instances(ut,ti)
         call check_storage(ut,ti)
         call check_snapshots(ut,ti)
+    end subroutine
+
+    subroutine check_sketch_profile(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design,restored
+        type(coordinate_frame) :: frame
+        type(nurbs_volume) :: solid
+        type(nurbs_curve) :: curve
+        type(sketch_constraint), parameter :: rules(*)=[sketch_constraint('fix',1), &
+            sketch_constraint('horizontal',1,2),sketch_constraint('vertical',2,3), &
+            sketch_constraint('horizontal',3,4),sketch_constraint('vertical',4,1), &
+            sketch_constraint('dx',1,2,driver=1),sketch_constraint('dy',2,3,driver=2)]
+        character(5), parameter :: sides(*)=['South','East ','North','West ']
+        character(8), parameter :: dimensions(*)=[character(8) :: 'Width','2*Width']
+        integer, parameter :: seed(4,2)=reshape([0,8,7,1,0,1,15,14],[4,2])
+        integer :: i,free,unit,n,m
+        integer(int64) :: rev
+        integer, allocatable :: redundant(:)
+        logical :: ok
+        real(rk) :: volume,xyz(3)
+        real(rk), allocatable :: points(:,:)
+
+        call make_coordinate_frame([3,5,7]*1.0_rk,[1,0,0]*1.0_rk,[0,1,1]*1.0_rk,frame,ok)
+        call design%set_frame('Datum',frame)
+        call design%set_parameter('Width','20 mm')
+        call design%sketch('Outline',seed,rules,dimensions,closed=.true.,frame_name='Datum')
+        call design%get_sketch('Outline',points,free,redundant)
+        ok=ok.and.design%err%ok
+        if (ok) ok=free==0.and.size(redundant)==0.and.all(shape(points)==[4,2])
+        if (ok) ok=maxval(abs(points-reshape([0,20,20,0,0,0,40,40],[4,2])))<tol
+        call ut%test(ti)%check(name='Fully constrained rectangle in local XY',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%get_curve('Outline',curve)
+        ok=design%err%ok
+        if (ok) ok=curve%get_nc()==5.and.all(curve%get_Xc(1)==curve%get_Xc(5))
+        if (ok) ok=norm2(frame%point_to_local(curve%get_Xc(3))-[20,40,0])<tol
+        call ut%test(ti)%check(name='Closed sketch maps to a tilted NURBS curve',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        rev=design%revision()
+        call design%sketch('Outline',seed,rules,dimensions,closed=.true.,frame_name='Datum')
+        call ut%test(ti)%check(name='Unchanged sketch definition skips rebuild',group=group, &
+            res=design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        do i=1,4
+            call design%sketch_edge(sides(i),'Outline',i)
+        end do
+        call design%fill('Face',sides)
+        call design%extrude('Plate','Face','5 mm')
+        call design%get_volume('Plate',solid)
+        volume=0
+        if (design%err%ok) call solid%cmp_volume(volume)
+        call ut%test(ti)%check(name='Tilted sketch edges drive a 20 by 40 by 5 plate',group=group, &
+            res=volume,expected=4000.0_rk,tol=4000*tol)
+        ti=ti+1
+        call design%box('Unrelated',1,2,3)
+        rev=design%revision('Unrelated')
+        call design%rename('Width','Span')
+        call design%set_value('Span',30.0_rk)
+        call design%statistics(n,m)
+        call design%get_volume('Plate',solid)
+        if (design%err%ok) call solid%cmp_volume(volume)
+        call ut%test(ti)%check(name='Renamed dimension resizes plate and leaves other branches unchanged',group=group, &
+            res=design%err%ok.and.design%revision('Unrelated')==rev.and.n==8.and.m==7.and.abs(volume-9000)<9000*tol,expected=.true.)
+        ti=ti+1
+        frame%origin=frame%origin+frame%vector_to_world([0,0,5]*1.0_rk)
+        call design%set_frame('Datum',frame)
+        call design%boundary('Corner','North','left')
+        call design%get_point('Corner',xyz)
+        call ut%test(ti)%check(name='Shared datum moves the linked sketch corners',group=group, &
+            res=design%err%ok.and.norm2(frame%point_to_local(xyz)-[30,60,0])<tol,expected=.true.)
+        ti=ti+1
+        rev=design%revision()
+        call design%set_value('Span',0.0_rk)
+        ok=.not.design%err%ok.and.design%revision()==rev
+        call design%err%reset()
+        call design%get_volume('Plate',solid)
+        if (design%err%ok) call solid%cmp_volume(volume)
+        call ut%test(ti)%check(name='Collapsed edge restores the previous solid and dimensions',group=group, &
+            res=ok.and.design%err%ok.and.abs(volume-9000)<9000*tol,expected=.true.)
+        ti=ti+1
+        call design%sketch('Outline',seed(:3,:),rules(:3),closed=.true.,frame_name='Datum')
+        call ut%test(ti)%check(name='Reject topology change with dependent sketch edges',group=group, &
+            res=.not.design%err%ok.and.design%revision()==rev,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        open(newunit=unit,status='scratch',access='stream',form='unformatted')
+        call design%write_design(unit)
+        rewind(unit)
+        call restored%rectangle('Outline',5,5)
+        call restored%read_design(unit,prefix='Copy')
+        close(unit)
+        call restored%set_value('CopySpan',10.0_rk)
+        call restored%get_volume('CopyPlate',solid)
+        if (restored%err%ok) call solid%cmp_volume(volume)
+        call ut%test(ti)%check(name='Imported sketch rebinds dimensions, frame and filled solid',group=group, &
+            res=design%err%ok.and.restored%err%ok.and.abs(volume-1000)<1000*tol,expected=.true.)
+        ti=ti+1
+        call design%sketch_edge('Fixed','Outline',2)
+        call design%detach('Fixed')
+        call design%set_value('Span',10.0_rk)
+        call design%get_curve('Fixed',curve)
+        ok=design%err%ok
+        if (ok) ok=norm2(frame%point_to_local(curve%get_Xc(2))-[30,60,0])<tol
+        call ut%test(ti)%check(name='Detached segment keeps its previous endpoints',group=group,res=ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_sketch_solver(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        integer, parameter :: seed(2,2)=reshape([0,2,0,2],[2,2])
+        type(sketch_constraint), parameter :: length_rule=sketch_constraint('distance',1,2,driver=1)
+        type(sketch_constraint), parameter :: fixed=sketch_constraint('fix',1)
+        real(rk), allocatable :: p(:,:)
+        integer, allocatable :: redundant(:)
+        integer :: free
+        logical :: ok
+        integer(int64) :: rev
+
+        call design%set_parameter('Slope','30 deg')
+        call design%sketch('Ray',seed,[fixed,length_rule,sketch_constraint('angle',1,2,driver=2)], &
+            [character(6) :: '10 mm','Slope'])
+        call design%get_sketch('Ray',p,free,redundant)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.size(redundant)==0.and.norm2(p(2,:)-[sqrt(75.0_rk),5.0_rk])<10*tol
+        call ut%test(ti)%check(name='Solve a dimensioned angle and distance together',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%set_parameter('Slope','-45 deg')
+        call design%get_sketch('Ray',p)
+        ok=design%err%ok
+        if (ok) ok=norm2(p(2,:)-sqrt(50.0_rk)*[1,-1])<10*tol
+        call ut%test(ti)%check(name='Signed sketch angle follows a parameter edit',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Corner',reshape([0,5,7,0,0,4],[3,2]),[fixed,sketch_constraint('fix',2), &
+            sketch_constraint('equal',1,2,2,3),sketch_constraint('perpendicular',1,2,2,3)])
+        call design%get_sketch('Corner',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.norm2(p(3,:)-[5,5])<5*tol
+        call ut%test(ti)%check(name='Equal perpendicular edges share a corner',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Turn',reshape([0,0,-3,0,4,5],[3,2]),[fixed,sketch_constraint('fix',2), &
+            sketch_constraint('angle',1,2,2,3,driver=1),sketch_constraint('distance',2,3,driver=2)], &
+            [character(8) :: '90 deg','3 mm'])
+        call design%get_sketch('Turn',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.norm2(p(3,:)-[-3,4])<5*tol
+        call ut%test(ti)%check(name='Directed angle between two sketch segments',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Return',reshape([0,4,4,1,0,0,3,2],[4,2]),[fixed,sketch_constraint('fix',2), &
+            sketch_constraint('fix',3),sketch_constraint('parallel',1,2,3,4),sketch_constraint('x',4,driver=1)],[0])
+        call design%get_sketch('Return',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.norm2(p(4,:)-[0,3])<5*tol
+        call ut%test(ti)%check(name='Parallel edges can point in opposite directions',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Open',seed,[length_rule],[6])
+        call design%get_sketch('Open',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==3.and.abs(norm2(p(2,:)-p(1,:))-6)<tol.and.norm2(sum(p,dim=1)-[2,2])<tol
+        call ut%test(ti)%check(name='Underconstrained length reports three free motions',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Repeat',seed,[fixed,sketch_constraint('horizontal',1,2),length_rule,length_rule, &
+            sketch_constraint('dy',1,2,driver=2)],[3,0])
+        call design%get_sketch('Repeat',p,free,redundant)
+        ok=design%err%ok
+        if (ok) ok=size(redundant)==2.and.free==0
+        if (ok) ok=all(redundant==[4,5]).and.norm2(p(2,:)-[3,0])<tol
+        call ut%test(ti)%check(name='Redundant linear and nonlinear constraints identified by index',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Joint',reshape([0,3,3,1,0,0,2,3],[4,2]),[fixed,sketch_constraint('coincident',1,4)])
+        call design%get_sketch('Joint',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==4.and.all(p(1,:)==p(4,:))
+        call ut%test(ti)%check(name='Coincident vertices share coordinates',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Pairs',reshape([0,4,9,10,0,1,3,5],[4,2]),[length_rule,sketch_constraint('distance',3,4,driver=1)],[2.5_rk])
+        call design%get_sketch('Pairs',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==6.and.abs(norm2(p(1,:)-p(2,:))-2.5_rk)<tol.and.abs(norm2(p(3,:)-p(4,:))-2.5_rk)<tol
+        call ut%test(ti)%check(name='Independent systems share one dimension',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%set_parameter('Length','5 mm')
+        call design%sketch('Span',seed,[fixed,sketch_constraint('horizontal',1,2), &
+            sketch_constraint('dx',1,2,driver=1),length_rule],[character(6) :: 'Length'])
+        rev=design%revision()
+        call design%set_value('Length',-3.0_rk)
+        ok=.not.design%err%ok.and.index(design%message(),'Constraint 4')>0.and.design%revision()==rev
+        call design%err%reset()
+        call design%get_sketch('Span',p)
+        if (design%err%ok) ok=ok.and.norm2(p(2,:)-[5,0])<tol
+        call ut%test(ti)%check(name='Infeasible edit names the offending rule and preserves previous sketch',group=group, &
+            res=ok.and.design%err%ok,expected=.true.)
+        ti=ti+1
+    end subroutine
+
+    subroutine check_sketch_errors(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(parametric_model) :: design
+        integer, parameter :: seed(2,2)=reshape([0,2,0,2],[2,2])
+        type(sketch_constraint), parameter :: fixed=sketch_constraint('fix',1), &
+            length_rule=sketch_constraint('distance',1,2,driver=1),slope=sketch_constraint('angle',1,2,driver=1)
+        type(sketch_constraint), parameter :: invalid(*)=[sketch_constraint('vertical',1,3),sketch_constraint('dx',1,2), &
+            sketch_constraint('fix',1,2),sketch_constraint('unknown',1),sketch_constraint('parallel',1,2,1), &
+            sketch_constraint('coincident',1,1),sketch_constraint('horizontal',1,2,driver=1)]
+        integer :: i,free
+        logical :: ok
+        real(rk), allocatable :: p(:,:)
+        real(rk), parameter :: distant(3,2)=reshape([0.0_rk,2.0_rk,1.0e15_rk,0.0_rk,0.0_rk,0.0_rk],[3,2])
+
+        ok=.true.
+        do i=1,size(invalid)
+            call design%sketch('Bad',seed,[invalid(i)])
+            ok=ok.and..not.design%err%ok.and.design%id('Bad')==0.and.index(design%message(),'Constraint 1')>0
+            call design%err%reset()
+        end do
+        call ut%test(ti)%check(name='Reject malformed constraints before evaluating vertices',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch('Bad',seed,[length_rule],['90 deg'])
+        ok=.not.design%err%ok
+        call design%err%reset()
+        call design%sketch('Bad',seed,[slope],['10 mm'])
+        ok=ok.and..not.design%err%ok
+        call design%err%reset()
+        call design%sketch('Bad',seed,[slope,length_rule],[1])
+        call ut%test(ti)%check(name='Sketch validates angular and length units including shared dimensions',group=group, &
+            res=ok.and..not.design%err%ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Bad',seed,[fixed,sketch_constraint('x',1,driver=1)],[1])
+        call ut%test(ti)%check(name='Conflicting fixed coordinate reports constraint index',group=group, &
+            res=.not.design%err%ok.and.index(design%message(),'Constraint 2')>0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Bad',seed,[length_rule,sketch_constraint('distance',1,2,driver=2)],[1,2])
+        call ut%test(ti)%check(name='Different lengths on one edge cannot silently average',group=group, &
+            res=.not.design%err%ok.and.design%id('Bad')==0,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Bad',seed,[fixed],closed=.true.)
+        ok=.not.design%err%ok
+        call design%err%reset()
+        call design%sketch('Bad',seed,[fixed],[1])
+        call ut%test(ti)%check(name='Reject two point closed sketch and unused dimensions',group=group, &
+            res=ok.and..not.design%err%ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%set_parameter('Pitch','2 cm')
+        call design%sketch('Edge',reshape([character(6) :: 'Pitch','5 mm','2 mm','6 mm'],[2,2]), &
+            [fixed,sketch_constraint('dx',1,2,driver=1),sketch_constraint('horizontal',1,2)],['-Pitch'])
+        call design%set_value('Pitch',25.0_rk)
+        call design%get_sketch('Edge',p,free)
+        ok=design%err%ok
+        if (ok) ok=free==0.and.maxval(abs(p-reshape([25,0,2,2],[2,2])))<tol
+        call ut%test(ti)%check(name='Fixed local point and signed offset share a parameter',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%sketch_edge('Missing','Edge',2)
+        call ut%test(ti)%check(name='Open profile has no closing edge',group=group,res=design%err%ok,expected=.false.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Aligned',reshape([0,0,0,2],[2,2]),[fixed,sketch_constraint('horizontal',1,2),length_rule],[4])
+        ok=design%err%ok
+        if (ok) call design%get_sketch('Aligned',p,free)
+        if (ok) ok=free==0.and.norm2(p(2,:)-[4,0])<tol
+        call ut%test(ti)%check(name='Horizontal distance can start from a vertical seed',group=group,res=ok,expected=.true.)
+        ti=ti+1
+        call design%err%reset()
+        call design%sketch('Conflict',distant,[fixed,sketch_constraint('x',1,driver=1)],[1])
+        ok=.not.design%err%ok
+        call design%err%reset()
+        call design%sketch('Local',distant,[fixed,length_rule,sketch_constraint('angle',1,2,driver=2)],[character(6) :: '5 mm','90 deg'])
+        if (design%err%ok) call design%get_sketch('Local',p,free)
+        if (design%err%ok) ok=ok.and.free==2.and.norm2(p(2,:)-[0,5])<tol
+        call ut%test(ti)%check(name='Distant vertex cannot mask a local constraint error',group=group, &
+            res=ok.and.design%err%ok,expected=.true.)
+        ti=ti+1
     end subroutine
 
     subroutine check_parameters(ut,ti)
