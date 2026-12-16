@@ -35,6 +35,7 @@ module studio_icons
     integer, parameter, public :: icon_scene=160, icon_assistant_team=161, icon_clear_selection=162, icon_interfaces=163
     integer, parameter, public :: icon_mesh_coarser=164, icon_mesh_finer=165
     integer, parameter, public :: icon_patch_colors=166, icon_interface_issues=167, icon_attachment=168
+    integer, parameter, public :: icon_design_parameters=169
     integer, parameter, public :: viewport_style_icons(*)=[8,21]
     integer, parameter :: face_top=1, face_left=2, face_right=3
 
@@ -456,6 +457,20 @@ contains
             call p%drawEllipse(13,8,5,5)
             call solid(p,violet)
             call p%drawEllipse(20,10,5,5)
+        case(icon_design_parameters)
+            ! A two-tone function symbol, drawn as paths so it scales without a font.
+            call ink(p,aqua,2.6_dp)
+            path=QPainterPath()
+            call path%moveTo(4,26)
+            call path%cubicTo(9,29,10,25,11,19)
+            call path%lineTo(13,10)
+            call path%cubicTo(14,5,16,3,20,5)
+            call p%drawPath(path)
+            call path%delete()
+            call p%drawLine(7,13,17,13)
+            call ink(p,blue,2.4_dp)
+            call p%drawLine(19,15,26,25)
+            call p%drawLine(28,15,17,25)
         case(icon_measure)
             call ink(p,aqua)
             call p%drawRect(3,10,26,12)

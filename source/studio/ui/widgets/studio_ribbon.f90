@@ -14,7 +14,7 @@ module studio_ribbon
     use studio_icons, only: icon_frame,icon_add_frame,icon_interfaces,icon_patch_colors,icon_interface_issues
     use studio_icons, only: icon_mirror,icon_linear_pattern,icon_circular_pattern,icon_fillet,icon_chamfer
     use studio_icons, only: line_icon,icon_close,icon_fit_selection,icon_fit_panels,icon_export,icon_mesh, &
-        icon_measure,icon_settings,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
+        icon_measure,icon_design_parameters,icon_delete,icon_box_selection,icon_lasso_selection,icon_mesh_pick,icon_mesh_shaded, &
         icon_free_form_deformation,icon_bounding_vertex,icon_bounding_edge,viewport_style_icons, &
         icon_degree_elevate,icon_degree_reduce,icon_extract_section,icon_extract_face,icon_generate_mesh, &
         icon_camera_front,icon_camera_top,icon_refresh,icon_maximize
@@ -115,7 +115,7 @@ contains
         character(64),parameter :: tab_hints(7)=[character(64):: &
             'Open and save projects, exchange files, and set project units.', &
             'Create basic shapes or build geometry from profiles.', &
-            'Select, transform, and measure scene objects.', &
+            'Edit project parameters, transform objects and measure geometry.', &
             'Edit a patch’s parameters, control points, knots, and degree.', &
             'Connect patches, check joins, and edit shared controls.', &
             'Generate, inspect, display, and export structured meshes.', &
@@ -267,6 +267,9 @@ contains
                 'Drag left to right for enclosed items or right to left for crossed items. Shift adds, Ctrl toggles, Esc cancels.'))
             call set_status_hint(s%widgets%area_selection_actions(2),studio_tooltip('Lasso selection', &
                 'Draw around or across items in the viewport. Shift adds, Ctrl toggles, Esc cancels.'))
+            call ribbon_group(groups,'Design',group,row)
+            call ribbon_command(row,group,'Project parameters','',inspect_design_command,icon_design_parameters,'Parameters', &
+                'studioDesignParametersButton')
             call ribbon_group(groups,'Recall',group,row)
             call ribbon_command(row,group,'Recall last selected curve','Ctrl+1',select_curve_command,23, &
                 'Curve','studioRecallCurveButton')
@@ -307,11 +310,8 @@ contains
                 'studioModelDeleteButton',s%widgets%project_remove_action)
             call s%widgets%project_remove_action%setObjectName('studioProjectDeleteAction')
             call ribbon_group(groups,'Analysis',group,row)
-            call ribbon_column(row,column)
-            call ribbon_command(row,group,'Project parameters','',inspect_design_command,icon_settings,'Parameters', &
-                'studioDesignParametersButton',column=column)
             call ribbon_command(row,group,'Measure geometry…','',measure_geometry_command,icon_measure,'Measure', &
-                'studioMeasureButton',controls%measure_action,column=column)
+                'studioMeasureButton',controls%measure_action)
             call groups%addStretch()
         end subroutine build_model_ribbon
 
@@ -329,7 +329,6 @@ contains
 
             call make_command(s%surface,text,shortcut,s,command,icon_kind,action)
             call ribbon_action(row,group,action,object_name,display_text,tile,column)
-            if(command==inspect_design_command)call tile%setMinimumWidth(108)
             if(present(primary))call tile%setProperty('ribbonPrimary',primary)
             if(present(action_out))action_out=action
         end subroutine ribbon_command
@@ -732,6 +731,12 @@ contains
 
     subroutine sync_ribbon_density(s)
         type(studio_t),intent(inout) :: s
+        character(40),parameter :: transform_tools(*)=[character(40)::'studioAffineButton','studioNumericTransformButton', &
+            'studioDeformButton','studioAlignFrames']
+        character(40),parameter :: selection_tools(*)=[character(40)::'studioModelSelectButton','studioModelClearSelectionButton', &
+            'studioBoxSelectionButton','studioLassoSelectionButton']
+        character(40),parameter :: object_tools(*)=[character(40)::'studioLinearPatternButton','studioCircularPatternButton', &
+            'studioModelDuplicateButton','studioModelRenameButton']
         character(40),parameter :: member_tools(*)=[character(40)::'studioFitMultipatchButton','studioMultipatchVisibilityButton']
         character(40),parameter :: assembly_tools(*)=[character(40)::'studioAssemblyEditButton','studioDissolveMultipatchButton']
         character(40),parameter :: compact_tools(*)=[character(40)::'studioViewFitSelectionButton','studioFitClearAreaButton', &
@@ -765,6 +770,9 @@ contains
                 end if
             end do
         end if
+        call style_column_buttons('compactTransforms',width<1280,transform_tools)
+        call style_column_buttons('compactSelection',width<1140,selection_tools)
+        call style_column_buttons('compactObjects',width<1060,object_tools)
         call style_column_buttons('compactMembers',width<1140,member_tools)
         call style_column_buttons('compactAssembly',width<1060,assembly_tools)
         call style_column_buttons('compactView',width<1510,compact_tools)

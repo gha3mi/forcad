@@ -56,7 +56,7 @@ module studio_command_registry
         icon_maximize, icon_measure, icon_mesh, icon_mesh_pick, icon_mesh_shaded, icon_paste, icon_refresh, &
         icon_bounding_edge, icon_restore, icon_scene_reference, icon_screenshot, icon_settings, icon_fast_shaded, viewport_style_icons
     use studio_icons, only: icon_save_as,icon_translucent,icon_parameter_panels,icon_interface_check,icon_clear_selection,icon_interfaces,icon_patch_colors,icon_interface_issues
-    use studio_icons, only: icon_frame,icon_add_frame,icon_mirror,icon_linear_pattern,icon_circular_pattern, &
+    use studio_icons, only: icon_design_parameters,icon_frame,icon_add_frame,icon_mirror,icon_linear_pattern,icon_circular_pattern, &
         icon_fillet,icon_chamfer,icon_fit_selection,icon_camera_front,icon_camera_top,icon_mesh_size
     use studio_commands, only: viewport_style_names,viewport_shaded,viewport_wireframe,toggle_parameter_panels_command
     implicit none(type, external)
@@ -147,8 +147,8 @@ module studio_command_registry
         command_entry(pick_multipatch_command, 'pick.multipatches', 'Pick multipatches', view_action, 'select assembly groups'), &
         command_entry(transform_command, 'model.transform', 'Exact transform', 'transform_selection', 'numeric move translate rotation scale matrix affine', shortcut='Ctrl+T', caption='Exact transform…', glyph=38), &
         command_entry(affine_geometry_command, 'model.affine', 'Affine matrix', 'transform_selection', 'linear matrix offset pivot', op='affine', caption='Affine matrix…', glyph=62), &
-        command_entry(inspect_design_command, 'design.inspect', 'Project parameters', 'inspect_design', 'expressions dimensions features dependencies'), &
-        command_entry(edit_dimension_command, 'design.edit', 'Edit parameters', 'edit_patch', 'dimension expression formula', op='dimension'), &
+        command_entry(inspect_design_command, 'design.inspect', 'Project parameters', 'inspect_design', 'expressions dimensions features dependencies', glyph=icon_design_parameters), &
+        command_entry(edit_dimension_command, 'design.edit', 'Edit parameters', 'edit_patch', 'dimension expression formula', op='dimension', glyph=icon_design_parameters), &
         command_entry(deform_command, 'model.deform', 'Free-form deformation', edit_action, 'ffd free form control lattice bend warp weight', glyph=icon_free_form_deformation), &
         command_entry(primitive_command, 'model.create', 'Create geometry', 'build_model', 'primitive shape'), &
         command_entry(extrude_command, 'model.extrude', 'Extrude', 'construct', 'construction profile direction displacement surface volume', op='extrude'), &

@@ -1064,12 +1064,15 @@ contains
         end subroutine
 
         subroutine compact_workspace()
+            use qt,only: QObject
             use studio_commands,only: open_mesh_dialog_command,toggle_patch_inspection_command,model_ribbon_tab,mesh_ribbon_tab
             use studio_viewport_camera,only: workspace_view_hit,clear_fit_bounds,fit_around_panels
             type(QPoint) :: origin
             type(QPushButton) :: dismiss
             type(QTabBar) :: tabs
-            type(QLabel) :: performance
+            type(QLabel) :: performance,caption
+            type(QToolButton) :: parameters,measure
+            type(QObject) :: group
             type(QWidget) :: quick
             type(QRect) :: last_tab
             real(rk) :: initial(3),bounds(4)
@@ -1084,6 +1087,17 @@ contains
             call set_panel_visibility(w,6,.false.)
             call set_panel_visibility(w,8,.false.)
             call QApplication_processEvents()
+            call w%command_ribbon%findChild('studioDesignParametersButton',parameters)
+            call w%command_ribbon%findChild('studioMeasureButton',measure)
+            group=parameters%parent()
+            call group%findChild('ribbonCaption',caption)
+            call check('Design has a full-size Parameters tile',caption%text()=='Design'.and.parameters%text()=='Parameters'.and. &
+                .not.parameters%boolProperty('ribbonStacked').and.parameters%width()>=parameters%textWidth('Parameters'))
+            group=measure%parent()
+            call group%findChild('ribbonCaption',caption)
+            origin=measure%mapTo(w%command_ribbon,QPoint(0,0))
+            call check('Analysis keeps Measure in view at compact width',caption%text()=='Analysis'.and.measure%isVisible().and. &
+                origin%x+measure%width()<=w%command_ribbon%width())
             call fit_around_panels(w)
             if(.not.prepare_camera(w,camera))error stop 'No camera to inspect box'
             initial=project_vertex(camera,f%point_to_world((lo+hi)/2))
@@ -1168,6 +1182,13 @@ contains
             last_tab=tabs%tabRect(tabs%count()-1)
             origin=tabs%mapTo(w%command_ribbon,QPoint(last_tab%x+last_tab%width,0))
             call check('All ribbon tabs fit before the quick actions',origin%x<=quick%x())
+            origin=parameters%mapTo(w%command_ribbon,QPoint(0,0))
+            call parameters%click()
+            call QApplication_processEvents()
+            call check('The compact Design tile opens the shared project editor without scrolling', &
+                origin%x>=0.and.origin%x+parameters%width()<=w%command_ribbon%width().and. &
+                w%parameters%page%isVisible().and.w%parameters%feature==0)
+            call w%parameters%inspect%click()
             w%pan_x=w%pan_x+30.0_rk
             initial=[w%zoom,w%pan_x,w%pan_y]
             call w%window%resize(1200,800)
