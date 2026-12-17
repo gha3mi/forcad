@@ -63,10 +63,11 @@ contains
         logical, intent(out) :: changed
         character(:), allocatable, intent(out) :: error
         logical, intent(in), optional :: preserve_mesh
+        type(multipatch_entry), allocatable :: staged(:)
         integer :: group,i
 
         changed=.false.
-        call validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
+        call validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged)
         if(len(error)>0)return
         call commit_native_patch_edits(kind,targets,candidates,id,changed,error,catalog,operation,preserve_mesh)
         if(.not.changed)return
@@ -75,19 +76,22 @@ contains
                 if(definition%kind/=kind)cycle
                 if(.not.any([(any(definition%members==targets(i)),i=1,size(targets))]))cycle
             end associate
-            call refresh_multipatch(collection,group,.false.,catalog=catalog)
+            call update_entry(collection%groups(group),.false.,catalog,staged(group))
         end do
     end subroutine commit_multipatch_patch_edits
 
-    subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error)
+    subroutine validate_multipatch_patch_edits(collection,id,kind,targets,candidates,catalog,error,staged)
         type(multipatch_collection), intent(in) :: collection
         integer, intent(in) :: id,kind,targets(:)
         type(studio_native_patch), intent(in) :: candidates(:)
         type(studio_patch_catalog), intent(in) :: catalog
         character(:), allocatable, intent(out) :: error
+        type(multipatch_entry), allocatable, optional, intent(out) :: staged(:)
         type(multipatch_result) :: checked
+        class(*), allocatable :: native
         integer :: group,join
 
+        if(present(staged))allocate(staged(count_multipatches(collection)))
         do group=1,count_multipatches(collection)
             associate(definition=>collection%groups(group)%definition)
                 if(definition%kind/=kind)cycle
@@ -95,7 +99,7 @@ contains
                     if(.not.allocated(definition%joins))cycle
                     if(.not.any([(touches_join(definition%joins(join),targets),join=1,size(definition%joins))]))cycle
                 end if
-                call inspect_multipatch(definition,checked,patches=candidates,catalog=catalog,patch_ids=targets)
+                call inspect_multipatch(definition,checked,native,patches=candidates,catalog=catalog,patch_ids=targets)
                 if(.not.checked%valid)then
                     error='The edit would violate a join in '//definition%name//'.'
                     do join=1,size(checked%joins)
@@ -104,6 +108,11 @@ contains
                         exit
                     end do
                     return
+                end if
+                ! Reuse only within this synchronous commit. A later edit must validate its own candidates.
+                if(present(staged))then
+                    staged(group)%validation=checked
+                    call move_alloc(native,staged(group)%native)
                 end if
             end associate
         end do
@@ -157,8 +166,9 @@ contains
         end associate
     end function multipatch_contains
 
-    subroutine update_entry(entry,force,catalog)
+    subroutine update_entry(entry,force,catalog,staged)
         type(multipatch_entry), intent(inout) :: entry
+        type(multipatch_entry), intent(inout), optional :: staged
         logical, intent(in) :: force
         type(studio_patch_catalog), intent(in), optional :: catalog
         integer(int64), allocatable :: revisions(:)
@@ -171,8 +181,15 @@ contains
                     if(all(entry%revisions==revisions))return
                 end if
             end if
-            call inspect_multipatch(definition,entry%validation,entry%native,catalog=catalog)
             call move_alloc(revisions,entry%revisions)
+            if(present(staged))then
+                if(allocated(staged%native))then
+                    entry%validation=staged%validation
+                    call move_alloc(staged%native,entry%native)
+                    return
+                end if
+            end if
+            call inspect_multipatch(definition,entry%validation,entry%native,catalog=catalog)
         end associate
     end subroutine update_entry
 

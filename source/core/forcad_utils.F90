@@ -3354,11 +3354,19 @@ contains
     end function valid_weights
 
     !> Only exactly equal weights cancel from the rational basis.
-    pure logical function nonuniform_weights(Wc) result(nonuniform)
+    pure logical function nonuniform_weights(Wc, changed) result(nonuniform)
         real(rk), intent(in) :: Wc(:)
+        integer, optional, intent(in) :: changed !! Check the edited control first, if known.
+
         nonuniform = .false.
-        if (size(Wc) == 0) return
-        nonuniform = maxval(Wc)/=minval(Wc)
+        if (size(Wc) < 2) return
+        if (present(changed)) then
+            if (changed>1 .and. changed<=size(Wc)) then
+                nonuniform = Wc(changed) /= Wc(1)
+                if (nonuniform) return
+            end if
+        end if
+        nonuniform = any(Wc(2:) /= Wc(1))
     end function nonuniform_weights
 
     !> Apply R=Q/W and R_,a=(Q_,a-R*W_,a)/W with exact radix-power scaling.
@@ -6358,10 +6366,11 @@ contains
         valid = .false.
         if (degree < 0 .or. nc < 1 .or. degree >= nc) return
         if (size(knot) /= nc + degree + 1) return
-        if (.not. all(ieee_is_finite(knot))) return
+        if (.not. ieee_is_finite(knot(1))) return
 
         run = 1
         do i = 2, size(knot)
+            if (.not. ieee_is_finite(knot(i))) return
             if (knot(i) < knot(i-1)) return
             if (knot(i) == knot(i-1)) then
                 run = run + 1
@@ -6424,14 +6433,13 @@ contains
         integer, intent(in), optional :: dir
             !! Selected tensor direction when `nc` is present.
         logical :: periodic
-        integer :: i, idx, counterpart, layer, n_dir, stride, period_count, d
+        integer :: i, idx, counterpart, base, n_dir, stride, period_count, d
         integer :: seam_multiplicity
         real(rk) :: period, knot_tol, component_diameter, weight_scale
         real(rk) :: comparison_tol, ulp_a, ulp_b, roundoff_factor
 
         periodic = .false.
         if (size(Xc,1) < 1 .or. size(Xc,2) < 1) return
-        if (.not. all(ieee_is_finite(Xc))) return
         if (present(nc) .neqv. present(dir)) return
 
         if (present(nc)) then
@@ -6449,7 +6457,6 @@ contains
         if (.not. valid_knot_vector(knot, n_dir, degree) .or. degree < 1) return
         if (present(Wc)) then
             if (size(Wc) /= size(Xc,1)) return
-            if (.not. all(ieee_is_finite(Wc) .and. Wc > 0.0_rk)) return
         end if
 
         period_count = n_dir - degree
@@ -6463,40 +6470,45 @@ contains
         if (seam_multiplicity /= compute_multiplicity(knot, knot(n_dir+1)) .or. &
             seam_multiplicity > degree) return
 
+        ! A bounded knot vector rules out periodicity without scanning the lattice.
+        if (.not. all(ieee_is_finite(Xc))) return
+        if (present(Wc)) then
+            if (.not. valid_weights(Wc)) return
+        end if
         roundoff_factor = 128.0_rk*real(degree+1, rk)
         do d = 1, size(Xc,2)
             component_diameter = maxval(Xc(:,d)) - minval(Xc(:,d))
-            do idx = 0, size(Xc,1) - 1
-                layer = mod(idx/stride, n_dir) + 1
-                if (layer <= period_count) cycle
-                counterpart = idx - period_count*stride
-                ulp_a = abs(Xc(idx+1,d) - nearest(&
-                    Xc(idx+1,d),&
-                    merge(-1.0_rk,1.0_rk,Xc(idx+1,d) > 0.0_rk)))
-                ulp_b = abs(Xc(counterpart+1,d) - nearest(&
-                    Xc(counterpart+1,d),&
-                    merge(-1.0_rk,1.0_rk,Xc(counterpart+1,d) > 0.0_rk)))
-                comparison_tol = roundoff_factor*max(&
-                    ulp_a,&
-                    ulp_b,&
-                    epsilon(1.0_rk)*component_diameter)
-                if (abs(Xc(idx+1,d) - Xc(counterpart+1,d)) > comparison_tol) return
+            do base = 0, size(Xc,1)-1, n_dir*stride
+                do idx = base + period_count*stride, base + n_dir*stride - 1
+                    counterpart = idx - period_count*stride
+                    ulp_a = abs(Xc(idx+1,d) - nearest(&
+                        Xc(idx+1,d),&
+                        merge(-1.0_rk,1.0_rk,Xc(idx+1,d) > 0.0_rk)))
+                    ulp_b = abs(Xc(counterpart+1,d) - nearest(&
+                        Xc(counterpart+1,d),&
+                        merge(-1.0_rk,1.0_rk,Xc(counterpart+1,d) > 0.0_rk)))
+                    comparison_tol = roundoff_factor*max(&
+                        ulp_a,&
+                        ulp_b,&
+                        epsilon(1.0_rk)*component_diameter)
+                    if (abs(Xc(idx+1,d) - Xc(counterpart+1,d)) > comparison_tol) return
+                end do
             end do
         end do
 
         if (present(Wc)) then
             weight_scale = maxval(Wc)
-            do idx = 0, size(Xc,1) - 1
-                layer = mod(idx/stride, n_dir) + 1
-                if (layer <= period_count) cycle
-                counterpart = idx - period_count*stride
-                ulp_a = abs(Wc(idx+1) - nearest(Wc(idx+1),-1.0_rk))
-                ulp_b = abs(Wc(counterpart+1) - nearest(Wc(counterpart+1),-1.0_rk))
-                comparison_tol = roundoff_factor*max(&
-                    ulp_a,&
-                    ulp_b,&
-                    epsilon(1.0_rk)*weight_scale)
-                if (abs(Wc(idx+1) - Wc(counterpart+1)) > comparison_tol) return
+            do base = 0, size(Xc,1)-1, n_dir*stride
+                do idx = base + period_count*stride, base + n_dir*stride - 1
+                    counterpart = idx - period_count*stride
+                    ulp_a = abs(Wc(idx+1) - nearest(Wc(idx+1),-1.0_rk))
+                    ulp_b = abs(Wc(counterpart+1) - nearest(Wc(counterpart+1),-1.0_rk))
+                    comparison_tol = roundoff_factor*max(&
+                        ulp_a,&
+                        ulp_b,&
+                        epsilon(1.0_rk)*weight_scale)
+                    if (abs(Wc(idx+1) - Wc(counterpart+1)) > comparison_tol) return
+                end do
             end do
         end if
 
@@ -7297,31 +7309,46 @@ contains
         integer, intent(in) :: nlocal, first(3), nc(3)
         real(rk), intent(in) :: basis1(0:), basis2(0:), basis3(0:), weights(:)
         integer, intent(in), optional :: elem(:)
-        integer :: powers(0:nlocal-1), local, global, weight_index, l1, l2, l3, common_power
-        real(rk) :: factors(4), denominator
+        integer :: powers(0:nlocal-1), local, global, l1, l2, l3, common_power
+        integer :: row, power23
+        real(rk) :: factors(4), denominator, v, w, weight
 
         common_power=-huge(0)
-        do local=0,nlocal-1
-            if (present(elem)) then
+        if (present(elem)) then
+            do local=0,nlocal-1
                 global=elem(local+1)
                 if (global<1 .or. global>product(nc)) cycle
                 l1=mod(global-1,nc(1))+1-first(1)
                 l2=mod((global-1)/nc(1),nc(2))+1-first(2)
                 l3=(global-1)/(nc(1)*nc(2))+1-first(3)
                 if (l1<0 .or. l1>=size(basis1) .or. l2<0 .or. l2>=size(basis2) .or. l3<0 .or. l3>=size(basis3)) cycle
-                weight_index=local+1
-            else
-                l1=mod(local,size(basis1))
-                l2=mod(local/size(basis1),size(basis2))
-                l3=local/(size(basis1)*size(basis2))
-                weight_index=first(1)+l1+nc(1)*(first(2)+l2-1+nc(2)*(first(3)+l3-1))
-            end if
-            factors=[weights(weight_index),basis1(l1),basis2(l2),basis3(l3)]
-            if (any(factors==0.0_rk)) cycle
-            values(local)=product(fraction(factors))
-            powers(local)=sum(exponent(factors))
-            common_power=max(common_power,powers(local)+exponent(values(local)))
-        end do
+                factors=[weights(local+1),basis1(l1),basis2(l2),basis3(l3)]
+                if (any(factors==0.0_rk)) cycle
+                values(local)=product(fraction(factors))
+                powers(local)=sum(exponent(factors))
+                common_power=max(common_power,powers(local)+exponent(values(local)))
+            end do
+        else
+            ! Keep the same scaled product order, reusing the V and W factors across each U row.
+            do l3=0,size(basis3)-1
+                if (basis3(l3)==0.0_rk) cycle
+                w=fraction(basis3(l3))
+                do l2=0,size(basis2)-1
+                    if (basis2(l2)==0.0_rk) cycle
+                    v=fraction(basis2(l2))
+                    power23=exponent(basis2(l2))+exponent(basis3(l3))
+                    row=first(1)+nc(1)*(first(2)+l2-1+nc(2)*(first(3)+l3-1))
+                    local=size(basis1)*(l2+size(basis2)*l3)
+                    do l1=0,size(basis1)-1
+                        weight=weights(row+l1)
+                        if (weight==0.0_rk .or. basis1(l1)==0.0_rk) cycle
+                        values(local+l1)=fraction(weight)*fraction(basis1(l1))*v*w
+                        powers(local+l1)=exponent(weight)+exponent(basis1(l1))+power23
+                        common_power=max(common_power,powers(local+l1)+exponent(values(local+l1)))
+                    end do
+                end do
+            end do
+        end if
         if (common_power==-huge(0)) return
         do local=0,nlocal-1
             if (values(local)/=0.0_rk) values(local)=scale(values(local),powers(local)-common_power)

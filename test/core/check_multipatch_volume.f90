@@ -3480,6 +3480,50 @@ contains
         ti=ti+1
     end subroutine check_constructed_volumes
 
+    subroutine check_periodic_dofs(ut,ti)
+        type(unit_tests), intent(inout) :: ut
+        integer, intent(inout) :: ti
+        type(nurbs_volume) :: patch
+        type(nurbs_multipatch_volume) :: assembly
+        real(rk), parameter :: knots(6)=[0,1,2,3,4,5]*1.0_rk
+        real(rk) :: points(64,3),weights(64)
+        integer :: i,j,k,n,expected(64)
+        integer,allocatable :: map(:)
+
+        n=0
+        do k=0,3
+            do j=0,3
+                do i=0,3
+                    n=n+1
+                    points(n,:)=real(mod([i,j,k],3),rk)
+                    weights(n)=1.0_rk+0.125_rk*mod(k,3)
+                    expected(n)=1+mod(i,3)+3*mod(j,3)+9*mod(k,3)
+                end do
+            end do
+        end do
+        call patch%set(knot1=knots,knot2=knots,knot3=knots,Xc=points,Wc=weights,degree=[1,1,1])
+        call assembly%add_patch(patch)
+        map=assembly%cmp_dof_map()
+        call ut%test(ti)%check(name='Periodic volume seams share edge and corner IDs in all directions', &
+            res=all(patch%get_dof_shape()==3).and.all(patch%cmp_dof_map()==expected).and.all(map==expected), &
+            expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call patch%modify_Wc(W=1.5_rk,num=64)
+        call ut%test(ti)%check(name='A changed corner weight breaks all three periodic seams', &
+            res=all(patch%get_dof_shape()==4),expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        weights=1.0_rk
+        call patch%modify_Wc(Wc=weights)
+        call patch%modify_Wc(W=nearest(1.0_rk,1.0_rk),num=64)
+        call ut%test(ti)%check(name='A single representable weight difference keeps the rational basis', &
+            res=patch%is_rational().and.patch%is_valid(),expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+        call patch%modify_Wc(W=1.0_rk,num=64)
+        call ut%test(ti)%check(name='Restoring the last unequal weight recovers the polynomial basis', &
+            res=.not.patch%is_rational().and.patch%is_valid(),expected=.true.,group='forcad_multipatch_volume')
+        ti=ti+1
+    end subroutine check_periodic_dofs
+
     subroutine run_multipatch_volume_tests(ut, ti, export_directory)
         type(unit_tests), intent(inout) :: ut
         integer, intent(inout) :: ti
@@ -3487,6 +3531,7 @@ contains
 
         output_dir = export_directory
         call check_constructed_volumes(ut,ti)
+        call check_periodic_dofs(ut,ti)
 
         call forcad_multipatch_volume_0001(ut, ti)
         call forcad_multipatch_volume_0002(ut, ti)

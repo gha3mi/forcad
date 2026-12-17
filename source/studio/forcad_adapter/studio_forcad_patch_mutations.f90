@@ -9,6 +9,8 @@ module studio_forcad_patch_mutations
 
 contains
 
+    ! The candidate is a catalog copy. Core checks the changed arrays and refreshes
+    ! the rational classification. Unchanged knots and controls need no second scan.
     logical function replace_native_controls(geometry,points,weights,points_changed,weights_changed) result(valid)
         class(*), intent(inout) :: geometry
         real(rk), intent(in), contiguous :: points(:,:),weights(:)
@@ -18,15 +20,18 @@ contains
         type is(nurbs_curve)
             if (points_changed) call geometry%modify_Xc(Xc=points)
             if (weights_changed) call geometry%modify_Wc(Wc=weights)
-            valid=geometry%err%ok.and.geometry%is_valid()
+            valid=geometry%err%ok
+            if (.not.points_changed.and..not.weights_changed) valid=geometry%is_valid()
         type is(nurbs_surface)
             if (points_changed) call geometry%modify_Xc(Xc=points)
             if (weights_changed) call geometry%modify_Wc(Wc=weights)
-            valid=geometry%err%ok.and.geometry%is_valid()
+            valid=geometry%err%ok
+            if (.not.points_changed.and..not.weights_changed) valid=geometry%is_valid()
         type is(nurbs_volume)
             if (points_changed) call geometry%modify_Xc(Xc=points)
             if (weights_changed) call geometry%modify_Wc(Wc=weights)
-            valid=geometry%err%ok.and.geometry%is_valid()
+            valid=geometry%err%ok
+            if (.not.points_changed.and..not.weights_changed) valid=geometry%is_valid()
         end select
     end function replace_native_controls
 

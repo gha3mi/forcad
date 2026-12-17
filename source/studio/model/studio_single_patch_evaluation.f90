@@ -271,10 +271,16 @@ contains
             scene%sample_counts=counts
             scene%diagnostic='ForCAD reported a geometry sampling problem. Review the source patch and its resolution.'
         end if
+        ! A validation-only edit needs the sampling result, not copies of both grids.
+        if(.not.present(scene).and.rk==c_double)then
+            valid=sample_patch_geometry(patch%geometry,counts,expected_controls=patch%controls)
+            return
+        end if
         if(.not.sample_patch_geometry(patch%geometry,counts,native_points,native_controls))return
         if(present(scene))scene%diagnostic='ForCAD sampling returned unusable viewport data. Check the controls, weights and resolution.'
-        if(.not.valid_matrix(native_points,product(counts),3))return
-        if(.not.valid_matrix(native_controls,product(patch%controls),3))return
+        ! Core create checks finite samples. Studio needs XYZ and representable display values.
+        if(any(shape(native_points)/=[product(counts),3]))return
+        if(any(shape(native_controls)/=[product(patch%controls),3]))return
         if(rk/=c_double)then
             if(.not.all(ieee_is_finite(real(native_points,c_double))))return
             if(.not.all(ieee_is_finite(real(native_controls,c_double))))return

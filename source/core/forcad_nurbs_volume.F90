@@ -78,7 +78,7 @@
 !! [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/).
 module forcad_nurbs_volume
 
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls,hex_face_perimeters,quad_perimeter
     use forcad_kinds, only: rk
@@ -206,6 +206,7 @@ module forcad_nurbs_volume
         procedure :: cmp_elem_Xg_vis       !!> Build hexahedral connectivity for cached samples.
         procedure :: cmp_elem_Xth          !!> Build hexahedral connectivity for the parameter grid.
         procedure :: cmp_elem              !!> Build nonzero-span tensor-product IGA connectivity.
+        procedure :: get_dof_shape         !!> Independent control counts after identifying periodic layers.
         procedure :: cmp_dof_map           !!> Map stored periodic controls to independent cyclic degrees of freedom.
         procedure :: get_elem_Xc_vis       !!> Return control-lattice visualization connectivity.
         procedure :: get_elem_Xg_vis       !!> Return sampled-volume visualization connectivity.
@@ -2166,8 +2167,10 @@ contains
             return
         end if
         if (.not. allocated(this%Wc)) allocate(this%Wc(product(this%nc)),source=1.0_rk)
-        this%Wc(num)=W
-        this%rational=nonuniform_weights(this%Wc)
+        if (this%Wc(num) /= W) then
+            this%Wc(num) = W
+            this%rational = nonuniform_weights(this%Wc, num)
+        end if
         call invalidate_samples(this)
     end subroutine modify_Wc_scalar
 
@@ -3149,41 +3152,24 @@ contains
         if (.not. this%is_valid() .or. dir < 1 .or. dir > 3) return
 
         topology = "bounded"
-        if (allocated(this%Wc)) then
-            select case (dir)
-            case (1)
-                if (periodic_topology(this%knot1, this%degree(1), this%Xc, this%Wc, this%nc, 1)) then
-                    topology = "periodic"
-                end if
-            case (2)
-                if (periodic_topology(this%knot2, this%degree(2), this%Xc, this%Wc, this%nc, 2)) then
-                    topology = "periodic"
-                end if
-            case (3)
-                if (periodic_topology(this%knot3, this%degree(3), this%Xc, this%Wc, this%nc, 3)) then
-                    topology = "periodic"
-                end if
-            case default
-                return
-            end select
-        else
-            select case (dir)
-            case (1)
-                if (periodic_topology(this%knot1, this%degree(1), this%Xc, nc=this%nc, dir=1)) then
-                    topology = "periodic"
-                end if
-            case (2)
-                if (periodic_topology(this%knot2, this%degree(2), this%Xc, nc=this%nc, dir=2)) then
-                    topology = "periodic"
-                end if
-            case (3)
-                if (periodic_topology(this%knot3, this%degree(3), this%Xc, nc=this%nc, dir=3)) then
-                    topology = "periodic"
-                end if
-            case default
-                return
-            end select
-        end if
+        if (periodic_axis(this, dir)) topology = "periodic"
+    end function
+
+    !> The caller has already checked the complete patch and direction.
+    pure logical function periodic_axis(this, dir) result(periodic)
+        class(nurbs_volume), intent(in) :: this
+        integer, intent(in) :: dir
+
+        select case (dir)
+        case (1)
+            periodic = periodic_topology(this%knot1, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case (2)
+            periodic = periodic_topology(this%knot2, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case (3)
+            periodic = periodic_topology(this%knot3, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case default
+            periodic = .false.
+        end select
     end function
     !===============================================================================
 
@@ -3787,6 +3773,20 @@ contains
 
 
     !===============================================================================
+    !> Number of independent controls per axis, or zero for an invalid patch.
+    pure function get_dof_shape(this) result(counts)
+        class(nurbs_volume), intent(in) :: this
+        integer :: counts(3)
+        integer :: dir
+
+        counts = 0
+        if (.not. this%is_valid()) return
+        counts = this%nc
+        do dir = 1, 3
+            if (periodic_axis(this, dir)) counts(dir) = this%nc(dir) - this%degree(dir)
+        end do
+    end function get_dof_shape
+
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
     !> Map stored controls to independent cyclic IGA degrees of freedom.
@@ -3800,20 +3800,15 @@ contains
         integer, allocatable :: map(:)
         integer :: independent_count(3)
 
-        if (.not. this%is_valid()) return
-
-        independent_count = this%nc
-        if (this%get_parameter_topology(1) == "periodic") then
-            independent_count(1) = this%nc(1) - this%degree(1)
-        end if
-        if (this%get_parameter_topology(2) == "periodic") then
-            independent_count(2) = this%nc(2) - this%degree(2)
-        end if
-        if (this%get_parameter_topology(3) == "periodic") then
-            independent_count(3) = this%nc(3) - this%degree(3)
-        end if
-
+        independent_count = this%get_dof_shape()
+        if (any(independent_count == 0)) return
         allocate(map(product(this%nc)))
+        if (all(independent_count == this%nc)) then
+            do concurrent (integer :: i = 1:product(this%nc))
+                map(i) = i
+            end do
+            return
+        end if
         do concurrent (integer :: i = 0:product(this%nc)-1)
             map(i+1) = modulo(modulo(i,this%nc(1)),independent_count(1)) + 1 + &
                 modulo(modulo(i/this%nc(1),this%nc(2)),independent_count(2))*independent_count(1) + &
@@ -4701,15 +4696,20 @@ contains
         real(rk), intent(in) :: u(:),v(:),w(:)
         real(rk), allocatable, intent(out) :: points(:,:)
         real(rk), contiguous, optional, intent(in) :: weights(:)
-        real(rk), allocatable :: basis_u(:,:,:)
-        integer, allocatable :: first_u(:)
-        real(rk) :: basis_v(1,this%degree(2)+1), basis_w(1,this%degree(3)+1), basis(product(this%degree+1))
-        integer :: i,j,k,first_v,first_w,row
+        real(rk), allocatable :: basis_u(:,:,:), basis_v(:,:,:)
+        integer, allocatable :: first_u(:), first_v(:)
+        real(rk) :: basis_w(1,this%degree(3)+1), basis(product(this%degree+1))
+        integer :: i,j,k,first_w,row
 
         allocate(first_u(size(u)),basis_u(1,this%degree(1)+1,size(u)))
         do i=1,size(u)
             call basis_bspline_der_all_active(u(i),this%knot1,this%nc(1),this%degree(1),0,first_u(i), &
                 basis_u(:,:,i),0,this%wrap_parameters(1))
+        end do
+        allocate(first_v(size(v)),basis_v(1,this%degree(2)+1,size(v)))
+        do j=1,size(v)
+            call basis_bspline_der_all_active(v(j),this%knot2,this%nc(2),this%degree(2),0,first_v(j), &
+                basis_v(:,:,j),0,this%wrap_parameters(2))
         end do
         allocate(points(size(u)*size(v)*size(w),size(this%Xc,2)))
         row=0
@@ -4717,13 +4717,11 @@ contains
             call basis_bspline_der_all_active(w(k),this%knot3,this%nc(3),this%degree(3),0,first_w, &
                 basis_w,0,this%wrap_parameters(3))
             do j=1,size(v)
-                call basis_bspline_der_all_active(v(j),this%knot2,this%nc(2),this%degree(2),0,first_v, &
-                    basis_v,0,this%wrap_parameters(2))
                 do i=1,size(u)
-                    call tensor_basis_derivative_local(first_u(i),this%nc(1),basis_u(:,:,i),first_v,this%nc(2), &
-                        basis_v,first_w,this%nc(3),basis_w,basis,weights)
+                    call tensor_basis_derivative_local(first_u(i),this%nc(1),basis_u(:,:,i),first_v(j),this%nc(2), &
+                        basis_v(:,:,j),first_w,this%nc(3),basis_w,basis,weights)
                     row=row+1
-                    points(row,:)=point_from_basis([first_u(i),first_v,first_w],this%degree,this%nc,basis,this%Xc)
+                    points(row,:)=point_from_basis([first_u(i),first_v(j),first_w],this%degree,this%nc,basis,this%Xc)
                 end do
             end do
         end do
@@ -4746,7 +4744,7 @@ contains
 
         npoint=size(Xt,1)
         if (present(ng)) npoint=product(ng)
-        allocate(Xg(npoint,size(Xc,2)),source=0.0_rk)
+        allocate(Xg(npoint,size(Xc,2)))
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,npoint
             Xg(point,:)=compute_Xg_3d_1point(Xt(point,:),knot1,knot2,knot3,degree,nc,Xc,wrap_parameters,Wc,side)

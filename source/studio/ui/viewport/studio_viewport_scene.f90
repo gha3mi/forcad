@@ -1238,7 +1238,7 @@ contains
         type(single_patch_controls) :: controls
         integer,allocatable :: ids(:)
         type(live_patch_grid),allocatable :: grids(:)
-        real(rk),allocatable :: xyz(:,:),unused(:,:)
+        real(rk),allocatable :: xyz(:,:)
         integer :: i,kind
         kind=s%control_drag%kind
         associate(source=>s%control_dependency_source)
@@ -1294,7 +1294,7 @@ contains
                 associate(grid=>grids(i))
                     grid%id=ids(i)
                     grid%counts=s%document%scene%catalog(kind)%entries(ids(i))%patch%sample_counts
-                    if(.not.sample_patch_geometry(candidates(i)%geometry,grid%counts,xyz,unused))return
+                    if(.not.sample_patch_geometry(candidates(i)%geometry,grid%counts,xyz))return
                     allocate(grid%points(3,size(xyz,1)),source=0.0_dp)
                     grid%points(:size(xyz,2),:)=transpose(xyz)
                 end associate

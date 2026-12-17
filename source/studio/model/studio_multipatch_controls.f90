@@ -288,7 +288,6 @@ contains
         integer, allocatable, intent(out) :: targets(:)
         type(studio_native_patch), allocatable, intent(out) :: candidates(:)
         character(:), allocatable, intent(out) :: error
-        integer, allocatable :: patch_map(:)
         real(rk), allocatable :: points(:,:),weights(:)
         logical, allocatable :: affected(:),active(:)
         logical :: points_changed,weights_changed
@@ -299,8 +298,9 @@ contains
         if(.not.any(active))return
         allocate(affected(size(current%members)))
         do i=1,size(affected)
-            patch_map=current%map(current%offsets(i)+1:current%offsets(i+1))
-            affected(i)=any(active(patch_map))
+            associate(patch_map=>current%map(current%offsets(i)+1:current%offsets(i+1)))
+                affected(i)=any(active(patch_map))
+            end associate
         end do
         targets=pack(current%members,affected)
         allocate(candidates(size(targets)))
@@ -308,28 +308,27 @@ contains
         do i=1,size(affected)
             if(.not.affected(i))cycle
             n=n+1
-            patch_map=current%map(current%offsets(i)+1:current%offsets(i+1))
-            error='A member patch no longer has the expected controls.'
-            call copy_single_patch_geometry(current%kind,targets(n),candidates(n)%geometry,catalog=document%patches)
-            if(.not.allocated(candidates(n)%geometry))return
-            if(.not.get_native_controls(candidates(n)%geometry,size(patch_map),points,weights))return
-            points_changed=any(edit%moved(patch_map).or.edit%adjusted(patch_map))
-            weights_changed=any(edit%reweighted(patch_map))
-            do j=1,size(patch_map)
-                global=patch_map(j)
-                if(edit%adjusted(global))then
-                    call apply_control_correction(points(j,:),weights(j),edit%delta(global,:),edit%origin)
-                    weights_changed=weights_changed.or.1.0_rk+edit%delta(global,4)/=1.0_rk
-                else
-                    if(edit%moved(global))points(j,:)=real(controls%points(:,global),rk)
-                    if(edit%reweighted(global))weights(j)=scale_control_weight(weights(j),real(current%weights(global),rk), &
-                        real(controls%weights(global),rk))
-                end if
-            end do
-            error='The continuity edit exceeds the representable coordinate or weight range.'
-            if(.not.all(ieee_is_finite(points)).or..not.all(ieee_is_finite(weights)).or.any(weights<=0.0_rk))return
-            error='ForCAD rejected the control points or weights.'
-            if(.not.replace_native_controls(candidates(n)%geometry,points,weights,points_changed,weights_changed))return
+            associate(patch_map=>current%map(current%offsets(i)+1:current%offsets(i+1)))
+                error='A member patch no longer has the expected controls.'
+                call copy_single_patch_geometry(current%kind,targets(n),candidates(n)%geometry,catalog=document%patches)
+                if(.not.allocated(candidates(n)%geometry))return
+                if(.not.get_native_controls(candidates(n)%geometry,size(patch_map),points,weights))return
+                points_changed=any(edit%moved(patch_map).or.edit%adjusted(patch_map))
+                weights_changed=any(edit%reweighted(patch_map))
+                do j=1,size(patch_map)
+                    global=patch_map(j)
+                    if(edit%adjusted(global))then
+                        call apply_control_correction(points(j,:),weights(j),edit%delta(global,:),edit%origin)
+                        weights_changed=weights_changed.or.1.0_rk+edit%delta(global,4)/=1.0_rk
+                    else
+                        if(edit%moved(global))points(j,:)=real(controls%points(:,global),rk)
+                        if(edit%reweighted(global))weights(j)=scale_control_weight(weights(j),real(current%weights(global),rk), &
+                            real(controls%weights(global),rk))
+                    end if
+                end do
+                error='ForCAD rejected the control points or weights. Check the range of the continuity correction.'
+                if(.not.replace_native_controls(candidates(n)%geometry,points,weights,points_changed,weights_changed))return
+            end associate
         end do
         error=''
     end subroutine stage_control_candidates

@@ -80,7 +80,7 @@
 !! [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/).
 module forcad_nurbs_surface
 
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
     use forcad_utils, only: basis_bspline_der_all_active, tensor_basis_derivative_local
     use forcad_utils, only: fill_side,fill_axis,transfinite_controls
@@ -207,6 +207,7 @@ module forcad_nurbs_surface
         procedure :: cmp_elem_Xg_vis       !!> Build quadrilateral connectivity for cached samples.
         procedure :: cmp_elem_Xth          !!> Build quadrilateral connectivity for the parameter grid.
         procedure :: cmp_elem              !!> Build nonzero-span tensor-product IGA connectivity.
+        procedure :: get_dof_shape         !!> Independent control counts after identifying periodic layers.
         procedure :: cmp_dof_map           !!> Map stored periodic controls to independent cyclic degrees of freedom.
         procedure :: get_elem_Xc_vis       !!> Return control-net visualization connectivity.
         procedure :: get_elem_Xg_vis       !!> Return sampled-surface visualization connectivity.
@@ -525,11 +526,22 @@ contains
         if (.not. this%is_valid() .or. dir < 1 .or. dir > 2) return
 
         topology = "bounded"
-        if (dir==1) then
-            if (periodic_topology(this%knot1,this%degree(1),this%Xc,Wc=this%Wc,nc=this%nc,dir=1)) topology="periodic"
-        else
-            if (periodic_topology(this%knot2,this%degree(2),this%Xc,Wc=this%Wc,nc=this%nc,dir=2)) topology="periodic"
-        end if
+        if (periodic_axis(this, dir)) topology = "periodic"
+    end function
+
+    !> The caller has already checked the complete patch and direction.
+    pure logical function periodic_axis(this, dir) result(periodic)
+        class(nurbs_surface), intent(in) :: this
+        integer, intent(in) :: dir
+
+        select case (dir)
+        case (1)
+            periodic = periodic_topology(this%knot1, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case (2)
+            periodic = periodic_topology(this%knot2, this%degree(dir), this%Xc, this%Wc, this%nc, dir)
+        case default
+            periodic = .false.
+        end select
     end function
     !===============================================================================
 
@@ -2636,8 +2648,10 @@ contains
             return
         end if
         if (.not. allocated(this%Wc)) allocate(this%Wc(product(this%nc)),source=1.0_rk)
-        this%Wc(num) = W
-        this%rational = nonuniform_weights(this%Wc)
+        if (this%Wc(num) /= W) then
+            this%Wc(num) = W
+            this%rational = nonuniform_weights(this%Wc, num)
+        end if
         call invalidate_samples(this)
     end subroutine modify_Wc_scalar
 
@@ -3769,6 +3783,20 @@ contains
 
 
     !===============================================================================
+    !> Number of independent controls per axis, or zero for an invalid patch.
+    pure function get_dof_shape(this) result(counts)
+        class(nurbs_surface), intent(in) :: this
+        integer :: counts(2)
+        integer :: dir
+
+        counts = 0
+        if (.not. this%is_valid()) return
+        counts = this%nc
+        do dir = 1, 2
+            if (periodic_axis(this, dir)) counts(dir) = this%nc(dir) - this%degree(dir)
+        end do
+    end function get_dof_shape
+
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
     !> Map stored controls to independent cyclic IGA degrees of freedom.
@@ -3782,17 +3810,15 @@ contains
         integer, allocatable :: map(:)
         integer :: independent_count(2)
 
-        if (.not. this%is_valid()) return
-
-        independent_count = this%nc
-        if (this%get_parameter_topology(1) == "periodic") then
-            independent_count(1) = this%nc(1) - this%degree(1)
-        end if
-        if (this%get_parameter_topology(2) == "periodic") then
-            independent_count(2) = this%nc(2) - this%degree(2)
-        end if
-
+        independent_count = this%get_dof_shape()
+        if (any(independent_count == 0)) return
         allocate(map(product(this%nc)))
+        if (all(independent_count == this%nc)) then
+            do concurrent (integer :: i = 1:product(this%nc))
+                map(i) = i
+            end do
+            return
+        end if
         do concurrent (integer :: i = 0:product(this%nc)-1)
             map(i+1) = modulo(modulo(i,this%nc(1)),independent_count(1)) + 1 + &
                 modulo(i/this%nc(1),independent_count(2))*independent_count(1)
@@ -4334,7 +4360,7 @@ contains
 
         npoint=size(Xt,1)
         if (present(ng)) npoint=product(ng)
-        allocate(Xg(npoint,size(Xc,2)),source=0.0_rk)
+        allocate(Xg(npoint,size(Xc,2)))
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,npoint
             Xg(point,:)=compute_Xg_scalar(Xt(point,:),knot1,knot2,degree,nc,Xc,wrap_parameters,Wc,side)

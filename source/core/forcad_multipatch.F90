@@ -2776,7 +2776,7 @@ contains
         integer, allocatable :: parent(:), a(:), b(:), nc(:)
         logical :: merged
         logical, allocatable :: active(:)
-        integer :: i, d, pa, pb
+        integer :: i, d, pa, pb, independent(3)
 
         if (present(shareable)) allocate(shareable(nconnection),source=.false.)
         allocate(parent(offsets(size(offsets))))
@@ -2785,18 +2785,23 @@ contains
         end do
         if (requested(active_only)) allocate(active(size(parent)),source=.false.)
         do i=1,size(offsets)-1
-            if (.not.patch_is_valid(patches(i))) cycle
+            ! The shape query validates the patch once, without building a local map.
+            independent = 1
             select type (patch => patches(i))
             type is (nurbs_curve)
-                call seed_patch_dofs(parent,offsets(i),patch%cmp_dof_map())
+                independent(1) = patch%get_dof_shape()
             type is (nurbs_surface)
-                call seed_patch_dofs(parent,offsets(i),patch%cmp_dof_map())
+                independent(:2) = patch%get_dof_shape()
             type is (nurbs_volume)
-                call seed_patch_dofs(parent,offsets(i),patch%cmp_dof_map())
+                independent = patch%get_dof_shape()
+            class default
+                cycle
             end select
+            if (any(independent==0)) cycle
+            nc = patch_control_counts(patches(i))
+            call seed_patch_dofs(parent(offsets(i)+1:offsets(i+1)),nc,independent)
             if (.not.allocated(active)) cycle
             active(offsets(i)+1:offsets(i+1)) = .true.
-            nc = patch_control_counts(patches(i))
             do d=1,size(nc)
                 call restrict_active_axis(active(offsets(i)+1:offsets(i+1)),nc,d,patch_axis_knots(patches(i),d))
             end do
@@ -3314,19 +3319,23 @@ contains
     end subroutine
 
     !> Seed a patch's disjoint sets from its independent, compact local numbering.
-    pure subroutine seed_patch_dofs(parent, offset, local)
+    pure subroutine seed_patch_dofs(parent, nc, independent)
         integer, intent(inout) :: parent(:)
-        integer, intent(in) :: offset, local(:)
-        integer, allocatable :: first(:)
-        integer :: i, id, n
+        integer, intent(in) :: nc(:), independent(:)
+        integer :: d, stride, base, layer, src, dst
 
-        n = maxval(local)
-        if (n<=0 .or. n==size(local)) return
-        allocate(first(n),source=0)
-        do i = 1, size(local)
-            id = local(i)
-            if (first(id)==0) first(id) = offset+i
-            parent(offset+i) = first(id)
+        ! Copy the original storage representative only for repeated seam layers.
+        ! Earlier axes have already resolved the corners of periodic seams.
+        stride = 1
+        do d = 1, size(nc)
+            do layer = independent(d), nc(d)-1
+                do base = 0, size(parent)-1, stride*nc(d)
+                    src = base + modulo(layer,independent(d))*stride
+                    dst = base + layer*stride
+                    parent(dst+1:dst+stride) = parent(src+1:src+stride)
+                end do
+            end do
+            stride = stride*nc(d)
         end do
     end subroutine
 

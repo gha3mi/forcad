@@ -1,5 +1,6 @@
 module forcad_test_studio_edit_history
     use forunittest, only: unit_tests
+    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
     use forcad, only: rk
     use studio_document, only: studio_document_t, set_document_project_directory
     use studio_single_patch, only: add_single_patch, read_single_patch_controls, commit_single_patch_controls, &
@@ -349,6 +350,27 @@ contains
             call read_single_patch_controls(rank, original, id, doc%patches)
             if (.not.original%valid) error stop 'Could not read the edited patch controls'
             before = document_undo_stamp(doc)
+            call commit_single_patch_controls(rank, original, changed, error, catalog=doc%patches, patch_id=id)
+            call ut%test(ti)%check(name="An unchanged control net leaves history untouched", group="studio_edit_history", &
+                res=.not.changed .and. len(error)==0 .and. document_undo_stamp(doc)==before, expected=.true.)
+            ti = ti + 1
+            edited = original
+            edited%points(3,1) = original%points(3,1) + 0.25_rk
+            edited%weights(size(edited%weights)) = 0.0_rk
+            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id)
+            call read_single_patch_controls(rank, readback, id, doc%patches)
+            call ut%test(ti)%check(name="A rejected weight rolls back the coordinate edit", group="studio_edit_history", &
+                res=.not.changed .and. len(error)>0 .and. document_undo_stamp(doc)==before .and. same_controls(readback,original), &
+                expected=.true.)
+            ti = ti + 1
+            edited = original
+            edited%points(2,1) = ieee_value(0.0_rk,ieee_quiet_nan)
+            call commit_single_patch_controls(rank, edited, changed, error, catalog=doc%patches, patch_id=id)
+            call read_single_patch_controls(rank, readback, id, doc%patches)
+            call ut%test(ti)%check(name="A nonfinite coordinate cannot enter history", group="studio_edit_history", &
+                res=.not.changed .and. len(error)>0 .and. document_undo_stamp(doc)==before .and. same_controls(readback,original), &
+                expected=.true.)
+            ti = ti + 1
             edited = original
             edited%weights(1) = 1.6_rk
             edited%points(3, 1) = original%points(3, 1) + 0.25_rk

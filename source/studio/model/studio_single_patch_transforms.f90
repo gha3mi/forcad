@@ -59,7 +59,12 @@ contains
         do i=1,size(variants)
             if(any(variants(:i-1)==variants(i)))return
             if(.not.allocated(patches(i)%geometry))return
-            if(.not.copy_patch_snapshot(kind,variants(i),candidates(i),catalog))return
+            if(.not.catalog%patch_available(kind,variants(i)))return
+            ! Keep the catalog identity and sampling settings, without copying the displaced lattice.
+            candidates(i)%dimension=kind
+            candidates(i)%patch_id=variants(i)
+            candidates(i)%name=catalog%patch_name(kind,variants(i))
+            candidates(i)%resolution=studio_patch_resolution(kind,variants(i),catalog)
             call move_alloc(patches(i)%geometry,candidates(i)%geometry)
             error='ForCAD could not read the edited patch parameters.'
             if(.not.refresh_patch_metadata(candidates(i)))return

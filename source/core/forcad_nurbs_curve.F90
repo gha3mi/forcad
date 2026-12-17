@@ -88,7 +88,7 @@
 !! [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/).
 module forcad_nurbs_curve
 
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use forcad_kinds, only: rk
     use forcad_utils, only: coordinate_frame,place_frame_controls,valid_control_update
     use forcad_utils, only: valid_trace_side, tensor_ansatz, tensor_ansatz_element, curve_frame
@@ -195,6 +195,7 @@ module forcad_nurbs_curve
         procedure :: cmp_elem_Xg_vis       !!> Build line connectivity for cached curve samples.
         procedure :: cmp_elem_Xth          !!> Build line connectivity for the sampled parameter curve.
         procedure :: cmp_elem              !!> Build nonzero-span IGA element connectivity.
+        procedure :: get_dof_shape         !!> Independent control counts after identifying periodic layers.
         procedure :: cmp_dof_map           !!> Map stored periodic controls to independent cyclic degrees of freedom.
         procedure :: get_elem_Xc_vis       !!> Return control-polygon visualization connectivity.
         procedure :: get_elem_Xg_vis       !!> Return sampled-curve visualization connectivity.
@@ -1884,8 +1885,10 @@ contains
                 suggestion="Provide a strictly positive finite weight.")
         else
             if (.not. allocated(this%Wc)) allocate(this%Wc(this%nc), source=1.0_rk)
-            this%Wc(num) = W
-            this%rational = nonuniform_weights(this%Wc)
+            if (this%Wc(num) /= W) then
+                this%Wc(num) = W
+                this%rational = nonuniform_weights(this%Wc, num)
+            end if
             call invalidate_samples(this)
         end if
     end subroutine modify_Wc_scalar
@@ -3021,11 +3024,7 @@ contains
         if (.not. this%is_valid()) return
 
         topology = "bounded"
-        if (allocated(this%Wc)) then
-            if (periodic_topology(this%knot, this%degree, this%Xc, this%Wc)) topology = "periodic"
-        else
-            if (periodic_topology(this%knot, this%degree, this%Xc)) topology = "periodic"
-        end if
+        if (periodic_topology(this%knot, this%degree, this%Xc, this%Wc)) topology = "periodic"
     end function
     !===============================================================================
 
@@ -3299,6 +3298,17 @@ contains
 
 
     !===============================================================================
+    !> Number of independent controls per axis, or zero for an invalid patch.
+    pure function get_dof_shape(this) result(counts)
+        class(nurbs_curve), intent(in) :: this
+        integer :: counts
+
+        counts = 0
+        if (.not. this%is_valid()) return
+        counts = this%nc
+        if (periodic_topology(this%knot, this%degree, this%Xc, this%Wc)) counts = this%nc - this%degree
+    end function get_dof_shape
+
     !> author: Seyed Ali Ghasemi
     !> license: BSD 3-Clause
     !> Map stored controls to independent cyclic IGA degrees of freedom.
@@ -3312,11 +3322,15 @@ contains
         integer, allocatable :: map(:)
         integer :: independent_count
 
-        if (.not. this%is_valid()) return
-
+        independent_count = this%get_dof_shape()
+        if (independent_count == 0) return
         allocate(map(this%nc))
-        independent_count = this%nc
-        if (this%get_parameter_topology() == "periodic") independent_count = this%nc - this%degree
+        if (independent_count == this%nc) then
+            do concurrent (integer :: i = 1:this%nc)
+                map(i) = i
+            end do
+            return
+        end if
         do concurrent (integer :: i = 1:this%nc)
             map(i) = modulo(i-1, independent_count) + 1
         end do
@@ -3940,7 +3954,7 @@ contains
         trace=curve_trace(side)
         wrap=.false.
         if (present(wrap_parameters)) wrap=wrap_parameters
-        allocate(Xg(ng,size(Xc,2)),source=0.0_rk)
+        allocate(Xg(ng,size(Xc,2)))
 #if defined(__NVCOMPILER_STDPAR_GPU)
         do point=1,ng
             Xg(point,:)=compute_Xg_scalar(Xt(point),knot,degree,nc,Xc,Wc,wrap,trace)
