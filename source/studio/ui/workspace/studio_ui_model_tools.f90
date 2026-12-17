@@ -565,7 +565,7 @@ contains
             call s%widgets%control_drag_actions(i)%setChecked(i==s%control_constraint)
         end do
         spacing=grid_spacing_text(s)
-        call s%widgets%grid_step_action%setText('Grid spacing ('//spacing//')…')
+        call s%widgets%grid_step_action%setText('Grid spacing ('//spacing//')')
         do i=1,size(s%widgets%snap_mode_actions)
             call s%widgets%snap_mode_actions(i)%setChecked(i==active)
         end do
@@ -597,7 +597,7 @@ contains
         logical::visible
         character(:),allocatable :: caption
 
-        visible=s%transform_mode>0.and.transform_gizmo_available(s)
+        visible=s%transform_mode>0.and.transform_gizmo_available(s,numeric=.true.)
         if(visible)then
             caption=trim(transform_captions(s%transform_mode))
             if(s%transform_mode==1)caption=length_caption(caption,active_length_unit(s))
@@ -647,9 +647,8 @@ contains
             call on_transform_exit(s)
             return
         end if
-        if(.not.transform_gizmo_available(s))then
+        if(.not.transform_gizmo_available(s,numeric=.true.))then
             call on_transform_exit(s)
-            call run_geometry_transform(s,mode-1)
             return
         end if
         if(s%mesh_tool%active)call close_mesh_sizing(s)
@@ -662,6 +661,11 @@ contains
         call reset_transform_values(s)
         call sync_selection_filter(s)
         call s%surface%setFocus()
+        if(.not.transform_gizmo_available(s))then
+            call s%widgets%transform_inputs(1)%setFocus()
+            call s%status%showMessage('Enter exact values. Show the geometry to use the handles.',4000)
+            return
+        end if
         call live_viewport_point(s,transform_gizmo_pivot(s),x,y)
         bounds=workspace_view_bounds(s)
         if(.not.workspace_view_hit(s,x,y).or.x<bounds(1)+55.0_dp.or.x>bounds(3)-55.0_dp.or. &
@@ -791,8 +795,9 @@ contains
 
     module procedure workspace_command_context
         use studio_viewport_scene, only: selected_controls_available
+        use studio_boundary_operations, only: boundary_input_count
         type(mesh_source_t) :: source
-        integer :: objects(3),kind,i
+        integer :: objects(3),profiles(2),kind,i
         integer, allocatable :: mesh_ids(:)
         logical :: one_selected
         type(selection_target_t) :: focused
@@ -803,6 +808,18 @@ contains
         context%has_curve=objects(1)>0
         context%has_surface=objects(2)>0
         context%has_volume=objects(3)>0
+        ! Fill also accepts selected edges and faces. Count without building the picker lists.
+        profiles=objects(:2)
+        do i=1,s%selection%count()
+            if(all(profiles>=boundary_input_count(:2)))exit
+            associate(t=>s%selection%items(i))
+                if(t%feature==0)cycle
+                kind=profile_dimension(t)
+                if(kind<1.or.kind>2)cycle
+                if(document_patch(s,t%rank,t%id))profiles(kind)=profiles(kind)+1
+            end associate
+        end do
+        context%can_fill=profiles>=boundary_input_count(:2)
         context%has_visible_geometry=scene_drawn_patch_count(s)>0
         context%can_create_multipatch=any(objects>=2)
         focused=primary_workspace_target(s)
@@ -1049,92 +1066,132 @@ contains
         call s%status%showMessage('Applied free-form deformation',3500)
     end procedure
 
-    module procedure run_geometry_transform
-        use forcad, only: coordinate_frame,align_frames
-        use studio_coordinate_frames, only: frame_collection
-        use studio_frame_dialog, only: choose_frame
-        type(frame_collection) :: frames
-        logical :: aligning
-        integer :: from,to,model_unit,display_unit
-        integer(int64) :: document_revision
-        type(coordinate_frame) :: frame
-        type(affine_transform_t)::transform
-        integer::kind,id,i,current_kind
-        integer,allocatable::variants(:),current_variants(:)
-        integer(int64),allocatable::revisions(:)
-        character(:),allocatable::name,current_name
-        logical::accepted
-        real(dp) :: center(3),custom(3)
-        integer :: mode
+    module procedure build_alignment_strip
+        use studio_tool_style, only: tool_row,tool_shortcuts,exit_align
+        use studio_theme, only: studio_style_primary
+        use qt, only: QSizePolicy_Fixed
+        type(QHBoxLayout) :: row
+        type(QPushButton) :: dismiss
 
-        aligning=.false.
-        if(present(align))aligning=align
-        if(aligning)then
-            if(.not.alignment_available(s))then
-                call s%status%showMessage('Select one independent patch or a validated multipatch to align.',5000)
-                return
-            end if
-        end if
-        document_revision=s%document%document_revision
-        model_unit=s%document%model_unit
-        display_unit=active_length_unit(s)
-        call selected_geometry(s,kind,variants,name)
-        if(size(variants)==0)return
-        id=s%selected_multipatch
-        frame=s%document%frames%current()
-        revisions=[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]
-        if(aligning)then
-            frames=s%document%frames
-            call choose_frame(s%window,frames,to,from)
-            if(to<0)return
-            if(.not.frames%matches_placement(s%document%frames,from).or..not.frames%matches_placement(s%document%frames,to))then
-                call s%status%showMessage('A selected frame changed. Reopen Align selection.',5500)
-                return
-            end if
-            if(.not.alignment_available(s))then
-                call s%status%showMessage('The selection changed. Reopen Align selection.',5500)
-                return
-            end if
-            call align_frames(frames%placement_at(from),frames%placement_at(to),transform%linear,transform%offset)
-        else
-            center=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(variants)),variants)
-            mode=s%transform_pivot_mode
-            custom=s%transform_custom_pivot
-            accepted=edit_studio_transform(s%window,name//' · '//s%document%frames%name_at(s%document%frames%active), &
-                transform,operation,frame%point_to_local(center),model_unit,display_unit,mode,custom)
-            if(.not.accepted)return
-            associate(current=>s%document%frames%current())
-                if(any(frame%origin/=current%origin).or.any(frame%axes/=current%axes))then
-                    call s%status%showMessage('The working frame changed. Reopen the transform editor.',5500)
-                    return
-                end if
-            end associate
-            call transform%resolve_frame(frame)
-            if(mode==0)transform%pivot=center
-        end if
-        if(document_revision/=s%document%document_revision.or.model_unit/=s%document%model_unit)then
-            call s%status%showMessage('The project changed. Reopen the transform editor.',5500)
+        associate(a=>s%alignment)
+            a%bar=QWidget(parent)
+            call a%bar%setObjectName('studioAlignmentBar')
+            call a%bar%setProperty('liveTool',.true.)
+            row=QHBoxLayout(a%bar)
+            call tool_row(row)
+            a%caption=QLabel('',a%bar)
+            call a%caption%setObjectName('studioToolCaption')
+            call a%caption%setTextFormat(Qt_PlainText)
+            call row%addWidget(a%caption)
+            call selector(a%source,'From','Source frame')
+            call selector(a%destination,'To','Destination frame')
+            a%align=QPushButton('Align',a%bar)
+            call a%align%setObjectName('studioAlignAction')
+            call studio_style_primary(a%align)
+            call set_status_hint(a%align,'Align the selection between frames · Enter')
+            call a%align%clicked%connect(align_selection,s)
+            call row%addWidget(a%align)
+            call row%addStretch()
+            dismiss=QPushButton('')
+            call dismiss%setAccessibleName('Exit alignment')
+            call set_status_hint(dismiss,'Exit alignment · Esc')
+            call dismiss%clicked%connect(dismiss_alignment,s)
+            call s%strip%add_exit(dismiss,exit_align)
+            call tool_shortcuts(a%bar,s,dismiss_alignment,align_selection)
+            call stack%addWidget(a%bar)
+        end associate
+    contains
+        subroutine selector(field,label,description)
+            type(QComboBox),intent(out) :: field
+            character(*),intent(in) :: label,description
+            call row%addWidget(QLabel(label))
+            field=QComboBox(s%alignment%bar)
+            call field%setObjectName('studioAlign'//label)
+            call field%setAccessibleName(description)
+            call set_status_hint(field,description)
+            call field%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Fixed)
+            call field%setMinimumWidth(94)
+            call field%setMaximumWidth(234)
+            call row%addWidget(field,1)
+        end subroutine
+    end procedure build_alignment_strip
+
+    module procedure open_alignment
+        use qt, only: QFontMetrics,Qt_ElideMiddle
+        type(QFontMetrics) :: metrics
+        integer :: i,kind
+        integer,allocatable :: variants(:)
+        character(:),allocatable :: name
+
+        if(.not.alignment_available(s).or.s%document%frames%count()==0)then
+            call s%status%showMessage('Select one independent patch or validated multipatch and define a working frame.',5000)
             return
         end if
-        call selected_geometry(s,current_kind,current_variants,current_name)
-        if(s%selection%count()<=1.and.id==s%selected_multipatch.and.kind==current_kind.and.size(variants)==size(current_variants))then
-            if(all(variants==current_variants).and. &
-                all(revisions==[(single_patch_revision(kind,variants(i),catalog=s%document%patches),i=1,size(variants))]))then
-                if(aligning)then
-                    call apply_geometry_transform(s,transform,fit_after=.false.)
+        call selected_geometry(s,kind,variants,name)
+        if(size(variants)==0)return
+        associate(a=>s%alignment)
+            a%target=primary_workspace_target(s)
+            a%document=s%document%document_revision
+            a%stamp=document_undo_stamp(s%document)
+            a%frames=s%document%frames
+            metrics=QFontMetrics(a%caption%font())
+            call a%caption%setText(metrics%elidedText(name,Qt_ElideMiddle,min(200,max(72,s%window%width()/5))))
+            call metrics%delete()
+            call set_status_hint(a%caption,'Align · '//name)
+            call a%source%clear()
+            call a%destination%clear()
+            do i=0,a%frames%count()
+                call a%source%addItem(a%frames%name_at(i))
+                call a%destination%addItem(a%frames%name_at(i))
+            end do
+            call a%source%setCurrentIndex(a%frames%active)
+            call a%destination%setCurrentIndex(merge(1,0,a%frames%active==0))
+            a%active=.true.
+            call sync_tool_row(s)
+            call a%destination%setFocus()
+        end associate
+    end procedure
+
+    module procedure close_alignment
+        if(.not.s%alignment%active)return
+        s%alignment%active=.false.
+        if(allocated(s%alignment%frames%entries))deallocate(s%alignment%frames%entries)
+        call sync_tool_row(s)
+    end procedure
+
+    subroutine dismiss_alignment(data)
+        class(*),optional,intent(inout) :: data
+        select type(s=>data)
+        type is(studio_t)
+            call close_alignment(s)
+            call s%surface%setFocus()
+        end select
+    end subroutine
+
+    subroutine align_selection(data)
+        use forcad, only: align_frames
+        class(*),optional,intent(inout) :: data
+        type(affine_transform_t) :: transform
+        integer :: from,to
+        select type(s=>data)
+        type is(studio_t)
+            associate(a=>s%alignment)
+                if(.not.a%active)return
+                from=a%source%currentIndex()
+                to=a%destination%currentIndex()
+                if(.not.alignment_available(s).or..not.alignment_current(s).or. &
+                    .not.a%frames%matches_placement(s%document%frames,from).or..not.a%frames%matches_placement(s%document%frames,to))then
+                    call close_alignment(s)
+                    call s%status%showMessage('The selection or frames changed. Choose Align frames again.',5000,warning=.true.)
                     return
                 end if
-                s%transform_pivot_mode=mode
-                s%transform_custom_pivot=custom
-                call apply_geometry_transform(s,transform,fit_after=s%transform_mode==0)
-                call reset_transform_values(s)
-                call sync_transform_controls(s)
-                call s%surface%update()
-                return
-            end if
-        end if
-        call s%status%showMessage('The transform target changed. Reopen the editor for the current selection.',5500)
-    end procedure run_geometry_transform
+                call align_frames(a%frames%placement_at(from),a%frames%placement_at(to),transform%linear,transform%offset)
+            end associate
+            call close_alignment(s)
+            call apply_geometry_transform(s,transform,fit_after=.false.)
+            call s%surface%setFocus()
+        end select
+    end subroutine
 
     module procedure apply_geometry_transform
         integer::kind,id
@@ -2311,12 +2368,8 @@ contains
     end procedure
 
     module procedure change_snap_mode
-        use qt,only: QRegularExpressionValidator
-        use studio_parameter_editor,only: parameter_number_pattern,parse_parameter_number
-        type(QRegularExpressionValidator) :: validator
-        real(dp) :: spacing
+        use studio_parameter_editor, only: focus_exact_input
         integer :: unit
-        logical :: accepted
         character(:),allocatable::message
 
         select case(command)
@@ -2343,17 +2396,13 @@ contains
             return
         case(grid_spacing_command)
             unit=active_length_unit(s)
-            message=QInputDialog_getText('Working grid',length_caption('Grid spacing',unit), &
-                text=number_text(display_length(s%grid_spacing,s%document%model_unit,unit)),ok=accepted,parent=s%window)
-            if(.not.accepted)return
-            validator=QRegularExpressionValidator(parameter_number_pattern,s%window)
-            accepted=parse_parameter_number(validator,message,spacing)
-            call validator%delete()
-            if(.not.accepted.or.spacing<=0.0_dp)then
-                call s%status%showMessage('Enter a positive finite grid spacing.',4500)
-                return
-            end if
-            call set_workspace_grid_spacing(s,model_length(spacing,s%document%model_unit,unit))
+            associate(field=>s%widgets%grid_input,label=>s%widgets%grid_label)
+                call label%setText(length_caption('Grid spacing',unit))
+                call field%setText(number_text(display_length(s%grid_spacing,s%document%model_unit,unit)))
+                call label%show()
+                call field%show()
+                call focus_exact_input(field)
+            end associate
             return
         case default
             return

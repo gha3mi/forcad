@@ -70,7 +70,7 @@ contains
     logical function ruler_current(s)
         type(studio_t),intent(in) :: s
         associate(e=>s%extraction)
-            ruler_current=e%handles>0.and.e%id==s%live_scene%variant.and.e%kind==s%entity_kind.and.s%live_scene%valid.and. &
+            ruler_current=e%handles>0.and.s%selection%count()<=1.and.e%id==s%live_scene%variant.and.e%kind==s%entity_kind.and.s%live_scene%valid.and. &
                 e%stamp==document_undo_stamp(s%document).and.e%document==s%document%document_revision.and.s%selected_multipatch==0.and.s%selected_mesh==0
         end associate
     end function

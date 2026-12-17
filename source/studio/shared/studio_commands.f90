@@ -190,7 +190,7 @@ module studio_commands
     integer, parameter, public :: paste_geometry_command = 353
     integer, parameter, public :: close_project_tab_command = 354
     integer, parameter, public :: interactive_quality_command = 355
-    integer, parameter, public :: open_mesh_dialog_command = 356
+    integer, parameter, public :: mesh_sizing_command = 356
     integer, parameter, public :: pick_multipatch_command = 357
     integer, parameter, public :: insert_assembly_knot_command = 358
     integer, parameter, public :: elevate_assembly_degree_command = 359

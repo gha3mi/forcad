@@ -6,13 +6,12 @@ module studio_canvas_construction
     use studio_tool_style, only: tool_row,tool_field,exit_construction
     use studio_status_hints, only: set_status_hint
     use studio_parameter_editor, only: focus_exact_input
-    use studio_primitive_dialog,only: next_primitive_name
     use studio_state, only: studio_t,dp,callback_workspace,sync_tool_row
     use forcad, only: coordinate_frame
     use studio_forcad, only: rk,studio_native_patch,stage_studio_primitive,primitive_names,point_shape,line_shape, &
         circle_shape,arc_shape,cylinder_shape,tube_shape,rectangle_shape,box_shape,sample_patch_geometry,native_patch_kind,extrude_operation,revolve_operation, &
         sweep_operation,loft_operation
-    use studio_construction, only: construction_names,construction_normal,publish_selected_construction,profile_dimension,selected_coordinate_frame
+    use studio_construction, only: construction_names,construction_normal,publish_selected_construction,profile_dimension,selected_coordinate_frame,next_primitive_name
     use studio_single_patch, only: publish_native_patches
     use studio_dimensions, only: dimension_edit,resolve_fields
     use studio_parametric, only: create_design_patch,profile_dimension_input,primitive_fields

@@ -8,8 +8,7 @@ module studio_construction_controls
     use studio_commands,only: construction_command,extrude_command,revolve_command,sweep_command,loft_command,mirror_command, &
         linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command
     use studio_selection,only: pick_face
-    use studio_construction_dialog,only: construction_target_label,construction_choices,axis_maps,map_labels
-    use studio_construction,only: profile_dimension
+    use studio_construction,only: profile_dimension,construction_target_label,construction_choices
     use studio_multipatch_collection,only: count_multipatches,multipatch_contains
     use studio_units,only: model_length,length_caption,unit_symbol
     use studio_presentation_text,only: integer_text,number_text
@@ -21,6 +20,9 @@ module studio_construction_controls
     private
     public :: build_parameters,setup_parameters,read_axis,profile_added,read_profile_settings,input_value,profile_settings
     public :: resize_construction,set_frame_label
+
+    integer,parameter :: axis_maps(2,8)=reshape([1,2,-1,2,1,-2,-1,-2,2,1,-2,1,2,-1,-2,-1],[2,8])
+    character(10),parameter :: map_labels(8)=[character(10)::'U, V','−U, V','U, −V','−U, −V','V, U','−V, U','V, −U','−V, −U']
 
     type :: profile_settings
         type(coordinate_frame),allocatable :: placement

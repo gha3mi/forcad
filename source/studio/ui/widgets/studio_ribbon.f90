@@ -23,12 +23,12 @@ module studio_ribbon
     use studio_viewport_camera, only: camera_names,camera_icons,set_grid_plane,set_camera_reference,grid_plane_names
     use studio_forcad, only: primitive_names,point_shape,line_shape,circle_shape,arc_shape,rectangle_shape,cylinder_shape,box_shape,tube_shape
     use studio_commands, only: inspect_design_command, measure_geometry_command, toggle_panel_command_base, new_project_command,undo_patch_command,redo_patch_command,edit_controls_command,translate_geometry_command, &
-        transform_command,toggle_assistant_command,home_command,open_project_command,save_project_command,save_as_command, &
+        transform_command,affine_geometry_command,toggle_assistant_command,home_command,open_project_command,save_project_command,save_as_command, &
         project_folder_command,export_iges_command,export_vtk_command,export_fortran_command,units_command, &
         import_project_command,copy_geometry_command,paste_geometry_command,close_project_tab_command, &
         toggle_patch_inspection_command, &
         insert_knot_command,remove_knot_command,edit_knot_values_command,edit_interval_command,elevate_degree_command, &
-        reduce_degree_command,open_mesh_dialog_command,mesh_edges_command, &
+        reduce_degree_command,mesh_sizing_command,mesh_edges_command, &
         mesh_pick_command,mesh_shaded_command,mesh_only_command,export_mesh_command,fit_scene_command,fit_selection_command, &
         fit_around_panels_command,color_command,translucent_command,toggle_patch_visibility_command,restore_layout_command,clean_display_command, &
         viewport_layer_base,viewport_layer_count,parameter_lines_layer,world_grid_command, &
@@ -70,14 +70,13 @@ module studio_ribbon
             type(QAction), intent(out) :: action
         end subroutine ribbon_action_factory
 
-        subroutine ribbon_menu_factory(menu,text,shortcut,s,command,icon_kind,menu_item)
+        subroutine ribbon_menu_factory(menu,s,command,menu_item)
             use qt, only: QMenu,QAction
             import :: studio_t
             implicit none(type, external)
             type(QMenu), intent(inout) :: menu
-            character(*), intent(in) :: text,shortcut
             type(studio_t), intent(inout), target :: s
-            integer, intent(in) :: command,icon_kind
+            integer, intent(in) :: command
             type(QAction), intent(out), optional :: menu_item
         end subroutine ribbon_menu_factory
 
@@ -200,18 +199,18 @@ contains
             call primitive_tile(row,group,box_shape,'Box','studioCreateBoxButton')
             call primitive_tile(row,group,tube_shape,'Tube','studioCreateTubeButton')
             call ribbon_group(groups,'From profiles',group,row,priority=3)
-            call ribbon_command(row,group,'Extrude…','',extrude_command,0,'Extrude','studioExtrudeButton',controls%profile_actions(1))
-            call ribbon_command(row,group,'Revolve…','',revolve_command,0,'Revolve','studioRevolveButton',controls%profile_actions(2))
-            call ribbon_command(row,group,'Sweep…','',sweep_command,0,'Sweep','studioSweepButton',controls%profile_actions(3))
-            call ribbon_command(row,group,'Loft…','',loft_command,0,'Loft','studioLoftButton',controls%profile_actions(4))
+            call ribbon_command(row,group,'Extrude','',extrude_command,0,'Extrude','studioExtrudeButton',controls%profile_actions(1))
+            call ribbon_command(row,group,'Revolve','',revolve_command,0,'Revolve','studioRevolveButton',controls%profile_actions(2))
+            call ribbon_command(row,group,'Sweep','',sweep_command,0,'Sweep','studioSweepButton',controls%profile_actions(3))
+            call ribbon_command(row,group,'Loft','',loft_command,0,'Loft','studioLoftButton',controls%profile_actions(4))
             call ribbon_group(groups,'Boundary fill',group,row,priority=2)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Fill from four curves or selected edges…','',fill_surface_command,24,'Surface','studioFillSurface',column=column)
-            call ribbon_command(row,group,'Fill from six surfaces or selected faces…','',fill_volume_command,8,'Volume','studioFillVolume',column=column)
+            call ribbon_command(row,group,'Fill from four curves or selected edges','',fill_surface_command,24,'Surface','studioFillSurface',column=column)
+            call ribbon_command(row,group,'Fill from six surfaces or selected faces','',fill_volume_command,8,'Volume','studioFillVolume',column=column)
             call ribbon_group(groups,'Profile corners',group,row,priority=2)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Round profile corners with tangent arcs…','',fillet_command,icon_fillet,'Fillet','studioFillet',column=column)
-            call ribbon_command(row,group,'Bevel profile corners with setbacks…','',chamfer_command,icon_chamfer,'Chamfer','studioChamfer',column=column)
+            call ribbon_command(row,group,'Round profile corners with tangent arcs','',fillet_command,icon_fillet,'Fillet','studioFillet',column=column)
+            call ribbon_command(row,group,'Bevel profile corners with setbacks','',chamfer_command,icon_chamfer,'Chamfer','studioChamfer',column=column)
             call groups%addStretch()
         end subroutine build_create_ribbon
 
@@ -222,7 +221,7 @@ contains
             integer,intent(in)::shape
             character(*),intent(in)::caption,name
 
-            call ribbon_command(row,group,trim(primitive_names(shape))//'…','',primitive_command+shape,0,caption,name,column=column)
+            call ribbon_command(row,group,trim(primitive_names(shape)),'',primitive_command+shape,0,caption,name,column=column)
         end subroutine primitive_tile
 
         subroutine build_model_ribbon(tabs)
@@ -265,8 +264,9 @@ contains
                 call ribbon_action(row,group,controls%transform_tools(index),trim(transform_buttons(index)),trim(transform_labels(index)))
             end do
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Exact transform…','Ctrl+T',transform_command,38,'Exact…','studioNumericTransformButton',column=column)
-            call ribbon_command(row,group,'Align selection between frames…','',frame_align_command,icon_align_frames,'Align frames', &
+            call make_command(s%surface,'Exact transform','Ctrl+T',s,transform_command,38,action)
+            call ribbon_command(row,group,'Affine matrix','',affine_geometry_command,62,'Affine','studioAffineButton',column=column)
+            call ribbon_command(row,group,'Align selection between frames','',frame_align_command,icon_align_frames,'Align frames', &
                 'studioAlignFrames',controls%align_frames,column=column)
             call ribbon_command(row,group,'Free-form deformation','',deform_command,icon_free_form_deformation, &
                 'Deform','studioDeformButton',controls%deform)
@@ -274,16 +274,16 @@ contains
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Duplicate patch','',project_duplicate_command,icon_duplicate,'Duplicate', &
                 'studioModelDuplicateButton',s%widgets%project_duplicate_action,column=column)
-            call ribbon_command(row,group,'Copy a patch with an offset…','',add_patch_command,icon_offset_copy,'Offset copy…', &
+            call ribbon_command(row,group,'Offset copy','',add_patch_command,icon_offset_copy,'Offset copy', &
                 'studioCopyPatchButton',controls%offset_copy,column=column)
             call controls%offset_copy%setObjectName('studioCopyFromPatchAction')
-            call ribbon_command(row,group,'Mirror about a plane…','',mirror_command,icon_mirror,'Mirror','studioMirrorButton',controls%pattern_tools(1))
+            call ribbon_command(row,group,'Mirror about a plane','',mirror_command,icon_mirror,'Mirror','studioMirrorButton',controls%pattern_tools(1))
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Linear pattern…','',linear_pattern_command,icon_linear_pattern,'Linear','studioLinearPatternButton',controls%pattern_tools(2),column=column)
-            call ribbon_command(row,group,'Circular pattern…','',circular_pattern_command,icon_circular_pattern,'Circular','studioCircularPatternButton',controls%pattern_tools(3),column=column)
+            call ribbon_command(row,group,'Linear pattern','',linear_pattern_command,icon_linear_pattern,'Linear','studioLinearPatternButton',controls%pattern_tools(2),column=column)
+            call ribbon_command(row,group,'Circular pattern','',circular_pattern_command,icon_circular_pattern,'Circular','studioCircularPatternButton',controls%pattern_tools(3),column=column)
             call ribbon_group(groups,'Objects',group,row,priority=1)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Rename patch…','',project_rename_command,68,'Rename', &
+            call ribbon_command(row,group,'Rename patch','',project_rename_command,68,'Rename', &
                 'studioModelRenameButton',s%widgets%project_rename_action,column=column)
             call ribbon_command(row,group,'Delete selection','',project_remove_command,icon_delete,'Delete', &
                 'studioModelDeleteButton',s%widgets%project_remove_action,column=column)
@@ -310,7 +310,7 @@ contains
             call ribbon_action(row,group,action,object_name,display_text,tile,column)
             if(present(primary))call tile%setProperty('ribbonPrimary',primary)
             ! The shorter Remesh caption must not move the other tools.
-            if(command==open_mesh_dialog_command)call tile%setMinimumWidth(tile%textWidth(tile%text())+32)
+            if(command==mesh_sizing_command)call tile%setMinimumWidth(tile%textWidth(tile%text())+32)
             if(present(action_out))action_out=action
         end subroutine ribbon_command
 
@@ -361,11 +361,11 @@ contains
             call ribbon_group(groups,'Workspace',group,row,priority=1)
             call ribbon_column(row,column)
             call ribbon_command(row,group,'Working folder…','',project_folder_command,82,'Folder','studioProjectFolderButton',column=column)
-            call ribbon_command(row,group,'Project units…','',units_command,84,'Units','studioProjectUnitsButton',column=column)
+            call ribbon_command(row,group,'Project units','',units_command,84,'Units','studioProjectUnitsButton',column=column)
             call ribbon_menu(row,group,'Options',33,menu,'studioApplicationMenuButton', &
                 description='Reset the view and tools or restore the workspace defaults.')
-            call menu_action(menu,'Reset view and tools','Ctrl+R',s,reset_controls_command,0)
-            call menu_action(menu,'Restore workspace defaults','',s,reset_presentation_command,0)
+            call menu_action(menu,s,reset_controls_command)
+            call menu_action(menu,s,reset_presentation_command)
             call groups%addStretch()
         end subroutine build_project_ribbon
 
@@ -393,38 +393,38 @@ contains
 
             call ribbon_group(groups,'Domain',group,row,priority=1)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Set patch parameter range…','',edit_interval_command,63,'Set domain', &
+            call ribbon_command(row,group,'Set patch parameter range','',edit_interval_command,63,'Set domain', &
                 'studioPatchRangeButton',column=column)
             call ribbon_action(row,group,controls%parameters_ribbon,'studioParametersButton','Domain plots',column=column)
 
             call ribbon_group(groups,'Knots',group,row,priority=3)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Insert knot…','',insert_knot_command,65,'Insert knot','studioInsertKnotButton',column=column)
-            call ribbon_command(row,group,'Remove knot…','',remove_knot_command,66,'Remove knot','studioRemoveKnotButton',column=column)
+            call ribbon_command(row,group,'Insert knot','',insert_knot_command,65,'Insert knot','studioInsertKnotButton',column=column)
+            call ribbon_command(row,group,'Remove knot','',remove_knot_command,66,'Remove knot','studioRemoveKnotButton',column=column)
             call ribbon_command(row,group,'Edit knot values…','',edit_knot_values_command,icon_knot_values,'Knot values','studioEditKnotValuesButton')
 
             call ribbon_group(groups,'Refinement',group,row,priority=2)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Elevate degree…','',elevate_degree_command,icon_degree_elevate,'Elevate degree','studioElevateDegreeButton',column=column)
-            call ribbon_command(row,group,'Reduce degree…','',reduce_degree_command,icon_degree_reduce,'Reduce degree','studioReduceDegreeButton',column=column)
-            call ribbon_command(row,group,'Refine patch…','',refine_command,64,'Refine', &
+            call ribbon_command(row,group,'Elevate degree','',elevate_degree_command,icon_degree_elevate,'Elevate degree','studioElevateDegreeButton',column=column)
+            call ribbon_command(row,group,'Reduce degree','',reduce_degree_command,icon_degree_reduce,'Reduce degree','studioReduceDegreeButton',column=column)
+            call ribbon_command(row,group,'Refine patch','',refine_command,64,'Refine', &
                 'studioRefinePatchButton',controls%refinement_action)
 
             call ribbon_group(groups,'Topology',group,row,priority=1)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Split patch…','',split_patch_command,90,'Split', &
+            call ribbon_command(row,group,'Split patch','',split_patch_command,90,'Split', &
                 'studioSplitPatchButton',controls%patch_tool_actions(1),column=column)
-            call ribbon_command(row,group,'Reverse direction…','',reverse_patch_command,92,'Reverse', &
+            call ribbon_command(row,group,'Reverse direction','',reverse_patch_command,92,'Reverse', &
                 'studioReversePatchButton',controls%patch_tool_actions(3),column=column)
             call controls%patch_tool_actions(1)%setObjectName('studioSplitPatchAction')
             call controls%patch_tool_actions(3)%setObjectName('studioReversePatchAction')
             call ribbon_group(groups,'Extract',group,row,priority=2)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Extract parameter range…','',extract_patch_command,91,'Range', &
+            call ribbon_command(row,group,'Extract parameter range','',extract_patch_command,91,'Range', &
                 'studioExtractPatchButton',controls%patch_tool_actions(2),column=column)
-            call ribbon_command(row,group,'Extract section…','',extract_section_command,icon_extract_section,'Section', &
+            call ribbon_command(row,group,'Extract section','',extract_section_command,icon_extract_section,'Section', &
                 'studioExtractSectionButton',controls%patch_tool_actions(4),column=column)
-            call ribbon_command(row,group,'Extract volume face…','',extract_face_command,icon_extract_face,'Face', &
+            call ribbon_command(row,group,'Extract volume face','',extract_face_command,icon_extract_face,'Face', &
                 'studioExtractFaceButton',controls%patch_tool_actions(5))
             call controls%patch_tool_actions(2)%setObjectName('studioExtractPatchAction')
             call controls%patch_tool_actions(4)%setObjectName('studioExtractSectionAction')
@@ -442,7 +442,7 @@ contains
             call ribbon_page(tabs,icon_mesh,groups)
 
             call ribbon_group(groups,'Build',group,row)
-            call ribbon_command(row,group,'Generate mesh','',open_mesh_dialog_command,icon_generate_mesh, &
+            call ribbon_command(row,group,'Generate mesh','',mesh_sizing_command,icon_generate_mesh, &
                 'Generate mesh','studioGenerateMeshButton',controls%mesh_generate_action,primary=.true.)
 
             call ribbon_group(groups,'Updates',group,row)
@@ -672,9 +672,9 @@ contains
 
             call ribbon_group(groups,'Refinement',group,row,priority=2)
             call ribbon_column(row,column)
-            call ribbon_command(row,group,'Insert multipatch knot…','',insert_assembly_knot_command,65, &
+            call ribbon_command(row,group,'Insert multipatch knot','',insert_assembly_knot_command,65, &
                 'Insert knot','studioAssemblyInsertKnotButton',controls%assembly_refine_actions(1),column=column)
-            call ribbon_command(row,group,'Elevate multipatch degree…','',elevate_assembly_degree_command,icon_degree_elevate, &
+            call ribbon_command(row,group,'Elevate multipatch degree','',elevate_assembly_degree_command,icon_degree_elevate, &
                 'Elevate degree','studioAssemblyElevateButton',controls%assembly_refine_actions(2),column=column)
 
             call ribbon_group(groups,'Display',group,row,priority=3)

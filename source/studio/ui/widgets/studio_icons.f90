@@ -14,6 +14,7 @@ module studio_icons
     integer, parameter, public :: icon_snap=39, icon_units=84, icon_snap_closest=93
     integer, parameter, public :: icon_copy=11, icon_screenshot=26, icon_settings=33, icon_check=89
     integer, parameter, public :: icon_close=94, icon_minimize=95, icon_maximize=96, icon_restore=97
+    integer, parameter, public :: icon_insert_knot=65, icon_remove_knot=66, icon_edit=68
     integer, parameter, public :: icon_more=98, icon_send=99, icon_stop=100, icon_history=101, icon_new_chat=102
     integer, parameter, public :: icon_dock=103, icon_float=104, icon_chevron=105, icon_chevron_right=106
 
@@ -73,19 +74,23 @@ module studio_icons
 
 contains
 
-    function line_icon(kind,label) result(icon)
+    function line_icon(kind,label,pixels) result(icon)
         integer, intent(in) :: kind
         type(QLabel), intent(inout), optional :: label
+        integer, intent(in), optional :: pixels
+        integer :: side
         type(QIcon) :: icon
         type(QImage) :: image
         type(QPixmap) :: pixmap
         type(QPainter) :: p
 
         ! Render the 32-unit artwork with oversampling for small icons and high-DPI displays.
-        image=QImage(192,192)
+        side=192
+        if(present(pixels))side=pixels
+        image=QImage(side,side)
         call image%fill(Qt_transparent)
         p=QPainter(image)
-        call p%scale(6.0_dp,6.0_dp)
+        call p%scale(side/32.0_dp,side/32.0_dp)
         call paint_icon(p,kind)
         call p%end()
         pixmap=QPixmap_fromImage(image)
@@ -985,6 +990,8 @@ contains
             call p%drawPolyline([21,27,27],[5,5,11])
             call p%drawPolyline([5,5,11],[21,27,27])
             call p%drawPolyline([21,27,27],[27,27,21])
+            call ink(p,aqua)
+            call p%setBrush(QColor(84,205,192,112))
             call p%drawPolygon([16,22,22,16,10,10],[8,12,20,24,20,12])
         case(icon_exit_isolation)
             call ink(p,blue)

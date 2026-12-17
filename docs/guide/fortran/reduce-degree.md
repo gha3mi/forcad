@@ -29,4 +29,4 @@ end program
 
 ForCAD accepts one of the two requested steps. The final degree is 2, and the midpoint is `(1.500, 1.500)`. The returned `error_bound` bounds the physical change from the original curve across the whole call. Check `err%ok`, then read `reduced` to distinguish zero, partial, and full acceptance.
 
-**Studio equivalent.** [Reduce the degree of a patch](../how-to/reduce-degree.html) uses **Degrees to remove** and **Error tolerance** for the same two inputs.
+**Studio equivalent.** [Reduce the degree of a patch](../how-to/reduce-degree.html) uses **Degree** and **Tolerance** for the same two inputs.

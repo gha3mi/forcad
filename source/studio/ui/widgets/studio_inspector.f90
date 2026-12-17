@@ -201,7 +201,7 @@ contains
             view%edit_control=inspector_action(visual%caption,visual%glyph,'Open the control point and weight table · Ctrl+E')
         end associate
         call view%edit_control%setObjectName('studioEditSelectedControl')
-        call view%edit_control%setAccessibleName('Edit selected control point coordinates and weight')
+        call view%edit_control%setAccessibleName('Open the control point and weight table')
         call row%addWidget(view%edit_control)
         view%selected_control_detail=QLabel('')
         call view%selected_control_detail%setObjectName('contextDimensions')

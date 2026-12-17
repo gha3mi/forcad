@@ -692,6 +692,11 @@ contains
         call panel%dock%findChild('studioAssistantAttachButton', files)
         call panel%dock%findChild('studioAssistantAttachSelectionButton', selection)
         call panel%dock%findChild('studioAssistantAttachViewButton', view)
+        call ut%test(ti)%check(name="Chat menu actions describe saving, copying and exporting", group="studio_assistant_panel", &
+            res=index(panel%save_button%stringProperty('statusTip'),'folder')>0.and. &
+            index(panel%copy_chat%stringProperty('statusTip'),'clipboard')>0.and. &
+            index(panel%export_chat%stringProperty('statusTip'),'file')>0, expected=.true.)
+        ti = ti + 1
         call ut%test(ti)%check(name="Attachment controls have separate hit areas at compact width", group="studio_assistant_panel", &
             res=files%width()>0 .and. files%x()+files%width()<=selection%x() .and. &
             selection%x()+selection%width()<=view%x(), expected=.true.)
@@ -797,8 +802,12 @@ contains
             unique=unique.and.command_index(commands(i)%key)==i.and.count(commands%id==commands(i)%id)==1
         end do
         call check('Each Studio operation has a unique key and GUI command',unique)
+        call check('Every searchable command declares an icon',all(commands%glyph>0))
         context=command_context(can_fit_selection=.true.,has_curve=.true.)
         camera=search_commands(context,'shift+F')
+        fill=search_commands(context,'Coons')
+        call check('Fill needs a complete set of boundaries',.not.any(fill==command_index('model.fill-surface')))
+        context%can_fill(1)=.true.
         fill=search_commands(context,'Coons')
         call check('Search ranks shortcuts and matches keywords',findloc(camera,command_index('camera.fit-selection'),dim=1)==1.and. &
             any(fill==command_index('model.fill-surface')))

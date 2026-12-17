@@ -1,13 +1,26 @@
 module studio_workspace_widgets
     use, intrinsic :: iso_fortran_env, only: int64
     use, intrinsic :: iso_c_binding, only: c_double
-    use qt, only: QWidget, QToolButton, QRegularExpressionValidator, QLineEdit, QPushButton, QAction, QLabel, &
+    use qt, only: QObject, QWidget, QToolButton, QRegularExpressionValidator, QLineEdit, QPushButton, QAction, QLabel, &
         QCheckBox, QComboBox, QTimer, QSlider, QSpinBox, QDoubleSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem, QIcon, &
         QFontMetrics, Qt_ElideRight
+    use studio_icons, only: line_icon
+    use studio_status_hints, only: set_status_hint
     use studio_commands, only: viewport_style_count
     implicit none(type, external)
     private
-    public :: set_menu_heading
+    public :: set_menu_heading, workspace_action, set_action_icon
+
+    type, public :: domain_knot_inputs
+        type(QWidget) :: row
+        type(QLineEdit) :: value
+        type(QComboBox) :: groups
+        type(QSpinBox) :: copies
+        type(QPushButton) :: action
+        integer :: context(4)=0,first_group=0
+        integer(int64) :: revision=-1_int64,document=-1_int64
+        logical :: loading=.false.
+    end type
 
     type, public :: ribbon_item
         type(QToolButton) :: button
@@ -73,7 +86,10 @@ module studio_workspace_widgets
         integer :: row_count=0, filter_mode=0, applied_filter=0, scroll_before_filter=0
         character(:), allocatable :: search_text, applied_search, reveal_key
         logical :: changing_filter=.false., visibility_dirty=.true.
-        type(QLineEdit) :: search
+        type(QLineEdit) :: search,rename
+        type(QWidget) :: rename_bar
+        integer :: rename_rank=0,rename_id=0
+        integer(int64) :: rename_stamp=-1_int64,rename_revision=-1_int64
         type(QAction) :: filters(9)
         type(QToolButton) :: filter_button, filter_clear, isolate
         type(QWidget) :: empty_state
@@ -124,6 +140,8 @@ module studio_workspace_widgets
         type(QWidget) :: transform_pivot_row
         type(QAction) :: export_iges_action, export_vtk_action, canvas_action, pick_actions(6), snap_mode_actions(4),control_drag_actions(0:4),grid_step_action
         type(QPushButton) :: edit_frame
+        type(QLineEdit) :: grid_input
+        type(QLabel) :: grid_label
         type(QLabel) :: frame_title
         type(QComboBox) :: viewport_frame
         type(QToolButton) :: viewport_snap,viewport_pick,viewport_fit,viewport_orientation,viewport_visibility
@@ -145,10 +163,10 @@ module studio_workspace_widgets
         type(QLabel) :: interval_label
         type(QRegularExpressionValidator) :: interval_validator
         integer :: interval_context(3)=0
-        integer(int64) :: interval_revision=-1_int64
+        integer(int64) :: interval_revision=-1_int64,interval_document=-1_int64
         type(QWidget) :: domain_knot_tools,domain_groups
         type(QAction) :: project_duplicate_action,project_rename_action,project_remove_action
-        type(QPushButton) :: insert_knot_button,remove_knot_button
+        type(domain_knot_inputs) :: knot_inputs
         logical :: scene_requested=.true., inspector_requested=.true.,domain_requested=.true.
         logical :: prefer_scene=.false.,prefer_inspector=.false.,prefer_domain=.false.,chat_covered=.false.
         type(QTimer) :: panel_layout_timer
@@ -158,6 +176,36 @@ module studio_workspace_widgets
     end type workspace_widgets_t
 
 contains
+
+    function workspace_action(parent,title,glyph,hint,name,shortcut) result(action)
+        class(QObject),intent(in) :: parent
+        character(*),intent(in) :: title,hint
+        integer,intent(in) :: glyph
+        character(*),intent(in),optional :: name,shortcut
+        type(QAction) :: action
+        character(:),allocatable :: text
+
+        text=title
+        ! Use Qt's shortcut column on temporary menus without registering a second binding.
+        if(present(shortcut))then
+            if(len_trim(shortcut)>0)text=text//achar(9)//trim(shortcut)
+        end if
+        action=QAction(text,parent)
+        if(present(name))call action%setObjectName(name)
+        call set_action_icon(action,glyph)
+        call set_status_hint(action,hint)
+    end function workspace_action
+
+    subroutine set_action_icon(action,glyph)
+        type(QAction),intent(in) :: action
+        integer,intent(in) :: glyph
+        type(QIcon) :: icon
+
+        if(glyph<=0)return
+        icon=line_icon(glyph)
+        call action%setIcon(icon)
+        call icon%delete()
+    end subroutine set_action_icon
 
     subroutine set_menu_heading(heading,widget,title)
         type(QAction),intent(in) :: heading

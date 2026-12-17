@@ -3,13 +3,12 @@ module studio_canvas_features
     use studio_state,only: studio_t,dp
     use forcad,only: pattern_full,pattern_extent
     use studio_construction_controls,only: read_axis,input_value
-    use studio_primitive_dialog,only: next_primitive_name
     use studio_commands,only: mirror_command,linear_pattern_command,circular_pattern_command,fillet_command,chamfer_command
     use studio_selection,only: selection_target_t,selection_set_t,selection_patch,selection_control,pick_edge,pick_face,pick_vertex
     use studio_patterns,only: geometry_pattern,pattern_names,prepare_pattern_draft
     use studio_boundary_operations,only: boundary_corners,publish_boundary_feature,annotate_boundary_draft
     use studio_construction_draft,only: prepare_single_draft
-    use studio_construction,only: resolve_pattern_reference,selected_pattern_sources
+    use studio_construction,only: resolve_pattern_reference,selected_pattern_sources,next_primitive_name
     use studio_single_patch,only: single_patch_controls,read_single_patch_controls
     use studio_forcad,only: rk,studio_native_patch,multipatch_join
     use studio_viewport_scene,only: pick_scene_patch,viewport_patch_target

@@ -12,7 +12,7 @@ module studio_theme
         show_knots_command, domain_details_command, show_basis_command, elevate_degree_command, reduce_degree_command, refine_command, &
         split_patch_command, extract_patch_command, reverse_patch_command, new_multipatch_command, edit_multipatch_command, &
         validate_multipatch_command, interface_guides_command,patch_colors_command,interface_issues_command, remove_multipatch_command, insert_assembly_knot_command,elevate_assembly_degree_command, &
-        generate_mesh_command, open_mesh_dialog_command, mesh_pick_command, &
+        generate_mesh_command, mesh_sizing_command, mesh_pick_command, &
         extract_section_command, extract_face_command, &
         mesh_only_command, mesh_shaded_command, mesh_edges_command, fit_scene_command, fit_selection_command, fit_around_panels_command, &
         select_tool_command, orbit_tool_command, color_command, translucent_command, toggle_patch_visibility_command, interactive_quality_command, &
@@ -22,7 +22,7 @@ module studio_theme
         viewport_layer_base, parameter_lines_layer, fast_shaded_display_command, wireframe_display_command, &
         geometry_edges_command, shaded_display_command
     use studio_forcad_primitives, only: point_shape, line_shape, circle_shape, arc_shape, rectangle_shape, box_shape, cylinder_shape, tube_shape
-    use studio_commands, only: deform_command
+    use studio_commands, only: deform_command,project_expand_command,project_collapse_command,basis_legend_command,basis_probe_command
     use studio_commands, only: pick_mode_base,pick_controls_command,pick_multipatch_command,project_hide_selection_command, &
         snap_command,snap_off_command,snap_vertex_command,snap_closest_command,snap_grid_command,grid_spacing_command, &
         control_drag_base,world_grid_command,box_selection_command,lasso_selection_command
@@ -31,6 +31,7 @@ module studio_theme
 
     public :: studio_style_sheet, studio_tooltip, studio_command_tooltip, studio_style_primary, build_opaque_panel
     public :: build_panel_header, style_panel_action
+    public :: dialog_layout,size_dialog,confirm_dialog
 
     character(*), parameter, public :: studio_frame_edge='#34495a', studio_divider='#2a3c4c'
     character(*), parameter :: studio_primary_text='#edf5fc', studio_muted_text='#9fb7cb'
@@ -99,8 +100,78 @@ contains
         call button%setIconSize(16,16)
     end subroutine style_panel_action
 
-    subroutine studio_style_primary(button)
+    subroutine dialog_layout(layout)
+        use qt, only: QLayout
+        class(QLayout),intent(inout) :: layout
+        call layout%setContentsMargins(14,12,14,12)
+        call layout%setSpacing(8)
+    end subroutine
+
+    ! Use logical Qt pixels on the parent's screen. The layout's minimum
+    ! size still protects the controls on unusually small displays.
+    subroutine size_dialog(dialog,parent,preferred_width,preferred_height)
+        use qt, only: QDialog,QScreen,QRect,QSize
+        class(QDialog),intent(inout) :: dialog
+        class(QWidget),intent(in) :: parent
+        integer,intent(in) :: preferred_width
+        integer,optional,intent(in) :: preferred_height
+        type(QScreen) :: screen
+        type(QRect) :: area
+        type(QSize) :: hint
+        integer :: width,height
+
+        screen=parent%screen()
+        area=screen%availableGeometry()
+        width=preferred_width
+        if(present(preferred_height))then
+            height=preferred_height
+        else
+            hint=dialog%sizeHint()
+            height=hint%height
+        end if
+        if(parent%isVisible())then
+            width=min(width,max(420,parent%width()-32))
+            height=min(height,max(320,parent%height()-48))
+        end if
+        call dialog%resize(min(width,max(1,area%width-32)),min(height,max(1,area%height-64)))
+    end subroutine
+
+    logical function confirm_dialog(parent,title,question,detail,action,icon) result(confirmed)
+        use qt, only: QMessageBox,QMessageBox_Icon_Question,QMessageBox_Yes,QMessageBox_Cancel
+        class(QWidget),intent(in) :: parent
+        character(*),intent(in) :: title,question,detail,action
+        integer,optional,intent(in) :: icon
+        type(QMessageBox) :: dialog
+        type(QAbstractButton) :: button
+
+        dialog=QMessageBox(parent)
+        call dialog%setWindowTitle(title)
+        call dialog%setIcon(QMessageBox_Icon_Question)
+        call dialog%setProperty('textFormat',0)
+        call dialog%setText(question)
+        if(len(detail)>0)call dialog%setInformativeText(detail)
+        call dialog%setStandardButtons(ior(QMessageBox_Yes,QMessageBox_Cancel))
+        call dialog%setDefaultButton(QMessageBox_Cancel)
+        button=dialog%button(QMessageBox_Yes)
+        call button%setText(action)
+        if(present(icon))call button%setIcon(line_icon(icon))
+        confirmed=dialog%exec()==QMessageBox_Yes
+        call dialog%delete()
+    end function
+
+    subroutine studio_style_primary(button,command)
+        use studio_command_registry, only: command_visual
         class(QPushButton), intent(in) :: button
+        integer,optional,intent(in) :: command
+
+        if(present(command))then
+            associate(visual=>command_visual(command,'',0))
+                if(visual%glyph>0)then
+                    call button%setIcon(line_icon(visual%glyph))
+                    call button%setIconSize(16,16)
+                end if
+            end associate
+        end if
 
         call button%setProperty('primary',.true.)
         call button%repolish()
@@ -157,7 +228,7 @@ contains
             'QLabel#studioAboutVersion { color:#a0e3de; font-weight:600; }'// &
             'QTextBrowser#studioAboutInfo { background:transparent; color:#e4edf3; border:0; padding:0; }'// &
             'QDialog QLabel#studioDialogTitle,QDialog QLabel[dialogRole="title"] {'// &
-            'color:#f4f9fd; font-size:19px; font-weight:700; padding:5px 9px;'// &
+            'color:#f4f9fd; font-size:17px; font-weight:650; padding:4px 8px;'// &
             'background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #233949,stop:1 '//studio_heading//');'// &
             'border:0; border-left:2px solid '//studio_active_edge//'; border-bottom:1px solid #354957; }'// &
             'QMessageBox QLabel#qt_msgbox_label { color:#f1f8fd; font-weight:600; }'// &
@@ -511,7 +582,7 @@ contains
         case(scale_geometry_command); description='Resize the selection using viewport handles or axis scale factors.'
         case(deform_command); description='Reshape the selection with a NURBS control lattice. Edit its handles, weights, knots and degree in the 3D view.'
         case(affine_geometry_command); description='Enter an exact affine matrix, offset, and optional pivot.'
-        case(transform_command); description='Choose Move, Rotate, Scale, or Affine and enter exact values for the selection.'
+        case(transform_command); description='Focus the active transform inputs or start Move.'
         case(edit_controls_command); description='Edit control-point coordinates and weights for a patch or multipatch.'
         case(edit_interval_command); description='Choose a direction and set its parameter bounds.'
         case(insert_knot_command); description='Choose a direction and insert a knot while preserving the patch shape.'
@@ -536,7 +607,7 @@ contains
         case(elevate_assembly_degree_command); description='Elevate a starting degree and propagate to connected directions.'
         case(remove_multipatch_command); description='Remove the assembly and keep its member patches.'
         case(generate_mesh_command); description='Generate or replace the selected geometry’s structured mesh.'
-        case(open_mesh_dialog_command); description='Use axis handles or enter a target size. Existing meshes update after you pause.'
+        case(mesh_sizing_command); description='Use axis handles or enter a target size. Existing meshes update after you pause.'
         case(extract_section_command); description='Create an exact native section at a literal U, V, or W value.'
         case(extract_face_command); description='Create an editable surface from a selected volume boundary.'
         case(mesh_pick_command); description='Select individual cells in visible meshes. Press Esc to clear the selection.'
@@ -588,6 +659,10 @@ contains
         case(project_remove_command); description='Remove the selected objects from the scene. Undo restores them.'
         case(project_isolate_command); description='Show only the selection until you exit isolation.'
         case(project_hide_selection_command); description='Hide the selected items without deleting them.'
+        case(project_expand_command); description='Expand all branches in the Scene tree.'
+        case(project_collapse_command); description='Collapse all branches without hiding objects.'
+        case(basis_legend_command); description='Show or hide the series key in the basis plot.'
+        case(basis_probe_command); description='Mark the probe position in the basis plot.'
         case(project_show_all_command); description='Show all scene objects and exit isolation.'
         case(scene_exit_isolation_command); description='Restore the visibility settings from before isolation.'
         case(clear_selection_command); description='Deselect every item in the scene and viewport.'

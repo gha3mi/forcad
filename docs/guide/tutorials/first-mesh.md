@@ -14,7 +14,7 @@ The model still looks like one block. The Scene tree now lists two volumes. The 
 
 1. Choose **Multipatch → New…**, set **Patch type** to **Volume**, name the assembly **Block assembly**, and check both volumes under **Members**.
 2. Under **Interfaces**, choose **Add**. Use **Block / U max** for patch A and the other volume’s **U min** for patch B. Keep **Parametric**, **Order 0**, and the default orientation. The V and W directions already agree because both halves came from the same box.
-3. Choose **Check this interface**, then **Add to draft**. Choose **Check interfaces**. Once the interface passes, choose **Create multipatch**.
+3. Choose **Check interface**, then **Add interface**. Choose **Check interfaces**. Once the interface passes, choose **Create**.
 
 For a close-up of the [interface editor](../how-to/join-volume-patches.html), follow the two face labels in its table.
 

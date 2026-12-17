@@ -1,22 +1,18 @@
 title: Insert a knot
 category: Patch editing
 
-Insert a knot to refine the representation of a single patch while keeping its shape. In **Parameter Space**, choose the insertion tool and click a gap on the active ruler to add one knot. For a joined face, ForCAD propagates the refinement to its neighbors. To specify a value or add several copies, use the dialog.
+Insert a knot to refine a patch while preserving its shape. At a joined face, ForCAD propagates the refinement to its neighbors.
 
 1. Select a patch and choose **Patch → Insert knot**.
-2. Choose **U**, **V**, or **W** from the directions available for the patch. Enter a **Knot value** strictly inside the interval displayed for that direction. Use the patch's parameter units.
-3. Set **Copies** to the number of occurrences to add. For a new knot, start with one. The dialog shows the current multiplicity and the allowed limit.
-4. Choose **Insert**. The main status bar reports how many copies were inserted and along which direction. To see the updated vector, open **Patch → Domain plots**, then choose **Knots** in **Parameter Space**.
+2. In **Parameter Space**, choose **U**, **V** or **W**. Set **×** to the number of copies to insert.
+3. Click a gap on the ruler. For an exact position, enter a parameter strictly inside the displayed range and press **Enter** or choose **Insert**.
 
-Dragging an interior knot updates the shaded geometry and the open Basis Plot together. Release to keep the new value, or press **Esc** to restore the previous knot.
+For example, enter \(0.5\) and set **×** to **2** to insert two copies at the midpoint of a unit interval. The available count depends on the degree and existing multiplicity. Press **Esc** to return to knot selection.
 
-<figure class="doc-figure" markdown="1">
-
-[![Insert knot dialog with the parameter direction, Knot value, and Copies fields](../../media/insert-knot.webp)](../../media/insert-knot.webp)
-
-<figcaption>At 0.5 on the U axis, the dialog shows zero existing copies and a limit of three. Adding two copies gives this knot multiplicity two.</figcaption>
+<figure class="doc-figure">
+  <a href="../../media/insert-knot.webp"><img src="../../media/insert-knot.webp" width="339" height="416" alt="Parameter Space with V selected and two knot copies ready to insert at 0.5."></a>
 </figure>
 
-To propagate refinement across joined patches, select their assembly and use **Multipatch → Insert knot**.
+To start from an assembly and inspect affected members, use [Multipatch → Insert knot](refine-a-multipatch.html).
 
 **Fortran equivalent.** [Insert a knot in a curve and check its midpoint](../fortran/insert-a-knot.html).

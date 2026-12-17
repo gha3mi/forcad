@@ -28,8 +28,10 @@ module studio_viewport_transform
 
 contains
 
-    subroutine selected_transform_target(s,kind,variants,ready)
+    subroutine selected_transform_target(s,kind,variants,ready,numeric)
         type(studio_t),intent(in) :: s
+        logical,intent(in),optional :: numeric
+        logical :: needs_handles
         integer,intent(out) :: kind
         integer,allocatable,intent(out) :: variants(:)
         logical,intent(out) :: ready
@@ -37,29 +39,36 @@ contains
 
         ready=.false.
         kind=s%live_scene%dimension
-        if(s%mesh_only)return
+        ! Exact entry remains available for a selected hidden patch. Never
+        ! draw handles or hit-test invisible geometry.
+        needs_handles=.true.
+        if(present(numeric))needs_handles=.not.numeric
+        if(s%selected_mesh>0.or.(s%mesh_only.and.needs_handles))return
         id=s%selected_multipatch
         if(id==0)then
-            if(.not.active_patch_visible(s))return
+            if(.not.s%live_scene%valid)return
+            if(needs_handles.and..not.active_patch_visible(s))return
             variants=[s%live_scene%variant]
             ready=.true.
             return
         end if
         if(id<1.or.id>count_multipatches(s%document%multipatches))return
         associate(group=>s%document%multipatches%groups(id))
-            if(.not.allocated(group%native))return
+            if(needs_handles.and..not.allocated(group%native))return
             kind=group%definition%kind
             variants=group%definition%members
         end associate
-        ready=any([(scene_patch_drawn(s,kind,variants(id)),id=1,size(variants))])
+        ready=size(variants)>0
+        if(needs_handles)ready=any([(scene_patch_drawn(s,kind,variants(id)),id=1,size(variants))])
     end subroutine selected_transform_target
 
-    logical function transform_gizmo_available(s) result(ready)
+    logical function transform_gizmo_available(s,numeric) result(ready)
         type(studio_t),intent(in) :: s
+        logical,intent(in),optional :: numeric
         integer :: kind
         integer,allocatable :: variants(:)
 
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,numeric)
     end function transform_gizmo_available
 
     function transform_gizmo_pivot(s) result(pivot)
@@ -84,7 +93,7 @@ contains
             end select
         end if
         pivot=frame%origin
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,numeric=.true.)
         if(allocated(variants))pivot=geometry_center(s%document%scene,s%document%patches,spread(kind,1,size(variants)),variants)
     end function transform_gizmo_pivot
 
@@ -206,7 +215,7 @@ contains
             if(any([s%surface%width(),s%surface%height()]/=s%transform_drag%viewport_size))return
             if(any([s%yaw,s%pitch,s%zoom,s%pan_x,s%pan_y,reshape(s%camera_frame%axes,[9])]/=s%transform_drag%view))return
         end if
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,s%transform_drag%numeric)
         if(.not.ready.or.kind/=s%transform_drag%kind)return
         if(size(variants)/=size(s%transform_drag%variants))return
         if(any(variants/=s%transform_drag%variants))return
@@ -260,7 +269,7 @@ contains
         case default
             return
         end select
-        call selected_transform_target(s,kind,variants,ready)
+        call selected_transform_target(s,kind,variants,ready,.true.)
         if(.not.ready)return
         pivot=transform_gizmo_pivot(s)
         call capture_transform_target(s,kind,variants,pivot)

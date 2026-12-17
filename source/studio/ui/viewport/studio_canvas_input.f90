@@ -659,6 +659,11 @@ contains
             return
         end if
         if(event%key()/=Qt_Key_Escape)return
+        if(s%strip%editing())then
+            call s%strip%dismiss_editor()
+            call event%accept()
+            return
+        end if
         if(s%mesh_tool%active.and.associated(s%mesh_tool%leave))then
             call s%mesh_tool%leave(s)
             call event%accept()

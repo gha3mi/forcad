@@ -1,16 +1,19 @@
 submodule(studio_ui) studio_ui_layout
     use studio_commands, only: edit_dimension_command
     use studio_canvas_controls, only: build_control_fields
+    use studio_create_patch, only: build_copy_bar
+    use studio_boundary_controls, only: build_fill_bar,prepare_boundary_fill,close_fill
     use studio_join_controls, only: build_join_bar,select_join,edit_join
     use studio_ribbon, only: sync_ribbon_density
     use studio_quality_controls, only: build_quality_bar
     use studio_mcp_construction,only: finish_gui_construction
     use studio_ruler_extract,only: build_ruler_extract,sync_ruler_extract,cancel_ruler_extract
+    use studio_knot_interaction, only: build_knot_inputs,sync_knot_inputs
     use studio_canvas_construction, only: build_construction_bar,construction_current,cancel_canvas_construction
     use studio_state,only: sync_tool_row
     use studio_tool_style, only: tool_number,tool_row,exit_transform
     use studio_icons,only: icon_add_frame,icon_frame_normal,icon_knot_values,icon_select,icon_orbit,pick_icons
-    use studio_icons,only: icon_snap,snap_icons,icon_grid_spacing,control_drag_icons,icon_exit_canvas,icon_exit_isolation
+    use studio_icons,only: icon_snap,icon_exit_canvas
     use studio_commands,only: frame_create_command,frame_normal_command
     use qt,only: QScrollArea,Qt_ScrollBarAsNeeded,QSizePolicy_Fixed
     use studio_signals, only: connect_notification
@@ -31,6 +34,7 @@ submodule(studio_ui) studio_ui_layout
     use studio_status_bar, only: camera_guidance
     use studio_theme, only: studio_panel_fill,studio_viewport_controls_fill,build_opaque_panel,build_panel_header,style_panel_action
     use studio_command_registry, only: command_visual
+    use studio_workspace_widgets, only: workspace_action,set_action_icon
     implicit none(type, external)
     integer, parameter :: workspace_side_inset=12, workspace_bottom_inset=10, workspace_gap=8
     integer, parameter :: panel_inset=10
@@ -39,6 +43,24 @@ submodule(studio_ui) studio_ui_layout
     character(*), parameter :: assistant_space_name='studioAssistantSpace'
     integer, parameter :: viewer_button_width=27, viewport_button_width=34, viewer_button_height=26, viewer_icon_size=18
 contains
+    subroutine on_fill_clicked(data)
+        use studio_construction_draft, only: construction_draft
+        class(*),intent(inout),optional :: data
+        type(construction_draft),allocatable :: draft
+        character(:),allocatable :: error
+
+        select type(s=>data)
+        type is(studio_t)
+            call prepare_boundary_fill(s,draft,error)
+            if(allocated(draft).and.len(error)==0)call finish_gui_construction(s,draft,error)
+            if(len(error)>0)then
+                call s%status%showMessage(error,6000,warning=.true.)
+            else if(allocated(draft))then
+                call close_fill(s)
+            end if
+        end select
+    end subroutine on_fill_clicked
+
     module procedure build_ui
         type(QWidget) :: root, brand, left, center, right, lower_row
         type(QWidget) :: p, domain_panel, basis_panel, basis_modes
@@ -786,11 +808,11 @@ contains
         call menu%setObjectName('studioProjectSelectionMenu')
         find=QShortcut('Ctrl+F',s%surface)
         call find%activated%connect(focus_scene_search,s%callback)
-        call menu_action(menu,'Show all','',s,project_show_all_command,31,s%widgets%viewport_show_all_action)
+        call menu_action(menu,s,project_show_all_command,s%widgets%viewport_show_all_action)
         call s%widgets%viewport_show_all_action%setObjectName('studioViewportShowAll')
         call menu%addSeparator()
-        call menu_action(menu,'Expand all','',s,project_expand_command,30)
-        call menu_action(menu,'Collapse all','',s,project_collapse_command,36)
+        call menu_action(menu,s,project_expand_command)
+        call menu_action(menu,s,project_collapse_command)
         call button%setMenu(menu)
         call button%setPopupMode(QToolButton_InstantPopup)
         call row%addWidget(button)
@@ -819,6 +841,7 @@ contains
         if(.not.s%workspace%isVisible())return
         if(s%canvas_only)call invoke_command(s,canvas_command)
         if(.not.s%panels(1)%isVisible())call invoke_command(s,toggle_panel_command_base+1)
+        call cancel_scene_rename(s)
         call s%widgets%project_browser%search%setFocus()
     end subroutine focus_scene_search
 
@@ -887,21 +910,21 @@ contains
         call s%widgets%viewport_snap_action%setCheckable(.true.)
         call s%widgets%viewport_snap%setDefaultAction(s%widgets%viewport_snap_action)
         call viewer_menu_heading(menu,'Snap target')
-        call menu_action(menu,'Off','',s,snap_off_command,snap_icons(1))
-        call menu_action(menu,'Vertices','',s,snap_vertex_command,snap_icons(vertex_snap))
-        call menu_action(menu,'Closest point','',s,snap_closest_command,snap_icons(closest_snap))
-        call menu_action(menu,'Working grid','',s,snap_grid_command,snap_icons(grid_snap))
+        call menu_action(menu,s,snap_off_command)
+        call menu_action(menu,s,snap_vertex_command)
+        call menu_action(menu,s,snap_closest_command)
+        call menu_action(menu,s,snap_grid_command)
         targets=QActionGroup(menu)
         call targets%setExclusive(.true.)
         do i=1,size(s%widgets%snap_mode_actions)
             call targets%addAction(s%widgets%snap_mode_actions(i))
         end do
-        call menu_action(menu,'Grid spacing…','',s,grid_spacing_command,icon_grid_spacing,s%widgets%grid_step_action)
+        call menu_action(menu,s,grid_spacing_command,s%widgets%grid_step_action)
         call viewer_menu_heading(menu,'Control drag',separator=.true.,item=s%widgets%viewport_control_heading)
         constraints=QActionGroup(menu)
         call constraints%setExclusive(.true.)
         do i=0,4
-            call menu_action(menu,trim(control_drag_names(i)),'',s,control_drag_base+i,control_drag_icons(i),s%widgets%control_drag_actions(i))
+            call menu_action(menu,s,control_drag_base+i,s%widgets%control_drag_actions(i))
             call s%widgets%control_drag_actions(i)%setCheckable(.true.)
             call s%widgets%control_drag_actions(i)%setObjectName('studioControlDragConstraint'//integer_text(i))
             call constraints%addAction(s%widgets%control_drag_actions(i))
@@ -920,10 +943,10 @@ contains
         call menu%addAction(s%widgets%area_selection_actions(1))
         call menu%addAction(s%widgets%area_selection_actions(2))
         call viewer_menu_heading(menu,'Targets',separator=.true.)
-        call menu_action(menu,'Auto','',s,pick_mode_base,pick_icons(0))
-        call menu_action(menu,'Faces','',s,pick_mode_base+1,pick_icons(1))
-        call menu_action(menu,'Edges','',s,pick_mode_base+2,pick_icons(2))
-        call menu_action(menu,'Vertices','',s,pick_mode_base+3,pick_icons(3))
+        call menu_action(menu,s,pick_mode_base)
+        call menu_action(menu,s,pick_mode_base+1)
+        call menu_action(menu,s,pick_mode_base+2)
+        call menu_action(menu,s,pick_mode_base+3)
         call menu%addAction(s%widgets%pick_actions(pick_multipatch+1))
         call menu%addAction(s%widgets%pick_actions(pick_control_points+1))
         call menu%addAction(s%widgets%ribbon%mesh_pick_action)
@@ -1080,8 +1103,8 @@ contains
         integer::i
 
         call viewer_menu(row,parent,s%basis_display,menu,'studioBasisDisplay','Basis Plot display settings',33)
-        call menu_action(menu,'Series legend','',s,basis_legend_command,0,s%basis_options(1))
-        call menu_action(menu,'Probe guide','',s,basis_probe_command,0,s%basis_options(2))
+        call menu_action(menu,s,basis_legend_command,s%basis_options(1))
+        call menu_action(menu,s,basis_probe_command,s%basis_options(2))
         do i=1,2
             call s%basis_options(i)%setCheckable(.true.)
         end do
@@ -1107,24 +1130,13 @@ contains
     end subroutine domain_button
 
     subroutine edit_working_frame(data)
-        use studio_frame_dialog,only: define_frame
         class(*),intent(inout),optional :: data
         type(studio_t),pointer :: s
-        logical :: changed
 
         s=>callback_workspace(data)
         if(.not.associated(s))return
         if(s%home_active.or.s%updating.or.s%document%frames%active==0)return
-        if(s%transform_drag%axis>0)call cancel_transform_drag(s)
-        call define_frame(s%window,s%document,s%selection,active_length_unit(s),changed,edit_active=.true.)
-        if(.not.changed)return
-        s%live_scene%valid=.false.
-        call refresh_probe_coordinates(s)
-        call refresh_inspector(s)
-        call refresh_knot_table(s)
-        call reset_transform_values(s)
-        call sync_controls(s)
-        call repaint_all(s)
+        call open_coordinate_bar(s,affine=.false.,edit_active=.true.)
     end subroutine
 
     subroutine on_working_frame(index,data)
@@ -1201,6 +1213,17 @@ contains
                 call t%counts_label%setVisible(width>=900.or.t%source%assembly_id==0.or.t%physical%isChecked())
             end if
         end associate
+        associate(r=>s%refinement)
+            if(r%active.and.r%command==insert_assembly_knot_command)then
+                call r%steps_label%setVisible(width>=740)
+                if(width>=740)then
+                    call r%steps%setPrefix('')
+                else
+                    call r%steps%setPrefix('× ')
+                end if
+                call r%steps%setFixedWidth(merge(66,52,width>=740))
+            end if
+        end associate
         associate(combo=>s%widgets%viewport_frame,caption=>s%widgets%transform_caption)
             available=merge(max(84,width-840),320,mesh)
             call combo%setMinimumWidth(min(available,320,max(84,combo%textWidth(combo%currentText())+52)))
@@ -1217,7 +1240,40 @@ contains
         end associate
     end procedure resize_tool_labels
 
+    subroutine grid_input_key(event,data)
+        use studio_parameter_editor,only: focus_exact_input
+        use qt,only: Qt_Key_Return,Qt_Key_Enter,QRegularExpressionValidator
+        use, intrinsic :: ieee_arithmetic,only: ieee_is_finite
+        type(QKeyEvent),intent(in) :: event
+        class(*),optional,intent(inout) :: data
+        type(QRegularExpressionValidator) :: validator
+        logical :: valid
+        real(dp) :: spacing
+
+        if(.not.any(event%key()==[Qt_Key_Return,Qt_Key_Enter,Qt_Key_Escape]))return
+        call event%accept()
+        select type(s=>data)
+        type is(studio_t)
+            if(event%key()/=Qt_Key_Escape)then
+                validator=QRegularExpressionValidator(parameter_number_pattern,s%window)
+                valid=parse_parameter_number(validator,s%widgets%grid_input%text(),spacing)
+                call validator%delete()
+                if(valid)spacing=model_length(spacing,s%document%model_unit,active_length_unit(s))
+                if(.not.valid.or..not.ieee_is_finite(spacing).or.spacing<=0.0_dp)then
+                    call s%status%showMessage('Enter a positive finite grid spacing.',4500,warning=.true.)
+                    call focus_exact_input(s%widgets%grid_input)
+                    return
+                end if
+                call set_workspace_grid_spacing(s,spacing)
+            end if
+            call hide_grid_input(s)
+            call s%surface%setFocus()
+        end select
+    end subroutine
+
     subroutine build_tool_strip(s,workspace)
+        use studio_tool_style, only: tool_field
+        type(QtfEventFilter) :: grid_keys
         type(studio_t),intent(inout),target :: s
         type(QVBoxLayout),intent(inout) :: workspace
         type(QScrollArea) :: strip
@@ -1241,6 +1297,21 @@ contains
         call strip%setObjectName('studioToolScroll')
         call strip%setSizePolicy(QSizePolicy_Ignored,QSizePolicy_Preferred)
         call s%strip%layout%addWidget(strip,1)
+        ! Adjust snap spacing without discarding an active construction or transform.
+        associate(field=>s%widgets%grid_input,label=>s%widgets%grid_label)
+            label=QLabel('',s%tool_strip)
+            field=QLineEdit(parent=s%tool_strip)
+            call field%setObjectName('studioGridSpacing')
+            call field%setAccessibleName('Grid spacing')
+            call set_status_hint(field,'Grid spacing in display units · Enter to set · Esc to leave unchanged')
+            call tool_field(field)
+            call s%strip%layout%addWidget(label)
+            call s%strip%layout%addWidget(field)
+            call hide_grid_input(s)
+            grid_keys=QtfEventFilter(field)
+            call grid_keys%keyPressEvent%connect(grid_input_key,s)
+            call connect_notification(grid_keys%focusOutEvent,hide_grid_input,s)
+        end associate
         s%strip%scroll=strip%horizontalScrollBar()
         call strip%setHorizontalScrollBarPolicy(Qt_ScrollBarAsNeeded)
         call strip%setVerticalScrollBarPolicy(Qt_ScrollBarAlwaysOff)
@@ -1277,9 +1348,15 @@ contains
         call build_join_bar(s,stack,page,on_join_changed)
         call build_deformation_controls(s,stack,page,finish_workspace_deformation)
         call build_transform_strip(stack,page,s)
+        call build_coordinate_bar(stack,page,s)
+        call build_alignment_strip(stack,page,s)
+        call build_unit_strip(stack,page,s)
         call build_mesh_sizing_strip(s,stack,page)
+        call build_refinement_bar(s,stack,page)
         call build_control_fields(s,stack,page,apply_control_values)
         call build_construction_bar(s,stack,page,show_created_patch,finish_gui_construction)
+        call build_copy_bar(s,stack,page,finish_offset_copy)
+        call build_fill_bar(s,stack,page,on_fill_clicked)
         call strip%setWidget(page)
         call workspace%addWidget(s%tool_strip)
         call sync_tool_row(s)
@@ -1381,7 +1458,7 @@ contains
         views=QActionGroup(menu)
         call views%setExclusive(.true.)
         s%widgets%free_orbit_action=QAction('Free orbit',menu)
-        call s%widgets%free_orbit_action%setIcon(line_icon(icon_orbit))
+        call set_action_icon(s%widgets%free_orbit_action,icon_orbit)
         call s%widgets%free_orbit_action%setObjectName('studioViewportFreeOrbit')
         call s%widgets%free_orbit_action%setCheckable(.true.)
         call s%widgets%free_orbit_action%setEnabled(.false.)
@@ -1405,12 +1482,12 @@ contains
             'Visibility',31,viewport=.true.,split=.true.)
         call s%widgets%viewport_visibility%setCheckable(.true.)
         call s%widgets%viewport_visibility%clicked%connect(on_viewport_visibility,s%callback)
-        call menu_action(menu,'Exit isolation','',s,scene_exit_isolation_command,icon_exit_isolation,s%widgets%viewport_exit_isolation_action)
+        call menu_action(menu,s,scene_exit_isolation_command,s%widgets%viewport_exit_isolation_action)
         call s%widgets%viewport_exit_isolation_action%setObjectName('studioViewportExitIsolation')
         call s%widgets%viewport_exit_isolation_action%setProperty('visible',.false.)
-        call menu_action(menu,'Hide selected','',s,project_hide_selection_command,32,s%widgets%viewport_hide_action)
+        call menu_action(menu,s,project_hide_selection_command,s%widgets%viewport_hide_action)
         call s%widgets%viewport_hide_action%setObjectName('studioViewportHideSelected')
-        call menu_action(menu,'Isolate selection','',s,project_isolate_command,icon_isolate,s%widgets%viewport_isolate_action)
+        call menu_action(menu,s,project_isolate_command,s%widgets%viewport_isolate_action)
         call s%widgets%viewport_isolate_action%setObjectName('studioViewportIsolateSelection')
         call menu%addAction(s%widgets%viewport_show_all_action)
         call menu%addSeparator()
@@ -1647,7 +1724,7 @@ contains
     end subroutine
 
     subroutine build_transform_strip(stack,parent,s)
-        use studio_transform_dialog, only: transform_pivot_selector
+        use studio_tool_style, only: transform_pivot_selector
         type(QWidget), intent(in) :: parent
         type(QVBoxLayout),intent(inout)::stack
         type(studio_t),intent(inout),target::s
@@ -1803,17 +1880,74 @@ contains
         end select
     end subroutine on_scene_tree_shown
 
+    subroutine cancel_scene_rename(data)
+        class(*),intent(inout),optional :: data
+
+        select type(s=>data)
+        type is(studio_t)
+            associate(view=>s%widgets%project_browser)
+                if(view%rename_id==0)return
+                view%rename_id=0
+                call view%rename_bar%hide()
+                call view%search%show()
+                call view%filter_button%show()
+            end associate
+        end select
+    end subroutine cancel_scene_rename
+
+    subroutine on_rename_key(event,data)
+        use qt,only: Qt_Key_Return,Qt_Key_Enter
+        type(QKeyEvent),intent(in) :: event
+        class(*),intent(inout),optional :: data
+        type(selection_target_t) :: target
+        character(:),allocatable :: error
+        logical :: current
+
+        if(.not.any(event%key()==[Qt_Key_Return,Qt_Key_Enter,Qt_Key_Escape]))return
+        call event%accept()
+        select type(s=>data)
+        type is(studio_t)
+            associate(view=>s%widgets%project_browser)
+                if(view%rename_id==0)return
+                if(event%key()/=Qt_Key_Escape)then
+                    target=primary_workspace_target(s)
+                    current=s%selection%count()<=1.and.view%stamp==view%rename_stamp.and.target%category==selection_patch.and. &
+                        target%rank==view%rename_rank.and.target%id==view%rename_id
+                    if(current)current=document_patch(s,target%rank,target%id)
+                    if(current)current=single_patch_revision(target%rank,target%id,catalog=s%document%patches)==view%rename_revision
+                    if(current)then
+                        call rename_project_patch(s,target%rank,target%id,view%rename%text(),error)
+                        if(len(error)>0)then
+                            call s%status%showMessage(error,5000,warning=.true.)
+                            return
+                        end if
+                    else
+                        call s%status%showMessage('Selection changed · Select the patch again to rename it',5000,warning=.true.)
+                    end if
+                end if
+                call cancel_scene_rename(s)
+                call view%tree%setFocus()
+            end associate
+        end select
+    end subroutine on_rename_key
+
     subroutine build_scene_search(layout,s)
         type(QVBoxLayout),intent(inout)::layout
         type(studio_t),intent(inout),target::s
         type(QWidget)::bar
-        type(QHBoxLayout)::row
+        type(QHBoxLayout)::row,edit
+        type(QLabel)::caption
+        type(QtfEventFilter)::events
         type(QVBoxLayout)::fields
         type(QMenu)::menu
         type(QActionGroup)::choices
         integer::i
         character(15),parameter::labels(9)=[character(15):: &
             'All objects','Geometry','Multipatches','Meshes','Hidden','Needs update','Curves','Surfaces','Volumes']
+        character(*),parameter::hints(*)=[character(66):: &
+            'Show all object types, including hidden objects', 'List individual curves, surfaces and volumes outside multipatches', &
+            'List multipatches and their members', 'List generated meshes', 'Find objects hidden in the viewport', &
+            'Find objects that need updating', 'List curve patches', 'List surface patches', 'List volume patches']
         integer,parameter::menu_order(9)=[1,2,7,8,9,3,4,5,6]
 
         bar=QWidget(s%panels(1))
@@ -1833,6 +1967,24 @@ contains
             call view%search%setFixedHeight(29)
             call view%search%textChanged%connect(on_scene_search,s)
             call row%addWidget(view%search,1)
+            ! Keep the live search and scope intact while editing the patch name.
+            view%rename_bar=QWidget(bar)
+            edit=QHBoxLayout(view%rename_bar)
+            call edit%setContentsMargins(0,0,0,0)
+            call edit%setSpacing(5)
+            caption=QLabel('Rename',view%rename_bar)
+            call edit%addWidget(caption)
+            view%rename=QLineEdit(parent=view%rename_bar)
+            call view%rename%setObjectName('studioSceneRename')
+            call view%rename%setAccessibleName('New patch name')
+            call set_status_hint(view%rename,'Enter to rename the patch · Esc to cancel')
+            call view%rename%setFixedHeight(29)
+            call edit%addWidget(view%rename,1)
+            call row%addWidget(view%rename_bar,1)
+            call view%rename_bar%hide()
+            events=QtfEventFilter(view%rename)
+            call events%keyPressEvent%connect(on_rename_key,s)
+            call connect_notification(events%focusOutEvent,cancel_scene_rename,s)
             view%filter_button=QToolButton(bar)
             call view%filter_button%setObjectName('studioSceneFilterButton')
             call view%filter_button%setIcon(line_icon(icon_scene_filter))
@@ -1846,8 +1998,8 @@ contains
             choices=QActionGroup(menu)
             call choices%setExclusive(.true.)
             do i=1,size(labels)
-                view%filters(i)=QAction(trim(labels(i)),menu)
-                call view%filters(i)%setObjectName('studioSceneFilter'//integer_text(i-1))
+                view%filters(i)=workspace_action(s%surface,trim(labels(i)),0,trim(hints(i)), &
+                    'studioSceneFilter'//integer_text(i-1))
                 call view%filters(i)%setCheckable(.true.)
                 call choices%addAction(view%filters(i))
             end do
@@ -1931,7 +2083,8 @@ contains
         select type(s=>data)
         type is(studio_t)
             call s%widgets%project_browser%filters(1)%trigger()
-            call s%widgets%project_browser%search%setFocus()
+            call cancel_scene_rename(s)
+        call s%widgets%project_browser%search%setFocus()
         end select
     end subroutine clear_scene_scope
 
@@ -1949,7 +2102,8 @@ contains
                 view%changing_filter=.false.
             end associate
             call sync_scene_filter_ui(s)
-            call s%widgets%project_browser%search%setFocus()
+            call cancel_scene_rename(s)
+        call s%widgets%project_browser%search%setFocus()
         end select
     end subroutine clear_scene_filters
 
@@ -2040,7 +2194,7 @@ contains
         call row%setSpacing(4)
         call build_domain_overlays(row,display_row,s)
         call row%addStretch()
-        s%widgets%domain_refine_button=QPushButton('Refine…')
+        s%widgets%domain_refine_button=QPushButton('Refine')
         call s%widgets%domain_refine_button%setObjectName('studioRefinePatch')
         call s%widgets%domain_refine_button%setIcon(line_icon(64))
         call s%widgets%domain_refine_button%setIconSize(17,17)
@@ -2064,19 +2218,18 @@ contains
         call row%setContentsMargins(panel_inset,3,panel_inset,4)
         call row%setSpacing(4)
         call domain_button(row,s%widgets%domain_knot_buttons(1),s,domain_select_command,18,'DomainSelectKnot','Select or drag knots')
-        call domain_button(row,s%widgets%domain_knot_buttons(2),s,domain_insert_command,65,'DomainInsertKnot','Click a ruler gap to insert')
-        call domain_button(row,s%widgets%domain_knot_buttons(3),s,domain_remove_command,66,'DomainRemoveKnot','Click an interior knot to remove')
-        call domain_button(row,s%widgets%domain_knot_buttons(4),s,domain_split_command,90,'DomainSplit','Split at a ruler position')
+        call domain_button(row,s%widgets%domain_knot_buttons(2),s,domain_insert_command,65,'DomainInsertKnot','Insert at a ruler gap or enter an exact knot')
+        call domain_button(row,s%widgets%domain_knot_buttons(3),s,domain_remove_command,66,'DomainRemoveKnot','Remove an interior knot on the ruler or choose a value')
+        call domain_button(row,s%widgets%domain_knot_buttons(4),s,domain_split_command,90,'DomainSplit','Split on the ruler or enter an exact parameter')
         do i=1,size(s%widgets%domain_knot_buttons)
             call s%widgets%domain_knot_buttons(i)%setCheckable(.true.)
         end do
         call row%addStretch()
         call domain_button(row,s%widgets%domain_groups_button,s,domain_details_command,67,'DomainGroupsButton','Show exact knot groups')
         call s%widgets%domain_groups_button%setCheckable(.true.)
-        call domain_button(row,s%widgets%insert_knot_button,s,insert_knot_command,65,'InsertKnotButton','Insert at an exact value')
-        call domain_button(row,s%widgets%remove_knot_button,s,remove_knot_command,66,'RemoveKnotButton','Remove at an exact value')
         call domain_button(row,s%widgets%domain_values_button,s,edit_knot_values_command,icon_knot_values,'DomainKnotValues','Edit exact knot values')
         call layout%addWidget(s%widgets%domain_knot_tools)
+        call build_knot_inputs(s,layout,panel_inset)
 
         knot_frame=QWidget()
         s%widgets%domain_groups=knot_frame
@@ -2130,15 +2283,16 @@ contains
         call connect_button(s%inspector%repair_diagnostic,s,diagnose_with_ai_command)
     end subroutine build_inspector
 
-    subroutine menu_action(menu,text,shortcut,s,command,icon_kind,menu_item)
+    subroutine menu_action(menu,s,command,menu_item)
         type(QMenu),intent(inout)::menu
-        character(len=*),intent(in)::text,shortcut
         type(studio_t),intent(inout),target::s
-        integer,intent(in)::command,icon_kind
+        integer,intent(in)::command
         type(QAction),intent(out),optional::menu_item
         type(QAction)::action
         ! Keep status tips in the workspace when a popup is navigated with the keyboard.
-        call make_command(s%surface,text,shortcut,s,command,icon_kind,action)
+        associate(visual=>command_visual(command,'',0))
+            call bind_command(s%surface,visual%caption,visual%shortcut,s,command,visual%glyph,action)
+        end associate
         call menu%addAction(action)
         if(present(menu_item))menu_item=action
     end subroutine menu_action
@@ -2151,12 +2305,20 @@ contains
         type(QAction),intent(out)::action
 
         associate(visual=>command_visual(command,text,icon_kind))
-            action=QAction(visual%caption,parent)
-            call set_status_hint(action,studio_command_tooltip(command,visual%caption,shortcut))
-            if(visual%glyph>0)call action%setIcon(line_icon(visual%glyph))
+            call bind_command(parent,visual%caption,shortcut,s,command,visual%glyph,action)
         end associate
+    end subroutine make_command
+
+    subroutine bind_command(parent,text,shortcut,s,command,icon_kind,action)
+        class(QObject),intent(in)::parent
+        character(*),intent(in)::text,shortcut
+        type(studio_t),intent(inout),target::s
+        integer,intent(in)::command,icon_kind
+        type(QAction),intent(out)::action
+
+        action=workspace_action(parent,text,icon_kind,studio_command_tooltip(command,text,shortcut))
         if(len_trim(shortcut)>0)then
-            call action%setShortcut(shortcut)
+            call action%setShortcut(trim(shortcut))
             select case(command)
             case(new_project_command,open_project_command,import_iges_command,find_command,canvas_command, &
                  close_project_tab_command,fullscreen_command)
@@ -2218,7 +2380,7 @@ contains
             call register_action(s,command)
             call action%triggered%connect(on_action,s%action_bindings(s%action_count))
         end if
-    end subroutine make_command
+    end subroutine bind_command
 
     subroutine extract_from_ruler(s,axis,lower,upper,section,error)
         type(studio_t),intent(inout),target :: s
@@ -2278,6 +2440,7 @@ contains
             call s%widgets%domain_knot_buttons(i)%setChecked(i-1==s%domain_knot_tool)
         end do
         call s%widgets%domain_knot_tools%setVisible(s%domain_edit_knots)
+        call sync_knot_inputs(s)
         call s%widgets%domain_groups%setVisible(s%domain_edit_knots.and.s%domain_knot_details)
         call s%widgets%canvas_action%setChecked(s%canvas_only)
         call sync_snap_controls(s)

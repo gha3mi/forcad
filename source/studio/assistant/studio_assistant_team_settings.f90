@@ -1,13 +1,21 @@
 module studio_assistant_team_settings
-    use qt, only: QWidget, QJsonObject, QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox, QComboBox, QLabel, QDialogButtonBox, QPushButton, &
+    use qt, only: QResizeEvent,QtfEventFilter,QSize
+    use qt, only: QWidget, QJsonObject, QDialog, QVBoxLayout, QGridLayout, QFormLayout, QGroupBox, QComboBox, QLabel, QDialogButtonBox, QPushButton, &
         QDialogButtonBox_Cancel, QDialogButtonBox_AcceptRole, QDialog_Accepted, QSizePolicy_Ignored, QSizePolicy_Fixed, Qt_PlainText
     use studio_assistant_session, only: assistant_session_t, agent_model_entry, read_catalog_models
     use studio_assistant_transport, only: assistant_worker_t, assistant_worker_count
     use studio_presentation_text, only: integer_text
-    use studio_theme, only: studio_style_primary
+    use studio_theme, only: dialog_layout,size_dialog, studio_style_primary
     implicit none(type, external)
     private
     public :: edit_assistant_team
+
+    type :: team_cards
+        type(QDialog) :: dialog
+        type(QGridLayout) :: grid
+        type(QGroupBox) :: roles(assistant_worker_count)
+        logical :: stacked=.false.
+    end type
 
     type :: worker_editor
         type(QComboBox) :: provider, model, effort
@@ -30,7 +38,8 @@ contains
         type(worker_editor),target :: editors(assistant_worker_count)
         type(QDialog),target :: dialog
         type(QVBoxLayout) :: layout
-        type(QHBoxLayout) :: worker_row
+        type(team_cards),target :: cards
+        type(QtfEventFilter) :: events
         type(QLabel) :: header,summary
         type(QDialogButtonBox) :: buttons
         type(QPushButton) :: save,cancel
@@ -39,10 +48,9 @@ contains
         dialog=QDialog(parent)
         call dialog%setObjectName('studioAssistantTeamDialog')
         call dialog%setWindowTitle('Team settings')
-        call dialog%setMinimumWidth(590)
+        call dialog%setMinimumWidth(340)
         layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(9)
+        call dialog_layout(layout)
         header=QLabel('Team settings')
         call header%setObjectName('studioDialogTitle')
         call layout%addWidget(header)
@@ -52,13 +60,15 @@ contains
         call summary%setWordWrap(.true.)
         call layout%addWidget(summary)
 
-        worker_row=QHBoxLayout()
-        call worker_row%setSpacing(10)
+        cards%dialog=dialog
+        cards%grid=QGridLayout()
+        call cards%grid%setSpacing(8)
         catalog=session%model_catalog()
         do i=1,size(workers)
-            call build_worker_editor(worker_row,dialog,editors(i),catalog,providers,trim(roles(i)),i,workers(i))
+            call build_worker_editor(cards%roles(i),dialog,editors(i),catalog,providers,trim(roles(i)),i,workers(i))
         end do
-        call layout%addLayout(worker_row)
+        call layout%addLayout(cards%grid)
+        call layout%addStretch(1)
 
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,dialog)
         cancel=buttons%button(QDialogButtonBox_Cancel)
@@ -70,6 +80,10 @@ contains
         call buttons%accepted%connect(accept_settings,dialog)
         call buttons%rejected%connect(cancel_settings,dialog)
         call layout%addWidget(buttons)
+        call size_dialog(dialog,parent,590)
+        call arrange_team(cards,dialog%width()<540)
+        events=QtfEventFilter(dialog)
+        call events%resizeEvent%connect(resize_team,cards)
         accepted=dialog%exec()==QDialog_Accepted
         if(accepted)then
             do i=1,size(workers)
@@ -80,8 +94,38 @@ contains
         call catalog%delete()
     end function edit_assistant_team
 
-    subroutine build_worker_editor(row,parent,editor,catalog,providers,role,number,worker)
-        type(QHBoxLayout),intent(inout) :: row
+    subroutine arrange_team(cards,stacked)
+        type(team_cards),intent(inout) :: cards
+        logical,intent(in) :: stacked
+        integer :: i
+        cards%stacked=stacked
+        do i=1,size(cards%roles)
+            call cards%grid%addWidget(cards%roles(i),merge(i-1,0,stacked),merge(0,i-1,stacked))
+        end do
+    end subroutine
+
+    subroutine resize_team(event,data)
+        type(QResizeEvent),intent(in) :: event
+        class(*),intent(inout),optional :: data
+        type(QSize) :: hint
+        logical :: stacked
+        select type(cards=>data)
+        type is(team_cards)
+            stacked=event%width()<540
+            if(stacked.eqv.cards%stacked)return
+            call arrange_team(cards,stacked)
+            if(.not.stacked)then
+                ! The previous stacked arrangement still supplies the minimum
+                ! height until Qt processes the next layout request.
+                call cards%dialog%setMinimumHeight(0)
+                hint=cards%dialog%sizeHint()
+                call cards%dialog%resize(event%width(),hint%height)
+            end if
+        end select
+    end subroutine
+
+    subroutine build_worker_editor(card,parent,editor,catalog,providers,role,number,worker)
+        type(QGroupBox),intent(out) :: card
         type(QDialog),intent(in) :: parent
         type(worker_editor),intent(inout),target :: editor
         type(QJsonObject),intent(in) :: catalog
@@ -89,7 +133,6 @@ contains
         character(*),intent(in) :: role
         integer,intent(in) :: number
         type(assistant_worker_t),intent(in) :: worker
-        type(QGroupBox) :: card
         type(QFormLayout) :: form
         character(:),allocatable :: suffix
         integer :: i,selected
@@ -133,7 +176,6 @@ contains
         call form%addRow('Agent',editor%provider)
         call form%addRow('Model',editor%model)
         call form%addRow('Effort',editor%effort)
-        call row%addWidget(card,1)
     end subroutine build_worker_editor
 
     subroutine worker_provider_changed(index,data)

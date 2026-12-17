@@ -1,4 +1,5 @@
 module studio_measure_dialog
+    use studio_theme, only: dialog_layout
     use, intrinsic :: iso_c_binding, only: dp=>c_double
     use forcad, only: coordinate_frame
     use qt, only: QComboBox, QPushButton, QRegularExpressionValidator, QCheckBox
@@ -56,8 +57,7 @@ contains
         call dialog%setWindowTitle('Measurements')
         call dialog%setMinimumWidth(336)
         layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(10)
+        call dialog_layout(layout)
         if(name/='')then
             heading=QLabel(name,dialog)
             call heading%setObjectName('studioDialogTitle')
@@ -98,6 +98,7 @@ contains
                 call value%setObjectName('studioMeasureResult')
                 call value%setAccessibleName(measurement_label(kind))
                 call value%setReadOnly(.true.)
+                call value%setProperty('cursorPosition',0)
                 call row%addWidget(value,1)
                 call layout%addLayout(row)
                 warning=measurement_warning(measure)

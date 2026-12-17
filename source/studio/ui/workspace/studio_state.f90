@@ -4,9 +4,10 @@ module studio_state
     use studio_commands, only: vertex_snap,mesh_ribbon_tab,view_ribbon_tab
     use studio_forcad, only: studio_native_patch
     use studio_window_frame, only: window_frame
-    use studio_tool_style, only: tool_strip_controls,exit_construction,exit_transform,exit_deformation,exit_control, &
+    use studio_tool_style, only: tool_strip_controls,exit_copy,exit_fill,exit_construction,exit_transform,exit_deformation,exit_control, &
         exit_mesh,exit_join,exit_quality
     use studio_deformation_edit, only: deformation_edit
+    use studio_coordinate_frames, only: frame_collection
     use qt_core, only: qt_slot
     use qt, only: QCompleter,QSpinBox,QComboBox,QCheckBox,QLineEdit,QRegularExpressionValidator
     use studio_document_tabs, only: studio_document_tabs_t
@@ -38,7 +39,7 @@ module studio_state
     private
 
     public :: studio_t, studio_action_binding_t, workspace_diagnostic_t, canvas_gesture_t, viewport_transform_t
-    public :: callback_workspace,sync_tool_row
+    public :: callback_workspace,sync_tool_row,refinement_current,clear_refinement_marks
     public :: dp, knot_select_tool, knot_insert_tool, knot_remove_tool, knot_split_tool, mesh_exterior, mesh_lattice, mesh_layer
     public :: axis_rgb, viewport_world_axes
     public :: studio_mesh_count, append_studio_mesh, adjust_mesh_selection_after_removal
@@ -116,6 +117,38 @@ module studio_state
         logical :: snapped=.false.,numeric=.false.
     end type viewport_transform_t
 
+    type :: unit_controls
+        type(QWidget) :: bar
+        type(QComboBox) :: model,display
+        type(QPushButton) :: set
+        integer(int64) :: document=-1
+        integer :: initial(2)=0
+        logical :: active=.false.
+    end type
+
+    type :: coordinate_fields
+        type(QWidget) :: bar,rows(5)
+        type(QComboBox) :: selector,pivot
+        type(QLineEdit) :: title,field(3,5)
+        type(QPushButton) :: apply
+        type(QRegularExpressionValidator) :: decimal
+        type(coordinate_frame) :: initial
+        integer(int64) :: document=-1,stamp=-1
+        integer :: frame_id=0,model_unit=0,unit=0,kind=0,group=0,first=0
+        logical :: active=.false.,affine=.false.,editing=.false.
+    end type
+
+    type :: frame_alignment
+        type(QWidget) :: bar
+        type(QLabel) :: caption
+        type(QComboBox) :: source,destination
+        type(QPushButton) :: align
+        type(frame_collection) :: frames
+        type(selection_target_t) :: target
+        integer(int64) :: document=-1,stamp=-1
+        logical :: active=.false.
+    end type
+
     type :: interface_bar
         type(QWidget) :: row
         type(QLabel) :: sides,jet_label,order_label
@@ -163,6 +196,34 @@ module studio_state
         integer(int64) :: revision=0_int64
         integer :: active=1,unit=0
         logical :: sync=.false.,drag=.false.,evaluated=.false.,drag_changed=.false.
+    end type
+
+    type :: boundary_fill_tool
+        type(QWidget) :: bar
+        type(QComboBox) :: side,source
+        integer :: picks(6)=0
+        type(QCheckBox) :: automatic
+        type(QLineEdit) :: name
+        type(QPushButton) :: create
+        type(selection_target_t),allocatable :: available(:)
+        integer(int64) :: document=-1,stamp=-1
+        integer :: mode=0,n=0
+        logical :: active=.false.
+    end type
+
+    type :: offset_copy_tool
+        type(QWidget) :: bar
+        type(QLabel) :: axes
+        type(QComboBox) :: geometry,source
+        type(QLineEdit) :: name
+        type(QDoubleSpinBox) :: offset(3)
+        type(QPushButton) :: copy
+        type(coordinate_frame) :: frame
+        integer,allocatable :: sources(:,:),variants(:)
+        character(:),allocatable :: suggestion
+        integer(int64) :: document=-1,stamp=-1
+        integer :: ranks(3)=0,kind=0,unit=0
+        logical :: active=.false.
     end type
 
     type :: viewport_control_fields
@@ -223,6 +284,20 @@ module studio_state
         integer(int64) :: stamp=0,document=0
         real(dp) :: values(2)=0
         logical :: sync=.false.
+    end type
+
+    type :: patch_refinement_tool
+        type(QWidget) :: bar
+        type(QPushButton) :: direction(0:3),action
+        type(QLabel) :: divisions_label,value_label,steps_label,summary
+        type(QSpinBox) :: divisions,steps
+        type(QLineEdit) :: value
+        type(QComboBox) :: member,affected
+        type(QTimer) :: update_timer
+        logical :: active=.false.,loading=.false.
+        integer :: command=0,kind=0,patch=0,axis=0,assembly=0
+        integer :: max_divisions(0:3)=1,max_steps(0:3)=-1
+        integer(int64) :: revision=-1_int64,document=-1_int64
     end type
 
     type :: canvas_construction
@@ -296,6 +371,9 @@ module studio_state
         type(construction_draft),allocatable :: construction
         type(QWidget) :: tool_strip,frame_row
         type(tool_strip_controls) :: strip
+        type(frame_alignment) :: alignment
+        type(coordinate_fields) :: coordinates
+        type(unit_controls) :: unit_tool
         logical :: transform_visible=.false.
         type(interface_review),allocatable :: interfaces
         integer(int64) :: interface_serial=0
@@ -306,6 +384,9 @@ module studio_state
         type(measurement_annotation) :: annotation
         type(ruler_extraction) :: extraction
         type(canvas_construction) :: tool
+        type(patch_refinement_tool) :: refinement
+        type(offset_copy_tool) :: copy_tool
+        type(boundary_fill_tool) :: fill_tool
         type(viewport_control_fields) :: control_fields
         type(selection_set_t) :: selection
         type(selection_set_t) :: isolation
@@ -635,8 +716,42 @@ contains
         s%live_scene%valid=.false.; s%live_probe%valid=.false.; s%live_plot%valid=.false.
     end subroutine initialize_state
 
+    subroutine clear_refinement_marks(s)
+        type(studio_t),intent(inout) :: s
+        call s%refinement%update_timer%stop()
+        call s%refinement%affected%clear()
+        if(.not.s%refinement%active)call s%refinement%member%clear()
+        if(.not.allocated(s%refinement_preview_patches))return
+        deallocate(s%refinement_preview_patches)
+        s%refinement_preview_kind=0
+        call s%surface%update()
+    end subroutine
+
+    logical function refinement_current(s) result(current)
+        use studio_edit_history,only: document_undo_stamp
+        type(studio_t), intent(in) :: s
+
+        current=.false.
+        associate(r=>s%refinement)
+            if(.not.r%active.or.s%home_active.or.s%selected_mesh>0.or.s%selection%count()>1)return
+            if(s%document%document_revision/=r%document.or.r%assembly/=s%selected_multipatch)return
+            if(r%assembly>0)then
+                current=document_undo_stamp(s%document)==r%revision
+                return
+            end if
+            if(.not.s%live_scene%valid.or.r%kind/=s%entity_kind.or.r%patch/=s%live_scene%variant)return
+            current=s%document%patches%patch_revision(r%kind,r%patch)==r%revision
+        end associate
+    end function
+
     subroutine sync_tool_row(s)
-        use studio_icons, only: icon_frame,icon_quality,icon_interfaces,icon_generate_mesh,icon_free_form_deformation
+        use studio_tool_style, only: exit_coordinates
+        use studio_commands, only: frame_create_command,affine_geometry_command
+        use studio_tool_style, only: exit_refinement
+        use studio_commands, only: frame_align_command,units_command
+        use studio_tool_style, only: exit_align,exit_units
+        use studio_commands, only: fill_surface_command
+        use studio_icons, only: icon_frame,icon_quality,icon_offset_copy,icon_interfaces,icon_generate_mesh,icon_free_form_deformation
         use studio_commands, only: translate_geometry_command,rotate_geometry_command,scale_geometry_command,edit_controls_command
         use studio_command_registry, only: command_visual
         type(studio_t),intent(inout) :: s
@@ -650,6 +765,15 @@ contains
         tab=s%widgets%ribbon_tabs%currentIndex()
         ! A scene replacement clears the mode before the inspector refreshes.
         if(s%transform_mode==0)s%transform_visible=.false.
+        if(s%unit_tool%active)then
+            associate(d=>s%document,u=>s%unit_tool)
+                u%active=.not.s%home_active.and.u%document==d%document_revision.and.all(u%initial==[d%model_unit,d%display_unit])
+            end associate
+        end if
+        if(s%refinement%active)then
+            s%refinement%active=refinement_current(s)
+            if(.not.s%refinement%active)call clear_refinement_marks(s)
+        end if
         if(allocated(s%deformation%draft))then
             active=exit_deformation
             glyph=icon_free_form_deformation
@@ -662,6 +786,24 @@ contains
         else if(s%transform_visible)then
             active=exit_transform
             command=transforms(s%transform_mode)
+        else if(s%coordinates%active)then
+            active=exit_coordinates
+            command=merge(affine_geometry_command,frame_create_command,s%coordinates%affine)
+        else if(s%alignment%active)then
+            active=exit_align
+            command=frame_align_command
+        else if(s%unit_tool%active)then
+            active=exit_units
+            command=units_command
+        else if(s%fill_tool%active)then
+            active=exit_fill
+            command=fill_surface_command+s%fill_tool%mode-1
+        else if(s%copy_tool%active)then
+            active=exit_copy
+            glyph=icon_offset_copy
+        else if(s%refinement%active)then
+            active=exit_refinement
+            command=s%refinement%command
         else if(s%control_fields%point>0)then
             active=exit_control
             command=edit_controls_command
@@ -691,6 +833,12 @@ contains
         call s%tool%bar%setVisible(active==exit_construction)
         call s%mesh_tool%bar%setVisible(active==exit_mesh)
         call s%widgets%transform_strip%setVisible(active==exit_transform)
+        call s%coordinates%bar%setVisible(active==exit_coordinates)
+        call s%alignment%bar%setVisible(active==exit_align)
+        call s%unit_tool%bar%setVisible(active==exit_units)
+        call s%fill_tool%bar%setVisible(active==exit_fill)
+        call s%copy_tool%bar%setVisible(active==exit_copy)
+        if(.not.s%refinement%bar%isNull())call s%refinement%bar%setVisible(active==exit_refinement)
         call s%control_fields%bar%setVisible(active==exit_control)
         if(.not.s%inspector%selected_control_detail%isNull())call s%inspector%selected_control_detail%setVisible(active/=exit_control)
         call s%join_bar%row%setVisible(active==exit_join)

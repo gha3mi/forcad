@@ -4,7 +4,7 @@ module studio_viewport_interfaces
     use studio_interface_display, only: interface_path,interface_visible,join_labels,join_colors,free_join,invalid_join,ambiguous_join
     use studio_multipatch, only: multipatch_join
     use studio_multipatch_collection, only: count_multipatches
-    use studio_multipatch_dialog, only: continuity_text,side_text,member_text
+    use studio_multipatch_dialog, only: continuity_text,side_text,member_text,orientation_text
     use studio_presentation_text, only: integer_text
     use studio_viewport_scene, only: projected_patch,projected_edge,projected_face_axes
     use studio_viewport_camera, only: viewport_camera,prepare_camera,clear_fit_bounds
@@ -64,10 +64,7 @@ contains
             end if
         end associate
         label=label//' · '//interface_sides(s,kind,join,.false.)
-        if(join%reverse)label=label//' · Reversed'
-        if(join%swap)label=label//' · Swapped'
-        if(join%flip(1))label=label//' · Flip 1'
-        if(join%flip(2))label=label//' · Flip 2'
+        if(kind>1)label=label//' · '//orientation_text(kind,join)
     end function
 
     logical function active(s)

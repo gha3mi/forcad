@@ -46,4 +46,4 @@ The inserted knots are `0.125` and `0.625`, the midpoints of `[0, 0.25]` and `[0
 
 The slices select adjacent knots inside the active U interval. The test `right > left` skips repeated knots introduced by elevation. For \(d\) divisions of a span \([a,b]\), insert each interior value \(a+(b-a)j/d\) once, for \(j=1,\ldots,d-1\).
 
-**Studio equivalent.** Create a 2-by-1 rectangle and [insert a U knot](../how-to/insert-knot.html) at 0.25. Open [Refine patch](../how-to/refine-patch.html), choose **U**, set **Divisions per span** to **2** and **Degree increase** to **1**. Studio elevates the degree before inserting the new knots.
+**Studio equivalent.** Create a 2-by-1 rectangle and [insert a U knot](../how-to/insert-knot.html) at 0.25. Open [Refine patch](../how-to/refine-patch.html), choose **U**, set **Divisions** to **2** and **Degree** to **+1**. Studio elevates the degree before inserting the new knots.

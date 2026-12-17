@@ -40,4 +40,4 @@ The multiplicity falls from **2 to 1**. The largest coordinate change at the thr
 
 Use an exact interior value from `get_knot()` when working with imported knots. For approximate removal, the optional `tol` sets a physical error budget in model units and `error_bound` reports a bound on the accepted change.
 
-**Studio equivalent.** [Remove a knot](../how-to/remove-knot.html) shows the **Copies** field and where to read the accepted count.
+**Studio equivalent.** [Remove a knot](../how-to/remove-knot.html) shows how to set the copy count and read the accepted count.

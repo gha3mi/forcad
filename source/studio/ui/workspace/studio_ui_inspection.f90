@@ -387,9 +387,7 @@ contains
         call s%widgets%ribbon%offset_copy%setEnabled(command_enabled(add_patch_command,context))
         call s%widgets%ribbon%alternate_redo_action%setEnabled(context%can_redo)
         call s%widgets%insert_knot_action%setEnabled(can_edit)
-        call s%widgets%insert_knot_button%setEnabled(can_edit)
         call s%widgets%remove_knot_action%setEnabled(can_remove)
-        call s%widgets%remove_knot_button%setEnabled(can_remove)
         call s%widgets%elevate_degree_action%setEnabled(can_edit)
         call s%widgets%reduce_degree_action%setEnabled(context%can_reduce_degree)
         call s%widgets%domain_knots_button%setEnabled(can_edit)
@@ -440,11 +438,6 @@ contains
         end do
         call s%widgets%export_iges_action%setEnabled(command_enabled(export_iges_command,context))
         call s%widgets%export_vtk_action%setEnabled(has_shape)
-        if(can_remove)then
-            call set_status_hint(s%widgets%remove_knot_button,'Choose a direction and remove an interior knot')
-        else
-            call set_status_hint(s%widgets%remove_knot_button,'This patch has no interior knots')
-        end if
     end procedure refresh_edit_actions
 
     module procedure can_reduce_degree
@@ -456,6 +449,7 @@ contains
         integer::axis,first,last
 
         available=.false.
+        if(present(direction))direction=0
         if(.not.s%live_scene%valid)return
         first=s%knot_axis
         last=first
@@ -470,7 +464,10 @@ contains
             associate(knots=>s%live_scene%axes(axis)%knots,bounds=>s%live_scene%bounds(:,axis))
                 available=any(knots>bounds(1).and.knots<bounds(2))
             end associate
-            if(available)return
+            if(available)then
+                if(present(direction))direction=axis
+                return
+            end if
         end do
     end procedure can_remove_knot
 
@@ -664,7 +661,7 @@ contains
         logical::available
 
         axis=s%knot_axis
-        available=s%live_scene%valid.and.s%selected_multipatch==0
+        available=s%live_scene%valid.and.s%selected_multipatch==0.and.s%selected_mesh==0.and.s%selection%count()<=1
         call s%widgets%interval_lower%setEnabled(available)
         call s%widgets%interval_upper%setEnabled(available)
         call s%widgets%interval_label%setText(parameter_directions(axis:axis)//' range')
@@ -676,7 +673,9 @@ contains
         end if
         context=[s%entity_kind,s%live_scene%variant,axis]
         revision=s%document%patches%patch_revision(context(1),context(2))
-        if(all(s%widgets%interval_context==context).and.s%widgets%interval_revision==revision)return
+        if(all(s%widgets%interval_context==context).and.s%widgets%interval_revision==revision.and. &
+            s%widgets%interval_document==s%document%document_revision)return
+        s%widgets%interval_document=s%document%document_revision
         s%widgets%interval_context=context
         s%widgets%interval_revision=revision
         call s%widgets%interval_lower%setText(number_text(s%live_scene%bounds(1,axis)))

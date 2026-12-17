@@ -243,6 +243,7 @@ contains
         type(studio_t),intent(inout),target :: s
         type(QTabWidget) :: ribbon
 
+        call s%strip%dismiss_editor()
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
         associate(tab=>s%project_tabs%items(s%project_tabs%active))
             allocate(tab%document)
@@ -318,6 +319,7 @@ contains
     subroutine advance_document_revision(s)
         type(studio_t),intent(inout) :: s
 
+        call s%strip%dismiss_editor()
         if(allocated(s%deformation%draft))call close_deformation_controls(s)
         if(allocated(s%construction))deallocate(s%construction)
         if(allocated(s%interfaces))deallocate(s%interfaces)
@@ -452,11 +454,7 @@ contains
             if(index<1.or.index>size(tabs%items))return
             active=index==tabs%active
             tabs%changing=.true.
-            if(active)then
-                allowed=confirm_project_change(s)
-            else
-                allowed=confirm_stored_document(s,index)
-            end if
+            allowed=confirm_project_tab(s,index)
             tabs%changing=.false.
             if(.not.allowed)return
             if(active)then
@@ -502,11 +500,11 @@ contains
     module procedure confirm_all_project_tabs
         integer :: i
 
-        allowed=confirm_project_change(s)
+        allowed=confirm_project_tab(s,s%project_tabs%active)
         if(.not.allowed.or..not.allocated(s%project_tabs%items))return
         do i=1,size(s%project_tabs%items)
             if(i==s%project_tabs%active)cycle
-            allowed=confirm_stored_document(s,i)
+            allowed=confirm_project_tab(s,i)
             if(.not.allowed)return
         end do
     end procedure confirm_all_project_tabs

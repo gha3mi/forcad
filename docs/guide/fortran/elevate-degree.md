@@ -30,4 +30,4 @@ The degrees change from `2 1` to `3 1` and the control net grows from `7 × 2` t
 
 For a curve, use `curve%elevate_degree(t=1)`. A volume takes the same arguments as the surface, with `dir=3` available for W.
 
-**Studio equivalent.** [Elevate the degree of a patch](../how-to/elevate-degree.html) with **U** selected and **Degrees to add** set to 1.
+**Studio equivalent.** [Elevate the degree of a patch](../how-to/elevate-degree.html) with **U** selected and **Degree** set to **+1**.

@@ -1,4 +1,5 @@
 module studio_help_dialog
+    use studio_theme, only: dialog_layout,size_dialog
     use qt, only: QWidget, QDialog, QVBoxLayout, QFormLayout, QLabel, QFontMetrics, QTabWidget, QDialogButtonBox, QDialogButtonBox_Close
     use qt, only: QHBoxLayout, QIcon, QTextBrowser, QFrame_NoFrame
     use studio_icons, only: line_icon
@@ -23,10 +24,9 @@ contains
         dialog=QDialog(parent)
         call dialog%setObjectName('studioAboutDialog')
         call dialog%setWindowTitle('About '//studio_product_name)
-        call dialog%resize(474,285)
+        call size_dialog(dialog,parent,474,272)
         layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(18,16,18,14)
-        call layout%setSpacing(10)
+        call dialog_layout(layout)
         header=QHBoxLayout()
         call header%setSpacing(10)
         mark=QLabel('',dialog)
@@ -77,10 +77,9 @@ contains
         call dialog%setObjectName('studioInteractionGuide')
         call dialog%setWindowTitle('Interaction guide')
         call dialog%setMinimumWidth(494)
-        call dialog%resize(556,372)
+        call size_dialog(dialog,parent,556,396)
         layout=QVBoxLayout(dialog)
-        call layout%setContentsMargins(16,14,16,14)
-        call layout%setSpacing(8)
+        call dialog_layout(layout)
         heading=QLabel('Interaction guide',dialog)
         call heading%setObjectName('studioDialogTitle')
         call layout%addWidget(heading)

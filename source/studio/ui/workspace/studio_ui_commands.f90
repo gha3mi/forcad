@@ -2,21 +2,20 @@ submodule(studio_ui) studio_ui_commands
     use, intrinsic :: iso_c_binding, only: c_int
     use studio_viewport_deformation, only: close_deformation_controls
     use studio_ruler_extract,only: start_ruler_extract,cancel_ruler_extract
+    use studio_parameter_editor, only: focus_exact_input
+    use studio_knot_interaction, only: focus_knot_inputs
     use studio_canvas_construction, only: start_canvas_construction,cancel_canvas_construction
     use qt, only: QTemporaryDir
     use studio_platform_files, only: last_path_separator,open_directory,current_directory, &
         publish_file,close_file
     use studio_storage_paths, only: studio_project_directory, studio_sample_path
     use studio_selection, only: selection_set_t
-    use studio_frame_dialog, only: define_frame,choose_frame
     use studio_commands, only: frame_choice_command,frame_create_command,frame_align_command,frame_normal_command
     use studio_viewport_camera, only: look_normal_to_frame,camera_projection,grid_plane_names,clear_fit_bounds
     use studio_document, only: set_document_project_directory
     use studio_commands, only: fill_surface_command,fillet_command,chamfer_command
-    use studio_mcp_construction, only: finish_gui_construction
-    use studio_construction_draft, only: construction_draft
-    use studio_boundary_dialog, only: edit_boundary_feature
-    use studio_boundary_operations, only: boundary_input_rank
+    use studio_boundary_controls, only: begin_boundary_fill
+    use studio_theme, only: confirm_dialog
     use studio_commands, only: mirror_command,circular_pattern_command,fill_volume_command
     use studio_commands, only: about_command, studio_samples
     use studio_commands, only: inspect_design_command,edit_dimension_command
@@ -125,17 +124,16 @@ contains
 
     module procedure invoke_command
         use studio_operations,only: activate_command
-        use qt,only: QJsonObject
-        type(QJsonObject) :: inputs
         character(len=:),allocatable::text
         integer::i,result,axis
-        type(construction_draft),allocatable :: preview
-        integer :: frame_index
         integer(int64) :: selected_multipatch_stamp
         type(selection_target_t) :: focused
         type(selection_set_t) :: saved_selection
         logical::visible,changed,was_updating
-        if(s%tool%command/=0)then
+        if(command/=grid_spacing_command.and..not.s%widgets%grid_input%isNull())then
+            if(s%widgets%grid_input%isVisible())call hide_grid_input(s)
+        end if
+        if(s%tool%command/=0.or.s%strip%editing())then
             select case(command)
             case(isometric_view_command,front_view_command,top_view_command,back_view_command,bottom_view_command,left_view_command,right_view_command, &
                  frame_normal_command,fit_scene_command,fit_around_panels_command,fit_selection_command,zoom_in_command,zoom_out_command, &
@@ -143,7 +141,8 @@ contains
                  viewport_layer_base:viewport_layer_base+viewport_layer_count-1)
                 continue
             case default
-                call cancel_canvas_construction(s)
+                if(s%tool%command/=0)call cancel_canvas_construction(s)
+                call s%strip%dismiss_editor()
             end select
         end if
         if(any(studio_samples%command==command))then
@@ -157,7 +156,7 @@ contains
                 case(edit_controls_command,insert_knot_command,remove_knot_command,edit_knot_values_command, &
                     edit_interval_command,edit_interval_axis_base+1:edit_interval_axis_base+3,apply_interval_command, &
                     elevate_degree_command,reduce_degree_command, &
-                    translate_geometry_command:affine_geometry_command,transform_command,refine_command, &
+                    translate_geometry_command:affine_geometry_command,transform_command,transform_exact_base+1:transform_exact_base+3,refine_command, &
                     split_patch_command,extract_patch_command,reverse_patch_command,extract_section_command,extract_face_command, &
                     project_rename_command, &
                     project_duplicate_command,edit_multipatch_command,validate_multipatch_command,interface_guides_command,patch_colors_command,interface_issues_command, &
@@ -170,12 +169,25 @@ contains
                 end select
             end if
         end if
+        ! A contextual editor takes the place of the previous live tool.
+        select case(command)
+        case(add_patch_command,frame_align_command,frame_create_command,affine_geometry_command,units_command,fill_surface_command:fill_volume_command, &
+             elevate_degree_command,reduce_degree_command,refine_command,insert_assembly_knot_command,elevate_assembly_degree_command)
+            if(s%canvas_only)call toggle_canvas(s)
+            if(s%mesh_tool%active)call close_mesh_sizing(s)
+            if(s%transform_mode>0)call on_transform_exit(s)
+            if(allocated(s%deformation%draft))call close_deformation_controls(s)
+        case default
+            continue
+        end select
         if(s%canvas_only)then
             select case(command)
             case(restore_layout_command,show_knots_command,show_basis_command,show_inspector_command, &
                  inspect_design_command,edit_dimension_command, &
                  toggle_parameter_panels_command,toggle_patch_inspection_command,show_assistant_command,inspect_patch_command, &
-                 domain_details_command,domain_probe_command)
+                 domain_details_command,domain_probe_command,edit_interval_command,edit_interval_axis_base+1:edit_interval_axis_base+3, &
+                 insert_knot_command,remove_knot_command,split_patch_command,extract_patch_command,extract_section_command, &
+                 translate_geometry_command:affine_geometry_command-1,transform_command,transform_exact_base+1:transform_exact_base+3,grid_spacing_command)
                 call toggle_canvas(s)
                 if(command==toggle_parameter_panels_command.and..not.s%focused_surface)return
             case default
@@ -275,8 +287,7 @@ contains
             call measure_selection(s)
             return
         case(units_command)
-            call choose_units(s)
-
+            if(.not.s%home_active)call open_unit_tool(s)
             return
         case(import_iges_command)
             call run_geometry_import(s)
@@ -290,7 +301,7 @@ contains
         case(mesh_patch_counts_command,mesh_target_size_command)
             call begin_mesh_sizing(s,command==mesh_target_size_command)
             return
-        case(open_mesh_dialog_command)
+        case(mesh_sizing_command)
             call begin_mesh_sizing(s,.false.,generate=.true.)
             return
         case(generate_mesh_command)
@@ -358,20 +369,17 @@ contains
             if(s%mesh_tool%active)call close_mesh_sizing(s)
             call run_deformation_editor(s)
             return
-        case(transform_command)
-            call run_geometry_transform(s)
-            return
         case(translate_geometry_command:affine_geometry_command-1)
             call activate_transform(s,command-translate_geometry_command+1)
             return
         case(affine_geometry_command)
-            call run_geometry_transform(s,3)
+            call open_coordinate_bar(s,affine=.true.,edit_active=.false.)
             return
-        case(transform_exact_base)
-            if(s%transform_mode>0)call run_geometry_transform(s,s%transform_mode-1)
-            return
-        case(transform_exact_base+1:transform_exact_base+3)
-            call run_geometry_transform(s,command-transform_exact_base-1)
+        case(transform_command,transform_exact_base+1:transform_exact_base+3)
+            axis=command-transform_exact_base
+            if(command==transform_command)axis=max(1,s%transform_mode)
+            if(s%transform_mode/=axis)call activate_transform(s,axis)
+            if(s%transform_mode==axis)call s%widgets%transform_inputs(1)%setFocus()
             return
         case(transform_apply_command)
             call apply_transform_values(s)
@@ -567,46 +575,41 @@ contains
             call s%domain%update()
             call s%basis%update()
             return
-        case(insert_knot_command,remove_knot_command)
-            call run_knot_editor(s,command==remove_knot_command)
-            return
         case(extract_patch_command,extract_section_command)
-            call change_analysis_panel(s,5,.true.)
+            call invoke_command(s,domain_probe_command)
             call start_ruler_extract(s,command==extract_section_command)
             return
-        case(split_patch_command,reverse_patch_command)
-            call run_patch_tool(s,command)
+        case(reverse_patch_command)
+            call reverse_patch(s)
             return
         case(extract_face_command)
-            call run_patch_section(s,command==extract_face_command)
+            call run_extract_face(s)
             return
-        case(elevate_degree_command,reduce_degree_command)
-            call run_degree_editor(s,command==reduce_degree_command)
+        case(elevate_degree_command,reduce_degree_command,refine_command,insert_assembly_knot_command,elevate_assembly_degree_command)
+            call run_refinement(s,command)
             return
-        case(frame_choice_command,frame_create_command,frame_align_command)
-            if(s%home_active)return
-            if(command==frame_align_command)then
-                call run_geometry_transform(s,align=.true.)
-                return
-            else if(command==frame_create_command)then
-                call define_frame(s%window,s%document,s%selection,active_length_unit(s),changed)
-                if(.not.changed)return
+        case(frame_choice_command)
+            if(s%home_active.or.s%widgets%viewport_frame%isNull())return
+            if(s%canvas_only)call toggle_canvas(s)
+            ! Closing a tool can reveal another selected item before the frame row.
+            do while(s%strip%active>0)
+                i=s%strip%active
+                call s%strip%dismiss(i)%click()
+                if(s%strip%active==i)return
+            end do
+            call s%strip%scroll%setValue(0)
+            if(s%widgets%viewport_frame%isEnabled())then
+                call s%widgets%viewport_frame%setFocus()
+                call s%status%showMessage('Choose a working frame with the arrow keys.',3500)
             else
-                call choose_frame(s%window,s%document%frames,frame_index)
-                if(frame_index<0.or.frame_index>s%document%frames%count().or.frame_index==s%document%frames%active)return
-                inputs=QJsonObject()
-                call inputs%insert('name',s%document%frames%name_at(frame_index))
-                call activate_command(s,command,inputs)
-                call inputs%delete()
-                if(s%document%frames%active/=frame_index)return
+                call s%status%showMessage('World is the only frame. Use New frame to create another.',4500)
             end if
-            if(command==frame_create_command)then
-                call refresh_probe_coordinates(s)
-                call sync_controls(s)
-                call s%surface%update()
-                call reset_transform_values(s)
-            end if
-            call s%status%showMessage('Working frame · '//s%document%frames%name_at(s%document%frames%active),4500)
+            return
+        case(frame_align_command)
+            if(.not.s%home_active)call open_alignment(s)
+            return
+        case(frame_create_command)
+            call open_coordinate_bar(s,affine=.false.,edit_active=.false.)
             return
         case(primitive_command:primitive_command+size(primitive_names),construction_command:construction_command+size(construction_names)-1, &
              mirror_command:circular_pattern_command,fillet_command:chamfer_command)
@@ -619,14 +622,7 @@ contains
             call toggle_scene_selection_visibility(s)
             return
         case(fill_surface_command:fill_volume_command)
-            focused=primary_workspace_target(s)
-            call edit_boundary_feature(s%window,s%document%patches,command-fill_surface_command+1, &
-                merge(1,3,s%document%show_templates), &
-                merge(focused%id,0,focused%rank==boundary_input_rank(command-fill_surface_command+1).and. &
-                    (focused%category==selection_patch.or.focused%category==selection_control)), &
-                s%document%model_unit,active_length_unit(s),s%selection,preview,text)
-            if(allocated(preview))call finish_gui_construction(s,preview,text)
-            if(len(text)>0)call s%status%showMessage(text,6000,warning=.true.)
+            call begin_boundary_fill(s,command-fill_surface_command+1)
             return
         case(add_patch_command,project_duplicate_command,project_rename_command)
             call run_project_edit(s,command)
@@ -664,17 +660,6 @@ contains
             return
         case(edit_multipatch_command)
             if(s%selected_multipatch>0)call run_multipatch_editor(s,s%selected_multipatch)
-            return
-        case(insert_assembly_knot_command,elevate_assembly_degree_command)
-            i=s%selected_multipatch
-            if(i<1.or.i>count_multipatches(s%document%multipatches))return
-            if(edit_assembly_refinement(s,i,command==insert_assembly_knot_command))then
-                s%live_scene%valid=.false.
-                call refresh_inspector(s)
-                call refresh_knot_table(s)
-                call repaint_all(s)
-                call s%status%showMessage('Multipatch refinement applied · Ctrl+Z to undo',5000)
-            end if
             return
         case(interface_guides_command,patch_colors_command,interface_issues_command)
             if(s%selected_multipatch==0.or.s%mesh_only)return
@@ -715,10 +700,10 @@ contains
             i=s%selected_multipatch
             if(i<1.or.i>count_multipatches(s%document%multipatches))return
             selected_multipatch_stamp=multipatch_undo_stamp(s%document%multipatches,catalog=s%document%patches)
-            result=QMessageBox_question('Dissolve multipatch?', &
-                'Member patches stay in the scene. You can undo this change.', &
-                buttons=ior(QMessageBox_Yes,QMessageBox_No),defaultButton=QMessageBox_No,parent=s%window)
-            if(result/=QMessageBox_Yes.or.i/=s%selected_multipatch)return
+            if(.not.confirm_dialog(s%window,'Dissolve multipatch','Dissolve '// &
+                s%document%multipatches%groups(i)%definition%name//'?', &
+                'Member patches stay in the scene. You can undo this change.','Dissolve'))return
+            if(i/=s%selected_multipatch)return
             if(selected_multipatch_stamp/=multipatch_undo_stamp(s%document%multipatches,catalog=s%document%patches))return
             call delete_project_assembly(s,i,text)
             if(len(text)>0)call s%status%showMessage(text,5000)
@@ -729,19 +714,22 @@ contains
         case(edit_interval_command,edit_interval_axis_base+1:edit_interval_axis_base+3)
             i=s%knot_axis
             if(command/=edit_interval_command)i=command-edit_interval_axis_base
-            call run_patch_interval(s,i)
+            if(.not.s%live_scene%valid.or.s%selected_multipatch>0.or.s%selected_mesh>0)return
+            if(i<1.or.i>s%entity_kind)return
+            call invoke_command(s,domain_probe_command)
+            if(s%knot_axis/=i)call invoke_command(s,knots_u_command+i-1)
+            call refresh_inline_interval(s)
+            call focus_exact_input(s%widgets%interval_lower)
             return
         case(apply_interval_command)
             call apply_inline_interval(s)
-            return
-        case(refine_command)
-            call run_refinement(s)
             return
         case(about_command)
             call show_about_dialog(s%window)
         case(interaction_guide_command)
             call show_interaction_guide(s%window)
         case(show_knots_command,domain_probe_command,domain_details_command)
+            call cancel_ruler_extract(s)
             visible=s%panels(5)%isVisible().and.s%domain_edit_knots.and.s%domain_knot_details
             call change_analysis_panel(s,5,.true.)
             s%domain_edit_knots=command/=domain_probe_command
@@ -753,12 +741,34 @@ contains
             call s%domain%setFocus()
             call s%domain%update()
             return
-        case(domain_select_command:domain_split_command)
+        case(domain_select_command:domain_split_command,insert_knot_command,remove_knot_command,split_patch_command)
+            if(.not.s%live_scene%valid.or.s%selected_mesh>0.or.s%selected_multipatch>0.or.s%selection%count()>1)return
             call cancel_ruler_extract(s)
-            s%domain_knot_tool=command-domain_select_command
+            select case(command)
+            case(insert_knot_command)
+                i=knot_insert_tool
+            case(remove_knot_command)
+                if(.not.can_remove_knot(s))then
+                    if(.not.can_remove_knot(s,any_direction=.true.,direction=axis))return
+                    call invoke_command(s,knots_u_command+axis-1)
+                end if
+                i=knot_remove_tool
+            case(split_patch_command)
+                i=knot_split_tool
+            case default
+                i=command-domain_select_command
+            end select
+            s%domain_knot_tool=i
+            s%domain_edit_knots=.true.
+            call change_analysis_panel(s,5,.true.)
+            call sync_assistant_layout(s)
             call sync_controls(s)
             call refresh_domain_readout(s)
-            call s%domain%setFocus()
+            if(command==insert_knot_command.or.command==remove_knot_command.or.command==split_patch_command)then
+                call focus_knot_inputs(s)
+            else
+                call s%domain%setFocus()
+            end if
             call s%domain%update()
             return
         case(domain_reset_command)

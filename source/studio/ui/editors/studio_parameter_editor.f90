@@ -1,4 +1,5 @@
 module studio_parameter_editor
+    use studio_commands, only: edit_knot_values_command
     use studio_status_hints, only: set_status_hint, publish_window_status
     use studio_presentation_text, only: number_text
     use, intrinsic :: iso_c_binding, only: c_double
@@ -13,7 +14,7 @@ module studio_parameter_editor
     use studio_document, only: studio_document_t
     use studio_multipatch_refinement, only: move_document_knots
     use studio_single_patch, only: single_patch_info, read_single_patch
-    use studio_theme, only: studio_active_edge, studio_selected_fill, studio_style_primary
+    use studio_theme, only: dialog_layout,size_dialog, studio_active_edge, studio_selected_fill, studio_style_primary
     implicit none(type, external)
     private
     public :: edit_single_patch_knot_values
@@ -94,12 +95,12 @@ contains
             call button%setProperty('autoDefault',.false.)
             call button%setCheckable(.true.)
             call button%setChecked(i==axis)
-            call button%setEnabled(kind>1)
             call button%setMinimumWidth(36)
             call row%addWidget(button)
             call group%addButton(button,i-1)
         end do
         call row%addStretch(1)
+        if(kind==1)call selector%hide()
         call group%idClicked%connect(changed,data)
     end function parameter_direction_buttons
 
@@ -141,7 +142,7 @@ contains
         call editor%dialog%setObjectName(prefix//'Editor')
         call editor%dialog%setWindowTitle('Knot values')
         call editor%dialog%setMinimumSize(510,330)
-        call editor%dialog%resize(600,420)
+        call size_dialog(editor%dialog,parent,600,390)
         call editor%dialog%setStyleSheet( &
             'QTableWidget#studioKnotValuesTable { background:#16212a; alternate-background-color:#1b2933;'// &
             'selection-background-color:'//studio_selected_fill//'; selection-color:#f5fafc; gridline-color:#334653; }'// &
@@ -149,8 +150,7 @@ contains
             'QTableWidget#studioKnotValuesTable QLineEdit { background:#102a32; border:1px solid '//studio_active_edge//';'// &
             'padding:2px 6px; selection-background-color:#386d7a; }')
         layout=QVBoxLayout(editor%dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(10)
+        call dialog_layout(layout)
 
         heading=QLabel('Knot values',editor%dialog)
         call heading%setObjectName('studioDialogTitle')
@@ -164,15 +164,15 @@ contains
         form=QFormLayout()
         direction_choices=parameter_direction_buttons(editor%dialog,kind,axis,prefix//'Direction', &
             editor%direction_input,direction_changed,editor)
-        call form%addRow('Direction',direction_choices)
+        if(kind>1)call form%addRow('Direction',direction_choices)
         call layout%addLayout(form)
         call set_status_hint(editor%dialog,'Edit an interior value to move all its copies. This can change the patch shape.')
         call add_knot_table(editor,layout)
 
         buttons=QDialogButtonBox(QDialogButtonBox_Cancel,editor%dialog)
-        editor%apply=buttons%addButton('Apply',QDialogButtonBox_AcceptRole)
+        editor%apply=buttons%addButton('Update knots',QDialogButtonBox_AcceptRole)
         call editor%apply%setObjectName(prefix//'Apply')
-        call studio_style_primary(editor%apply)
+        call studio_style_primary(editor%apply,edit_knot_values_command)
         call editor%apply%setMinimumWidth(80)
         call editor%apply%setDefault(.true.)
         cancel=buttons%button(QDialogButtonBox_Cancel)

@@ -8,16 +8,17 @@ module studio_assistant_panel
         QPlainTextEdit_WidgetWidth, Qt_ToolButtonIconOnly, QToolButton_InstantPopup, QDialogButtonBox_Close, &
         QDialogButtonBox_AcceptRole, QDialogButtonBox_DestructiveRole, &
         QDialog_Accepted, QMessageBox, QAbstractButton, QMessageBox_Icon_Question, QMessageBox_Discard, QMessageBox_Cancel, &
-        QMessageBox_Save, QMessageBox_Yes, QMessageBox_warning
+        QMessageBox_Save, QMessageBox_warning
     use studio_icons, only: line_icon, icon_check, icon_close, icon_dock, icon_attachment, icon_float, icon_more, icon_refresh, &
         icon_new_chat, icon_history, icon_send, icon_stop, icon_fit_selection, icon_chevron, icon_export, icon_box_selection, &
         icon_delete, icon_copy, icon_screenshot, icon_settings, icon_assistant_team, icon_chevron_right, icon_scene
 
     use studio_chat_history, only: chat_summary_t, delete_chat
-    use studio_theme, only: assistant_fill=>studio_panel_fill,studio_frame_edge, studio_heading, studio_style_primary, &
+    use studio_theme, only: dialog_layout,size_dialog,confirm_dialog, assistant_fill=>studio_panel_fill,studio_frame_edge, studio_heading, studio_style_primary, &
         studio_secondary_text, studio_selected_fill, studio_active_edge, studio_tooltip, build_opaque_panel, &
         build_panel_header, style_panel_action
-    use studio_status_hints, only: set_status_hint
+    use studio_status_hints, only: set_status_hint,register_status_menu
+    use studio_workspace_widgets, only: workspace_action
     implicit none(type, external)
     private
 
@@ -204,9 +205,13 @@ contains
         call row%addWidget(panel%refresh_models)
         more=assistant_menu_button(bar,'studioAssistantMore','Chat options',icon_more)
         chats=QMenu('Chat options',more)
-        panel%save_button=assistant_action(chats,'studioAssistantSave',save_chat_label,3)
-        panel%copy_chat=assistant_action(chats,'studioAssistantCopyChat','Copy chat',icon_copy)
-        panel%export_chat=assistant_action(chats,'studioAssistantExportChat','Export chat…',icon_export)
+        call register_status_menu(chats)
+        panel%save_button=workspace_action(bar,save_chat_label,3,'Save this chat in the project working folder','studioAssistantSave')
+        panel%copy_chat=workspace_action(bar,'Copy chat',icon_copy,'Copy the conversation to the clipboard','studioAssistantCopyChat')
+        panel%export_chat=workspace_action(bar,'Export chat…',icon_export,'Save a copy of the conversation to a file','studioAssistantExportChat')
+        call chats%addAction(panel%save_button)
+        call chats%addAction(panel%copy_chat)
+        call chats%addAction(panel%export_chat)
         call more%setMenu(chats)
         call row%addWidget(more)
         call row%addSpacing(6)
@@ -786,22 +791,6 @@ contains
         call set_assistant_button_icon(button,icon_kind,16)
     end function assistant_menu_button
 
-    function assistant_action(menu,name,title,icon_kind) result(action)
-        type(QMenu), intent(inout) :: menu
-        character(*), intent(in) :: name,title
-        integer, intent(in) :: icon_kind
-        type(QAction) :: action
-        type(QIcon) :: icon
-
-        action=QAction(title,menu)
-        call action%setObjectName(name)
-        call set_status_hint(action,title)
-        icon=line_icon(icon_kind)
-        call action%setIcon(icon)
-        call icon%delete()
-        call menu%addAction(action)
-    end function assistant_action
-
     integer function confirm_chat_replacement(parent,dirty,unsent) result(choice)
         class(QWidget), intent(in) :: parent
         logical, intent(in) :: dirty,unsent
@@ -860,7 +849,7 @@ contains
         call picker%dialog%setObjectName('studioAssistantHistoryDialog')
         call picker%dialog%setWindowTitle(saved_chats_label)
         call picker%dialog%setMinimumSize(390,270)
-        call picker%dialog%resize(490,360)
+        call size_dialog(picker%dialog,parent,490,360)
         call picker%dialog%setStyleSheet( &
             'QListWidget#studioAssistantHistoryList {'// &
             'background:#151f29; color:#edf3f7; border:1px solid '//studio_frame_edge//'; padding:5px; }'// &
@@ -869,8 +858,7 @@ contains
             'QListWidget#studioAssistantHistoryList::item:hover:!selected { background:#283b49; }'// &
             'QListWidget#studioAssistantHistoryList::item:selected { background:'//studio_selected_fill//'; color:#f1f6ff; }')
         layout=QVBoxLayout(picker%dialog)
-        call layout%setContentsMargins(18,16,18,16)
-        call layout%setSpacing(10)
+        call dialog_layout(layout)
 
         heading=QHBoxLayout()
         call heading%setSpacing(8)
@@ -945,9 +933,7 @@ contains
 
     subroutine delete_current_chat(data)
         class(*), intent(inout), optional :: data
-        character(:), allocatable :: id,error
-        type(QMessageBox) :: confirmation
-        type(QAbstractButton) :: button
+        character(:), allocatable :: id,error,detail
         integer :: row,result
         logical :: active
 
@@ -957,21 +943,10 @@ contains
             if (row<0.or.row>=size(picker%items)) return
             id=picker%items(row+1)%id
             active=id==picker%active_id
-            confirmation=QMessageBox(picker%dialog)
-            call confirmation%setObjectName('studioAssistantDeleteChatDialog')
-            call confirmation%setWindowTitle('Delete saved chat')
-            call confirmation%setText('Delete the selected chat from this project’s saved chats?')
-            if (active) call confirmation%setInformativeText('The open chat stays in the Assistant as an unsaved chat.')
-            call confirmation%setIcon(QMessageBox_Icon_Question)
-            call confirmation%setStandardButtons(ior(QMessageBox_Yes,QMessageBox_Cancel))
-            call confirmation%setDefaultButton(QMessageBox_Cancel)
-            button=confirmation%button(QMessageBox_Yes)
-            call button%setText('Delete chat')
-            call set_assistant_button_icon(button,icon_delete,16)
-            call button%setObjectName('studioAssistantConfirmDeleteChat')
-            result=confirmation%exec()
-            call confirmation%delete()
-            if (result/=QMessageBox_Yes) return
+            detail=''
+            if(active)detail='The open chat stays in the Assistant as an unsaved chat.'
+            if(.not.confirm_dialog(picker%dialog,'Delete saved chat', &
+                'Delete the selected chat from this project’s saved chats?',detail,'Delete chat',icon_delete))return
 
             call delete_chat(id,error,picker%file_name)
             if (len(error)>0) then

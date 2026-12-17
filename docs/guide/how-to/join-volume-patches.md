@@ -5,14 +5,14 @@ Create one volume assembly from two patches that share a face. To reproduce the 
 
 1. Choose **Multipatch → New…**. Set **Patch type** to **Volume**, name the assembly and check both volumes under **Members**.
 2. Under **Interfaces**, choose **Add**. Select the lower piece as **Patch A** and its **U max** boundary. Select the upper piece as **Patch B** and its **U min** boundary.
-3. For this split, keep **Parametric** continuity at **Order 0** and leave the orientation boxes clear. Choose **Check this interface**, then **Add to draft**.
-4. Choose **Check interfaces**. When the row reads **Passed**, choose **Create multipatch**. Select the new entry under **Scene → Multipatches** to see the member and interface counts.
+3. For this split, keep **Parametric** continuity at **Order 0** and leave the orientation boxes clear. Choose **Check interface**, then **Add interface**.
+4. Choose **Check interfaces**. When the row reads **Passed**, choose **Create**. Select the new entry under **Scene → Multipatches** to see the member and interface counts.
 
 <figure class="doc-figure" markdown="1">
 
-[![New multipatch dialog with two volume members selected and one C0 interface marked Passed between U max and U min](../../media/volume-interface.webp)](../../media/volume-interface.webp)
+[![Edit multipatch window with two volume members selected and one C0 interface marked Passed between U max and U min](../../media/volume-interface.webp)](../../media/volume-interface.webp)
 
-<figcaption>The selected row identifies the two faces. The detail below the table confirms their orientation and continuity.</figcaption>
+<figcaption>Reopen the assembly with <strong>Multipatch → Edit</strong> to inspect the two faces. The detail below the table confirms their orientation and continuity.</figcaption>
 </figure>
 
 If the check fails, select the interface and choose **Edit**. Verify the two boundary labels and the orientation of their tangential directions before checking again. [How interface orientation works](../explanation/multipatch.html)

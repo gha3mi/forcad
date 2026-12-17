@@ -1,11 +1,10 @@
 module studio_join_controls
     use qt, only: Qt_PlainText,QWidget,QComboBox,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QCheckBox,QPushButton,QShortcut,Qt_WidgetWithChildrenShortcut
     use qt_core, only: qt_slot
-    use forcad_utils, only: boundary_axes
     use studio_state, only: studio_t,sync_tool_row
     use studio_tool_style, only: tool_row,tool_field,exit_join
     use studio_viewport_interfaces, only: interface_description,interface_sides,interface_hit
-    use studio_multipatch_dialog, only: jet_text,read_jet
+    use studio_multipatch_dialog, only: jet_text,read_jet,continuity_choices,show_orientation,read_orientation
     use studio_multipatch, only: multipatch_join,multipatch_draft,same_join
     use studio_multipatch_collection, only: save_multipatch,count_multipatches
     use studio_edit_history, only: document_undo_stamp
@@ -39,10 +38,7 @@ contains
             bar%mode=QComboBox(bar%row)
             call bar%mode%setObjectName('studioJoinMode')
             call bar%mode%setAccessibleName('Continuity family')
-            call bar%mode%addItem('Free')
-            call bar%mode%addItem('C · Parametric')
-            call bar%mode%addItem('G · Geometric')
-            call set_status_hint(bar%mode,'Free leaves the join unconstrained · C parametric · G geometric')
+            call continuity_choices(bar%mode)
             call connect_notification(bar%mode%currentIndexChanged,changed,s%callback)
             call row%addWidget(bar%mode)
             bar%order_label=QLabel('Order')
@@ -127,9 +123,7 @@ contains
     subroutine select_join(s,index)
         type(studio_t),intent(inout) :: s
         integer,intent(in) :: index
-        integer :: id,kind,i,axes(3)
-        character(*),parameter :: uvw='UVW'
-        character(:),allocatable :: axis
+        integer :: id,kind,i
         id=s%selected_multipatch
         s%join_view%selected=0
         if(index>0.and.id>0.and.id<=count_multipatches(s%document%multipatches).and.id==s%join_view%group)then
@@ -152,20 +146,11 @@ contains
                     if(allocated(join%reparameterization))call bar%jet%setText(jet_text(join%reparameterization))
                     call bar%jet%setProperty('cursorPosition',0)
                     call bar%reverse%setVisible(kind==2)
-                    call bar%reverse%setChecked(join%reverse)
                     call bar%swap%setVisible(kind==3)
-                    call bar%swap%setChecked(join%swap)
-                    axes=boundary_axes(join%side_b)
                     do i=1,2
                         call bar%flip(i)%setVisible(kind==3)
-                        if(kind/=3)cycle
-                        axis=integer_text(i)
-                        if(axes(i)>0)axis=uvw(axes(i):axes(i))
-                        call bar%flip(i)%setText('Flip '//axis)
-                        call set_status_hint(bar%flip(i),'Reverse '//axis//' on the second face before swapping axes')
-                        ! A face reversal inverts both tangents, even when swapped.
-                        call bar%flip(i)%setChecked(join%flip(i).neqv.join%reverse)
                     end do
+                    call show_orientation(kind,join,bar%reverse,bar%swap,bar%flip)
                 end associate
                 bar%updating=.false.
             end associate
@@ -227,12 +212,7 @@ contains
             end if
             request%continuity=order
             request%geometric=mode==2
-            if(kind==2)request%reverse=bar%reverse%isChecked()
-            if(kind==3)then
-                request%swap=bar%swap%isChecked()
-                ! Map effective flips back to the stored reversal convention.
-                request%flip=[bar%flip(1)%isChecked(),bar%flip(2)%isChecked()].neqv.request%reverse
-            end if
+            call read_orientation(kind,request,bar%reverse,bar%swap,bar%flip)
         end associate
         if(same_join(request,s%document%multipatches%groups(id)%definition%joins(index)))return
         draft=s%document%multipatches%groups(id)%definition

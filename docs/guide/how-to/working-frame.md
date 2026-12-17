@@ -4,12 +4,13 @@ category: Construction
 Use a working frame to build on an inclined face or enter dimensions along a part’s own axes.
 
 1. Select a planar face and a straight edge that points along the intended X direction. Click **New coordinate frame** beside the working frame selector above the viewport. The face center supplies the origin, the face normal supplies Z and the edge sets X in the plane. Three vertices also work, in the order origin, positive X, then a point on the positive Y side of the XY plane.
-2. Check the origin and axis directions in World coordinates. Give the frame a name such as **Flange** and choose **Create and use**. The colored axes in the viewport mark its origin.
+2. Name the frame **Flange** in the bar below the ribbon. Switch between **Origin**, **X direction** and **Z normal** to check each vector in World coordinates. Choose **Create** or press **Enter**. To adjust a saved frame, use **Edit working frame** beside the selector. **Update** moves the linked geometry with the frame.
 3. Choose **Create → Rectangle**. Entering an origin of `(0, 0, 0)` places it at the frame origin. Width and height follow local X and Y. A box also extends along local Z.
-4. Use **Model → Move** to enter a displacement along those axes. To place an existing patch or multipatch in another frame, select it and choose **Model → Align frames**. **From** starts at the active frame. Choose **To** and apply. The source origin and axes map onto the destination origin and axes. The active working frame stays selected.
-5. Choose **World** in the frame selector above the viewport to resume global input. Switching frames leaves existing geometry in place. Saving the project preserves named frames and the active choice.
+4. Use **Model → Move** to enter a displacement along those axes.
+5. To place a patch or multipatch in another frame, select it and choose **Model → Align frames**. In the bar below the ribbon, **From** starts at the active frame. Choose **To** and click **Align** or press **Enter**. The source origin and axes map onto the destination origin and axes. The working frame stays selected.
+6. Choose **World** in the frame selector above the viewport to resume global input. Switching frames leaves existing geometry in place. Saving the project preserves named frames and the active choice.
 
-**Copy and deform.** Use **Model → Copies → Duplicate** for a copy in place or **Offset copy…** to set a displacement along the axes shown in the dialog. **Model → Deform** fits a new control lattice along the active frame. Its binding stays fixed when the working frame changes.
+**Copy and deform.** Use **Model → Copies → Duplicate** for a copy in place. For a displacement, choose **Offset copy**, select the source in the bar below the ribbon, and enter the new name and X, Y, Z offsets in the displayed frame. Press **Enter** or **Copy** to create the patch, or **Esc** to leave without copying. **Model → Deform** fits a new control lattice along the active frame. Its binding stays fixed when the working frame changes.
 
 ### Move control points in the working frame
 
